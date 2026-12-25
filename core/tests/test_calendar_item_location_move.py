@@ -63,7 +63,7 @@ def test_dropping_an_item_on_another_location(host_client, tournament):
         ).json()
         (shown,) = [e for e in data["events"] if e["id"] == item.pk]
         assert shown["held"] == [target.pk]
-        assert shown["startLocal"].endswith("11:00")
+        assert "T11:00" in shown["start"]
 
     # A location held by another item asks first, and moves when confirmed.
     one, two = _room(tournament, 3), _room(tournament, 4)

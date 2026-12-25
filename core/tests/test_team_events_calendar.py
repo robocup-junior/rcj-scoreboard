@@ -102,11 +102,11 @@ def test_calendar_items_sit_in_their_locations_with_their_state_and_edit_rights(
     committee = items(client_for("soccer.committee"), tournament)
     assert committee["Jury talk"]["url"] == edit
     assert "Rescue interview" in shown and "Rescue interview" not in committee
-    # A mixed league and sport item counts all its teams, and any committee involved edits it.
+    # Any committee involved edits a mixed league and sport item.
     joint_edit = reverse(
         "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": joint.pk}
     )
-    assert (shown["Joint recap"]["teamCount"], shown["Joint recap"]["url"]) == (3, joint_edit)
+    assert shown["Joint recap"]["url"] == joint_edit
     assert committee["Joint recap"]["url"] == joint_edit
 
     # A league link hides the items of other leagues; a mixed item shows in each of its leagues.

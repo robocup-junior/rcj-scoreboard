@@ -13,6 +13,7 @@ from django.utils import timezone
 from core.models import JoinLink, OutboundEmail, PendingToast, RoleAssignment
 from core.people import applications
 from core.people.applications import record_application
+from core.people.approvers import Approver
 from core.people.availability import save_days
 from core.people.models import REFEREE_WISH, Person
 from core.people.service import permission_role, referee_role, set_status, take_role
@@ -168,11 +169,9 @@ def _an_approval_group_is_offered_every_wish_ticked_but_no_committee_or_permissi
     tournament.default_roles.clear()  # a default role starts ticked whatever was wished
     member = group_member(tournament, "international")
 
-    [row] = applications.add_role_picks(
-        member, tournament, [person], {person.pk: applications.GROUP}
-    )
+    applications.add_role_picks(Approver(member, tournament), [person])
 
-    picks = {int(tick.key): tick.checked for tick in row.role_picks}
+    picks = {int(tick.key): tick.checked for tick in person.role_picks}
     # Every wish is offered and ticked to untick; a permission is offered unticked (Ruling AO),
     # a committee role not at all.
     assert picks == {runner.pk: True, desk.pk: True, judge.pk: False}
@@ -495,19 +494,19 @@ class TestWishesChanged:
 
     @pytest.mark.sweep
     def test_an_auto_approve_link_leaves_nothing_to_decide_but_an_unread_resend_stays_marked(
-        self, rf, host_client, tournament, host
+        self, host_client, tournament, host
     ):
-        from core.views.volunteer_form import approve_without_decider
-
-        link = JoinLink.objects.create(
-            tournament=tournament, label="Now", code="AUTO2345", created_by=host, auto_approve=True
+        inspector = permission_role(tournament, "soccer.inspector")
+        link = JoinLink.create_for(
+            tournament, label="Now", created_by=host, auto_approve=True, roles=[inspector]
         )
-        link.roles.set([permission_role(tournament, "soccer.inspector")])
 
         def follow(user):
-            request = rf.post("/")
-            request.user = user
-            approve_without_decider(request, link, "Ada", "Lovelace", [], [], referee=False)
+            joined = _client(user).post(
+                reverse("core:join_code", args=[link.code]),
+                {"first_name": "Ada", "last_name": "Lovelace", **TICK},
+            )
+            assert joined["Location"] == _url("dashboard", tournament)
             return tournament.people.get(user=user)
 
         user = UserFactory()

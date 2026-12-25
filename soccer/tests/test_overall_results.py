@@ -123,9 +123,9 @@ def facet_publish_next_round_todo_is_there_even_without_times(public_tournament,
     a, b = (TeamFactory(league=league) for _ in range(2))
     for t in (a, b):
         StageEntryFactory(stage=stage, team=t)
-    from soccer.fixtures import generate_swiss_round
+    from soccer.fixtures.generate import generate_fixtures
 
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     item = _items(league)["publish_next_round"]
     assert item.done is False and item.title == "Publish the next round (Round 1)"
     assert "to be scheduled" in item.hint

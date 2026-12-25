@@ -11,10 +11,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import NotificationSettings, OutboundEmail
-from core.notifications.passes import PLANNERS, run_pass
+from core.notifications.passes import plan_due, run_pass
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import ReviewBlock
-from documents.review_digest import digest_day, plan_review_digest, preview_review_digest
+from documents.review_digest import digest_day
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -24,6 +24,7 @@ from documents.tests.factories import (
     ReviewQuestionFactory,
     SubmissionFactory,
 )
+from tests.helpers import queue_due
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -112,7 +113,7 @@ def test_digest_one_email_per_reviewer_listing_team_document_time_and_link(world
     world.changed(busy, "Bravo", "Poster", at(DAY, 9, 30))
     world.changed(other, "Charlie", "TDP", at(DAY, 20, 0))
 
-    assert plan_review_digest(NOW) == 2
+    assert queue_due(NOW) == 2
 
     rows = {row.to_email: row for row in world.digests()}
     assert set(rows) == {busy.email, other.email}
@@ -134,15 +135,15 @@ def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_one
     busy = world.reviewer()
     world.changed(busy, "Alpha", "TDP", at(DAY, 14, 5))
 
-    rows, error = preview_review_digest(NOW)
+    rows, error = plan_due(NOW, dry_run=True)
 
     assert error == ""
     assert [(r.to_email, r.payload["lines"]) for r in rows] == [
         (busy.email, ["Alpha · TDP · 14:05 IST"])
     ]
     assert not world.digests().exists()
-    assert plan_review_digest(NOW) == 1
-    assert preview_review_digest(NOW) == ([], "")
+    assert queue_due(NOW) == 1
+    assert plan_due(NOW, dry_run=True) == ([], "")
 
 
 def test_digest_is_in_the_tournament_zone_not_utc(world):
@@ -151,7 +152,7 @@ def test_digest_is_in_the_tournament_zone_not_utc(world):
     when = datetime(2026, 3, 13, 20, 0, tzinfo=ZoneInfo("UTC"))
     world.changed(user, "Alpha", "TDP", when)
 
-    assert plan_review_digest(NOW) == 1
+    assert queue_due(NOW) == 1
     assert world.digests().get().payload["lines"] == ["Alpha · TDP · 01:30 IST"]
 
 
@@ -165,13 +166,13 @@ def test_no_email_when_nothing_changed_since_the_last_digest(world):
         ),
         reviewer=user,
     )  # a review the team never changed
-    assert plan_review_digest(NOW) == 0
+    assert queue_due(NOW) == 0
     assert not world.digests().exists()
 
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
-    assert plan_review_digest(NOW) == 1
+    assert queue_due(NOW) == 1
 
-    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 0  # nothing new since
+    assert queue_due(at(DAY + timedelta(days=1), 23, 59)) == 0  # nothing new since
     assert world.digests().count() == 1
 
 
@@ -180,18 +181,18 @@ def test_before_2359_nothing_planned(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
 
-    assert plan_review_digest(at(DAY, 23, 58)) == 0
+    assert queue_due(at(DAY, 23, 58)) == 0
     assert not world.digests().exists()
-    assert plan_review_digest(at(DAY, 23, 59)) == 1
+    assert queue_due(at(DAY, 23, 59)) == 1
 
 
 @pytest.mark.sweep
 def test_second_pass_same_day_adds_nothing(world):
     world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5))
 
-    assert plan_review_digest(NOW) == 1
-    assert plan_review_digest(NOW + timedelta(seconds=30)) == 0
-    assert plan_review_digest(at(DAY + timedelta(days=1), 0, 30)) == 0  # still the 14th's 23:59
+    assert queue_due(NOW) == 1
+    assert queue_due(NOW + timedelta(seconds=30)) == 0
+    assert queue_due(at(DAY + timedelta(days=1), 0, 30)) == 0  # still the 14th's 23:59
     assert world.digests().count() == 1
 
 
@@ -199,11 +200,11 @@ def test_second_pass_same_day_adds_nothing(world):
 def test_next_day_changes_get_next_digest(world):
     user = world.reviewer()
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
-    assert plan_review_digest(NOW) == 1
+    assert queue_due(NOW) == 1
     world.changed(user, "Bravo", "Poster", at(DAY + timedelta(days=1), 11, 0))
 
     tomorrow = at(DAY + timedelta(days=1), 23, 59)
-    assert plan_review_digest(tomorrow) == 1
+    assert queue_due(tomorrow) == 1
 
     keys = set(world.digests().values_list("dedupe_key", flat=True))
     assert keys == {
@@ -221,18 +222,18 @@ def test_a_change_just_after_2359_lands_in_the_next_digest(world, pass_comes_fir
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
     after = NOW + timedelta(seconds=30)  # 23:59:30
     if pass_comes_first:
-        assert plan_review_digest(NOW) == 1
+        assert queue_due(NOW) == 1
         world.changed(user, "Bravo", "Poster", after)
     else:
         world.changed(user, "Bravo", "Poster", after)
-        assert plan_review_digest(after + timedelta(seconds=15)) == 1
+        assert queue_due(after + timedelta(seconds=15)) == 1
     assert world.digests().get().payload["lines"] == ["Alpha · TDP · 14:05 IST"]
 
-    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 1
+    assert queue_due(at(DAY + timedelta(days=1), 23, 59)) == 1
 
     newest = world.digests().order_by("-id").first()
     assert newest.payload["lines"] == ["Bravo · Poster · Sat 14 Mar 23:59 IST"]
-    assert plan_review_digest(at(DAY + timedelta(days=2), 23, 59)) == 0  # told exactly once
+    assert queue_due(at(DAY + timedelta(days=2), 23, 59)) == 0  # told exactly once
 
 
 @pytest.mark.sweep
@@ -241,14 +242,14 @@ def test_a_late_pass_sends_only_up_to_the_latest_2359_and_a_retry_moves_nothing(
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
     world.changed(user, "Bravo", "Poster", at(DAY + timedelta(days=1), 0, 30))
 
-    assert plan_review_digest(at(DAY + timedelta(days=1), 2, 0)) == 1  # the pass was down
+    assert queue_due(at(DAY + timedelta(days=1), 2, 0)) == 1  # the pass was down
 
     row = world.digests().get()
     assert row.payload["lines"] == ["Alpha · TDP · 14:05 IST"]  # 00:30 is after the 14th's 23:59
     # A failed send is retried later: the row's send_after moves, the window it covered does not.
     row.send_after = at(DAY + timedelta(days=1), 6, 0)
     row.save(update_fields=["send_after"])
-    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 1
+    assert queue_due(at(DAY + timedelta(days=1), 23, 59)) == 1
     assert world.digests().order_by("-id").first().payload["lines"] == [
         "Bravo · Poster · 00:30 IST"
     ]
@@ -260,13 +261,13 @@ def test_changes_of_days_without_a_digest_are_listed_once_with_their_date(world)
     world.changed(user, "Alpha", "TDP", at(DAY - timedelta(days=2), 14, 5))  # Thu 12 Mar
     world.changed(user, "Bravo", "Poster", at(DAY, 9, 30))
 
-    assert plan_review_digest(NOW) == 1
+    assert queue_due(NOW) == 1
 
     assert world.digests().get().payload["lines"] == [
         "Alpha · TDP · Thu 12 Mar 14:05 IST",
         "Bravo · Poster · 09:30 IST",
     ]
-    assert plan_review_digest(at(DAY + timedelta(days=1), 23, 59)) == 0
+    assert queue_due(at(DAY + timedelta(days=1), 23, 59)) == 0
 
 
 @pytest.mark.sweep
@@ -275,7 +276,7 @@ def test_change_reverted_by_reviewer_resubmit_not_listed(world):
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5), reviewed="new", submitted=True)
     world.changed(user, "Bravo", "Poster", at(DAY, 15, 0))
 
-    assert plan_review_digest(NOW) == 1
+    assert queue_due(NOW) == 1
     assert world.digests().get().payload["lines"] == ["Bravo · Poster · 15:00 IST"]
 
 
@@ -283,7 +284,7 @@ def test_change_reverted_by_reviewer_resubmit_not_listed(world):
 def test_only_resubmitted_alone_means_no_email(world):
     world.changed(world.reviewer(), "Alpha", "TDP", at(DAY, 14, 5), reviewed="new", submitted=True)
 
-    assert plan_review_digest(NOW) == 0
+    assert queue_due(NOW) == 0
 
 
 @pytest.mark.sweep
@@ -295,7 +296,7 @@ def test_conflict_declared_and_revoked_reviewers_get_nothing(world):
     world.changed(revoked, "Bravo", "TDP", at(DAY, 14, 5))
     revoked.reviewer_grants.all().delete()
 
-    assert plan_review_digest(NOW) == 0
+    assert queue_due(NOW) == 0
 
 
 @pytest.mark.sweep
@@ -304,7 +305,7 @@ def test_archived_tournament_skipped(world):
     world.tournament.is_archived = True
     world.tournament.save(update_fields=["is_archived"])
 
-    assert plan_review_digest(NOW) == 0
+    assert queue_due(NOW) == 0
     assert not world.digests().exists()
 
 
@@ -318,19 +319,12 @@ def test_other_tournaments_do_not_leak_into_the_digest(world):
     world.changed(user, "Alpha", "TDP", at(DAY, 14, 5))
     elsewhere.changed(user, "Zulu", "TDP", at(DAY, 16, 0))
 
-    assert plan_review_digest(NOW) == 2
+    assert queue_due(NOW) == 2
     lines = {row.tournament_id: row.payload["lines"] for row in world.digests()}
     assert lines == {
         world.tournament.pk: ["Alpha · TDP · 14:05 IST"],
         elsewhere.tournament.pk: ["Zulu · TDP · 16:00 IST"],
     }
-
-
-@pytest.mark.sweep
-def test_the_digest_is_a_registered_planner_with_a_preview():
-    assert any(
-        p.plan is plan_review_digest and p.preview is preview_review_digest for p in PLANNERS
-    )
 
 
 @pytest.mark.sweep
@@ -364,4 +358,4 @@ def test_a_reviewer_without_an_address_is_skipped(world):
     user.email = ""
     user.save(update_fields=["email"])
 
-    assert plan_review_digest(NOW) == 0
+    assert queue_due(NOW) == 0

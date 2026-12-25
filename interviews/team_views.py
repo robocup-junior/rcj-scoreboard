@@ -4,7 +4,6 @@ organizers only."""
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
-from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -12,10 +11,10 @@ from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.models import Team, User
 from documents.graphs.rubric import scores_for_interview
-from documents.scoring import question_top
+from documents.scoring import question_top, rubric_blocks
 from interviews.hub import InterviewsScopeMixin
 from interviews.models import InterviewAssignment, InterviewScore
-from interviews.status import PILLS, STATES, blocks_of, state_of, total_of
+from interviews.status import score_entry
 
 
 class _TeamScope(InterviewsScopeMixin):
@@ -35,7 +34,8 @@ class TeamView(_TeamScope, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         interview, team = self.team_and_interview()
-        blocks = blocks_of(interview)
+        blocks = rubric_blocks(interview)
+        questions = [q for block in blocks for q in block.questions.all()]
         scores = {
             s.interviewer_id: s
             for s in InterviewScore.objects.filter(interview=interview, team=team)
@@ -51,18 +51,13 @@ class TeamView(_TeamScope, TemplateView):
         entries = []
         for user in users:
             score = scores.get(user.pk)
-            state = state_of(score)
             values = score.scores if score else {}
             comments = score.comments if score else {}
             entries.append(
                 {
-                    "interviewer": user,
+                    **score_entry(user, score, questions),
                     "score": score,
                     "assigned": user.pk in assigned,
-                    "state": state,
-                    "label": STATES[state],
-                    "pill": PILLS[state],
-                    "total": total_of(score, blocks),
                     "blocks": [
                         {
                             "block": block,
@@ -108,12 +103,7 @@ class ScoreReopenView(_ScoreAction):
     def locked_post(self, request, *args, **kwargs):
         interview, team = self.team_and_interview()
         score = self.score(interview, team, submitted_at__isnull=False)
-        score.submitted_at = None
-        score.reopened_at = timezone.now()
-        score.reopen_requested_at = None
-        score.save(
-            update_fields=["submitted_at", "reopened_at", "reopen_requested_at", "updated_at"]
-        )
+        score.reopen()
         name = score.interviewer.get_full_name() or score.interviewer.email
         messages.success(
             request,
@@ -129,9 +119,7 @@ class ConflictClearView(_ScoreAction):
     def locked_post(self, request, *args, **kwargs):
         interview, team = self.team_and_interview()
         score = self.score(interview, team, conflict_declared_at__isnull=False)
-        score.conflict_declared_at = None
-        score.conflict_reason = ""
-        score.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
+        score.clear_conflict()
         name = score.interviewer.get_full_name() or score.interviewer.email
         messages.success(request, f"Cleared {name}'s conflict with {team.name}.")
         return redirect(self.team_url(interview, team))

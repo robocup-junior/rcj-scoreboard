@@ -1,5 +1,5 @@
 {# The setup wizard bar (core.templatetags.wizard_extras.wizard_bar): progress, the step, Back / Skip / Continue. #}
-{% load static %}
+{% load static ui %}
 <section class="wizard-bar" role="region" aria-label="Setup wizard" data-wizard-bar>
   <div class="wizard-row">
     <strong class="wizard-name">Setup wizard</strong>
@@ -42,12 +42,7 @@
           </form>
         {% endif %}
       {% else %}
-        <form method="post" action="{{ move_url }}">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="go">
-          <input type="hidden" name="key" value="{{ here.step }}"><input type="hidden" name="league" value="{{ here.league }}">
-          <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
-        </form>
+        {% post_button "Go back to Setup Wizard" action="go" key=here.step league=here.league url=move_url css="btn btn-sm btn-primary" form_css="" %}
       {% endif %}
       <form method="post" action="{{ move_url }}" data-wizard-guard data-wizard-label="Save and close">
         {% csrf_token %}

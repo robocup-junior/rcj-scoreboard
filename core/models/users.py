@@ -17,52 +17,22 @@ class UserManager(BaseUserManager):
         # Lowercase the whole address, not just the domain as Django does.
         return super().normalize_email(email).lower()
 
-    def _create_user_object(self, email, password, **extra_fields):
+    def _create_user_object(self, username, email, password, **extra_fields):
+        # Accounts have no username: Django's own version refuses an empty one.
         if not email:
             raise ValueError("email is required")
         user = self.model(email=self.normalize_email(email), **extra_fields)
         user.password = make_password(password)
         return user
 
-    def _create_user(self, email, password, **extra_fields):
-        user = self._create_user_object(email, password, **extra_fields)
-        user.save(using=self._db)
-        return user
-
-    async def _acreate_user(self, email, password, **extra_fields):
-        user = self._create_user_object(email, password, **extra_fields)
-        await user.asave(using=self._db)
-        return user
-
-    @staticmethod
-    def _with_flags(extra_fields, *, superuser):
-        extra_fields.setdefault("is_staff", superuser)
-        extra_fields.setdefault("is_superuser", superuser)
-        if superuser:
-            for flag in ("is_staff", "is_superuser"):
-                if extra_fields[flag] is not True:
-                    raise ValueError(f"Superuser must have {flag}=True.")
-        return extra_fields
-
     def create_user(self, email=None, password=None, **extra_fields):
-        return self._create_user(email, password, **self._with_flags(extra_fields, superuser=False))
-
-    async def acreate_user(self, email=None, password=None, **extra_fields):
-        fields = self._with_flags(extra_fields, superuser=False)
-        return await self._acreate_user(email, password, **fields)
+        return super().create_user("", email, password, **extra_fields)
 
     def create_superuser(self, email=None, password=None, **extra_fields):
-        return self._create_user(email, password, **self._with_flags(extra_fields, superuser=True))
-
-    async def acreate_superuser(self, email=None, password=None, **extra_fields):
-        fields = self._with_flags(extra_fields, superuser=True)
-        return await self._acreate_user(email, password, **fields)
+        return super().create_superuser("", email, password, **extra_fields)
 
     def get_by_natural_key(self, email):
         return self.get(**{f"{self.model.USERNAME_FIELD}__iexact": email})
-
-    async def aget_by_natural_key(self, email):
-        return await self.aget(**{f"{self.model.USERNAME_FIELD}__iexact": email})
 
 
 class User(AbstractUser):

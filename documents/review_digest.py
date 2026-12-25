@@ -2,30 +2,22 @@
 changed in the documents they review since their last digest, and that they have not looked at
 since (the to-do list still says Changed).
 
-Planned by the notifier pass like the schedule reminders (``core.notifications.passes``), but its
-own planner: reviewers never opted in to schedule emails, so ``NotificationSettings.enabled``
-does not apply (``OutboundEmail.Kind.REVIEW_DIGEST``).
+A planner of the notifier pass (``core.notifications.passes``) that ignores
+``NotificationSettings.enabled``: that is the opt-in to schedule emails.
 
-Windows: a digest covers the changes after the previous digest's 23:59 up to its own 23:59, so
-every change lands in exactly one digest whatever the timing of the pass (a change a second after
-23:59 is in the next one, a pass hours late still sends only up to the latest 23:59, a day nobody
-changed anything sends nothing and the next window just reaches further back). The end of a
-window is read from the ``dedupe_key`` (reviewer and day) of the last digest, never from the mail's
-``send_after``, which a retry moves. Only the latest 23:59 is planned, never a pile of older ones.
-The unique ``dedupe_key`` makes a repeated pass add nothing."""
+A digest covers the changes after the previous digest's 23:59 up to its own, so every change is in
+exactly one digest however late a pass runs. The end of a window is read from the ``dedupe_key``
+(reviewer and day) of the last digest, never from the mail's ``send_after``, which a retry moves.
+Only the latest 23:59 is planned, and the unique ``dedupe_key`` makes a repeated pass add
+nothing."""
 
 import datetime
-import logging
 
-from django.db import IntegrityError, transaction
 from django.urls import reverse
-from django.utils import timezone
 
-from core.models import OutboundEmail, Tournament, User, tournament_tz
+from core.models import OutboundEmail, User, tournament_tz
 from documents.models import Review, SubmissionVersion
 from documents.review_todo import CHANGED, review_cards
-
-logger = logging.getLogger(__name__)
 
 DIGEST_TIME = datetime.time(23, 59)
 KEY_PREFIX = "review-digest"
@@ -84,7 +76,7 @@ def _line(when, team, document, day, tz) -> str:
     return f"{team} · {document} · {shown}"
 
 
-def _digests(tournament, now) -> list[OutboundEmail]:
+def review_digests(tournament, now) -> list[OutboundEmail]:
     """The digests due for ``tournament`` at ``now``, unsaved: one per reviewer with a change
     since their last digest that they have not looked at."""
     tz = tournament_tz(tournament)
@@ -136,59 +128,3 @@ def _digests(tournament, now) -> list[OutboundEmail]:
             )
         )
     return digests
-
-
-def _plan_tournament(tournament, now) -> int:
-    queued = 0
-    for digest in _digests(tournament, now):
-        try:
-            with transaction.atomic():
-                digest.save()
-        except IntegrityError:  # a racing pass planned it first
-            continue
-        queued += 1
-    return queued
-
-
-def plan_review_digest(now=None) -> int:
-    """The notifier pass's planner: queue the digest of the most recent 23:59 for every reviewer
-    of every unarchived tournament. Returns the number of rows queued."""
-    from core.notifications.planner import PlanningFailed
-
-    now = now or timezone.now()
-    queued = 0
-    failed: list[str] = []
-    for tournament in Tournament.objects.filter(is_archived=False):
-        try:
-            queued += _plan_tournament(tournament, now)
-        except Exception:
-            # One broken tournament must not stop the others: go on, report at the end.
-            logger.exception("Planning the review digest for %s failed", tournament.slug)
-            failed.append(tournament.slug)
-    if failed:
-        raise PlanningFailed("review digest failed for: " + ", ".join(failed))
-    return queued
-
-
-def preview_review_digest(now=None) -> tuple[list[OutboundEmail], str]:
-    """The dry run's view of :func:`plan_review_digest`: the digests it would queue now,
-    unsaved, without the ones already queued; writes nothing."""
-    from core.notifications.planner import _fresh_deliveries
-
-    now = now or timezone.now()
-    wanted: list[OutboundEmail] = []
-    failed: list[str] = []
-    for tournament in Tournament.objects.filter(is_archived=False):
-        try:
-            wanted.extend(_digests(tournament, now))
-        except Exception:
-            logger.exception("Previewing the review digest for %s failed", tournament.slug)
-            failed.append(tournament.slug)
-    error = "review digest failed for: " + ", ".join(failed) if failed else ""
-    return _fresh_deliveries(wanted), error
-
-
-def register() -> None:
-    from core.notifications.passes import register_planner
-
-    register_planner(plan_review_digest, preview=preview_review_digest)

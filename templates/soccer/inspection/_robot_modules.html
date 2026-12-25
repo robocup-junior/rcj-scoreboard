@@ -1,4 +1,4 @@
-{% load nav_extras picklist_tags %}{% comment %}The modules of a robot on the team page (soccer's ``robot_extras`` hook): the ones attached, assign a free one and, for the committee, register a new one.{% endcomment %}
+{% load nav_extras picklist_tags ui %}{% comment %}The modules of a robot on the team page (soccer's ``robot_extras`` hook): the ones attached, assign a free one and, for the committee, register a new one.{% endcomment %}
 <h3 class="insp-sub">Modules</h3>
 {% if modules %}
   <div class="table-wrap">
@@ -17,10 +17,7 @@
                   <a class="btn btn-sm btn-outline-secondary" href="{% url_back_here 'soccer:module_edit' slug=tournament.slug pk=module.pk %}">Edit</a>
                 {% endif %}
                 {% if can_write %}
-                  <form method="post" action="{% url 'soccer:robot_module_detach' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk number=robot.number module_pk=module.pk %}">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-secondary">Detach</button>
-                  </form>
+                  {% post_button "Detach" "soccer:robot_module_detach" tournament.slug league.abbrev team.pk robot.number module.pk form_css="" %}
                 {% endif %}
               </span>
             </td>

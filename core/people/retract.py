@@ -60,13 +60,6 @@ DELETED_WITH_APPLICATION = frozenset(
     }
 )
 
-#: Tables that point at a person or a referee and that BLOCK the deletion: recorded work.
-#: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches not played (a
-#: cancelled one too) are released first, one on a played match stays and the collector refuses
-#: (it is ``PROTECT``). A check-in on site and a collected food voucher are records of the
-#: tournament: :func:`helped` refuses first, the collector would too.
-BLOCKS_DELETION = frozenset({"soccer.MatchReferee", "core.Checkin", "core.VoucherIssue"})
-
 LOCKED_LINE = (
     "You've already helped at this tournament, so your application can't be retracted. "
     "Ask the organizers to change it."
@@ -187,28 +180,6 @@ def can_retract(person) -> bool:
     return not helped(person)
 
 
-def retraction_recipients(person):
-    """Who is told: the active hosts and the committees of the sports the person helped with
-    (their disciplines, wishes and roles; a referee: soccer)."""
-    from core.models import TournamentMembership, User
-    from core.people.applications import person_sports
-    from core.people.service import held_permissions
-    from core.roles import ROLES
-
-    sports = person_sports(person)
-    keys = [k for k, role in ROLES.items() if role.committee and role.sport in sports]
-    tournament = person.tournament
-    host_ids = TournamentMembership.objects.filter(
-        tournament=tournament, role=TournamentMembership.Role.HOST
-    ).values_list("user_id", flat=True)
-    committee_ids = held_permissions(
-        person__tournament=tournament, role__permission__in=keys
-    ).values_list("person__user_id", flat=True)
-    return User.objects.filter(is_active=True, pk__in=[*host_ids, *committee_ids]).exclude(
-        pk=person.user_id
-    )
-
-
 def _release_future_seats(person) -> None:
     """The seats ``person`` holds that are still to come: referee seats on matches not played
     (one on a cancelled match is deleted directly, the match being closed to changes),
@@ -317,7 +288,7 @@ def application_email(person) -> str:
 
 def markers_by_email(tournament, emails) -> dict[str, list[ApplicationMarker]]:
     """The markers of ``tournament`` for ``emails`` (each an :func:`application_email`), newest
-    first, by e-mail. Only this tournament's: other tournaments never see them (#602)."""
+    first, by e-mail. Only this tournament's: other tournaments never see them."""
     wanted = {email for email in emails if email}
     found: dict[str, list[ApplicationMarker]] = {}
     if not wanted:

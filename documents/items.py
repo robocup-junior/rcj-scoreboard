@@ -18,9 +18,9 @@ from core.roles import Cap
 from core.scopes import leagues_for
 from core.web.nav import safe_next_url
 from documents.blocks import CABINET_LINK_RE
-from documents.cabinet import FolderRules, league_scope
+from documents.cabinet import Folder, visible_files
 from documents.forms import CabinetFileUploadForm, DocumentForm, TeamDocumentForm, name_taken
-from documents.models import CabinetFile, Document, ReviewBlock, Submission
+from documents.models import Document, Submission
 from documents.rubric import PostedRubric, points_line, rubric_seed, sync_review_blocks
 from documents.scoring import document_max_points, payload_max_points
 from documents.tabs import TOURNAMENT_BASE, editor_context, editor_tab, save_editor, settings_path
@@ -49,23 +49,15 @@ def updated_from_template(request, config, parts=PARTS):
         )
 
 
-def scope_files(config):
-    """The Cabinet files an item can attach: its league's folder, the Everyone folder and its
-    sport's folder."""
-    return CabinetFile.objects.filter(
-        league_scope(config.tournament_id, config.league_id, config.league.league_type)
-    )
-
-
 def sync_linked_files(config):
     """Rebuild ``config.linked_files`` from the Cabinet links in its description. Only files of
     the item's scope count; anything else in the text stays a dead link."""
     wanted = {int(pk) for pk in CABINET_LINK_RE.findall(config.description or "")}
-    config.linked_files.set(scope_files(config).filter(pk__in=wanted))
+    config.linked_files.set(visible_files(config.league).filter(pk__in=wanted))
 
 
 class DocumentScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
-    """A view of one document of the URL's league: ``item_or_404`` is the row, or a 404 when the
+    """A view of one document of the URL's league: ``config`` is the row, or a 404 when the
     league has no such document (a caller who configures another sport's league never gets here:
     the league mixin refuses it first)."""
 
@@ -152,9 +144,7 @@ class ItemSettingsView(DocumentScopedMixin, TemplateView):
         saved = config.pk is not None
         # An unsaved document (Add document) starts from its template's rubric, if any.
         seed = (
-            rubric_seed(ReviewBlock.objects.filter(document=config))
-            if saved
-            else deepcopy(config.type.rubric if config.type_id else [])
+            rubric_seed(config) if saved else deepcopy(config.type.rubric if config.type_id else [])
         )
         return editor_context(
             self.request,
@@ -264,8 +254,7 @@ class DocumentAddView(ItemSettingsView):
 class DocumentTeamsView(DocumentScopedMixin, TemplateView):
     """Every team of a league with its hand-in state for one document (enabled, public,
     deadline, penalty), each row a single-row-edit form: the row to update is the ``team_pk``
-    POST field on this same URL (mirrors ``CabinetFolderView``'s delete-vs-upload
-    discrimination).
+    POST field on this same URL.
 
     Searchable by team name entirely client-side (``static/js/team_access_filter.js``,
     live on every keystroke, no server round-trip): the view always renders every team, and
@@ -344,9 +333,8 @@ class DocumentTeamsView(DocumentScopedMixin, TemplateView):
 
 
 class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
-    """GET: the tournament's teams as JSON for the "Import teams..." dialog of a choice question
-    : every team with its league, regions and organizations. The dialog filters them in
-     the page."""
+    """GET: the tournament's teams as JSON for the "Import teams..." dialog of a choice question:
+    every team with its league, regions and organizations. The dialog filters them in the page."""
 
     required_caps = Cap.DOCS_CONFIGURE
     http_method_names = ["get"]
@@ -380,70 +368,51 @@ class ImportTeamsView(CapabilityRequiredMixin, TournamentScopedMixin, View):
         )
 
 
-class ItemFilesView(FolderRules, DocumentScopedMixin, View):
-    """The Cabinet picker behind the description editor's "Attach file": GET lists the item's
-    scope (this league's folder, Everyone, the sport's folder) as JSON; POST uploads a file into
-    one of those folders and returns it, so a host never has to leave the item page."""
+def _file_json(file) -> dict:
+    return {"id": file.pk, "name": file.original_name, "size": file.size}
 
-    def _folders(self):
-        league = self.league
-        return [
-            ("league", f"{league.abbrev} folder", self.can_use_league(league)),
-            (
-                "sport",
-                f"All {League.Type(league.league_type).label} teams",
-                self.can_use_sport(league.league_type),
-            ),
-            ("everyone", "Everyone", self.can_use_everyone()),
-        ]
 
-    @staticmethod
-    def _in_folder(file, key):
-        return {"league": bool(file.league_id), "sport": bool(file.sport)}.get(
-            key, not file.league_id and not file.sport
-        )
+class ItemFilesView(DocumentScopedMixin, View):
+    """The Cabinet picker behind the description editor's "Attach file": GET lists the folders
+    every team of the item's league can see as JSON; POST uploads a file into one of them and
+    returns it, so a host never has to leave the item page."""
+
+    def _folders(self) -> dict[str, Folder]:
+        league, tournament = self.config.league, self.tournament
+        return {
+            "league": Folder(tournament, league=league),
+            "sport": Folder(tournament, sport=league.league_type),
+            "everyone": Folder(tournament),
+        }
 
     def get(self, request, *args, **kwargs):
-        files = list(scope_files(self.config).order_by("original_name"))
         return JsonResponse(
             {
                 "folders": [
                     {
                         "key": key,
-                        "label": label,
-                        "can_upload": can and not self.tournament.is_archived,
+                        "label": f"{folder.label} folder" if folder.league else folder.label,
+                        "can_upload": folder.allows(self.staff) and not self.tournament.is_archived,
                         "files": [
-                            {"id": f.pk, "name": f.original_name, "size": f.size}
-                            for f in files
-                            if self._in_folder(f, key)
+                            _file_json(file) for file in folder.files().order_by("original_name")
                         ],
                     }
-                    for key, label, can in self._folders()
+                    for key, folder in self._folders().items()
                 ]
             }
         )
 
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        config = self.config
-        allowed = {key for key, _label, can in self._folders() if can}
-        folder = request.POST.get("folder")
-        if folder not in {key for key, _label, _can in self._folders()}:
+        folder = self._folders().get(request.POST.get("folder"))
+        if folder is None:
             return JsonResponse({"error": "Name the folder to upload to."}, status=400)
-        if folder not in allowed:
+        if not folder.allows(self.staff):
             return JsonResponse({"error": "You cannot upload to that folder."}, status=403)
         form = CabinetFileUploadForm(request.POST, request.FILES)
         if not form.is_valid():
             return JsonResponse({"error": " ".join(form.errors["file"])}, status=400)
-        upload = form.cleaned_data["file"]
-        row = CabinetFile.from_upload(
-            upload,
-            request.user,
-            tournament=self.tournament,
-            league=config.league if folder == "league" else None,
-            sport=config.league.league_type if folder == "sport" else "",
-        )
-        return JsonResponse({"id": row.pk, "name": row.original_name, "size": row.size})
+        return JsonResponse(_file_json(folder.add(form.cleaned_data["file"], request.user)))
 
 
 class DocumentAddFilesView(ItemFilesView):
@@ -456,7 +425,7 @@ class DocumentAddFilesView(ItemFilesView):
 
 class ItemDeleteView(DocumentScopedMixin, View):
     """Delete an item from its hub row. The row's button asks first in the shared pop-up
-    (confirm_forms.js), naming what goes with it: the teams' hand-ins and their versions, and
+    (static/js/page_behaviours.js), naming what goes with it: the teams' hand-ins and their versions, and
     the rubric and its reviews. "Off" keeps the row, so deleting is never the only way to hide
     an item."""
 

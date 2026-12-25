@@ -23,7 +23,8 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.fixtures import commit_proposal, fill_checks, generate_swiss_round, plan_fixtures
+from soccer.fixtures import fill_checks
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -33,7 +34,15 @@ from soccer.models import (
 )
 from soccer.services.advance import advance_state, placement_summary
 from soccer.services.stage_source import expected_team_ids, source_has_results, source_is_complete
-from soccer.tests.advance_wizard_helpers import _hidden, _seeds, _team, _teams_step, _url, _walk
+from soccer.tests.advance_wizard_helpers import (
+    _advance,
+    _hidden,
+    _seeds,
+    _team,
+    _teams_step,
+    _url,
+    _walk,
+)
 from soccer.tests.auto_seed_helpers import _source, _target
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
@@ -66,7 +75,7 @@ def facet_skipping_every_step_gives_what_one_click_advance_gives(
     league,
 ):
     one_click = advanceable(n=4, size=4)
-    resp = host_client.post(_url(one_click, "soccer:advance_confirm"))
+    resp = _advance(host_client, one_click)
     assert resp.status_code == 302  # nothing changed, so it asks nothing
     want = _snapshot(one_click)
 
@@ -279,14 +288,14 @@ def facet_the_teams_step_slots_new_teams_by_rank_and_skip_names_who_goes(
     assert re.findall(checked, html) == ["Team1", "Team2", "Team3", "Team4"]
 
     # Skipping the steps first names who goes and who comes, then does the one-click work.
-    resp = host_client.post(_url(target, "soccer:advance_confirm"))
+    resp = _advance(host_client, target)
     html = resp.content.decode()
     assert resp.status_code == 200 and "<strong>Replaces:</strong>" in html
     assert "removes 1 team (Team6) and adds 1 (Team4)" in html
     assert 'name="confirm_replace"' in html
     assert f'action="{_url(target, "soccer:advance_confirm")}"' in html
     assert "Team6" in _seeded(target) and not Match.objects.filter(stage=target).exists()
-    resp = host_client.post(_url(target, "soccer:advance_confirm"), {"confirm_replace": "1"})
+    resp = _advance(host_client, target, confirm_replace="1")
     assert resp.status_code == 302
     assert "Team6" not in _seeded(target) and "Team4" in _seeded(target)
     assert Match.objects.filter(stage=target).count() == 3
@@ -421,8 +430,7 @@ def facet_a_tie_at_the_cut_is_shown_decided_by_the_host_and_skip_needs_the_tick(
 
     # The wizard and the tie page agree.
     state = advance_state(target)
-    assert state.tie_at_cut and state.cut.tie_at_cut
-    assert state.cut_snapshot == state.plan.snapshot
+    assert state.plan.snapshot is not None
     assert state.source is not None
     url = reverse(
         "tournament:entry_populate_from_source",
@@ -579,7 +587,7 @@ def test_v1_15_source_planned_swiss_rounds_are_kept_until_generation(
     from soccer.tests.swiss_fixtures_helpers import _play
 
     source, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3, league=league)
-    round_one = generate_swiss_round(source)
+    round_one = generate_fixtures(source).round
     _play(round_one)
     planned = Match.objects.filter(stage=source, stage_round__paired_at__isnull=True)
     assert planned.count() == 4
@@ -609,11 +617,7 @@ def test_v1_15_source_planned_swiss_rounds_are_kept_until_generation(
 def _planned_world(league):
     from soccer.schedule import autoplace as scheduling
     from soccer.tests.factories import make_soccer_stage
-    from soccer.tests.scheduling_helpers import (
-        open_field,
-        scheduled_match,
-        slot_25,
-    )
+    from soccer.tests.scheduling_helpers import open_field, scheduled_match, slot_25, with_referees
     from soccer.tests.swiss_fixtures_helpers import _play
 
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=2, league=league)
@@ -623,8 +627,8 @@ def _planned_world(league):
     template.rest_threshold_minutes = 0
     template.save(update_fields=["rest_threshold_minutes"])
     open_field(tournament, end=datetime.time(18))
-    commit_proposal(stage, fingerprint=plan_fixtures(stage).fingerprint())
-    scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    generate_fixtures(stage, fingerprint=review_fixtures(stage).proposal.fingerprint())
+    scheduling.autoplace_stage(with_referees(stage, 0))
     _play(StageRound.objects.get(stage=stage, index=1))
     planned = list(Match.objects.filter(stage=stage, stage_round__index=2).order_by("sequence"))
     assert all(m.scheduled_start for m in planned)
@@ -645,7 +649,7 @@ def _planned_world(league):
 
 
 def _post_next_round(client, stage, **extra):
-    body = {"fingerprint": plan_fixtures(stage).fingerprint(), **extra}
+    body = {"fingerprint": review_fixtures(stage).proposal.fingerprint(), **extra}
     return client.post(_url(stage, "tournament:stage_next_round"), body)
 
 

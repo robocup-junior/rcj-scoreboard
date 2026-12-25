@@ -1,4 +1,4 @@
-"""Read the database into the planner's plain input (#382 S3).
+"""Read the database into the planner's plain input.
 
 Reads only, outside any lock, so it may race a writer: every match carries a fingerprint,
 and apply compares it again under the tournament lock before writing.
@@ -9,13 +9,12 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
-import zoneinfo
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from django.utils import timezone
 
-from core.models import PersonAvailability, TeamEvent
-from core.team_events.service import venue_events
+from core.models import PersonAvailability, tournament_tz
+from core.team_events.service import lunch_events
 from soccer.importance import ImportanceContext, match_importance
 from soccer.models import (
     Match,
@@ -27,11 +26,10 @@ from soccer.models import (
 )
 from soccer.referees.conflicts import conflict_map
 from soccer.refplan.model import LunchWindow, PlanInput, PMatch, PRef, Weights
-from soccer.schedule.occupancy import referee_event_spans
+from soccer.schedule.occupancy import may_officiate, referee_event_spans
 from soccer.schedule.timing import effective_match_duration, referee_staffing_for
 
-SCOPE_ALL, SCOPE_DAY, SCOPE_STAGE = "all", "day", "stage"
-SKIPPED_STATUSES = [Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT]
+SCOPE_DAY, SCOPE_STAGE = "day", "stage"
 
 
 def match_fingerprint(match, rows) -> str:
@@ -61,12 +59,9 @@ class MatchInfo:
 @dataclass
 class Snapshot:
     input: PlanInput
-    matches: dict[int, Match]
     infos: dict[int, MatchInfo]
     referees: dict[int, Referee]
-    fingerprint: str = ""
-    unrated: int = 0
-    warnings: list[str] = field(default_factory=list)
+    unrated: int
 
 
 def scope_matches(tournament, scope: dict):
@@ -77,31 +72,25 @@ def scope_matches(tournament, scope: dict):
         is_bye=False,
         scheduled_start__isnull=False,
     )
-    kind = scope.get("kind", SCOPE_ALL)
-    if kind == SCOPE_STAGE:
+    if scope["kind"] == SCOPE_STAGE:
         matches = matches.filter(stage_id=scope["stage_id"])
-    elif kind == SCOPE_DAY:
-        tz = zoneinfo.ZoneInfo(tournament.timezone)
+    else:
+        tz = tournament_tz(tournament)
         day = datetime.date.fromisoformat(scope["date"])
         start = datetime.datetime.combine(day, datetime.time(0), tzinfo=tz)
         matches = matches.filter(
             scheduled_start__gte=start, scheduled_start__lt=start + datetime.timedelta(days=1)
         )
-    else:
-        matches = matches.filter(scheduled_start__gte=timezone.now())
-    return matches.select_related(
-        "stage__league__tournament__schedule_template",
-        "stage__league__schedule_overrides",
-        "stage__soccer_config",
-        "stage_round",
-        "home_team",
-        "away_team",
-    ).order_by("scheduled_start", "pk")
+    return (
+        matches.with_timing()
+        .select_related("stage__soccer_config", "stage_round", "home_team", "away_team")
+        .order_by("scheduled_start", "pk")
+    )
 
 
 def default_plan_day(tournament) -> datetime.date | None:
     """Today's date when it still has scheduled matches, else the next day that has some."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     today = timezone.now().astimezone(tz).date()
     start = datetime.datetime.combine(today, datetime.time(0), tzinfo=tz)
     first = (
@@ -122,7 +111,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     settings = RefereePlanSettings.for_tournament(tournament)
     matches = list(scope_matches(tournament, scope))
     match_ids = {m.pk for m in matches}
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
 
     rows = list(
         MatchReferee.objects.filter(match_id__in=match_ids)
@@ -180,13 +169,16 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     unwanted = set()
     for m in matches:
         start, end = spans[m.pk]
-        for ref_id in referees:
-            if m.stage.league_id not in eligible.get(ref_id, ()):
-                continue
-            if not any(ws <= start and we >= end for ws, we in windows.get(ref_id, ())):
-                continue
-            hit = conflicts.get(ref_id, {})
-            if m.home_team_id in hit or m.away_team_id in hit:
+        for ref_id, referee in referees.items():
+            if not may_officiate(
+                referee,
+                m,
+                start,
+                end,
+                windows=windows.get(ref_id, ()),
+                leagues=eligible.get(ref_id, ()),
+                conflicts=conflicts.get(ref_id, ()),
+            ):
                 continue
             allowed.add((ref_id, m.pk))
             if m.stage.league_id not in wanted.get(ref_id, ()):
@@ -194,7 +186,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
 
     # Existing rows: "fill" keeps all of them; "replan" keeps pinned rows and rows whose
     # conflict a host confirmed (they conflict now and are still assigned).
-    kept, roles, movable = {}, {}, set()
+    kept, roles = {}, {}
     matches_by_pk = {x.pk: x for x in matches}
     row_conflicts = conflict_map(
         {row.referee_id for row in rows}, team_ids, tournament_id=tournament.pk
@@ -210,7 +202,6 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
             referees.setdefault(row.referee_id, row.referee)
         else:
             roles[pair] = row.role
-            movable.add(pair)
         infos[row.match_id].current.append(
             {"referee": row.referee_id, "role": row.role, "pinned": row.pinned, "kept": keep}
         )
@@ -220,7 +211,7 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
     outside = (
         MatchReferee.objects.filter(match__stage__league__tournament=tournament)
         .exclude(match_id__in=match_ids)
-        .exclude(match__status__in=SKIPPED_STATUSES)
+        .exclude(match__status__in=Match.SLOTLESS_STATUSES)
         .filter(match__scheduled_start__isnull=False)
         .select_related(
             "match__stage__league__tournament__schedule_template",
@@ -240,67 +231,25 @@ def build_snapshot(tournament, scope: dict, mode: str) -> Snapshot:
 
     lunch = [
         LunchWindow(row.starts_at.astimezone(tz), row.ends_at.astimezone(tz), league_id)
-        for row, league_id in venue_events(tournament, [TeamEvent.Kind.LUNCH])
-        if not row.is_info  # an info-only lunch protects nobody's break
+        for row, league_id in lunch_events(tournament)
     ]
 
-    weights = Weights(
-        coverage=settings.w_coverage,
-        experienced=settings.w_experienced,
-        importance_grade=settings.w_importance_grade,
-        importance_extra=settings.w_importance_extra,
-        composition=settings.w_composition,
-        workload=settings.w_workload,
-        lunch=settings.w_lunch,
-        long_run=settings.w_long_run,
-        stability=settings.w_stability,
-        preference=settings.w_preference,
-        experienced_threshold=settings.experienced_threshold,
-        very_experienced_threshold=settings.very_experienced_threshold,
-    )
     plan_input = PlanInput(
         matches=p_matches,
         referees=[PRef(r.pk, r.experience_level) for r in referees.values()],
         allowed=allowed,
         kept=kept,
         roles=roles,
-        movable=movable,
         unwanted=unwanted,
         fixed_busy=busy,
         fixed_count=fixed_count,
         lunch=lunch,
-        weights=weights,
+        weights=Weights.of(settings),
         time_limit=float(settings.time_limit_seconds),
     )
-    snapshot = Snapshot(
+    return Snapshot(
         input=plan_input,
-        matches={m.pk: m for m in matches},
         infos=infos,
         referees=referees,
         unrated=sum(1 for r in referees.values() if r.experience_level is None),
     )
-    snapshot.fingerprint = _fingerprint(snapshot, scope, mode)
-    return snapshot
-
-
-def _fingerprint(snapshot: Snapshot, scope: dict, mode: str) -> str:
-    data = snapshot.input
-    payload = {
-        "scope": scope,
-        "mode": mode,
-        "matches": [
-            [m.id, m.start.isoformat(), m.end.isoformat(), m.importance, m.min_refs, m.max_refs]
-            for m in data.matches
-        ],
-        "referees": [[r.id, str(r.grade)] for r in data.referees],
-        "allowed": sorted(data.allowed),
-        "kept": sorted([*pair, role] for pair, role in data.kept.items()),
-        "movable": sorted(data.movable),
-        "unwanted": sorted(data.unwanted),
-        "busy": {
-            str(ref): [[s.isoformat(), e.isoformat()] for s, e in spans]
-            for ref, spans in sorted(data.fixed_busy.items())
-        },
-        "match_fingerprints": {str(k): v.fingerprint for k, v in sorted(snapshot.infos.items())},
-    }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()

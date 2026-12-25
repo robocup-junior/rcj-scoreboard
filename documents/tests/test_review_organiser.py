@@ -275,13 +275,10 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
         == 403
     ), "a reviewer cannot clear it"
 
-    rows = {
-        r.team.pk: r
-        for r in submission_rows(world["tournament"], [world["league"]], with_reviewers=True)
-    }
+    rows = {r.team.pk: r for r in submission_rows(world["tournament"], [world["league"]])}
     (progress,) = rows[team.pk].reviewers
     assert progress.state == "conflict_declared"
-    assert progress.conflict_reason == "My cousin is on this team"
+    assert progress.review.conflict_reason == "My cousin is on this team"
     assert not progress.expected and not progress.missing
     assert rows[team.pk].reviewers_expected == 0
     client.force_login(world["host"])

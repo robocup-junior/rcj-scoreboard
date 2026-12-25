@@ -1,6 +1,6 @@
 """The Maze builder on the server side: the checks of a map document, the cards and palette the
 editor page hands the browser, the preview, and the cognitive-target PDF. Placing is tested in
-``test_maze_placement.py``, the document's own rules in ``test_map_format.py``."""
+``tests/browser/test_rescue_editor_parity.py``, the document's own rules in ``test_map_format.py``."""
 
 import json
 import re
@@ -10,13 +10,12 @@ from django.urls import reverse
 
 from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
+from rescue.maps import checks, targets_pdf
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
-from rescue.maps import targets_pdf
 from rescue.maps.checks import check_maze
 from rescue.maps.taps import judge_taps
 from rescue.rules import library
-from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueStageRules
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
 from rescue.tests.line_map_helpers import line_doc
@@ -35,8 +34,12 @@ MAZE_GRAPH = next(
 HARMED, STABLE, FAKE = list("BYYYY"), list("GYYYY"), list("BBYYY")
 
 
-def problems(document, layout=None, graph=None):
-    return {p.code: p for p in check_maze(document, layout, graph)}
+#: A stage's own copy of the ramp: another id, the same link.
+RAMP_2 = {**seed_types("maze")["ramp"], "id": "ramp-2", "name": "Ramp 2"}
+
+
+def problems(document, graph=None):
+    return {p.code: p for p in check_maze(document, graph)}
 
 
 # --- the checks --------------------------------------------------------------------------------
@@ -77,8 +80,15 @@ def test_every_tile_the_walls_cut_off_is_named_by_the_one_problem():
             ),
             ("1,0,0", "2,0,0"),
         ),
+        (
+            maze_document(
+                placed=[("ramp-2", 1, 0, 0), ("phi", 1, 0, 0, "north")],
+                types=[*seed_types("maze").values(), RAMP_2],
+            ),
+            ("1,0,0",),
+        ),
     ],
-    ids=["own black tile", "own floor change", "blue tile across the edge"],
+    ids=["own black tile", "own floor change", "blue tile across the edge", "duplicated ramp"],
 )
 def test_a_victim_on_or_next_to_a_forbidden_tile_names_both_tiles(document, tiles):
     found = problems(document)["victim-forbidden"]
@@ -120,18 +130,19 @@ def test_a_cognitive_target_says_what_its_rings_make_it(attrs, expected):
     ("league_type", "placed", "refused"),
     [
         ("entry", ("ramp", 1, 0, 0), True),
+        ("entry", ("ramp-2", 1, 0, 0), True),
         ("entry", ("phi", 1, 0, 0, "north"), True),
         ("entry", ("checkpoint", 1, 0, 0), False),
         ("standard", ("ramp", 1, 0, 0), False),
     ],
 )
 def test_entry_refuses_elevated_terrain_and_victims(league_type, placed, refused):
-    document = maze_document(league_type=league_type, placed=[placed])
+    types = [*seed_types("maze").values(), RAMP_2]
+    document = maze_document(league_type=league_type, placed=[placed], types=types)
     assert ("entry-refused" in problems(document)) is refused
 
 
 def test_a_placed_type_linked_to_an_input_the_rules_do_not_have_is_a_note():
-    layout = starter(MAZE_GRAPH)
     mystery = {
         "id": "mystery",
         "name": "Mystery",
@@ -141,10 +152,10 @@ def test_a_placed_type_linked_to_an_input_the_rules_do_not_have_is_a_note():
     document = maze_document(
         placed=[("mystery", 1, 0, 0)], types=[*seed_types("maze").values(), mystery]
     )
-    found = {p.code: p for p in check_maze(document, layout, MAZE_GRAPH)}["input-removed"]
+    found = problems(document, MAZE_GRAPH)["input-removed"]
     assert (found.level, found.element, found.tiles) == ("note", "mystery@1,0,0#0", ())
     assert found.tile == "1,0,0"
-    assert "input-removed" not in {p.code for p in check_maze(document, None, None)}
+    assert "input-removed" not in problems(document)
 
 
 # --- what the judge taps ----------------------------------------------------------------------
@@ -159,7 +170,7 @@ def test_a_placed_type_linked_to_an_input_the_rules_do_not_have_is_a_note():
 def test_a_victim_pays_by_the_tile_type_the_walls_give_it(spot, tile_kind, points, other_points):
     """In a 5 x 5 maze with the start in a corner the ring of tiles is linear, the middle floats."""
     document = maze_document(size=(5, 5, 1), placed=[("phi", *spot, 0, "north")])
-    (row,) = judge_taps(document, starter(MAZE_GRAPH), MAZE_GRAPH, "maze")["victims"]
+    (row,) = judge_taps(document, MAZE_GRAPH)["victims"]
     assert (row["tile"], row["edge"], row["name"]) == (
         f"{spot[0]},{spot[1]},0",
         "north",
@@ -174,15 +185,14 @@ def test_a_victim_pays_by_the_tile_type_the_walls_give_it(spot, tile_kind, point
 
 def test_placed_checkpoints_are_counted_and_an_unscorable_victim_shows_no_points():
     document = maze_document(placed=[("checkpoint", 0, 0, 0), ("phi", 1, 0, 0, "north")])
-    layout = starter(MAZE_GRAPH)
-    assert {t["id"]: t["count"] for t in judge_taps(document, layout, MAZE_GRAPH, "maze")["types"]}[
+    assert {t["id"]: t["count"] for t in judge_taps(document, MAZE_GRAPH)["types"]}[
         "in_checkpoint"
     ] == 1
     without_victims = {
         **MAZE_GRAPH,
         "nodes": [n for n in MAZE_GRAPH["nodes"] if n["id"] != "in_victims"],
     }
-    unsure = judge_taps(document, layout, without_victims, "maze")
+    unsure = judge_taps(document, without_victims)
     assert [r["points"] for r in unsure["victims"]] == [None]
 
 
@@ -298,8 +308,6 @@ def test_the_preview_refuses_a_document_off_the_map_with_the_format_sentence(
 def test_the_maximum_and_the_route_problems_join_the_cards_when_they_exist(
     host_client, tournament, monkeypatch
 ):
-    from rescue.maps.checks import MapProblem
-
     class Gone(Exception):
         pass
 
@@ -312,9 +320,11 @@ def test_the_maximum_and_the_route_problems_join_the_cards_when_they_exist(
     monkeypatch.setattr(map_elements, "maximum_score", maximum)
     monkeypatch.setattr(map_elements, "MaximumScoreError", Gone)
     monkeypatch.setattr(
-        map_elements,
+        checks,
         "maze_path_problems",
-        lambda *a, **k: [MapProblem("note", "far", "Tile 2 is far.", "2,0,0", tiles=("2,0,0",))],
+        lambda *a, **k: [
+            checks.MapProblem("note", "far", "Tile 2 is far.", "2,0,0", tiles=("2,0,0",))
+        ],
     )
     _stage, _map, url, resp = maze_page(host_client, tournament)
     cards = resp.context["cards"]

@@ -1,5 +1,5 @@
 """The map editor core on the Maze page, in a real browser: what only a browser sees. Placement rules are
-``rescue/tests/test_maze_placement.py``'s, the checks ``rescue/tests/test_map_builder_maze.py``'s;
+``test_rescue_editor_parity.py``'s, the checks ``rescue/tests/test_map_builder_maze.py``'s;
 here the mouse and keys do the editing and the page is read. One test a tool or part of the page,
 stages in order on one loaded map."""
 

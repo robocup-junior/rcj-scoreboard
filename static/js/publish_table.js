@@ -12,7 +12,7 @@
 
   // One place that reads the ticks: the apply button, and each section header (ticked when all
   // its matches are, half-way when some are).
-  // D-V1-15: an action that replaces what teams see says what it replaces, with the names.
+  // An action that replaces what teams see says what it replaces, with the names.
   function names(list) {
     var labels = list.map(function (c) { return c.dataset.label; });
     return labels.length > 8 ? labels.slice(0, 8).join(", ") + " and " + (labels.length - 8) + " more" : labels.join(", ");
@@ -98,8 +98,7 @@
     e.preventDefault();
     start = { x: e.clientX, y: e.clientY };
     shift = e.shiftKey || e.ctrlKey || e.metaKey;
-    box = document.createElement("div");
-    box.className = "publish-areasel";
+    box = rcj.el("div", { class: "publish-areasel" });
     document.body.appendChild(box);
     if (form.setPointerCapture) form.setPointerCapture(e.pointerId);
   });
@@ -122,6 +121,5 @@
   form.addEventListener("pointercancel", function () { setArea(false); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && areaOn) setArea(false); });
 
-  window.rcjPublishTable = { boxes: boxes, sync: sync };
   sync();
 })();

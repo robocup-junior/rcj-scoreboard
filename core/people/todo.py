@@ -1,43 +1,31 @@
-"""The volunteer to-dos of the tournament's list (Shape 9): one item for each application that
-waits for the viewer's decision, each enquiry that waits for a reply, each rejection notice
-nobody has sent, each request to retract an application, each accepted volunteer whose
-changed application nobody has looked at, each bed whose hand-picked or confirmed block no
-longer matches its volunteer's roles, and each accepted volunteer who does not meet what one of
-their roles asks for.
-
-An item is made only for a viewer who may act on it, by the rules of the page that acts on it:
+"""The volunteer to-dos of the tournament's list. An item is made only for a viewer who may act on
+it, by the rules of the page that acts on it:
 
 - applications: the Waiting ones they may approve, and the Held ones they may confirm
-  (``core.people.approvers.awaiting_approval``, as the approvers' daily digest counts them);
+  (``core.people.approvers.Approver.awaiting``, as the approvers' daily digest counts them);
 - enquiries: those they see on the Enquiries page (``core.enquiries.access``) that wait for an
   answer, marked with whom they are assigned to;
-- rejection notices: those of applicants they approve for (``approver_sides``), who handle them;
+- rejection notices nobody has sent: those of applicants they approve for;
 - requests to retract: for those who may delete the application (the organizers);
-- changed applications: those of accepted volunteers they decide on, as approvers
-  (``decidable_applications``), who settle the change on the Accepted tab;
-- bed blocks: for the LOC (``core.people.accommodation.confirm_side``), whose domain the beds
-  are, each bed it has yet to decide or has confirmed that a role change left in a block none
-  of the roles names (``core.people.accommodation.beds_astray``);
+- changed applications of accepted volunteers: for their approvers, who settle the change on the
+  Accepted tab;
+- bed blocks: for the LOC, each bed a role change left in a block none of the volunteer's roles
+  names (``core.people.accommodation_beds.beds_astray``);
 - unmet requirements: for the organizers, and a sport's committee for its sport's roles; one
   item per person (``core.people.role_shortfalls``, which also draws the "!" after the name).
 
 Each item is due by the tournament's response time for its kind (``core.people.response_times``);
-a held application is due when its hold ends, a bed block has no due time (nothing records
-when the role changed), and neither has an unmet requirement (accepting it is fine). A dismissal
-is stored per viewer
-(``TodoItem.covers``): an organizer's dismissal hides nothing from a committee. A committee
-dismisses only unmet requirements; the rest are the organizers' to dismiss. A dismissed
-enquiry comes back when the asker writes again. ``core.setup.todo.tournament_todo`` adds the
-items to those no single league owns; the dashboard's ``?todo=`` filter picks one of
-:data:`CATEGORIES`. A dismissed bed block comes back when the roles name other blocks, and a
-dismissed unmet requirement when the requirement or the person's value changes or another role
-falls short.
+a held application when its hold ends. A bed block and an unmet requirement have no due time.
+
+A dismissal is stored per viewer (``TodoItem.covers``): an organizer's hides nothing from a
+committee, which dismisses only unmet requirements. What an item covers says when a dismissed one
+comes back: the asker of an enquiry wrote again, the roles name other blocks, the requirement or
+the person's value changed or another role falls short.
 
 Each item counts for the leagues of its application (``TodoItem.leagues``, the dashboard's tags
 and League filter): those the wishes name and every league of a sport they name without one of
-its leagues (a Referee wish: Soccer). A changed application also counts for the leagues wished
-for when it was accepted. An enquiry about a league counts for that sport's leagues; any other
-counts for the whole tournament. An unmet requirement counts for its roles' leagues.
+its leagues. An enquiry about a league counts for that sport's leagues, any other for the whole
+tournament.
 
 A new kind of item is a source function in :data:`_SOURCES`, an entry in :data:`CATEGORIES`, and
 its response time (``core.people.response_times.KINDS``) when something dates it.
@@ -46,7 +34,7 @@ its response time (``core.people.response_times.KINDS``) when something dates it
 from __future__ import annotations
 
 from datetime import datetime
-from functools import cache, cached_property, partial
+from functools import cached_property
 from hashlib import sha256
 
 from django.db.models import F, Max, Q, Value
@@ -54,20 +42,16 @@ from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce
 from django.urls import reverse
 
+from core.calendar.hours import day_label
 from core.enquiries import access
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.models import League
 from core.people import response_times
-from core.people.accommodation import astray_where, beds_astray, confirm_side
+from core.people.accommodation import confirm_side
+from core.people.accommodation_beds import astray_where, beds_astray
 from core.people.applications import decidable_applications
 from core.people.approval_models import Side
-from core.people.approvers import (
-    approver_sides,
-    approves_any,
-    awaiting_approval,
-    group_sides,
-    waiting_applications,
-)
+from core.people.approvers import Approver, waiting_applications
 from core.people.models import Person, share_leagues
 from core.people.rejection_notice import open_rejection_notices
 from core.people.role_shortfalls import RoleShortfalls
@@ -133,10 +117,7 @@ class _Viewer:
         #: The Volunteer applications pages need ``staff.grant``; an approval group member
         #: decides on the dashboard instead.
         self.lists = Cap.STAFF_GRANT in ctx.staff.caps()
-        self.groups = cache(partial(group_sides, ctx.user, ctx.tournament))
-        # Most staff (scorers, referees) approve nothing: the approvers' sources load nothing
-        # for them.
-        self.approver = approves_any(ctx.staff, self.groups)
+        self.approver = Approver(ctx.user, ctx.tournament, ctx.staff)
         self.tournament = ctx.tournament
 
     def url(self, name: str, **kwargs) -> str:
@@ -222,8 +203,7 @@ def _due(ctx: TodoContext, kind: str, since: datetime | None) -> datetime | None
 
 
 def _day(ctx: TodoContext, when: datetime) -> str:
-    local = when.astimezone(ctx.tz)
-    return f"{local:%a} {local.day} {local:%b}"
+    return day_label(when.astimezone(ctx.tz))
 
 
 #: The user fields :func:`_name` reads.
@@ -235,12 +215,10 @@ def _name(user) -> str:
 
 
 def _applications(ctx: TodoContext, viewer: _Viewer):
-    if not viewer.approver:
-        return
+    if not viewer.approver.approves_any:
+        return  # most staff (scorers, referees): nothing is loaded for them
     waiting, holders = waiting_applications(ctx.tournament)
-    for person in awaiting_approval(
-        viewer.user, ctx.tournament, ctx.staff, waiting, holders, ctx.now
-    ):
+    for person in viewer.approver.awaiting(waiting, holders, ctx.now):
         held = person.status == Person.Status.HELD
         tab = "applications_held" if held else "applications"
         applied = f"Applied {_day(ctx, person.applied_at)}. " if person.applied_at else ""
@@ -320,8 +298,8 @@ def _enquiries(ctx: TodoContext, viewer: _Viewer):
 
 
 def _notices(ctx: TodoContext, viewer: _Viewer):
-    if not viewer.approver:
-        return
+    if not viewer.approver.approves_any:
+        return  # most staff (scorers, referees): nothing is loaded for them
     notices = list(
         open_rejection_notices(ctx.tournament)
         .select_related("person__join_link", "skipped_by", "skip_asked")
@@ -329,9 +307,7 @@ def _notices(ctx: TodoContext, viewer: _Viewer):
     )
     share_leagues((notice.person for notice in notices), ctx.tournament)
     for notice in notices:
-        if not approver_sides(
-            viewer.user, ctx.tournament, ctx.staff, notice.person, groups=viewer.groups
-        ):
+        if not viewer.approver.sides(notice.person):
             continue
         yield (
             notice.created_at,
@@ -392,7 +368,7 @@ def _retractions(ctx: TodoContext, viewer: _Viewer):
 
 
 def _changes(ctx: TodoContext, viewer: _Viewer):
-    if not (viewer.approver and viewer.lists):
+    if not (viewer.approver.approves_any and viewer.lists):
         return  # the Accepted tab settles a change
     # A cheap superset of the changed ones; decidable_applications tells them for sure. Referee
     # answers that differ from the decided copy hold every open referee row, also one whose change
@@ -408,11 +384,9 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
         .exclude(user=viewer.user)
         .order_by("pk")
     )
-    for person in decidable_applications(viewer.user, ctx.tournament, ctx.staff, changed):
+    for person in decidable_applications(viewer.approver, changed):
         # The approvers settle a change; a fellow volunteer (who never vetoes) is not asked to.
-        if not person.updated or not approver_sides(
-            viewer.user, ctx.tournament, ctx.staff, person, groups=viewer.groups
-        ):
+        if not person.updated or not viewer.approver.sides(person):
             continue
         what = [
             label
@@ -423,7 +397,7 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
             )
             if shown
         ]
-        # A change made before its time was kept (migration 0012) counts from the decision.
+        # A change with no time of its own counts from the decision.
         fallback = person.decided_at or person.applied_at
         times = [
             when or fallback

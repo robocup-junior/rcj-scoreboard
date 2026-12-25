@@ -57,6 +57,11 @@ def test_unknown_effects_field_kinds_and_their_keys_are_kept():
         ({"link": {"values": {}}}, "a link needs the id of a rule set input"),
         ({"link": {"input": "i", "values": {"k": {"a": 1}}}}, "values a link fixes"),
         ({"effects": {"no_entry": "yes"}}, "effects are yes or no by name"),
+        ({"name": "a\x00b"}, "name has a character that can't be stored"),
+        ({"link": {"input": "i", "values": {"\ud800": 1}}}, "values a link fixes"),
+        ({"effects": {"\ud800": True}}, "effects are yes or no by name"),
+        ({"fields": [{"key": "a", "kind": "\x00"}]}, "needs a kind"),
+        ({"fields": [{"key": "a", "kind": "choice", "options": ["\ud800"]}]}, "list of options"),
         (
             {"icon": {"kind": "svg", "value": "<svg><script>x()</script></svg>"}},
             "not an SVG drawing",

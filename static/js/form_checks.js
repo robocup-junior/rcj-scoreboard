@@ -14,7 +14,7 @@
 //   Rules inside a hidden element are skipped. The first failing field gets the focus.
 //
 // The check runs on the click of the submit button, before any confirmation question
-// (confirm_forms.js), so nothing is asked about a post that cannot go through.
+// (page_behaviours.js), so nothing is asked about a post that cannot go through.
 (function () {
   "use strict";
 
@@ -62,12 +62,8 @@
 
   function show(rule) {
     clear(rule);
-    var box = document.createElement("div");
-    box.className = "invalid-feedback d-block";
-    box.setAttribute("role", "alert");
-    box.setAttribute("data-check-error", "");
-    box.textContent = rule.getAttribute("data-check-message") || "Check this.";
-    rule.insertAdjacentElement("afterend", box);
+    rule.insertAdjacentElement("afterend", rcj.el("div", { class: "invalid-feedback d-block", role: "alert", "data-check-error": true },
+      rule.getAttribute("data-check-message") || "Check this."));
     rule.setAttribute("aria-invalid", "true");
   }
 
@@ -118,9 +114,7 @@
     var form = event.target.closest && event.target.closest("form[data-checks]");
     if (form) dim(form);
   });
-  document.addEventListener("content:swapped", dimAll);
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", dimAll);
-  else dimAll();
+  rcj.onContent(dimAll);
 
   // A fixed field clears its message at once.
   document.addEventListener("change", function (event) {

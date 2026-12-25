@@ -1,8 +1,35 @@
-{% extends "documents/_site_frame.html" %}
-
+{% extends "library/site.html" %}
+{% load ui picklist_tags form_extras %}
+{# The site library of inspection checklists. #}
 {% block page_title %}Checklist templates · {% endblock %}
 {% block tournament_heading %}Checklist templates{% endblock %}
 
-{% block tournament_content %}
-{% include "inspection/_checklist_list.html" with type_scope=None %}
+{% block tools %}
+{% card title="Library tools" %}
+  <div class="d-flex flex-wrap gap-4 align-items-end">
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end" aria-label="New template">{% csrf_token %}
+      <input type="hidden" name="action" value="create">
+      <div><label class="form-label" for="new-checklist-name">New template</label>
+        <input type="text" class="form-control" id="new-checklist-name" name="name" maxlength="100" placeholder="Name"></div>
+      <div><div class="form-label">For</div>
+        {% with choices=new_for_choices|as_choices %}{% picklist "league_type" choices selected=choices.0.0 single=True submit=False label="For" id="new-checklist-for" %}{% endwith %}</div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">Create template</button>
+    </form>
+    {% post_button "Load the RCJ templates" action="load_bundled" toolbar=True %}
+  </div>
+  <p class="muted mt-3 mb-0">"Load the RCJ templates" imports the set that ships with the app. Loading again restores the library's own items; tournament copies are never changed.</p>
+{% endcard %}
 {% endblock %}
+{% block filters %}{% include "_saved_filter_bar.html" with controls="inspection/_checklist_filter_controls.html" live=1 %}{% endblock %}
+{% block intro %}The site library (site admins only). Organizers copy checklists into their tournament and edit the copies; editing a checklist here never changes a copy or a recorded inspection.{% endblock %}
+{% block table_label %}Checklist templates{% endblock %}
+{% block heads %}<th>Sport</th><th>Items</th><th>Copies</th>{% endblock %}
+{% block cells %}
+          <td>{{ row.row.get_sport_display }}</td>
+          <td>{{ row.row.item_count }}</td>
+          <td>{{ row.row.copy_count }}</td>
+{% endblock %}
+{% block delete %}
+            {% post_button "Delete" "inspection:library_delete" row.row.pk confirm="Delete {{ row.row.name }}? Tournament copies made from it stay as they are; they only lose their Update from library. This cannot be undone." confirm_label="Delete the template" danger=True %}
+{% endblock %}
+{% block empty %}{% card_empty "The library is empty. Load the RCJ templates to start." %}{% endblock %}

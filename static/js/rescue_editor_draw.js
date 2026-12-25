@@ -9,17 +9,10 @@
   "use strict";
 
   const E = (root.RCJEditor = root.RCJEditor || {});
-  const NS = "http://www.w3.org/2000/svg";
   const TILE_MM = 300;
   const MARKER_MM = 25;
 
-  function svg(name, attrs, parent, text) {
-    const node = document.createElementNS(NS, name);
-    Object.keys(attrs || {}).forEach((k) => node.setAttribute(k, attrs[k]));
-    if (text !== undefined) node.textContent = text;
-    if (parent) parent.appendChild(node);
-    return node;
-  }
+  const svg = rcj.svg;
 
   // The circle arc a -> b -> c: centre, radius, how it turns.
   function arcGeom(a, b, c) {
@@ -186,5 +179,5 @@
     return g;
   }
 
-  E.draw = { svg, shapeD, design, placement, face, rings, icon, glyph, dial, isSmiley, ringsField, initials, TILE_MM };
+  E.draw = { design, placement, face, rings, icon, glyph, dial, isSmiley, ringsField, initials, TILE_MM };
 })(this);

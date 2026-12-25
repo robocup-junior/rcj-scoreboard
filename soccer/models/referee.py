@@ -2,16 +2,13 @@
 
 from decimal import Decimal
 
-from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.signals import m2m_changed
-from django.dispatch import receiver
 from django.utils import timezone as dj_timezone
 
-from core.activity.audit import created_changes, log_bulk, not_yet_logged
-from core.affiliation import home_region, validate_organizations, validate_regions
+from core.affiliation import validate_organizations, validate_regions
+from core.models.guards import foreign_errors
 from soccer.models.match import Match
 
 #: The default "experienced" level. The live value is per tournament: ``soccer.referees.experience``.
@@ -69,7 +66,7 @@ class Referee(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        # nulls_last pinned explicitly so SQLite and PostgreSQL order alike.
+        # nulls_last: PostgreSQL puts no level first when descending.
         ordering = [
             models.F("experience_level").desc(nulls_last=True),
             "person__last_name",
@@ -89,17 +86,8 @@ class Referee(models.Model):
 
     def clean(self):
         super().clean()
-        if (
-            self.person_id is not None
-            and self.tournament_id is not None
-            and self.person.tournament_id != self.tournament_id
-        ):
-            raise ValidationError({"person": "Person must belong to the same tournament."})
-
-    @property
-    def home_region(self) -> str:
-        """The first listed region, used for grouping and counting ("" when none)."""
-        return home_region(self.regions)
+        if errors := foreign_errors(self, person="Person must belong to the same tournament."):
+            raise ValidationError(errors)
 
     @property
     def is_experienced(self) -> bool:
@@ -188,9 +176,9 @@ class RefereeTeamConflict(models.Model):
 
 
 class MatchReferee(models.Model):
-    """``clean()`` also runs from ``save()`` and the M2M ``pre_add`` signal.
+    """A referee on a match. ``clean()`` also runs from ``save()``; the pages write in bulk.
 
-    ``soccer.schedule.occupancy._ref_eligible_for_slot`` mirrors its rules.
+    ``soccer.schedule.occupancy.may_officiate`` applies the same rules in memory.
     """
 
     class Role(models.TextChoices):
@@ -246,6 +234,8 @@ class MatchReferee(models.Model):
     def _first_problem(self) -> tuple[str, str] | None:
         if self.match_id is None or self.referee_id is None:
             return None
+        from soccer.referees.assignments import conflict_label, has_covering_availability
+
         match, referee = self.match, self.referee
         assign = "before a referee can be assigned."
         if match.scheduled_start is None:
@@ -274,64 +264,6 @@ class MatchReferee(models.Model):
         if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
             league = match.stage.league
             return "referee", f"Referee is not eligible to officiate this league ({league})."
-        if conflict := team_conflict_message(referee, match):
-            return "referee", conflict
+        if conflict := conflict_label(referee, match):
+            return "referee", f"Referee has a {conflict}."
         return None
-
-
-def has_covering_availability(referee, match) -> bool:
-    """True if one availability window spans the whole (scheduled) match."""
-    from soccer.schedule.timing import effective_match_duration
-
-    end = match.scheduled_start + effective_match_duration(match)
-    return referee.person.availability.filter(
-        starts_at__lte=match.scheduled_start, ends_at__gte=end
-    ).exists()
-
-
-def conflict_of_interest_label(match, conflicted) -> str | None:
-    """The one wording of the conflict rule; see :func:`soccer.referees.conflicts.label`."""
-    from soccer.referees.conflicts import label
-
-    return label(match, conflicted)
-
-
-def team_conflict_message(referee, match) -> str | None:
-    """Why ``referee`` may not take ``match`` (recorded, same organization or same region)."""
-    from soccer.referees.conflicts import conflict_map
-
-    team_ids = [tid for tid in (match.home_team_id, match.away_team_id) if tid is not None]
-    found = conflict_map(
-        [referee.pk], team_ids, tournament_id=match.stage.league.tournament_id
-    ).get(referee.pk, {})
-    label = conflict_of_interest_label(match, found)
-    return f"Referee has a {label}." if label else None
-
-
-@receiver(m2m_changed, sender=MatchReferee)
-def _validate_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **kwargs):
-    """``match.referees.add`` / ``referee.matches.add`` bypass ``save()``; validate here."""
-    if action != "pre_add" or not pk_set:
-        return
-    if reverse:
-        for m in Match.objects.filter(pk__in=pk_set).select_related("stage__league"):
-            MatchReferee(match=m, referee=instance).clean()
-    else:
-        for r in Referee.objects.filter(pk__in=pk_set):
-            MatchReferee(match=instance, referee=r).clean()
-
-
-@receiver(m2m_changed, sender=MatchReferee)
-def _log_matchreferee_m2m_add(sender, instance, action, pk_set, reverse, **kwargs):
-    """The add writes its rows with ``bulk_create``, which skips auditlog: log each one.
-
-    Removes need nothing: they delete the rows one by one, with signals.
-    """
-    if action != "post_add" or not pk_set:
-        return
-    rows = (
-        MatchReferee.objects.filter(referee=instance, match_id__in=pk_set)
-        if reverse
-        else MatchReferee.objects.filter(match=instance, referee_id__in=pk_set)
-    )
-    log_bulk(not_yet_logged(rows), action=LogEntry.Action.CREATE, changes_for=created_changes)

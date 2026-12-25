@@ -1,20 +1,19 @@
 """Demo team interviews for a tournament's soccer and rescue leagues (DEBUG only)."""
 
-from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
 from core.activity.audit import audit_context
-from core.models import League, Tournament, User
+from core.management.demo import DemoCommand
+from core.models import User
 from core.people.service import grant_permission
 from core.roles import interviewer_role
+from documents.rubric import sync_rubric
 from interviews.assign import apply_proposal, build_proposal
 from interviews.models import Interview, InterviewQuestion, InterviewScore, InterviewTemplate
-from interviews.templates_lib import add_interview
+from interviews.templates_lib import new_interview
 
 DEMO_MARKER = {"seed_interviews_demo": True}
-SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
 TEMPLATE_NAME = "Demo team interview"
 RUBRIC = [
     {
@@ -37,34 +36,22 @@ RUBRIC = [
 ]
 
 
-class Command(BaseCommand):
+class Command(DemoCommand):
     help = "Add demo interviews, interviewers and scores to the soccer and rescue leagues."
 
-    def add_arguments(self, parser):
-        parser.add_argument("--slug", required=True, help="Tournament slug.")
-        parser.add_argument("--force", action="store_true", help="Allow running with DEBUG off.")
-
-    def handle(self, *args, slug, force, **options):
-        if not settings.DEBUG and not force:
-            raise CommandError(
-                "Refusing to seed demo data while DEBUG is off (production?). "
-                "Pass --force if you really mean it."
-            )
-        tournament = Tournament.objects.filter(slug=slug).first()
-        if tournament is None:
-            raise CommandError(f"No tournament with slug {slug!r}.")
-        if tournament.is_archived:
-            raise CommandError(f"Tournament {slug!r} is archived and read-only.")
+    def seed(self, tournament):
         with transaction.atomic(), audit_context(additional_data=DEMO_MARKER):
             template, _ = InterviewTemplate.objects.get_or_create(
                 tournament=tournament, name=TEMPLATE_NAME, defaults={"rubric": RUBRIC}
             )
-            for sport in SPORTS:
+            for sport in self.sports:
                 self._interviewers(tournament, sport)
-            for league in tournament.leagues.filter(league_type__in=SPORTS).order_by("order", "pk"):
-                interview = Interview.objects.filter(league=league).first() or add_interview(
-                    league, template
-                )
+            for league in self.leagues(tournament):
+                interview = Interview.objects.filter(league=league).first()
+                if interview is None:
+                    interview = new_interview(league, template)
+                    interview.save()
+                    sync_rubric(interview, template.rubric)
                 assigned = apply_proposal(interview, build_proposal(interview))
                 scored = self._scores(interview)
                 self.stdout.write(f"  {league.abbrev}: {assigned} assignments, {scored} scores")

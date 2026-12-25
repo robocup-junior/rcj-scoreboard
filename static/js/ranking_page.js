@@ -25,16 +25,8 @@
     form.setAttribute("data-rank-stale", "");
     // Soccer scores are outside the form, linked to it by their form attribute.
     Array.from(form.elements).forEach(function (field) { field.disabled = true; });
-    var link = document.createElement("a");
-    link.href = window.location.href;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.textContent = "Open latest version in a new tab";
-    var warning = document.createElement("div");
-    warning.className = "alert alert-danger";
-    warning.setAttribute("role", "alert");
-    warning.append(message + " ", link);
-    form.append(warning);
+    form.append(rcj.el("div", { class: "alert alert-danger", role: "alert" }, message + " ",
+      rcj.el("a", { href: window.location.href, target: "_blank", rel: "noopener" }, "Open latest version in a new tab")));
   }
 
   async function save(form) {
@@ -49,28 +41,16 @@
     }
     dirty.add(form);
     saving.add(form);
-    var response, data;
-    try {
-      response = await fetch(form.getAttribute("action") || window.location.href, {
-        method: "POST",
-        body: body,
-        credentials: "same-origin",
-        headers: { Accept: "application/json", "X-CSRFToken": window.rcj.csrf(), "X-Requested-With": "fetch" },
-      });
-      data = await response.json();
-    } catch (error) {
-      window.rcj.toast("Could not save.", { level: "error" });
-      return;
-    } finally {
-      saving.delete(form);
-    }
+    var answer = await rcj.api.post(form.getAttribute("action") || window.location.href, body);
+    var data = answer.body;
+    saving.delete(form);
     if (!root.isConnected) return;
     var edited = serialize(new FormData(form)) !== key;
-    if (!response.ok) {
+    if (!answer.ok) {
       if (data.stale) conflict(form, data.error);
-      else if (response.status === 400 && edited) {
+      else if (answer.status === 400 && edited) {
         if (!timers.has(form)) save(form);
-      } else window.rcj.toast(data.error || "Could not save.", { level: "error" });
+      } else rcj.toast(data.error || "Could not save.", { level: "error" });
       return;
     }
     Object.entries(data.tokens || {}).forEach(function (pair) {
@@ -83,8 +63,8 @@
       return;
     }
     dirty.delete(form);
-    window.rcj.toast(data.message || "Saved", { level: "success" });
-    if (canRedraw()) window.rcj.refresh(canRedraw);
+    rcj.toast(data.message || "Saved", { level: "success" });
+    if (canRedraw()) rcj.refresh(canRedraw);
   }
 
   function formOf(event) {

@@ -11,7 +11,7 @@ from core.tests.factories import (
     TeamFactory,
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
-from soccer.fixtures import generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.standings_views_helpers import completed, entered_teams, leaf_url
@@ -207,7 +207,7 @@ def _played_final(public_tournament, *, finish=True):
     SoccerStageConfigFactory(stage=stage, se_bracket_size=2)
     for seed, name in enumerate(("Alpha", "Beta"), start=1):
         StageEntryFactory(stage=stage, team=TeamFactory(league=stage.league, name=name), seed=seed)
-    (final,) = generate_single_elim(stage)
+    (final,) = generate_fixtures(stage)
     if finish:
         report_match(final, 3, 1)
     return stage

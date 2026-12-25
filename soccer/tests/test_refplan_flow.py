@@ -31,6 +31,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     SoccerStageConfigFactory,
 )
+from soccer.tests.scheduling_helpers import with_referees
 from tests.facets import facet, patched
 from tests.helpers import race
 
@@ -40,7 +41,8 @@ FILL, REPLAN = RefereePlanDraft.Mode.FILL, RefereePlanDraft.Mode.REPLAN
 
 
 @pytest.fixture
-def world(tournament, league, stage):
+def world(tournament, league, stage, monkeypatch):
+    monkeypatch.setattr(solve, "WORKERS", 1)  # the same plan whatever the machine
     SoccerStageConfigFactory(stage=stage)
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     day = datetime.datetime.combine(tournament.start_date, datetime.time(9, 0), tzinfo=tz)
@@ -92,7 +94,7 @@ def _rows(match):
 def facet_a_plan_is_a_draft_that_applies_audited_once(world, host):
     match = world.match(0)
     ref = world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert draft.solver_status in ("OPTIMAL", "FEASIBLE")
     planned = draft.result["matches"][str(match.pk)]
     assert [a["referee"] for a in planned["add"]] == [ref.pk]
@@ -119,7 +121,7 @@ def facet_fill_never_touches_assigned_referees(world):
     MatchRefereeFactory(match=match, referee=kept)
     better = world.referee(4.5)
     world.referee(4.0)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     entry = draft.result["matches"][str(match.pk)]
     assert entry["remove"] == []
     assert kept.pk in [p["referee"] for p in entry["proposed"]]
@@ -135,7 +137,7 @@ def facet_replan_moves_unpinned_but_keeps_pinned_assignments(world, host):
     gone.person.availability.all().delete()  # neither can work any more
     pinned_gone.person.availability.all().delete()
     spare = world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
+    draft = run_plan(world.tournament, world.scope, REPLAN)
     first = draft.result["matches"][str(unpinned_match.pk)]
     second = draft.result["matches"][str(pinned_match.pk)]
     assert first["remove"] == [gone.pk] and [a["referee"] for a in first["add"]] == [spare.pk]
@@ -158,7 +160,7 @@ def facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(world, 
     changed, untouched = world.match(0), world.match(1)
     world.referee(3.5)
     world.referee(3.4)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     other = world.referee(2)
     assign_referee(changed, other, actor=host)
     outcome = apply_draft(draft, [changed.pk, untouched.pk], host)
@@ -170,7 +172,7 @@ def facet_a_match_changed_since_the_plan_is_refused_and_the_rest_applies(world, 
 def facet_a_referee_who_became_unavailable_is_rechecked_and_refused(world, host):
     match = world.match(0)
     ref = world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     ref.person.availability.all().delete()
     outcome = apply_draft(draft, [match.pk], host)
     assert outcome.applied == [] and outcome.refused
@@ -221,7 +223,7 @@ def facet_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host
 def facet_an_archived_tournament_refuses_the_apply_and_writes_nothing(world, host):
     match = world.match(0)
     world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     world.tournament.is_archived = True
     world.tournament.save()
     with pytest.raises(TournamentArchived):
@@ -236,7 +238,7 @@ def facet_conflicted_referees_are_never_proposed(world):
     team.save()
     conflicted = world.referee(5, organizations=["ada  school"])
     free = world.referee(1)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [free.pk]
     assert conflicted.pk not in {
         a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]
@@ -252,7 +254,7 @@ def facet_the_conflict_switch_is_respected(world):
     template = world.tournament.schedule_template
     template.conflict_rule_organization = False
     template.save()
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert draft.result["matches"][str(match.pk)]["add"]
 
 
@@ -262,7 +264,7 @@ def facet_an_understaffed_match_is_planned_short_with_a_warning(world):
     template.save()
     match = world.match(0)
     world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert draft.result["understaffed"] == [
         {"match": match.pk, "code": match.code, "have": 1, "need": 2}
     ]
@@ -272,7 +274,7 @@ def facet_an_understaffed_match_is_planned_short_with_a_warning(world):
 def facet_unrated_referees_are_called_out(world):
     world.match(0)
     world.referee(None)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert any("no experience level" in w for w in draft.result["warnings"])
 
 
@@ -300,16 +302,10 @@ def facet_only_the_last_five_drafts_are_kept(world):
     world.match(0)
     world.referee(3)
     for _ in range(RefereePlanDraft.KEEP + 1):
-        run_plan(world.tournament, world.scope, FILL, workers=1)
+        run_plan(world.tournament, world.scope, FILL)
     assert RefereePlanDraft.objects.filter(tournament=world.tournament).count() == 5
 
 
-PG_ONLY = pytest.mark.skipif(
-    connection.vendor != "postgresql", reason="advisory locks are PostgreSQL's"
-)
-
-
-@PG_ONLY
 def test_a_second_concurrent_solve_is_refused():
     other = connection.copy()
     try:
@@ -326,7 +322,6 @@ def test_a_second_concurrent_solve_is_refused():
 
 
 @pytest.mark.sweep
-@PG_ONLY
 def test_the_solve_lock_is_released_after_a_normal_run_and_after_an_error():
     with one_solve_at_a_time(98):
         pass
@@ -350,13 +345,12 @@ def _two_overlapping_matches_planned(world):
     first, second = world.match(0), world.match(0)  # the same slot
     world.referee(4)
     world.referee(3)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     planned = draft.result["matches"][str(first.pk)]["add"][0]["referee"]
     return first, second, draft, planned
 
 
 @pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
-@PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
     first, second, draft, planned = _two_overlapping_matches_planned(world)
@@ -373,7 +367,6 @@ def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
 
 
 @pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
-@PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
     first, second, draft, planned = _two_overlapping_matches_planned(world)
@@ -391,7 +384,6 @@ def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
 
 
 @pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
-@PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_refuses_a_match_that_auto_place_reset_while_it_waited(world):
     first, second, draft, _ = _two_overlapping_matches_planned(world)
@@ -399,21 +391,20 @@ def test_apply_refuses_a_match_that_auto_place_reset_while_it_waited(world):
         world.tournament,
         lambda: apply_draft(draft, [first.pk, second.pk], None),
         archive=False,
-        while_blocked=lambda: autoplace_stage(world.stage, n_referees_per_match=0, mode="reset"),
+        while_blocked=lambda: autoplace_stage(with_referees(world.stage, 0), mode="reset"),
     )
     assert outcome.applied == [] and len(outcome.refused) == 2
     assert not MatchReferee.objects.exists()
     assert Match.objects.get(pk=first.pk).scheduled_start is None
 
 
-@PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world):
     first, second, draft, _ = _two_overlapping_matches_planned(world)
     applied = []
     race(
         world.tournament,
-        lambda: autoplace_stage(world.stage, n_referees_per_match=0, mode="reset"),
+        lambda: autoplace_stage(with_referees(world.stage, 0), mode="reset"),
         archive=False,
         while_blocked=lambda: applied.append(apply_draft(draft, [first.pk, second.pk], None)),
     )
@@ -423,7 +414,6 @@ def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world)
 
 
 @pytest.mark.sweep
-@PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_apply_waits_for_an_archive_and_writes_nothing(world):
     first, _, draft, _ = _two_overlapping_matches_planned(world)
@@ -494,7 +484,7 @@ def facet_the_replan_page_asks_before_moving_referees(host_client, world):
     MatchRefereeFactory(match=match, referee=gone)
     gone.person.availability.all().delete()
     world.referee(3.5)
-    draft = run_plan(world.tournament, world.scope, REPLAN, workers=1)
+    draft = run_plan(world.tournament, world.scope, REPLAN)
     url = _url("referee_plan_apply", world.tournament, draft_pk=draft.pk)
     html = host_client.get(
         _url("referee_plan_preview", world.tournament, draft_pk=draft.pk)
@@ -601,7 +591,7 @@ def facet_matches_outside_the_chosen_scope_keep_their_referees_busy(world):
         referee=busy,
     )
     planned = world.match(0)  # the same slot, in the stage being planned
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     added = [a["referee"] for a in draft.result["matches"][str(planned.pk)]["add"]]
     assert added == [free.pk]
 
@@ -625,7 +615,7 @@ def facet_a_referee_on_a_calendar_item_or_judging_a_run_is_not_planned_then(worl
     judge.person.save()
     run = RescueRunFactory(stage=_run_stage(world.tournament), start_time=world.day)
     RunPerson.objects.create(run=run, user=judge.person.user)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [free.pk]
 
     staffed_by(free, "Briefing")  # since the plan
@@ -638,7 +628,7 @@ def facet_a_scope_with_too_many_matches_is_refused_with_advice(world, monkeypatc
     world.match(1)
     monkeypatch.setattr(solve, "MAX_SCOPE_MATCHES", 1)
     with pytest.raises(PlanTooBig, match="single day or a smaller stage"):
-        run_plan(world.tournament, world.scope, FILL, workers=1)
+        run_plan(world.tournament, world.scope, FILL)
     assert not RefereePlanDraft.objects.exists()
     response = host_client.post(
         _url("referee_plan", world.tournament),
@@ -658,7 +648,7 @@ def facet_the_planner_prefers_a_referee_who_wants_the_league_to_one_who_only_can
     only_can = world.referee(3)
     wants = world.referee(3)
     _only_can(only_can)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [wants.pk]
 
 
@@ -666,7 +656,7 @@ def facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world):
     match = world.match(0)
     only_can = world.referee(3)
     _only_can(only_can)
-    draft = run_plan(world.tournament, world.scope, FILL, workers=1)
+    draft = run_plan(world.tournament, world.scope, FILL)
     assert [a["referee"] for a in draft.result["matches"][str(match.pk)]["add"]] == [only_can.pk]
 
 

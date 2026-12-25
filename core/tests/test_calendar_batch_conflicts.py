@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from core import audience
+from core.audience import Audience, Directory
 from core.models import TeamEvent
 from core.team_events.service import TeamEventNeedsConfirmation
 from core.team_events.writes import probe_items, save_team_events
@@ -25,7 +25,7 @@ def test_batch_warns_about_its_own_proposals_before_writing(tournament, league):
         field = FieldFactory(tournament=tournament)
         data = {"name": "Interview", "kind": "interview"}
         if shared == "team":
-            data["audience"] = audience.from_values([f"t:{team.pk}"], tournament)
+            data["audience"] = Audience.from_values([f"t:{team.pk}"], Directory(tournament))
         if shared == "staff":
             data["staff_users"] = [UserFactory()]
         items = [
@@ -51,7 +51,7 @@ def test_adjacent_batch_items_do_not_need_confirmation(tournament, league):
     data = {
         "name": "Interview",
         "kind": "interview",
-        "audience": audience.from_values([f"t:{team.pk}"], tournament),
+        "audience": Audience.from_values([f"t:{team.pk}"], Directory(tournament)),
     }
     items = [
         {"start": at(tournament, 10, n), "end": at(tournament, 10, n + 10), "tables": []}

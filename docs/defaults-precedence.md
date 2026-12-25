@@ -1,16 +1,15 @@
 # Where a scheduling default comes from
 
 This page says which setting wins when the same scheduling value is set in more than
-one place. It describes the code as it is today (2026-11). It is for developers and
+one place. It is for developers and
 for organizers who want to know why a match has the length it has.
 
 ## The three places, from general to specific
 
-**1. Template.** A new tournament starts from a setup template. The standard one is
-`core/setup/setup_templates/rcj-standard.json` (soccer slot 40 minutes, grid start 09:00, one
-referee per match). `apply_template()` in `core/setup/apply_template.py` copies these values into
-the tournament's stored schedule template once, when the tournament is created. The
-template is not read again after that.
+**1. Template.** A new tournament starts from a setup template, `rcj-standard` (soccer slot 40
+minutes, grid start 09:00, one referee per match). `apply_template()` in
+`core/setup/apply_template.py` holds these values and copies them into the tournament's stored
+schedule template once, when the tournament is created. They are not read again after that.
 
 **2. Stored config.** This is what the resolvers read at run time, most general first:
 
@@ -47,7 +46,7 @@ Use these functions, not the fields, when you need an effective value.
 | Slot plus live clock for one match | `effective_match_timing(match)` in `soccer/schedule/timing.py` | Slot from `effective_match_duration`. If two periods plus half-time do not fit in a short slot, the period is shortened. |
 | Gap a team gets between two matches | `rest_gap(league)` in `soccer/schedule/timing.py` | Tournament `rest_threshold_minutes`; leagues and stages have no value of their own. |
 | Where the first slot of a day starts | `league_grid_anchor(league, window_starts)` in `soccer/schedule/timing.py`, which calls `resolve_anchor` in `soccer/schedule/grid.py` | League `grid_anchor`, then tournament `grid_anchor`, then the earliest field opening that day. |
-| Minimum referees per match | `referees_per_match_for(stage)` in `soccer/schedule/timing.py` | Stage `referees_per_match`, then tournament. Returns the value and where it came from. |
+| Minimum referees per match | `referees_needed(stage)` in `soccer/schedule/timing.py` (`referees_needed_by_stage(stages)` for many) | Stage `referees_per_match`, then tournament. |
 | Minimum and maximum referees for the planner | `referee_staffing_for(stage)` in `soccer/schedule/timing.py` | Minimum as above. Maximum: stage, then tournament, then minimum plus one. Never above 5. |
 
 `format_suggestion_inputs` in `core/views/league.py` repeats the slot chain for the format

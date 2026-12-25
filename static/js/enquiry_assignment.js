@@ -1,9 +1,8 @@
 // Keep the pick list's own search within the managers who can take this enquiry.
 // EnquiryUpdateForm checks the same choices on submission, with or without this script.
 document.addEventListener('DOMContentLoaded', () => {
-  const data = document.getElementById('assignee-scopes');
-  const scopes = JSON.parse(data.textContent);
-  const form = data.closest('form');
+  const scopes = rcj.data('assignee-scopes');
+  const form = document.getElementById('assignee-scopes').closest('form');
   const list = form.querySelector('#id_assignee');
   const scroll = list.querySelector('[data-pl-scroll]');
   const rows = [...scroll.querySelectorAll('[data-pl-row]')];

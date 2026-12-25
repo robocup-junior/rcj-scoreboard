@@ -6,8 +6,7 @@ declined people get nothing (:func:`held_permissions` is the one filter).
 
 Roles are given and taken by :func:`give_role` and :func:`take_role`, which also keep the
 reviewer rows (``documents.Reviewer``) in step. A person giving roles goes through the gate
-:func:`assignable_roles`: :func:`assign_role` and :func:`unassign_role` for one role,
-:func:`assign_roles` for the volunteer pages. Organizers (hosts, region admins, site admins)
+:func:`assignable_roles` in :func:`assign_roles`. Organizers (hosts, region admins, site admins)
 give every role; a sport committee the non-committee roles of its sport and general roles
 without a permission. Paths that limit roles themselves (default roles, a volunteer handing
 on a role they hold) call :func:`give_role` directly.
@@ -31,7 +30,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
@@ -41,7 +40,7 @@ from core.ids import parse_pk, parse_pks
 from core.people.models import REFEREE_WISH, Person, Role, RoleAssignment
 from core.people.referee_loss import check_referee_free
 from core.people.retract import clear_retraction_on_decline
-from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, SPORTS_ORDERED, Sport
+from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS, ROLES, Sport
 
 #: The name of the soccer role whose holders referee (``Role.is_referee``), named like the other
 #: Soccer roles ("Soccer: Robot inspector", ``core.roles.Role.display_label``): a built-in role
@@ -369,9 +368,8 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
     never copied. A referee without an experience level gets the one their ticked past
     tournaments suggest (``soccer.referees.experience.suggested_level``). Call it inside the
     caller's transaction."""
-    from auditlog.models import LogEntry
 
-    from core.activity.audit import created_changes, log_bulk
+    from core.activity.audit import log_created
     from core.people.referee_answers import answered_leagues, apply_answers
     from soccer.models import Referee, RefereeLeagueEligibility
     from soccer.referees.experience import fill_level_if_blank
@@ -399,9 +397,7 @@ def ensure_referee(person, *, leagues=None, wanted=None, actor=None):
             )
             for league in leagues
         )
-        log_bulk(
-            eligibilities, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes
-        )
+        log_created(eligibilities, actor=actor)
         apply_answers(referee)
     fill_level_if_blank(referee)
     return referee
@@ -470,10 +466,6 @@ def _snapshot(user, tournament):
     return staff_snapshot(user, tournament)
 
 
-def _committee_sports(snapshot) -> set[str]:
-    return {ROLES[key].sport for key in snapshot.grants if key in ROLES and ROLES[key].committee}
-
-
 def _keys_of(sports) -> list[str]:
     """The permission keys a committee of ``sports`` gives: its sports' non-committee sets."""
     return [key for key, preset in ROLES.items() if preset.sport in sports and not preset.committee]
@@ -489,7 +481,7 @@ def assignable_roles(user, tournament):
     snapshot = _snapshot(user, tournament)
     if snapshot.everything:
         return roles
-    sports = _committee_sports(snapshot)
+    sports = snapshot.managed_sports
     if not sports:
         return roles.none()
     return roles.filter(
@@ -502,7 +494,7 @@ def grantable_keys(user, tournament) -> frozenset[str]:
     snapshot = _snapshot(user, tournament)
     if snapshot.everything:
         return frozenset(ROLES)
-    return frozenset(_keys_of(_committee_sports(snapshot)))
+    return frozenset(_keys_of(snapshot.managed_sports))
 
 
 def may_edit_roles(user, tournament) -> bool:
@@ -583,26 +575,6 @@ def give_referee_role(referee, *, by) -> list[Role]:
     newly given (for the caller's one mail), else ``[]``."""
     role = referee_role(referee.tournament)
     return [role] if give_role(referee.person, role, by=by)[1] else []
-
-
-def _gate(person, role: Role, by) -> None:
-    if not assignable_roles(by, person.tournament).filter(pk=role.pk).exists():
-        raise PermissionDenied(f"You cannot give or take away {role.label}.")
-
-
-def assign_role(person, role: Role, *, by) -> bool:
-    """Give ``person`` the role ``role`` as ``by``, who must be able to
-    (:func:`assignable_roles`, else ``PermissionDenied``). False when they held it already.
-    Callers mail the new roles (:func:`core.mail.volunteer_texts.notify_grant`), once per save."""
-    _gate(person, role, by)
-    return give_role(person, role, by=by)[1]
-
-
-def unassign_role(person, role: Role, *, by) -> bool:
-    """Take ``role`` back from ``person`` as ``by``, through the gate of :func:`assign_role`.
-    False when they did not hold it."""
-    _gate(person, role, by)
-    return take_role(person, role)
 
 
 def grant_permission(user, tournament, key: str, *, by=None) -> tuple[RoleAssignment, bool]:
@@ -719,7 +691,7 @@ def group_options(options, leagues) -> list[RoleGroup]:
         groups.append(RoleGroup(GENERAL_GROUP_LABEL, None, by_group[None]))
     groups += [
         RoleGroup(sport.label, None, by_group[sport.value], sport=sport.value)
-        for sport in SPORTS_ORDERED
+        for sport in Sport.ordered()
         if sport.value in by_group
     ]
     groups += [

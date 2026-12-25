@@ -11,15 +11,17 @@ from core.models import TeamEvent
 from core.tests.factories import TeamFactory, make_event_block
 from soccer.schedule import problems as schedule_problems
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.report import UnplacedReason
 from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
     pending_match,
     scheduled_match,
+    with_referees,
 )
 from soccer.tests.team_event_scheduling_helpers import event, start_of
 from soccer.tests.team_event_scheduling_helpers import setup as setup
@@ -34,7 +36,7 @@ def _auto_place_goes_around_a_teams_event(setup):
     tournament, _league, stage, _pitch, team = setup
     event(tournament, (9, 0), (9, 25), teams=[team])
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=team.league))
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert start_of(match) == at(tournament, 9, 25)  # the 25-minute grid
 
 
@@ -43,7 +45,7 @@ def _a_draft_event_blocks_and_a_cancelled_one_does_not(setup):
     event(tournament, (9, 0), (9, 25), teams=[team])
     event(tournament, (9, 25), (9, 50), teams=[team], status="cancelled")
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=team.league))
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert start_of(match) == at(tournament, 9, 25)
 
 
@@ -51,7 +53,7 @@ def _a_league_event_keeps_every_team_of_the_league_busy(setup):
     tournament, league, stage, _pitch, _team = setup
     event(tournament, (9, 0), (9, 50), leagues=[league], name="Ceremony")
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert start_of(match) == at(tournament, 9, 50)
 
 
@@ -59,7 +61,7 @@ def _an_event_holding_a_table_blocks_it_for_every_team(setup):
     tournament, _league, stage, pitch, _team = setup
     event(tournament, (9, 0), (9, 50), field=pitch, name="Technical challenge")
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert start_of(match) == at(tournament, 9, 50)
 
 
@@ -70,7 +72,7 @@ def _no_rest_gap_is_added_around_an_event(setup):
     template.save()
     event(tournament, (9, 0), (9, 25), teams=[team])
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=team.league))
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert start_of(match) == at(tournament, 9, 25)  # rest counts games only
 
 
@@ -88,7 +90,7 @@ def _a_match_placeable_only_through_an_event_becomes_team_event(setup):
     )
     event(tournament, (9, 0), (9, 20), teams=[team], name="Jury talk")
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))
-    report = autoplace_stage(stage, n_referees_per_match=0)
+    report = autoplace_stage(with_referees(stage, 0))
     (unplaced,) = report.unplaced
     assert unplaced.reason is UnplacedReason.TEAM_EVENT
     assert "Jury talk" in unplaced.detail["message"]
@@ -132,7 +134,7 @@ def _a_hand_move_over_an_event_warns_then_confirms_and_logs(setup, host):
         away_team=TeamFactory(league=league),
     )
     with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, pitch, 10, 10)], persist=False)
+        change_schedule([_move(match, pitch, 10, 10)])
     assert error.value.needs_confirm
     assert f"Jury talk (10:00-{at(tournament, 10, 30):%H:%M %Z})" in error.value.errors[0]
     match.refresh_from_db()
@@ -153,7 +155,7 @@ def _a_hand_move_onto_a_table_an_event_holds_warns(setup):
     event(tournament, (10, 0), (10, 30), field=pitch, name="Challenge")
     match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
     with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, pitch, 10, 0)], persist=False)
+        change_schedule([_move(match, pitch, 10, 0)])
     assert error.value.needs_confirm and "held by Challenge" in error.value.errors[0]
 
 
@@ -223,7 +225,7 @@ def _an_event_counts_as_busy_when_looking_for_a_lunch_gap(setup):
     # one slot (25 min). A match there would take the last gap.
     event(tournament, (10, 0), (10, 35), teams=[team])
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert not (at(tournament, 10, 35) <= start_of(match) < at(tournament, 11))
 
 
@@ -237,7 +239,7 @@ def _auto_place_does_not_assign_a_referee_during_an_event_they_run(setup):
     row = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)])
     row.staff_referees.add(busy)
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=1)
+    autoplace_stage(with_referees(stage, 1))
     assert start_of(match) == at(tournament, 9)
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [free.pk]
 
@@ -252,7 +254,7 @@ def _an_account_running_an_event_counts_as_its_referee_for_auto_place(setup):
     row = event(tournament, (9, 0), (9, 25), teams=[TeamFactory(league=league)])
     row.staff_users.add(user)
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=1)
+    autoplace_stage(with_referees(stage, 1))
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [free.pk]
     assert busy.pk != free.pk
 
@@ -267,7 +269,7 @@ def _a_referee_is_free_again_once_their_event_is_over_or_cancelled(setup):
     )
     gone.staff_referees.add(only)
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=1)
+    autoplace_stage(with_referees(stage, 1))
     # The only referee is busy 09:00-09:25, so the match goes to 09:25 with them (the
     # cancelled event no longer holds them).
     assert start_of(match) == at(tournament, 9, 25)
@@ -282,7 +284,7 @@ def _a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup, ho
     match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
     change = ScheduleChange(match, match.version, at(tournament, 10, 5), pitch, referees=[ref])
     with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([change], persist=False)
+        change_schedule([change])
     clash = f"Rita runs Jury (10:00-{at(tournament, 10, 30):%H:%M %Z})"
     assert error.value.needs_confirm and clash in error.value.errors[0]
     change_schedule([change], actor=host, confirmed_kinds={schedule_problems.TEAM_EVENT_OVERLAP})
@@ -306,7 +308,7 @@ def _a_hand_assignment_over_a_run_the_referee_judges_warns(setup):
     match = scheduled_match(stage, field=pitch, start=at(tournament, 9))
     change = ScheduleChange(match, match.version, at(tournament, 10, 5), pitch, referees=[ref])
     with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([change], persist=False)
+        change_schedule([change])
     assert error.value.needs_confirm and f"Rita runs run {run.reference}" in error.value.errors[0]
 
 

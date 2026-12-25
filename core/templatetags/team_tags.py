@@ -1,9 +1,11 @@
-"""Team page helpers: the portal of a team, View as team, and the note about its unpublished
-matches."""
+"""Team page helpers: the portal of a team, View as team, how to reach it, and the note about its
+unpublished matches."""
 
 from django import template
 
 from core.models import League
+from core.roles import Cap
+from core.teams.reach import reach_contacts
 from core.web.nav import append_next
 from documents.portal import can_view_as_team_cached, portal_url
 
@@ -26,7 +28,7 @@ def team_portal_actions(context, team):
 
 @register.inclusion_tag("team/_publication_note.html", takes_context=True)
 def team_publication_note(context, team):
-    """For a host viewing a Soccer team: its matches that are still internal (U006)."""
+    """For a host viewing a Soccer team: its matches that are still internal."""
     if team.league.league_type != League.Type.SOCCER:
         return {}
     from django.db.models import Q
@@ -47,3 +49,13 @@ def team_publication_note(context, team):
         "tournament": league.tournament,
         "league": league,
     }
+
+
+@register.inclusion_tag("team/_reach.html", takes_context=True)
+def team_reach(context, team):
+    """The "Reach team" details for staff (#384): nothing unless the page's ``caps`` hold
+    ``teams.reach.view``. List pages call ``core.teams.reach.attach_reach`` first so rows do not
+    query one by one."""
+    if team is None or Cap.TEAMS_REACH_VIEW not in (context.get("caps") or ()):
+        return {"team": team, "contacts": []}
+    return {"team": team, "contacts": reach_contacts(team)}

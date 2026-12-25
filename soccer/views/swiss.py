@@ -1,4 +1,4 @@
-"""Swiss next-round action (``schedule.edit``): confirm page, then ``generate_swiss_round`` on POST."""
+"""Swiss next-round action (``schedule.edit``): the Generate page of the round after the last one."""
 
 import logging
 from dataclasses import dataclass, field
@@ -10,45 +10,25 @@ from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
 
 from core.models import StageRound
+from core.text import counted
 from core.web.actions import (
-    ActionPlan,
     Checklist,
-    StageActionView,
     edit_stage_fix,
     fix_link,
     manage_teams_fix,
-    match_count,
 )
-from soccer.fixtures import (
-    DELETED_ROW_COUNT_ATTR,
-    NEEDS_SLOT_COUNT_ATTR,
-    UNASSIGNED_REFEREE_COUNT_ATTR,
-    FillNeedsConfirmation,
-    FixtureGenerationError,
-    first_message_of,
-    generate_swiss_round,
+from soccer.fixtures.swiss import (
     previous_round_status,
     prior_bye_team_ids,
+    rank_roster,
     select_bye,
 )
-from soccer.fixtures.edits import FixtureEdits
-from soccer.fixtures.proposal import require_fingerprint
-from soccer.fixtures.swiss import _rank_roster
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
 from soccer.results import standings
-from soccer.views.fixture_preview import (
-    PreviewData,
-    build_preview,
-    confirmed_kinds,
-    fill_confirm_context,
-    parse_edits,
-    roster_for_checks,
-)
-from soccer.views.fixtures import generated_match_count
+from soccer.views.fixture_preview import PreviewedPlan, build_preview, edits_and_roster
+from soccer.views.fixtures import StageGenerateFixturesView
 
 logger = logging.getLogger(__name__)
-
-__all__ = ["StageNextRoundView", "build_next_round_plan"]
 
 
 class _StandingsLine(NamedTuple):
@@ -58,20 +38,14 @@ class _StandingsLine(NamedTuple):
 
 
 @dataclass(kw_only=True)
-class NextRoundPlan(ActionPlan):
+class NextRoundPlan(PreviewedPlan):
     stage_name: str
     current_round_index: int
     target_round_index: int
     swiss_rounds_max: int | None
     active_entry_count: int
-    predicted_match_count: int
     bye_recipient_name: str | None = None
     top_standings: list[_StandingsLine] = field(default_factory=list)
-    preview: PreviewData | None = None
-
-    @property
-    def fingerprint(self) -> str:
-        return self.preview.fingerprint if self.preview else ""
 
     @property
     def top_standings_has_results(self) -> bool:
@@ -90,7 +64,7 @@ class NextRoundPlan(ActionPlan):
             ("Active teams", self.active_entry_count),
             (
                 "Matches to create",
-                self.preview.proposal.match_count if self.preview else self.predicted_match_count,
+                self.preview.proposal.match_count if self.preview else "—",
             ),
         ]
 
@@ -129,12 +103,14 @@ def _previous_round_check(stage, target_round_index, checks):
         checks.ok(label)
 
 
-def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
-    """Pure read: the canonical "can the next Swiss round be generated now?" predicate."""
+def build_next_round_plan(stage, params=None) -> NextRoundPlan:
+    """Pure read: the preconditions and the proposal for the next Swiss round, with the hand
+    edits in the request parameters ``params`` applied."""
     config = getattr(stage, "soccer_config", None)
     rounds_max = config.swiss_rounds if config is not None else None
 
-    roster, roster_error = roster_for_checks(stage, edits or FixtureEdits())
+    checks = Checklist()
+    edits, roster = edits_and_roster(stage, params, checks)
     active_ids = {row.team.pk for row in roster}
     # Withdrawn teams won't be paired, so hide them; ranks stay absolute (gaps are intended).
     active_rows = [row for row in standings.compute(stage) if row.team.pk in active_ids]
@@ -151,13 +127,10 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
     bye = None
     if needs_bye:
         bye = select_bye(
-            _rank_roster(stage, roster, first_round=current == 0),
+            rank_roster(stage, roster, first_round=current == 0),
             prior_bye_team_ids=prior_bye_team_ids(stage),
         )
 
-    checks = Checklist()
-    if edit_error or roster_error:
-        checks.fail("Edits", edit_error or roster_error)
     checks.check(
         stage.stage_type == STAGE_TYPE_SWISS,
         "Stage is Swiss",
@@ -210,7 +183,7 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
             **manage_teams_fix(stage),
         )
 
-    preview = build_preview(stage, edits or FixtureEdits(), checks) if checks.passes else None
+    preview = build_preview(stage, edits, checks)
     if preview is not None:  # the pairing can need another bye than the lowest-ranked team
         bye = preview.proposal.team_at("bye")
 
@@ -221,7 +194,6 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
         target_round_index=target,
         swiss_rounds_max=rounds_max,
         active_entry_count=active,
-        predicted_match_count=(active + 1) // 2 if active >= 2 else 0,
         bye_recipient_name=bye.name if bye is not None else None,
         top_standings=[
             _StandingsLine(rank=row.rank, team_name=row.team.name, points=row.points)
@@ -231,20 +203,16 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
     )
 
 
-class StageNextRoundView(StageActionView):
+class StageNextRoundView(StageGenerateFixturesView):
     template_name = "stage/swiss_next_round_confirm.html"
     title = "Generate next round"
+    error_title = ""
     cancel_url_name = "soccer:stage_progress"
     post_url_name = "tournament:stage_next_round"
-    page_url_name = "tournament:stage_next_round_confirm"
-
-    def request_edits(self):
-        params = self.request.POST if self.request.method == "POST" else self.request.GET
-        return parse_edits(params)
+    page_url_name = _CONFIRM_URL_NAME
 
     def build_plan(self):
-        edits, error = self.request_edits()
-        return build_next_round_plan(self.stage, edits, error)
+        return build_next_round_plan(self.stage, self.edit_params)
 
     def get_submit_label(self, plan):
         return f"Generate round {plan.target_round_index}"
@@ -252,70 +220,53 @@ class StageNextRoundView(StageActionView):
     def post(self, request, *args, **kwargs):
         stage = self.stage
         plan = self.build_plan()
-        edits, _error = self.request_edits()
         if not plan.can_run:
             # The disabled button is advisory; direct POSTs must still be refused.
             return self.render_error(
                 "Submission blocked: see the failing precondition below.", plan=plan
             )
         try:
-            round_ = generate_swiss_round(
-                stage,
-                actor=request.user,
-                fingerprint=require_fingerprint(request.POST.get("fingerprint")),
-                edits=edits,
-                confirmed_kinds=confirmed_kinds(request.POST),
-            )
-        except FillNeedsConfirmation as exc:
-            return self.render_error(
-                "Nothing was generated.", plan=plan, fill_confirm=fill_confirm_context(exc)
-            )
-        except ValidationError as exc:
-            # A plain ValidationError (not the domain FixtureGenerationError) is a
-            # generator bug, e.g. from Match.save(); log it but still re-render.
-            if not isinstance(exc, FixtureGenerationError):
-                logger.error(
-                    "Unexpected ValidationError generating Swiss round for stage %s (pk=%s): %r",
-                    stage.name,
-                    stage.pk,
-                    exc,
-                    exc_info=True,
-                )
-            return self.render_error(first_message_of(exc))
-        except IntegrityError as exc:
-            # Never show raw DB errors to the user; they can leak schema details.
-            logger.error(
-                "IntegrityError generating Swiss round for stage %s (pk=%s): %r",
+            return super().post(request, *args, **kwargs)
+        except (ValidationError, IntegrityError) as exc:
+            # Not the domain FixtureGenerationError, which is answered above: a generator bug,
+            # e.g. from Match.save(); log it but still re-render.
+            logger.exception(
+                "Unexpected %s generating Swiss round for stage %s (pk=%s): %r",
+                type(exc).__name__,
                 stage.name,
                 stage.pk,
                 exc,
-                exc_info=True,
             )
+            if isinstance(exc, ValidationError):
+                return self.render_error(exc.messages[0])
+            # Never show raw DB errors to the user; they can leak schema details.
             return self.render_error(
                 "A database integrity error occurred while generating the round. The stage "
                 "state appears corrupted; please ask the site administrators to look at this stage before "
                 "retrying."
             )
+
+    def generated(self, written):
         # The written rows include the bye row; the host counts the matches in the table.
-        byes = round_.matches.filter(is_bye=True).count()
-        played = max(0, generated_match_count(round_) - byes)
-        message = f"Generated round {round_.index} with {match_count(played)}"
+        byes = sum(match.is_bye for match in written)
+        played = counted(len(written) - byes, "match", "matches")
+        message = f"Generated round {written.round.index} with {played}"
         message += f" and {byes} bye{pluralize(byes)}." if byes else "."
-        if deleted := getattr(round_, DELETED_ROW_COUNT_ATTR, 0):
+        if deleted := len(written.deleted):
             message += (
                 f" {deleted} planned match{pluralize(deleted, 'es')} no longer needed "
                 f"{pluralize(deleted, 'was,were')} deleted."
             )
-        if unassigned := getattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, 0):
+        if unassigned := written.unassigned:
             message += (
                 f" {unassigned} referee{pluralize(unassigned)} "
                 f"{pluralize(unassigned, 'was,were')} unassigned (conflict of interest "
                 f"with a paired team); those matches need a referee."
             )
-        if needs_slot := getattr(round_, NEEDS_SLOT_COUNT_ATTR, 0):
+        if needs_slot := written.needs_slot:
             message += (
                 f" {needs_slot} pairing{pluralize(needs_slot)} need{pluralize(needs_slot, 's,')} "
                 "a slot."
             )
-        self.flash_autoplace_link(message, "Schedule these matches.")
+        self.flash_autoplace_link(message)
         return redirect(self.url("soccer:stage_progress"))

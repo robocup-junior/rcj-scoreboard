@@ -1,42 +1,31 @@
-"""The tournament calendar page (#370, #553) and painting the locations' hours on it.
+"""The tournament calendar page and painting the hours of its columns.
 
 The page is the calendar component (``core.calendar.component``) over the data of
 ``core.calendar.page``; this view adds Show by (``?by=location|people|team``) and the wizard's
 Breaks panel.
 """
 
-import datetime
 import json
 import math
-import zoneinfo
 from urllib.parse import urlencode
 
-from auditlog.models import LogEntry
-from django.contrib import messages
-from django.core.exceptions import PermissionDenied
-from django.http import Http404, JsonResponse
-from django.shortcuts import redirect, render
+from django.http import JsonResponse
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.activity.audit import created_changes, log_bulk
-from core.archive_views import TournamentLockedPostMixin
-from core.calendar.availability import diff, paint
 from core.calendar.component import app_page_context
 from core.calendar.filters import parse
-from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.page import build_calendar_data, team_view
-from core.concurrency import token_matches
-from core.forms.calendar import RESTORE, CalendarPaintForm
+from core.calendar.painting import PaintView, RefereeColumns, TableColumns
 from core.mixins import CapabilityRequiredMixin
-from core.models import Field, UserPreference
+from core.models import UserPreference
 from core.people.role_shortfalls import RoleShortfalls
 from core.referees import calendar as rc
 from core.roles import Cap, Sport
 from core.setup import breaks as breaks_setup
 from core.setup import wizard
-from core.web.nav import safe_next_url
 from core.web.saved_filters import preferences
 
 #: Show by: the columns of the calendar.
@@ -65,12 +54,11 @@ def show_by(tournament, staff, get) -> tuple[dict, dict, dict]:
     may = Cap.REFEREES_MANAGE in staff.caps(None, Sport.SOCCER) and not tournament.is_archived
     data = rc.build_data(
         tournament,
-        staff,
-        base=base,
-        shortfalls=shortfalls,
+        base,
+        shortfalls,
+        params,
         may_paint=may,
         per_url=reverse("tournament:calendar", kwargs=slug) + "?" + urlencode(query),
-        **params,
     )
     data["urls"] = {
         **data["urls"],
@@ -108,21 +96,6 @@ def clash_notices_html(tournament, staff) -> str:
     from soccer.templatetags.clash_notices import notices_html
 
     return notices_html(tournament, {league.pk for league in editable_leagues(staff, tournament)})
-
-
-def may_write_field(staff, field, tournament) -> bool:
-    """Whoever may change this table's times: hosts, or the fields capability in every league
-    the table serves (a table with no league serves every league of its group). The Fields
-    pages' rule."""
-    if staff.everything:
-        return True
-    served = {league.pk for league in field.leagues.all()}
-    leagues = [
-        lg
-        for lg in tournament.leagues.all()
-        if (lg.pk in served if served else Field.group_for(lg) == field.group)
-    ]
-    return bool(leagues) and all(Cap.TOURNAMENT_FIELDS_MANAGE in staff.caps(lg) for lg in leagues)
 
 
 class CalendarView(CapabilityRequiredMixin, TemplateView):
@@ -205,255 +178,28 @@ class CalendarGridSizeView(CapabilityRequiredMixin, View):
         return JsonResponse({"ok": True, "size": size})
 
 
-class _PaintWriter(View):
-    """Apply one painted range to the hours of one or more tables (or put earlier hours back),
-    row by row so the audit log gets every change, under the tournament lock.
-
-    The page sends it with ``Accept: application/json`` and gets the message and an undo
-    payload back; a plain form post redirects with a message."""
-
-    http_method_names = ["post", "options"]
-
-    def post(self, request, *args, **kwargs):
-        form = CalendarPaintForm(request.POST, tournament=self.tournament)
-        back = safe_next_url(request) or reverse(
-            "tournament:calendar", kwargs={"slug": self.tournament.slug}
-        )
-        wants_json = "application/json" in request.headers.get("Accept", "")
-        if not form.is_valid():
-            errors = [f"{name}: {e}" for name, errs in form.errors.items() for e in errs]
-            return self._refuse(request, back, errors, 400, wants_json)
-        data = form.cleaned_data
-        fields = list(
-            Field.objects.filter(tournament=self.tournament, pk__in=data["fields"])
-            .prefetch_related("leagues")
-            .order_by("name")
-        )
-        if len(fields) != len(data["fields"]):
-            raise Http404
-        for field in fields:
-            if not may_write_field(self.staff, field, self.tournament):
-                raise PermissionDenied("You may not change this field's times.")
-        hours = TournamentHours(self.tournament, fields)
-        stale = [
-            f.name
-            for f in fields
-            if not token_matches(hours.digest(f), data["digests"].get(str(f.pk)))
-        ]
-        if stale:
-            return self._refuse(
-                request,
-                back,
-                [
-                    f"The hours of {', '.join(stale)} changed since you loaded the page. "
-                    "Nothing was saved."
-                ],
-                409,
-                wants_json,
-            )
-        days = [] if data["mode"] == RESTORE else data["dates"]
-        before = {f.pk: {day: self._decided_windows(hours, f, day) for day in days} for f in fields}
-        if data["mode"] == RESTORE:
-            self._restore(fields, data["snapshot"])
-            message = "Put the earlier hours back."
-        else:
-            # A day that is not decided yet is marked and gets the default hours as rows first,
-            # so the painted change is applied to what the table showed (one audit batch).
-            self._seed(fields, data["dates"], hours, request.user)
-            for field in fields:
-                self._paint(field, data)
-            message = self._message(fields, data)
-        after = TournamentHours(self.tournament, fields)
-        after_digests = {f.pk: after.digest(f) for f in fields}
-        stranded = sum(self._stranded(f) for f in fields) if data["mode"] == "unavailable" else 0
-        if wants_json:
-            undo = None
-            if data["mode"] != RESTORE:
-                # The hours as they were on every painted day (an empty list: no hours then).
-                snapshot = {
-                    str(f.pk): {
-                        day.isoformat(): None
-                        if spans is None
-                        else [[a.strftime("%H:%M:%S"), b.strftime("%H:%M:%S")] for a, b in spans]
-                        for day, spans in before[f.pk].items()
-                    }
-                    for f in fields
-                }
-                undo = {
-                    "mode": RESTORE,
-                    "fields": [f.pk for f in fields],
-                    "digests": json.dumps({str(k): v for k, v in after_digests.items()}),
-                    "snapshot": json.dumps(snapshot),
-                }
-            return JsonResponse(
-                {
-                    "ok": True,
-                    "message": message,
-                    "stranded": stranded,
-                    "stranded_from": self._stranded_from(fields) if stranded else {},
-                    "undo": undo,
-                    "digests": {str(k): v for k, v in after_digests.items()},
-                }
-            )
-        messages.success(request, message)
-        if stranded:
-            messages.warning(
-                request,
-                f"{stranded} {'match or run' if stranded == 1 else 'matches or runs'} now sit "
-                "outside the Hours of their field. They stay where they are; move them or add "
-                "the time back.",
-            )
-        return redirect(back)
-
-    @staticmethod
-    def _decided_windows(hours, field, day):
-        """The stored hours of a decided day, or ``None`` for a day that follows the default."""
-        return hours.windows(field, day) if hours.decided(field, day) else None
-
-    def _seed(self, fields, dates, hours, actor):
-        """Mark every day to be painted and give a not yet decided one the default hours as rows.
-        A day decided by its rows alone is marked too, so painting away its last hour leaves it
-        closed instead of falling back to the default."""
-        from soccer.models import FieldAvailability, FieldHoursDay
-
-        rows = []
-        for field in fields:
-            for day in dates:
-                FieldHoursDay.objects.get_or_create(field=field, date=day)
-                if hours.decided(field, day):
-                    continue
-                rows += [
-                    FieldAvailability(field=field, date=day, starts_at=start, ends_at=end)
-                    for start, end in hours.default(field, day)
-                ]
-        created = FieldAvailability.objects.bulk_create(rows)
-        log_bulk(created, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
-
-    def _paint(self, field, data):
-        from soccer.models import FieldAvailability
-
-        rows = list(FieldAvailability.objects.filter(field=field))
-        for day in data["dates"]:
-            day_rows = [row for row in rows if row.date == day]
-            new = paint(
-                [(row.starts_at, row.ends_at) for row in day_rows],
-                start=data["start"],
-                end=data["end"],
-                mode=data["mode"],
-            )
-            self._write_day(field, day, day_rows, new, FieldAvailability)
-
-    def _restore(self, fields, snapshot):
-        from soccer.models import FieldAvailability, FieldHoursDay
-
-        for field in fields:
-            rows = list(FieldAvailability.objects.filter(field=field))
-            for day, spans in snapshot.get(str(field.pk), {}).items():
-                day_rows = [row for row in rows if row.date == day]
-                if spans is None:  # the day followed the default before: it does again
-                    self._write_day(field, day, day_rows, [], FieldAvailability)
-                    for mark in FieldHoursDay.objects.filter(field=field, date=day):
-                        mark.delete()
-                    continue
-                FieldHoursDay.objects.get_or_create(field=field, date=day)
-                self._write_day(field, day, day_rows, list(spans), FieldAvailability)
-
-    @staticmethod
-    def _write_day(field, day, day_rows, new, model):
-        change = diff(day_rows, new)
-        for row, (starts_at, ends_at) in change.update:
-            row.starts_at, row.ends_at = starts_at, ends_at
-            row.save()
-        for starts_at, ends_at in change.create:
-            model(field=field, date=day, starts_at=starts_at, ends_at=ends_at).save()
-        for row in change.delete:
-            row.delete()
-
-    def _message(self, fields, data) -> str:
-        """ "Table 3, Table 4: closed 12:00-13:00 on Sat" (the undo toast's text)."""
-        names = ", ".join(f.name for f in fields)
-        verb = "open" if data["mode"] == "available" else "closed"
-        every = {d.isoformat() for d in data["dates"]} >= set(
-            (self.tournament.start_date + datetime.timedelta(days=n)).isoformat()
-            for n in range((self.tournament.end_date - self.tournament.start_date).days + 1)
-        )
-        days = (
-            "every day"
-            if every and len(data["dates"]) > 1
-            else "on " + ", ".join(f"{d:%a}" for d in data["dates"])
-        )
-        return f"{names}: {verb} {data['start']:%H:%M}\u2013{data['end']:%H:%M} {days}"
-
-    def _stranded_from(self, fields) -> dict:
-        """``{table id: {"count", "since"}}``: where the matches that no longer fit begin (local ISO
-        time), so the page can offer to move them to another table (P-C12)."""
-        out = {}
-        for field in fields:
-            rows = self._stranded_matches(field)
-            if rows:
-                tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-                first = min(m.scheduled_start for m in rows).astimezone(tz)
-                out[str(field.pk)] = {"count": len(rows), "since": first.strftime("%Y-%m-%dT%H:%M")}
-        return out
-
-    def _stranded(self, field) -> int:
-        """Scheduled matches and runs on the location that no longer fit one of its windows."""
-        from core.calendar.busy import holds
-
-        windows = self._windows(field)
-        runs = [
-            hold
-            for hold in holds(self.tournament, location_ids=[field.pk])
-            if hold.kind == "run"
-            and not any(ws <= hold.start and hold.end <= we for ws, we in windows)
-        ]
-        return len(self._stranded_matches(field, windows)) + len(runs)
-
-    def _windows(self, field) -> list:
-        import datetime as dt
-        import zoneinfo
-
-        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-        hours = TournamentHours(self.tournament, [field])
-        days = {*tournament_days(self.tournament)} | hours.decided_days(field)
-        return [
-            (dt.datetime.combine(day, a, tzinfo=tz), dt.datetime.combine(day, b, tzinfo=tz))
-            for day in days
-            for a, b in hours.windows(field, day)
-        ]
-
-    def _stranded_matches(self, field, windows=None) -> list:
-        """Scheduled matches on the table that no longer fit one of its windows."""
-        from soccer.models import Match
-        from soccer.schedule.timing import effective_match_duration
-
-        windows = self._windows(field) if windows is None else windows
-        matches = Match.objects.filter(
-            field=field, scheduled_start__isnull=False, status=Match.Status.SCHEDULED
-        ).select_related(
-            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
-        )
-        out = []
-        for match in matches:
-            end = match.scheduled_start + effective_match_duration(match)
-            if not any(ws <= match.scheduled_start and end <= we for ws, we in windows):
-                out.append(match)
-        return out
-
-    def _refuse(self, request, back, errors, status, wants_json=False):
-        if wants_json:
-            return JsonResponse(
-                {"ok": False, "errors": errors, "stale": status == 409}, status=status
-            )
-        return render(
-            request,
-            "calendar/paint_refused.html",
-            {"errors": errors, "back": back, "tournament": self.tournament, "stale": status == 409},
-            status=status,
-        )
-
-
-class CalendarPaintView(TournamentLockedPostMixin, CapabilityRequiredMixin, _PaintWriter):
-    """POST only. The fields capability, and per table the Fields pages' rule."""
+class CalendarPaintView(PaintView):
+    """The tables' hours: the fields capability here, and per table ``may_write_field``."""
 
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
+    columns = TableColumns
+
+
+class RefereePaintView(PaintView):
+    """The referees' availability, in the columns of Show by People."""
+
+    required_caps = Cap.REFEREES_MANAGE
+    capability_sport = Sport.SOCCER
+    columns = RefereeColumns
+
+
+class RefereeCalendarView(CapabilityRequiredMixin, View):
+    """The calendar shown by People at its own address, with the same filters (``mode``,
+    ``league``, ``experience``, ``referee``, ``q``)."""
+
+    required_caps = Cap.SCHEDULE_VIEW
+
+    def get(self, request, *args, **kwargs):
+        query = request.GET.copy()
+        query["by"] = "people"
+        return redirect(self.url("tournament:calendar") + "?" + query.urlencode())

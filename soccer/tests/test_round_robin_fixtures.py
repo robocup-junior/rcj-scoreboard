@@ -8,8 +8,9 @@ from auditlog.models import LogEntry
 
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, UserFactory
-from soccer.fixtures import FixtureGenerationError, generate_round_robin
 from soccer.fixtures import round_robin as rr
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
 from soccer.fixtures.round_robin import _berger_pairings_for_group
 from soccer.models import Match
 from soccer.tests.factories import make_soccer_stage
@@ -109,7 +110,7 @@ class TestBergerPairings:
 def facet_refuses_stage_without_entries():
     stage, _ = make_soccer_stage()
     with pytest.raises(FixtureGenerationError, match="no StageEntry rows"):
-        generate_round_robin(stage)
+        generate_fixtures(stage)
 
 
 def facet_refuses_group_without_active_entries():
@@ -117,12 +118,12 @@ def facet_refuses_group_without_active_entries():
     StageEntryFactory(stage=stage, group=1, status=StageEntry.Status.WITHDRAWN)
     StageEntryFactory(stage=stage, group=2)
     with pytest.raises(FixtureGenerationError, match="group 1 has no active"):
-        generate_round_robin(stage)
+        generate_fixtures(stage)
 
 
 def facet_persists_scheduled_matches_in_sequence_with_codes():
     stage, _ = make_soccer_stage(entries=4)
-    matches = generate_round_robin(stage)
+    matches = generate_fixtures(stage)
     assert [m.sequence for m in matches] == list(range(1, 7))
     assert list(Match.objects.filter(stage=stage).order_by("sequence")) == matches
     assert all(m.pk is not None for m in matches)
@@ -136,7 +137,7 @@ def facet_persists_scheduled_matches_in_sequence_with_codes():
 
 def facet_double_leg_two_teams_swap_home_and_away():
     stage, _ = make_soccer_stage(entries=2, rr_legs=2)
-    first, second = generate_round_robin(stage)
+    first, second = generate_fixtures(stage)
     assert (first.home_team_id, first.away_team_id) == (
         second.away_team_id,
         second.home_team_id,
@@ -150,14 +151,14 @@ def facet_groups_interleave_round_first_and_copy_the_group():
     for group, size in ((7, 4), (9, 6)):
         for seed in range(1, size + 1):
             StageEntryFactory(stage=stage, group=group, seed=seed)
-    matches = generate_round_robin(stage)
+    matches = generate_fixtures(stage)
     assert [m.group for m in matches] == [7, 7, 9, 9, 9] * 3 + [9, 9, 9] * 2
 
 
 def facet_single_entry_refuses_without_freezing():
     stage, (entry,) = make_soccer_stage(entries=1)
     with pytest.raises(FixtureGenerationError, match="at least 2 active teams"):
-        generate_round_robin(stage)
+        generate_fixtures(stage)
     assert not Match.objects.filter(stage=stage).exists()
     entry.refresh_from_db()
     assert entry.frozen_at is None
@@ -168,7 +169,7 @@ def facet_only_solo_groups_refuses_without_freezing():
     StageEntryFactory(stage=stage, group=1)
     StageEntryFactory(stage=stage, group=2)
     with pytest.raises(FixtureGenerationError, match="at least 2 active teams"):
-        generate_round_robin(stage)
+        generate_fixtures(stage)
     assert not Match.objects.filter(stage=stage).exists()
     assert not stage.entries.filter(frozen_at__isnull=False).exists()
 
@@ -179,7 +180,7 @@ def facet_solo_group_beside_a_playable_group_warns_and_freezes():
         StageEntryFactory(stage=stage, group=group)
     # Mock the logger so the check does not depend on log propagation.
     with mock.patch.object(rr.logger, "warning") as warning:
-        [match] = generate_round_robin(stage)
+        [match] = generate_fixtures(stage)
     assert match.group == 1
     assert "only 1 active entry" in warning.call_args.args[0]
     assert not stage.entries.filter(frozen_at__isnull=True).exists()
@@ -197,14 +198,14 @@ def facet_mid_save_failure_rolls_back_matches_and_freeze():
         return real_save(self, *args, **kwargs)
 
     with mock.patch.object(Match, "save", flaky_save), pytest.raises(RuntimeError):
-        generate_round_robin(stage)
+        generate_fixtures(stage)
     assert not Match.objects.filter(stage=stage).exists()
     assert not stage.entries.filter(frozen_at__isnull=False).exists()
 
 
 def facet_create_log_entry_records_fixture_fields():
     stage, _ = make_soccer_stage(entries=2)
-    [match] = generate_round_robin(stage, actor=UserFactory())
+    [match] = generate_fixtures(stage, actor=UserFactory())
     changes = LogEntry.objects.get_for_object(match).get().changes_dict
     assert changes["stage"][1] == str(stage.pk)
     assert changes["sequence"][1] == str(match.sequence)

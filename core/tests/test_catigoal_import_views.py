@@ -3,20 +3,20 @@
 import pytest
 from django.urls import reverse
 
-from core.forms.catigoal import CatigoalImportForm
 from core.models import Field, League, RegionAdmin, TeamEvent, Tournament
 from core.tests.factories import TournamentFactory, UserFactory
-from core.views.catigoal_import import SESSION_KEY
 from soccer.catigoal.client import CatigoalError
+from soccer.catigoal.forms import CatigoalImportForm
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch, raw_feed
+from soccer.views.catigoal_import import SESSION_KEY
 
 pytestmark = pytest.mark.django_db
 
 TRIMMED_MATCHES = len(raw_feed("RCJE26").matches_payload["matches"])
 PREVIEW_URL = "/tournaments/import-catigoal/"
 CONFIRM_URL = "/tournaments/import-catigoal/confirm/"
-FETCH = "core.views.catigoal_import.fetch_feed"
+FETCH = "soccer.catigoal.service.fetch_feed"
 
 
 @pytest.fixture(autouse=True)
@@ -118,18 +118,17 @@ class TestForm:
 class TestPreviewConfirm:
     @pytest.mark.sweep
     def test_replace_confirm_text_names_updated_rows(self):
-        from soccer.catigoal.plan import Action, Plan, PlannedTeam
+        from soccer.catigoal.plan import Action, Plan, PlannedMatch
         from soccer.catigoal.presenter import replace_confirm_text
 
         plan = Plan(
-            teams=[
-                PlannedTeam(Action.UPDATE, 1, "Team A", "U19", "DE", False, ""),
-                PlannedTeam(Action.UPDATE, 2, "Team B", "U19", "DE", False, ""),
-                PlannedTeam(Action.CREATE, 3, "Team C", "U19", "DE", False, ""),
+            matches=[
+                PlannedMatch(action, "U19", ("U19", "S"), number, 1, 2, False, "scheduled", "")
+                for number, action in enumerate((Action.UPDATE, Action.UPDATE, Action.CREATE), 1)
             ]
         )
         text = replace_confirm_text(plan)
-        assert text["replaces"].startswith("2 teams (Team A, Team B)")
+        assert text["replaces"].startswith("2 matches (U19 1, U19 2)")
         assert "overwritten" in text["replaces"]
         assert text["by"] == "what CatiGoal publishes now, and 1 new row added"
 

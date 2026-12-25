@@ -2,8 +2,12 @@
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import PendingToast
+from core.notifications.passes import plan_due
+from core.people.managers import managers
+from core.roles import Cap, Sport
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import TournamentMembershipFactory, UserFactory
@@ -13,8 +17,6 @@ from soccer.referees.conflict_alerts import (
     NOTICE,
     notify_new_conflicts,
     open_conflicts,
-    plan_conflict_alerts,
-    referee_managers,
     referee_notices,
 )
 from soccer.tests.calendar_moves_helpers import Group, run_variants
@@ -46,7 +48,7 @@ def _todo(match):
 
 def _a_conflict_created_by_a_change_is_open_and_a_to_do(match):
     ref = _conflicted(match)
-    [conflict] = open_conflicts(tournament_id=match.stage.league.tournament_id)
+    [conflict] = open_conflicts(match.stage.league.tournament)
     assert conflict.referee == ref and conflict.match == match
     [item] = _todo(match)
     assert match.code in item.title and item.required and not item.done
@@ -56,7 +58,7 @@ def _a_confirmed_conflict_is_not_new(match):
     ref = eligible_referee(match.stage.league)
     RefereeTeamConflict.objects.create(referee=ref, team=match.home_team)
     assignments.assign_referee(match, ref, confirm_conflict=True)
-    assert open_conflicts(tournament_id=match.stage.league.tournament_id) == []
+    assert open_conflicts(match.stage.league.tournament) == []
     assert _todo(match) == []
 
 
@@ -66,7 +68,7 @@ def _a_conflicted_referee_who_opened_the_match_in_the_app_is_an_open_conflict(ma
     RefereeTeamConflict.objects.create(referee=ref, team=match.home_team)
     row = assignments.ensure_user_assigned(match, ref.person.user)
     assert row is not None
-    [conflict] = open_conflicts(tournament_id=match.stage.league.tournament_id)
+    [conflict] = open_conflicts(match.stage.league.tournament)
     assert conflict.referee == ref
     [item] = _todo(match)
     assert match.code in item.title and item.required
@@ -87,7 +89,7 @@ def _referee_managers_are_hosts_and_roles_that_assign(match):
     give_permission(committee, tournament, "soccer.committee")
     scorer = UserFactory()
     give_permission(scorer, tournament, "soccer.inspector")
-    found = set(referee_managers(tournament))
+    found = set(managers(tournament, Cap.REFEREES_MANAGE, Sport.SOCCER))
     assert host in found and committee in found and scorer not in found
 
 
@@ -95,11 +97,12 @@ def _managers_are_toasted_once_per_conflict(match):
     tournament = match.stage.league.tournament
     host = TournamentMembershipFactory(tournament=tournament).user
     _conflicted(match)
-    assert notify_new_conflicts(tournament) == 1
+    plan_due(timezone.now(), dry_run=True)
+    assert not PendingToast.objects.exists()
+    plan_due(timezone.now())
     toast = PendingToast.objects.get(recipient=host)
     assert match.code in toast.text and toast.level == PendingToast.Level.WARNING
-    assert notify_new_conflicts(tournament) == 0
-    assert plan_conflict_alerts() == 0
+    notify_new_conflicts(tournament)
     assert PendingToast.objects.filter(recipient=host).count() == 1
 
 

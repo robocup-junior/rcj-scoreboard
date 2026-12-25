@@ -1,4 +1,4 @@
-"""Ranked options for a match that only fits by breaking a team's rest (#388 B4b).
+"""Ranked options for a match that only fits by breaking a team's rest.
 
 Auto-place leaves a match unplaced as ``TEAM_REST`` when the only slots left give one of its
 teams less than the league's rest between two matches. This module lists a few such slots,
@@ -25,7 +25,7 @@ from soccer.schedule.autoplace import _earliest_slot, _pick_referees, predict_au
 from soccer.schedule.dependencies import _dependency_ceiling
 from soccer.schedule.occupancy import _build_preload
 from soccer.schedule.report import UnplacedReason
-from soccer.schedule.timing import effective_match_duration, referees_per_match_for, rest_gap
+from soccer.schedule.timing import effective_match_duration, referees_needed, rest_gap
 from soccer.stages.intake import cut_receiver, cut_tables
 
 MAX_OPTIONS = 5
@@ -189,8 +189,7 @@ def _options_for(match, state, template, standing, n_referees, not_before):
 
 def rest_clashes(stage) -> list[RestClash]:
     """The stage's matches auto-place would leave as ``TEAM_REST``, each with ranked options."""
-    n_referees = referees_per_match_for(stage)[0]
-    report = predict_autoplace(stage, n_referees_per_match=n_referees)
+    report = predict_autoplace(stage)
     clashes = [u for u in report.unplaced if u.reason is UnplacedReason.TEAM_REST]
     if not clashes:
         return []
@@ -199,6 +198,7 @@ def rest_clashes(stage) -> list[RestClash]:
         state.add_placement(placed)
     template = stage.league.tournament.schedule_template
     standing = _standing_lookup(stage)
+    n_referees = referees_needed(stage)
     result = []
     for unplaced in clashes:
         iso = unplaced.detail.get("not_before_iso")

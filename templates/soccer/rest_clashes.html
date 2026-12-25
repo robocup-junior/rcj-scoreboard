@@ -23,7 +23,7 @@
             <thead><tr><th scope="col">Slot</th><th scope="col">Field</th><th scope="col">Who is dangerously close, and why</th><th scope="col">Referees</th><th scope="col"></th></tr></thead>
             <tbody>
               {% for option in clash.options %}
-                <tr data-rest-option>
+                <tr>
                   <td class="mono progress-nowrap">{% timezone tournament.timezone %}{{ option.start|date:"D j M H:i T" }}{% endtimezone %}{% if option.recommended %} <span class="pill ok">Best</span>{% endif %}</td>
                   <td class="mono">{{ option.field.name }}</td>
                   <td>{% for line in option.reasons %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>

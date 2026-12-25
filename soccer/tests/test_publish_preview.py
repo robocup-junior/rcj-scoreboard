@@ -27,7 +27,7 @@ def _open_slot(w, seq=1, *, hide):
 
 def _popup(client, w, *matches):
     u = reverse("tournament:calendar_publish_preview", kwargs={"slug": w.t.slug})
-    r = client.get(u, {"matches": ",".join(str(m.pk) for m in matches)})
+    r = client.get(u, {"items": ",".join(f"match:{m.pk}" for m in matches)})
     assert r.status_code == 200
     return {i["id"]: i for i in r.json()["items"]}
 

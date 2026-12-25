@@ -2,7 +2,7 @@
 
 ``QuerySet.update()``, ``bulk_create()``, ``bulk_update()`` and the delete collector's
 ``SET_NULL`` updates skip auditlog's signals; the code doing them must log by hand
-(``core.activity.audit.log_bulk`` / ``log_change``). While a test runs (fixtures included), every
+(``core.activity.audit.log_created`` / ``log_updated`` / ``log_change``). While a test runs (fixtures included), every
 such write to an auditlog-registered model is recorded with the rows it touched and the
 audited fields it changed. When the test body returns, each row must have a newer entry:
 a CREATE for created rows, CREATE/UPDATE entries naming every changed field for updated
@@ -371,7 +371,7 @@ def _failure(guard: _Guard) -> str | None:
     if guard.writes and (problems := unlogged(guard)):
         return (
             "Bulk writes to audited models without change-log entries (log them with "
-            "core.activity.audit.log_bulk, or opt out with a reason, see tests/audit_guard.py):\n  "
+            "core.activity.audit.log_created / log_updated, or opt out with a reason, see tests/audit_guard.py):\n  "
             + "\n  ".join(problems)
         )
     return None

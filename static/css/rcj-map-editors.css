@@ -1,6 +1,6 @@
 /* RCJ theme, part 4 of 5 (after rcj-pages.css): the Rescue Line and Rescue Maze map builders. */
 
-/* ═══ The builders' page: title fields, floor buttons, status line, Save As dialog ═══ */
+/* ═══ The builders' page: title fields, floor buttons, status line ═══ */
 .map-editor-topbar {
   display: flex;
   flex-wrap: wrap;
@@ -42,74 +42,11 @@
 .med-floor-remove { align-self: flex-start; }
 .med-floor-confirm { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 6px; font-size: 12px; }
 .med-floor-confirm p { flex: 1 0 100%; margin: 0; }
-.map-editor-status,
-.map-editor-hint {
-  color: var(--mute);
+.map-editor-status {
+  margin-top: 8px;
+  color: var(--ink-2);
   font-size: 11px;
   line-height: 1.5;
-}
-.map-editor-status { margin-top: 8px; color: var(--ink-2); }
-.map-editor-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-  background: rgba(17,24,39,.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-.map-editor-modal {
-  width: min(520px, 100%);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 24px 80px rgba(0,0,0,.25);
-}
-.map-editor-modal-head,
-.map-editor-modal-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-}
-.map-editor-modal-foot { border-top: 1px solid var(--line); border-bottom: 0; justify-content: flex-end; }
-.map-editor-modal-head button {
-  border: 0;
-  background: transparent;
-  font-size: 22px;
-  line-height: 1;
-}
-.map-editor-modal-body {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
-  padding: 14px;
-}
-.map-editor-modal-body label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-.map-editor-modal-body input[type="number"] { width: 90px; }
-.map-editor-modal-body fieldset {
-  grid-column: 1 / -1;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px;
-}
-.map-editor-modal-body legend {
-  float: none;
-  width: auto;
-  margin: 0 0 8px;
-  padding: 0 4px;
-  font-size: 12px;
-  color: var(--mute);
 }
 
 /* ═══ Rescue Maze map builder ═══ */

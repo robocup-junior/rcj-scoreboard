@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 
 from core.roles import Cap
-from core.scopes import can
+from core.scopes import staff_snapshot
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url
 from soccer.models import RefereeLeagueEligibility
@@ -108,10 +108,10 @@ def test_the_referee_role_gives_no_results_entry_whatever_active_says(host_clien
     away) results entry; a referee edits only their assigned matches (can_edit_match)."""
     user = UserFactory()
     referee = RefereeFactory(tournament=tour, person__user=user, person__email=user.email)
-    assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
+    assert Cap.RESULTS_ENTER not in staff_snapshot(user, tour).caps(sport="soccer")
     referee.active = False  # all the card's Active switch does
     referee.save()
-    assert not can(user, tour, Cap.RESULTS_ENTER, sport="soccer")
+    assert Cap.RESULTS_ENTER not in staff_snapshot(user, tour).caps(sport="soccer")
 
 
 @pytest.fixture

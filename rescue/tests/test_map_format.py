@@ -11,6 +11,7 @@ import pytest
 from rescue.elements.schema import BUILTIN_TYPES, role_tiles
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
+from rescue.maps import grid
 from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
 from rescue.tests.maze_map_editor_helpers import _maze_map_document
@@ -113,11 +114,11 @@ def floor_change(x, y, z, to, id_="fc"):
 def test_a_floor_change_leads_to_another_floor_the_map_has_and_the_partner_is_derived():
     doc = map_format.read(maze_with(elements=[floor_change(1, 0, 0, 1)]))
     assert doc["elements"] == [floor_change(1, 0, 0, 1)]  # stored once, on the source floor
-    assert map_model.floor_links(doc) == {(1, 0, 0): 1, (1, 0, 1): 0}  # the partner is derived
+    assert grid.floor_links(doc) == {(1, 0, 0): 1, (1, 0, 1): 0}  # the partner is derived
     own = map_format.read(
         maze_with(elements=[floor_change(1, 0, 0, 1), floor_change(1, 0, 1, 0, "b")])
     )
-    assert map_model.floor_links(own) == {(1, 0, 0): 1, (1, 0, 1): 0}
+    assert grid.floor_links(own) == {(1, 0, 0): 1, (1, 0, 1): 0}
 
 
 @pytest.mark.parametrize(
@@ -236,6 +237,8 @@ REFUSED = [
     ("not a dict", "not a map file of this site"),
     ({"format": "other"}, "not a map file of this site"),
     ({"format": "rcj-rescue-map", "version": 3}, "version 3; this site reads version 2"),
+    # text is quoted and escaped: half of a surrogate pair would not fit the UTF-8 answer
+    ({"format": "rcj-rescue-map", "version": "a\x00"}, r"version 'a\\x00'; this site"),
     ({"format": "rcj-rescue-map", "version": 2, "league": "soccer"}, "league must be line or maze"),
     (maze_with(size={"width": 0, "length": 2}), "width must be a whole number from 1 to 100"),
     (maze_with(size={"width": 3, "length": 2, "floors": 11}), "floors must be a whole number"),
@@ -260,6 +263,15 @@ REFUSED = [
         "Element id a is used twice",
     ),
     (maze_with(elements=[{"type": "start", "tile": [0, 0, 0]}]), "Element 1: id must be text"),
+    # what PostgreSQL refuses to store: a NUL and half of a surrogate pair
+    (maze_with(name="a\x00b"), "name has a character that can't be stored"),
+    (maze_with(name="\ud800"), "name has a character that can't be stored"),
+    (
+        maze_with(
+            elements=[{"id": "a", "type": "start", "tile": [0, 0, 0], "attrs": {"n": "\ud800"}}]
+        ),
+        "attribute n must be a plain value",
+    ),
 ]
 
 
@@ -273,6 +285,7 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
     ("change", "problem"),
     [
         (lambda d: d["tiles"][0].update(design="nope"), "design 'nope'"),
+        (lambda d: d["tiles"][0].update(design=[]), r"design \[\], which"),
         (lambda d: d["tiles"][0].update(rotation=45), "rotation must be 0, 90, 180 or 270"),
         (lambda d: d["tiles"].append(dict(d["tiles"][0])), "is placed twice"),
         (lambda d: d.update(holes=[[0, 0]]), "start tile is on a tile that is taken out"),
@@ -290,6 +303,10 @@ def test_a_map_that_breaks_the_shape_is_refused_naming_the_first_problem(data, p
         (
             lambda d: d["tile_set"]["designs"]["t0"].update(shapes=[{"kind": "blob"}]),
             "Design t0:",
+        ),
+        (
+            lambda d: d["tile_set"]["designs"]["t0"].update(links=[{"input": "\x00"}]),
+            "needs the id of a rule set input",
         ),
     ],
 )

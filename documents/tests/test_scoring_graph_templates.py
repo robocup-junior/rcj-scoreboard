@@ -4,13 +4,13 @@ and how a league's graph resolves it."""
 import pytest
 
 from core.web.widgets import PickGroup
-from documents.graphs import adopt, bundled, templates
+from documents.graphs import adopt, bundled, choices, templates
 from documents.graphs.bundled import TEMPLATE_ROLE
-from documents.graphs.parts import DOCUMENT, INTERVIEW, Part
+from documents.graphs.parts import DOCUMENT, INTERVIEW, Part, parts_of
+from documents.library import LIBRARY as DOCUMENTS
 from documents.models import Document, ScoringGraph
 from documents.tests.factories import DocumentTypeFactory, add_document, site_type, tournament_type
-from documents.types import copy_to_tournament
-from interviews.templates_lib import copy_to_tournament as copy_interview_template
+from interviews.templates_lib import LIBRARY as INTERVIEWS
 from interviews.tests.factories import InterviewFactory, InterviewTemplateFactory
 
 pytestmark = pytest.mark.django_db
@@ -70,7 +70,9 @@ def test_a_template_node_binds_to_the_leagues_document_made_from_it_or_stays_as_
     # Two nodes naming one template are both unlinked, even with its document.
     twice = site_graph(role(site_type("poster")), role(site_type("poster")), prefix="x")
     assert adopt.bind(twice, league) == twice
-    assert [p.code for p in templates.unlinked_problems(twice, league)] == ["template-twice"] * 2
+    assert [p.code for p in templates.unlinked_problems(twice, league, parts_of(league))] == [
+        "template-twice"
+    ] * 2
 
     Document.objects.filter(league=league).delete()
     copy = poster_copy
@@ -98,7 +100,7 @@ def test_a_template_node_binds_to_the_leagues_document_made_from_it_or_stays_as_
         # The graph stays exactly as written, whatever the league has: no chain is added for the
         # documents no node names.
         assert bound == graph, arrangement
-        [problem] = templates.unlinked_problems(bound, league)
+        [problem] = templates.unlinked_problems(bound, league, parts_of(league))
         assert (problem.code, problem.nodes, problem.level) == (code, ["x0_item"], "error")
         assert words in problem.message and "0 points" in problem.message
         assert problem.blocking is False
@@ -110,7 +112,7 @@ def test_a_template_node_binds_to_the_leagues_document_made_from_it_or_stays_as_
     linked = adopt.bind(graph, league)
     assert picks(linked) == [f"document:{document.pk}"], "it links when the document is made"
     assert [n["id"] for n in linked["nodes"]] == [n["id"] for n in graph["nodes"]]
-    assert templates.unlinked_problems(linked, league) == []
+    assert templates.unlinked_problems(linked, league, parts_of(league)) == []
 
     # A document still traces to its template when the library template is gone.
     site = site_type("poster")
@@ -120,11 +122,13 @@ def test_a_template_node_binds_to_the_leagues_document_made_from_it_or_stays_as_
     Document.objects.filter(league=league).delete()
     position = site_graph("document#1", "", prefix="x")
     assert adopt.bind(position, league) == position
-    found = {p.code: p.nodes for p in templates.unlinked_problems(position, league)}
+    found = {
+        p.code: p.nodes for p in templates.unlinked_problems(position, league, parts_of(league))
+    }
     assert found == {"unlinked-position": ["x0_item"], "unlinked-none": ["x1_item"]}
 
     interview_site = InterviewTemplateFactory(tournament=None)
-    [interview_copy] = copy_interview_template(tournament, [interview_site])
+    interview_copy = INTERVIEWS.copy(interview_site, tournament)
     interview = InterviewFactory(league=league, template=interview_copy)
     InterviewFactory(league=league, name="Other")
     bound = adopt.bind(site_graph(role(interview_site, INTERVIEW)), league)
@@ -135,7 +139,7 @@ def test_the_picker_lists_the_site_templates_for_the_graphs_sport(tournament):
     soccer = DocumentTypeFactory(name="Soccer poster", audience="soccer")
     shared = DocumentTypeFactory(name="Shared form", audience="", year=None)
     DocumentTypeFactory(name="Rescue poster", audience="rescue")
-    copy_to_tournament([soccer], tournament)  # a tournament's copy is not a library template
+    DOCUMENTS.copy(soccer, tournament)  # a tournament's copy is not a library template
     interview = InterviewTemplateFactory(
         tournament=None, name="Soccer interview", audience="soccer"
     )
@@ -143,8 +147,8 @@ def test_the_picker_lists_the_site_templates_for_the_graphs_sport(tournament):
     graph = site_graph(role(soccer))
     node = graph["nodes"][0]
 
-    options = labels(templates.library_choices(row, node, graph))
-    assert templates.library_choices(row, node, graph)[0] == ("", "None")
+    options = labels(choices.library_choices(row, node, graph))
+    assert choices.library_choices(row, node, graph)[0] == ("", "None")
 
     assert {k: v for k, v in options.items() if TEMPLATE_ROLE.match(k)} == {
         role(shared): "Shared form",
@@ -161,7 +165,7 @@ def test_a_pick_names_the_node_after_the_template():
     before = {**node, "settings": dict(node["settings"])}
     node["settings"]["part"] = role(template)
 
-    templates.apply_library_pick(node, graph, before)
+    choices.apply_library_pick(node, before)
 
     assert node["label"] == "Poster"
 

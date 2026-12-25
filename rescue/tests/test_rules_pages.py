@@ -36,7 +36,7 @@ LINE = "Rescue Line 2026"
 
 def build_world():
     """A Line stage and a host on it, with the bundled rule sets loaded into the library."""
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     stage = _run_stage()
     return stage, _member(stage.league.tournament, TournamentMembership.Role.HOST)
 
@@ -72,7 +72,7 @@ def _fresh(tournament, **overrides):
     ],
 )
 def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, shown, hidden):
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     tournament = TournamentFactory()
     league = _rescue_league(tournament)
     provision_rescue_league(league, kind)
@@ -113,14 +113,14 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_use_and_copy_act_on_t
     assert model.read(row.definition)["league"] == "line"  # an empty graph to build on
     client.post(url, {"action": "create", "name": "Rescue Maze 2026"})  # a bundled name is free
     assert RescueRuleSet.objects.filter(tournament=tournament, name="Rescue Maze 2026").exists()
-    site = library.library_rows().get(name=LINE)
+    site = library.LIBRARY.rows().get(name=LINE)
     resp = client.post(url, {"action": "copy_library", "rule_set": site.pk})
     assert resp.url == url
     assert RescueRuleSet.objects.filter(tournament=tournament, source=site).exists()
-    wrong = library.library_rows().get(name="Rescue Maze 2026")
+    wrong = library.LIBRARY.rows().get(name="Rescue Maze 2026")
     assert client.post(url, {"action": "copy_library", "rule_set": wrong.pk}).status_code == 404
 
-    other = library.copy_to_tournament([site], tournament)[0]
+    other = library.LIBRARY.copy(site, tournament)
     client.post(url, {"action": "use", "rule_set": other.pk})
     assert rule_set_for(stage) == other
     count = RescueRuleSet.objects.filter(tournament=tournament, name__startswith=LINE).count()
@@ -185,12 +185,12 @@ def test_the_editor_looks_the_rule_set_up_before_it_checks_the_action(client, wo
 
 def _moved_off(client):
     """A stage whose rule set ``old`` scored a run but is no longer linked; the Rules page url."""
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     stage = _run_stage()
     tournament = stage.league.tournament
     scored_run(stage)
     old = rule_set_for(stage)
-    other = library.copy_to_tournament([library.library_rows().get(name=LINE)], tournament)[0]
+    other = library.LIBRARY.copy(library.LIBRARY.rows().get(name=LINE), tournament)
     link = RescueStageRules.objects.get(stage=stage)
     link.rule_set = other
     link.save()
@@ -212,7 +212,7 @@ def test_a_rule_set_that_scored_runs_is_refused_with_a_message_and_found_in_one_
 
     before = count()
     for i in range(3):
-        library.copy_one(other, other.tournament, name=f"Extra {i}")
+        library.LIBRARY.copy(other, other.tournament, name=f"Extra {i}")
     assert count() == before
 
 
@@ -226,7 +226,7 @@ def test_update_from_library_keeps_a_stages_rules_but_takes_unusable_ones_onto_a
     tournament = stage.league.tournament
     client.force_login(host)
     rules = rule_set_for(stage)
-    spare = library.copy_one(rules.source, tournament)  # no stage uses it
+    spare = library.LIBRARY.copy(rules.source, tournament)  # no stage uses it
     rules.source.definition = broken = model.empty_graph("line", "Broken")
     rules.source.save()  # the library row has since been saved with rules that fail
     assert spare.definition != broken

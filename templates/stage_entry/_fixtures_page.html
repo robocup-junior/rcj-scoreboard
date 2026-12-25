@@ -20,7 +20,7 @@
 
   <div class="fx2-top" id="fx-continue">
     <span class="fx2-muted" data-continue-note role="status">{% if fx.checks %}{{ fx.checks|length }} thing{{ fx.checks|length|pluralize }} to check before you continue{% endif %}</span>
-    <a class="btn btn-primary" id="fx-continue-btn" href="{{ fx.next_url }}" data-next-label="{{ fx.next_label }}">Continue to {{ fx.next_label }} &rarr;</a>
+    <a class="btn btn-primary" id="fx-continue-btn" href="{{ fx.next_url }}">Continue to {{ fx.next_label }} &rarr;</a>
   </div>
 
   <div class="fx2-boxes">
@@ -163,7 +163,7 @@
     <h3 id="fx-continue-h">Before you continue</h3>
     <ul data-continue-list></ul>
     <div class="fx2-actions">
-      <button type="button" class="btn" data-continue-stay>Stay here</button>
+      <button type="button" class="btn" data-close-dialog>Stay here</button>
       <a class="btn btn-primary" data-continue-go href="{{ fx.next_url }}">Continue anyway</a>
     </div>
   </dialog>

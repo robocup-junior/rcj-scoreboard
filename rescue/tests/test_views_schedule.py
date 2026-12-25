@@ -177,6 +177,8 @@ def test_the_map_change_time_is_asked_only_when_a_field_changes_its_map(client):
     assert w.generate(map_change_minutes="-1").status_code == 400
     for bad in BAD_FORMS:  # what the browser checks before posting
         assert w.generate(**bad).status_code == 400, bad
+    for maps in ([], [w.maps[0].pk]):  # a map per round
+        assert w.generate(maps=maps).status_code == 400, maps
     assert not RescueRun.objects.exists()
     # as many fields as maps: each keeps its map, so the 45 is not asked and not used ...
     w.fields.append(RescueFieldFactory(tournament=w.t, name="F3"))

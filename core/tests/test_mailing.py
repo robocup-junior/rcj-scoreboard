@@ -51,9 +51,10 @@ def scheduled(tournament, *, send_at, recipients=None, **kwargs):
 def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
     now = timezone.now()
     mailing = scheduled(tourney, send_at=now + HOUR)
-    assert outbox.expand_due_mailings(now) == 0  # not yet
+    assert outbox.expand_due_mailings(now) == []  # not yet
     assert not OutboundEmail.objects.exists()
-    assert outbox.expand_due_mailings(now + HOUR) == 2
+    assert outbox.expand_due_mailings(now + HOUR) == []
+    assert OutboundEmail.objects.count() == 2
     mailing.refresh_from_db()
     assert mailing.status == Mailing.Status.SENT
     rows = OutboundEmail.objects.filter(mailing=mailing).order_by("to_email")
@@ -66,8 +67,8 @@ def test_a_scheduled_mailing_becomes_one_row_per_recipient_at_send_at(tourney):
 def test_expanding_twice_is_idempotent(tourney):
     now = timezone.now()
     scheduled(tourney, send_at=now)
-    assert outbox.expand_due_mailings(now) == 2
-    assert outbox.expand_due_mailings(now) == 0
+    assert outbox.expand_due_mailings(now) == []
+    assert outbox.expand_due_mailings(now) == []
     assert OutboundEmail.objects.count() == 2
 
 
@@ -93,7 +94,7 @@ def test_hold_before_send_at_leaves_no_rows_and_a_draft_is_never_expanded(tourne
     user = UserFactory()
     assert mailing.hold(actor=user) is True
     assert mailing.status == Mailing.Status.DRAFT
-    assert outbox.expand_due_mailings(now + 2 * HOUR) == 0
+    assert outbox.expand_due_mailings(now + 2 * HOUR) == []
     assert not OutboundEmail.objects.exists()
     assert mailing.hold() is False  # not scheduled any more
     entry = LogEntry.objects.filter(object_pk=str(mailing.pk), action=1).latest("pk")
@@ -135,7 +136,8 @@ def test_an_archived_tournament_is_not_expanded(tourney):
     tourney.is_archived = True
     tourney.archived_at = now
     tourney.save()
-    assert outbox.expand_due_mailings(now) == 0
+    assert outbox.expand_due_mailings(now) == []
+    assert not OutboundEmail.objects.exists()
 
 
 def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
@@ -157,7 +159,8 @@ def test_an_expanded_row_has_the_teams_portal_link_like_compose(tourney):
         TeamContact.objects.create(
             team_id=recipient["team_id"], email=recipient["email"], kind="mentor"
         )
-    assert outbox.expand_due_mailings(now + HOUR) == 2
+    assert outbox.expand_due_mailings(now + HOUR) == []
+    assert OutboundEmail.objects.count() == 2
     row = OutboundEmail.objects.filter(mailing=mailing).order_by("to_email").first()
     assert "${portal_url}" not in row.html_body
     assert 'href=""' not in row.html_body and "Hand in at \n" not in row.plain_body

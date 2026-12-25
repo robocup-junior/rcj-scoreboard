@@ -6,8 +6,7 @@ pre_delete of a deletion before any post_delete, but deletes a nullable-FK child
 inspection's match after its parent, so the parent's own post_delete is too early to forget it:
 the set is dropped when every instance of the deletion has had its post_delete.
 
-A sport registers its occasion model with ``register_occasion_kind`` (soccer: "match", rescue:
-"run"); ``inspection`` never imports a sport.
+``track`` adds the occasion model of a sport (soccer: "match", rescue: "run").
 """
 
 from __future__ import annotations
@@ -20,10 +19,10 @@ from django.dispatch import receiver
 
 from core.models import Team
 from inspection.models import Inspection, Robot
+from inspection.sports import hooks_of_key
 
 _REMOVING: ContextVar[dict | None] = ContextVar("inspection_removing", default=None)
 _KINDS: dict[type, str] = {Team: "team", Robot: "robot"}
-_OCCASION_PKS: dict[str, object] = {}  # kind -> function(occasion key) -> pk | None
 
 
 def _begin(sender, instance, **kwargs):
@@ -58,11 +57,9 @@ def _connect(sender) -> None:
     )
 
 
-def register_occasion_kind(kind: str, model, occasion_pk) -> None:
-    """Track deletions of ``model`` as ``kind``; ``occasion_pk(key)`` is the pk an occasion key
-    names (None for another kind's key)."""
+def track(model, kind: str) -> None:
+    """Track deletions of ``model``, whose rows are the occasions of ``kind``."""
     _KINDS[model] = kind
-    _OCCASION_PKS[kind] = occasion_pk
     _connect(model)
 
 
@@ -85,7 +82,7 @@ def removed_with(inspection) -> str | None:
         return "team"
     if inspection.robot_id in pending.get("robot", ()):
         return "robot"
-    for kind, occasion_pk in _OCCASION_PKS.items():
-        if occasion_pk(inspection.occasion) in pending.get(kind, ()):
-            return kind
+    kind = hooks_of_key(inspection.occasion)
+    if kind is not None and kind.pk(inspection.occasion) in pending.get(kind.noun, ()):
+        return kind.noun
     return None

@@ -58,7 +58,6 @@ def test_supported_item_key_records_with_blank_or_answered_value(
     measurements = list(InspectionResult.objects.filter(inspection=inspection))
     assert {row.criterion_key for row in measurements} == set(keys)
     for row in measurements:
-        # SQLite does not enforce varchar length, so validate the same persisted contract too.
         row.full_clean()
         assert row.value_bool is (True if answered else None)
     assert checklist.current_version().items[0]["key"] == keys[0]

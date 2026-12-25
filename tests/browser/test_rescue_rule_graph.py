@@ -382,13 +382,13 @@ def test_node_pop_ups_open_from_a_problem_apply_errors_and_show_whole_values(hos
     # Stage problem entry: a problem list entry opens the node it names, on the field, with the problem
     # drawn under it.
     rg.loose_number(page)
-    entry = problems.get_by_role("button", name=re.compile("needs a number"))
+    entry = problems.get_by_role("button", name=re.compile("Enter a number"))
     entry.focus()
     page.keyboard.press("Enter")
     expect(dialog).to_be_visible()
     expect(dialog.locator("#rg-popup-title")).to_have_text("Number")
     expect(dialog.locator(NOTE)).to_have_count(1)  # the server-drawn note
-    expect(dialog.locator(NOTE)).to_contain_text("needs a number")
+    expect(dialog.locator(NOTE)).to_contain_text("Enter a number")
     field = dialog.get_by_label("Number", exact=True)
     expect(field).to_be_focused()
 
@@ -405,7 +405,7 @@ def test_node_pop_ups_open_from_a_problem_apply_errors_and_show_whole_values(hos
     dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_hidden()
     assert rg.settings(page, "c1")["value"] == "1.4"
-    expect(problems.get_by_text("needs a number")).to_have_count(0)
+    expect(problems.get_by_text("Enter a number")).to_have_count(0)
 
     # Stage whole values: every field shows its whole value on a phone.
     page.set_viewport_size({"width": 390, "height": 844})

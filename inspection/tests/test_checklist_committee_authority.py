@@ -6,10 +6,14 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory
-from inspection.checklists import add_item, seed_checklist
+from inspection.checklists import seed_checklist
 from inspection.models import ChecklistTemplate, InspectionPoint
 from inspection.tests.editor import editor_data
-from inspection.tests.factories import InspectionPointFactory, LeagueInspectionFactory
+from inspection.tests.factories import (
+    ChecklistItemFactory,
+    InspectionPointFactory,
+    LeagueInspectionFactory,
+)
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -49,7 +53,7 @@ def _own_or_opposite(client, tournament, own_sport):
         for sport in leagues
     }
     # Rescue's starting template is deliberately empty; configure a real item to edit.
-    add_item(checklists["rescue"], label="Rescue setup check", kind="bool")
+    ChecklistItemFactory(checklist=checklists["rescue"], label="Rescue setup check")
     points = {
         sport: InspectionPointFactory(league=leagues[sport], checklist=checklists[sport])
         for sport in leagues
@@ -97,7 +101,7 @@ def _foreign_type(client, tournament, caller_sport):
     source = seed_checklist(
         tournament, "rescue_line" if other_sport == "rescue" else "vision", _n("Reusable source")
     )
-    add_item(source, label="Shared rules to read", kind="bool")
+    ChecklistItemFactory(checklist=source, label="Shared rules to read")
     own_point = InspectionPointFactory(league=own_league, checklist=old)
     other_point = InspectionPointFactory(league=other_league, checklist=old)
     InspectionPointFactory(league=other_league, checklist=source, name="Foreign usage")
@@ -196,7 +200,7 @@ def _unused_checklist(client, tournament, role, own_sport, operation):
     soccer = role == "soccer.committee"
     template = "infrared" if soccer == own_sport else "rescue_line"
     checklist = seed_checklist(tournament, template, _n("Unused checklist"))
-    item = add_item(checklist, label="Unused item", kind="bool")
+    item = ChecklistItemFactory(checklist=checklist, label="Unused item")
     version = checklist.current_version()
     client.force_login(make_caller(role, tournament))
     if operation == "edit":
@@ -307,7 +311,7 @@ def test_a_checklist_another_sport_uses_every_role_and_operation(client, tournam
 def _foreign_use(client, tournament, role, operation):
     soccer = LeagueFactory(tournament=tournament, league_type="soccer")
     checklist = seed_checklist(tournament, "rescue_line", _n("Rescue rules"))
-    item = add_item(checklist, label="Rescue item", kind="bool")
+    item = ChecklistItemFactory(checklist=checklist, label="Rescue item")
     point = InspectionPointFactory(league=soccer, checklist=checklist)
     client.force_login(make_caller(role, tournament))
     if operation == "edit":

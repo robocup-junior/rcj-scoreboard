@@ -7,8 +7,9 @@ from django.core.cache import cache
 
 from core.models import NotificationSettings, ReminderRule
 from core.notifications import optin as optins
+from core.publish.state import CHANGED
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
-from soccer.models import ScheduleTemplate
+from soccer.models import Match, ScheduleTemplate
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
 
@@ -68,6 +69,13 @@ def world(public_tournament):
 
 def publish(w, *matches):
     return publishing.set_visibility(w.t, [m.pk for m in matches], publishing.PUBLISH)
+
+
+def publish_changes(tournament):
+    """Publish every changed match, as a host who selects them all on the calendar does."""
+    published = Match.objects.published().filter(stage__league__tournament=tournament)
+    changed = [m.pk for m in published if m.publish_state == CHANGED]
+    return publishing.set_visibility(tournament, changed, publishing.PUBLISH)
 
 
 def resave(match, **fields):

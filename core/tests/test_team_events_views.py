@@ -224,7 +224,7 @@ def test_the_calendar_list_publish_and_who_is_kept_out(
     assert f"league={league.pk}" in response["Location"]
 
     second = TeamFactory(league=league)
-    ready1 = event(tournament, teams=[team], name="Ready 1", series="s1")
+    ready1 = event(tournament, teams=[team], name="Ready 1")
     ready2 = event(tournament, teams=[second], name="Ready 2", room="Room C")
     nobody = event(
         tournament,
@@ -243,7 +243,6 @@ def test_the_calendar_list_publish_and_who_is_kept_out(
 
     keys = publish_keys(host_client.get(page))
     assert keys == [f"event:{e.pk}" for e in (ready1, ready2, clash, nobody)]
-    assert publish_keys(host_client.get(page, {"series": "s1"})) == [f"event:{ready1.pk}"]
     assert not TeamEvent.objects.filter(published_at__isnull=False).exists()
     # The pop-up's preview lists them; publishing the selected ones publishes only those.
     preview = host_client.get(

@@ -5,7 +5,8 @@ from django import forms
 
 from core.concurrency import ModelForm
 from core.models import League, Team, User
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
+from documents.rubric import rubric_seed
 from inspection.nav import HUB_SPORTS
 from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
 
@@ -58,9 +59,7 @@ def name_taken(league, name, *, exclude_pk=None) -> bool:
 
 class InterviewForm(_SettingsForm):
     def token_values(self, obj):
-        from documents.rubric import rubric_seed
-
-        return {**super().token_values(obj), "rubric": rubric_seed(obj.review_blocks.all())}
+        return {**super().token_values(obj), "rubric": rubric_seed(obj)}
 
     class Meta:
         model = Interview
@@ -90,7 +89,7 @@ class TemplateForm(_SettingsForm):
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 4}),
-            "audience": PickList(single=True, label="For"),
+            "audience": PickOne("For"),
         }
 
     def __init__(self, *args, audiences, **kwargs):

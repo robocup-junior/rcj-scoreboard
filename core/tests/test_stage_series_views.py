@@ -199,10 +199,8 @@ def test_add_stage_follows_the_entries_of_a_populated_first_stage(host_client, t
     # (up to 5 teams), not the bracket of 4 for 8.
     wizard.enable(tournament)
     league = LeagueFactory(tournament=tournament, abbrev="SR", name="Soccer Rest", order=1)
+    series.apply_series(league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)])
     teams = [TeamFactory(league=league, seed=i) for i in range(1, 9)]
-    series.apply_series(
-        league, [series.Row(name="Swiss", kind=series.SWISS, rounds=3)], with_teams=False
-    )
     stage = league.stages.get()
     for team in teams[:4]:
         StageEntryFactory(stage=stage, team=team)

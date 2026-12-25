@@ -51,7 +51,7 @@ def test_group_cut_confirmation_follows_configured_criteria(criteria, tied_count
             auto_seed.auto_seed_from_source(target)
         assert not target.entries.exists()
     else:
-        assert len(auto_seed.auto_seed_from_source(target).entries) == 2
+        assert len(auto_seed.auto_seed_from_source(target)) == 2
 
 
 @pytest.mark.parametrize("third,seeded", [(True, True), (False, False)])
@@ -84,7 +84,7 @@ def test_knockout_source_display_uses_bracket_places_in_advance_page(client, thi
         )
     )
     assert response.status_code == 200
-    rows = response.context["state"].rows
+    rows = response.context["state"].plan.rows
     expected = [1, 2, 3, 4] if seeded else [1, 2, 3, 3]
     assert [row.place for row in rows] == expected
     assert [row.shared for row in rows] == ([False] * 4 if seeded else [False, False, True, True])

@@ -17,7 +17,8 @@ from django.urls import resolve, reverse
 
 from core.forms.join import REGISTRATION_FIELDS
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import ensure_volunteer_texts, volunteer_mail_log
+from core.mail.texts import VOLUNTEER_DEFAULTS, ensure_texts
+from core.mail.volunteer_texts import volunteer_mail_log
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.checklist import checklist
 from core.people.cvent_export import HEADERS, cvent_league, person_league
@@ -37,7 +38,7 @@ from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.web.context_processors import nav
+from core.web.shell import nav
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -236,7 +237,7 @@ def test_the_download_records_sent_and_removes_the_people_the_file_listed(intl, 
 def test_marking_registered_sends_the_saved_text_once(
     intl, intl_user, tour, monkeypatch, django_capture_on_commit_callbacks
 ):
-    text = ensure_volunteer_texts(tour)[MailTemplate.Purpose.CVENT_REGISTERED]
+    text = ensure_texts(tour, VOLUNTEER_DEFAULTS)[MailTemplate.Purpose.CVENT_REGISTERED]
     text.subject = "In Cvent now"
     text.save()
     person = _accepted(tour, email="reg@example.test", registration_support=True)
@@ -434,7 +435,6 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
 
 
 @pytest.mark.sweep  # a migration test: it replays the pre-registration schema
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
 def test_previous_release_deletes_only_the_departing_volunteers_case(tour):
     """Use the pre-registration collector. It knows neither the case nor its staff links."""
     old = MigrationExecutor(connection).loader.project_state([("core", "0010_onsite")]).apps

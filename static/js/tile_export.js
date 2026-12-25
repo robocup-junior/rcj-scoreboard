@@ -4,9 +4,8 @@
 (() => {
   'use strict';
   const dialog = document.getElementById('tile-export');
-  const open = document.querySelector('[data-tile-export-open]');
-  if (!dialog || !open) return;
-  const options = JSON.parse(document.getElementById('tile-export-options').textContent);
+  if (!dialog) return;
+  const options = rcj.data('tile-export-options');
   const count = Number(dialog.dataset.count);
   const $ = (selector) => dialog.querySelector(selector);
   const scale = $('#tile-export-scale');
@@ -64,12 +63,11 @@
     download.href = dialog.dataset.pdfUrl + query;
   }
 
-  open.addEventListener('click', () => { sync(); dialog.showModal(); });
   dialog.addEventListener('change', sync);
   scale.addEventListener('input', sync);
-  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
   download.addEventListener('click', (event) => {
     if (download.hasAttribute('aria-disabled')) event.preventDefault();
     else setTimeout(() => dialog.close());
   });
+  sync();
 })();

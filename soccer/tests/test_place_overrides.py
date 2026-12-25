@@ -1,5 +1,7 @@
 """Organizer overrides of shown places: set, show, audit, reset, publish interplay."""
 
+from types import SimpleNamespace
+
 import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
@@ -8,6 +10,7 @@ from core.models import PlaceOverride, QualifyOverride, TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, UserFactory
 from soccer.results import place_overrides
 from soccer.results.stage_ranking import FinalRanking, PlaceRow
+from soccer.results.standings import Row
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.overall_results_helpers import _finished_stage, _items, _urls
 
@@ -166,6 +169,26 @@ def _a_knockout_ranking_applies_the_override_in_display_order():
     assert not out.rows[1].overridden
 
 
+@pytest.mark.parametrize("knockout", [False, True])
+@pytest.mark.parametrize(
+    "level, moved_to, shown",
+    [(2, 2, [(1, False), (2, False)]), (3, 3, [(1, True), (1, True), (3, False)])],
+)
+def test_a_place_stays_shared_only_while_another_team_stands_on_it(
+    knockout, level, moved_to, shown
+):
+    """``level`` teams share place 1 and an organizer moves the first of them."""
+    teams = [SimpleNamespace(pk=i, id=i) for i in range(1, level + 1)]
+    override = {1: place_overrides.Shown(moved_to)}
+    if knockout:
+        rows = [PlaceRow(1, team, "", shared=True) for team in teams]
+        rows = place_overrides.apply_to_ranking(FinalRanking(rows=rows), override).rows
+    else:
+        rows = [Row(team=team, rank=team.pk, place=1, shared=True) for team in teams]
+        rows = place_overrides.apply_to_standings(rows, override)
+    assert [(row.place, row.shared) for row in rows] == shown
+
+
 # --- Qualification marks ---------------------------------------------------------------------
 
 
@@ -204,6 +227,8 @@ def _qualification_override_set_show_audit_reset(client, cut_stage, host):
     client.force_login(host)
     assert "Say why" in _qualify(client, stage, "Alpha", "no", reason="").content.decode()
     assert not QualifyOverride.objects.exists()
+    # The mark reads as the host set it, also when the cut agrees.
+    assert "overridden: qualified" in _qualify(client, stage, "Alpha", "yes").content.decode()
     html = _qualify(client, stage, "Alpha", "no").content.decode()
     assert html.count('data-qualifies="true"') == 1  # Bravo only; Alpha was computed in
     assert "overridden: not qualified" in html and "ineligible player" in html

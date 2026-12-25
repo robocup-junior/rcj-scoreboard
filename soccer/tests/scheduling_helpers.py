@@ -59,3 +59,11 @@ def scheduled_match(stage, *, start=None, **kwargs):
     kwargs.setdefault("duration", MIN25)
     start = start or at(stage.league.tournament, 9)
     return MatchFactory(stage=stage, scheduled_start=start, **kwargs)
+
+
+def with_referees(stage, count):
+    """``stage``, with ``count`` referees asked for on each match (the tournament's setting)."""
+    template = stage.league.tournament.schedule_template
+    template.referees_per_match = count
+    template.save(update_fields=["referees_per_match"])
+    return stage

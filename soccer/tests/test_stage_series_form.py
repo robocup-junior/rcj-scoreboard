@@ -7,10 +7,10 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.forms.stage import STAGE_NAME_HELP, StageForm
 from core.setup import wizard
-from core.tests.factories import LeagueFactory, StageEntryFactory, TeamFactory
+from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory, TeamFactory
 from soccer.stages import series
+from soccer.stages.forms import STAGE_NAME_HELP, StageForm
 from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
@@ -79,7 +79,9 @@ def facet_a_saved_stage_keeps_its_name_and_is_not_swapped(host_client, league):
 
 
 def facet_the_stage_form_explains_the_name(league):
-    assert StageForm(league=league).fields["name"].help_text == STAGE_NAME_HELP
+    assert (
+        StageForm(instance=StageFactory(league=league)).fields["name"].help_text == STAGE_NAME_HELP
+    )
 
 
 # -- the suggested Swiss rounds (ST-058) ---------------------------------------------------------
@@ -98,16 +100,15 @@ def facet_a_later_swiss_stage_is_suggested_the_rounds_for_the_teams_it_takes(lea
             series.Row(name="Swiss", kind=series.SWISS),
             series.Row(name="Top 4", kind=series.SWISS, intake=series.BEST_N, n=4),
         ],
-        with_teams=False,
     )
     first, later = league.stages.order_by("order")
-    assert first.soccer_config.swiss_rounds == series.suggested_rounds(16)
+    assert first.soccer_config.swiss_rounds == 5
     assert later.soccer_config.swiss_rounds == 3  # 4 teams: at most 3 rounds
 
 
 def facet_wizard_uses_active_entries_in_a_saved_source(host_client, league):
+    series.apply_series(league, [series.Row(name="First", rounds=3)])
     teams = _teams(league, 16)
-    series.apply_series(league, [series.Row(name="First", rounds=3)], with_teams=False)
     first = league.stages.get()
     for team in teams[:4]:
         StageEntryFactory(stage=first, team=team)

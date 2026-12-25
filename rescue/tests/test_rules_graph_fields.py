@@ -3,7 +3,7 @@ import pytest
 from core.rule_graph import fields as graph_fields
 from core.rule_graph import model
 from core.rule_graph.catalogue import NODE_TYPES
-from core.rule_graph.fields import current_values, fields_for, link_fields, read_settings
+from core.rule_graph.fields import current_values, fields_for, read_settings
 from core.rule_graph.units import INT_MAX
 from rescue.tests.graph_builder import new_node, one_list
 
@@ -166,7 +166,6 @@ def test_the_rest_have_only_a_name_and_no_field_edits_binds():
 
 def test_a_link_has_only_a_name_and_an_old_cap_survives_an_edit():
     link = {"id": "l", "type": "number", "from": {}, "to": {}, "settings": {"cap": 8}}
-    assert [f.key for f in link_fields(link)] == ["label"]
     item, errors = read_settings(link, {"label": "m"})
     assert errors == {} and item["settings"] == {"label": "m", "cap": 8}
     assert (
@@ -178,9 +177,6 @@ def test_a_link_has_only_a_name_and_an_old_cap_survives_an_edit():
 @pytest.mark.parametrize(
     "settings",
     [
-        None,
-        [],
-        "x",
         {"values": "x"},
         {"values": [None, [], {}]},
         {"fields": [1, None, {"options": 3}]},

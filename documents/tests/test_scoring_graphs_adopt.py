@@ -61,9 +61,9 @@ def test_roles_are_bound_in_order_and_a_missing_one_stays_unlinked_counting_zero
     weighted = next(n for n in graph["nodes"] if n["type"] == "weighted")
     assert [e["weight"] for e in weighted["settings"]["entries"]] == ["80", "0", "20", "0"]
     # The league has no Technical Challenge: that node waits, unlinked.
-    assert [(p.code, p.nodes) for p in templates.unlinked_problems(graph, rescue)] == [
-        ("unlinked-position", ["challenge_1"])
-    ]
+    assert [
+        (p.code, p.nodes) for p in templates.unlinked_problems(graph, rescue, parts_of(rescue))
+    ] == [("unlinked-position", ["challenge_1"])]
     assert overall.part_problems(graph, parts_of(rescue)) == []
 
 

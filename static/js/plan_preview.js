@@ -11,9 +11,9 @@
  */
 (() => {
   'use strict';
-  const cal = window.RCJCalendar, data = document.getElementById('plan-data');
+  const cal = window.RCJCalendar, data = rcj.data('plan-data');
   if (!cal || !data) return;
-  const { items: slots, groups } = JSON.parse(data.textContent);
+  const { items: slots, groups } = data;
   if (!slots.length) return;
   const form = document.querySelector('[data-plan-form]');
   const input = form && form.querySelector('input[name="items"]');
@@ -60,8 +60,8 @@
       row.querySelector('[data-slot-where]').textContent = s.where;
       const cell = row.querySelector('[data-slot-checks]');
       cell.replaceChildren(...(s.reasons.length
-        ? s.reasons.map((r) => Object.assign(document.createElement('div'), { className: 'doc-hint', textContent: r }))
-        : [Object.assign(document.createElement('span'), { className: 'muted', textContent: 'No warnings' })]));
+        ? s.reasons.map((r) => rcj.el('div', { class: 'doc-hint' }, r))
+        : [rcj.el('span', { class: 'muted' }, 'No warnings')]));
     });
   }
 
@@ -74,26 +74,22 @@
     say('Checking…');
     const body = new FormData(form);
     body.set('probe', '1');
-    let r = null, j = {};
-    try {
-      // getAttribute: an <input name="action"> in the form shadows form.action.
-      r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      j = await r.json();
-    } catch (e) { /* offline, or an answer that is not JSON: said below */ }
+    // getAttribute: an <input name="action"> in the form shadows form.action.
+    const { ok, body: answer } = await rcj.api.post(form.getAttribute('action') || location.href, body);
     if (mine !== seq) return; // a newer change is being checked
-    if (!r || !r.ok || !Array.isArray(j.items)) {
+    if (!ok || !Array.isArray(answer.items)) {
       // Saving goes past warnings, so a changed slot must not keep its old "no warnings".
       const reason = 'Not checked after the change. Change it again or preview again.';
       unchecked.forEach((n) => Object.assign(slots[n], { level: 'amber', reasons: [reason] }));
       cal.setProposed(proposed());
       if (input) input.value = JSON.stringify(slots);
       fill();
-      say((j && j.error) || 'The checks could not be run. Change it again or preview again.');
+      say(answer.error || 'The checks could not be run. Change it again or preview again.');
       return;
     }
     unchecked.clear();
     // The answer's end is the length the saved run will have (its round's), whatever a resize drew.
-    j.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where, end: it.end || slots[n].end }));
+    answer.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where, end: it.end || slots[n].end }));
     cal.setProposed(proposed());
     if (input) input.value = JSON.stringify(slots);
     fill();

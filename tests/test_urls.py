@@ -3,14 +3,12 @@ from django.templatetags.static import static as static_url
 from django.urls import URLResolver, get_resolver
 
 from core import mixins
-from core.shorturl import SiteAdminRequiredMixin
 from core.views.accommodation import BedConfirmersGate
-from core.views.applications import _ApplicationDeciderMixin
+from core.views.application_actions import _ApplicationDeciderMixin
 from core.views.registration import CventCasesGate
-from core.views.role_gates import RolesPageGate
-from core.views.volunteer_peers import _PeerRolesGate
+from core.views.role_setup import RolesPageGate
 from documents.portal import TeamPortalMixin
-from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
+from documents.review import _ReviewerRequiredMixin
 from interviews.score_views import _ScoreMixin
 from soccer.views.match_edit import MatchEditAccessMixin
 
@@ -34,11 +32,9 @@ def test_root_mounts_and_namespaces_registered():
 GATES = (
     MatchEditAccessMixin,
     TeamPortalMixin,
-    _ReviewerOrHostRequiredMixin,
     _ReviewerRequiredMixin,
     _ScoreMixin,
     _ApplicationDeciderMixin,
-    _PeerRolesGate,
     RolesPageGate,
     CventCasesGate,
     BedConfirmersGate,
@@ -46,7 +42,7 @@ GATES = (
     mixins.LoginRequiredVisibleMixin,
     mixins.PublicOrMemberMixin,
     mixins.RegionAdminRequiredMixin,
-    SiteAdminRequiredMixin,
+    mixins.SiteAdminRequiredMixin,
     LoginRequiredMixin,
     mixins.RoleRequiredMixin,
 )
@@ -207,10 +203,8 @@ EXPECTED_GATES = {
         "cabinet:sport",
         "cabinet:team",
     },
-    "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchNoteReviewView)": {
+    "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchCapabilityMixin)": {
         "soccer:match_note_review",
-    },
-    "CapabilityRequiredMixin(RESULTS_CORRECT; capability_league=MatchReopenView)": {
         "soccer:match_reopen",
         "soccer:match_reopen_confirm",
     },
@@ -231,16 +225,12 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer)": {
         "soccer:results_entry",
     },
-    "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchResultJSONView)": {
+    "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchCapabilityMixin)": {
         "soccer:match_result_json",
-    },
-    "CapabilityRequiredMixin(RESULTS_ENTER; sport=soccer; capability_league=MatchEntryRowView)": {
         "soccer:match_entry_row",
     },
-    "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchScheduleView)": {
+    "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchCapabilityMixin)": {
         "soccer:match_schedule",
-    },
-    "CapabilityRequiredMixin(SCHEDULE_EDIT; capability_league=MatchTeamsView)": {
         "soccer:match_teams",
     },
     "CapabilityRequiredMixin(SCHEDULE_EDIT)": {
@@ -268,7 +258,6 @@ EXPECTED_GATES = {
         "soccer:advance_placement",
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
-        "soccer:stage_ripple",
         "soccer:stage_publish",
         "soccer:final_ranking_publish",
         "soccer:place_override",
@@ -300,7 +289,7 @@ EXPECTED_GATES = {
         "rescue:stage_ranking",
         "rescue:stage_ranking_print",
     },
-    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=_TeamMixin)": {
+    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=TeamMixin)": {
         "inspection:photo_delete",
         "inspection:photo_image",
         "inspection:photo_upload",
@@ -314,7 +303,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
     },
-    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=_TeamMixin)": {
+    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=TeamMixin)": {
         "inspection:robot_clear",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
@@ -334,12 +323,9 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; sport=soccer)": {
         "soccer:people",
     },
-    # Everyone: a sport's committee sees its own sport (core.views.people._PeopleAccessMixin);
-    # its POST adds and removes organizers.
-    "CapabilityRequiredMixin(GET=VOLUNTEERS_MANAGE, POST=TOURNAMENT_HOSTS_MANAGE)": {
-        "tournament:people",
-    },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE)": {
+        # Everyone: a sport's committee sees its own sport (core.views.people._PeopleAccessMixin).
+        "tournament:people",
         "tournament:mail_enquiries",
         "tournament:mail_enquiry_detail",
         "tournament:applications_remind_drafts",
@@ -414,7 +400,7 @@ EXPECTED_GATES = {
         "tournament:role_create",
         "tournament:role_delete",
     },
-    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleRulesGate)": {
+    "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleUpdateView)": {
         "tournament:role_edit",
     },
     "CapabilityRequiredMixin(TOURNAMENT_CATIGOAL_REFRESH)": {
@@ -431,6 +417,9 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_ACTIVITY_VIEW)": {
         "tournament:activity",
         "tournament:activity_csv",
+    },
+    "CapabilityRequiredMixin(TOURNAMENT_HOSTS_MANAGE)": {
+        "tournament:people_organizers",
     },
     "CapabilityRequiredMixin(TOURNAMENT_LEAGUES_MANAGE)": {
         "tournament:league_create",
@@ -507,9 +496,7 @@ EXPECTED_GATES = {
         "tournament:notification_reminders",
         "tournament:setup_reminders",
     },
-    "_ReviewerOrHostRequiredMixin": {
-        "documents:review_file",
-    },
+    "_ReviewerRequiredMixin(has_required_role=ReviewFileServeView)": {"documents:review_file"},
     "_ReviewerRequiredMixin": {
         "documents:review_team",
         "documents:review_save",
@@ -531,7 +518,7 @@ EXPECTED_GATES = {
         "tournament:application_comment",
         "tournament:application_rejection",
     },
-    "_PeerRolesGate": {
+    "RoleRequiredMixin(has_required_role=VolunteerPeerRolesView)": {
         "tournament:people_peer_roles",
     },
     "LoginRequiredMixin": {
@@ -553,7 +540,7 @@ EXPECTED_GATES = {
         "tournament:volunteer_accommodation",
         "tournament:accommodation_file",
     },
-    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
+    "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=PersonUpdateView)": {
         "tournament:person_edit",
     },
     "LoginRequiredVisibleMixin(has_required_role=MyNotificationsView)": {
@@ -738,13 +725,13 @@ def _gate(callback):
         return "ungated"
     parts = []
     if gate is mixins.CapabilityRequiredMixin:
-        caps = view.required_caps
+        caps = callback.view_initkwargs.get("required_caps", view.required_caps)
         if isinstance(caps, dict):
             caps = ", ".join(f"{method}={_cap_name(cap)}" for method, cap in sorted(caps.items()))
         else:
             caps = _cap_name(caps)
         parts.append(caps)
-        if sport := getattr(view, "capability_sport", None):
+        if sport := view(**callback.view_initkwargs).capability_sport:
             parts.append(f"sport={sport}")
     parts += _overrides(view)
     return f"{gate.__name__}({'; '.join(parts)})" if parts else gate.__name__

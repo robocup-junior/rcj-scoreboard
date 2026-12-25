@@ -4,13 +4,14 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
+from core.importing import ImportRefused
 from core.models import NotificationOptIn, OutboundEmail, Person
 from core.people.service import give_role, permission_role
 from core.tests.factories import LeagueFactory, UserFactory
 from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import _confirm, _flash, _upload
-from core.views import referee_import
 from documents.models import Reviewer
+from soccer.referees.csv_apply import RefereeWriter
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission
 
@@ -123,18 +124,17 @@ def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
     host_client, tournament, monkeypatch
 ):
     rows = ("Mia,Schulz,mia@example.test,", "Tim,Roth,tim@example.test,")
-    sync_children = referee_import.RefereeImportConfirmView.sync_children
+    sync_children = RefereeWriter.sync_children
 
-    def abort_at_tim(referee, *args, **kwargs):
+    def abort_at_tim(self, referee, *args, **kwargs):
         if referee.person.first_name == "Tim":
-            raise referee_import._ImportAborted("stop")
-        return sync_children(referee, *args, **kwargs)
+            raise ImportRefused("stop")
+        return sync_children(self, referee, *args, **kwargs)
 
-    view = referee_import.RefereeImportConfirmView
-    monkeypatch.setattr(view, "sync_children", staticmethod(abort_at_tim))
+    monkeypatch.setattr(RefereeWriter, "sync_children", abort_at_tim)
     _login_upload(host_client, tournament, *rows)
     response = _confirm(host_client, tournament)
-    assert "No rows were committed" in " ".join(_flash(response))
+    assert _flash(response) == ["stop"]
     assert not OutboundEmail.objects.exists()
 
     monkeypatch.undo()

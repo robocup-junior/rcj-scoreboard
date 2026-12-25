@@ -1,4 +1,4 @@
-"""Re-tag old Activity entries up to the current tag version (#399, D-ACT-2)."""
+"""Re-tag old Activity entries up to the current tag version."""
 
 from django.core.management.base import BaseCommand, CommandError
 

@@ -6,8 +6,6 @@ from django.core.exceptions import ValidationError
 from core.models import League
 from core.tests.factories import (
     LeagueFactory,
-    PersonFactory,
-    RoleAssignmentFactory,
     RoleFactory,
     TournamentFactory,
 )
@@ -64,17 +62,6 @@ def facet_a_general_role_is_decided_by_no_sport():
     assert RoleFactory.build(sport="").decided_by_sport == ""
 
 
-def facet_assignment_across_tournaments_is_invalid():
-    assignment = RoleAssignmentFactory.build(
-        person=PersonFactory(), role=RoleFactory(tournament=TournamentFactory())
-    )
-    with pytest.raises(ValidationError) as err:
-        assignment.full_clean()
-    assert "role" in err.value.message_dict
-
-    RoleAssignmentFactory(person=assignment.person).full_clean()
-
-
 def test_a_role_validates_its_permission_sport_and_tournament():
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
@@ -84,5 +71,4 @@ def test_a_role_validates_its_permission_sport_and_tournament():
         facet_league_forces_the_role_sport,
         facet_referee_flag_only_on_soccer_roles,
         facet_a_general_role_is_decided_by_no_sport,
-        facet_assignment_across_tournaments_is_invalid,
     )

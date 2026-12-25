@@ -2,7 +2,7 @@
   Everyone's first panel: who may change everything here. Organizers (hosts) are added and
   removed by an organizer; region admins and site admins inherit it.
   Context: memberships, inherited_admins, may_manage_organizers.
-{% endcomment %}{% load role_marks %}
+{% endcomment %}{% load role_marks ui %}
 <div class="panel mb-3" aria-labelledby="organizers-title" data-organizers>
   <div class="panel-head">
     <div class="panel-title" id="organizers-title">Organizers</div>
@@ -20,13 +20,7 @@
             <td data-label="Source">Direct</td>
             <td class="text-end stack-actions" data-label="">
               {% if may_manage_organizers and m.user_id != request.user.pk %}
-                <form method="post" action="{% url 'tournament:people' slug=tournament.slug %}" class="d-inline"
-                      data-confirm-label="Remove" data-confirm="Remove {{ m.user.email }} as an organizer?">
-                  {% csrf_token %}
-                  <input type="hidden" name="action" value="remove_organizer">
-                  <input type="hidden" name="pk" value="{{ m.pk }}">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
-                </form>
+                {% post_button "Remove" "tournament:people_organizers" tournament.slug action="remove_organizer" pk=m.pk css="btn btn-sm btn-outline-danger" confirm="Remove {{ m.user.email }} as an organizer?" %}
               {% endif %}
             </td>
           </tr>
@@ -47,7 +41,7 @@
   </div>
   {% if may_manage_organizers %}
     <div class="panel-body">
-      <form method="post" action="{% url 'tournament:people' slug=tournament.slug %}" class="d-flex flex-wrap gap-2 align-items-end">
+      <form method="post" action="{% url 'tournament:people_organizers' slug=tournament.slug %}" class="d-flex flex-wrap gap-2 align-items-end">
         {% csrf_token %}
         <input type="hidden" name="action" value="add_organizer">
         <div>

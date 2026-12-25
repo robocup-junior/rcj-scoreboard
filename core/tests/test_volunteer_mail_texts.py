@@ -9,10 +9,10 @@ from django.urls import reverse
 
 from core.mail import volunteer_texts
 from core.mail.models import MailTemplate, OutboundEmail
+from core.mail.texts import VOLUNTEER_DEFAULTS, ensure_texts
 from core.mail.volunteer_texts import (
     Purpose,
     acceptance_mails,
-    ensure_volunteer_texts,
     notify_grant,
     queue,
     send_now,
@@ -50,7 +50,7 @@ VOLUNTEER_PURPOSES = {
 
 
 def _set_text(tournament, purpose, subject, html):
-    text = ensure_volunteer_texts(tournament)[purpose]
+    text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[purpose]
     text.subject, text.html_body = subject, html
     text.save()
     return text
@@ -60,9 +60,9 @@ def _set_text(tournament, purpose, subject, html):
 class TestSavedTexts:
     @pytest.mark.sweep
     def test_each_purpose_gets_one_saved_text(self, tournament):
-        texts = ensure_volunteer_texts(tournament)
+        texts = ensure_texts(tournament, VOLUNTEER_DEFAULTS)
         assert set(texts) == VOLUNTEER_PURPOSES
-        ensure_volunteer_texts(tournament)
+        ensure_texts(tournament, VOLUNTEER_DEFAULTS)
         saved = MailTemplate.objects.filter(tournament=tournament, purpose__in=VOLUNTEER_PURPOSES)
         assert saved.count() == len(VOLUNTEER_PURPOSES)
 
@@ -72,7 +72,7 @@ class TestSavedTexts:
                 is_archived=True, archived_at=datetime.datetime.now(datetime.UTC)
             )
         tournament.refresh_from_db()
-        text = ensure_volunteer_texts(tournament)[Purpose.ACCEPTED]
+        text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[Purpose.ACCEPTED]
         assert text.pk is None
         assert text.subject
         assert not MailTemplate.objects.filter(
@@ -94,7 +94,7 @@ class TestSavedTexts:
         give_permission(mailer, tournament, mailer_role.key)
         client = Client()
         client.force_login(mailer)
-        text = ensure_volunteer_texts(tournament)[Purpose.ACCEPTED]
+        text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[Purpose.ACCEPTED]
         own = MailTemplateFactory(tournament=tournament, name="Own", subject="Before")
 
         def edit(who, template):

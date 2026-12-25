@@ -5,39 +5,30 @@ name when it is made (:func:`load`); the label is kept on the stage's rules row 
 the map builder's label filter starts on it. After that the stage's rules never pick or change a
 tile, except that a link to an input they lack becomes none (:func:`clear_missing_links`) and the tile
 asks to be relinked. Editing or deleting a copy touches no saved map (a map embeds its designs), the
-library, another stage or another tournament. "Update from the site library" (:func:`plan`,
-:func:`apply`) adds the library tiles the filter shows that the stage lacks and updates the copies
-nobody edited here.
+library, another stage or another tournament.
 
-Loading or updating many tiles at once writes one Activity entry for the stage's rules row (the
-bulk writes skip the per-row audit); a single edit of a tile is logged as the tile.
+A change of many tiles at once writes one Activity entry for the stage's rules row (the bulk writes
+skip the per-row audit); a single edit of a tile is logged as the tile.
 """
 
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
 
 from auditlog.context import disable_auditlog
-from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
-from core.activity.audit import log_change, summarized
+from core.activity.audit import summarized
 from core.web.ui import tab_list
 from rescue.constants import RESCUE_STAGE_TYPE_LINE
 from rescue.maps.tile_library import library, sets
+from rescue.maps.tile_library.library import LIBRARY, lost, rule_inputs
 from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueStageRules
 
 #: Why the bulk writes below skip the per-row entries (``core.activity.audit.summarized``).
-SUMMARY_REASON = "loading or updating a stage's tiles, or a rule change, logs one summary entry"
-#: What a copy takes from its library tile; the links go through :func:`sets.link_attrs`.
-COPIED = ("name", "kind", "role", "shapes", "edges", "paths")
-
-
-def rows(stage):
-    return RescueTileDesign.objects.filter(stage=stage)
+SUMMARY_REASON = "copying a stage's tiles, or a rule change, logs one summary entry"
 
 
 def stage_label(stage) -> str:
@@ -46,6 +37,12 @@ def stage_label(stage) -> str:
         RescueStageRules.objects.filter(stage=stage).values_list("tile_label", flat=True).first()
         or ""
     )
+
+
+def builder_title(stage, map_row) -> str:
+    """The heading of a map builder page."""
+    kind = "Line" if stage.stage_type == RESCUE_STAGE_TYPE_LINE else "Maze"
+    return f"{map_row.name} · {kind} map builder"
 
 
 def builder_tabs(stage, map_row, active: str) -> list[dict]:
@@ -73,37 +70,15 @@ def labels_of(tiles) -> list[str]:
 
 def with_labels(queryset, labels):
     """``queryset`` narrowed to the tiles carrying any of ``labels`` (none given: all of them)."""
-    if not labels:
-        return queryset
-    wanted = set(labels)  # in Python: SQLite (the dev database) has no JSON contains lookup
-    ids = [pk for pk, have in queryset.values_list("pk", "labels") if wanted.intersection(have)]
-    return queryset.filter(pk__in=ids)
-
-
-def layout_of(stage) -> dict | None:
-    """The layout in force of the stage's rules, or None when it has none or it cannot be read
-    (then no link can be checked, and every link stays)."""
-    link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
-    if link is None:
-        return None
-    try:
-        return link.rule_set.effective_layout()
-    except (
-        Exception
-    ):  # rules of a shape nothing can read (an old format, forged settings): no layout
-        return None
+    return queryset.filter(labels__has_any_keys=list(labels)) if labels else queryset
 
 
 def link_inputs(stage) -> list[dict]:
     """The inputs a tile of ``stage`` may link to: its current rules' (``{"id", "name"}``)."""
     link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
-    if link is None or layout_of(stage) is None:  # no rules, or rules nothing can read
+    if link is None or rule_inputs(stage) is None:  # no rules, or rules nothing can read
         return []
     return library.link_choices([link.rule_set])
-
-
-def _lost(cleared) -> list[dict]:
-    return [{"input": c.input, "count": c.count} for c in cleared]
 
 
 def _merged(old: list[dict], new: list[dict]) -> list[dict]:
@@ -111,68 +86,17 @@ def _merged(old: list[dict], new: list[dict]) -> list[dict]:
     return [*[link for link in old if link["input"] not in seen], *new]
 
 
-def _from_site(tile: RescueTileDesign, site: RescueTileDesign, layout, taken: set[str]) -> None:
-    """Put ``site``'s content on ``tile``: links the rules have are kept, the others become none and
-    are remembered in ``lost_links``; the name is made free among ``taken`` (lower case)."""
-    linked = sets.link_attrs(site, layout)
-    for name in COPIED:
-        setattr(tile, name, copy.deepcopy(getattr(site, name)))
-    tile.name = library.unique_name(site.name, taken)
-    taken.add(tile.name.lower())
-    tile.links, tile.lost_links = linked.kept, _lost(linked.cleared)
-    tile.source, tile.origin, tile.edited = site, site.pk, False
-    tile.source_hash = library.content_hash(vars(site))
-
-
-def _copy_of_site(site, stage, layout, taken) -> RescueTileDesign:
-    tile = RescueTileDesign(stage=stage, labels=list(site.labels))
-    _from_site(tile, site, layout, taken)
-    return tile
-
-
-def _taken(stage, *, excluding: RescueTileDesign | None = None) -> set[str]:
-    found = rows(stage)
-    if excluding is not None:
-        found = found.exclude(pk=excluding.pk)
-    return {name.lower() for name in found.values_list("name", flat=True)}
-
-
-def summarize(stage, text: str, *, actor=None) -> None:
-    """The one Activity entry of a bulk change of ``stage``'s tiles."""
-    link = RescueStageRules.objects.filter(stage=stage).first()
-    if link is not None:
-        log_change(link, action=LogEntry.Action.UPDATE, actor=actor, changes={"tiles": ["", text]})
-
-
-def load(stage, label: str, *, actor=None) -> int:
+def load(stage, label: str) -> None:
     """Copy each library tile labelled ``label`` that ``stage`` has no copy of yet (the caller keeps
-    the label on the stage's rules: the filter the Map tab starts on). Writes one summary entry;
-    returns how many tiles were copied."""
-    sites = list(with_labels(library.library_rows(), [label]))
-    made = _add(stage, sites)
-    summarize(
-        stage,
-        f"{len(made)} tile{'s' if len(made) != 1 else ''} copied from the site library "
-        f"({label}) when the stage was made",
-        actor=actor,
-    )
-    return len(made)
+    the label on the stage's rules: the filter the Map tab starts on)."""
+    LIBRARY.provision(stage, with_labels(LIBRARY.rows(), [label]), f" ({label})")
 
 
-def _add(stage, sites) -> list[RescueTileDesign]:
-    layout = layout_of(stage)
-    taken = _taken(stage)
-    have = set(rows(stage).values_list("source_id", flat=True))
-    made = [_copy_of_site(s, stage, layout, taken) for s in sites if s.pk not in have]
-    with summarized(SUMMARY_REASON):
-        return RescueTileDesign.objects.bulk_create(made)
-
-
-def copy_stage(source_stage, stage, *, actor=None) -> int:
+def copy_stage(source_stage, stage) -> None:
     """Give ``stage`` a copy of every tile of ``source_stage`` with its edits (a copied tournament
-    keeps its stages' tiles), in place of what it holds. One summary entry; returns how many."""
+    keeps its stages' tiles), in place of what it holds. One summary entry."""
     with disable_auditlog():
-        replaced, _ = rows(stage).delete()
+        replaced, _ = LIBRARY.rows(stage).delete()
     fields = [
         f.attname
         for f in RescueTileDesign._meta.concrete_fields
@@ -182,106 +106,39 @@ def copy_stage(source_stage, stage, *, actor=None) -> int:
     with summarized(SUMMARY_REASON):
         made = RescueTileDesign.objects.bulk_create(
             RescueTileDesign(stage=stage, **{f: copy.deepcopy(getattr(tile, f)) for f in fields})
-            for tile in rows(source_stage)
+            for tile in LIBRARY.rows(source_stage)
         )
-    summarize(
+    LIBRARY.summarize(
         stage,
         f"{len(made)} tile{'s' if len(made) != 1 else ''} copied with the stage "
         f"from {source_stage.league.tournament.name}"
         + (f" (they replace the {replaced} loaded when the stage was made)" if replaced else ""),
-        actor=actor,
     )
-    return len(made)
 
 
-@dataclass
-class Plan:
-    """What "Update from the site library" would do for a filter: library tiles to add, copies to
-    bring up to date, and newer copies kept because they were edited here."""
-
-    add: list[RescueTileDesign] = field(default_factory=list)
-    refresh: list[tuple[RescueTileDesign, RescueTileDesign]] = field(default_factory=list)
-    kept: list[RescueTileDesign] = field(default_factory=list)
-
-    @property
-    def changes(self) -> int:
-        return len(self.add) + len(self.refresh)
-
-
-def plan(stage, labels, kinds) -> Plan:
-    """The plan for the library tiles of ``labels`` and ``kinds`` (empty: every one)."""
-    sites = with_labels(library.library_rows(), labels)
-    if kinds:
-        sites = sites.filter(kind__in=kinds)
-    copies = {t.source_id: t for t in rows(stage) if t.source_id}
-    found = Plan()
-    for site in sites:
-        mine = copies.get(site.pk)
-        if mine is None:
-            found.add.append(site)
-        elif library.content_hash(vars(site)) != mine.source_hash:
-            if mine.edited:
-                found.kept.append(mine)
-            else:
-                found.refresh.append((mine, site))
-    return found
-
-
-def apply(stage, found: Plan, filter_text: str, *, actor=None) -> str:
-    """Do ``found``: add the missing tiles, update the unedited copies (the edited keep their
-    edits; labels stay the stage's). One summary entry; returns the sentence for the page."""
-    layout = layout_of(stage)
-    added = _add(stage, found.add)
-    taken = _taken(stage)
-    now = timezone.now()
-    for tile, site in found.refresh:
-        taken.discard(tile.name.lower())
-        _from_site(tile, site, layout, taken)
-        tile.updated_at = now
-    fields = [*COPIED, "links", "lost_links", "source", "edited", "source_hash", "updated_at"]
-    with summarized(SUMMARY_REASON):
-        RescueTileDesign.objects.bulk_update([t for t, _ in found.refresh], fields)
-    lost = sum(1 for t in [*added, *(t for t, _ in found.refresh)] if t.lost_links)
-    text = f"{len(added)} added, {len(found.refresh)} updated" + (
-        f", {len(found.kept)} kept with their edits" if found.kept else ""
-    )
-    if lost:
-        text += f"; {lost} lost links to inputs the rules lack"
-    summarize(stage, f"Update from the site library ({filter_text}): {text}", actor=actor)
-    return text + "."
-
-
-def update_one(tile: RescueTileDesign) -> None:
-    """Replace ``tile``'s content with its library tile's, edits and all."""
-    _from_site(tile, tile.source, layout_of(tile.stage), _taken(tile.stage, excluding=tile))
-    tile.save()
-
-
-def clear_missing_links(stage, *, actor=None) -> int:
+def clear_missing_links(stage) -> None:
     """Make every link of ``stage``'s tiles to an input its current rules lack none (remembered in
-    ``lost_links``). Returns how many links; one summary entry when there were any."""
-    layout = layout_of(stage)
-    if layout is None:
-        return 0
+    ``lost_links``). One summary entry when there were any."""
+    inputs = rule_inputs(stage)
+    if inputs is None:
+        return
     changed, links = [], 0
-    for tile in rows(stage).exclude(links=[]):
-        linked = sets.link_attrs(tile, layout)
+    for tile in LIBRARY.rows(stage).exclude(links=[]):
+        linked = sets.link_attrs(tile, inputs)
         if linked.cleared:
             tile.links = linked.kept
-            tile.lost_links = _merged(tile.lost_links, _lost(linked.cleared))
+            tile.lost_links = _merged(tile.lost_links, lost(linked.cleared))
             tile.updated_at = timezone.now()
             changed.append(tile)
             links += len(linked.cleared)
     if changed:
         with summarized(SUMMARY_REASON):
             RescueTileDesign.objects.bulk_update(changed, ["links", "lost_links", "updated_at"])
-        summarize(
+        LIBRARY.summarize(
             stage,
             f"rules changed: {links} link{'s' if links != 1 else ''} on {len(changed)} "
             f"tile{'s' if len(changed) != 1 else ''} became none",
-            actor=actor,
         )
-    return links
 
 
 def rules_saved(sender, instance, raw=False, **kwargs):

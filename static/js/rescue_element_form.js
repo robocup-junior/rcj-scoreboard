@@ -1,5 +1,4 @@
-/* The element type form: the values a link fixes (and the cognitive target rings) appear for the
- * chosen input, typing icon characters or choosing an icon file picks that icon (the file box opens
+/* The element type form: typing icon characters or choosing an icon file picks that icon (the file box opens
  * from "Upload SVG or PNG..."; "No icon" clears both), the colour picker is the last swatch and
  * picks itself, an effect or role that is valid on some placements only (data-placements, drawn from
  * the scope registries of rescue/elements/schema.py) is off with its reason while the placement says
@@ -10,25 +9,6 @@
   "use strict";
   var form = document.querySelector("[data-element-form]");
   if (!form) return;
-
-  // --- link values: only the chosen input's groups show ---------------------------------------
-  function showLinkValues() {
-    var picked = form.querySelector('input[name="link_input"]:checked');
-    var value = picked ? picked.value : "";
-    var any = false;
-    form.querySelectorAll("[data-link-values]").forEach(function (box) {
-      var is = box.getAttribute("data-link-values") === value;
-      box.hidden = !is;
-      any = any || is;
-    });
-    // the rings are the state of a linked input that has fields to fix
-    var rings = form.querySelector("[data-link-rings]");
-    if (rings) rings.hidden = !any;
-  }
-  form.addEventListener("change", function (e) {
-    if (e.target.name === "link_input") showLinkValues();
-  });
-  showLinkValues();
 
   // --- a typed or chosen value picks the radio that names it ----------------------------------
   function picks(selector, radioName, value, when) {
@@ -193,28 +173,20 @@
 
   function save() { store.value = JSON.stringify(fields); }
 
-  function el(tag, attrs, children) {
-    var node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach(function (k) {
-      if (k === "text") node.textContent = attrs[k];
-      else node.setAttribute(k, attrs[k]);
-    });
-    (children || []).forEach(function (c) { node.appendChild(c); });
-    return node;
-  }
+  var el = rcj.el;
 
   function row(field, n) {
     var box = el("div", { class: "border rounded p-2 mb-2", "data-field-row": "" });
     if (known.indexOf(field.kind) < 0) {
-      box.appendChild(el("span", { text: (field.label || field.key) + " (a kind of field this site does not edit)", class: "me-3" }));
+      box.appendChild(el("span", { class: "me-3" }, (field.label || field.key) + " (a kind of field this site does not edit)"));
     } else {
       var label = el("input", { type: "text", class: "form-control", maxlength: "200", "aria-label": "Field " + (n + 1) + " name", placeholder: "Name of the field" });
       label.value = field.label || "";
       label.addEventListener("input", function () { field.label = label.value; save(); });
-      box.appendChild(el("div", { class: "mb-2" }, [label]));
+      box.appendChild(el("div", { class: "mb-2" }, label));
       var group = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Kind of field " + (n + 1) });
       KINDS.forEach(function (k) {
-        var b = el("button", { type: "button", class: "btn btn-outline-secondary" + (field.kind === k[0] ? " active" : ""), "aria-pressed": String(field.kind === k[0]), text: k[1] });
+        var b = el("button", { type: "button", class: "btn btn-outline-secondary" + (field.kind === k[0] ? " active" : ""), "aria-pressed": String(field.kind === k[0]) }, k[1]);
         b.addEventListener("click", function () {
           field.kind = k[0];
           if (k[0] === "choice" && !field.options) field.options = [];
@@ -235,9 +207,9 @@
       var tick = el("input", { type: "checkbox", class: "form-check-input", id: "field-show-" + n });
       tick.checked = !!field.show_on_map;
       tick.addEventListener("change", function () { field.show_on_map = tick.checked; save(); });
-      box.appendChild(el("div", { class: "form-check d-inline-block me-3" }, [tick, el("label", { class: "form-check-label", for: "field-show-" + n, text: "Show on the map" })]));
+      box.appendChild(el("div", { class: "form-check d-inline-block me-3" }, tick, el("label", { class: "form-check-label", for: "field-show-" + n }, "Show on the map")));
     }
-    var remove = el("button", { type: "button", class: "btn btn-sm btn-outline-danger", text: "Remove" });
+    var remove = el("button", { type: "button", class: "btn btn-sm btn-outline-danger" }, "Remove");
     remove.addEventListener("click", function () { fields.splice(n, 1); save(); render(); });
     box.appendChild(remove);
     return box;
@@ -246,7 +218,7 @@
   function render() {
     holder.textContent = "";
     fields.forEach(function (f, n) { holder.appendChild(row(f, n)); });
-    if (!fields.length) holder.appendChild(el("div", { class: "form-text mb-2", text: "No hand fields yet." }));
+    if (!fields.length) holder.appendChild(el("div", { class: "form-text mb-2" }, "No hand fields yet."));
   }
 
   var add = form.querySelector("[data-add-field]");

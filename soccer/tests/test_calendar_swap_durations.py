@@ -7,7 +7,7 @@ import pytest
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.calendar import moves as calendar_moves
 from soccer.models import LeagueScheduleOverrides
-from soccer.schedule.changes import swap_match_slots
+from soccer.schedule.changes import change_schedule, swap_changes
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.calendar_moves_helpers import api, post, swap_payload, undone
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
@@ -39,9 +39,9 @@ def test_swapping_inherited_slots_exchanges_effective_durations(host_client, tou
 
     def swap(interface):
         if interface == "service":
-            swap_match_slots(a, b)
+            change_schedule(swap_changes(a, b))
         else:
-            changes = calendar_moves.swap_changes(a, b)
+            changes = swap_changes(a, b)
             verdict = calendar_moves.evaluate(changes)
             assert not verdict.refused, verdict.refused
             payload = swap_payload(a, b)

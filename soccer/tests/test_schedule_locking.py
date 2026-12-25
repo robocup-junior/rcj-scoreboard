@@ -11,12 +11,9 @@ from soccer.fixtures.common import lock_stage
 from soccer.models import STAGE_TYPE_SINGLE_ELIM
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import SoccerStageConfigFactory
-from soccer.tests.scheduling_helpers import pending_match
+from soccer.tests.scheduling_helpers import pending_match, with_referees
 
-pytestmark = [
-    pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
-]
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.mark.sweep
@@ -42,11 +39,7 @@ def test_autoplace_does_not_deadlock_with_stage_first_fixture_generation(stage):
                 Stage.objects.select_for_update(of=("self",)).get(pk=stage.pk)
                 fixture_has_stage.set()
                 assert scheduler_has_tournament.wait(timeout=5)
-                lock_stage(
-                    stage,
-                    STAGE_TYPE_SINGLE_ELIM,
-                    lock_parents=("league", "league__tournament"),
-                )
+                lock_stage(stage, STAGE_TYPE_SINGLE_ELIM)
             return "fixtures finished"
         finally:
             connection.close()
@@ -59,7 +52,7 @@ def test_autoplace_does_not_deadlock_with_stage_first_fixture_generation(stage):
                     cursor.execute("SET LOCAL lock_timeout = '3s'")
                 Tournament.objects.select_for_update().get(pk=tournament_id)
                 scheduler_has_tournament.set()
-                report = autoplace_stage(stage, n_referees_per_match=0)
+                report = autoplace_stage(with_referees(stage, 0))
             assert report.placed_count == 0
             return "schedule finished"
         finally:
@@ -114,7 +107,7 @@ def test_a_ripple_apply_races_assign_referee_and_autoplace_without_deadlock(stag
         return "assign"
 
     def place():
-        autoplace_stage(stage, n_referees_per_match=0)
+        autoplace_stage(with_referees(stage, 0))
         return "place"
 
     with ThreadPoolExecutor(max_workers=3) as pool:

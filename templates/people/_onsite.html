@@ -1,5 +1,5 @@
 {% load tz %}
-{# Everyone's On site layout (core.views.onsite.onsite_context): one row per accepted volunteer, a cell per check-in point of the day and one for the day's food voucher. Each button posts to tournament:onsite and comes back here; a tick is taken back after a confirmation (confirm_forms.js). #}
+{# Everyone's On site layout (core.views.onsite.onsite_context): one row per accepted volunteer, a cell per check-in point of the day and one for the day's food voucher. Each button posts to tournament:onsite and comes back here; a tick is taken back after a confirmation (page_behaviours.js). #}
 {% if tournament.checkin_enabled or tournament.vouchers_enabled %}
 <div class="onsite-tiles mb-3">
   {% if tournament.checkin_enabled %}

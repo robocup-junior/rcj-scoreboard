@@ -3,6 +3,7 @@
 import pytest
 from django.template import Context, Template, TemplateSyntaxError
 from django.test import RequestFactory
+from django.urls import reverse
 
 from core.web.ui import tab_items
 
@@ -113,3 +114,40 @@ def test_tab_items_builds_urls_and_keeps_parameters():
     assert all(i["url"].endswith("/?sport=soccer") for i in items)
     plain = tab_items(RequestFactory().get("/"), SPEC, "one", slug="demo")
     assert "?" not in plain[0]["url"]
+
+
+def test_post_button_escapes_values_but_not_the_written_text():
+    html = render(
+        """{% post_button "&larr; {{ n }}" action="go" key=n confirm="Leave {{ n|default:'x' }}?" %}""",
+        n='<"a">',
+        csrf_token="tok",
+    )
+    value = "&lt;&quot;a&quot;&gt;"
+    assert html == (
+        f'<form method="post" class="d-inline" data-confirm="Leave {value}?"'
+        f' data-confirm-label="&larr; {value}">'
+        '<input type="hidden" name="csrfmiddlewaretoken" value="tok">'
+        '<input type="hidden" name="action" value="go">'
+        f'<input type="hidden" name="key" value="{value}">'
+        f'<button type="submit" class="btn btn-sm btn-outline-secondary">&larr; {value}</button></form>'
+    )
+
+
+def test_post_button_route_danger_and_what_the_button_sends():
+    html = render(
+        '{% post_button "Delete" "core:shortlink_delete" pk danger=True send="draft={{ pk }}" form_css="" %}',
+        pk=7,
+    )
+    url = reverse("core:shortlink_delete", args=[7])
+    assert html == (  # nothing is asked, so the red question is not marked either
+        f'<form method="post" action="{url}"><button type="submit"'
+        ' class="btn btn-sm btn-outline-danger" name="draft" value="7">Delete</button></form>'
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments", ["", '"Go" "core:shortlink_delete" 1 url="/x/"', '"Go" danger=False']
+)
+def test_post_button_refuses_arguments_it_cannot_follow(arguments):
+    with pytest.raises(TemplateSyntaxError):
+        render("{% post_button " + arguments + " %}")

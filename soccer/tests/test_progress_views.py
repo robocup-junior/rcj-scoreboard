@@ -16,7 +16,7 @@ from core.tests.factories import (
 )
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.stages.run_state import get_stage_run_state
-from soccer.stages.sections import _se_round_label
+from soccer.stages.sections import _knockout_round
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -126,7 +126,6 @@ def facet_a_round_reported_in_full_is_complete_despite_rounds_planned_ahead(leag
     state = get_stage_run_state(stage)
 
     assert (state.total, state.blocking_count) == (1, 0)
-    assert state.is_complete
 
 
 def facet_round_robin_sections_by_group_then_sequence(scorer_client, stage):
@@ -168,7 +167,7 @@ def facet_single_elim_sections_follow_bracket_order(scorer_client, league):
 
 
 def facet_se_round_label(code, label):
-    assert _se_round_label(code) == label
+    assert _knockout_round(Match(code=code)) == label
 
 
 def facet_time_cell_names_the_tournament_zone(scorer_client, tournament, stage):
@@ -417,9 +416,7 @@ class TestEmptyStageNextSteps:
 
 
 def facet_se_round_label_names_the_page_playoff():
-    from soccer.stages.sections import _se_round_label
-
-    assert [_se_round_label(f"L#1:{x}") for x in ("PO", "F", "3RD")] == [
+    assert [_knockout_round(Match(code=f"L#1:{x}")) for x in ("PO", "F", "3RD")] == [
         "Play-off",
         "Final",
         "Third place",

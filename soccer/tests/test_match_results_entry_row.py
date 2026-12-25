@@ -6,9 +6,7 @@ import pytest
 
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.models import Match
-from soccer.services.match_writes import (
-    resolve_downstream_placeholders_best_effort,
-)
+from soccer.services.match_writes import propagate_result
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
@@ -171,26 +169,15 @@ def facet_json_unlocked_is_empty_for_a_match_that_feeds_nothing(scorer_client, m
     assert _post(scorer_client, match, _score(match, 1, 0)).json()["unlocked"] == []
 
 
-def facet_propagation_unlocked_argument_is_optional_and_filled_on_success(scorer, semis_and_final):
+def facet_propagation_names_the_matches_it_made_playable(scorer, semis_and_final):
     sf1, sf2, final = semis_and_final
     for sf in (sf1, sf2):
         _update(sf, status=Match.Status.COMPLETED, home_goals=1, away_goals=0)
         sf.refresh_from_db()
-    resolve_downstream_placeholders_best_effort(
-        sf1, actor=scorer, expected_feeder_version=sf1.version
-    )
-    unlocked = []
-
-    assert resolve_downstream_placeholders_best_effort(
-        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=unlocked
-    )
-    assert unlocked == [final.code]
+    assert propagate_result(sf1, actor=scorer) == (True, [])
+    assert propagate_result(sf2, actor=scorer) == (True, [final.code])
     # Re-running changes nothing, so nothing is unlocked again.
-    again = []
-    resolve_downstream_placeholders_best_effort(
-        sf2, actor=scorer, expected_feeder_version=sf2.version, unlocked=again
-    )
-    assert again == []
+    assert propagate_result(sf2, actor=scorer) == (True, [])
 
 
 def facet_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, monkeypatch):
@@ -203,12 +190,8 @@ def facet_propagation_failure_reports_nothing_unlocked(scorer, semis_and_final, 
         raise RuntimeError("x")
 
     monkeypatch.setattr("soccer.services.match_writes.resolve_downstream_placeholders", boom)
-    unlocked = []
 
-    assert not resolve_downstream_placeholders_best_effort(
-        sf1, actor=scorer, expected_feeder_version=sf1.version, unlocked=unlocked
-    )
-    assert unlocked == []
+    assert propagate_result(sf1, actor=scorer) == (False, [])
 
 
 def facet_unlocked_final_row_becomes_enterable_in_the_fragment(scorer_client, semis_and_final):
@@ -287,8 +270,8 @@ def test_scenarios(request):
         facet_json_unlocked_is_empty_for_a_match_that_feeds_nothing(
             scorer_client=get("scorer_client"), match=get("match")
         )
-    with facet(request) as get:  # propagation_unlocked_argument_is_optional_and_filled_on_success
-        facet_propagation_unlocked_argument_is_optional_and_filled_on_success(
+    with facet(request) as get:  # propagation_names_the_matches_it_made_playable
+        facet_propagation_names_the_matches_it_made_playable(
             scorer=get("scorer"), semis_and_final=get("semis_and_final")
         )
     with (

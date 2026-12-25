@@ -1,7 +1,7 @@
 """Painting playing times (#370): pure interval helpers for one table on one day.
 
-Table windows use naive wall-clock ``datetime.time`` values. The merge helper also joins
-windows with absolute datetime bounds. Nothing here touches the database.
+Table windows use naive wall-clock ``datetime.time`` values. ``merge`` and ``paint`` also take
+minutes of a day (a referee's hours), and ``merge`` absolute datetimes. Nothing here touches the database.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ MODES = (AVAILABLE, UNAVAILABLE)
 Window = tuple[datetime.time, datetime.time]
 
 
-def merge[Point: (datetime.time, datetime.datetime)](
+def merge[Point: (int, datetime.time, datetime.datetime)](
     windows: Iterable[tuple[Point, Point]],
 ) -> list[tuple[Point, Point]]:
     """Sorted windows with overlapping or touching ones joined."""
@@ -31,7 +31,9 @@ def merge[Point: (datetime.time, datetime.datetime)](
     return merged
 
 
-def paint(windows, *, start: datetime.time, end: datetime.time, mode: str) -> list[Window]:
+def paint[Point: (int, datetime.time)](
+    windows: Iterable[tuple[Point, Point]], *, start: Point, end: Point, mode: str
+) -> list[tuple[Point, Point]]:
     """``windows`` after painting ``[start, end)`` available (join) or unavailable (cut out)."""
     if mode not in MODES:
         raise ValueError(mode)
@@ -39,7 +41,7 @@ def paint(windows, *, start: datetime.time, end: datetime.time, mode: str) -> li
         raise ValueError("end must be after start")
     if mode == AVAILABLE:
         return merge([*windows, (start, end)])
-    result: list[Window] = []
+    result: list[tuple[Point, Point]] = []
     for w_start, w_end in merge(windows):
         if w_end <= start or w_start >= end:
             result.append((w_start, w_end))

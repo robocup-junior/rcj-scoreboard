@@ -17,7 +17,7 @@ RESCUE_STAGE_TYPE_CHOICES = [
 RESCUE_STAGE_TYPE_LABELS = dict(RESCUE_STAGE_TYPE_CHOICES)
 
 # A Rescue map's league type (Maze and Line alike). Maze: the "entry" league drops the
-# elevated-terrain elements and the victims that the "standard" league uses. Line (D104): the
+# elevated-terrain elements and the victims that the "standard" league uses. Line: the
 # "entry" league's run ends in the evacuation zone, no line follows it.
 RESCUE_LEAGUE_TYPE_STANDARD = "standard"
 RESCUE_LEAGUE_TYPE_ENTRY = "entry"

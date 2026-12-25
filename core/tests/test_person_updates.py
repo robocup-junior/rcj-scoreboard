@@ -19,7 +19,7 @@ from core.models import JoinLink
 from core.people.applications import wishes_changed
 from core.people.models import Person
 from core.people.referee_answers import keep_decided
-from core.people.service import assign_role, give_role, referee_role, take_role
+from core.people.service import give_role, referee_role, take_role
 from core.people.updates import (
     application_rows,
     keep_application,
@@ -216,7 +216,7 @@ def facet_another_sports_committee_keeps_unseen_referee_changes_marked_without_a
 
 
 def facet_renaming_a_role_marks_nobody_as_updated(tour):
-    from core.people.applications import rename_role_wishes
+    from core.people.wishes import rename_role_wishes
     from core.tests.factories import RoleFactory
 
     role = RoleFactory(tournament=tour, name="Runner")
@@ -400,7 +400,7 @@ def referee(tour):
     referee = RefereeFactory(tournament=tour, person__user=UserFactory())
     referee.person.email = referee.person.user.email
     referee.person.save(update_fields=["email"])
-    assign_role(referee.person, referee_role(tour), by=make_caller("host", tour))
+    give_role(referee.person, referee_role(tour), by=make_caller("host", tour))
     return referee
 
 

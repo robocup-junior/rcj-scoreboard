@@ -25,7 +25,6 @@ from core.models import (
 from core.notifications.optin import forget_pending_for_address
 from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApplicationDraft
-from core.retention_switch import deletes_data
 from core.tests.factories import OutboundEmailFactory, PersonFactory, TeamFactory, UserFactory
 from core.tests.team_contact_messaging_helpers import _contact
 
@@ -257,11 +256,11 @@ def test_a_site_admin_switches_deleting_in_django_admin_and_each_change_is_logge
     admin_client, admin_user
 ):
     add_url = reverse("admin:core_sitesettings_add")
-    assert not deletes_data()
+    assert not SiteSettings.deletes_data()
 
     admin_client.post(add_url, {"archive_deletes_data": "on"})
 
-    assert deletes_data()
+    assert SiteSettings.deletes_data()
     (entry,) = site_entries().filter(content_type__model="sitesettings")
     assert entry.actor == admin_user
     assert entry.changes_dict["archive_deletes_data"][1] == "True"
@@ -270,7 +269,7 @@ def test_a_site_admin_switches_deleting_in_django_admin_and_each_change_is_logge
 
     admin_client.post(reverse("admin:core_sitesettings_change", args=[entry.object_pk]), {})
 
-    assert not deletes_data()
+    assert not SiteSettings.deletes_data()
     latest = site_entries().filter(content_type__model="sitesettings").first()
     assert latest.action == LogEntry.Action.UPDATE
     assert latest.changes_dict["archive_deletes_data"] == ["True", "False"]

@@ -9,28 +9,34 @@ fills with such a team. Every one of those writes runs under the tournament lock
 
 from __future__ import annotations
 
-from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import F, Q, QuerySet
 
-from core.activity.audit import audit_context, created_changes, log_bulk, updated_changes
+from core.activity.audit import audit_context, log_created, log_updated, updated_changes
 from core.archive import TournamentArchived, lock_tournament
+from core.models import Tournament
 from core.people.models import Person
 from soccer.models import (
     Match,
     MatchReferee,
     Referee,
     RefereeTeamConflict,
-    ScheduleTemplate,
-    SoccerStageConfig,
 )
-from soccer.models.referee import conflict_of_interest_label, has_covering_availability
-from soccer.referees.conflicts import conflict_map
+from soccer.referees.conflicts import conflict_map, conflict_of_interest_label
 from soccer.schedule import warnings as registry
+from soccer.schedule.timing import effective_match_duration
 
 # ``additional_data["event"]`` of the audit entries written for a conflict.
 CONFLICT_OVERRIDE_EVENT = "referee_assigned"
 CONFLICT_UNASSIGN_EVENT = "referee_removed"
+
+
+def has_covering_availability(referee, match) -> bool:
+    """True if one availability window spans the whole (scheduled) match."""
+    end = match.scheduled_start + effective_match_duration(match)
+    return referee.person.availability.filter(
+        starts_at__lte=match.scheduled_start, ends_at__gte=end
+    ).exists()
 
 
 def assignment_warnings(match, referee) -> list[str]:
@@ -68,7 +74,7 @@ class ConflictNeedsConfirmation(AssignmentError):
 
 
 class PlayedNeedsConfirmation(AssignmentError):
-    """The match has been played: its referees change only with the red confirmation (W-3).
+    """The match has been played: its referees change only with the red confirmation.
 
     The result stays; only the record of who officiated changes. Never a refusal.
     """
@@ -136,8 +142,8 @@ def assign_referee(
     ``confirm_conflict``; a confirmed one is marked in the audit entry. It is checked under
     the tournament lock that ``update_conflicts`` also takes, so the two cannot interleave.
 
-    ``opened_in_app`` marks an assignment the referee made by opening the match in the app
-    (D-W-3): the conflict is recorded but *not* confirmed by a host, so it stays flagged.
+    ``opened_in_app`` marks an assignment the referee made by opening the match in the
+    app: the conflict is recorded but *not* confirmed by a host, so it stays flagged.
     """
     if role not in MatchReferee.Role.values:
         raise AssignmentError(f"Unknown referee role {role!r}.")
@@ -161,20 +167,14 @@ def assign_referee(
             override = {"event": CONFLICT_OVERRIDE_EVENT, "conflict": conflict}
             if opened_in_app:
                 override["opened_in_app"] = True
-            log_bulk(
-                rows,
-                action=LogEntry.Action.CREATE,
-                actor=actor,
-                changes_for=created_changes,
-                extra=override if conflict else None,
-            )
+            log_created(rows, actor=actor, extra=override if conflict else None)
             Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
     except IntegrityError as exc:
         raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
     return rows[0]
 
 
-def ensure_user_assigned(match, user, *, actor=None):
+def ensure_user_assigned(match, user):
     """Add the referee behind ``user`` to ``match`` when they open it in the referee app.
 
     Goes through :func:`assign_referee`, so the audit log and guards apply. Returns the new
@@ -198,7 +198,7 @@ def ensure_user_assigned(match, user, *, actor=None):
     role = MatchReferee.Role.ASSISTANT if has_main else MatchReferee.Role.MAIN
     try:
         return assign_referee(
-            match, referee, role, actor=actor or user, confirm_conflict=True, opened_in_app=True
+            match, referee, role, actor=user, confirm_conflict=True, opened_in_app=True
         )
     except AssignmentError:
         return None
@@ -265,33 +265,27 @@ def scheduled_assignments_against(referee, team_ids, *, lock=False) -> list[Matc
     return list(matches)
 
 
-def conflicted_assignments(
-    *, referee=None, team=None, tournament_id=None, lock=False, referee_ids=None, team_ids=None
-) -> dict:
-    """``{(match pk, referee pk): (row, match, {team id: kinds})}`` of upcoming assignments
-    that conflict now, for one ``referee``'s assignments, one ``team``'s matches or a whole
-    tournament (a CSV import can touch many).
+def _of(target) -> Q:
+    """The assignments of a tournament, or of a referee or a team (one, or a queryset)."""
+    if isinstance(target, Tournament):
+        return Q(match__stage__league__tournament=target)
+    rows, model = (
+        (target, target.model) if isinstance(target, QuerySet) else ([target], type(target))
+    )
+    if model is Referee:
+        return Q(referee__in=rows)
+    return Q(match__home_team__in=rows) | Q(match__away_team__in=rows)
 
-    Reads the stored organizations and regions, so call it before and after an affiliation
-    edit and compare. ``lock`` takes the ``MatchReferee`` rows, after the tournament lock;
-    the match rows are only read (every writer takes the tournament lock first).
-    ``referee_ids`` / ``team_ids`` narrow a tournament-wide read to the referees or teams a
-    CSV file names, so a preview does not read every assignment twice.
-    """
+
+def conflicted_assignments(target, *, lock=False) -> dict:
+    """``{(match pk, referee pk): (row, match, {team id: kinds})}`` of the upcoming assignments
+    of ``target`` (:func:`_of`) that conflict now, by the stored organizations and regions.
+
+    ``lock`` takes the ``MatchReferee`` rows, after the tournament lock; the match rows are only
+    read (every writer takes the tournament lock first)."""
     rows = MatchReferee.objects.filter(
-        match__status=Match.Status.SCHEDULED, match__is_bye=False
+        _of(target), match__status=Match.Status.SCHEDULED, match__is_bye=False
     ).select_related("match__stage__league", "match__home_team", "match__away_team", "referee")
-    if referee is not None:
-        rows = rows.filter(referee=referee)
-    if team is not None:
-        rows = rows.filter(Q(match__home_team=team) | Q(match__away_team=team))
-    if tournament_id is not None:
-        rows = rows.filter(match__stage__league__tournament_id=tournament_id)
-    if referee_ids is not None:
-        rows = rows.filter(referee_id__in=list(referee_ids))
-    if team_ids is not None:
-        ids = list(team_ids)
-        rows = rows.filter(Q(match__home_team_id__in=ids) | Q(match__away_team_id__in=ids))
     if lock:
         rows = rows.select_for_update(of=("self",))
     rows = list(rows.order_by("match__scheduled_start", "match__code", "pk"))
@@ -317,38 +311,43 @@ def conflicted_assignments(
     return result
 
 
-def settle_affiliation_conflicts(
-    before, *, referee=None, team=None, tournament_id=None, confirmed=(), confirm_all=False
-) -> list:
-    """Unassign what an organization or region edit made conflict since ``before``.
+#: Every match: what a host confirms with the single tick of an import.
+ALL = object()
 
-    ``before`` is :func:`conflicted_assignments` read before the edit was saved; call this
-    after it, under the tournament lock. Raises ``UnassignNeedsConfirmation`` (a referee's
-    edit) or ``AffiliationNeedsConfirmation`` (a team's) unless every affected match is in
-    ``confirmed`` (the pks the host ticked) or ``confirm_all`` (an import's single tick); the
-    caller's transaction then rolls the edit back. A conflict that already existed (and was confirmed on assignment) is left alone.
-    """
-    after = conflicted_assignments(
-        referee=referee, team=team, tournament_id=tournament_id, lock=True
-    )
-    new = [after[key] for key in after if key not in before]
-    if not new:
-        return []
-    confirmed = set(confirmed)
-    if not confirm_all and any(match.pk not in confirmed for _row, match, _hit in new):
-        if referee is None and team is None:
-            raise ImportNeedsConfirmation(describe_conflicts(new))
-        if referee is not None:
-            raise UnassignNeedsConfirmation(
-                referee, list({match.pk: match for _r, match, _h in new}.values()), affiliation=True
-            )
-        raise AffiliationNeedsConfirmation(team, [(match, row.referee) for row, match, _h in new])
-    for row, match, hit in new:
-        _unassign([row], match, {row.referee_id: hit})
-    Match.objects.filter(pk__in={match.pk for _r, match, _h in new}).update(
-        version=F("version") + 1
-    )
-    return new
+
+class AffiliationEdit:
+    """An edit of the organizations or regions of ``target``: a referee, a team, or a whole
+    tournament (a CSV import can touch many).
+
+    Make it before the edit is saved. A conflict that already existed then (and was confirmed on
+    assignment) is left alone; :meth:`new` has those the edit made."""
+
+    def __init__(self, target):
+        self.target = target
+        self._before = set(conflicted_assignments(target))
+
+    def new(self, *, lock=False) -> list:
+        """The ``(row, match, {team id: kinds})`` that conflict now and did not before."""
+        now = conflicted_assignments(self.target, lock=lock)
+        return [found for key, found in now.items() if key not in self._before]
+
+    def settle(self, confirmed) -> None:
+        """Unassign the referees of :meth:`new`, once the edit is saved, under the tournament
+        lock. Raises ``UnassignNeedsConfirmation`` (a referee's edit),
+        ``AffiliationNeedsConfirmation`` (a team's) or ``ImportNeedsConfirmation`` unless
+        ``confirmed`` (the pks the host ticked, or :data:`ALL`) has every affected match; the
+        caller's transaction then rolls the edit back."""
+        new, target = self.new(lock=True), self.target
+        matches = {match.pk: match for _row, match, _hit in new}
+        if confirmed is not ALL and not matches.keys() <= set(confirmed):
+            if isinstance(target, Referee):
+                raise UnassignNeedsConfirmation(target, list(matches.values()), affiliation=True)
+            if isinstance(target, Tournament):
+                raise ImportNeedsConfirmation(describe_conflicts(new))
+            raise AffiliationNeedsConfirmation(target, [(m, row.referee) for row, m, _h in new])
+        for row, match, hit in new:
+            _unassign([row], match, {row.referee_id: hit})
+        Match.objects.filter(pk__in=matches).update(version=F("version") + 1)
 
 
 class ImportNeedsConfirmation(AssignmentError):
@@ -374,30 +373,18 @@ def describe_conflicts(new) -> list[dict]:
     ]
 
 
-class _Undo(Exception):
-    pass
-
-
-def affiliation_conflicts_if(
-    tournament_id, change, *, referee_ids=None, team_ids=None
-) -> list[dict]:
-    """What ``change()`` (writes of organizations or regions) would newly conflict, undone.
+def affiliation_conflicts_if(target, change) -> list[dict]:
+    """What ``change()`` (writes of organizations or regions) would newly conflict among the
+    assignments of ``target`` (:func:`_of`), undone.
 
     For the import preview: runs ``change`` in a savepoint that is always rolled back, and
-    returns :func:`describe_conflicts` of the upcoming assignments that conflict after it but
-    did not before. ``referee_ids`` / ``team_ids`` (the rows the file updates) limit what is read.
+    returns :func:`describe_conflicts` of what it made conflict.
     """
-    found: list[dict] = []
-    try:
-        with transaction.atomic():
-            scope = {"referee_ids": referee_ids, "team_ids": team_ids}
-            before = conflicted_assignments(tournament_id=tournament_id, **scope)
-            change()
-            after = conflicted_assignments(tournament_id=tournament_id, **scope)
-            found = describe_conflicts([after[key] for key in after if key not in before])
-            raise _Undo
-    except _Undo:
-        pass
+    with transaction.atomic():
+        edit = AffiliationEdit(target)
+        change()
+        found = describe_conflicts(edit.new())
+        transaction.set_rollback(True)
     return found
 
 
@@ -438,25 +425,6 @@ def unassign_conflicted_referees(match, team_ids) -> list[MatchReferee]:
     rows = [row for row in assigned if row.referee_id in found]
     _unassign(rows, match, found)
     return rows
-
-
-def required_referees(stage) -> int:
-    """Referees each match of ``stage`` should have, as auto-place counts them.
-
-    The stage's own ``SoccerStageConfig.referees_per_match`` (#376) wins, so a stage set
-    to 0 never needs one; else the schedule template's count (1 without one).
-    """
-    own = (
-        SoccerStageConfig.objects.filter(stage=stage)
-        .values_list("referees_per_match", flat=True)
-        .first()
-    )
-    if own is not None:
-        return own
-    try:
-        return stage.league.tournament.schedule_template.referees_per_match
-    except ScheduleTemplate.DoesNotExist:
-        return 1
 
 
 def needs_referee(match, assigned: int, required: int) -> bool:
@@ -519,11 +487,11 @@ def set_pinned(match, mr_pk, pinned: bool, *, actor=None) -> bool:
         changes = updated_changes(row, pinned=pinned)
         MatchReferee.objects.filter(pk=row.pk).update(pinned=pinned)
         row.pinned = pinned
-        log_bulk([row], action=LogEntry.Action.UPDATE, actor=actor, changes_for=lambda _: changes)
+        log_updated([row], actor=actor, changes_for=lambda _: changes)
         return True
 
 
-def update_conflicts(referee, *, add=(), remove=(), reason: str = "", unassign=()) -> None:
+def update_conflicts(referee, *, add=(), remove=(), unassign=()) -> None:
     """Add / remove team conflicts one row at a time, so auditlog logs each change.
 
     Teams that already have a conflict are skipped, so a repeated submit changes nothing.
@@ -531,7 +499,7 @@ def update_conflicts(referee, *, add=(), remove=(), reason: str = "", unassign=(
     after the caller's check raises ``TournamentArchived``. If the referee is assigned to
     upcoming matches of an added team, raises :class:`UnassignNeedsConfirmation` unless
     every such match is in ``unassign`` (the pks the user confirmed); confirmed ones lose
-    the referee. ``reason`` only applies to the added rows.
+    the referee.
     """
     add, remove, unassign = set(add), set(remove), set(unassign)
     with transaction.atomic():
@@ -548,8 +516,6 @@ def update_conflicts(referee, *, add=(), remove=(), reason: str = "", unassign=(
                 version=F("version") + 1
             )
         for team_id in sorted(add):
-            RefereeTeamConflict.objects.get_or_create(
-                referee=referee, team_id=team_id, defaults={"reason": reason}
-            )
+            RefereeTeamConflict.objects.get_or_create(referee=referee, team_id=team_id)
         for row in referee.conflicts.filter(team_id__in=remove):
             row.delete()

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load ui %}
 
 {% block title %}Short Links · RCJ Scoreboard{% endblock %}
 
@@ -57,13 +58,7 @@
                      aria-label="Download QR code of {{ link.name }} as SVG">QR SVG</a>
                   <a class="btn btn-sm btn-outline-secondary"
                      href="{% url 'core:shortlink_edit' pk=link.pk %}">Edit</a>
-                  <form method="post"
-                        action="{% url 'core:shortlink_delete' pk=link.pk %}"
-                        class="d-inline"
-                        data-confirm="Delete this short link? Anything printed with it stops working." data-confirm-label="Delete the short link" data-confirm-danger>
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                  </form>
+                  {% post_button "Delete" "core:shortlink_delete" link.pk confirm="Delete this short link? Anything printed with it stops working." confirm_label="Delete the short link" danger=True %}
                 </td>
               </tr>
             {% endfor %}

@@ -54,7 +54,6 @@ root.nodes = {'[data-rem-category]': category, '[data-rem-tree]': tree, '[data-r
 for (const k of ['line', 'now', 'error', 'toast']) root.nodes[`[data-rem-${k}]`] = new Element();
 const explicitSave = new Element(); explicitSave.dataset.remDo = 'replace';
 root.lists = {'[data-rem-do]': [explicitSave]};
-root.closest = () => ({querySelector: () => ({value: 'csrf'})});
 global.document = {
   readyState: 'complete', querySelector: k => k === '[data-wizard-bar]' ? bar : k === '[data-reminder-step]' ? root : null,
   querySelectorAll: k => k === 'form' ? [form] : k === '[data-wizard-editor]' ? [root] : [],
@@ -68,19 +67,20 @@ global.clearTimeout = () => {};
 global.fetch = async (url, opts = {}) => {
   result.requests.push({url, method: opts.method || 'GET', body: typeof opts.body === 'string' ? JSON.parse(opts.body) : null,
     fields: opts.body instanceof FormData ? Array.from(opts.body) : null});
-  if (opts.headers?.['X-Requested-With']) {
+  if (opts.headers?.['X-Requested-With'] === 'wizard') {
     if (cfg.confirmation) return {status: 200, headers: {get: () => null}, text: async () => cfg.confirmationHtml};
     const headers = cfg.refused ? {'X-Wizard-Saved': '0', 'X-Wizard-Location': '/login/'} :
       {'X-Wizard-Saved': '1', 'X-Wizard-Move': '/t/new/setup/move/', 'X-Wizard-Location': '/t/new/edit/'};
     return {headers: {get: k => headers[k] || null}, text: async () => 'invalid form'};
   }
   const failed = cfg.fail && opts.method === 'POST';
-  return {ok: !failed, json: async () => failed ? {error: 'Refused'} :
+  return {status: failed ? 400 : 200, json: async () => failed ? {error: 'Refused'} :
     {line: 'this place', now: '15 minutes', rows: [15], at: [], bullets: [], message: 'Saved'}};
 };
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 function load(name) { vm.runInThisContext(fs.readFileSync(path.join(process.cwd(), 'static/js', name), 'utf8')); }
 (async () => {
+  window.fetch = fetch; load('rcj.js'); global.rcj = window.rcj;
   load('reminder_step.js'); await flush();
   if (cfg.level) { tree.emit('change', {target: box}); await flush(); }
   load('wizard.js');

@@ -1,5 +1,5 @@
 """View-layer tests for the Rescue Maze tile-by-tile judge scoring page
-(rescue/judging_maze.py). Scoring-formula correctness is covered by the
+(rescue/judge/views.py). Scoring-formula correctness is covered by the
 rule graph tests (rescue/tests/test_rules_graph_*.py).
 These tests only exercise the view's HTTP contract: permission gating,
 locked-run rejection, and that a valid POST recomputes and persists

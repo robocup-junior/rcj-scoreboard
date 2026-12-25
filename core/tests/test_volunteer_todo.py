@@ -16,16 +16,16 @@ from django.utils import timezone
 
 from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
-from core.enquiries.overdue import REASON, release_overdue_assignments
+from core.enquiries.service import OVERDUE_REASON, release_overdue_assignments
 from core.management.commands.generate_regular_notifications import run_timed_work
 from core.models import RoleRequirement
 from core.people import response_times
 from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person
-from core.people.service import assign_role
+from core.people.service import give_role
 from core.people.updates import keep_application, referee_rows, settle_application, shown_state
 from core.scopes import StaffSnapshot, staff_snapshot
-from core.setup.todo import TodoItem, Urgency, build_panel, tournament_todo
+from core.setup.todo import TodoContext, TodoItem, Urgency, build_panel, tournament_todo
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -50,7 +50,9 @@ def _key(category, obj):
 
 def _volunteer_items(tournament, user):
     """``{key: item}`` of ``user``'s volunteer to-dos, in the list's order."""
-    grouped = tournament_todo(tournament, staff=staff_snapshot(user, tournament), user=user)
+    grouped = tournament_todo(
+        TodoContext.load(tournament, staff=staff_snapshot(user, tournament), user=user)
+    )
     return {
         item.key: item
         for items in grouped.values()
@@ -477,7 +479,7 @@ def facet_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     [entry] = [
         entry
         for entry in LogEntry.objects.get_for_object(overdue)
-        if (entry.additional_data or {}).get("reason") == REASON
+        if (entry.additional_data or {}).get("reason") == OVERDUE_REASON
     ]
     assert "assignee" in entry.changes_dict
     released = f"No longer assigned to {_name(soccer)}: it was overdue."
@@ -684,8 +686,8 @@ def facet_a_person_short_of_their_roles_is_one_item_for_those_who_decide_on_them
     judge = _role_asking_age(tournament, "IR Judge", "16", sport="soccer")
     driver = _role_asking_age(tournament, "Driver", "18")
     for role in (judge, driver):
-        assign_role(person, role, by=host)
-        assign_role(unknown, role, by=host)
+        give_role(person, role, by=host)
+        give_role(unknown, role, by=host)
 
     [item] = _volunteer_items(tournament, host).values()
     assert item.key == _key("requirements", person)
@@ -708,7 +710,7 @@ def facet_an_accepted_shortfall_comes_back_only_when_something_new_falls_short(
     judge = _role_asking_age(tournament, "IR Judge", "16")
     driver = _role_asking_age(tournament, "Driver", "18")
     for role in (judge, driver):
-        assign_role(person, role, by=host)
+        give_role(person, role, by=host)
     key = _key("requirements", person)
     assert key in _dashboard_keys(host_client, tournament, todo="requirements")
     _dismiss(host_client, tournament, key)
@@ -733,7 +735,7 @@ def facet_a_committee_member_dismisses_and_restores_their_own_requirements_item(
 ):
     person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
     judge = _role_asking_age(tournament, "IR Judge", "16", sport="soccer")
-    assign_role(person, judge, by=host)
+    give_role(person, judge, by=host)
     applicant = make_applicant(tournament=tournament)  # Referee: the soccer committee decides
     committee = make_caller("soccer.committee", tournament)
     client.force_login(committee)

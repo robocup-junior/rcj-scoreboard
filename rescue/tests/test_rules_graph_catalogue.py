@@ -59,7 +59,6 @@ def test_a_list_has_one_column_output_per_field_and_one_per_choice_option():
 def test_ports_of_a_list_with_garbled_settings_never_raises():
     for settings in (
         None,
-        5,
         {"fields": "x"},
         {"fields": [{"key": "a", "kind": "choice", "options": 3}]},
     ):

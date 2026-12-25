@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz document_tags ui picklist_tags %}
+{% load static document_tags ui picklist_tags %}
 
 {% block page_title %}Documents · {% endblock %}
 {% block tournament_heading %}Documents{% endblock %}
@@ -48,12 +48,7 @@
         <input type="hidden" name="token-default-{{ row.league.pk }}" value="{{ row.default_token }}" form="deadline-bar">
         <label><input type="checkbox" name="defaults" value="{{ row.league.pk }}" form="deadline-bar"> Use the deadline above for new documents in {{ row.league.abbrev }}</label>
         {% if row.default_label %}
-        <form method="post">{% csrf_token %}
-          <input type="hidden" name="action" value="clear_default">
-          <input type="hidden" name="token" value="{{ row.default_token }}">
-          <input type="hidden" name="league" value="{{ row.league.pk }}">
-          <button type="submit" class="btn btn-sm btn-outline-secondary">Clear default</button>
-        </form>
+        {% post_button "Clear default" action="clear_default" token=row.default_token league=row.league.pk form_css="" %}
         {% endif %}
       </div>
       {% endif %}

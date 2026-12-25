@@ -20,9 +20,7 @@
     submitting = true;
     var focus = form.querySelector('input[name="focus"]');
     if (!focus) {
-      focus = document.createElement("input");
-      focus.type = "hidden";
-      focus.name = "focus";
+      focus = rcj.el("input", { type: "hidden", name: "focus" });
       form.appendChild(focus);
     }
     focus.value = field.name;

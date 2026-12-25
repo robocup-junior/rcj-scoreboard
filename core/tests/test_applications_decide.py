@@ -14,7 +14,7 @@ from core.people.applications import record_application
 from core.people.approval_models import ApplicationDecision
 from core.people.availability import save_days
 from core.people.default_roles import default_roles_for
-from core.people.models import Person
+from core.people.models import Person, league_picks
 from core.people.service import permission_role, referee_role
 from core.scopes import staff_snapshot
 from core.tests.factories import (
@@ -118,7 +118,7 @@ class TestDecide:
         tournament.day_starts_at, tournament.day_ends_at = datetime.time(9), datetime.time(17)
         tournament.save(update_fields=["day_starts_at", "day_ends_at"])
         ir = LeagueFactory(tournament=tournament, abbrev="IR")
-        req.set_referee_wishes([ir])
+        req.set_wishes(league_picks([ir]))
         req.save()
         save_days(req, {tournament.start_date: None})
 
@@ -135,7 +135,7 @@ class TestDecide:
         tournament.save(update_fields=["day_starts_at", "day_ends_at"])
         ir = LeagueFactory(tournament=tournament, abbrev="IR")
         LeagueFactory(tournament=tournament, abbrev="VIS")
-        req.set_referee_wishes([ir])
+        req.set_wishes(league_picks([ir]))
         req.save()
         response = host_client.post(_decide_url(req), decide_data(req, "approve"))
         assert response["Location"] == reverse(
@@ -175,7 +175,7 @@ class TestDecide:
     ):
         """E.g. they used the join link, or a host linked them, while the request waited."""
         LeagueFactory(tournament=tournament)
-        req.set_referee_wishes([LeagueFactory(tournament=tournament)])
+        req.set_wishes(league_picks([LeagueFactory(tournament=tournament)]))
         req.save()
         referee = RefereeFactory(tournament=tournament, person=req)
         host_client.post(_decide_url(req), decide_data(req, "approve"))
@@ -325,13 +325,13 @@ class TestApprovingMakesAVolunteer:
             tournament=pending.tournament, person__user=pending.user
         ).exists()
         keys = held_keys(pending.tournament, pending.user)
-        defaults = default_roles_for(pending.tournament, self_added=False)
+        defaults = default_roles_for(pending.tournament)
         # The Referee wish pre-ticks the referee role (Ruling AO); it is no default.
         assert keys == {role.permission for role in defaults}
         assert RoleAssignment.objects.filter(person=pending, role__is_referee=True).exists()
 
     def _case_not_ticking_refereeing_makes_only_the_volunteer(self, host_client, pending):
-        pending.set_referee_wishes([], offer=False)
+        pending.set_wishes([])
         pending.save()
         host_client.post(_decide_url(pending), decide_data(pending, "approve"))
         assert pending.tournament.people.filter(user=pending.user).exists()

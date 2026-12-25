@@ -8,9 +8,8 @@
 (function () {
   'use strict';
 
-  var NS = 'http://www.w3.org/2000/svg';
   var SIZE = 300, PAD = 12, GRID = 10, MAX_GRID = 50, MARKER = 25, MIN_STEP = 2.5, EDGE_MAGNET = 4;
-  var MAX_POINTS = 500, MAX_SHAPES = 500, MAX_MARKERS = 16, MAX_HISTORY = 200;
+  var MAX_POINTS = 500, MAX_SHAPES = 500, MAX_MARKERS = 16;
   var GREEN = '#00a551', BLACK = '#000000';
   var TOOLS = { c: 'select', p: 'pen', b: 'polyline', l: 'line', a: 'arc', f: 'area', m: 'marker', e: 'eraser' };
   var HINTS = {
@@ -25,12 +24,7 @@
   };
   var WORD = { north: 'top', east: 'right', south: 'bottom', west: 'left' };
 
-  function svgEl(name, attrs, parent) {
-    var node = document.createElementNS(NS, name);
-    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
-    if (parent) { parent.appendChild(node); }
-    return node;
-  }
+  var svgEl = rcj.svg;
   function round2(v) { return Math.round(v * 100) / 100; }
   function round1(v) { return Math.round(v * 10) / 10; }
   function clamp(v) { return Math.max(0, Math.min(SIZE, v)); }
@@ -91,11 +85,10 @@
     var edgesEl = root.querySelector('[data-edges]');
     var problemsEl = root.querySelector('[data-problems]');
     var previewEl = root.querySelector('[data-preview]');
-    var csrf = form.querySelector('[name=csrfmiddlewaretoken]');
     var tool = 'line', colour = BLACK, pending = [], cursor = [150, 150], raw = [150, 150], edges = [];
     var ghostState = null, selected = [], band = null, styleKey = null;
     var appliesEl = root.querySelector('[data-applies]');
-    var shapes = [], past = [], future = [], erasing = false, recorded = false, dragging = false;
+    var shapes = [], history = window.RCJMapHistory.create(), erasing = false, recorded = false, dragging = false;
     var previewTimer = 0, previewSeq = 0;
 
     try { shapes = JSON.parse(field.value) || []; } catch (e) { shapes = []; }
@@ -224,42 +217,33 @@
       joinsEl.textContent = data.joins;
       edges = data.edges;
       edgesEl.textContent = edges.length ? edges.map(function (e) { return WORD[e.side] + ' ' + e.at + ' mm'; }).join(', ') : 'none';
-      problemsEl.textContent = '';
-      data.problems.forEach(function (text) {
-        var li = document.createElement('li');
-        li.textContent = text;
-        problemsEl.appendChild(li);
-      });
+      problemsEl.replaceChildren(...data.problems.map(function (text) { return rcj.el('li', null, text); }));
       renderDots();
     }
     function preview() {
       clearTimeout(previewTimer);
       previewTimer = setTimeout(function () {
         var seq = ++previewSeq;
-        fetch(root.dataset.previewUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf ? csrf.value : '' },
-          body: JSON.stringify({ shapes: shapes, role: roleField.value })
-        }).then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
-          .then(function (res) {
-            if (seq !== previewSeq) { return; }
-            if (res.ok) { showRead(res.data); } else { say(res.data.error, true); }
-          });
+        rcj.api.post(root.dataset.previewUrl, { shapes: shapes, role: roleField.value }).then(function (answer) {
+          if (seq !== previewSeq) { return; }
+          if (answer.ok) { showRead(answer.body); } else { say(answer.message, true); }
+        });
       }, 100);
+    }
+    function showSteps() {
+      root.querySelector('[data-action=undo]').disabled = !history.canUndo();
+      root.querySelector('[data-action=redo]').disabled = !history.canRedo();
     }
     function changed() {
       field.value = JSON.stringify(shapes);
       renderShapes();
       renderOverlay();
-      root.querySelector('[data-action=undo]').disabled = !past.length;
-      root.querySelector('[data-action=redo]').disabled = !future.length;
+      showSteps();
       preview();
     }
     function record() {
       styleKey = null;
-      past.push(JSON.stringify(shapes));
-      if (past.length > MAX_HISTORY) { past.shift(); }
-      future = [];
+      history.record(JSON.stringify(shapes));
     }
     function add(shape) {
       if (shapes.length >= MAX_SHAPES) { say('A design has at most ' + MAX_SHAPES + ' shapes.', true); return false; }
@@ -292,8 +276,7 @@
       field.value = JSON.stringify(shapes);
       renderShapes();
       renderOverlay();
-      root.querySelector('[data-action=undo]').disabled = !past.length;
-      root.querySelector('[data-action=redo]').disabled = !future.length;
+      showSteps();
       preview();
     }
     function pickColour(hex) {
@@ -499,26 +482,20 @@
       });
       changed();
     }
+    // Back or forward to `text`, the shapes at another step; null: there is none.
+    function step(text) {
+      if (text === null) { return; }
+      shapes = JSON.parse(text);
+      pending = [];
+      setSelection([]);
+      changed();
+    }
     var ACTIONS = {
       'mirror-x': function () { transform(function (p) { return [SIZE - p[0], p[1]]; }, function (a) { return (540 - a) % 360; }); },
       'mirror-y': function () { transform(function (p) { return [p[0], SIZE - p[1]]; }, function (a) { return (360 - a) % 360; }); },
       rotate: function () { transform(function (p) { return [SIZE - p[1], p[0]]; }, function (a) { return (a + 90) % 360; }); },
-      undo: function () {
-        if (!past.length) { return; }
-        future.push(JSON.stringify(shapes));
-        shapes = JSON.parse(past.pop());
-        pending = [];
-        setSelection([]);
-        changed();
-      },
-      redo: function () {
-        if (!future.length) { return; }
-        past.push(JSON.stringify(shapes));
-        shapes = JSON.parse(future.pop());
-        pending = [];
-        setSelection([]);
-        changed();
-      },
+      undo: function () { step(history.undo(JSON.stringify(shapes))); },
+      redo: function () { step(history.redo(JSON.stringify(shapes))); },
       clear: function () {
         if (!shapes.length) { return; }
         record();

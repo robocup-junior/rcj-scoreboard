@@ -6,8 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import OutboundEmail
-from core.notifications.archive_prompt import plan_archive_prompts
-from core.notifications.passes import run_pass
+from core.notifications.passes import plan_due, run_pass
 from core.tests.factories import TournamentMembershipFactory
 
 
@@ -44,7 +43,7 @@ def test_one_prompt_per_active_host_on_local_day_30(due, tournament, host, mailo
 def test_postponing_replaces_an_unsent_prompt_only_once(
     due, tournament, host, mailoutbox, drain_before_new_date
 ):
-    plan_archive_prompts(due)
+    plan_due(due)
     tournament.end_date += timedelta(days=1)
     tournament.save()
     if drain_before_new_date:
@@ -57,7 +56,7 @@ def test_postponing_replaces_an_unsent_prompt_only_once(
 
 
 def test_prompt_rechecks_host_membership_before_sending(due, tournament, host, mailoutbox):
-    plan_archive_prompts(due)
+    plan_due(due)
     tournament.memberships.get(user=host).delete()
     assert run_pass(due).drain.dropped == 1
     assert not mailoutbox

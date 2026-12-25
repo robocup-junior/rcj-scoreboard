@@ -13,11 +13,13 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Person, TeamEvent, Tournament
+from core.models import OutboundEmail, Person, TeamEvent, Tournament
+from core.notifications.passes import plan_due
 from core.people.approval import seen_state
 from core.roles import ROLES
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
@@ -42,6 +44,13 @@ def get_home(client):
     """``/`` as reached from a page of the site (a same-site Referer): always Home, never the
     landing tournament ``/`` sends a fresh visit to (core/tests/test_active_tournament.py)."""
     return client.get("/", headers={"referer": "http://testserver/"})
+
+
+def file_errors(parse, *args) -> list[str]:
+    """Why an import parser refuses a whole file (``core.importing.read_table``)."""
+    with pytest.raises(ValidationError) as refused:
+        parse(*args)
+    return refused.value.messages
 
 
 def run_node(script, *args, cwd=None):
@@ -112,9 +121,10 @@ def link_keys(link) -> list[str]:
 
 def roles(tournament, *keys) -> list:
     """The tournament's roles carrying the permission ``keys`` (created where missing)."""
-    from core.people.default_roles import roles_for_keys
+    from core.people.service import permission_role
+    from core.roles import ROLES
 
-    return roles_for_keys(tournament, keys)
+    return [permission_role(tournament, key) for key in ROLES if key in keys]
 
 
 def make_scorer(tournament, user=None):
@@ -247,8 +257,11 @@ def entry_markers(entry) -> dict:
 def legacy_audience(data: dict) -> dict:
     """An old-shape scope in an event payload (``disciplines``, ``leagues``, ``teams``,
     ``staff_referees``, ``staff_users``: ids) as the audience tree's POST (``audience``: the
-    value encoding of ``core.audience``). Nothing selected is Everyone, as it was."""
+    value encoding of ``core.audience``), and its one ``kind`` as the ticked category. Nothing
+    selected is Everyone, as it was."""
     data = dict(data)
+    if kind := data.pop("kind", None):
+        data.setdefault("categories", [kind])
     disciplines = data.pop("disciplines", None) or []
     leagues = data.pop("leagues", None) or []
     teams = data.pop("teams", None) or []
@@ -467,8 +480,8 @@ def team_edit_token(team):
 
 def stage_entry_tokens(entries):
     """The inline group / seed rows' tokens as a Fixtures page opened now renders them."""
-    from core.forms.stage import StageEntryBulkFormSet
     from core.models import StageEntry
+    from soccer.stages.forms import StageEntryBulkFormSet
 
     rows = StageEntry.objects.filter(pk__in=[e.pk for e in entries])
     return {form.instance: form["token"].value() for form in StageEntryBulkFormSet(queryset=rows)}
@@ -619,3 +632,11 @@ def emptied_filter_bar(response) -> dict:
     """What a page's saved filter bar sends with no box ticked: only its hidden inputs."""
     bar = re.search(r'<form class="fbar-row".*?</form>', response.content.decode(), re.S)[0]
     return dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', bar))
+
+
+def queue_due(now) -> int:
+    """Run the notifier's planners as a pass does; how many messages they queued."""
+    before = OutboundEmail.objects.count()
+    _, problem = plan_due(now)
+    assert not problem
+    return OutboundEmail.objects.count() - before

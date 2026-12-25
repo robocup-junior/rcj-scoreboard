@@ -4,22 +4,17 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageEntry, StageRound
-from core.stage_summary import fixture_summaries
 from core.tests.factories import StageEntryFactory, StageFactory
-from soccer.fixtures import (
-    generate_round_robin,
-    generate_single_elim,
-    generate_swiss_round,
-    plan_fixtures,
-)
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
 )
+from soccer.stages.summary import fixture_summaries
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from soccer.views.fixtures import build_plan, generated_match_count
+from soccer.views.fixtures import build_plan
 
 pytestmark = pytest.mark.django_db
 
@@ -44,7 +39,7 @@ def _url(stage, name="tournament:stage_generate_fixtures_confirm"):
 
 def _fp(stage):
     """The fingerprint the stage's preview carries now (a POST must send one)."""
-    return plan_fixtures(stage).fingerprint()
+    return review_fixtures(stage).proposal.fingerprint()
 
 
 def _statuses(plan):
@@ -72,15 +67,16 @@ def _generated(stage, matches, rounds):
     """The plan predicted ``matches`` and ``rounds`` and the generator makes just that."""
     plan = build_plan(stage)
     assert plan.can_run
-    assert (plan.predicted_match_count, plan.predicted_round_count) == (matches, rounds)
+    proposal = plan.preview.proposal
+    assert proposal.match_count == matches
     assert all(p.fix_url is None for p in plan.preconditions if p.status != "fail")
-    generate_single_elim(
-        stage
-    ) if stage.stage_type == STAGE_TYPE_SINGLE_ELIM else generate_round_robin(stage)
+    generate_fixtures(stage)
     assert Match.objects.filter(stage=stage).count() == matches
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         # The league page counts the generated bracket the same way.
         assert fixture_summaries([stage])[stage.pk].round_count == rounds
+    else:
+        assert proposal.round_count == rounds
 
 
 class TestPlans:
@@ -91,7 +87,7 @@ class TestPlans:
         plan = build_plan(make_stage(groups=[1, 1, 2], rr_legs=1))
         assert _statuses(plan)["Group 2"] == "warn", "a solo group warns"
         assert plan.can_run
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (1, None)
+        assert plan.preview.proposal.match_count == 1
         stage = make_stage(groups=[1, 1, 1], rr_legs=1)
         for _ in range(2):
             StageEntryFactory(stage=stage, group=2, status=StageEntry.Status.WITHDRAWN)
@@ -107,7 +103,7 @@ class TestPlans:
         # No group has two playing entries.
         plan = build_plan(make_stage(groups=[1, 2], rr_legs=1))
         assert _statuses(plan)["At least 2 active teams in a group"] == "fail"
-        assert plan.predicted_match_count == 0
+        assert ("Matches to create", "—") in plan.summary
         assert not plan.can_run
         stage = make_stage(n=2, rr_legs=1)
         MatchFactory(stage=stage)
@@ -171,19 +167,17 @@ class TestPlans:
     def test_swiss(self, make_stage):
         """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
         plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (2, 1)
+        assert ("Matches to create", "2 · 1 round") in plan.summary
         assert plan.can_run
         assert all(p.status == "ok" and p.fix_url is None for p in plan.preconditions)
         stage = make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3)
         plan = build_plan(stage)
-        assert plan.predicted_match_count == 3
+        assert plan.preview.proposal.match_count == 3
         assert plan.can_run
         assert "bye" in next(p for p in plan.preconditions if p.status == "warn").detail
-        stage_round = generate_swiss_round(stage)
+        written = generate_fixtures(stage)
         assert Match.objects.filter(stage=stage, is_bye=True).count() == 1
-        # The stashed count is captured in-transaction, so a racing unfreeze can't lower it.
-        Match.objects.filter(stage=stage).delete()
-        assert generated_match_count(stage_round) == 3
+        assert len(written) == 3
         _failing(
             make_stage(STAGE_TYPE_SWISS, n=1, swiss_rounds=3),
             "At least 2 active teams",
@@ -213,7 +207,7 @@ class TestPost:
         if stage_type == STAGE_TYPE_ROUND_ROBIN:
             plan = resp.context["plan"]
             assert plan.stage_type_display == "Round Robin"
-            assert (plan.active_entry_count, plan.predicted_match_count) == (4, 6)
+            assert plan.active_entry_count == 4
             assert "This locks the list of teams." in body
             assert "6 · 3 rounds" in body
             assert "Generator" not in body and "Predicted" not in body

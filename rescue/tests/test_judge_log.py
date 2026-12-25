@@ -1,4 +1,4 @@
-"""The judge log v2: its sections, and what it refuses before any layout or map is looked at."""
+"""The judge log v2: its sections, and what it refuses before any rules or map are looked at."""
 
 import pytest
 
@@ -14,7 +14,6 @@ def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
         "start": {},
         "clock": {},
         "inputs": {"in_exit": True},
-        "controls": {},
         "events": [],
         "signatures": {},
     }
@@ -32,16 +31,8 @@ def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
         {"v": 2, "clock": {"seconds": -1}},
         {"v": 2, "clock": {"seconds": True}},
         {"v": 2, "clock": {"seconds": 1.5}},
-        {"v": 2, "controls": {"reached": [True]}},
-        {"v": 2, "controls": {"reached": {"cp:1": "yes"}}},
     ],
 )
 def test_a_log_that_is_not_one_is_refused(raw):
     with pytest.raises(InvalidJudgeLog):
         log.clean(raw)
-
-
-def test_a_control_may_be_unset():
-    assert log.clean({"v": 2, "controls": {"reached": {"cp:1": None}}})["controls"]["reached"] == {
-        "cp:1": None
-    }

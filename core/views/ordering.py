@@ -1,41 +1,18 @@
-"""Sibling ``order`` handling for leagues and stages: append on create, drag-drop reorder.
+"""Sibling ``order`` handling for leagues and stages: the drag-and-drop reorder.
 
 Views supply ``order_parent()`` (the row whose lock serialises writers) and
 ``order_siblings()`` (the queryset being ordered under it). The tournament row is
-locked first, with the archive re-checked on it (#213): a ``TournamentArchived``
+locked first, with the archive re-checked on it: a ``TournamentArchived``
 answers 423 (``core.mixins.refusing_late_archive``).
 """
 
 import json
 
-from auditlog.models import LogEntry
 from django.db import transaction
-from django.db.models import Max
 from django.http import HttpResponse, JsonResponse
 
-from core.activity.audit import log_bulk, updated_changes
+from core.activity.audit import log_updated, updated_changes
 from core.archive import lock_tournament
-
-
-def _lock_parent(view) -> None:
-    """Tournament first (a no-op re-lock when it is the parent), then the order parent."""
-    lock_tournament(view.tournament.pk)
-    row = view.order_parent()
-    type(row).objects.select_for_update().filter(pk=row.pk).get()
-
-
-def _max_order(queryset) -> int:
-    return queryset.aggregate(m=Max("order"))["m"] or 0
-
-
-class AppendOrderMixin:
-    """Create views: give the new row ``max(order) + 1`` under the parent's row lock."""
-
-    def form_valid(self, form):
-        with transaction.atomic():
-            _lock_parent(self)
-            form.instance.order = _max_order(self.order_siblings()) + 1
-            return super().form_valid(form)
 
 
 def _new_orders(rows, ordered_ids) -> dict:
@@ -50,17 +27,14 @@ def _new_orders(rows, ordered_ids) -> dict:
 def _reindex(queryset, moved, orders, actor) -> None:
     # Park the moved rows above the current max first so the per-parent unique
     # (order) constraint never fires mid-update, then give each its new value.
-    temp_base = _max_order(queryset) + 1
+    temp_base = max((row.order for row in queryset), default=0) + 1
     for offset, row in enumerate(moved):
         queryset.filter(pk=row.pk).update(order=temp_base + offset)
     for row in moved:
         queryset.filter(pk=row.pk).update(order=orders[row.pk])
     # update() skips auditlog's signals, so record the rows whose position changed.
-    log_bulk(
-        moved,
-        action=LogEntry.Action.UPDATE,
-        actor=actor,
-        changes_for=lambda row: updated_changes(row, order=orders[row.pk]),
+    log_updated(
+        moved, actor=actor, changes_for=lambda row: updated_changes(row, order=orders[row.pk])
     )
 
 
@@ -90,7 +64,10 @@ class ReorderMixin:
             return JsonResponse({"error": "duplicate_ids"}, status=400)
 
         with transaction.atomic():
-            _lock_parent(self)
+            # Tournament first (a no-op re-lock when it is the parent), then the order parent.
+            lock_tournament(self.tournament.pk)
+            parent = self.order_parent()
+            type(parent).objects.select_for_update().get(pk=parent.pk)
             queryset = self.order_siblings()
             rows = list(queryset)
             current_ids = {row.pk for row in rows}

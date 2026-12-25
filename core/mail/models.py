@@ -1,30 +1,9 @@
-"""Mail: admin compose/send to teams, delivery/sent log, template manager,
-click/open tracking.
+"""Mail: composed mailings, message templates, and the one table of every e-mail the site sends.
 
-Source (CMS migration plan, Phase 4/5 §E "Mail"): a per-recipient ``mail``
-row (bulk send to N teams = N rows), a Bull/Redis queue with a global
-1-msg/sec rate limit, href-rewrite click tracking + a 1x1-pixel open
-tracker, and a flat-file admin-editable template pool (10 files, 6
-system-triggered/undeletable, 4 pure compose-time picks).
-
-Scoreboard has no async task runner (no Celery/RQ/django-q in
-``pyproject.toml``); the plan's binding decision ("Mail queue: synchronous
-send now") is to send inline in the request, exactly like
-``core.auth_views``'s magic-link email — see ``core.mail.views`` for the
-send path. A bulk compose to N teams therefore sends N emails
-synchronously in one request, bounded per SMTP operation by
-``EMAIL_TIMEOUT`` and per request by ``MAIL_BATCH_SECONDS``. There is no
-scheduled ("send later") sending: without a background worker nothing
-could drain it.
-
-Models physically live here (not ``core/models/``) alongside their
-view modules (``core/mail/views.py``, ``compose_views.py``,
-``template_views.py``), matching the file-layout convention the
-``rescue`` app slices established (model + views co-located, then bottom-imported
-into the app's ``models.py`` purely so Django's migration autodetector
-sees them — see the import block at the bottom of ``core/models/__init__.py``).
+``core/models/__init__.py`` imports the models at its end, so Django finds them.
 """
 
+import hashlib
 import secrets
 
 from django.db import models
@@ -32,6 +11,7 @@ from django.db.models import Lookup
 from django.utils import timezone
 
 from core.notifications.models import CHANNEL_CHOICES, CHANNEL_EMAIL
+from core.text import counted
 
 
 class TagListField(models.TextField):
@@ -79,29 +59,30 @@ def new_tracking_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def fit_key(key: str) -> str:
+    """A ``dedupe_key`` that fits its column: a long one (long address, long item key) is cut and
+    hashed."""
+    if len(key) <= OutboundEmail._meta.get_field("dedupe_key").max_length:
+        return key
+    return f"{key[:200]}#{hashlib.sha256(key.encode()).hexdigest()[:40]}"
+
+
 #: The reason of a row that test mode "sent" without delivering it (``MAIL_TEST_MODE``).
 TEST_MODE_REASON = "would have been sent (test mode)"
 
 
 class OutboundEmail(models.Model):
-    """One row per (email send, recipient) — mirrors the source's
-    per-recipient ``mail`` row exactly (a bulk compose to N teams creates
-    N rows, N independent sends).
+    """One e-mail to one recipient: a composed one, or a notification.
 
-    ``status`` only ever advances QUEUED -> SENT -> {OPENED, CLICKED} or
-    QUEUED -> ERROR; see ``core.mail.views``'s tracking views, which never
-    downgrade a CLICKED row back to OPENED/SENT, or an OPENED row back to
-    SENT. ``events`` is an append-only audit trail
-    (``[{"time": iso8601, "event": "queued"}, ...]``); ``click_map`` maps
-    a short per-link token (NOT ``tracking_token`` — a second, per-link
-    key, see ``core.mail.views.MailClickTrackingView``) to the original
-    URL it stands in for.
+    ``status`` only advances: queued, sent, then opened or clicked; or queued, then error. A clicked
+    row never goes back to opened. ``events`` is an append-only trail (``[{"time": ISO, "event":
+    "queued"}, ...]``); ``click_map`` maps a short token per tracked link (not
+    ``tracking_token``) to the address it stands for (``core.mail.views``).
 
-    The same row is the notification outbox and log (``kind`` other than ``compose``): a
+    The table is also the notification outbox and log (``core.notifications.outbox`` drains it): a
     notification is queued with its ``payload`` and no body, rendered at send time, retried
     with ``attempts`` and ``send_after``, and ends ``sent``, ``error`` or ``dropped``. The
-    notification columns are NULL or empty on composed mail. ``core.notifications.outbox``
-    drains it.
+    notification columns are NULL or empty on composed mail.
 
     ``sport`` and ``team_name`` are copies taken when the mail is created, so the sent log
     keeps scoping and naming the mail after its team is deleted.
@@ -152,13 +133,13 @@ class OutboundEmail(models.Model):
     )
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.COMPOSE)
     #: Mail types, as tags: a reminder that also tells about a change is both. ``kind`` stays
-    #: the first one while the code moves over; filters match any.
+    #: the first one; filters match any.
     types = TagListField(blank=True)
     team = models.ForeignKey(
         "core.Team", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     #: The volunteer a volunteer mail went to (``volunteer_texts.compose``), so archiving finds
-    #: it after the volunteer changed address (#692). Empty on other mail and on mail older
+    #: it after the volunteer changed address. Empty on other mail and on mail older
     #: than the field that no single volunteer's address matched (migration 0016).
     person = models.ForeignKey(
         "core.Person", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -186,8 +167,9 @@ class OutboundEmail(models.Model):
     teams = models.ManyToManyField("core.Team", blank=True, related_name="notification_mails")
     #: True when the message is about the address's referee assignments.
     for_referee = models.BooleanField(default=False)
-    #: What the message says: ``heading``, ``lines``, ``link_path``, ``manage_path`` and, for
-    #: changes, the items with before and after. Rendered by ``core.notifications.render``.
+    #: What the message says: ``heading``, ``link_path``, ``manage_path`` and its text, as
+    #: ``parts`` on reminders and changes (``core.notifications.message``), else as ``lines``.
+    #: Rendered by ``core.notifications.render``.
     #: On a reply to an enquiry: ``headers``, the message headers every send of the row carries
     #: (its signed Message-ID, so an answer finds the enquiry whoever sends the row).
     payload = models.JSONField(default=dict, blank=True)
@@ -245,6 +227,12 @@ class OutboundEmail(models.Model):
             self.team_name = team.name
 
     @property
+    def lines(self) -> list[str]:
+        """What a notification says, line by line, without its heading and links."""
+        parts = self.payload.get("parts")
+        return [p["line"] for p in parts] if parts else self.payload.get("lines") or []
+
+    @property
     def team_label(self) -> str:
         """The team's name now, else the name stored when the mail was sent."""
         return self.team.name if self.team_id else self.team_name
@@ -259,10 +247,8 @@ class OutboundEmail(models.Model):
         return ", ".join(label for value, label in League.Type.ordered_choices() if value in sports)
 
     def record_event(self, event: str, *, status: str | None = None) -> None:
-        """Append a timestamped event and, if given and forward-moving,
-        advance ``status``. Callers control "forward-moving" (e.g. the
-        open/click tracking views refuse to downgrade CLICKED/OPENED) —
-        this just performs the write."""
+        """Append a timestamped event and set ``status`` if given. The caller makes sure that the
+        status moves forward."""
         self.events = [*self.events, {"time": timezone.now().isoformat(), "event": event}]
         update_fields = ["events"]
         if status is not None and status != self.status:
@@ -272,8 +258,7 @@ class OutboundEmail(models.Model):
 
     @property
     def pill_class(self) -> str:
-        """CSS ``.pill.<class>`` modifier (see rcj-theme.css) for the
-        sent-log table's status column."""
+        """The ``.pill`` modifier of the status in the sent log."""
         return {
             self.Status.QUEUED: "mute",
             self.Status.SENT: "ok",
@@ -337,7 +322,7 @@ class Mailing(models.Model):
         ``people``: the ``core.mail.recipients.People`` a list of mailings shares."""
         if self.fixed:
             count = len(self.fixed_recipients or [])
-            return f"{count} recipient{'s' if count != 1 else ''} (fixed)"
+            return f"{counted(count, 'recipient')} (fixed)"
         if (self.recipient_rule or {}).get("audience") is not None:
             from core.mail.recipients import People, describe
 
@@ -362,22 +347,13 @@ class Mailing(models.Model):
 
             changes = updated_changes(self, status=self.Status.DRAFT)
             self.status = self.Status.DRAFT
-            log_change(self, action=1, actor=actor, changes=changes)
+            log_change(self, actor=actor, changes=changes)
         return True
 
 
 class MailTemplate(models.Model):
-    """DB-backed template (not flat files) so the admin-editable-at-runtime
-    workflow the source's ``mail_templates.pug`` exists for is preserved.
-
-    ``tournament=None`` marks a system/built-in template shared across
-    every tournament (replaces the source's ``name.startswith('_')``
-    convention); ``is_system`` rows are read-only in the UI — see
-    ``core.mail.template_views.MailTemplateEditView`` — no delete, no in-place
-    edit, no per-tournament fork. Simpler than forking, and a host who
-    wants a variant can always create a new tournament-scoped template
-    seeded from the system one via the compose picker.
-    """
+    """A mail text of a tournament, or a built-in one (``tournament=None``, ``is_system``) that every
+    tournament can start from and none can edit or delete."""
 
     tournament = models.ForeignKey(
         "core.Tournament",

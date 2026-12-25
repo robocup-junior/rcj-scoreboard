@@ -9,8 +9,8 @@ from dataclasses import dataclass
 
 from django.utils.text import slugify
 
-from inspection.checklists import points_for
 from inspection.models import Photo
+from inspection.points import points_for
 
 OTHER = Photo.SLOT_OTHER
 LABEL_MAX = 40
@@ -80,3 +80,47 @@ def missing_required(robot, checklist, day) -> list[str]:
         )
     )
     return [s["label"] for s in required if s["key"] not in have]
+
+
+def photo_context(photos, day=None) -> dict:
+    """``photos`` newest first: the one shown, the older ones behind it. With ``day``, only a
+    photo of that day is shown; anything earlier stays behind it."""
+    photos = list(photos)
+    newest = photos[0] if photos and (day is None or photos[0].photo_date == day) else None
+    return {"newest": newest, "older": photos[1:] if newest else photos, "count": len(photos)}
+
+
+# Upload order: a robot photo's number is its place in it (``slot_blocks``, ``numbered``).
+UPLOAD_ORDER = ("created_at", "pk")
+
+
+def slot_blocks(robot, slots, day=None):
+    """The robot's photos by slot: one block per slot of ``slots`` (with ``missing`` set for a
+    required slot that has no photo of ``day``) and the rest (the "Other photos", also the
+    photos of a slot the checklist no longer has). Every photo carries its ``number``: its place
+    among the robot's photos in upload order, the first one 1 (as ``numbered`` gives it)."""
+    photos = list(robot.photos.order_by(*UPLOAD_ORDER))
+    for number, photo in enumerate(photos, start=1):
+        photo.number = number
+    photos.reverse()  # newest first
+    keys = {slot["key"] for slot in slots}
+    blocks = []
+    for slot in slots:
+        shown = photo_context([p for p in photos if p.slot == slot["key"]], day)
+        blocks.append(
+            {
+                "slot": slot,
+                "photos": shown,
+                "missing": slot["required"] and day is not None and shown["newest"] is None,
+            }
+        )
+    return blocks, photo_context([p for p in photos if p.slot not in keys])
+
+
+def numbered(photos, robot):
+    """``photos`` (of ``robot``), each with its ``number`` as ``slot_blocks`` gives it."""
+    order = robot.photos.order_by(*UPLOAD_ORDER).values_list("pk", flat=True)
+    numbers = {pk: index for index, pk in enumerate(order, start=1)}
+    for photo in photos:
+        photo.number = numbers[photo.pk]
+    return photos

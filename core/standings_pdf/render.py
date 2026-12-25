@@ -42,14 +42,10 @@ def template_png(pdf: bytes) -> bytes:
     return out.getvalue()
 
 
-def _page_size(background):
-    with Image.open(BytesIO(background)) as image:
-        return image.width / _SCALE, image.height / _SCALE
-
-
 def validate_box(background, box):
     """Validate (left, top, width, height) as fractions of the preview, return paper size."""
-    width, height = _page_size(background)
+    with Image.open(BytesIO(background)) as image:
+        width, height = image.width / _SCALE, image.height / _SCALE
     x, y, w, h = box
     if not (0 <= x < x + w <= 1.000001 and 0 <= y < y + h <= 1.000001):
         raise ValueError("Draw the whole box inside the page.")

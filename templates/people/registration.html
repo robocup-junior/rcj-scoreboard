@@ -63,12 +63,7 @@
             {% if row.removable %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove">Take off</button>{% endif %}
           </form>
           {% elif row.person.pk in unsent %}
-          <form method="post" class="d-inline">
-            {% csrf_token %}
-            <input type="hidden" name="person" value="{{ row.person.pk }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="resend">Send again</button>
-          </form>
+          {% post_button "Send again" person=row.person.pk next=request.get_full_path css="btn btn-sm btn-outline-primary" send="action=resend" %}
           {% endif %}
         </td>
       </tr>

@@ -8,7 +8,7 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, 
 from documents.graphs import overall
 from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
-from soccer.results.gameplay import gameplay_places
+from soccer.results.stage_ranking import gameplay_places
 from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
@@ -105,7 +105,7 @@ def facet_organizer_override_needs_a_reason_shows_and_resets(client, league):
 def facet_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
     """1, 2 from the final; 3, 4 from the semi-finals ranking (the losers in seed order)."""
     from core.tests.factories import StageFactory
-    from soccer.fixtures import generate_single_elim
+    from soccer.fixtures.generate import generate_fixtures
     from soccer.models import STAGE_TYPE_SINGLE_ELIM
     from soccer.services.auto_seed import auto_seed_from_source
     from soccer.tests.factories import SoccerStageConfigFactory, make_soccer_stage, report_match
@@ -119,7 +119,7 @@ def facet_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
         third_place_match=False,
     )
     seeds = {e.team_id: e.seed for e in entries}
-    generate_single_elim(semis)
+    generate_fixtures(semis)
     for match in semis.matches.all():
         report_match(match, 1, 0)  # the home side (the better seed) wins
     final = StageFactory(league=league, stage_type=STAGE_TYPE_SINGLE_ELIM, order=semis.order + 1)
@@ -132,7 +132,7 @@ def facet_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
         takes_to_place=2,
     )
     auto_seed_from_source(final)
-    generate_single_elim(final)
+    generate_fixtures(final)
     report_match(final.matches.get(), 1, 0)
     places = gameplay_places(league)
     assert sorted((p, seeds[t]) for t, p in places.items()) == [(1, 1), (2, 2), (3, 3), (4, 4)]

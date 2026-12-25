@@ -1,4 +1,4 @@
-"""What saving a notification setting (or a reminder rule) would do, before it is saved.
+"""What saving a notification setting would do, before it is saved.
 
 A dry run of the planner under the settings as they would be (``plan_tournament(...,
 dry_run=True, conf=candidate)``), compared with a dry run under the saved ones:
@@ -6,8 +6,7 @@ dry_run=True, conf=candidate)``), compared with a dry run under the saved ones:
 * ``due_now``: the mails that would go out at once and would not without the change;
 * ``queued``: every reminder that would be queued at all, and when the first one leaves.
 
-Nothing is written. The settings page and, later, the reminder editors show this in a red
-in-page confirmation (S17 a, MAIL-25 a, MAIL-26 b).
+Nothing is written. The settings page shows this in a red in-page confirmation.
 """
 
 from __future__ import annotations
@@ -18,9 +17,10 @@ from dataclasses import dataclass, field
 
 from django.utils import timezone
 
-from core.models import NotificationSettings, OutboundEmail
+from core.models import NotificationSettings, OutboundEmail, tournament_tz
+from core.notifications.message import fmt_when
 from core.notifications.outbox import TournamentReads, _drop_reason
-from core.notifications.planner import fmt_when, plan_tournament, tournament_tz
+from core.notifications.planner import plan_tournament
 
 SHOWN = 5  # subjects named in the confirmation
 

@@ -10,11 +10,6 @@
   const download = $('[data-export-csv]');
   const staff = !root.dataset.readonly;
   const title = dialog.dataset.tournament;
-  const node = (tag, text) => {
-    const element = document.createElement(tag);
-    if (text) element.textContent = text;
-    return element;
-  };
 
   // In the Team and People grids a match can be in several columns. Keep one row for it
   // with the columns that show it, and look up its physical location on the original.
@@ -87,13 +82,13 @@
   // read-only calendar has loaded, using only the values in this filtered snapshot.
   function choices(key, label, pairs, selected = () => true) {
     if (!pairs.length) return;
-    const wrap = node('div');
+    const wrap = rcj.el('div');
     wrap.dataset.choices = key;
     wrap.append($('[data-export-picker]').content.cloneNode(true));
     wrap.querySelector('.form-label').textContent = label;
     const list = wrap.querySelector('[data-pl-scroll]');
     for (const [id, text] of pairs) {
-      const row = node('div'), input = node('input'), name = node('label', text);
+      const row = rcj.el('div'), input = rcj.el('input'), name = rcj.el('label', null, text);
       row.className = 'form-check pl-row';
       row.dataset.plRow = '';
       input.type = 'checkbox';
@@ -163,7 +158,7 @@
     const rows = [['Date', 'Start', 'End', 'Time zone', 'Location', 'League', 'Type', 'Item', 'Teams', 'Status']];
     for (const r of picked) rows.push([r.date, r.start, r.end, source.tz, where(r), r.league, r.kind, r.title, r.teams, r.status]);
     const csv = rows.map(row => row.map(cell).join(',') + '\r\n');
-    const link = node('a');
+    const link = rcj.el('a');
     link.href = URL.createObjectURL(new Blob(['\uFEFF', ...csv], { type: 'text/csv;charset=utf-8' }));
     link.download = 'calendar.csv';
     link.click();
@@ -171,24 +166,24 @@
   });
 
   function sheet(group, rows, perLocation) {
-    const section = node('section'), table = node('table');
+    const section = rcj.el('section'), table = rcj.el('table');
     const header = table.createTHead();
-    const heading = node('th', [title, staff ? 'Staff calendar' : 'Calendar', source.tz].join(' · '));
+    const heading = rcj.el('th', null, [title, staff ? 'Staff calendar' : 'Calendar', source.tz].join(' · '));
     heading.colSpan = 4;
-    const name = node('div', group);
+    const name = rcj.el('div', null, group);
     name.className = 'cal2-paper-title';
     heading.append(name);
     header.insertRow().append(heading);
     const labels = header.insertRow();
-    for (const text of ['Time', perLocation ? 'Date' : 'Location', 'League', 'Item']) labels.append(node('th', text));
+    for (const text of ['Time', perLocation ? 'Date' : 'Location', 'League', 'Item']) labels.append(rcj.el('th', null, text));
     const body = table.createTBody();
     for (const row of rows) {
-      const info = node('td');
-      info.append(node('strong', row.title));
-      if (row.teams) info.append(node('div', row.teams));
-      if (row.status) info.append(node('div', row.status));
-      body.insertRow().append(node('td', row.start + '–' + row.end),
-        node('td', perLocation ? row.date : where(row)), node('td', row.league), info);
+      const info = rcj.el('td');
+      info.append(rcj.el('strong', null, row.title));
+      if (row.teams) info.append(rcj.el('div', null, row.teams));
+      if (row.status) info.append(rcj.el('div', null, row.status));
+      body.insertRow().append(rcj.el('td', null, row.start + '–' + row.end),
+        rcj.el('td', null, perLocation ? row.date : where(row)), rcj.el('td', null, row.league), info);
     }
     section.append(table);
     return section;
@@ -196,7 +191,7 @@
 
   print.addEventListener('click', () => {
     const perLocation = $('[data-export-group] input:checked').value === 'location';
-    const paper = node('div');
+    const paper = rcj.el('div');
     paper.id = 'cal2-paper';
     const groups = perLocation ? source.locations : source.days.map(d => [d.date, d.full + ' ' + d.date.slice(0, 4)]);
     for (const [id, name] of groups) {

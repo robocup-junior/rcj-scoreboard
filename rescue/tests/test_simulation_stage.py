@@ -14,10 +14,10 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
+from core.concurrency import token_for
 from core.tests.factories import TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueMap, RescueRun
-from rescue.run_writes import run_version
 from rescue.tests.factories import RescueFieldFactory
 from rescue.tests.views_helpers import _run_stage, _staff
 from tests.world import module_world
@@ -69,11 +69,6 @@ def test_run_rejects_map_for_simulation_stage():
     run = RescueRun(stage=stage, field=field, map=map_)
     with pytest.raises(ValidationError, match="no map"):
         run.full_clean(exclude=["field"])
-
-
-# ---------------------------------------------------------------------------
-# schedule_generator: require_maps=False
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +170,7 @@ def test_run_edit_updates_simulation_run_without_map(client, world):
             "time_seconds": 60,
             "status": RescueRun.Status.SCORED,
             "adjustment": 0,
-            "version": run_version(run),
+            "version": token_for(run),
         },
     )
     assert resp.status_code in (302, 303), resp.content
@@ -212,7 +207,7 @@ def test_run_edit_score_on_unplayed_run_marks_it_scored(client, world):
             "time_seconds": 60,
             "status": RescueRun.Status.PENDING,
             "adjustment": 0,
-            "version": run_version(run),
+            "version": token_for(run),
         },
     )
 
@@ -242,7 +237,7 @@ def test_run_edit_refuses_explicit_unplayed_status_with_a_result(client, world):
             "time_seconds": 0,
             "status": RescueRun.Status.PENDING,
             "adjustment": 0,
-            "version": run_version(run),
+            "version": token_for(run),
         },
     )
 

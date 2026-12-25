@@ -9,6 +9,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
+from core.concurrency import token_for
 from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
 from inspection.models import Inspection, InspectionCondition, InspectionResult
@@ -17,7 +18,6 @@ from inspection.tests.factories import InspectionFactory, LeagueInspectionFactor
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.inspection_gate import KIND, run_label
 from rescue.models import RescueRun
-from rescue.run_writes import run_version
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory, RescueRunFactory
 from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.maze_map_editor_helpers import _maze_map_document, _maze_stage
@@ -97,7 +97,7 @@ def _edit_data(run, **over):
         "comment": "",
         "normalization_group": "",
         "start_time": "",
-        "version": run_version(run),
+        "version": token_for(run),
     }
     data.update(over)
     return data

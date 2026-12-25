@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import reverse
 
-from core.forms.volunteer import VolunteerForm
+from core.forms.volunteer import PersonForm
 from core.models import OutboundEmail, Person, RoleAssignment, TournamentMembership
 from core.people.csv_import import COLUMN_ORDER
 from core.people.service import give_role, permission_role, referee_by_name, referee_role
@@ -129,7 +129,8 @@ def facet_the_league_filter_finds_holders_of_its_roles_and_its_referees(
 
 def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tournament):
     response = host_client.post(
-        _url("people", tournament), {"action": "add_organizer", "email": "New.Host@Example.org"}
+        _url("people_organizers", tournament),
+        {"action": "add_organizer", "email": "New.Host@Example.org"},
     )
     assert response.status_code == 302
     added = TournamentMembership.objects.get(
@@ -137,17 +138,20 @@ def facet_an_organizer_adds_and_removes_an_organizer(host_client, host, tourname
     )
     assert OutboundEmail.objects.get().to_email == "new.host@example.org"
     host_client.post(
-        _url("people", tournament), {"action": "add_organizer", "email": "new.host@example.org"}
+        _url("people_organizers", tournament),
+        {"action": "add_organizer", "email": "new.host@example.org"},
     )
     assert OutboundEmail.objects.count() == 1, "an organizer already is one: no second mail"
 
     response = host_client.post(
-        _url("people", tournament), {"action": "remove_organizer", "pk": added.pk}
+        _url("people_organizers", tournament), {"action": "remove_organizer", "pk": added.pk}
     )
     assert response.status_code == 302
     assert not TournamentMembership.objects.filter(pk=added.pk).exists()
     own = TournamentMembership.objects.get(tournament=tournament, user=host)
-    host_client.post(_url("people", tournament), {"action": "remove_organizer", "pk": own.pk})
+    host_client.post(
+        _url("people_organizers", tournament), {"action": "remove_organizer", "pk": own.pk}
+    )
     assert TournamentMembership.objects.filter(pk=own.pk).exists(), "never your own"
 
 
@@ -156,12 +160,13 @@ def facet_organizer_changes_refuse_committees_deactivated_accounts_and_bad_pks(
 ):
     UserFactory(email="gone@example.org", is_active=False)
     response = host_client.post(
-        _url("people", tournament), {"action": "add_organizer", "email": "Gone@Example.org"}
+        _url("people_organizers", tournament),
+        {"action": "add_organizer", "email": "Gone@Example.org"},
     )
     assert response.status_code == 302
     assert not TournamentMembership.objects.filter(user__email="gone@example.org").exists()
     bad = {"action": "remove_organizer", "pk": "abc"}
-    assert host_client.post(_url("people", tournament), bad).status_code == 404
+    assert host_client.post(_url("people_organizers", tournament), bad).status_code == 404
 
     _committee(client, tournament, "rescue")
     own = TournamentMembership.objects.get(tournament=tournament, user=host)
@@ -169,7 +174,7 @@ def facet_organizer_changes_refuse_committees_deactivated_accounts_and_bad_pks(
         {"action": "add_organizer", "email": "x@example.org"},
         {"action": "remove_organizer", "pk": own.pk},
     ):
-        assert client.post(_url("people", tournament), data).status_code == 403
+        assert client.post(_url("people_organizers", tournament), data).status_code == 403
     assert TournamentMembership.objects.filter(pk=own.pk).exists()
     assert not get_user_model().objects.filter(email="x@example.org").exists()
 
@@ -211,7 +216,7 @@ def facet_a_committee_cannot_change_an_email_on_the_person_page(client, tourname
     boss.refresh_from_db()
     assert boss.email == "boss@example.org"
     # The form itself refuses it too, whoever reaches it (core.people.default_roles.may_move_account).
-    form = VolunteerForm(data, instance=boss, tournament=tournament, actor=chair)
+    form = PersonForm(data, instance=boss, tournament=tournament, actor=chair)
     assert not form.is_valid()
     assert "only an organizer" in str(form.errors["email"])
 
@@ -221,22 +226,20 @@ def facet_the_import_refuses_an_email_move_by_whoever_cannot_give_the_roles(tour
     from django.core.exceptions import ValidationError
     from django.test import RequestFactory
 
-    from core.views.people_import import PeopleImportConfirmView
+    from core.people.csv_apply import PersonWriter
 
     boss = _organizer_role_holder(tournament, "boss@example.org", "rescue.committee")
     chair = UserFactory()
     give_permission(chair, tournament, "rescue.committee")
-    view = PeopleImportConfirmView()
-    view.request = RequestFactory().post("/")
-    view.kwargs = {"slug": tournament.slug}
+    writer = PersonWriter(RequestFactory().post("/"), tournament)
 
-    view.request.user = chair
+    writer.request.user = chair
     with pytest.raises(ValidationError, match="only an organizer"):
-        view.check_email_move(boss, "mine@example.org")
-    view.check_email_move(boss, "BOSS@example.org")  # the same address: no move
-    view.check_email_move(boss, "")  # a blank cell leaves it alone
-    view.request.user = host
-    view.check_email_move(boss, "mine@example.org")
+        writer.check_email_move(boss, "mine@example.org")
+    writer.check_email_move(boss, "BOSS@example.org")  # the same address: no move
+    writer.check_email_move(boss, "")  # a blank cell leaves it alone
+    writer.request.user = host
+    writer.check_email_move(boss, "mine@example.org")
 
 
 def facet_a_member_of_two_committees_adds_to_the_sport_shown(client, tournament, vocabulary):

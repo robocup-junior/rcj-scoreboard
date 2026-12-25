@@ -5,6 +5,7 @@ import re
 from django.urls import reverse
 
 from core.models import Team
+from soccer.services.advance import advance_state
 
 
 def _url(stage, name):
@@ -26,6 +27,14 @@ def _teams_step(client, target, *names, **extra):
         _url(target, "soccer:advance_teams"),
         {"selection": "1", "advance": ids, "confirm_replace": "1", **extra},
     )
+
+
+def _advance(client, target, **data):
+    """The one-click Advance with the teams as the page ticks them, unless ``advance`` is given."""
+    if "advance" not in data:
+        plan = advance_state(target).plan
+        data["advance"] = plan.suggested_ids if plan else []
+    return client.post(_url(target, "soccer:advance_confirm"), data)
 
 
 def _hidden(html):

@@ -13,14 +13,19 @@ def jump_target(*, matches: bool, runs: bool) -> str:
 
 
 def safe_next_url(request) -> str | None:
-    """``next`` from POST then GET, only if it stays on this host (open-redirect gate).
+    """``next`` from POST then GET, only if it stays on this host (open-redirect gate) and is a
+    path or a full URL: ``redirect`` looks any other word up as a view name.
 
     Same check as Django's ``RedirectURLMixin``, as a function so non-``FormView``
     views and the auto-place planner can share it.
     """
     candidate = request.POST.get("next") or request.GET.get("next")
-    if candidate and url_has_allowed_host_and_scheme(
-        candidate, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    if (
+        candidate
+        and candidate.startswith(("/", "http://", "https://"))
+        and url_has_allowed_host_and_scheme(
+            candidate, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        )
     ):
         return candidate
     return None

@@ -8,22 +8,15 @@ from core.ical import views as ical_views
 from core.mail import views as mail_views
 from core.notifications import views as notification_views
 from core.notifications.sending_views import MailSendingView
-from core.views import (
-    catigoal_import,
-    changelog,
-    join,
-    onsite,
-    organizer_request,
-    sport,
-    tournament,
-)
+from core.views import changelog, home, join, onsite, organizer_request, sport, tournament
+from soccer.views import catigoal_import
 
 app_name = "core"
 
 urlpatterns = [
     # Bearer-token iCal feed (#411): the 43-character token is the whole credential.
     path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
-    path("", tournament.HomeView.as_view(), name="home"),
+    path("", home.HomeView.as_view(), name="home"),
     path("whats-new/", changelog.WhatsNewView.as_view(), name="whats_new"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
@@ -96,7 +89,7 @@ urlpatterns = [
     path("mail-sending/", MailSendingView.as_view(), name="mail_sending"),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---
     path("shortlinks/", shorturl.ShortLinkListView.as_view(), name="shortlink_list"),
-    path("shortlinks/new/", shorturl.ShortLinkCreateView.as_view(), name="shortlink_create"),
+    path("shortlinks/new/", shorturl.ShortLinkEditView.as_view(), name="shortlink_create"),
     path(
         "shortlinks/<int:pk>/edit/",
         shorturl.ShortLinkEditView.as_view(),

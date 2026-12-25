@@ -28,7 +28,7 @@ from core.tests.factories import (
 )
 from rescue.models import RescuePublishedRound, RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
-from soccer.fixtures import generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 
@@ -334,7 +334,7 @@ def test_the_results_and_standings_panels_show_only_what_is_published(public_tou
         StageEntryFactory(
             stage=knockout, team=TeamFactory(league=knockout.league, name=name), seed=seed
         )
-    (final,) = generate_single_elim(knockout)
+    (final,) = generate_fixtures(knockout)
     report_match(final, 3, 1)
     setting = Setting(leagues=(knockout.league,), panels=(STANDINGS,))
     # A knockout's places stay internal until the final ranking is published (S08b).

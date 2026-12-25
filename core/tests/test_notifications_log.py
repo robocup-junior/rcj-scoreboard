@@ -198,7 +198,7 @@ def test_lookup_finds_staff_and_the_items_of_custom_contact_kinds(client, world)
 
     from django.utils import timezone
 
-    from core import audience as aud
+    from core.audience import Audience, Directory
     from core.models import TeamEvent
     from core.team_events.writes import publish_events
     from core.teams import contact_kinds
@@ -217,7 +217,9 @@ def test_lookup_finds_staff_and_the_items_of_custom_contact_kinds(client, world)
         kind="interview",
         starts_at=start,
         ends_at=start + dt.timedelta(hours=1),
-        audience=aud.from_values(["s:teams:soccer", "c:soccer:coach", f"u:{staff.pk}"], tournament),
+        audience=Audience.from_values(
+            ["s:teams:soccer", "c:soccer:coach", f"u:{staff.pk}"], Directory(tournament)
+        ).to_json(),
     )
     publish_events(tournament, [event])
 
@@ -242,7 +244,7 @@ def test_lookup_stays_inside_the_committees_scope(client, world):
 
     from django.utils import timezone
 
-    from core import audience as aud
+    from core.audience import Audience, Directory
     from core.notifications.audience import audience
     from core.team_events.writes import save_team_event
     from core.tests.factories import StageFactory
@@ -265,9 +267,9 @@ def test_lookup_stays_inside_the_committees_scope(client, world):
         source="host",
         recorded_by=recorder,
         note=note,
-        reminders=False,
-        changes=True,
     )
+    optin.reminders = False
+    optin.save()
     for role in ("host", "soccer.committee", "rescue.committee"):
         login(client, role, world)
         response = lookup("r@example.test")
@@ -322,8 +324,9 @@ def test_lookup_stays_inside_the_committees_scope(client, world):
             "kind": "interview",
             "starts_at": start,
             "ends_at": start + dt.timedelta(hours=1),
-            "audience": aud.from_values(
-                [f"l:teams:{team.league.pk}", f"c:{team.league.league_type}:mentor"], tournament
+            "audience": Audience.from_values(
+                [f"l:teams:{team.league.pk}", f"c:{team.league.league_type}:mentor"],
+                Directory(tournament),
             ),
         },
         confirm=True,

@@ -178,7 +178,7 @@ def test_an_archive_deletes_what_its_page_lists_and_only_while_the_switch_is_on(
     )
     assert f'href="{detail}"' in box
 
-    # How dropping a mail by hand logs it (core/views/outgoing_mails.py).
+    # How dropping a mail by hand logs it (core/notifications/waiting.py).
     log_change(
         scene.ada_mail,
         action=LogEntry.Action.UPDATE,

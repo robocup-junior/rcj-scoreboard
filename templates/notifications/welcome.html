@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {% comment %}
   The host's manual "Send welcome email". Context: rows [(optin, sent)], todo [optin],
   optin (a single chosen id or ""), enabled, published, confirming.
@@ -44,7 +45,7 @@
       <td>{% if sent %}<span class="pill ok">Sent or queued</span>{% else %}<span class="pill mute">Not sent yet</span>{% endif %}</td>
       <td style="text-align:right">
         {% if not sent and enabled and not confirming %}
-          <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="optin" value="{{ o.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary">Send welcome email</button></form>
+          {% post_button "Send welcome email" optin=o.pk %}
         {% endif %}
       </td>
     </tr>
@@ -54,6 +55,6 @@
   </tbody>
 </table>
 {% if enabled and todo and not confirming %}
-  <form method="post">{% csrf_token %}<button type="submit" class="btn btn-primary">Send welcome email to all {{ todo|length }} not yet sent</button></form>
+  {% post_button "Send welcome email to all {{ todo|length }} not yet sent" css="btn btn-primary" form_css="" %}
 {% endif %}
 {% endblock %}

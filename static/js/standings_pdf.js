@@ -34,7 +34,7 @@
         form.requestSubmit(fields.querySelector('button[value="branded"]'));
       }
     });
-    const kinds = JSON.parse(document.getElementById('sign-kinds').textContent);
+    const kinds = rcj.data('sign-kinds');
     const fallback = { Times: 'serif', Courier: 'monospace' };
     const updateBatch = () => {
       const font = form.elements.font.value;
@@ -89,7 +89,7 @@
   function refuseStale(message) {
     stale = true;
     show(message, true);
-    window.rcj.dialog.info({ title: 'Changed meanwhile', body: message, latest: true, action: 'Close' });
+    rcj.dialog.info({ title: 'Changed meanwhile', body: message, latest: true, action: 'Close' });
   }
 
   // Keep the upload and selection in place if the server refuses a box or a batch.

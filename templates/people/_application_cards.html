@@ -1,5 +1,5 @@
 {% load static ui form_extras %}
-{% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
+{% comment %} The volunteer application as one card per section (core.forms.join.ApplicationForm), on the
   tournament's volunteer page and on a join link's page: About you, Roles you would like, Refereeing
   and Documents you can review (each only while its role is picked: static/js/referee_card.js,
   review_counts.js), When you can help, Anything else, Your data (the privacy notice and the two
@@ -67,5 +67,5 @@
   {% endif %}
   <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
 </div>
-<p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>
+<p class="form-text">{% include "people/_marker_notice.txt" %}</p>
 {% if form.stale %}</fieldset>{% endif %}

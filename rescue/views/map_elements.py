@@ -7,75 +7,31 @@ import copy
 from django.urls import reverse
 
 from rescue.elements import embed
-from rescue.elements.library import site_rows, types_for_stage
+from rescue.elements.library import LIBRARY, types_for_stage
 from rescue.elements.schema import BUILTIN_TYPES, FLOOR_CHANGE
 from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score
 from rescue.maps import format as map_format
-from rescue.maps.checks import RULES_TODO, check_line, check_maze
+from rescue.maps.checks import check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
-from rescue.maps.path_checks import maze_path_problems
+from rescue.maps.path_checks import MUST, NOTE, TODO
 from rescue.maps.taps import judge_taps
 from rescue.maps.tile_library import connections, palette, stage_tiles
-from rescue.rules.layout import model as layout_model
-from rescue.rules.layout.check import MUST, NOTE, TODO
+from rescue.rules.layout.model import inputs_of
+from rescue.rules.models import RescueRuleSet
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 
 
-def _stage_rules(stage):
-    """``(rule_set, layout, graph, why)``: the stage's rule set with the layout in force and graph, or
-    all three None and a plain sentence when it has none or cannot score."""
+def usable_rules(stage) -> RescueRuleSet | None:
+    """The rules a map of ``stage`` is checked against: None for the public builder (no stage) and
+    for a stage whose rule set is missing or cannot score."""
+    if stage is None:
+        return None
     try:
         rule_set = rule_set_for(stage)
     except NoRuleSet:
-        return (
-            None,
-            None,
-            None,
-            "This stage has no rule set yet, so the element types are the standard ones.",
-        )
-    reason = unusable_reason(rule_set.definition)
-    if reason:
-        return (
-            None,
-            None,
-            None,
-            f"The rules of this stage can't score yet ({reason}), so the element types are the standard ones.",
-        )
-    try:
-        layout = rule_set.effective_layout()
-    except layout_model.LayoutFormatError:
-        return (
-            None,
-            None,
-            None,
-            "The judge screen of this stage's rules can't be read, so the element types are the standard ones.",
-        )
-    return rule_set, layout, rule_set.definition, ""
-
-
-def _cards(stage, taps, problems, maximum=None):
-    """The cards of a map; ``stage`` None is the public builder (no rules: no taps, no maximum, no
-    link to rules)."""
-    counts = {level: sum(p.level == level for p in problems) for level in (MUST, TODO, NOTE)}
-    return {
-        "taps": taps,
-        "problems": problems,
-        "maximum": maximum,
-        "summary": f"Checks: {counts[MUST]} must fix, {counts[TODO]} to do, {counts[NOTE]} note{'' if counts[NOTE] == 1 else 's'}.",
-        "rules_todo": RULES_TODO,
-        "public": stage is None,
-        "rules_url": ""
-        if stage is None
-        else reverse(
-            "rescue:stage_rules",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-            },
-        ),
-    }
+        return None
+    return None if unusable_reason(rule_set.definition) else rule_set
 
 
 def _maximum(rule_set, document):
@@ -90,29 +46,29 @@ def _maximum(rule_set, document):
     return {"score": found["score"], "rule_set": rule_set.name, "breakdown": found["breakdown"]}
 
 
-def _maze_cards(stage, document, rule_set, layout, graph):
-    problems = check_maze(document, layout, graph)
-    problems += maze_path_problems(document, layout, graph=graph)
-    problems.sort(key=lambda p: (MUST, TODO, NOTE).index(p.level))
-    taps = judge_taps(document, layout, graph, MAZE) if layout else None
-    return _cards(stage, taps, problems, _maximum(rule_set, document))
+def _cards(document, stage, rule_set) -> dict:
+    """The cards of a map; ``stage`` None is the public builder (no rules: no taps, no maximum)."""
+    kind = document["league"]
+    graph = rule_set.definition if rule_set else None
+    problems = (check_maze if kind == MAZE else check_line)(document, graph)
+    taps = None
+    if rule_set:
+        entry = kind == LINE and wanted_variant(stage) == "entry"
+        taps = judge_taps(document, graph, entry=entry)
+    counts = {level: sum(p.level == level for p in problems) for level in (MUST, TODO, NOTE)}
+    return {
+        "taps": taps,
+        "problems": problems,
+        "maximum": _maximum(rule_set, document),
+        "summary": f"Checks: {counts[MUST]} must fix, {counts[TODO]} to do, {counts[NOTE]} note{'' if counts[NOTE] == 1 else 's'}.",
+        "public": stage is None,
+    }
 
 
-def _line_cards(stage, document, rule_set, layout, graph):
-    taps = (
-        judge_taps(document, layout, graph, LINE, entry=wanted_variant(stage) == "entry")
-        if layout
-        else None
-    )
-    problems = check_line(document, layout, graph)
-    return _cards(stage, taps, problems, _maximum(rule_set, document))
-
-
-def map_cards(stage, document, kind) -> dict:
-    """The cards of the map ``document`` of league ``kind``."""
-    rule_set, layout, graph, _why = _stage_rules(stage)
-    cards = _maze_cards if kind == MAZE else _line_cards
-    return cards(stage, document, rule_set, layout, graph)
+def map_cards(stage, document) -> dict:
+    """The cards of the map ``document`` of ``stage``; ``stage`` None: the public builder's, with the
+    checks that need no rule set (walls, rings, the route), no taps and no maximum."""
+    return _cards(document, stage, usable_rules(stage))
 
 
 def _library(stage, doc: dict) -> dict:
@@ -170,16 +126,14 @@ def with_routes(doc: dict) -> dict:
     return out
 
 
-def _inputs(layout, graph) -> dict:
+def _inputs(graph: dict, entries: dict) -> dict:
     """``{input id: {"name", "fields": [{key, label, kind, options, source}]}}`` of the rule set's
-    inputs: what the editor draws a linked type's map-side fields from (``source`` ``map``: the
-    organizer sets it, ``computed``: worked out from the map, read only; fields the judge enters are
-    left out)."""
-    if layout is None or graph is None:
-        return {}
+    ``entries`` (:func:`inputs_of`): what the editor draws a linked type's map-side fields from
+    (``source`` ``map``: the organizer sets it, ``computed``: worked out from the map, read only;
+    fields the judge enters are left out)."""
     out = {}
     for node in graph["nodes"]:
-        entry = layout["inputs"].get(node["id"])
+        entry = entries.get(node["id"])
         if not entry:
             continue
         fields = []
@@ -201,20 +155,18 @@ def _inputs(layout, graph) -> dict:
     return out
 
 
-def _environment(stage, document, rule_set, layout, graph, cards, locked, library, map_row) -> dict:
+def _environment(document, rule_set, library) -> dict:
     """What every builder page hands the browser: the types to place, the library the palette lists,
-    whether a rule set is attached (and the inputs it has), and where its rules are."""
+    whether a rule set is attached and the inputs it has."""
+    entries = inputs_of(rule_set.definition) if rule_set else None
     return {
         "league": document["league"],
         "types": library["defaults"],
         "library": library["library"],
-        "inputs": _inputs(layout, graph),
-        "ruleInputs": sorted(layout["inputs"]) if layout else None,
+        "inputs": _inputs(rule_set.definition, entries) if rule_set else {},
+        "ruleInputs": sorted(entries) if rule_set else None,
         "ruleSet": rule_set is not None,
         "ruleSetName": rule_set.name if rule_set else "",
-        "locked": locked,
-        "rulesUrl": cards["rules_url"],
-        "draftKey": f"{stage.league.tournament_id}:{map_row.pk}",
     }
 
 
@@ -227,25 +179,6 @@ def _page_document(document: dict, library: dict) -> dict:
     return with_routes(document)
 
 
-def maze_builder_context(stage, document, *, map_row, locked) -> dict:
-    """Context of the Maze builder page for its map ``document``: the document and environment the
-    browser draws from and the cards."""
-    rule_set, layout, graph, _why = _stage_rules(stage)
-    cards = _maze_cards(stage, document, rule_set, layout, graph)
-    library = _library(stage, document)
-    page = _page_document(document, library)
-    return {
-        "kind": MAZE,
-        "map_document": page,
-        "builder_environment": _environment(
-            stage, document, rule_set, layout, graph, cards, locked, library, map_row
-        ),
-        "cards": cards,
-        **_group_picker(page, library),
-        "builder_tabs": stage_tiles.builder_tabs(stage, map_row, "map"),
-    }
-
-
 def _palette_entry(d: dict) -> dict:
     """A tile design as the browser's palette draws and places it."""
     return {
@@ -256,38 +189,50 @@ def _palette_entry(d: dict) -> dict:
     }
 
 
-def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
-    """Context of the Line builder page for its map ``document``: the Maze builder's, plus the tile
-    set (the stage's own tiles with a label filter that starts on the label the stage loaded them
-    with, the notes of the links the rules have no input for and of tiles to relink, the link to
-    the tile library for a site admin). The rules never pick a tile."""
-    rule_set, layout, graph, _why = _stage_rules(stage)
-    cards = _line_cards(stage, document, rule_set, layout, graph)
+def builder_context(stage, document, *, map_row, locked, user) -> dict:
+    """Context of a stage's builder page for its map ``document``: the document and environment the
+    browser draws from and the cards. A Line map adds the tile set: the stage's own tiles with a label
+    filter that starts on the label the stage loaded them with, the notes of the links the rules have
+    no input for and of tiles to relink, the link to the tile library for a site admin. The rules
+    never pick a tile."""
+    rule_set = usable_rules(stage)
+    cards = _cards(document, stage, rule_set)
     library = _library(stage, document)
     page = _page_document(document, library)
-    designs = palette.designs_for(document, stage)
-    start = [label] if (label := stage_tiles.stage_label(stage)) else []
-    by_id = {d["id"]: _palette_entry(d) for d in designs}
-    environment = _environment(
-        stage, document, rule_set, layout, graph, cards, locked, library, map_row
-    )
-    environment.update(
-        {
-            "tileLabels": start,
-            "palette": by_id,
-            "notes": palette.notes_for(designs, layout),
-        }
-    )
-    return {
-        "kind": LINE,
+    environment = {
+        **_environment(document, rule_set, library),
+        "locked": locked,
+        "draftKey": f"{stage.league.tournament_id}:{map_row.pk}",
+    }
+    tabs = stage_tiles.builder_tabs(stage, map_row, "map")
+    context = {
+        "kind": document["league"],
         "map_document": page,
         "builder_environment": environment,
         "cards": cards,
         **_group_picker(page, library),
-        **_label_picker(designs, start),
-        "tiles_url": reverse("rescue_tiles:library") if user.is_superuser else "",
-        "builder_tabs": (tabs := stage_tiles.builder_tabs(stage, map_row, "map")),
-        "tile_set_url": tabs[1]["url"],
+        "builder_tabs": tabs,
+    }
+    if document["league"] == LINE:
+        designs = palette.designs_for(document, stage)
+        start = [label] if (label := stage_tiles.stage_label(stage)) else []
+        inputs = inputs_of(rule_set.definition) if rule_set else None
+        environment.update(_tile_environment(designs, start, palette.notes_for(designs, inputs)))
+        context.update(
+            _label_picker(designs, start),
+            tiles_url=reverse("rescue_tiles:library") if user.is_superuser else "",
+            tile_set_url=tabs[1]["url"],
+        )
+    return context
+
+
+def _tile_environment(designs: list[dict], start: list[str], notes: dict) -> dict:
+    """The tile palette of a Line builder's environment: the designs offered, the labels its filter
+    starts on and the notes by design."""
+    return {
+        "tileLabels": start,
+        "palette": {d["id"]: _palette_entry(d) for d in designs},
+        "notes": notes,
     }
 
 
@@ -301,16 +246,9 @@ def _label_picker(designs: list[dict], start: list[str]) -> dict:
 def _public_library(league: str) -> dict:
     """The site library's types of ``league``, read only, as a page offers them."""
     groups: dict[str, list[dict]] = {}
-    for row in site_rows(league):
+    for row in LIBRARY.rows().filter(league=league):
         groups.setdefault(row.group, []).append(embed.embedded(row))
     return _grouped([{"group": g, "types": ts} for g, ts in groups.items()], league)
-
-
-def public_cards(document: dict) -> dict:
-    """The cards of ``document`` with no rule set: the checks that need none (walls, rings, the
-    route), no taps and no maximum."""
-    cards = _maze_cards if document["league"] == MAZE else _line_cards
-    return cards(None, document, None, None, None)
 
 
 def public_builder_context(kind: str) -> dict:
@@ -321,15 +259,8 @@ def public_builder_context(kind: str) -> dict:
     library = _public_library(kind)
     page = _page_document(document, library)
     environment = {
-        "league": kind,
-        "types": library["defaults"],
-        "library": library["library"],
-        "inputs": {},
-        "ruleInputs": None,
-        "ruleSet": False,
-        "ruleSetName": "",
+        **_environment(document, None, library),
         "locked": False,
-        "rulesUrl": "",
         "draftKey": f"public-{kind}",
         "public": True,
         "checkUrl": reverse("rescue_public:check"),
@@ -340,7 +271,7 @@ def public_builder_context(kind: str) -> dict:
         "kind": kind,
         "map_document": page,
         "builder_environment": environment,
-        "cards": public_cards(document),
+        "cards": map_cards(None, document),
         **_group_picker(page, library),
     }
     if kind == LINE:
@@ -348,16 +279,5 @@ def public_builder_context(kind: str) -> dict:
         if not any(d["library"] for d in designs):  # the site library was never loaded
             designs = [*palette.bundled_designs(), *designs]
         context.update(_label_picker(designs, []))
-        environment.update(
-            {
-                "tileLabels": [],
-                "palette": {d["id"]: _palette_entry(d) for d in designs},
-                "notes": {},
-            }
-        )
+        environment.update(_tile_environment(designs, [], {}))
     return context
-
-
-def check_environment(document) -> dict:
-    """What the read-only grid of the course check page needs."""
-    return {"league": document["league"]}

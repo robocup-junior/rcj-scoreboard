@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load ui %}
 {# The site's default check-in points (core.views.onsite.SiteCheckinPointsView). Needs rows, new_form and empty. #}
 
 {% block title %}Check-in points · RCJ Scoreboard{% endblock %}
@@ -18,10 +19,7 @@
     </div>
   </div>
   {% if empty %}
-  <form method="post" class="mb-3">
-    {% csrf_token %}
-    <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="load">Add the bundled points (Arrival, Each day, Referee training)</button>
-  </form>
+  {% post_button "Add the bundled points (Arrival, Each day, Referee training)" css="btn btn-sm btn-outline-primary" form_css="mb-3" send="action=load" %}
   {% endif %}
   {% include "people/_checkin_points.html" %}
 </div>

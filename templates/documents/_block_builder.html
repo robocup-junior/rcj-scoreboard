@@ -1,6 +1,6 @@
 {# The visual block/question builder of the hand-in form. #}
 {# Inputs: builder_auto_id, json_name, builder_blocks (as the "blocks-data" json_script by the includer), raw_blocks_json. #}
-{% load static picklist_tags document_tags %}
+{% load picklist_tags document_tags %}
 <div class="panel mt-3" id="{{ builder_auto_id }}" data-block-builder{% if import_teams_url %} data-import-teams-url="{{ import_teams_url }}"{% endif %}{% if raw_blocks_json is not None %} data-start-json{% endif %}>
   <div class="panel-head">
     <div class="panel-title">Blocks &amp; questions</div>

@@ -6,7 +6,9 @@ import zoneinfo
 from django.urls import reverse
 from django.utils import timezone
 
-from soccer.schedule.changes import ScheduleChange
+from soccer.schedule import changes as schedule_changes
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
+from soccer.schedule.warnings import OFF_GRID
 
 MIN = datetime.timedelta(minutes=1)
 
@@ -37,3 +39,15 @@ def _seven_oclock_now(tournament):
 
 def change(match, field, start, *, version=None, refs=None):
     return ScheduleChange(match, match.version if version is None else version, start, field, refs)
+
+
+def change_schedule(changes, *, confirmed_kinds=(), **kwargs):
+    """``change_schedule`` for tests that place matches between the league's grid points because
+    another rule is their subject: the off-grid warning counts as confirmed."""
+    try:
+        return schedule_changes.change_schedule(
+            changes, confirmed_kinds={*confirmed_kinds, OFF_GRID}, **kwargs
+        )
+    except ScheduleChangeError as error:
+        error.confirm_kinds -= {OFF_GRID}
+        raise

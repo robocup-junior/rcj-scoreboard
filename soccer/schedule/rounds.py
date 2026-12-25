@@ -1,4 +1,4 @@
-"""The league's overall round schedule (D-W-20): each round's time span, derived from its matches.
+"""The league's overall round schedule: each round's time span, derived from its matches.
 
 Shown on the referee's own schedule page beside "what do I referee". Nothing is stored. Rounds are
 the progress board's groups (Swiss round, group, knockout round). A viewer without schedule

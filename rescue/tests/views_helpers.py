@@ -239,7 +239,7 @@ def _edit_version(client, tournament, stage, run):
     """The version token the edit page hands out, as a browser would submit it."""
     resp = client.get(_run_edit_url(tournament, stage.league, stage, run))
     assert resp.status_code == 200
-    return resp.context["run_version"]
+    return resp.context["form"]["version"].value()
 
 
 def _run_edit_data(run, version, **overrides):

@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.models import OutboundEmail
 from core.people.models import Person, Role, RoleAssignment
-from core.people.service import assign_role, referee_role, unassign_role
+from core.people.service import give_role, referee_role, take_role
 from core.tests.factories import LeagueFactory, PersonFactory, StageFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data
 from soccer.models import Referee, RefereeLeagueEligibility, RefereeTeamConflict
@@ -55,7 +55,7 @@ def facet_assigning_referee_role_creates_referee(tournament):
     person = PersonFactory(tournament=tournament)
     host = make_caller("host", tournament)
 
-    assert assign_role(person, referee_role(tournament), by=host) is True
+    assert give_role(person, referee_role(tournament), by=host)[1]
 
     referee = Referee.objects.get(person=person)
     assert (referee.tournament, referee.active) == (tournament, True)
@@ -70,7 +70,7 @@ def facet_a_league_referee_role_makes_a_referee_of_that_league(tournament):
     )
     person = PersonFactory(tournament=tournament)
 
-    assign_role(person, role, by=make_caller("host", tournament))
+    give_role(person, role, by=make_caller("host", tournament))
 
     eligible = person.referee.league_eligibilities.values_list("league_id", flat=True)
     assert list(eligible) == [sir.pk]
@@ -78,7 +78,7 @@ def facet_a_league_referee_role_makes_a_referee_of_that_league(tournament):
 
 def facet_assigning_the_role_to_a_person_with_a_record_leaves_it_as_it_is(tournament):
     referee = RefereeFactory(tournament=tournament, active=False)
-    assign_role(referee.person, referee_role(tournament), by=make_caller("host", tournament))
+    give_role(referee.person, referee_role(tournament), by=make_caller("host", tournament))
     referee.refresh_from_db()
     assert referee.active is False  # inactive is the committee's choice, not the role's
     assert Referee.objects.filter(person=referee.person).count() == 1
@@ -95,12 +95,12 @@ def facet_removing_the_last_referee_role_deletes_a_referee_without_matches(tourn
         tournament=tournament, league=league, sport="soccer", name="Referee", is_referee=True
     )
     for role in (general, league_role):
-        assign_role(referee.person, role, by=host)
+        give_role(referee.person, role, by=host)
 
-    unassign_role(referee.person, league_role, by=host)
+    take_role(referee.person, league_role)
     assert Referee.objects.filter(pk=referee.pk).exists()  # still holds the general role
 
-    unassign_role(referee.person, general, by=host)
+    take_role(referee.person, general)
     assert not Referee.objects.filter(pk=referee.pk).exists()
     assert not RefereeLeagueEligibility.objects.filter(referee_id=referee.pk).exists()
     assert not RefereeTeamConflict.objects.filter(referee_id=referee.pk).exists()
@@ -111,13 +111,13 @@ def facet_the_last_referee_role_stays_while_the_referee_has_any_match(tournament
     league = LeagueFactory(tournament=tournament, league_type="soccer")
     referee = RefereeFactory(tournament=tournament)
     role = referee_role(tournament)
-    assign_role(referee.person, role, by=make_caller("host", tournament))
+    give_role(referee.person, role, by=make_caller("host", tournament))
     assignment = MatchRefereeFactory(referee=referee, match=_match(league))
     if played:
         _play(assignment.match)
 
     with pytest.raises(ValidationError, match=r"1 match\(es\), played or still to play"):
-        unassign_role(referee.person, role, by=make_caller("host", tournament))
+        take_role(referee.person, role)
 
     assert RoleAssignment.objects.filter(person=referee.person, role=role).exists()
     assert Referee.objects.filter(pk=referee.pk).exists()
@@ -129,7 +129,7 @@ def _held_referee_with_a_match(tournament):
         tournament=tournament, person__email="whistle@example.org", person__last_name="Whistle"
     )
     role = referee_role(tournament)
-    assign_role(referee.person, role, by=make_caller("host", tournament))
+    give_role(referee.person, role, by=make_caller("host", tournament))
     assignment = MatchRefereeFactory(referee=referee, match=_match(league))
     return referee.person, role, assignment
 

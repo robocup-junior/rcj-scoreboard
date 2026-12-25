@@ -9,7 +9,6 @@ from auditlog.models import LogEntry
 from django.db import IntegrityError
 
 from core.models import PersonAvailability
-from core.referees.csv_import import LEGACY_POSITION_WARNING
 from core.tests.factories import TeamFactory
 from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import (
@@ -24,6 +23,7 @@ from core.tests.referee_import_views_helpers import (
 from core.tests.referee_import_views_helpers import vis as vis
 from soccer.models import Referee, RefereeTeamConflict
 from soccer.referees import assignments as assignments_module
+from soccer.referees.csv_import import LEGACY_POSITION_WARNING
 from soccer.tests.factories import (
     PersonAvailabilityFactory,
     RefereeFactory,

@@ -3,7 +3,8 @@
 from django.db import transaction
 
 from core.models import StageEntry
-from soccer.fixtures import generate_single_elim, resolve_downstream_placeholders
+from soccer.fixtures.generate import generate_fixtures
+from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.results.stage_ranking import final_ranking
 from soccer.tests.factories import make_soccer_stage, report_match
@@ -76,5 +77,5 @@ def knockout(size, *, teams=None, third=True, seeded=True, source=None, **config
         StageEntry.objects.filter(stage=stage).update(seed=None)
         for entry in entries:
             entry.seed = None
-    generate_single_elim(stage)
+    generate_fixtures(stage)
     return Knockout(stage, entries)

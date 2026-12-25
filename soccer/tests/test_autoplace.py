@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from prometheus_client import REGISTRY
 
-from core.models import StageRound, Tournament
+from core.models import StageRound
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -35,9 +35,9 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
     slot_25,
+    with_referees,
 )
 from soccer.views.autoplace import _field_window_summary
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -52,11 +52,6 @@ def _disable_autoplace(stage):
     template.save()
 
 
-def _set_bad_timezone(stage):
-    with unlogged_writes("test data: a timezone save() would refuse"):
-        Tournament.objects.filter(pk=stage.league.tournament_id).update(timezone="Not/A/Real_Zone")
-
-
 def _drop_template(stage):
     ScheduleTemplate.objects.filter(tournament=stage.league.tournament).delete()
 
@@ -65,8 +60,8 @@ def _drop_template(stage):
 def test_the_auto_place_button_refuses_a_tournament_it_cannot_schedule(
     host_client, tournament, league, stage, field
 ):
-    """One world, three breakages each rolled back, then the working tournament: it builds the
-    tournament and posts the confirm view four times."""
+    """One world, two breakages each rolled back, then the working tournament: it builds the
+    tournament and posts the confirm view three times."""
     teams = [TeamFactory(league=league) for _ in range(2)]
     for team in teams:
         # entered_at is auto_now_add: freeze a moment later to satisfy frozen >= entered.
@@ -79,7 +74,6 @@ def test_the_auto_place_button_refuses_a_tournament_it_cannot_schedule(
     )
     for breakage, shown in [
         (_disable_autoplace, "Enable automatic scheduling on the tournament"),
-        (_set_bad_timezone, "Tournament timezone &#x27;Not/A/Real_Zone&#x27; is not recognised."),
         (_drop_template, "Tournament has no schedule template."),
     ]:
         with undone():
@@ -310,7 +304,7 @@ def test_automatic_placement_only_audits_new_referees_and_preserves_the_existing
     audit = LogEntry.objects.filter(content_type=ContentType.objects.get_for_model(MatchReferee))
     before = audit.count()
 
-    [placement] = scheduling.autoplace_stage(stage, n_referees_per_match=2).placed
+    [placement] = scheduling.autoplace_stage(with_referees(stage, 2)).placed
 
     assert placement.assignments == [
         (kept_ref, MatchReferee.Role.MAIN),

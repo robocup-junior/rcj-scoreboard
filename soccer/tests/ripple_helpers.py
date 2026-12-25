@@ -1,25 +1,10 @@
-"""Helpers shared between tests, moved out of ``test_ripple``."""
+"""Matches for a shift to collide with, shared by the ripple and the calendar shift tests."""
 
 import datetime
-
-import pytest
-from django.urls import reverse
 
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match, slot_25
 
 
-def _url(stage):
-    return reverse(
-        "soccer:stage_ripple",
-        kwargs={
-            "slug": stage.league.tournament.slug,
-            "abbrev": stage.league.abbrev,
-            "pk": stage.pk,
-        },
-    )
-
-
-@pytest.fixture
 def chain(tournament, stage):
     """Three back-to-back matches on one field, 09:00, 09:25, 09:50 (no rest rule)."""
     slot_25(tournament)
@@ -34,5 +19,6 @@ def chain(tournament, stage):
     ]
 
 
-def _select(matches):
+def versions(matches):
+    """The selection a shift takes: ``{match pk: version}``."""
     return {m.pk: m.version for m in matches}

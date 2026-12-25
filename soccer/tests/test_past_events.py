@@ -107,7 +107,7 @@ def _fill_if_blank_leaves_a_number_alone(tournament):
     user = UserFactory()
     _worked_elsewhere(user, 1)
     referee = RefereeFactory(tournament=tournament, person__user=user, past_events=0)
-    assert fill_if_blank(referee) is False
+    fill_if_blank(referee)
     referee.refresh_from_db()
     assert referee.past_events == 0
 

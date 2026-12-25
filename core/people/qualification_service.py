@@ -3,10 +3,9 @@
 Reading a value is ``core.people.role_rules.value_of``.
 """
 
-from auditlog.models import LogEntry
 from django.db import transaction
 
-from core.activity.audit import created_changes, log_bulk, seed_context
+from core.activity.audit import log_created, seed_context
 from core.people.qualifications import (
     BUILTINS,
     PersonQualification,
@@ -30,7 +29,7 @@ def ensure_builtin_qualifications(tournament) -> None:
         return
     with transaction.atomic(), seed_context("builtin_qualifications"):
         created = Qualification.objects.bulk_create(missing)
-        log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
+        log_created(created)
 
 
 def save_values(person, values: dict, *, keep_blank: bool = False) -> None:

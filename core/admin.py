@@ -13,6 +13,7 @@ from core.forms.league import (
     rescue_subleague_field,
 )
 from core.forms.team import TeamContactForm, check_unique_contact_emails
+from core.league_apps import sport_app
 from core.models import (
     Field,
     League,
@@ -31,7 +32,6 @@ from core.models import (
 from core.notifications.archive import drop_queued_mail
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
 from core.people.rejection_notice import lock_rejection_notices_for_archive
-from core.retention_switch import deletes_data
 from core.teams.contact_retention import NOTHING_DELETED, purge_kept_data
 from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
@@ -113,7 +113,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
     )
 
     def get_form(self, request, obj=None, **kwargs):
-        if deletes_data():
+        if SiteSettings.deletes_data():
             archive_help = (
                 "Archiving makes the tournament read-only and deletes for good: the Discord "
                 "handles and phone numbers of team contacts who did not agree to keep them, the "
@@ -270,10 +270,10 @@ class LeagueModelAdmin(admin.ModelAdmin):
         # changeform's transaction holds the lock and undoes the save if the rename fails.
         with renaming_matches(obj):
             super().save_model(request, obj, form, change)
-        if not change and obj.league_type == League.Type.RESCUE:
-            from rescue.league_provisioning import provision_rescue_league
-
-            provision_rescue_league(obj, form.cleaned_data["rescue_subleague"])
+        if not change:
+            sport_app(obj.league_type).provision(
+                obj, entry=None, subleague=form.cleaned_data.get("rescue_subleague")
+            )
 
 
 @admin.register(Stage)

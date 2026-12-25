@@ -9,13 +9,13 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.signals import post_delete
-from django.dispatch import receiver
 from django.utils import timezone
 
 from core.activity.audit import audit_register
+from core.activity.tags import GAMEPLAY, Tags
 from core.models import League, Team, Tournament, tournament_tz
-from core.storage import delete_storage_file_on_commit
+from core.models.guards import foreign_errors
+from core.storage import delete_files_with
 
 
 class LeagueInspection(models.Model):
@@ -281,7 +281,7 @@ class ChecklistItem(models.Model):
     measured_allowance = models.CharField(max_length=16, default="full_charge")
     position = models.PositiveSmallIntegerField(default=0)
     active = models.BooleanField(default=True)
-    # A shipped default nobody has reviewed yet (IN-024). It marks the library's value, so it is
+    # A shipped default nobody has reviewed yet. It marks the library's value, so it is
     # not part of the checklist's content: not in ITEM_FIELDS, never versioned or hashed.
     pending_review = models.BooleanField(default=False)
 
@@ -398,12 +398,8 @@ class InspectionPoint(models.Model):
         return self.name
 
     def clean(self):
-        if (
-            self.checklist_id
-            and self.league_id
-            and self.checklist.tournament_id != self.league.tournament_id
-        ):
-            raise ValidationError({"checklist": "The checklist belongs to another tournament."})
+        if errors := foreign_errors(self, checklist="The checklist belongs to another tournament."):
+            raise ValidationError(errors)
 
 
 class Robot(models.Model):
@@ -437,8 +433,6 @@ class Inspection(models.Model):
         FAIL = "fail", "Fail"
         CONDITIONAL = "conditional", "Conditional"
 
-    OK_RESULTS = frozenset({Result.PASS, Result.CONDITIONAL})
-
     class ClearedHow(models.TextChoices):
         CONDITIONS_MET = "conditions_met", "All conditions met"
         COMMITTEE = "committee", "Cleared by the committee"
@@ -452,7 +446,7 @@ class Inspection(models.Model):
     inspected_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
-    # The inspection point it was recorded at (ruling 29): status and the gate count a robot's
+    # The inspection point it was recorded at: status and the gate count a robot's
     # inspections per point. A point with records is switched off, never deleted
     # (``remove_point``); RESTRICT keeps it so, while deleting the league or tournament takes the
     # point and its records together.
@@ -507,20 +501,6 @@ class Inspection(models.Model):
         # inspection's rows with the result of the one that replaced it.
         return f"{self.robot} on {self.inspection_date}"
 
-    def clean(self):
-        if not self.occasion:
-            return
-        from inspection.sports import occasion_error
-
-        setup = getattr(self.robot.team.league, "inspection_setup", None)
-        error = (
-            occasion_error(self.robot, setup, self.occasion)
-            if setup is not None
-            else "This league has no inspection setup."
-        )
-        if error:
-            raise ValidationError({"occasion": error})
-
     @property
     def is_open_conditional(self) -> bool:
         """A Conditional whose conditions are neither all met nor cleared by the committee."""
@@ -530,6 +510,17 @@ class Inspection(models.Model):
     def is_cleared(self) -> bool:
         """A Conditional whose conditions were all met or that the committee cleared."""
         return self.result == self.Result.CONDITIONAL and self.cleared_at is not None
+
+    def clear(self, how, *, user, note="") -> None:
+        """Close this open Conditional: its conditions were all met, or the committee decided
+        (``note`` says why)."""
+        self.cleared_at = timezone.now()
+        self.cleared_by = user
+        self.cleared_how = how
+        self.clear_note = note
+        self.save(
+            update_fields=["cleared_at", "cleared_by", "cleared_how", "clear_note", "updated_at"]
+        )
 
     def current_conditions(self):
         """The conditions of the record as last saved, without the ones a re-save replaced."""
@@ -580,10 +571,10 @@ class InspectionCondition(models.Model):
         if self.met_via:
             text += f" via {self.met_via}"
         if self.met_occasion:
-            from inspection.sports import occasion_label
+            from inspection.sports import hooks_for
 
             league = self.inspection.robot.team.league
-            label = occasion_label(league.league_type, self.met_occasion)
+            label = hooks_for(league.league_type).occasion_label(self.met_occasion)
             if label:
                 text += f" at {label}"
         return text
@@ -709,24 +700,37 @@ class Photo(models.Model):
             )
 
 
-@receiver(post_delete, sender=Photo)
-def _delete_photo_file(sender, instance, **kwargs):
-    """Delete the storage object after the row delete commits (Django never does this itself)."""
-    delete_storage_file_on_commit(instance.image, "inspection photo file")
-    delete_storage_file_on_commit(instance.thumbnail, "inspection photo thumbnail")
+delete_files_with(Photo, "image", "thumbnail", label="inspection photo")
 
-
-for _model, _path, _unscoped in (
-    (LeagueInspection, "league__tournament", False),
-    (Robot, "team__league__tournament", False),
-    # NULL tournament: the site library, which is not audited (as the document type library).
-    (ChecklistTemplate, "tournament", True),
-    (ChecklistItem, "checklist__tournament", True),
-    (ChecklistVersion, "checklist__tournament", True),
-    (InspectionPoint, "league__tournament", False),
-    (Inspection, "robot__team__league__tournament", False),
-    (InspectionResult, "inspection__robot__team__league__tournament", False),
-    (InspectionCondition, "inspection__robot__team__league__tournament", False),
-    (Photo, "tournament", False),
+audit_register(LeagueInspection, InspectionPoint, tournament="league__tournament")
+# The site library's rows (tournament NULL) are not audited.
+audit_register(ChecklistTemplate, unscoped_rows=True)
+audit_register(
+    ChecklistItem, ChecklistVersion, tournament="checklist__tournament", unscoped_rows=True
+)
+# The context of a write decides the category. A robot is setup unless a marker says the write
+# came from a game (the referee app or API); an inspection is gameplay on a tournament day or for
+# a match, else setup. Teams and the match always stay on the line, so filtering for either shows
+# it whatever its category.
+audit_register(Robot, tournament="team__league__tournament", tags=Tags(contextual=True))
+audit_register(
+    Photo,
+    tags=Tags(
+        leagues=("robot__team__league_id", "team__league_id"),
+        teams=("robot__team_id", "team_id"),
+        contextual=True,
+        write_context="inspection.activity_context:photo_context",
+    ),
+)
+for _model, _path, _context in (
+    (Inspection, "robot__team__league__tournament", "inspection_context"),
+    (InspectionResult, "inspection__robot__team__league__tournament", "result_context"),
+    (InspectionCondition, "inspection__robot__team__league__tournament", "condition_context"),
 ):
-    audit_register(_model, tournament=_path, unscoped_rows=_unscoped)
+    audit_register(
+        _model,
+        tournament=_path,
+        tags=Tags(
+            GAMEPLAY, contextual=True, write_context=f"inspection.activity_context:{_context}"
+        ),
+    )

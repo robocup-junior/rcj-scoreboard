@@ -17,9 +17,9 @@ from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.match_writes import (
     commit_match_result_cas,
     completion_payload,
-    parse_confirmed,
-    resolve_downstream_placeholders_best_effort,
+    propagate_result,
 )
+from soccer.services.result_requests import parse_confirmed
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.match_results_entry_helpers import (
     _edit_url,
@@ -426,11 +426,7 @@ def facet_draw_that_feeds_a_placeholder_still_fails_with_a_specific_reason(score
     match.refresh_from_db()
     MatchFactory(stage=match.stage, home_placeholder=f"Winner of {match.code}")
 
-    ok = resolve_downstream_placeholders_best_effort(
-        match, actor=scorer, expected_feeder_version=match.version
-    )
-
-    assert ok is False
+    assert not propagate_result(match, actor=scorer).complete
     assert "no winner could be determined" in caplog.text
     assert "depend on it" in caplog.text
 

@@ -42,11 +42,8 @@
   var pan = null;
   var touches = null;    // the two-finger gesture, while there is one
 
-  var clip = document.createElement("div");
-  clip.className = "rg-view";
-  var layer = document.createElement("div");
-  layer.className = "rg-inner";
-  clip.appendChild(layer);
+  var layer = rcj.el("div", { class: "rg-inner" });
+  var clip = rcj.el("div", { class: "rg-view" }, layer);
   canvas.appendChild(clip);
 
   var view = {

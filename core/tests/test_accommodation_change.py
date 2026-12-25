@@ -13,13 +13,19 @@ from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 
-from core.audience import to_values
+from core.audience import Audience
 from core.mail.models import Mailing, OutboundEmail
-from core.people.accommodation import Ledger, NeedsConfirm, Refused, confirm
-from core.people.accommodation_change import confirm_change, settle_changes
+from core.people.accommodation_beds import Ledger
+from core.people.accommodation_decisions import (
+    NeedsConfirm,
+    Refused,
+    confirm,
+    confirm_change,
+    settle_changes,
+)
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
-from core.people.applications import peer_sports
 from core.people.approval_models import ApprovalMode, Side
+from core.people.approvers import Approver
 from core.people.service import give_role, take_role
 from core.tests.factories import RoleFactory, UserFactory
 from core.tests.retract_helpers import signed_in
@@ -233,7 +239,7 @@ def _to_volunteers(*people) -> dict:
     return {
         "subject": "Your bed",
         "html_body": "<p>Hi</p>",
-        "audience": to_values({"sections": [section]}),
+        "audience": Audience.from_json({"sections": [section]}).to_values(),
         "handin": "any",
         "action": "send_now",
         "confirm_recipients": str(len(people)),
@@ -255,7 +261,7 @@ def test_a_change_of_only_the_block_is_final_at_once_and_opens_a_message_the_loc
     assert response.url == f"{_url(tour, 'mail_compose')}?bed_moved={bed.pk}&was={everyone.pk}"
     page = loc.get(response.url)
     initial = page.context["form"].initial
-    assert initial["audience"]["sections"] == [
+    assert initial["audience"].to_json()["sections"] == [
         {"kind": "volunteers", "discipline": None, "all": False, "people": [bed.person.pk]}
     ]
     assert "was in Everyone else and is now in Judges" in initial["html_body"]
@@ -338,7 +344,7 @@ def test_nobody_else_without_mail_rights_opens_send_a_message(tour):
     tour.volunteers_may_decide_requests = True
     tour.save(update_fields=["volunteers_may_decide_requests"])
     users["peer approver"] = _member(tour, RoleFactory(tournament=tour, sport="soccer")).user
-    assert peer_sports(users["peer approver"], tour)
+    assert Approver(users["peer approver"], tour).peer_sports
     users["international approver"] = _in_group(tour, Side.INTERNATIONAL)
     users["loc without beds"] = _in_group(tour, Side.LOCAL)
     # The LOC is those who confirm beds for the local side, so only while beds are offered.

@@ -51,9 +51,7 @@ class ScheduleTemplateForm(ModelForm):
         label="Set this start on every soccer league now",
         help_text="Replaces any league-specific start, so all leagues share one grid.",
     )
-    # An unchecked box is absent from a POST, so a stale tab without the conflict-rule
-    # checkboxes would read as "all off". The marker says the checkboxes were on the page.
-    conflict_rules_shown = forms.CharField(required=False, widget=forms.HiddenInput, initial="1")
+
     DURATION_FIELDS = {
         "default_match_duration": "default_match_duration_minutes",
         "default_period_duration": "default_period_duration_minutes",
@@ -91,7 +89,6 @@ class ScheduleTemplateForm(ModelForm):
         "rest_spread_evenly",
         "rest_prefer_low_stakes",
         "autoplace_enabled",
-        "conflict_rules_shown",
     ]
 
     class Meta:
@@ -110,7 +107,6 @@ class ScheduleTemplateForm(ModelForm):
             "rest_prefer_low_stakes",
             "autoplace_enabled",
         ]
-        labels = {"rest_threshold_minutes": "Minimum rest before match (minutes)"}
         help_texts = {
             "rest_threshold_minutes": (
                 "The shortest time a team gets between the end of one match and the start of its "
@@ -126,25 +122,6 @@ class ScheduleTemplateForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Preserve settings when an older form omits the newly added referee count.
-        if self.is_bound and "referees_per_match" not in self.data:
-            self.data = self.data.copy()
-            self.data["referees_per_match"] = self.instance.referees_per_match
-        if self.is_bound and "conflict_rules_shown" not in self.data:
-            self.data = self.data.copy()
-            for name in self.CONFLICT_RULE_FIELDS:
-                if getattr(self.instance, name):
-                    self.data[name] = "on"
-                else:
-                    self.data.pop(name, None)
-        if self.is_bound and "referees_per_match_max" not in self.data:
-            self.data = self.data.copy()
-            if self.instance.referees_per_match_max is not None:
-                self.data["referees_per_match_max"] = self.instance.referees_per_match_max
-        for name in ("rest_threshold_minutes", "transition_minutes"):
-            if self.is_bound and name not in self.data:
-                self.data = self.data.copy()
-                self.data[name] = getattr(self.instance, name)
         for attr, name in self.DURATION_FIELDS.items():
             self.fields[name].initial = self._stored_minutes(attr)
         # Labels live here, not on the model: a verbose_name change would make a migration.

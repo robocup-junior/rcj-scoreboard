@@ -4,8 +4,8 @@ import datetime
 
 import pytest
 
-from core.ical.blocks import export_items
 from core.ical.export import ExportRequest
+from core.ical.items import collect_items
 from core.team_events.writes import publish_events
 from core.tests.event_published_readers_helpers import change
 from core.tests.factories import TeamFactory
@@ -20,7 +20,7 @@ def test_a_team_venue_feed_waits_for_publication_but_staff_reads_working_values(
     team = TeamFactory(league=league)
 
     def feed(scope):
-        return export_items(ExportRequest(tournament, scope, team=team))
+        return collect_items(ExportRequest(tournament, scope, team=team))
 
     def personal(name):
         return [row for row in feed("team") if row.summary == name]

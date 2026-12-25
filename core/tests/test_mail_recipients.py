@@ -52,6 +52,10 @@ def _names(r):
     return [hit.team.name for hit in r.teams]
 
 
+def _kinds(r):
+    return sorted(kind for hit in r.teams for kind, _email in hit.contacts)
+
+
 AUDIENCES = {
     "se_teams": lambda w: {"sections": [{"kind": "teams", "leagues": [w["se"].pk]}]},
     "se_teams_mentors": lambda w: {
@@ -96,9 +100,6 @@ def test_the_filter_narrows_teams_only(world, audience, handin):
         "complete": {n for n in _names(unfiltered) if n != "Gap"},
     }[handin]
     assert set(_names(result)) == expected
-    counts = result.counts
-    assert counts["addresses"] == len(list(result))
-    assert counts["teams"] == len(result.teams)
 
 
 @pytest.mark.sweep
@@ -109,11 +110,11 @@ def test_missing_items_are_named_and_contacts_come_by_kind(world):
     assert set(gap.missing) == {"Poster", "Short-form video"}
     done = next(h for h in result.teams if h.team.name == "Done")
     assert done.missing == ["Short-form video"]
-    assert result.counts["members"] == 1 and result.counts["mentors"] == 2
+    assert _kinds(result) == ["member", "mentor", "mentor"]
     mentors_only = evaluate(
         {"audience": AUDIENCES["se_teams_mentors"](world)}, tournament=world["t"]
     )
-    assert mentors_only.counts["members"] == 0 and mentors_only.counts["mentors"] == 2
+    assert _kinds(mentors_only) == ["mentor", "mentor"]
 
 
 @pytest.mark.sweep
@@ -155,10 +156,8 @@ def test_other_sections_resolve_and_deduplicate(world):
     assert [p["email"] for p in result.referees] == ["ref@x.test"]
     assert sorted(p["email"] for p in result.volunteers) == ["gen@x.test", "v1@x.test"]
     assert [p["email"] for p in result.users] == ["comm@x.test"]
-    assert result.counts["addresses"] == 4
+    assert len(result.addresses()) == 4
 
 
-def test_evaluate_takes_the_tournament_first_too_and_an_empty_rule_reaches_nobody(world):
-    rule = {"audience": AUDIENCES["se_teams"](world)}
-    assert len(evaluate(world["t"], rule)) == len(evaluate(rule, tournament=world["t"]))
-    assert len(evaluate({}, tournament=world["t"])) == 0
+def test_an_empty_rule_reaches_nobody(world):
+    assert not evaluate({}, tournament=world["t"]).addresses()

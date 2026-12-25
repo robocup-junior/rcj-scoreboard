@@ -1,7 +1,7 @@
 /* The Add fields page (templates/locations/add.html, core.views.locations.FieldsAddView).
  *
  * The Type pick list and the leagues pick list follow the group; a soccer type ticks the leagues set
- * to it until the user ticks leagues themselves (LF-05). The names are numbered on from the
+ * to it until the user ticks leagues themselves. The names are numbered on from the
  * highest number in use, as the server does, and drawn as dashed columns ("Line 3 (new)") on the
  * venue calendar below, after the existing ones of their group (RCJCalendar.setProposedColumns).
  */
@@ -9,7 +9,7 @@
   'use strict';
   const form = document.querySelector('[data-loc-add-form]');
   if (!form) return;
-  const DATA = JSON.parse(document.getElementById('loc-add-data').textContent);
+  const DATA = rcj.data('loc-add-data');
   const $ = (s) => form.querySelector(s);
   const el = {
     group: $('[data-loc-group]'), typeRow: $('[data-loc-type-row]'),

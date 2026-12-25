@@ -46,7 +46,7 @@ from core.tests.access_matrix_helpers import (
     url_for,
 )
 from core.tests.factories import StageEntryFactory, StageFactory
-from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 from soccer.tests.factories import (
     MatchFactory,
@@ -656,7 +656,7 @@ def reach_world(public: bool):
     SoccerStageConfigFactory(stage=swiss, swiss_rounds=3)
     for _ in range(4):
         StageEntryFactory(stage=swiss)
-    generate_swiss_round(swiss)
+    generate_fixtures(swiss)
     for match in swiss.matches.all():
         report_match(match, 1, 0)
 

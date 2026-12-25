@@ -10,7 +10,7 @@ from django.utils import timezone
 from core.models import TodoDismissal, TournamentMembership
 from core.publish.state import set_published
 from core.scopes import StaffSnapshot
-from core.setup.todo import tournament_todo
+from core.setup.todo import TodoContext, tournament_todo
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -88,7 +88,7 @@ def test_the_host_dashboard_is_an_overview_with_shortcuts_to_their_proper_place(
     assert "1 more on the calendar." in html
 
     # A to-do card with nothing needed is folded.
-    grouped = tournament_todo(tournament, staff=StaffSnapshot(everything=True))
+    grouped = tournament_todo(TodoContext.load(tournament, staff=StaffSnapshot(everything=True)))
     items = [item for league_items in grouped.values() for item in league_items]
     needed = [item for item in items if item.required]
     assert needed and len(needed) < len(items)  # something optional stays

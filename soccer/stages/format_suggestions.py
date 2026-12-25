@@ -108,8 +108,11 @@ def single_elim_matches(bracket_size: int, *, third_place_match: bool) -> int:
     return bracket_size - 1 + (third_place_match and bracket_size >= 4)
 
 
-def swiss_rounds_for(n: int) -> int:
-    """``ceil(log2 n) + 1`` rounds, capped where a rematch would become forced."""
+def swiss_rounds_for(n: int | None) -> int:
+    """``ceil(log2 n) + 1`` rounds, capped where a rematch would become forced; 5 while the
+    number of teams is not known."""
+    if n is None or n < 2:
+        return 5
     return min((n - 1).bit_length() + 1, max_rounds_for(n))
 
 

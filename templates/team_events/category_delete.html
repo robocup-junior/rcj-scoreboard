@@ -1,25 +1,13 @@
-{% extends "tournament/_base_confirm.html" %}
-{% load picklist_tags form_extras %}
+{% extends "crud/move_and_delete.html" %}
 
 {% block page_title %}Calendar Item Categories · {% endblock %}
 {% block tournament_heading %}Calendar item categories{% endblock %}
-{% block confirm_heading %}Delete the category {{ category.label }}{% endblock %}
+{% block confirm_heading %}Delete the category {{ row }}{% endblock %}
 {% block confirm_lead %}
-  {% if events %}
-    <p><strong>{{ events|length }} calendar item{{ events|length|pluralize }}</strong> {{ events|length|pluralize:"is,are" }} in this category. Move {{ events|length|pluralize:"it,them" }} to another category first.</p>
+  {% if count %}
+    <p><strong>{{ count }} calendar item{{ count|pluralize }}</strong> {{ count|pluralize:"is,are" }} in this category. Move {{ count|pluralize:"it,them" }} to another category first.</p>
   {% else %}
     <p>No calendar item is in this category.</p>
   {% endif %}
 {% endblock %}
-{% block confirm_warning %}The category goes for good. Reminder rules set for it go with it{% if events %}; the moved calendar items follow the rules of the category they move to{% endif %}.{% endblock %}
-{% block confirm_error %}{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endblock %}
-{% block confirm_form_extra %}
-  {% if events %}
-    <div class="mb-3">
-      <div class="form-label">Move them to</div>
-      {% picklist "move_to" others|pairs:"pk,label" selected=others.0.pk single=True label="Move them to" id="move_to" %}
-    </div>
-  {% endif %}
-{% endblock %}
-{% block confirm_submit %}<button type="submit" class="btn btn-danger">{% if events %}Move and delete{% else %}Delete{% endif %}</button>{% endblock %}
-{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}
+{% block confirm_warning %}The category goes for good. Reminder rules set for it go with it{% if count %}; the moved calendar items follow the rules of the category they move to{% endif %}.{% endblock %}

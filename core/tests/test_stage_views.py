@@ -1,7 +1,5 @@
 """Stage edit / delete views."""
 
-from html.parser import HTMLParser
-
 import pytest
 from django.urls import reverse
 
@@ -75,30 +73,11 @@ def test_edit_changes_type_swaps_config_and_goes_back_to_a_safe_next(host_client
     assert response.context["form"].initial["third_place_match"] is False
 
 
-class _AutoPairInputs(HTMLParser):
-    """The inputs of the automatic-pairing box on the stage page, as a browser sees them."""
-
-    def __init__(self):
-        super().__init__()
-        self.found = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "input" and attrs.get("name") == "auto_pair_next_round":
-            self.found.append(attrs)
-
-
 def _auto_pair_post(client, stage, *, ticked):
-    """Post the stage page as a browser would, with the automatic-pairing box ticked or not."""
-    url = _url("stage_edit", stage.league, stage)
-    parser = _AutoPairInputs()
-    parser.feed(client.get(url).content.decode())
-    assert any(i.get("type") == "checkbox" for i in parser.found)
-    posted = [i["value"] for i in parser.found if i.get("type") != "checkbox"]
-    if ticked:
-        posted.append("on")
     data = {"name": stage.name, "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 3}
-    return client.post(url, {**data, "auto_pair_next_round": posted})
+    if ticked:
+        data["auto_pair_next_round"] = "on"
+    return client.post(_url("stage_edit", stage.league, stage), data)
 
 
 def _swiss_stage(league, *, auto):
@@ -108,17 +87,7 @@ def _swiss_stage(league, *, auto):
 
 
 @pytest.mark.sweep
-def test_auto_pairing_box_is_kept_saved_and_switched_off_with_the_type(host_client, league):
-    # A page opened before the box existed posts no box: the setting stays on (B-022).
-    stage = _swiss_stage(league, auto=True)
-    response = host_client.post(
-        _url("stage_edit", league, stage),
-        {"name": "Renamed", "stage_type": STAGE_TYPE_SWISS, "swiss_rounds": 3},
-    )
-    assert response.status_code == 302
-    stage.refresh_from_db()
-    assert stage.name == "Renamed"
-    assert SoccerStageConfig.objects.get(stage=stage).auto_pair_next_round is True
+def test_auto_pairing_box_is_saved_and_switched_off_with_the_type(host_client, league):
     # The box saves what is ticked.
     for before, ticked in ((True, False), (False, True)):
         stage = _swiss_stage(league, auto=before)
@@ -259,15 +228,21 @@ def test_a_stage_takes_its_teams_from_an_earlier_one_with_a_cut(host_client, lea
     assert response.status_code == 302
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.takes_to_place == 4
-    # The receiving stage keeps its source unless it is cleared.
-    response = host_client.post(_url("stage_edit", league, finals), _finals_post(finals))
-    assert response.status_code == 302
-    finals.soccer_config.refresh_from_db()
-    assert finals.soccer_config.seed_source_stage == swiss
-    assert finals.soccer_config.takes_to_place == 4
     host_client.post(_url("stage_edit", league, finals), _finals_post(finals, seed_source_stage=""))
     finals.soccer_config.refresh_from_db()
     assert finals.soccer_config.seed_source_stage is None
+
+
+def test_a_page_opened_before_the_source_picker_was_offered_is_refused(host_client, league):
+    """Such a page posts no source: saving it would clear the stored one."""
+    swiss, finals = _feeding_pair(league, cut=4)
+    Stage.objects.filter(pk=swiss.pk).update(order=3)  # no earlier stage, so no picker
+    page = host_client.get(_url("stage_edit", league, finals))
+    assert "seed_source_stage" not in page.context["form"].fields
+    Stage.objects.filter(pk=swiss.pk).update(order=1)
+    data = _finals_post(finals, token=page.context["form"]["token"].value())
+    assert host_client.post(_url("stage_edit", league, finals), data).status_code == 409
+    assert SoccerStageConfig.objects.get(stage=finals).seed_source_stage == swiss
 
 
 def test_source_and_cut_are_locked_once_the_receiving_stage_has_matches(host_client, league):

@@ -159,4 +159,4 @@ def test_a_queued_change_batch_keeps_only_its_current_team_scopes(client, world)
         assert "18:00" not in message.body and "20:00" not in message.body, message.to
     for delivery in deliveries:
         delivery.refresh_from_db()
-        assert delivery.status == "sent" and len(delivery.payload["lines"]) == 1
+        assert delivery.status == "sent" and len(delivery.lines) == 1

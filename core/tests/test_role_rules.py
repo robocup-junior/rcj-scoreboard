@@ -19,7 +19,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.forms.volunteer import VolunteerForm as PersonForm
+from core.forms.volunteer import PersonForm
 from core.models import (
     JoinLink,
     PersonQualification,
@@ -27,14 +27,14 @@ from core.models import (
     RoleAssignment,
     RoleRequirement,
 )
+from core.models.joining import discipline_label
 from core.people.applications import record_application
-from core.people.assign_warnings import gained_warnings
-from core.people.join_links import discipline_label, discipline_roles
+from core.people.join_links import discipline_roles
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
-from core.people.role_rules import warnings_for
+from core.people.role_rules import gained_warnings, warnings_for
 from core.people.role_shortfalls import RoleShortfalls
-from core.people.service import assign_role, assigned_tokens
+from core.people.service import assigned_tokens, give_role
 from core.scopes import staff_snapshot
 from core.templatetags.role_marks import role_mark_of_referee
 from core.tests.factories import (
@@ -377,7 +377,7 @@ def facet_an_inline_assign_warns_only_for_a_role_newly_given(tournament, host):
     person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
 
     before = assigned_tokens([person])
-    assign_role(person, role, by=host)
+    give_role(person, role, by=host)
     [text] = gained_warnings(tournament, [person], before)
     assert "16" in text
 
@@ -644,7 +644,7 @@ def facet_editing_a_person_warns_about_the_roles_it_newly_gives(host_client, tou
 
 def _young_judge(tournament, host):
     person = PersonFactory(tournament=tournament, status=Person.Status.APPROVED, age=14)
-    assign_role(person, _judge(tournament, Age="16"), by=host)
+    give_role(person, _judge(tournament, Age="16"), by=host)
     return person
 
 

@@ -1,4 +1,4 @@
-/* Scroll hints (#386): show an arrow on an edge while there is more to see past it.
+/* Scroll hints: show an arrow on an edge while there is more to see past it.
    Containers (.table-wrap, .progress-table-wrap, .mre-rows) get has-more-{top,bottom,left,right}
    toggled from their scroll position; the arrows are decorative siblings in a .scroll-frame.
    The page itself is watched with an IntersectionObserver on a sentinel above the sticky
@@ -22,23 +22,17 @@
   }
 
   function arrow(dir, el) {
-    var span = document.createElement("span");
-    span.className = "scroll-hint scroll-hint-" + dir;
-    span.setAttribute("aria-hidden", "true");
-    span.textContent = { top: "↑", bottom: "↓", left: "←", right: "→" }[dir];
-    span.addEventListener("click", function () {
+    return rcj.el("span", { class: "scroll-hint scroll-hint-" + dir, "aria-hidden": "true", onclick: function () {
       var h = el.clientHeight * 0.9, w = el.clientWidth * 0.9;
       var by = { top: [0, -h], bottom: [0, h], left: [-w, 0], right: [w, 0] }[dir];
-      if (el.scrollBy) { el.scrollBy({ left: by[0], top: by[1], behavior: behavior() }); }
-    });
-    return span;
+      el.scrollBy({ left: by[0], top: by[1], behavior: behavior() });
+    } }, { top: "↑", bottom: "↓", left: "←", right: "→" }[dir]);
   }
 
   function setup(el) {
     if (el.dataset.scrollHints || !el.parentNode) { return; }
     el.dataset.scrollHints = "1";
-    var frame = document.createElement("div");
-    frame.className = "scroll-frame";
+    var frame = rcj.el("div", { class: "scroll-frame" });
     el.parentNode.insertBefore(frame, el);
     frame.appendChild(el);
     DIRS.forEach(function (d) { frame.appendChild(arrow(d, el)); });
@@ -56,17 +50,11 @@
   function setupPage() {
     var bar = document.querySelector(".page-actions");
     if (!bar || !("IntersectionObserver" in window)) { return; }
-    var sentinel = document.createElement("div");
-    sentinel.className = "scroll-sentinel";
-    sentinel.setAttribute("aria-hidden", "true");
+    var sentinel = rcj.el("div", { class: "scroll-sentinel", "aria-hidden": "true" });
     bar.parentNode.insertBefore(sentinel, bar);
-    var arrowEl = document.createElement("span");
-    arrowEl.className = "scroll-hint scroll-hint-page";
-    arrowEl.setAttribute("aria-hidden", "true");
-    arrowEl.textContent = "↓";
-    arrowEl.addEventListener("click", function () {
+    var arrowEl = rcj.el("span", { class: "scroll-hint scroll-hint-page", "aria-hidden": "true", onclick: function () {
       window.scrollBy({ top: window.innerHeight * 0.8, behavior: behavior() });
-    });
+    } }, "↓");
     bar.insertBefore(arrowEl, bar.firstChild);
     new IntersectionObserver(function (entries) {
       var visible = entries[entries.length - 1].isIntersecting;
@@ -74,9 +62,6 @@
     }).observe(sentinel);
   }
 
-  function init() {
-    document.querySelectorAll(SELECTOR).forEach(setup);
-    setupPage();
-  }
-  if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", init); } else { init(); }
+  document.querySelectorAll(SELECTOR).forEach(setup);
+  setupPage();
 })();

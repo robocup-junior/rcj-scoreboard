@@ -1,20 +1,24 @@
 """Server-side Rescue map -> image rendering.
 
 The map builders' PNG button (``rescue.views.maps.RescueMapPngView``) and the stage's map PDF
-(``rescue.views.maps.RescueStageMapsPdfView``, laid out by :mod:`rescue.maps.maps_pdf`) need the maps as
-pictures with no browser involved, so this module draws them with Pillow from the map document: a Line map (its tiles'
-drawings with their colours and areas), a Maze map (tile fills, walls, holes).
+(``rescue.views.maps.RescueStageMapsPdfView``, laid out by :mod:`rescue.maps.maps_pdf`) need the
+maps as pictures with no browser involved, so this module draws them with Pillow from the map
+document: a Line map (its tiles' drawings with their colours and areas), a Maze map (tile fills,
+walls, holes).
 
 Only the floor asked for (default 0, the ground floor) is rendered; the PDF prints floor 0.
 """
 
 from __future__ import annotations
 
+import io
+
 from PIL import Image, ImageDraw, ImageFont
 
 from rescue.elements.schema import effect, role_tiles
-from rescue.maps import line_zone
+from rescue.maps import grid, line_zone
 from rescue.maps import model as map_model
+from rescue.maps.elements import LINE, MAZE
 from rescue.maps.tile_library import drawing
 
 # The Line builder's PNG export: 64 px a tile, a light grid, the zone's walls 6 px thick.
@@ -147,26 +151,15 @@ def render_maze_map_png(doc, floor=0, detail=1):
     draw = ImageDraw.Draw(img)
     font = ImageFont.load_default(size=9 * k)
     types = map_model.types(doc)
-    holes = map_model.holes(doc)
     starts = set(role_tiles(doc, "start"))
-    walls = {(w["side"], w["x"], w["y"]) for w in doc["walls"] if w["z"] == floor}
+    walls = grid.walls(doc)
 
-    def has_wall(x, y, side):
-        dx, dy = {"north": (0, -1), "south": (0, 1), "west": (-1, 0), "east": (1, 0)}[side]
-        nx, ny = x + dx, y + dy
-        if not (0 <= nx < width and 0 <= ny < length) or (nx, ny) in holes:
-            return True
-        if side in ("north", "west"):
-            return (side, x, y) in walls
-        return ("north" if side == "south" else "west", nx, ny) in walls
-
-    for ty in range(length):
-        for tx in range(width):
-            if (tx, ty) in holes:
-                continue
+    for spot in grid.tiles(doc):
+        if spot[2] == floor:
+            tx, ty, _ = spot
             px = wall + tx * (tile_px + wall)
             py = wall + ty * (tile_px + wall)
-            here = [e for e in doc["elements"] if e["tile"] == [tx, ty, floor]]
+            here = [e for e in doc["elements"] if tuple(e["tile"]) == spot]
             painted = next(
                 (types[e["type"]] for e in here if types[e["type"]]["placement"] == "fill"), None
             )
@@ -181,7 +174,7 @@ def render_maze_map_png(doc, floor=0, detail=1):
             ]
             for n, text in enumerate(labels[:3]):
                 draw.text((px + 2 * k, py + k + 10 * k * n), text, fill=_TEXT_COLOR, font=font)
-            if (tx, ty, floor) in starts:
+            if spot in starts:
                 draw.text((px + 2 * k, py + tile_px - 11 * k), "S", fill=_TEXT_COLOR, font=font)
             for side, box in (
                 ("north", [px - wall, py - wall, px + tile_px + wall, py]),
@@ -189,12 +182,32 @@ def render_maze_map_png(doc, floor=0, detail=1):
                 ("south", [px - wall, py + tile_px, px + tile_px + wall, py + tile_px + wall]),
                 ("west", [px - wall, py - wall, px, py + tile_px + wall]),
             ):
-                if has_wall(tx, ty, side):
+                if grid.edge(spot, side) in walls:
                     draw.rectangle(box, fill=_MAZE_WALL_COLOR)
     return img
 
 
-#: Pixels a tile's 30 cm take in a rendered map at ``detail`` 1: a Line tile is its cell, a Maze tile
-#: its floor and one wall. A print scales an image by this to real size.
-LINE_PITCH_PX = _LINE_CELL_PX
-MAZE_PITCH_PX = _MAZE_TILE_PX + _MAZE_WALL_PX
+#: By league: the renderer and the pixels a tile's 30 cm take in its picture at ``detail`` 1 (a Line
+#: tile is its cell, a Maze tile its floor and one wall).
+_LEAGUES = {
+    LINE: (render_line_map_png, _LINE_CELL_PX),
+    MAZE: (render_maze_map_png, _MAZE_TILE_PX + _MAZE_WALL_PX),
+}
+
+
+def render_map(doc, floor=0, detail=1) -> Image.Image:
+    """One floor of a map document as an image, ``detail`` times the size it has on screen."""
+    return _LEAGUES[doc["league"]][0](doc, floor=floor, detail=detail)
+
+
+def tile_pitch(doc) -> int:
+    """The pixels a tile's 30 cm take in ``render_map`` at ``detail`` 1: a print scales the image by
+    this to real size."""
+    return _LEAGUES[doc["league"]][1]
+
+
+def floor_png(doc, floor: int) -> bytes:
+    """One floor of a map document as a PNG file."""
+    buffer = io.BytesIO()
+    render_map(doc, floor).save(buffer, format="PNG")
+    return buffer.getvalue()

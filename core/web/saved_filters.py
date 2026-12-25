@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 
 from core.ids import parse_pk
 from core.models import League, UserPreference
+from core.text import counted
 from core.web.nav import safe_next_url
 
 PINS = "sidebar_pins"
@@ -169,18 +170,16 @@ def leagues_cleaner(tournament, within=None) -> Callable[[str], list[League] | N
     return clean
 
 
-def sport_key(base: str, sport: str | None = None) -> str:
+def sport_key(base: str, sport: str | None) -> str:
     """The list key of a page that has one filter per sport (``?sport=``): ``base`` or ``base:sport``."""
     return f"{base}:{sport}" if sport else base
 
 
-def count_label(
-    shown: int, total: int, noun: str, *, filtered: bool, plural: str | None = None
-) -> str:
-    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active; ``plural``
-    overrides the default ``noun + "s"`` ("matches")."""
-    unit = noun if total == 1 else plural or f"{noun}s"
-    return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"
+def count_label(shown: int, total: int, noun: str, *, filtered: bool, plural: str = "") -> str:
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active; ``noun`` and
+    ``plural`` as in :func:`core.text.counted`."""
+    label = counted(total, noun, plural)
+    return f"{shown} of {label}" if filtered else label
 
 
 def filter_chips(

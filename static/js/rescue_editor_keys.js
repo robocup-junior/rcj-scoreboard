@@ -208,7 +208,7 @@
       const tile = [c[0], c[1], ed.floor];
       ed.edit("wall", (d) => {
         if (D.isHole(d, tile[0], tile[1])) return;
-        E.tools.setWall(d, tile, side, !P.hasWall(d, tile[0], tile[1], tile[2], side));
+        P.setWall(d, tile, side, !P.hasWall(d, tile[0], tile[1], tile[2], side));
       });
     }
 
@@ -280,8 +280,8 @@
       if (chips[n]) chips[n].click();
     }
 
-    ed.keys = { copy, paste, duplicate, remove, nudge, turn, mirror, readClip };
+    ed.keys = { copy, paste, duplicate, remove, nudge, turn, mirror };
   }
 
-  E.keys = { attach, readClip };
+  E.keys = { attach };
 })(this);

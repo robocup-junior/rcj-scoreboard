@@ -1,7 +1,7 @@
 """The team side of a document: the live draft and Submit.
 
 The question tree is the document's ``blocks`` JSON (``documents.models.validate_blocks_shape``);
-the rubric and the reviewers' queue live in ``documents.review``.
+the reviewers' side is in ``documents.review``.
 
 ``Submission.answers`` (and the ``SubmissionFile`` rows) are the draft the team edits, one
 question at a time (:func:`save_answer`, :func:`upload_answer_file`). Nothing but
@@ -22,8 +22,31 @@ from django.utils.html import strip_tags
 from core.richtext import sanitize_answer_html
 from documents.blocks import choice_options
 from documents.forms import DocumentFileUploadForm
-from documents.models import SubmissionFile
+from documents.models import Document, Submission, SubmissionFile, newest_version_prefetch
 from documents.review_changes import reopen_reviews
+
+
+def hand_ins(teams) -> dict:
+    """``{team: [Submission]}``: one per document that is on for each of ``teams``, in the
+    documents' order. A document the team never opened has an unsaved, empty one: reading creates
+    nothing. Four queries however many teams."""
+    documents: dict = {}
+    for document in Document.objects.on().filter(league_id__in={t.league_id for t in teams}):
+        documents.setdefault(document.league_id, []).append(document)
+    drafts = {
+        (s.team_id, s.document_id): s
+        for s in Submission.objects.filter(
+            team__in=teams, document__in=[d for ds in documents.values() for d in ds]
+        ).prefetch_related("files", newest_version_prefetch())
+    }
+    result = {}
+    for team in teams:
+        rows = result[team] = []
+        for document in documents.get(team.league_id, []):
+            submission = drafts.get((team.pk, document.pk)) or Submission()
+            submission.team, submission.document = team, document
+            rows.append(submission)
+    return result
 
 
 class AnswerRejected(Exception):
@@ -44,7 +67,7 @@ def _find_question(config, question_id):
     return next((q for _block, q in _questions(config) if q["question_id"] == question_id), None)
 
 
-def _clean_answer(config, team, question, value):
+def _clean_answer(team, question, value):
     """The stored form of ``value`` as the answer to ``question``, or ``None`` when it is blank
     (a blank answer is removed). Checks the shape of this one answer only: type, options,
     length. Raises ``AnswerRejected``."""
@@ -154,7 +177,7 @@ def save_answer(submission, question_id, value, *, base_revision=None):
         raise AnswerRejected("Unknown question.")
     if question["type"] == "file":
         raise AnswerRejected("Upload a file for this question.")
-    stored = _clean_answer(config, submission.team, question, value)
+    stored = _clean_answer(submission.team, question, value)
 
     now = timezone.now()
     previous = submission.answers.get(question_id)

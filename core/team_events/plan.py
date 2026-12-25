@@ -1,4 +1,4 @@
-"""The server side of the Add events screen (P-C16): turn the form's "When" choice into proposed
+"""The server side of the Add events screen: turn the form's "When" choice into proposed
 items (``core.team_events.planner`` does the placing), and report the warnings of items the user has
 dragged. ``plan`` is what the screen shows; ``save_team_events`` writes what the user accepts.
 """
@@ -6,18 +6,19 @@ dragged. ``plan`` is what the screen shows; ``save_team_events`` writes what the
 from __future__ import annotations
 
 import datetime
-import zoneinfo
+import json
 from dataclasses import dataclass
 
+from core.audience import Audience, Directory
 from core.calendar import hours as hours_module
-from core.calendar.default_hours import DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_START
 from core.ids import parse_pk, parse_pks
-from core.models import Field, Team
+from core.models import Field, Team, tournament_tz
 from core.team_events import planner as event_planner
 from core.team_events.service import (
     RED_KINDS,
     _team_rows,
-    field_event_spans,
+    event_spans,
     scope_team_ids,
     team_event_intervals,
 )
@@ -27,8 +28,20 @@ FIRST_OPEN_HOUR = DEFAULT_DAY_START
 MODES = ("once", "multiple", "per_team")
 
 
-class PlanError(ValueError):
-    pass
+class PlanError(Exception):
+    """The proposed items cannot be checked or saved; the message says why."""
+
+
+def posted_rows(raw: str, *, unreadable: str, empty: str) -> list:
+    """The proposed items a planner's page posts back as JSON; ``PlanError`` with ``unreadable``
+    when it is no JSON and with ``empty`` when it is no list or holds nothing."""
+    try:
+        rows = json.loads(raw or "")
+    except ValueError:
+        raise PlanError(unreadable) from None
+    if not isinstance(rows, list) or not rows:
+        raise PlanError(empty)
+    return rows
 
 
 @dataclass
@@ -43,7 +56,7 @@ class Params:
     disciplines: tuple = ()
     leagues: tuple = ()
     teams: tuple = ()
-    audience: dict | None = None
+    audience: Audience | None = None
     exclude_event: int | None = None
     kind: str = "interview"
     scheduling: str = ""
@@ -80,12 +93,10 @@ def parse(tournament, body: dict) -> Params:
             raise PlanError("Send the start as 09:30.") from exc
     audience = None
     if "audience" in body:
-        from core import audience as audience_module
-
         raw = body.get("audience")
-        audience = audience_module.from_values(
+        audience = Audience.from_values(
             [v for v in raw if isinstance(v, str)] if isinstance(raw, list) else [],
-            tournament,
+            Directory(tournament),
         )
     return Params(
         mode=mode,
@@ -107,17 +118,10 @@ def parse(tournament, body: dict) -> Params:
     )
 
 
-def _days(tournament):
-    first, last = tournament.start_date, tournament.end_date
-    return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
-
-
 def scope_teams(tournament, params: Params) -> list[Team]:
     rows = _team_rows([tournament.pk])
     if params.audience is not None:
-        from core.audience_readers import team_ids_in
-
-        ids = team_ids_in(params.audience, rows, tournament.pk)
+        ids = params.audience.team_ids(rows)
     else:
         ids = scope_team_ids(
             rows,
@@ -133,7 +137,7 @@ def scope_teams(tournament, params: Params) -> list[Team]:
     )
 
 
-def _busy(tournament, team_ids, table_ids):
+def busy_spans(tournament, team_ids, table_ids):
     """Spans that keep teams and tables busy: games, Rescue runs and events."""
     from core.calendar.busy import holds
 
@@ -149,16 +153,17 @@ def _busy(tournament, team_ids, table_ids):
             teams[team_id].append(span)
     for team_id, spans in team_event_intervals(tournament, team_ids).items():
         teams.setdefault(team_id, []).extend(spans)
-    for table_id, spans in field_event_spans(tournament, table_ids).items():
-        tables.setdefault(table_id, []).extend((s, e) for s, e, _ in spans)
+    held = event_spans(tournament, "field")
+    for table_id, spans in tables.items():
+        spans.extend((s, e) for s, e, _ in held.get(table_id, ()))
     return teams, tables
 
 
 def place(tournament, params: Params) -> list[dict]:
     """The proposed items of the "When" choice, each ``{start, end, tables, team, name}``
     with aware datetimes (``team`` a ``Team`` or ``None``; ``tables`` ``Field`` rows)."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    days = _days(tournament)
+    tz = tournament_tz(tournament)
+    days = hours_module.tournament_days(tournament)
     length = datetime.timedelta(minutes=params.length)
     tables = list(Field.objects.filter(tournament=tournament, pk__in=params.tables))
     if len(tables) != len(set(params.tables)):
@@ -198,7 +203,7 @@ def place(tournament, params: Params) -> list[dict]:
             for s in slots
         ]
     teams = scope_teams(tournament, params)
-    team_busy, table_busy = _busy(tournament, [t.pk for t in teams], [t.pk for t in tables])
+    team_busy, table_busy = busy_spans(tournament, [t.pk for t in teams], [t.pk for t in tables])
     resources = [t.pk for t in tables] or [None]
     slots = event_planner.place_per_team(
         [t.pk for t in teams],
@@ -225,7 +230,7 @@ def place(tournament, params: Params) -> list[dict]:
 
 def items_from_json(tournament, raw: list) -> list[dict]:
     """The items the screen holds after dragging, back from JSON (local ISO times)."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     out = []
     table_ids = {pk for item in raw for pk in parse_pks(item.get("tables", []))}
     tables = {f.pk: f for f in Field.objects.filter(tournament=tournament, pk__in=table_ids)}
@@ -297,7 +302,7 @@ def marks(tournament, items: list[dict], scope: dict, exclude_pk=None) -> list[d
 
 def as_json(tournament, items: list[dict], mark_rows: list[dict]) -> list[dict]:
     """Items for the browser: local ISO times plus day and minutes for the calendar layer."""
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    tz = tournament_tz(tournament)
     out = []
     for item, mark in zip(items, mark_rows, strict=True):
         s, e = item["start"].astimezone(tz), item["end"].astimezone(tz)

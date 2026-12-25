@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from core.league_catalog import CATALOG
 from core.models import League, Stage
+from core.setup import league_picker
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -17,10 +18,9 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
 )
-from core.views import league as league_views
 from rescue.models import RescueLeagueConfig
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
-from soccer.stages.plan import StageSpec, create_stage_plan, knockout_spec
+from soccer.stages import series
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
@@ -212,14 +212,14 @@ def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
     # Same when the team arrives after the counts were read.
     other = _catalog_league(tournament, "SEIR")
     page = host_client.get(_url(tournament))
-    real_picker_rows = league_views._picker_rows
+    real_picker_rows = league_picker.picker_rows
 
     def picker_rows_then_a_team_arrives(*args, **kwargs):
         result = real_picker_rows(*args, **kwargs)
         TeamFactory(league=other)
         return result
 
-    monkeypatch.setattr(league_views, "_picker_rows", picker_rows_then_a_team_arrives)
+    monkeypatch.setattr(league_picker, "picker_rows", picker_rows_then_a_team_arrives)
     response = _save(host_client, tournament, ["SIR"], page=page)
     assert "SEIR" in _abbrevs(tournament)
     assert "Kept SEIR: in use since the page loaded." in _messages(response)
@@ -234,10 +234,13 @@ def test_unticking_removes_an_unused_league_and_asks_before_removing_setup(host_
 
     # Stages the wizard made and a linked table are not use; a referee eligibility does not lock.
     sesk = _catalog_league(tournament, "SESK")
-    stages = create_stage_plan(
+    stages = series.apply_series(
         sesk,
-        [StageSpec("Swiss", "swiss", swiss_rounds=3), knockout_spec("Finals", None, 4)],
-    )
+        [
+            series.Row(name="Swiss", rounds=3),
+            series.Row(name="Finals", kind=series.KNOCKOUT, size="4"),
+        ],
+    ).created
     FieldFactory(tournament=tournament).leagues.add(sesk)
     # A planned bracket with no team in it.
     seir = _catalog_league(tournament, "SEIR")

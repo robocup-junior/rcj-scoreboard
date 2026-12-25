@@ -5,6 +5,7 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse
 
+from core import league_apps
 from core.calendar import feed as calendar_feed
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
@@ -56,7 +57,9 @@ def world(tournament, league, stage):
     return match, run, interview
 
 
-def test_matches_runs_and_calendar_items_come_with_their_people(host_client, tournament, world):
+def test_matches_runs_and_calendar_items_come_with_their_people(
+    host_client, tournament, league, world, monkeypatch
+):
     match, run, interview = world
     data = host_client.get(_url("calendar_data", tournament)).json()
     items = {(m["kind"], m["id"]): m for m in data["matches"]}
@@ -91,12 +94,9 @@ def test_matches_runs_and_calendar_items_come_with_their_people(host_client, tou
 
     # A second keeper of a league type's grid is refused.
     class Rival:
-        key = "rival"
         grid_league_types = ("soccer",)
 
-        def items(self, ctx):
-            return []
-
+    rival = league_apps.LeagueApp(key="rival", calendar=Rival())
+    monkeypatch.setitem(league_apps._apps, "rival", rival)
     with pytest.raises(ImproperlyConfigured):
-        calendar_feed.register(Rival())
-    assert "rival" not in {p.key for p in calendar_feed.providers()}
+        calendar_feed.league_grid(league, {})

@@ -8,6 +8,7 @@ to the person's page. CSV imports and the other service callers do not ask."""
 from django.core.exceptions import ValidationError
 
 from core.people.models import RoleAssignment
+from core.text import counted, listed
 
 
 def referee_loss(person, tokens, *, shown, scope=None) -> str | None:
@@ -34,12 +35,11 @@ def referee_loss(person, tokens, *, shown, scope=None) -> str | None:
 
 
 def _loss_sentence(person, referee, action) -> str:
-    leagues = referee.league_eligibilities.count()
-    conflicts = referee.conflicts.count()
+    leagues = counted(referee.league_eligibilities.count(), "referee league")
+    conflicts = counted(referee.conflicts.count(), "team conflict")
     return (
         f"{action} {person.full_name}'s referee record: their "
-        f"{leagues} referee league{'s' if leagues != 1 else ''}, {conflicts} team "
-        f"conflict{'s' if conflicts != 1 else ''}, experience level, past tournaments, organizations "
+        f"{leagues}, {conflicts}, experience level, past tournaments, organizations "
         "and calendar feed link."
     )
 
@@ -68,7 +68,7 @@ def referee_loss_to_confirm(person, tokens, *, shown, scope=None) -> str | None:
 
 def refuse_referee_loss(person, tokens, *, shown) -> None:
     """The people grid: no taking away the last referee role here (``ValidationError``). A
-    referee with a match or a calendar-item seat gets that refusal first, as before."""
+    referee with a match or a calendar-item seat gets that refusal first."""
     if loss := referee_loss(person, tokens, shown=shown):
         _check_referee_roles_free(person)
         raise ValidationError(
@@ -111,7 +111,7 @@ def check_referee_free(person, blocked: str) -> None:
     if matches:
         raise ValidationError(
             f"{person.full_name} is the referee of {len(matches)} match(es), played or still to "
-            f"play ({_first_few(str(match) for match in matches)}), so {blocked}: the referee "
+            f"play ({listed([str(match) for match in matches], 5)}), so {blocked}: the referee "
             "keeps their matches. Matches not yet played can be unassigned first; to stop "
             "scheduling them, set them inactive in the Referee card of their page."
         )
@@ -123,13 +123,6 @@ def check_referee_free(person, blocked: str) -> None:
     if items:
         raise ValidationError(
             f"{person.full_name} is the referee of {len(items)} calendar item(s) "
-            f"({_first_few(items)}), so {blocked}: take them off the item(s) first, or set them "
+            f"({listed(items, 5)}), so {blocked}: take them off the item(s) first, or set them "
             "inactive in the Referee card of their page."
         )
-
-
-def _first_few(names, limit=5) -> str:
-    names = list(names)
-    return ", ".join(names[:limit]) + (
-        f" and {len(names) - limit} more" if len(names) > limit else ""
-    )

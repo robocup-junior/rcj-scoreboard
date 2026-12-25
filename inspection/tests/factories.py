@@ -3,6 +3,7 @@
 import datetime
 
 import factory
+from django.utils.text import slugify
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from inspection.library import bundled
@@ -108,16 +109,26 @@ class ChecklistTemplateFactory(factory.django.DjangoModelFactory):
     sport = "soccer"
 
 
+class ChecklistItemFactory(factory.django.DjangoModelFactory):
+    """A yes / no item at the end of ``checklist``."""
+
+    class Meta:
+        model = "inspection.ChecklistItem"
+
+    checklist = factory.SubFactory(ChecklistTemplateFactory)
+    label = factory.Sequence(lambda n: f"Item {n}")
+    key = factory.LazyAttribute(lambda o: slugify(o.label).replace("-", "_"))
+    kind = "bool"
+    position = factory.LazyAttribute(lambda o: o.checklist.items.count())
+
+
 def league_checklist(league, category="infrared", photos=False):
     """The league's own checklist ("<League> checklist"), copied from the rulebook template
     ``category`` on first use. It asks for no photos unless ``photos`` (the library's slots would
     block every save that does not add them)."""
-    from inspection.checklists import seed_league_checklist
-    from inspection.models import ChecklistTemplate
+    from inspection.checklists import ensure_league_checklist
 
-    checklist = ChecklistTemplate.objects.filter(
-        tournament=league.tournament, name=f"{league.name} checklist"
-    ).first() or seed_league_checklist(league, str(category))
+    checklist = ensure_league_checklist(league, str(category))
     if not photos and (checklist.photo_slots or checklist.team_photo):
         checklist.photo_slots, checklist.team_photo = [], False
         checklist.save(update_fields=["photo_slots", "team_photo"])

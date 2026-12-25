@@ -140,4 +140,4 @@ class TestStorageCleanup:
         ):
             photo.delete()
         assert not Photo.objects.exists()
-        assert "Failed to delete inspection photo file" in caplog.text
+        assert "Failed to delete inspection photo" in caplog.text

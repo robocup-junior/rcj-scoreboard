@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import run_node
 
@@ -31,7 +31,7 @@ ZONE_ROWS = [("a", "A"), ("b", "B")]
     "widget, label",
     [
         (PickList(choices=[(1, "Alpha"), (2, "Beta")], popover="Teams"), "Teams"),
-        (PickList(choices=[(1, "Alpha"), (2, "Beta")], single=True, label="Team"), "Team"),
+        (PickOne("Team", choices=[(1, "Alpha"), (2, "Beta")]), "Team"),
     ],
 )
 def test_every_picklist_is_a_closed_field_whose_list_works_without_js(widget, label):
@@ -56,12 +56,12 @@ def test_select_all_is_asked_for_and_only_for_multi_lists():
     assert "data-select-all" in multi and "Select all" not in multi  # the script adds the tick
     plain = str(PickList(choices=ZONE_ROWS).render("z", []))
     assert "data-select-all" not in plain
-    single = str(PickList(choices=ZONE_ROWS, single=True, select_all=True).render("z", "a"))
+    single = str(PickOne(choices=ZONE_ROWS, select_all=True).render("z", "a"))
     assert "data-select-all" not in single
 
 
 def test_a_form_field_looks_like_a_form_control_and_a_filter_like_the_bar_button():
-    field = Tags(str(PickList(choices=[(1, "A")], single=True).render("t", 1))).tags
+    field = Tags(str(PickOne(choices=[(1, "A")]).render("t", 1))).tags
     bar = Tags(str(PickList(choices=[(1, "A")], popover="Leagues").render("t", [1]))).tags
     assert "form-select" in next(a for t, a in field if t == "button")["class"]
     assert "pl-pop-btn" in next(a for t, a in bar if t == "button")["class"]

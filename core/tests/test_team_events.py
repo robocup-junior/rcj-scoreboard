@@ -11,15 +11,13 @@ from core.archive import TournamentArchived
 from core.fields.locations import room
 from core.models import TeamEvent
 from core.numbering import natural_name_key
-from core.team_events.series import create_series, plan_series
 from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
-    audience_team_ids,
+    audiences,
     event_league_ids,
+    event_spans,
     events_overlapping,
-    field_event_intervals,
-    field_event_spans,
     team_event_intervals,
 )
 from core.team_events.writes import (
@@ -111,17 +109,17 @@ def test_model_rules_audience_and_busy_time(tournament, league, team):
     # Window and team filters.
     other = TeamFactory(league=league)
     assert team_event_intervals(tournament, [other.pk]) == {}
-    assert team_event_intervals(tournament, [team.pk], start=at(tournament, 11)) == {}
-    assert team_event_intervals(tournament, [team.pk], end=at(tournament, 10)) == {}
-    assert team_event_intervals(tournament, [team.pk], start=at(tournament, 10, 14))
-    assert set(team_event_intervals(tournament)) == {team.pk}
+    assert event_spans(tournament, "team", start=at(tournament, 11)) == {}
+    assert event_spans(tournament, "team", end=at(tournament, 10)) == {}
+    assert set(event_spans(tournament, "team", start=at(tournament, 10, 14))) == {team.pk}
 
-    # Field intervals only for events that hold a location.
+    # Field spans only for events that hold a location.
     table = FieldFactory(tournament=tournament)
     held = make(tournament, teams=[team], field=table, **slot(tournament, 11))
     make(tournament, teams=[team], name="Nowhere yet", room="", **slot(tournament, 12, length=60))
-    assert field_event_intervals(tournament) == {table.pk: [(held.starts_at, held.ends_at)]}
-    assert field_event_intervals(tournament, [table.pk + 1]) == {}
+    assert event_spans(tournament, "field") == {
+        table.pk: [(held.starts_at, held.ends_at, held.name)]
+    }
 
     # events_overlapping lists the events of those teams.
     mine = make(tournament, leagues=[league], **slot(tournament, 14))
@@ -132,17 +130,16 @@ def test_model_rules_audience_and_busy_time(tournament, league, team):
     )
     window = (at(tournament, 14, 5), at(tournament, 14, 6))
     assert events_overlapping(tournament, [team.pk], *window) == [mine]
-    assert not events_overlapping(tournament, [team.pk], *window, exclude_pk=mine.pk)
 
     # The audience is teams plus league teams as of now.
     other_league = LeagueFactory(tournament=tournament)
     single = TeamFactory(league=other_league)
     event = make(tournament, teams=[single], leagues=[league], **slot(tournament, 16))
-    assert audience_team_ids(event) == {team.pk, other.pk, single.pk}
+    assert audiences([event])[event.pk] == {team.pk, other.pk, single.pk}
     late = TeamFactory(league=league)
-    assert audience_team_ids(event) == {team.pk, other.pk, single.pk, late.pk}
+    assert audiences([event])[event.pk] == {team.pk, other.pk, single.pk, late.pk}
     team.delete()
-    assert audience_team_ids(event) == {other.pk, single.pk, late.pk}
+    assert audiences([event])[event.pk] == {other.pk, single.pk, late.pk}
     assert event_league_ids(event) == {league.pk, other_league.pk}
 
 
@@ -238,7 +235,7 @@ def test_save_warns_about_games_runs_events_tables_and_dates_then_confirms(
     assert any("more than one location" in w.text for w in asked.value.warnings)
     saved = save_team_event(tournament, several, confirm=True)
     assert saved.field_ids == {t6.pk, t7.pk}
-    assert set(field_event_spans(tournament)) >= {t6.pk, t7.pk}
+    assert set(event_spans(tournament, "field")) >= {t6.pk, t7.pk}
     # Natural order, as held_fields sorts: "Field 99" before "Field 100".
     assert saved.place_label == ", ".join(sorted([t6.name, t7.name], key=natural_name_key))
 
@@ -271,105 +268,8 @@ def test_publish_without_a_place_then_an_archived_tournament_refuses_every_write
         delete_team_event(tournament, event)
     with pytest.raises(TournamentArchived):
         publish_events(tournament, [event])
-    with pytest.raises(TournamentArchived):
-        create_series(
-            tournament, [team], name="x", kind="interview", start=at(tournament, 9), slot_minutes=15
-        )
     event.refresh_from_db()
     assert event.status == "scheduled" and TeamEvent.objects.count() == 3
-
-
-# --- the series generator --------------------------------------------------------------
-
-
-def test_series_refuses_bad_input_gives_every_team_a_slot_and_warns_on_a_busy_team(
-    tournament, league, team
-):
-    args = {"name": "x", "kind": "interview", "start": at(tournament, 9), "slot_minutes": 15}
-    with pytest.raises(TeamEventError):
-        create_series(tournament, [], **args)
-    foreign = TeamFactory(league=LeagueFactory(tournament=TournamentFactory()))
-    with pytest.raises(TeamEventError):
-        create_series(tournament, [foreign], **args)
-    with pytest.raises(TeamEventError):
-        plan_series(tournament, [foreign], start=at(tournament, 9), slot_minutes=0)
-
-    teams = [TeamFactory(league=league, name=f"Team {i:02d}") for i in range(5)]
-    created = create_series(
-        tournament,
-        teams,
-        name="Interview",
-        kind="interview",
-        start=at(tournament, 10),
-        slot_minutes=15,
-    )
-    assert len(created) == 5
-    assert len({e.series for e in created}) == 1 and created[0].series
-    assert [e.starts_at for e in created] == [
-        at(tournament, 10) + datetime.timedelta(minutes=15 * i) for i in range(5)
-    ]
-    assert all(
-        e.is_draft and e.ends_at - e.starts_at == datetime.timedelta(minutes=15) for e in created
-    )
-    assert created[3].name == "Interview: Team 03"
-    assert list(created[3].teams.all()) == [teams[3]]
-    creates = LogEntry.objects.filter(
-        content_type__model="teamevent", action=LogEntry.Action.CREATE
-    )
-    assert creates.count() == 5
-
-    # A busy team warns and nothing is created until confirmed.
-    other = TeamFactory(league=league)
-    make(tournament, teams=[other], **slot(tournament, 14, 15))
-    args = {
-        "name": "Interview",
-        "kind": "interview",
-        "start": at(tournament, 14),
-        "slot_minutes": 15,
-    }
-    with pytest.raises(TeamEventNeedsConfirmation) as error:
-        create_series(tournament, [team, other], **args)
-    assert len(error.value.warnings) == 1
-    assert TeamEvent.objects.count() == 6
-    created = create_series(tournament, [team, other], confirm=True, **args)
-    assert len(created) == 2
-    flagged = LogEntry.objects.filter(
-        content_type__model="teamevent", changes__has_key="confirmed_overlap"
-    )
-    assert flagged.count() == 1
-
-
-def test_series_gap_dst_and_far_time_zones_keep_real_minutes():
-    tournament = TournamentFactory(
-        timezone="Europe/London",
-        start_date=datetime.date(2027, 3, 27),
-        end_date=datetime.date(2027, 3, 29),
-    )
-    league = LeagueFactory(tournament=tournament)
-    teams = [TeamFactory(league=league) for _ in range(3)]
-    tz = zoneinfo.ZoneInfo("Europe/London")
-    start = datetime.datetime(2027, 3, 28, 0, 30, tzinfo=tz)  # the clocks go forward at 01:00
-    plan = plan_series(tournament, teams, start=start, slot_minutes=30, gap_minutes=0)
-    assert [s.astimezone(UTC) for _, s, _ in plan.slots] == [
-        datetime.datetime(2027, 3, 28, 0, 30, tzinfo=UTC),
-        datetime.datetime(2027, 3, 28, 1, 0, tzinfo=UTC),
-        datetime.datetime(2027, 3, 28, 1, 30, tzinfo=UTC),
-    ]
-    assert plan.slots[1][1].hour == 2  # local 01:00 does not exist; the second slot is 02:00 BST
-
-    tournament = TournamentFactory(timezone="Asia/Kolkata")
-    team = TeamFactory(league=LeagueFactory(tournament=tournament))
-    (event,) = create_series(
-        tournament,
-        [team],
-        name="Interview",
-        kind="interview",
-        start=at(tournament, 9, 30),
-        slot_minutes=15,
-    )
-    assert event.starts_at == datetime.datetime.combine(
-        tournament.start_date, datetime.time(4), tzinfo=UTC
-    )
 
 
 # --- Rescue runs last their round's slot length (#435, decision 2026-10-29) ---------------
@@ -460,34 +360,20 @@ def test_an_event_takes_any_count_of_teams_from_any_league_and_sport(
         tournament,
         data(tournament, leagues=[rescue_league], teams=[soccer[0], other], **slot(tournament, 8)),
     )
-    assert audience_team_ids(event) == {rescue.pk, soccer[0].pk, other.pk}
+    assert audiences([event])[event.pk] == {rescue.pk, soccer[0].pk, other.pk}
     assert event_league_ids(event) == {rescue_league.pk, league.pk, other_league.pk}
-    assert set(team_event_intervals(tournament)) == audience_team_ids(event)
+    assert set(event_spans(tournament, "team")) == audiences([event])[event.pk]
 
     # A whole soccer and Rescue league, and a single team.
     event = save_team_event(
         tournament,
         data(tournament, leagues=[league, rescue_league, other_league], **slot(tournament, 10)),
     )
-    assert audience_team_ids(event) == {*(t.pk for t in soccer), other.pk, rescue.pk}
+    assert audiences([event])[event.pk] == {*(t.pk for t in soccer), other.pk, rescue.pk}
     single = save_team_event(
         tournament, data(tournament, name="Solo", teams=[rescue], **slot(tournament, 12))
     )
-    assert audience_team_ids(single) == {rescue.pk}
-
-    # A mixed series gives every team its own slot.
-    teams = [rescue, soccer[0], other]
-    created = create_series(
-        tournament,
-        teams,
-        name="Interview",
-        kind="interview",
-        start=at(tournament, 9),
-        slot_minutes=10,
-    )
-    assert len(created) == 3
-    assert {tuple(e.teams.all()) for e in created} == {(t,) for t in teams}
-    assert {e.starts_at for e in created} == {at(tournament, 9, m) for m in (0, 10, 20)}
+    assert audiences([single])[single.pk] == {rescue.pk}
 
     # A mixed event warns about a game and a run of its teams.
     MatchFactory(
@@ -578,23 +464,9 @@ def test_the_people_running_an_event_are_checked_for_clashes(tournament, league,
         )
     assert "staff_event" in _kinds(error)
 
-    # Staff clashes are checked in a series, and cancelled events are silent.
+    # A cancelled event is silent.
     busy = RefereeFactory(tournament=tournament)
     _assigned(game(9), busy)
-    plan = plan_series(
-        tournament, [team], start=at(tournament, 9), slot_minutes=15, staff_referees=[busy]
-    )
-    assert any(w.kind == "staff_refereeing" for w in plan.flat_warnings)
-    with pytest.raises(TeamEventNeedsConfirmation):
-        create_series(
-            tournament,
-            [team],
-            name="Interview",
-            kind="interview",
-            start=at(tournament, 9),
-            slot_minutes=15,
-            staff_referees=[busy],
-        )
     cancelled = data(
         tournament, teams=[team], staff_referees=[busy], status="cancelled", **slot(tournament, 9)
     )

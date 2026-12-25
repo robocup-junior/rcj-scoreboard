@@ -6,12 +6,12 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.audience import empty
+from core.audience import Audience
 from core.fields.locations import room
 from core.models import League, TeamEvent
 from core.publish import bar as publish_bar
 from core.scopes import staff_snapshot
-from core.setup.todo import tournament_todo
+from core.setup.todo import TodoContext, tournament_todo
 from core.team_events.writes import publish_events
 from core.tests.factories import LeagueFactory
 from soccer.models import Match
@@ -65,7 +65,9 @@ def facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears
     staff = staff_snapshot(host, world.t)
 
     def titles():
-        items = [i for v in tournament_todo(world.t, staff=staff).values() for i in v]
+        items = [
+            i for v in tournament_todo(TodoContext.load(world.t, staff=staff)).values() for i in v
+        ]
         return [i for i in items if i.step == "publish_changes"]
 
     (item,) = titles()
@@ -88,7 +90,7 @@ def facet_the_bar_names_the_most_urgent_and_the_newest_change_and_skips_called_o
         return publish_bar.build(world.t, [world.league.pk], now=now)
 
     close = bar(soon.scheduled_start - dt.timedelta(minutes=15))
-    assert close.changes_by_stage == {world.stage.pk: 2}
+    assert close.changes == 2
     assert close.urgent.key == f"match:{soon.pk}" and close.urgent_minutes == 15
     assert close.urgent_text == "02, Thu 15:00 UTC (starts in 15 min)"
     # Outside the short-notice warning time it is still named, without the countdown.
@@ -177,7 +179,7 @@ def facet_events_count_with_the_real_publish_state_for_a_committee_and_a_host(wo
     assert bar.newest == max(draft.updated_at, moved.updated_at)
 
     # A draft for named people only counts but is never the most urgent.
-    event("Interview", audience={**empty(), "people": [host.pk]})
+    event("Interview", audience=Audience(people=(host.pk,)).to_json())
     named = publish_bar.build(world.t, [world.league.pk], events_ok=True, host=True)
     assert named.draft_events == 5 and named.urgent.key == f"event:{moved.pk}"
 

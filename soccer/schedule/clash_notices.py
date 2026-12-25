@@ -1,4 +1,4 @@
-"""The shared clash notice (Q5-5, Q6-5; SSC-024/025): what still clashes for a team in a stage.
+"""The shared clash notice: what still clashes for a team in a stage.
 
 One notice per stage and kind of clash, red first: matches that put a team in two places at
 once, then matches dangerously close to a team's other schedule items (less than the rest

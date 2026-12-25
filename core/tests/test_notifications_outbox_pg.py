@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from django.core import mail
-from django.db import connection, connections
+from django.db import connections
 from django.test import override_settings
 from django.utils import timezone
 
@@ -15,7 +15,6 @@ from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="needs SELECT ... SKIP LOCKED"),
     pytest.mark.sweep,
 ]
 
@@ -36,7 +35,10 @@ def test_parallel_drains_send_each_delivery_once():
                 kind="reminder",
                 subject="s",
                 send_after=timezone.now(),
-                payload={"heading": "s", "lines": ["Match reminder"]},
+                payload={
+                    "heading": "s",
+                    "parts": [{"type": "reminder", "scope": None, "line": "Match reminder"}],
+                },
             )
         barrier = threading.Barrier(2)
 

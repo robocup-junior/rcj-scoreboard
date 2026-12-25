@@ -1,0 +1,14 @@
+{# A judge declares a conflict with the team on their score form (documents.sheet_views). Needs: conflict_url, team. #}
+<dialog class="wizard-dialog" id="conflict-dialog" aria-labelledby="conflict-dialog-title">
+  <form method="post" action="{{ conflict_url }}">
+    {% csrf_token %}
+    <h2 class="h6" id="conflict-dialog-title">I have a conflict with {{ team.name }}</h2>
+    <p>You cannot undo this yourself. An organizer can clear it, and then this team returns to your list with your earlier scores.</p>
+    <label class="form-label" for="conflict-reason">Why? (organizers see this)</label>
+    <textarea class="form-control mb-2" id="conflict-reason" name="reason" rows="3" maxlength="300" required></textarea>
+    <div class="wizard-dialog-actions">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn btn-danger">Declare conflict</button>
+    </div>
+  </form>
+</dialog>

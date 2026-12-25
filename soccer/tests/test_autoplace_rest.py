@@ -21,6 +21,7 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
     slot_25,
+    with_referees,
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -136,7 +137,7 @@ def _the_report_names_people_who_miss_lunch(tournament, league):
     for i in (1, 2):
         pending_match(stage, sequence=i, home_team=team, away_team=TeamFactory(league=league))
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    report = scheduling.autoplace_stage(with_referees(stage, 0))
 
     assert report.placed_count == 2
     assert any("Busy Bees" in line for line in report.lunch_missed)
@@ -171,7 +172,7 @@ def _a_referee_who_would_lose_their_lunch_gap_is_passed_over_for_one_who_keeps_i
         MatchRefereeFactory(match=match, referee=would_lose)
     target = pending_match(stage, sequence=9)
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+    report = scheduling.autoplace_stage(with_referees(stage, 1))
 
     target.refresh_from_db()
     assert report.unplaced == [], report.unplaced
@@ -201,7 +202,7 @@ def _a_lunch_block_shorter_than_a_slot_is_judged_by_its_own_length(tournament, l
         away_team=TeamFactory(league=league),
     )
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    report = scheduling.autoplace_stage(with_referees(stage, 0))
 
     assert report.placed_count == 1
     # Free at 12:00-12:15, which is all a 15-minute block can ask for.
@@ -231,7 +232,7 @@ def _a_team_keeps_the_gap_of_a_lunch_block_shorter_than_a_slot(tournament, leagu
         for i in (1, 2)
     )
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    report = scheduling.autoplace_stage(with_referees(stage, 0))
 
     assert report.placed_count == 2 and report.lunch_missed == []
     first.refresh_from_db()
@@ -272,7 +273,7 @@ def _a_referee_who_would_lose_a_short_lunch_gap_is_picked_last(tournament, leagu
         away_team=TeamFactory(league=league),
     )
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+    report = scheduling.autoplace_stage(with_referees(stage, 1))
 
     assert report.placed_count == 1
     match.refresh_from_db()

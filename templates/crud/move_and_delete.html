@@ -1,0 +1,18 @@
+{% extends "tournament/_base_confirm.html" %}
+{% load picklist_tags %}
+{% comment %}
+  Deleting a row of a seeded list, moving what uses it to another row. Context from
+  core.web.crud.MoveAndDeleteView: row, count (what uses it), others ([(value, name)]),
+  cancel_url, delete_error. The children fill page_title, tournament_heading, confirm_heading,
+  confirm_lead and confirm_warning.
+{% endcomment %}
+{% block confirm_form_extra %}
+  {% if count %}
+    <div class="mb-3">
+      <div class="form-label">Move them to</div>
+      {% picklist "move_to" others selected=others.0.0 single=True label="Move them to" id="move_to" %}
+    </div>
+  {% endif %}
+{% endblock %}
+{% block confirm_submit_label %}{% if count %}Move and delete{% else %}Delete{% endif %}{% endblock %}
+{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

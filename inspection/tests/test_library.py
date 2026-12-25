@@ -5,11 +5,15 @@ from django.urls import reverse
 
 from core.tests.factories import TournamentFactory
 from inspection import checklists as lists
+from inspection.library import LIBRARY as CHECKLISTS
 from inspection.library import bundled, import_bundled
 from inspection.models import ChecklistItem, ChecklistTemplate
-from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
 from inspection.tests.editor import editor_data
-from inspection.tests.factories import ChecklistTemplateFactory, InspectionFactory
+from inspection.tests.factories import (
+    ChecklistItemFactory,
+    ChecklistTemplateFactory,
+    InspectionFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -82,7 +86,7 @@ def test_the_site_library_loads_edits_and_deletes_for_a_site_admin_only(
 
     # Reloading restores edited slots and leaves copies alone.
     vision = site_rows().get(name="Soccer Vision")
-    [vision_copy] = copy_to_tournament([vision], tournament)
+    vision_copy = CHECKLISTS.copy(vision, tournament)
     assert vision_copy.photo_slots == SOCCER_SLOTS and vision_copy.team_photo is True
     vision.photo_slots = [{"key": "side", "label": "Side", "required": False}]
     vision.team_photo = False
@@ -156,14 +160,14 @@ def test_the_site_library_loads_edits_and_deletes_for_a_site_admin_only(
     assert client.post(edit_mine, editor_data(mine, name="Mine")).status_code == 302
 
     # Delete never reaches a tournament checklist and is post-only.
-    [mine] = copy_to_tournament([site_rows().get(name="Mine")], tournament)
+    mine = CHECKLISTS.copy(site_rows().get(name="Mine"), tournament)
     assert client.post(_delete_url(mine)).status_code == 404
     assert client.get(_delete_url(mine)).status_code == 405
     assert ChecklistTemplate.objects.filter(pk=mine.pk).exists()
 
     # Deleting a library checklist leaves tournament copies working.
     maze = site_rows().get(name="Rescue Maze")
-    [maze_copy] = copy_to_tournament([maze], tournament)
+    maze_copy = CHECKLISTS.copy(maze, tournament)
     copied_items = [i.as_dict() for i in maze_copy.items.all()]
     response = client.post(_delete_url(maze))
     assert response.status_code == 302 and response.url == LIBRARY
@@ -196,7 +200,7 @@ def test_a_tournament_copy_follows_the_library_and_keeps_its_own_versions(
     )
 
     # The library card copies to the tournament.
-    row = library_rows().get(name="Soccer Infrared")
+    row = CHECKLISTS.rows().get(name="Soccer Infrared")
     response = host_client.post(url, {"action": "copy", "checklist": row.pk})
     assert response.status_code == 302
     copy = ChecklistTemplate.objects.get(tournament=tournament, name="Soccer Infrared")
@@ -210,11 +214,11 @@ def test_a_tournament_copy_follows_the_library_and_keeps_its_own_versions(
 
     # A copy keeps its source and items; a second copy gets a free name; the source is not shared.
     maze = site_rows().get(name="Rescue Maze")
-    [copy] = copy_to_tournament([maze], tournament)
+    copy = CHECKLISTS.copy(maze, tournament)
     assert copy.tournament == tournament and copy.source == maze
     assert (copy.name, copy.sport) == (maze.name, maze.sport)
     assert [i.as_dict() for i in copy.items.all()] == [i.as_dict() for i in maze.items.all()]
-    [again] = copy_to_tournament([maze], tournament)
+    again = CHECKLISTS.copy(maze, tournament)
     assert again.name == "Rescue Maze (copy)" and again.source == maze
     source_item = maze.items.get(key="size_cm")
     source_item.limit = 99
@@ -235,13 +239,13 @@ def test_a_tournament_copy_follows_the_library_and_keeps_its_own_versions(
     assert "Update from the library" not in host_client.get(other).content.decode()
     assert host_client.post(other, {"action": "update_from_library"}).status_code == 400
     with pytest.raises(ValueError, match="not copied from the library"):
-        update_from_library(blank)
+        CHECKLISTS.update(blank)
     source_item.limit = 25
     source_item.save()
 
     # Updating replaces the items and keeps the old versions.
     line = site_rows().get(name="Rescue Line")
-    [line_copy] = copy_to_tournament([line], tournament)
+    line_copy = CHECKLISTS.copy(line, tournament)
     assert line_copy.photo_slots == ROBOT_SLOT and line_copy.team_photo is True
     mine = line_copy.items.get(key="size_cm")
     mine.limit = 40
@@ -253,7 +257,7 @@ def test_a_tournament_copy_follows_the_library_and_keeps_its_own_versions(
     line.photo_slots = [*ROBOT_SLOT, {"key": "side", "label": "Side", "required": False}]
     line.team_photo = False
     line.save()
-    update_from_library(line_copy)
+    CHECKLISTS.update(line_copy)
     assert [i.as_dict() for i in line_copy.items.all()] == [i.as_dict() for i in line.items.all()]
     assert line_copy.source == line
     assert line_copy.current_version().pk != edited.pk
@@ -268,7 +272,7 @@ def test_a_tournament_copy_follows_the_library_and_keeps_its_own_versions(
 
     # The pending-review mark follows the library into copies and their editor.
     vision = site_rows().get(name="Soccer Vision")
-    [vision_copy] = copy_to_tournament([vision], tournament)
+    vision_copy = CHECKLISTS.copy(vision, tournament)
     edit = reverse(
         "inspection:checklist_edit", kwargs={"slug": tournament.slug, "pk": vision_copy.pk}
     )
@@ -280,7 +284,7 @@ def test_a_tournament_copy_follows_the_library_and_keeps_its_own_versions(
     ]
     monkeypatch.setattr("inspection.library.bundled", lambda: reviewed)
     import_bundled()
-    update_from_library(vision_copy)
+    CHECKLISTS.update(vision_copy)
     assert "data-pending-review" not in host_client.get(edit).content.decode()
 
 
@@ -342,7 +346,7 @@ def test_a_hand_made_row_with_a_bundled_name_becomes_the_category_and_keeps_its_
     original_items = _vision_entry()["items"]
     key = _vision_entry()["template_key"]
     mine = lists.create_checklist(None, name="Soccer Vision", sport="soccer")
-    lists.add_item(mine, label="My own check", kind="bool")
+    ChecklistItemFactory(checklist=mine, label="My own check")
     assert lists.library_row(key) is None
 
     seeded = lists.seed_checklist(tournament, key)

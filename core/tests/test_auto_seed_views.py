@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 
 import pytest
@@ -64,7 +65,7 @@ def test_a_later_stage_reviews_populates_and_rejects_what_the_service_rejects(ho
 
     MatchFactory(stage=target)
     [flash] = _flashes(host_client.post(_url(target), follow=True))
-    assert "reset fixtures before re-seeding" in flash
+    assert "already has fixtures" in flash
     assert _seeded(target) == ["T1", "T2", "T3", "T4"]
     orphan = _no_seed_source(LeagueFactory(tournament=league.tournament))
     [flash] = _flashes(host_client.post(_url(orphan), follow=True))
@@ -162,7 +163,9 @@ def test_a_tie_at_the_cut_is_reviewed_and_a_stale_or_forged_token_is_not_followe
     assert resp.status_code == 200
     for text in ("Alpha", "Bravo", "Charlie", "Confirm and populate", "Removed (1)"):
         assert text in body
-    assert (body.count("target-yes"), body.count("target-no")) == (2, 1)
+    # Each tied row ends in "Qualifies for target".
+    qualifies = re.findall(r"<tr>\s*<td>[^<]*</td>\s*<td>\s*(\w+).*?>(Yes|No)<", body, re.DOTALL)
+    assert qualifies == [("Alpha", "Yes"), ("Bravo", "Yes"), ("Charlie", "No")]
     token = resp.context["confirmed_cut_token"]
     for data in ({}, {"confirmed_cut_token": "not-a-signed-token"}):
         assert host_client.post(_url(target), data).status_code == 200

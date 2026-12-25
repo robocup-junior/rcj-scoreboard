@@ -1,9 +1,9 @@
-"""The maximum score of a map: a perfect run (spec D59).
+"""The maximum score of a map: a perfect run.
 
-:func:`perfect_inputs` is the judge log (v2, :mod:`rescue.judge.log`) of a run in which everything
-the map holds succeeded: every element passage, victim and checkpoint is done, nothing lacks
-progress, the exit bonus is reached, every victim of the map is rescued. :func:`maximum_score` runs
-it through :func:`rescue.judge.values.build_values` and the rule graph's evaluator, the code a judge's
+:func:`perfect_inputs` is what a judge enters (the ``inputs`` of a judge log v2,
+:mod:`rescue.judge.log`) for a run in which everything the map holds succeeded: every element
+passage, victim and checkpoint is done, nothing lacks progress, the exit bonus is reached, every
+victim of the map is rescued. :func:`maximum_score` runs it through :func:`rescue.judge.values.build_values` and the rule graph's evaluator, the code a judge's
 run goes through, so the builder's number and the judge screen's "tick everything" cannot differ.
 A Line map's hazards come from its route (:mod:`rescue.maps.line_route`): once per direction.
 
@@ -12,7 +12,7 @@ Calls the number rests on:
 * **No time is counted** (no clock): a rule that pays for time left reads it as 0.
 * **Evacuation victims:** every live and dead victim the map lists is rescued, live ones first, each
   put where it earns most.
-* **No evacuation zone** (no entrance on a Line map, D80): the map's victim counts are ignored (no
+* **No evacuation zone** (no entrance on a Line map): the map's victim counts are ignored (no
   victim is rescued and the live count is 0, so no multiplier), and the exit bonus (the tick bound to
   ``line.exit``, leaving the zone) is not reached. Lack of progress is 0 as everywhere; the other
   ticks (a finish-square tick, showing up) are done.
@@ -27,11 +27,11 @@ from __future__ import annotations
 from core.rule_graph.catalogue import list_fields
 from core.rule_graph.evaluate import NodeError, evaluate
 from core.rule_graph.model import GraphFormatError
-from rescue.judge.log import VERSION, InvalidJudgeLog, field_bounds
+from rescue.judge.log import InvalidJudgeLog, field_bounds
 from rescue.judge.rows import Placed
-from rescue.judge.values import build_values, map_count, row_ids
-from rescue.maps.model import has_zone
-from rescue.rules.layout.starter import INPUT_TYPES
+from rescue.judge.values import build_values, row_ids
+from rescue.maps.model import has_zone, victim_counts
+from rescue.rules.layout.model import inputs_of
 
 #: The most a judge-entered count is tried up to (the rules cap far below it: 2 rescue kits, 4 tries).
 TRY_UP_TO = 3
@@ -41,7 +41,7 @@ EXIT_BIND = "line.exit"
 
 
 class MaximumScoreError(Exception):
-    """The rule graph cannot score the perfect run (a node errors, or the layout does not fit)."""
+    """The rule graph cannot score the perfect run (a node errors, or an entry does not fit)."""
 
 
 def _ticks(placed: Placed, node_id: str) -> dict:
@@ -54,67 +54,56 @@ def _list_entry(spec: dict, node: dict, ids: list[str] | None, doc: dict):
     ticks = {
         key: True
         for key, field in ((f["key"], f) for f in list_fields(node))
-        if field["kind"] == "tick" and (spec.get("fields") or {}).get(key) in JUDGE_SIDES
+        if field["kind"] == "tick" and spec["fields"].get(key) in JUDGE_SIDES
     }
     if ids is None:
         rows = []
         for key, options in (spec.get("limit") or {}).items():
-            for option, counted in options.items():
-                rows += [{key: option, **ticks} for _ in range(map_count(doc, counted))]
+            for option in options:
+                rows += [{key: option, **ticks} for _ in range(victim_counts(doc)[option])]
         return rows
     return {row_id: dict(ticks) for row_id in ids} if ticks else {}
 
 
-def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool = False) -> dict:
-    """The judge log (v2) of a perfect run of ``doc`` (a map document; None: a league without a
-    map) under the rule ``graph`` and its ``layout``. ``entry``: Line Entry. Raises
-    :class:`MaximumScoreError` when the layout does not fit the graph or the map."""
-    league = graph.get("league", "")
-    placed = Placed(league, doc, layout.get("inputs") or {}, entry=entry)
-    nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
+def perfect_inputs(graph: dict, doc: dict, *, entry: bool = False) -> dict:
+    """What the judge enters for a perfect run of ``doc`` (a map document) under the rule ``graph``.
+    ``entry``: Line Entry. Raises :class:`MaximumScoreError` when an entry does not fit the graph or
+    the map."""
+    specs = inputs_of(graph)
+    placed = Placed(graph.get("league", ""), doc, specs, entry=entry)
+    nodes = {n["id"]: n for n in graph["nodes"] if n.get("id") in specs}
     try:
-        ids = row_ids(layout, graph, doc, entry=entry)
+        ids = row_ids(graph, doc, entry=entry)
         inputs: dict = {}
-        for node_id, spec in (layout.get("inputs") or {}).items():
-            node, enter = nodes.get(node_id), spec.get("enter")
-            if node is None:
-                continue
+        for node_id, node in nodes.items():
+            spec = specs[node_id]
             match node["type"]:
-                case "ticks" | "tick" if enter == "map":
+                case "ticks":
                     inputs[node_id] = _ticks(placed, node_id)
-                case "tick" if enter in ("panel", "flow"):
+                case "tick":
                     # leaving the zone needs a zone to leave
-                    inputs[node_id] = node.get("binds") != EXIT_BIND or bool(doc and has_zone(doc))
-                case "count" | "capped" if enter == "panel":
+                    inputs[node_id] = node.get("binds") != EXIT_BIND or has_zone(doc)
+                case "count" | "capped" if spec["enter"] == "panel":
                     inputs[node_id] = 0
                 case "list":
-                    inputs[node_id] = _list_entry(spec, node, ids.get(node_id), doc or {})
-        _best_judged_numbers(layout, graph, doc, inputs, nodes, ids, entry)
+                    inputs[node_id] = _list_entry(spec, node, ids.get(node_id), doc)
+        _best_judged_numbers(graph, doc, inputs, nodes, specs, ids, entry)
     except InvalidJudgeLog as error:
-        raise MaximumScoreError("The judge layout does not fit the rules or the map.") from error
-    return {
-        "v": VERSION,
-        "start": {},
-        "clock": {},
-        "inputs": inputs,
-        "controls": {},
-        "events": [],
-        "signatures": {},
-    }
+        raise MaximumScoreError("The entries do not fit the rules or the map.") from error
+    return inputs
 
 
-def _best_judged_numbers(layout, graph, doc, inputs, nodes, ids, entry) -> None:
+def _best_judged_numbers(graph, doc, inputs, nodes, specs, ids, entry) -> None:
     """Fill the judge-entered counts and choices of the list rows with what scores most, one row
     alone at a time (rows with the same map values share the answer)."""
-    values = build_values(layout, graph, doc, inputs, entry=entry)
+    values = build_values(graph, doc, inputs, entry=entry)
     for node_id, node in nodes.items():
-        spec = (layout.get("inputs") or {}).get(node_id) or {}
         if node["type"] != "list":
             continue
         tuned = [
             f
             for f in list_fields(node)
-            if (spec.get("fields") or {}).get(f["key"]) in JUDGE_SIDES
+            if specs[node_id]["fields"].get(f["key"]) in JUDGE_SIDES
             and f["kind"] in ("count", "capped", "choice")
         ]
         row_of = ids.get(node_id)  # None: the judge adds the rows (a list, in order)
@@ -162,13 +151,13 @@ def maximum_score(rule_set, doc: dict | None) -> dict | None:
     graph = rule_set.definition
     if graph.get("league") not in ("line", "maze") or graph.get("league") != doc["league"]:
         return None
-    layout, entry = rule_set.effective_layout(), rule_set.variant == "entry"
-    log = perfect_inputs(layout, graph, doc, entry=entry)
+    entry = rule_set.variant == "entry"
+    inputs = perfect_inputs(graph, doc, entry=entry)
     try:
-        values = build_values(layout, graph, doc, log["inputs"], entry=entry)
+        values = build_values(graph, doc, inputs, entry=entry)
         result = evaluate(graph, values)
     except InvalidJudgeLog as error:
-        raise MaximumScoreError("The judge layout does not fit the rules or the map.") from error
+        raise MaximumScoreError("The entries do not fit the rules or the map.") from error
     except (NodeError, GraphFormatError) as error:
         raise MaximumScoreError(str(error)) from error
     return {"score": result.score, "breakdown": result.breakdown}

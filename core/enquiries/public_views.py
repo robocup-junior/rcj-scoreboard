@@ -8,7 +8,6 @@ from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
-from django_ratelimit.core import is_ratelimited
 
 from core.archive import lock_tournament
 from core.enquiries import service
@@ -16,10 +15,8 @@ from core.enquiries.forms import AskForm, ContactForm
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mixins import OwnRecordVisibleMixin, PublicOrMemberMixin
 from core.people.checklist import step_label
-from core.ratelimit import client_ip
-from core.views.volunteer_form import SUBMIT_RATE, SUBMIT_RATELIMIT_GROUP
+from core.ratelimit import client_ip, spent, submit_budget_spent
 
-CONTACT_RATELIMIT_GROUP = "core.enquiries.contact"
 #: Messages one network address may send through the contact form.
 CONTACT_RATE = "5/h"
 TOO_MANY = "You sent too many messages. Try again in an hour."
@@ -48,14 +45,7 @@ class ContactView(PublicOrMemberMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         tournament = self.tournament
         form = ContactForm(request.POST, tournament=tournament)
-        if is_ratelimited(
-            request,
-            group=CONTACT_RATELIMIT_GROUP,
-            key=client_ip,
-            rate=CONTACT_RATE,
-            method="POST",
-            increment=True,
-        ):
+        if spent(request, "core.enquiries.contact", CONTACT_RATE, client_ip):
             messages.error(request, TOO_MANY)
             return self.render_to_response(self.get_context_data(form=form), status=429)
         if form.is_trapped:
@@ -108,10 +98,6 @@ class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
 
     template_name = "enquiries/ask.html"
 
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
-
     def _page(self, form, status=200):
         step = self.request.GET.get("step", "")
         about = step_label(self.tournament, step)
@@ -133,14 +119,7 @@ class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
         tournament = self.tournament
         user = request.user
         form = AskForm(request.POST)
-        if is_ratelimited(
-            request,
-            group=SUBMIT_RATELIMIT_GROUP,
-            key="user",
-            rate=SUBMIT_RATE,
-            method="POST",
-            increment=True,
-        ):
+        if submit_budget_spent(request):
             messages.error(request, TOO_MANY)
             return self._page(form, status=429)
         if not form.is_valid():

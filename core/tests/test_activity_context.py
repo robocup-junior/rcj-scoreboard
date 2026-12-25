@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.activity.audit import audit_context
-from core.activity.tags import matches_involvement
+from core.activity.filters import ActivityFilter
 from inspection.tests import factories as isf
 from soccer.tests import factories as sf
 from soccer.tests.referee_api_helpers import mint_scorer_token
@@ -214,20 +214,21 @@ def _filtering_for_the_match_shows_robot_module_and_inspection_lines(playing_mat
     unrelated = isf.RobotFactory(team=away, number=next(_numbers))  # setup page, no game context
 
     def shown(obj, **flt):
-        return any(matches_involvement(e.additional_data, **flt) for e in _entries(obj))
+        kept = ActivityFilter(categories=("access",), **flt).entries(tournament)
+        return kept.filter(pk__in=_entries(obj).values("pk")).exists()
 
     for obj in (robot, inspection, module):
-        assert shown(obj, match_id=playing_match.pk)
-        assert shown(obj, team_id=home.pk, match_id=playing_match.pk)
-        assert shown(obj, team_id=home.pk)
+        assert shown(obj, match=playing_match.code)
+        assert shown(obj, teams=(home.pk,), match=playing_match.code)
+        assert shown(obj, teams=(home.pk,))
     # Categories differ (gameplay vs setup) and none of them hides a line.
     assert {_latest(o, CREATE)["category"] for o in (robot, inspection, module)} == {
         "gameplay",
         "setup",
     }
     # A line from outside the game still shows for its team, not for the match.
-    assert shown(unrelated, team_id=away.pk)
-    assert not shown(unrelated, match_id=playing_match.pk)
+    assert shown(unrelated, teams=(away.pk,))
+    assert not shown(unrelated, match=playing_match.code)
 
 
 def test_context_only_changes_the_category_of_contextual_models():

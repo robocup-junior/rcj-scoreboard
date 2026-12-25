@@ -16,7 +16,8 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError, plan_fixtures
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import review_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.views.swiss import build_next_round_plan
@@ -87,7 +88,7 @@ def _url(stage, name="tournament:stage_next_round_confirm"):
 def _post(client, stage, fingerprint=None):
     if fingerprint is None:
         try:
-            fingerprint = plan_fixtures(stage).fingerprint()
+            fingerprint = review_fixtures(stage).proposal.fingerprint()
         except FixtureGenerationError:
             fingerprint = "x"  # the generator refuses before the preview matters
     return client.post(_url(stage, "tournament:stage_next_round"), {"fingerprint": fingerprint})
@@ -116,7 +117,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
         resp = host_client.get(_url(stage))
         plan = resp.context["plan"]
         assert (plan.current_round_index, plan.target_round_index) == (1, 2)
-        assert (plan.active_entry_count, plan.predicted_match_count) == (4, 2)
+        assert (plan.active_entry_count, plan.preview.proposal.match_count) == (4, 2)
         assert plan.can_run
         assert plan.bye_recipient_name is None
         body = resp.content.decode()
@@ -205,7 +206,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
         (ValidationError("unexpected-from-match-save"), True),
     ):
         with facet(f"generator error {exc.messages[0]}"), patched() as p:
-            p.monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom(exc))
+            p.monkeypatch.setattr("soccer.views.fixtures.generate_fixtures", boom(exc))
             caplog.clear()
             with caplog.at_level(logging.ERROR):
                 resp = _post(host_client, stage)
@@ -217,7 +218,7 @@ def test_the_confirm_page_and_the_post_of_a_ready_stage(host_client, swiss, capl
 
     with facet("an integrity error is logged and hidden"), patched() as p:
         secret = IntegrityError("UNIQUE constraint failed: secret-schema-detail")
-        p.monkeypatch.setattr("soccer.views.swiss.generate_swiss_round", boom(secret))
+        p.monkeypatch.setattr("soccer.views.fixtures.generate_fixtures", boom(secret))
         caplog.clear()
         with caplog.at_level(logging.ERROR):
             resp = _post(host_client, stage)
@@ -253,7 +254,7 @@ def test_a_stage_without_rounds_and_an_odd_number_of_teams(host_client, swiss):
     stage, _teams = swiss(names=["Falcons", "Robotron", "Hexanauts", "Quanta", "Zelos"])
     resp = host_client.get(_url(stage))
     plan = resp.context["plan"]
-    assert plan.predicted_match_count == 3
+    assert ("Matches to create", "—") in plan.summary  # round 1 is not generated yet
     assert plan.bye_recipient_name == "Zelos"
     body = resp.content.decode().lower()
     assert "zelos" in body

@@ -24,6 +24,16 @@ class MatchQuerySet(models.QuerySet):
     def internal(self):
         return self.filter(visibility=Visibility.INTERNAL)
 
+    def holding_a_slot(self):
+        """Without the cancelled and withdrawn matches: those keep no table, team or person busy."""
+        return self.exclude(status__in=Match.SLOTLESS_STATUSES)
+
+    def with_timing(self):
+        """Joins the rows ``effective_match_duration`` and the rest rule read, so they cost no query."""
+        return self.select_related(
+            "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
+        )
+
 
 class Match(models.Model):
     """A fixture that carries its own result; byes are ``is_bye=True`` rows.
@@ -41,6 +51,8 @@ class Match(models.Model):
     REPORTED_STATUSES = frozenset({Status.COMPLETED, Status.FORFEITED, Status.WITHDRAWN_FORFEIT})
     TERMINAL_STATUSES = REPORTED_STATUSES | {Status.CANCELLED}
     REOPENABLE_STATUSES = frozenset({Status.COMPLETED, Status.FORFEITED})
+    #: A match in one of these holds no table, team or person.
+    SLOTLESS_STATUSES = frozenset({Status.CANCELLED, Status.WITHDRAWN_FORFEIT})
 
     stage = models.ForeignKey(Stage, on_delete=models.CASCADE, related_name="matches")
     # The stage's tournament, copied on save (bulk writers set it themselves), so the database
@@ -125,7 +137,7 @@ class Match(models.Model):
     )
 
     comment = models.TextField(blank=True, default="")
-    # Which teams the comment is about: the committee's review starts their note from it (#141).
+    # Which teams the comment is about: the committee's review starts their note from it.
     comment_about_home = models.BooleanField(default=False)
     comment_about_away = models.BooleanField(default=False)
     home_confirmed = models.BooleanField(
@@ -179,7 +191,7 @@ class Match(models.Model):
         ),
     )
 
-    # Publication is per match (2026-11-03). Publishing a round or stage is a bulk action
+    # Publication is per match. Publishing a round or stage is a bulk action
     # (``soccer.publish.matches``). ``published_at`` doubles as the change marker: it is set on
     # publish and on republish and cleared on unpublish. Neither bumps ``version``.
     visibility = models.CharField(
@@ -293,38 +305,62 @@ class Match(models.Model):
         super().save(*args, **kwargs)
 
     def fix_duration(self):
-        """Give a new match its duration from the default of this moment (decision P-2).
+        """Give a new match its duration from the default of this moment.
 
         Later changes to the league or template default never touch existing matches.
         Every creation path goes through ``save()`` except ``bulk_create``, which calls this.
         """
-        if self.duration is None and self.stage_id:
-            league = self.stage.league
-            override = getattr(league, "schedule_overrides", None)
-            if override is not None and override.match_duration is not None:
-                self.duration = override.match_duration
-            else:
-                self.duration = league.tournament.schedule_template.default_match_duration
+        if self.duration is None:
+            from soccer.schedule.timing import league_slot
+
+            self.duration = league_slot(self.stage.league)
 
     def clean(self):
-        """Normalise then validate; shared by save() and ModelForm callers."""
+        """Normalise then validate; shared by save() and ModelForm callers. A match without a
+        stage is left alone: the form reports the missing field, the database refuses the row."""
         super().clean()
-        if self.stage_id is not None:
-            self.tournament_id = self.stage.league.tournament_id
-            # Before the auto-fills: scoring a league that is not soccer raises, and the stage
-            # is the error to show.
-            on_soccer = (
-                self.stage.league_app == SOCCER_LEAGUE_APP
-                and self.stage.league.league_type == League.Type.SOCCER
-            )
-            if not on_soccer:
-                raise ValidationError({"stage": ["Matches can only be added to soccer stages."]})
+        if self.stage_id is None:
+            return
+        self.tournament_id = self.stage.league.tournament_id
+        # Before the auto-fills: scoring a league that is not soccer raises, and the stage
+        # is the error to show.
+        if (
+            self.stage.league_app != SOCCER_LEAGUE_APP
+            or self.stage.league.league_type != League.Type.SOCCER
+        ):
+            raise ValidationError({"stage": ["Matches can only be added to soccer stages."]})
+        stored = self._stored_values()
         self._apply_auto_fills()
         self._normalize_code()
-        self._normalize_number()
-        errors = self._validation_errors()
-        if errors:
+        self._normalize_number(stored)
+        if errors := self._validation_errors(stored):
             raise ValidationError(errors)
+
+    def _stored_values(self) -> dict | None:
+        """The values of the saved row that the checks compare with, ``None`` for a new match."""
+        if self.pk is None:
+            return None
+        return (
+            type(self)
+            ._base_manager.filter(pk=self.pk)
+            .values("status", "tournament_id", "code", "number")
+            .first()
+        )
+
+    #: Snapshot key -> words, for the "what changed" text.
+    SNAPSHOT_LABELS = {
+        "start": "start time",
+        "duration": "duration",
+        "field": "field",
+        "home_team": "home team",
+        "away_team": "away team",
+        "home_placeholder": "home placeholder",
+        "away_placeholder": "away placeholder",
+        "hide_placeholders": "placeholder display",
+        "referees": "referees",
+        "cancelled": "cancelled",
+        "effective_duration": "duration",
+    }
 
     NOT_SCHEDULED_LABEL = "Not scheduled"
     PAIRING_PENDING_LABEL = "Pairing pending"
@@ -336,9 +372,9 @@ class Match(models.Model):
     @property
     def publish_state(self) -> str:
         """``internal``, ``published`` or ``changed`` (published, with unpublished changes)."""
-        from soccer.publish.snapshot import publish_state
+        from core.publish.state import state
 
-        return publish_state(self)
+        return state(self) if self.is_published else Visibility.INTERNAL.value
 
     @property
     def publish_state_label(self) -> str:
@@ -349,9 +385,24 @@ class Match(models.Model):
     @property
     def unpublished_changes(self) -> list[str]:
         """Names of the working values that differ from what is published."""
-        from soccer.publish.snapshot import differences
+        from core.publish.state import differences
 
         return differences(self)
+
+    def publish_snapshot(self) -> dict:
+        """What teams and the public would see if the match were published now."""
+        from soccer.publish.snapshot import SNAPSHOT_COLUMNS, snapshot_from
+        from soccer.schedule.timing import effective_match_duration
+
+        return snapshot_from(
+            {
+                **{name: getattr(self, name) for name in SNAPSHOT_COLUMNS},
+                "effective_duration": effective_match_duration(self),
+                "referees": sorted([r.referee_id, r.role] for r in self.match_referees.all())
+                if self.pk
+                else [],
+            }
+        )
 
     def side_label_for_teams(self, side: str) -> str:
         """The side as teams and the public see it: the team, else the placeholder text, or
@@ -373,12 +424,12 @@ class Match(models.Model):
 
     @property
     def is_unscheduled(self) -> bool:
-        """Generated but not placed yet: ``scheduled`` status without a kickoff (D-SCH-1, #376)."""
+        """Generated but not placed yet: ``scheduled`` status without a kickoff."""
         return self.status == self.Status.SCHEDULED and self.scheduled_start is None
 
     @property
     def is_pairing_pending(self) -> bool:
-        """Planned ahead, teams not known yet: a later Swiss round or a knockout slot (#378)."""
+        """Planned ahead, teams not known yet: a later Swiss round or a knockout slot."""
         return (
             self.status == self.Status.SCHEDULED
             and not self.is_bye
@@ -408,20 +459,20 @@ class Match(models.Model):
 
     @property
     def is_assignable(self) -> bool:
-        """Referees can be added to a match still to play and, for the record, to a played one
-        (W-26): who officiated is part of the match's history. Cancelled, forfeited and
+        """Referees can be added to a match still to play and, for the record, to a played one:
+        who officiated is part of the match's history. Cancelled, forfeited and
         withdrawn matches have no referees to change."""
         return self.status in (self.Status.SCHEDULED, self.Status.COMPLETED)
 
     @property
     def is_played(self) -> bool:
-        """Completed: its result stays when the schedule record is corrected (W-3)."""
+        """Completed: its result stays when the schedule record is corrected."""
         return self.status == self.Status.COMPLETED
 
     @property
     def is_reschedulable(self) -> bool:
         """The schedule (time, field, referees) can change: a match still to play or, with the
-        red confirmation, a played one (W-3). Byes have no slot to move."""
+        red confirmation, a played one. Byes have no slot to move."""
         return not self.is_bye and self.is_assignable
 
     @classmethod
@@ -468,8 +519,6 @@ class Match(models.Model):
 
     def _apply_auto_fills(self):
         """Idempotent: bye canonical shape, or auto points for a completed row."""
-        if self.stage_id is None:
-            return
         scheme = self.stage.league.scoring()
         if self.is_bye:
             self.status = self.Status.COMPLETED
@@ -489,62 +538,43 @@ class Match(models.Model):
             )
 
     def _normalize_code(self):
-        if self.stage_id is None:
-            return
         if not self.code:
             self.code = self._generate_code()
         elif self.is_bye and not self.code.endswith(":BYE"):
             self.code = f"{self.code}:BYE"
 
-    def _normalize_number(self):
-        """A bye has no number; any other match gets the tournament's next free one."""
-        if self.stage_id is None:
-            return
+    def _normalize_number(self, stored):
+        """A bye has no number; any other match gets the tournament's next free one. The
+        tournament's counter covers a number given by hand, unless the stored row holds it."""
         if self.is_bye:
             self.number = None
         elif self.number is None:
-            from soccer.match_numbers import next_number
+            from soccer.match_numbers import reserve_numbers
 
-            self.number = next_number(self.stage.league.tournament_id)
-        elif not self._has_stored_number():
+            self.number = reserve_numbers(self.tournament_id)
+        elif stored is None or (stored["tournament_id"], stored["number"]) != (
+            self.tournament_id,
+            self.number,
+        ):
             from soccer.models.schedule import ScheduleTemplate
 
-            tournament_id = self.stage.league.tournament_id
-            ScheduleTemplate.objects.get_or_create(tournament_id=tournament_id)
+            ScheduleTemplate.objects.get_or_create(tournament_id=self.tournament_id)
             ScheduleTemplate.objects.filter(
-                tournament_id=tournament_id, last_match_number__lt=self.number
+                tournament_id=self.tournament_id, last_match_number__lt=self.number
             ).update(last_match_number=self.number)
 
-    def _has_stored_number(self) -> bool:
-        """The row already holds this number in this tournament, so the counter counted it."""
-        return (
-            self.pk is not None
-            and type(self)
-            ._base_manager.filter(
-                pk=self.pk, tournament_id=self.stage.league.tournament_id, number=self.number
-            )
-            .exists()
-        )
-
-    def _validation_errors(self):
-        """``{field: [messages]}``; lists so several problems on one field accumulate."""
+    def _validation_errors(self, stored):
+        """``{field: [messages]}``; lists so several problems on one field accumulate.
+        ``stored``: :meth:`_stored_values`."""
         errors: dict[str, list[str]] = {}
 
         def err(field, message):
             errors.setdefault(field, []).append(message)
 
-        prev = (
-            type(self)
-            ._base_manager.filter(pk=self.pk)
-            .values("status", "tournament_id", "code", "number")
-            .first()
-            if self.pk is not None
-            else None
-        )
-        if prev is not None and self.status not in self.allowed_next_statuses(prev["status"]):
+        if stored and self.status not in self.allowed_next_statuses(stored["status"]):
             err(
                 "status",
-                f"Transition {prev['status']}→{self.status} is not allowed. "
+                f"Transition {stored['status']}→{self.status} is not allowed. "
                 "Use the reopen endpoint for completed/forfeited rows; cancelled is terminal.",
             )
 
@@ -553,16 +583,9 @@ class Match(models.Model):
         else:
             self._record_status_shape_errors(err)
 
-        stage = _fetch_related(self, "stage")
-        if stage is not None:
-            self._record_fk_errors(err, stage)
-            self._record_stage_round_errors(err, stage)
-            # A code and number the row already holds were checked when it got them.
-            kept = prev if prev and prev["tournament_id"] == stage.league.tournament_id else {}
-            if kept.get("code") != (self.code or self._generate_code()):
-                self._record_code_uniqueness(err, stage)
-            if kept.get("number") != self.number:
-                self._record_number_uniqueness(err, stage)
+        self._record_fk_errors(err, self.stage)
+        self._record_stage_round_errors(err, self.stage)
+        self._record_taken_errors(err, stored)
         return errors
 
     def _record_reporter_errors(self, err, label):
@@ -591,8 +614,7 @@ class Match(models.Model):
                 )
             self._record_reporter_errors(err, "completed")
             if (
-                self.stage_id is not None
-                and self.stage.stage_type == STAGE_TYPE_SINGLE_ELIM
+                self.stage.stage_type == STAGE_TYPE_SINGLE_ELIM
                 and self.home_goals is not None
                 and self.home_goals == self.away_goals
             ):
@@ -610,8 +632,6 @@ class Match(models.Model):
                 err("home_goals", "withdrawn_forfeit requires home_goals=0.")
             if self.away_goals != 0:
                 err("away_goals", "withdrawn_forfeit requires away_goals=0.")
-        if self.stage_id is None:
-            return
         pw = self.stage.league.scoring().points_win
         if (self.home_points, self.away_points) not in {(pw, 0), (0, pw)}:
             err(
@@ -622,8 +642,6 @@ class Match(models.Model):
         self._record_reporter_errors(err, st)
 
     def _record_bye_errors(self, err):
-        if self.stage_id is None:
-            return
         if self.status != self.Status.COMPLETED:
             err("is_bye", "is_bye=True requires status=completed.")
         if self.pk is not None and self.match_referees.exists():
@@ -670,39 +688,31 @@ class Match(models.Model):
             if round_ is not None and round_.stage_id != self.stage_id:
                 err("stage_round", "stage_round must belong to the same stage as the match.")
 
-    def _record_code_uniqueness(self, err, stage):
-        """Codes are unique per tournament (a database constraint too); this names the field.
+    def _record_taken_errors(self, err, stored):
+        """Codes and numbers are unique per tournament (a database constraint too); this names
+        the field. One the stored row holds already was checked when it got it.
 
-        Rescue runs share the code space: a run keeps the code it was printed with when its
-        league is renamed, so a league that takes the old code next must not reuse it."""
-        code = self.code or self._generate_code()
-        qs = type(self)._base_manager.filter(tournament_id=stage.league.tournament_id, code=code)
-        if self.pk is not None:
-            qs = qs.exclude(pk=self.pk)
-        if qs.exists():
-            err("code", f"Match code {code!r} already exists in this tournament.")
-            return
+        Rescue runs share both: a run keeps the code it was printed with when its league is
+        renamed, so a league that takes the old code next must not reuse it."""
         from rescue.models import RescueRun
 
-        if RescueRun.first_code_held(stage.league.tournament_id, [code]):
-            err("code", f"Match code {code!r} is held by a Rescue run of this tournament.")
+        tournament_id = self.stage.league.tournament_id
+        kept = stored if stored and stored["tournament_id"] == tournament_id else {}
+        others = type(self)._base_manager.filter(tournament_id=tournament_id).exclude(pk=self.pk)
+        if kept.get("code") != self.code:
+            if others.filter(code=self.code).exists():
+                err("code", f"Match code {self.code!r} already exists in this tournament.")
+            elif RescueRun.first_code_held(tournament_id, [self.code]):
+                err("code", f"Match code {self.code!r} is held by a Rescue run of this tournament.")
+        if self.number is not None and kept.get("number") != self.number:
+            runs = RescueRun.objects.filter(tournament_id=tournament_id, number=self.number)
+            if others.filter(number=self.number).exists() or runs.exists():
+                err("number", f"Number {self.number} already exists in this tournament.")
 
-    def _record_number_uniqueness(self, err, stage):
-        """Numbers are unique per tournament (a database constraint too); this names the field."""
-        if self.number is None:
-            return
-        qs = type(self)._base_manager.filter(
-            tournament_id=stage.league.tournament_id, number=self.number
-        )
-        if self.pk is not None:
-            qs = qs.exclude(pk=self.pk)
-        from rescue.models import RescueRun
-
-        runs = RescueRun.objects.filter(
-            tournament_id=stage.league.tournament_id, number=self.number
-        )
-        if qs.exists() or runs.exists():
-            err("number", f"Number {self.number} already exists in this tournament.")
+    @property
+    def short_code(self) -> str:
+        """The code without its league and stage: ``SF1`` of ``IR#1:SF1``."""
+        return self.code.partition(":")[2] or self.code
 
     @property
     def label(self) -> str:

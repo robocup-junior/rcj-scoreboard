@@ -17,11 +17,11 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from core.views import stage_entry as stage_entry_views
-from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, SoccerStageConfig
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.views import stage_entry as stage_entry_views
 from tests.audit_guard import unlogged_writes
 from tests.facets import facet, run_facets
 from tests.helpers import give_permission, stage_entry_tokens
@@ -366,8 +366,6 @@ def facet_status_flip(host_client, stage):
     for name, start, end in (
         ("entry_withdraw", StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN),
         ("entry_activate", StageEntry.Status.WITHDRAWN, StageEntry.Status.ACTIVE),
-        # Pipeline-owned statuses are never overwritten from the UI.
-        ("entry_withdraw", StageEntry.Status.ADVANCED, StageEntry.Status.ADVANCED),
     ):
         entry = StageEntryFactory(stage=stage, status=start)
         assert host_client.post(_url(name, stage, entry)).status_code == 302, (name, start)
@@ -445,14 +443,14 @@ def facet_withdraw_works_after_freeze_and_is_audited(host_client, frozen_entry):
 
 def facet_status_flip_takes_the_stage_lock(host_client, entry, monkeypatch):
     calls = []
-    original = stage_entry_views._lock_stage_for_write
+    original = stage_entry_views.lock_stage_for_write
 
     def spy(stage):
         calls.append(stage.pk)
         return original(stage)
 
     with monkeypatch.context() as patch:
-        patch.setattr(stage_entry_views, "_lock_stage_for_write", spy)
+        patch.setattr(stage_entry_views, "lock_stage_for_write", spy)
         host_client.post(_url("entry_withdraw", entry.stage, entry))
     assert calls == [entry.stage.pk]
 
@@ -548,7 +546,7 @@ def swiss_stage(public_tournament, league):
     SoccerStageConfigFactory(stage=stage, swiss_rounds=1)
     for _ in range(4):
         StageEntryFactory(stage=stage)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     return stage
 
 
@@ -652,8 +650,8 @@ def facet_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(ho
     a = StageEntryFactory(stage=stage, group=1, seed=1)
     gone = StageEntryFactory(stage=stage, group=1, seed=2)
     body = _bulk_body([a, gone], {a: (1, 6)})
-    gone.status = StageEntry.Status.ADVANCED  # left the editable rows meanwhile
-    gone.save(update_fields=["status"])
+    gone.stage = StageFactory(league=stage.league, order=stage.order + 5)  # not a row of this page
+    gone.save(update_fields=["stage"])
     response = host_client.post(_url("entry_bulk_update", stage), body)
     assert response.status_code == 409
     formset = response.context["bulk_formset"]

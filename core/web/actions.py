@@ -4,7 +4,6 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import NamedTuple
 
 from django.contrib import messages
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
@@ -72,7 +71,9 @@ class ActionPlan:
 
     @property
     def blocked_reason(self) -> str:
-        """Why the submit button is disabled; only read while ``can_run`` is false."""
+        """Why the submit button is disabled; empty when the action can run."""
+        if self.can_run:
+            return ""
         return "Resolve the failing preconditions above to enable this action."
 
     @property
@@ -114,10 +115,6 @@ def manage_teams_fix(stage) -> dict:
 
 def stage_type_label(stage) -> str:
     return stage.stage_type.replace("_", " ").title()
-
-
-def match_count(n: int) -> str:
-    return f"{n} match{pluralize(n, 'es')}"
 
 
 class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
@@ -164,7 +161,7 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             self.get_context_data(plan=plan, error_message=message, **extra)
         )
 
-    def flash_autoplace_link(self, text: str, link_text: str, *, fixtures_url: str = "") -> None:
+    def flash_autoplace_link(self, text: str, *, fixtures_url: str = "") -> None:
         """Success flash ending in a "Schedule these matches" link, optionally after a "View fixtures" one."""
         view = (
             format_html('<a href="{}">View fixtures</a> · ', fixtures_url) if fixtures_url else ""
@@ -172,11 +169,10 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         messages.success(
             self.request,
             format_html(
-                '{} {}<a href="{}">{}</a>',
+                '{} {}<a href="{}">Schedule these matches.</a>',
                 text,
                 view,
                 self.url("tournament:stage_autoplace_confirm"),
-                link_text,
             ),
         )
 
@@ -199,16 +195,3 @@ class SessionReportMixin:
         # Unknown keys (a report stashed by an older deploy) are dropped, not a crash.
         known = {f.name for f in fields(report_cls)}
         return report_cls(**{k: v for k, v in payload.items() if k in known})
-
-
-class StageReportView(
-    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, TemplateView
-):
-    """Renders (and consumes) the report a ``SessionReportMixin`` POST stashed."""
-
-    required_caps = Cap.SCHEDULE_EDIT
-
-    report_class: type
-
-    def get_context_data(self, **kwargs):
-        return super().get_context_data(report=self.pop_report(self.report_class), **kwargs)

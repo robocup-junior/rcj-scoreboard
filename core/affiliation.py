@@ -11,7 +11,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from core.regions import REGIONS, region_choices
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 
 MAX_ORGANIZATIONS = 10
 ORGANIZATION_MAX_LENGTH = 120
@@ -23,11 +23,12 @@ ORGANIZATIONS_HELP = (
 def name_key(value: str) -> str:
     """Case-, whitespace- and Unicode-form-insensitive match key. Accents are kept (Wéber is
     not Weber), but a decomposed "ü" (u + U+0308, as some macOS exports write it) is "ü"."""
-    return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
+    return clean_name(value).casefold()
 
 
-def clean_organization(value: str) -> str:
-    """One name as stored: NFC, single spaces, no edge whitespace."""
+def clean_name(value: str) -> str:
+    """One name (organization, person, team, role) as stored: NFC, single spaces, no edge
+    whitespace. Every import stores the names of its file this way."""
     return " ".join(unicodedata.normalize("NFC", value).split())
 
 
@@ -36,7 +37,7 @@ def normalize_organizations(values) -> list[str]:
     seen: set[str] = set()
     names: list[str] = []
     for value in values or ():
-        name = clean_organization(str(value))
+        name = clean_name(str(value))
         key = name_key(name)
         if key and key not in seen:
             seen.add(key)
@@ -134,11 +135,6 @@ def home_region(regions) -> str:
     return regions[0] if regions else ""
 
 
-def regions_overlap(a, b) -> bool:
-    """Whether two region lists share any region (the basis of conflict checks)."""
-    return bool(set(a or ()) & set(b or ()))
-
-
 def regions_text(regions) -> str:
     """Region names, comma-joined with the home region first."""
     return ", ".join(region_name(code) or code for code in regions or ())
@@ -161,7 +157,7 @@ def add_regions_fields(form, instance_regions) -> None:
         required=False,
         label="Home region",
         choices=[("", "No home region"), *choices],
-        widget=PickList(single=True, rows=6, label="Home region"),
+        widget=PickOne("Home region", rows=6),
         initial=home_region(instance_regions),
         help_text="Used for grouping and counting. Staff only.",
     )
@@ -205,27 +201,3 @@ def parse_region(text: str) -> str:
 
 def _region_key(text: str) -> str:
     return name_key(text).replace("-", " ").replace("_", " ")
-
-
-__all__ = [
-    "MAX_ORGANIZATIONS",
-    "MAX_REGIONS",
-    "OrganizationsField",
-    "add_regions_fields",
-    "clean_organization",
-    "clean_regions_fields",
-    "home_region",
-    "name_key",
-    "normalize_organizations",
-    "normalize_regions",
-    "organization_keys",
-    "parse_region",
-    "parse_regions",
-    "region_choices",
-    "region_name",
-    "regions_overlap",
-    "regions_text",
-    "split_organizations",
-    "validate_organizations",
-    "validate_regions",
-]

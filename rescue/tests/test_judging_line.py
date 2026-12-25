@@ -1,5 +1,5 @@
 """View-layer tests for the Rescue Line tile-by-tile judge scoring page
-(rescue/judging_line.py). The expected scores are hand-computed from the
+(rescue/judge/views.py). The expected scores are hand-computed from the
 bundled Rescue Line 2026 rules (the arithmetic is in each test). These tests exercise the view's HTTP contract (permission gating,
 locked-run rejection, persisted score/raw_score/judge_log/status) and the
 server-side rebuild of the scorable path from the stored map.
@@ -13,8 +13,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory, UserFactory
-from rescue.judging_line import build_line_path_tiles
 from rescue.models import RescueRun, RunPerson
+from rescue.rules.adapters.line import build_line_path_tiles
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import (

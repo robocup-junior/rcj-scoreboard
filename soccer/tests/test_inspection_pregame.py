@@ -447,7 +447,8 @@ class TestHistoryAndCorrections:
             "inspection:robot_clear",
             kwargs={"slug": stage.league.tournament.slug, "team_pk": team.pk},
         )
-        host_client.post(clear, {"robot": 1, "clear_note": "checked"})
+        inspection = Inspection.objects.get(robot__team=team, occasion=KIND.key(first))
+        host_client.post(clear, {"robot": 1, "inspection": inspection.pk, "clear_note": "checked"})
         # Clearing does not count as the second game's pre-game inspection.
         assert match_needs(second) == ["pregame_inspection"]
         page = host_client.get(

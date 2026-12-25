@@ -2,7 +2,7 @@
   "Not saved" banner for a failed POST. Lists ``form``'s non-field errors,
   then each invalid field linked to its input, then any loose
   ``summary_errors`` strings from hand-built views. Renders nothing when there are none.
-  static/js/error_summary.js focuses it on load so the failure is seen. ``title`` and ``intro``
+  static/js/page_behaviours.js focuses it on load so the failure is seen. ``title`` and ``intro``
   rename it ("Not sent"); a form with fields its page lays out by hand lists them through
   ``form.error_fields`` (every bound field with an error, in page order). ``stale`` marks a
   hand-built view's refusal of a page someone saved meanwhile, as ``form.stale`` does.

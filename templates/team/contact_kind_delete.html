@@ -1,9 +1,8 @@
-{% extends "tournament/_base_confirm.html" %}
-{% load picklist_tags form_extras %}
+{% extends "crud/move_and_delete.html" %}
 
 {% block page_title %}Contact Kinds · {% endblock %}
 {% block tournament_heading %}Contact kinds{% endblock %}
-{% block confirm_heading %}Delete the contact kind {{ kind.name }}{% endblock %}
+{% block confirm_heading %}Delete the contact kind {{ row }}{% endblock %}
 {% block confirm_lead %}
   {% if count %}
     <p><strong>{{ count }} contact{{ count|pluralize }}</strong> on teams {{ count|pluralize:"is,are" }} of this kind. Move {{ count|pluralize:"it,them" }} to another kind first.</p>
@@ -12,14 +11,3 @@
   {% endif %}
 {% endblock %}
 {% block confirm_warning %}The kind goes for good. A message or calendar item that was set to reach only this kind no longer reaches anyone through it{% if count %}; the moved contacts are reached as the kind they move to{% endif %}.{% endblock %}
-{% block confirm_error %}{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endblock %}
-{% block confirm_form_extra %}
-  {% if count %}
-    <div class="mb-3">
-      <div class="form-label">Move them to</div>
-      {% picklist "move_to" others|pairs:"pk,name" selected=others.0.pk single=True label="Move them to" id="move_to" %}
-    </div>
-  {% endif %}
-{% endblock %}
-{% block confirm_submit %}<button type="submit" class="btn btn-danger">{% if count %}Move and delete{% else %}Delete{% endif %}</button>{% endblock %}
-{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

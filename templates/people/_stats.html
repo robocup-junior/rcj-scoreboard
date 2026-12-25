@@ -2,7 +2,7 @@
   Staffing counts: headline numbers, then assignments per role, one table per league.
   Rendered inside the list page and again by the inline-assign endpoint, which posts
   this markup back so an autosave refreshes the numbers without a reload.
-  Context: stats_totals, stats_groups (core.views.people.assignment_stats).
+  Context: stats_totals, stats_groups (core.people.grid.assignment_stats).
 {% endcomment %}
 <div class="d-flex flex-wrap gap-2 mb-3">
   <span class="pill mute">People <strong>{{ stats_totals.volunteers }}</strong></span>

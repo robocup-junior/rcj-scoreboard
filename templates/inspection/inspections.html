@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui static %}
+{% load ui %}
 
 {% block page_title %}Inspection · {% endblock %}
 {% block tournament_heading %}Inspection{% endblock %}
@@ -26,7 +26,7 @@
             {% endfor %}
           </td>
           <td>
-            <span class="pill {% if row.status == 'ok' %}ok{% elif row.status == 'missing' %}mute{% else %}warn{% endif %}" data-row-status="{{ row.status }}">{% if row.status == 'ok' %}passed{% else %}{{ row.status }}{% endif %}</span>
+            <span class="pill {% if row.status == 'ok' %}ok{% elif row.status == 'missing' %}mute{% else %}warn{% endif %}">{% if row.status == 'ok' %}passed{% else %}{{ row.status }}{% endif %}</span>
           </td>
           <td>{% if row.next_occasion %}{{ row.next_occasion.label }}{% if row.need %}<br><span class="muted" data-need>{{ row.need }}</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>

@@ -1,7 +1,8 @@
-"""The audience of an item (P-C20, AUD-5 b): who an event or a mail is for, in one JSON shape.
+"""The audience of an item: who an event or a mail is for.
 
-The tree is the pick list in group mode: every heading is a value. The shape
-(``TeamEvent.audience``; ``EventCategory.default_who`` is the same without ids)::
+``Audience`` is the one object every "who is it for" works with. The database holds its JSON
+(``TeamEvent.audience``, a mail's recipient rule; ``EventCategory.default_who`` is the same
+without ids), read with ``Audience.from_json`` and written with ``to_json``::
 
     {"everyone": false,
      "disciplines": ["soccer"],                # whole disciplines: all three sections of each
@@ -13,150 +14,569 @@ The tree is the pick list in group mode: every heading is a value. The shape
        {"kind": "volunteers", "discipline": null, "all": true}],      # general volunteers
      "people": [user ids]}                      # "Additionally include these people"
 
-``resolve`` turns it into the people reached (distinct, deduplicated by email), ``describe`` into
-the live list's lines, ``tree`` into the options with counts. Nothing here writes. The pick-list
-choices and the live preview are in ``core.audience_choices``, the readers over an event's
-audience in ``core.audience_readers``.
-
 Optional ``"contacts": {discipline: [kinds]}`` says which team contacts a whole discipline (or
-Everyone) tells; the default is both.
+Everyone) tells; the default is all of them.
 
-Optional ``"teams_only": true`` marks an audience carried over from the old scope fields (core
-migration 0055, ``from_scope``, ``from_scope_ids``): there, nothing selected meant every team and
-a discipline meant its teams, never its referees and volunteers. Such an audience keeps reaching
-exactly that: its Everyone and whole disciplines expand to their teams only, and the tree shows it
-as the teams headings, so a save from the tree keeps what it showed.
+Optional ``"teams_only": true`` marks an audience made of scope columns (``Audience.of_scope``):
+there, nothing selected means every team and a discipline means its teams, never its referees and
+volunteers. The tree shows such an audience as the teams headings, so a save from the tree keeps
+what it showed.
 
 ``TeamEvent.audience`` is the source of who an event is for. The scope columns (disciplines,
 leagues, teams, staff referees, staff users) are written from it when the event is saved and stay
-as the record of who it named; readers of who is reached use ``resolve``, ``team_ids``,
-``referee_ids`` and ``user_ids``. An event without an audience (written outside the services)
-reads the audience of its columns (``effective``). These readers are in
-``core.audience_readers``.
+as the record of who it named. An event without an audience (written outside the services) reads
+the audience of its columns: ``effective`` and ``people_reached`` know that rule, ``seen`` gives
+the audience as last published.
 
-The value encoding every tree uses (``from_values`` / ``to_values``)::
+The value encoding of the tree, a pick list where every heading is a value (``from_values`` /
+``to_values``)::
 
     everyone           d:<discipline>          s:<kind>:<discipline>   (kind: teams, referees, volunteers)
     l:<kind>:<league>  t:<team>   r:<referee>  v:<volunteer>   u:<user>
-    c:<discipline>:member|mentor               g:volunteers (general volunteers)
+    c:<discipline>:<contact kind>              g:volunteers (general volunteers)
+
+Nothing here writes. The choices of the tree and its live preview are in
+``core.audience_choices``.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
+
+from core.roles import Sport
+from core.text import counted
 
 DEFAULT_CONTACTS = ("member", "mentor")
 SECTIONS = ("teams", "referees", "volunteers")
-PEOPLE = ("referees", "volunteers")
-DISCIPLINES = ("soccer", "rescue", "onstage")
-#: How the trees list the disciplines (VA-05).
-ORDER = ("rescue", "onstage", "soccer")
 
 
-def discipline_name(discipline: str) -> str:
-    """ "Rescue", "OnStage", "Soccer": the kind of league as people write it."""
-    from core.models import League
+@dataclass(frozen=True)
+class Section:
+    """One heading of an audience. ``None`` for a list means that the stored section does not
+    have it: an unlisted ``contacts`` tells every contact kind, the others name nobody."""
 
-    return League.Type(discipline).label if discipline in League.Type.values else discipline.title()
+    kind: str
+    #: ``None``: the general volunteers, whose role belongs to no league.
+    discipline: str | None
+    all: bool = False
+    people: tuple | None = None
+    leagues: tuple | None = None
+    teams: tuple | None = None
+    contacts: tuple | None = None
+
+    @classmethod
+    def from_json(cls, data: dict) -> Section:
+        lists = {
+            name: tuple(data[name])
+            for name in ("people", "leagues", "teams", "contacts")
+            if data.get(name) is not None
+        }
+        return cls(data.get("kind"), data.get("discipline"), bool(data.get("all")), **lists)
+
+    def to_json(self) -> dict:
+        return {
+            name: list(value) if isinstance(value, tuple) else value
+            for name, value in vars(self).items()
+            if value is not None or name == "discipline"
+        }
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.all or self.leagues or self.teams or self.people)
+
+    def covers(self, directory: Directory) -> set:
+        """The ids of the leagues it stands for; ``{None}`` for the roles with no league."""
+        if not self.all:
+            return {i for i in self.leagues or () if i in directory.leagues}
+        if self.discipline is None:
+            return {None}
+        return {lg.pk for lg in directory.by_discipline.get(self.discipline, ())}
 
 
-def empty() -> dict:
-    return {"everyone": False, "disciplines": [], "sections": [], "people": []}
+@dataclass(frozen=True)
+class Audience:
+    """Who an item is for (see the module docstring). The empty one is nobody."""
 
+    everyone: bool = False
+    disciplines: tuple = ()
+    sections: tuple[Section, ...] = ()
+    people: tuple = ()
+    contacts: dict = field(default_factory=dict)
+    teams_only: bool = False
 
-def from_scope(*, disciplines=(), leagues=(), teams=(), referees=(), users=()) -> dict:
-    """The audience of today's scope fields: nothing selected is everyone; the picked
-    disciplines, leagues (``League`` rows) and teams (``Team`` rows) are team sections; the
-    staff referees and accounts are people."""
-    disciplines = [d for d in disciplines if d]
-    league_rows, team_rows = list(leagues), list(teams)
-    audience = empty()
-    audience["everyone"] = not (disciplines or league_rows or team_rows)
-    audience["disciplines"] = sorted(set(disciplines))
-    if audience["everyone"] or audience["disciplines"]:
-        audience["teams_only"] = True  # the old fields' Everyone was every team (module docs)
-    by_discipline: dict[str, dict] = {}
-    for league in league_rows:
-        by_discipline.setdefault(league.league_type, {"leagues": set(), "teams": set()})[
-            "leagues"
-        ].add(league.pk)
-    for team in team_rows:
-        by_discipline.setdefault(team.league.league_type, {"leagues": set(), "teams": set()})[
-            "teams"
-        ].add(team.pk)
-    for discipline, parts in sorted(by_discipline.items()):
-        if discipline in audience["disciplines"]:
-            continue
-        audience["sections"].append(
-            {
-                "kind": "teams",
-                "discipline": discipline,
-                "all": False,
-                "leagues": sorted(parts["leagues"]),
-                "teams": sorted(parts["teams"]),
-                "contacts": list(DEFAULT_CONTACTS),
-            }
+    # --- The stored JSON ---------------------------------------------------------------
+
+    @classmethod
+    def from_json(cls, data: dict | None) -> Audience:
+        data = data or {}
+        return cls(
+            everyone=bool(data.get("everyone")),
+            disciplines=tuple(data.get("disciplines") or ()),
+            sections=tuple(Section.from_json(sec) for sec in data.get("sections") or ()),
+            people=tuple(data.get("people") or ()),
+            contacts={d: tuple(kinds) for d, kinds in (data.get("contacts") or {}).items()},
+            teams_only=bool(data.get("teams_only")),
         )
-    referee_ids = sorted(r.pk if hasattr(r, "pk") else r for r in referees)
-    if referee_ids:
-        audience["sections"].append(
-            {
-                "kind": "referees",
-                "discipline": "soccer",
-                "all": False,
-                "leagues": [],
-                "people": referee_ids,
-            }
+
+    def to_json(self) -> dict:
+        out = {
+            "everyone": self.everyone,
+            "disciplines": list(self.disciplines),
+            "sections": [sec.to_json() for sec in self.sections],
+            "people": list(self.people),
+        }
+        if self.contacts:
+            out["contacts"] = {d: list(kinds) for d, kinds in self.contacts.items()}
+        if self.teams_only:
+            out["teams_only"] = True
+        return out
+
+    # --- Other ways to say it ----------------------------------------------------------
+
+    @classmethod
+    def of_scope(
+        cls,
+        *,
+        disciplines=(),
+        leagues: dict | None = None,
+        teams: dict | None = None,
+        referees=(),
+        users=(),
+    ) -> Audience:
+        """The audience of scope columns: nothing selected is every team. ``leagues`` and
+        ``teams`` are ``{id: discipline}``, with ``None`` for a row that is gone: it is left out
+        but still keeps the scope from being Everyone. ``referees`` and ``users`` are ids."""
+        leagues, teams = leagues or {}, teams or {}
+        whole = {d for d in disciplines if d}
+        everyone = not (whole or leagues or teams)
+        sections = [
+            Section(
+                "teams",
+                discipline,
+                leagues=tuple(sorted(i for i, d in leagues.items() if d == discipline)),
+                teams=tuple(sorted(i for i, d in teams.items() if d == discipline)),
+                contacts=DEFAULT_CONTACTS,
+            )
+            for discipline in sorted({*leagues.values(), *teams.values()} - whole - {None})
+        ]
+        if referees:
+            sections.append(
+                Section("referees", "soccer", people=tuple(sorted(referees)), leagues=())
+            )
+        return cls(
+            everyone=everyone,
+            disciplines=tuple(sorted(whole)),
+            sections=tuple(sections),
+            people=tuple(sorted(users)),
+            teams_only=bool(everyone or whole),
         )
-    audience["people"] = sorted(u.pk if hasattr(u, "pk") else u for u in users)
-    return audience
+
+    @classmethod
+    def from_values(cls, values, directory: Directory, unknown: list | None = None) -> Audience:
+        """The audience of the tree's ticked values. Unknown or malformed values are dropped
+        (and added to ``unknown``), and so is a league, team, referee or volunteer that is not
+        in ``directory``: one of another tournament."""
+        d = directory
+        everyone, whole, people = False, set(), set()
+        picked: dict[tuple, dict] = {}
+        contacts: dict[str, set] = {}
+
+        def sec(kind, discipline):
+            return picked.setdefault(
+                (kind, discipline),
+                {"all": False, "leagues": set(), "teams": set(), "people": set()},
+            )
+
+        for value in dict.fromkeys(str(v) for v in values or ()):
+            parts = value.split(":")
+            try:
+                number = int(parts[-1])
+            except ValueError:
+                number = None
+            match parts:
+                case ["everyone"]:
+                    everyone = True
+                case ["g", "volunteers"]:
+                    sec("volunteers", None)["all"] = True
+                case ["d", discipline] if discipline in Sport.values:
+                    whole.add(discipline)
+                case ["s", kind, discipline] if kind in SECTIONS and discipline in d.by_discipline:
+                    sec(kind, discipline)["all"] = True
+                case ["l", kind, _] if kind in SECTIONS and number in d.leagues:
+                    sec(kind, d.leagues[number].league_type)["leagues"].add(number)
+                case ["t", _] if number in d.teams:
+                    sec("teams", d.discipline_of_team(number))["teams"].add(number)
+                case ["r", _] if number in d.referees:
+                    sec("referees", "soccer")["people"].add(number)
+                case ["v", _] if number in d.volunteers:
+                    sec("volunteers", None)["people"].add(number)
+                case ["c", discipline, kind] if (
+                    kind in d.contact_kinds and discipline in Sport.values
+                ):
+                    contacts.setdefault(discipline, set()).add(kind)
+                case ["u", _] if number in d.accounts:
+                    people.add(number)
+                case _ if unknown is not None:
+                    unknown.append(value)
+
+        def told(discipline):
+            # Every kind unless the tree says otherwise: no c: value at all is the default.
+            ticked = contacts.get(discipline)
+            return tuple(k for k in d.contact_kinds if ticked is None or k in ticked)
+
+        sections = []
+        for (kind, discipline), found in sorted(
+            picked.items(), key=lambda item: (item[0][0], item[0][1] or "")
+        ):
+            if not any(found.values()):
+                continue
+            teams, general = kind == "teams", discipline is None
+            sections.append(
+                Section(
+                    kind,
+                    discipline,
+                    all=found["all"],
+                    people=None
+                    if teams or (general and not found["people"])
+                    else tuple(sorted(found["people"])),
+                    leagues=None if general else tuple(sorted(found["leagues"])),
+                    teams=tuple(sorted(found["teams"])) if teams else None,
+                    contacts=told(discipline) if teams else None,
+                )
+            )
+        return cls(
+            everyone=everyone,
+            disciplines=tuple(sorted(whole)),
+            sections=tuple(sections),
+            people=tuple(sorted(people)),
+            contacts={
+                discipline: told(discipline)
+                for discipline in contacts
+                if (discipline in whole or (everyone and discipline in d.by_discipline))
+                and told(discipline) != d.contact_kinds
+            },
+        )
+
+    def to_values(self, disciplines=None) -> list[str]:
+        """The tree's ticked values. ``disciplines``, the tournament's, narrows the teams
+        headings of a ``teams_only`` Everyone."""
+        out: list[str] = []
+        if self.teams_only:
+            every = [d for d in Sport.values if disciplines is None or d in disciplines]
+            out += [f"s:teams:{d}" for d in (every if self.everyone else self.disciplines)]
+        else:
+            if self.everyone:
+                out.append("everyone")
+            out += [f"d:{d}" for d in self.disciplines]
+        contacts = dict(self.contacts)
+        for sec in self.sections:
+            if sec.all:
+                general = sec.discipline is None
+                out.append("g:volunteers" if general else f"s:{sec.kind}:{sec.discipline}")
+            out += [f"l:{sec.kind}:{lg}" for lg in sec.leagues or ()]
+            if sec.kind == "teams":
+                out += [f"t:{t}" for t in sec.teams or ()]
+                told = DEFAULT_CONTACTS if sec.contacts is None else sec.contacts
+                contacts.setdefault(sec.discipline, told)
+            else:
+                out += [f"{sec.kind[0]}:{p}" for p in sec.people or ()]
+        for discipline, kinds in sorted(contacts.items()):
+            out += [f"c:{discipline}:{k}" for k in kinds]
+        out += [f"u:{u}" for u in self.people]
+        return list(dict.fromkeys(out))
+
+    @classmethod
+    def from_who(cls, ticks) -> Audience:
+        """The audience of the category page's ticks, without ids: every team of every discipline
+        for the contacts ticked, all referees, all volunteers (and the general ones)."""
+        sections = []
+        told = tuple(k for k, tick in (("member", "teams"), ("mentor", "mentors")) if tick in ticks)
+        if told:
+            sections += [
+                Section("teams", d, all=True, leagues=(), teams=(), contacts=told)
+                for d in Sport.values
+            ]
+        if "referees" in ticks:
+            sections.append(Section("referees", "soccer", all=True))
+        if "volunteers" in ticks:
+            sections += [Section("volunteers", d, all=True) for d in (*Sport.values, None)]
+        return cls(sections=tuple(sections))
+
+    def to_who(self) -> list[str]:
+        """The category page's ticks (the inverse of ``from_who``)."""
+        whole = [sec for sec in self.sections if sec.all]
+        reached = {sec.kind for sec in whole if sec.kind != "teams"}
+        for sec in whole:
+            if sec.kind == "teams":
+                reached.update(DEFAULT_CONTACTS if sec.contacts is None else sec.contacts)
+        ticks = {"member": "teams", "mentor": "mentors"}
+        order = (*DEFAULT_CONTACTS, "referees", "volunteers")
+        return [ticks.get(key, key) for key in order if key in reached]
+
+    # --- What it names -----------------------------------------------------------------
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.everyone or self.disciplines or self.sections or self.people)
+
+    @property
+    def teams(self) -> set:
+        """The teams picked one by one."""
+        return {t for sec in self.sections for t in sec.teams or ()}
+
+    @property
+    def referees(self) -> set:
+        """The referees picked one by one."""
+        return {r for sec in self.sections if sec.kind == "referees" for r in sec.people or ()}
+
+    def groups(self, kinds=SECTIONS) -> tuple[set, set]:
+        """``(disciplines, league ids)`` that its sections of ``kinds`` and its whole disciplines
+        name. Everyone names none."""
+        disciplines, leagues = set(self.disciplines), set()
+        for sec in self.sections:
+            if sec.kind in kinds:
+                leagues.update(sec.leagues or ())
+                if sec.all and sec.discipline:
+                    disciplines.add(sec.discipline)
+        return disciplines, leagues
+
+    def league_ids(self, leagues, kinds=SECTIONS) -> set | None:
+        """The leagues it names, from the tournament's ``leagues``: ``None`` for everyone. The
+        leagues of single teams are added by the caller (that needs the team rows)."""
+        if self.everyone:
+            return None
+        disciplines, ids = self.groups(kinds)
+        return ids | {lg.pk for lg in leagues if lg.league_type in disciplines}
+
+    def team_ids(self, rows) -> set:
+        """The teams it covers, from the tournament's ``(team id, league id, discipline, ...)``
+        rows. Nothing here queries."""
+        disciplines, leagues = self.groups(("teams",))
+        teams = self.teams
+        return {
+            team_id
+            for team_id, league_id, discipline, *_ in rows
+            if self.everyone
+            or team_id in teams
+            or league_id in leagues
+            or discipline in disciplines
+        }
+
+    def columns(self, directory: Directory) -> dict:
+        """The scope columns it is recorded in: ``disciplines`` (codes), ``league_ids`` and
+        ``team_ids`` of the teams part, and the referees and accounts it names. Everyone is the
+        empty scope."""
+        disciplines, leagues, teams = set(), set(), set()
+        if not self.everyone:
+            disciplines, leagues = self.groups(("teams",))
+            teams = self.teams
+        return {
+            "disciplines": sorted(disciplines),
+            "league_ids": sorted(i for i in leagues if i in directory.leagues),
+            "team_ids": sorted(i for i in teams if i in directory.teams),
+            "referee_ids": sorted(i for i in self.referees if i in directory.referees),
+            "user_ids": sorted(set(self.people)),
+        }
+
+    # --- Changed copies ----------------------------------------------------------------
+
+    def narrowed_to(self, team) -> Audience:
+        """Its teams part narrowed to ``team`` alone (the slot of a "one slot per team" batch);
+        the referee and volunteer sections and the named people stay."""
+        discipline = team.league.league_type
+        told = [
+            sec.contacts
+            for sec in self.sections
+            if sec.kind == "teams" and sec.discipline == discipline
+        ]
+        if self.everyone or discipline in self.disciplines:
+            told.append(self.contacts.get(discipline))
+        # Unlisted contacts are every kind there is, as in ``reached``; an explicit list, also an
+        # empty one, stays explicit.
+        if not told:
+            contacts = DEFAULT_CONTACTS
+        elif None in told:
+            contacts = None
+        else:
+            contacts = tuple(sorted({kind for kinds in told for kind in kinds}))
+        own = Section("teams", discipline, leagues=(), teams=(team.pk,), contacts=contacts)
+        kept = [sec for sec in self.sections if sec.kind != "teams"]
+        return Audience(sections=(own, *kept), people=self.people)
+
+    def with_people(self, keys) -> Audience:
+        """It, naming the people of ``keys`` (``SeatPerson.key``) too: whoever runs an item is
+        told about it and has it on their schedule."""
+        users, referees = _split_keys(keys)
+        sections = list(self.sections)
+        if referees:
+            at = next((i for i, sec in enumerate(sections) if sec.kind == "referees"), None)
+            if at is None:
+                at = len(sections)
+                sections.append(Section("referees", "soccer", leagues=()))
+            named = referees.union(sections[at].people or ())
+            sections[at] = replace(sections[at], people=tuple(sorted(named)))
+        people = tuple(sorted(users.union(self.people)))
+        return replace(self, sections=tuple(sections), people=people)
+
+    def without_people(self, keys) -> Audience:
+        """It without the people of ``keys`` (the item's seated people, edited in their own
+        rows); a referee section left naming nobody goes."""
+        users, referees = _split_keys(keys)
+        sections = []
+        for sec in self.sections:
+            if sec.kind == "referees" and sec.people is not None:
+                sec = replace(sec, people=tuple(r for r in sec.people if r not in referees))
+                if sec.is_empty:
+                    continue
+            sections.append(sec)
+        people = tuple(u for u in self.people if u not in users)
+        return replace(self, sections=tuple(sections), people=people)
+
+    # --- Who it reaches ----------------------------------------------------------------
+
+    def reached(self, directory: Directory) -> Recipients:
+        """The people it reaches. Opt-in rules are the notifier's, not this module's."""
+        return self._reached(directory, SECTIONS)
+
+    def people_reached(self, directory: Directory) -> Recipients:
+        """``reached`` without the teams and their contacts: who it keeps busy. An audience of
+        teams only costs no query."""
+        return self._reached(directory, ("referees", "volunteers"))
+
+    def _reached(self, directory: Directory, kinds) -> Recipients:
+        d = directory
+        out = Recipients(d, users=set(self.people))
+        for sec in self._expanded(d, kinds):
+            leagues = sec.covers(d)
+            named = sec.people or ()
+            if sec.kind == "teams":
+                teams = {t for t, (league_id, _) in d.teams.items() if league_id in leagues} | {
+                    t for t in sec.teams or () if t in d.teams
+                }
+                out.teams |= teams
+                told = set(d.contact_kinds)
+                if sec.contacts is not None:
+                    told &= set(sec.contacts)
+                for team_id in teams:
+                    out.team_kinds.setdefault(team_id, set()).update(told)
+                    for email, kind in d.contacts.get(team_id, ()):
+                        if kind in told:
+                            out.contacts[kind].add((team_id, email))
+            elif sec.kind == "referees":
+                out.referees.update(r for r in named if r in d.referees)
+                out.referees.update(
+                    r
+                    for r, eligible in d.referee_leagues.items()
+                    if eligible & leagues and d.referees[r]["active"]
+                )
+            else:
+                out.volunteers.update(v for v in named if v in d.volunteers)
+                out.volunteers.update(
+                    v for v, roles in d.volunteer_leagues.items() if roles & leagues
+                )
+                if sec.all and sec.discipline:
+                    out.users |= d.grants.get(sec.discipline, set())
+        return out
+
+    def _expanded(self, directory: Directory, kinds):
+        """Its sections of ``kinds``, with Everyone and the whole disciplines as sections that
+        cover everything of theirs."""
+        yield from (sec for sec in self.sections if sec.kind in kinds)
+        whole = [kind for kind in kinds if kind == "teams" or not self.teams_only]
+        if not whole or not (self.everyone or self.disciplines):
+            return
+        if self.everyone and "volunteers" in whole:
+            yield Section("volunteers", None, all=True)
+        for discipline in sorted(directory.by_discipline):
+            if self.everyone or discipline in self.disciplines:
+                for kind in whole:
+                    told = self.contacts.get(discipline)
+                    yield Section(kind, discipline, all=True, contacts=told)
+
+
+def _split_keys(keys) -> tuple[set, set]:
+    """``(account ids, referee ids)`` of person keys."""
+    from core.people.service import split_key
+
+    found = [split for key in keys if (split := split_key(key))]
+    return {i for kind, i in found if kind == "user"}, {i for kind, i in found if kind != "user"}
 
 
 @dataclass
 class Recipients:
-    """Who an audience reaches, as ids. ``contacts`` is ``{kind: {(team id, email)}}``."""
+    """Who an audience reaches, as ids of ``directory``."""
 
+    directory: Directory
     teams: set = field(default_factory=set)
     #: ``{team id: {contact kinds told}}``: what the sections that reach a team tell of it.
     team_kinds: dict = field(default_factory=dict)
+    #: ``{kind: {(team id, email)}}``
     contacts: dict = field(
         default_factory=lambda: defaultdict(set, {"member": set(), "mentor": set()})
     )
     referees: set = field(default_factory=set)
     volunteers: set = field(default_factory=set)
     users: set = field(default_factory=set)
-    lines: list = field(default_factory=list)
-    #: ``{volunteer id: lower-cased email}``, so the counts show distinct people.
-    emails: dict = field(default_factory=dict)
+
+    @property
+    def referee_ids(self) -> set:
+        """The referees reached and those linked to an account reached: whom it makes busy."""
+        found = set(self.referees)
+        if self.users or self.volunteers:
+            users = self.users | {self.directory.volunteers[v]["user_id"] for v in self.volunteers}
+            users.discard(None)
+            found |= {pk for pk, r in self.directory.referees.items() if r["user_id"] in users}
+        return found
+
+    @property
+    def user_ids(self) -> set:
+        """The accounts reached: named people, role holders, and the accounts of the referees
+        and volunteers reached."""
+        ids = {self.directory.referees[r]["user_id"] for r in self.referees}
+        ids |= {self.directory.volunteers[v]["user_id"] for v in self.volunteers}
+        return (ids | self.users) - {None}
 
     @property
     def counts(self) -> dict:
-        emails = {e.lower() for kind in self.contacts.values() for _, e in kind}
+        #: Every kind of contact reached, by key: ``{key: distinct addresses}``.
+        by_kind = {kind: len({e for _, e in found}) for kind, found in self.contacts.items()}
+        volunteers = {self.directory.volunteers[v]["email"] or f"#{v}" for v in self.volunteers}
         return {
             "teams": len(self.teams),
-            "members": len({e for _, e in self.contacts["member"]}),
-            "mentors": len({e for _, e in self.contacts["mentor"]}),
-            #: every kind of contact reached, by key: ``{key: distinct addresses}``
-            "by_kind": {k: len({e for _, e in v}) for k, v in self.contacts.items()},
+            "members": by_kind["member"],
+            "mentors": by_kind["mentor"],
+            "by_kind": by_kind,
             "referees": len(self.referees),
-            "volunteers": len({self.emails.get(v) or f"#{v}" for v in self.volunteers}),
+            "volunteers": len(volunteers),  # distinct people
             "people": len(self.users),
-            "addresses": len(emails),
         }
 
-
-def _disciplines(tournament) -> dict[str, list]:
-    out: dict[str, list] = {}
-    for league in tournament.leagues.order_by("order", "abbrev"):
-        out.setdefault(league.league_type, []).append(league)
-    # Rescue, OnStage, Soccer everywhere (VA-05), whatever order the leagues were made in.
-    return {d: out[d] for d in ORDER if d in out} | {d: v for d, v in out.items() if d not in ORDER}
+    @property
+    def lines(self) -> list[str]:
+        """The live list "This will notify: ...": one line per kind of recipient."""
+        c = self.counts
+        lines = []
+        if c["teams"]:
+            told = [counted(c["members"], "member"), counted(c["mentors"], "mentor")]
+            for kind, n in c["by_kind"].items():
+                if n and kind not in DEFAULT_CONTACTS:
+                    name = self.directory.contact_names.get(kind, kind).lower()
+                    told.append(counted(n, f"{name} contact"))
+            lines.append(f"{counted(c['teams'], 'team')} ({', '.join(told)})")
+        if c["referees"]:
+            lines.append(counted(c["referees"], "referee"))
+        if c["volunteers"]:
+            lines.append(counted(c["volunteers"], "volunteer"))
+        if c["people"]:
+            who = "person or role holder" if c["people"] == 1 else "people or role holders"
+            lines.append(f"{c['people']} named {who}")
+        return lines
 
 
 class Directory:
-    """The people and groups of one tournament, read once and shared by every ``resolve`` call
+    """The people and groups of one tournament, read once and shared by every audience
     of a page or a notification pass: an event list costs the same queries as one event."""
 
     def __init__(self, tournament):
@@ -164,7 +584,12 @@ class Directory:
 
     @cached_property
     def by_discipline(self) -> dict[str, list]:
-        return _disciplines(self.tournament)
+        """``{discipline: [league]}``: Rescue, OnStage, Soccer, whatever order the leagues were
+        made in."""
+        out: dict[str, list] = {}
+        for league in self.tournament.leagues.order_by("order", "abbrev"):
+            out.setdefault(league.league_type, []).append(league)
+        return {d: out[d] for d in sorted(out, key=Sport.ordered().index)}
 
     @cached_property
     def leagues(self) -> dict:
@@ -182,9 +607,17 @@ class Directory:
             ).values_list("pk", "league_id", "name")
         }
 
+    def discipline_of_league(self, league_id) -> str | None:
+        """``None`` for a league the tournament does not have (any more)."""
+        league = self.leagues.get(league_id)
+        return league.league_type if league else None
+
+    def discipline_of_team(self, team_id) -> str | None:
+        return self.discipline_of_league(self.teams[team_id][0]) if team_id in self.teams else None
+
     @cached_property
     def contact_kinds(self) -> tuple[str, ...]:
-        """The keys of the tournament's contact kinds, in order (TP-12 b): Member and Mentor
+        """The keys of the tournament's contact kinds, in order: Member and Mentor
         and any a host added. What a section without an explicit ``contacts`` list tells."""
         from core.teams import contact_kinds
 
@@ -307,386 +740,61 @@ class Directory:
         return ids
 
 
-def resolve(
-    tournament,
-    audience: dict | None,
-    directory: Directory | None = None,
-    parts: tuple = SECTIONS,
-) -> Recipients:
-    """The people the audience reaches. Opt-in rules are the notifier's, not this module's.
-
-    Pass one ``directory`` to resolve many audiences of a tournament without new queries.
-    ``parts`` limits the sections read (a busy-time reader needs no team contacts)."""
-    d = directory or Directory(tournament)
-    a = audience or empty()
-    by_discipline = d.by_discipline
-    out = Recipients()
-    league_ids = d.leagues
-    # Expand "everyone" and whole disciplines into sections that cover everything.
-    sections = list(a.get("sections", []))
-    wanted = set(a.get("disciplines", []))
-    teams_only = bool(a.get("teams_only"))  # carried over from the old scope fields
-    if a.get("everyone"):
-        wanted |= set(by_discipline)
-        if not teams_only:
-            sections.append({"kind": "volunteers", "discipline": None, "all": True})
-    kinds_of = a.get("contacts") or {}
-    for discipline in sorted(wanted & set(by_discipline)):
-        sections.append(
-            {
-                "kind": "teams",
-                "discipline": discipline,
-                "all": True,
-                "contacts": list(kinds_of.get(discipline, d.contact_kinds)),
-            }
-        )
-        if not teams_only:
-            sections += [
-                {"kind": "referees", "discipline": discipline, "all": True},
-                {"kind": "volunteers", "discipline": discipline, "all": True},
-            ]
-    for sec in sections:
-        kind, discipline = sec.get("kind"), sec.get("discipline")
-        if kind not in parts:
-            continue
-        leagues_here = [lg.pk for lg in by_discipline.get(discipline, [])]
-        picked = (
-            set(leagues_here)
-            if sec.get("all")
-            else {i for i in sec.get("leagues", []) if i in league_ids}
-        )
-        if kind == "teams":
-            teams = {t for t, (lg, _) in d.teams.items() if lg in picked} | {
-                t for t in sec.get("teams", []) if t in d.teams
-            }
-            out.teams |= teams
-            kinds = [k for k in sec.get("contacts", d.contact_kinds) if k in d.contact_kinds]
-            for team_id in teams:
-                out.team_kinds.setdefault(team_id, set()).update(kinds)
-                for email, ckind in d.contacts.get(team_id, ()):
-                    if ckind in kinds:
-                        out.contacts[ckind].add((team_id, email))
-        elif kind == "referees":
-            ids = {i for i in sec.get("people", []) if i in d.referees}
-            ids |= {
-                r
-                for r, leagues in d.referee_leagues.items()
-                if leagues & picked and d.referees[r]["active"]
-            }
-            out.referees |= ids
-        elif kind == "volunteers":
-            if discipline is None:  # general volunteers: roles with no league
-                vols = (
-                    {v for v, leagues in d.volunteer_leagues.items() if None in leagues}
-                    if sec.get("all")
-                    else set()
-                )
-            else:
-                vols = {v for v, leagues in d.volunteer_leagues.items() if leagues & picked}
-                if sec.get("all"):
-                    out.users |= d.grants.get(discipline, set())
-            vols |= {v for v in sec.get("people", []) if v in d.volunteers}
-            out.volunteers |= vols
-    out.users |= set(a.get("people", []))
-    out.emails = {v: d.volunteers[v]["email"] for v in out.volunteers}
-    out.lines = describe(tournament, out, a, lambda: d.contact_names)
-    return out
+# --- The audience of an event ---------------------------------------------------------------
 
 
-def _contact_counts(names_of, counts: dict) -> str:
-    """ "3 members, 2 mentors", then one more part for each other kind that reached someone."""
-    members, mentors = counts["members"], counts["mentors"]
-    text = f"{members} member{'s' if members != 1 else ''}, {mentors} mentor{'s' if mentors != 1 else ''}"
-    for key, number in counts["by_kind"].items():
-        if key in ("member", "mentor") or not number:
-            continue
-        # The names are read only when another kind reached someone: no query otherwise.
-        text += f", {number} {names_of().get(key, key).lower()} contact{'s' if number != 1 else ''}"
-    return text
+def effective(event) -> Audience:
+    """The audience of an event: the stored one, else that of its scope columns (an event
+    written outside the services)."""
+    if event.audience:
+        return Audience.from_json(event.audience)
+    return of_columns(event) if event.pk else Audience()
 
 
-def describe(
-    tournament, recipients: Recipients, audience: dict | None = None, names_of=None
-) -> list[str]:
-    """The live list: "This will notify: ..." as one line per kind of recipient."""
-    from core.teams import contact_kinds
+def of_columns(event) -> Audience:
+    """The audience of a saved event's scope columns, whatever audience it stores."""
+    from django.db.models import prefetch_related_objects
 
-    names_of = names_of or (lambda: contact_kinds.name_map(tournament))
-    c = recipients.counts
-    lines = []
-    if c["teams"]:
-        lines.append(
-            f"{c['teams']} team{'s' if c['teams'] != 1 else ''} ({_contact_counts(names_of, c)})"
-        )
-    if c["referees"]:
-        lines.append(f"{c['referees']} referee{'s' if c['referees'] != 1 else ''}")
-    if c["volunteers"]:
-        lines.append(f"{c['volunteers']} volunteer{'s' if c['volunteers'] != 1 else ''}")
-    if c["people"]:
-        lines.append(
-            f"{c['people']} named {'person' if c['people'] == 1 else 'people'} or role holder{'s' if c['people'] != 1 else ''}"
-        )
-    return lines
-
-
-def tree(tournament) -> list[dict]:
-    """The options with counts: per discipline its three sections and the leagues under them,
-    plus Everyone and General Volunteers (the volunteers of no league) at the top."""
-    from core.models import Team
-    from core.people.models import Person, RoleAssignment
-    from soccer.models import RefereeLeagueEligibility
-
-    by_discipline = _disciplines(tournament)
-    teams = {}
-    for league_id in Team.objects.filter(league__tournament=tournament).values_list(
-        "league_id", flat=True
-    ):
-        teams[league_id] = teams.get(league_id, 0) + 1
-    refs: dict[int, set] = {}
-    for league_id, referee_id in RefereeLeagueEligibility.objects.filter(
-        league__tournament=tournament, referee__active=True
-    ).values_list("league_id", "referee_id"):
-        refs.setdefault(league_id, set()).add(referee_id)
-    vols: dict = {}
-    for league_id, volunteer_id in RoleAssignment.objects.filter(
-        role__tournament=tournament, person__status=Person.Status.APPROVED, role__permission=""
-    ).values_list("role__league_id", "person_id"):
-        vols.setdefault(league_id, set()).add(volunteer_id)
-    out = [{"id": "everyone", "label": "Everyone in the tournament", "children": []}]
-    for discipline, leagues in by_discipline.items():
-        node = {
-            "id": f"discipline:{discipline}",
-            "label": discipline_name(discipline),
-            "children": [],
-        }
-        node["children"].append(
-            {
-                "id": f"teams:{discipline}",
-                "label": f"{discipline_name(discipline)} teams",
-                "contacts": list(DEFAULT_CONTACTS),
-                "children": [
-                    {
-                        "id": f"league:{lg.pk}",
-                        "label": f"{lg.name} ({lg.abbrev})",
-                        "count": teams.get(lg.pk, 0),
-                    }
-                    for lg in leagues
-                ],
-            }
-        )
-        if discipline == "soccer":  # referees are a soccer model
-            node["children"].append(
-                {
-                    "id": f"referees:{discipline}",
-                    "label": f"{discipline_name(discipline)} referees",
-                    "children": [
-                        {
-                            "id": f"referee-league:{lg.pk}",
-                            "label": f"{lg.name} ({lg.abbrev})",
-                            "count": len(refs.get(lg.pk, ())),
-                        }
-                        for lg in leagues
-                    ],
-                }
-            )
-        node["children"].append(
-            {
-                "id": f"volunteers:{discipline}",
-                "label": f"{discipline_name(discipline)} volunteers",
-                "children": [
-                    {
-                        "id": f"volunteer-league:{lg.pk}",
-                        "label": f"{lg.name} ({lg.abbrev})",
-                        "count": len(vols.get(lg.pk, ())),
-                    }
-                    for lg in leagues
-                ],
-            }
-        )
-        out.append(node)
-    out.append(
-        {
-            "id": "volunteers:general",
-            "label": "General Volunteers",
-            "count": len(vols.get(None, ())),
-        }
+    prefetch_related_objects([event], "teams__league")
+    return Audience.of_scope(
+        disciplines=event.discipline_list,
+        leagues={league.pk: league.league_type for league in event.leagues.all()},
+        teams={team.pk: team.league.league_type for team in event.teams.all()},
+        referees={referee.pk for referee in event.staff_referees.all()},
+        users={user.pk for user in event.staff_users.all()},
     )
-    return out
 
 
-# --- The value encoding of the trees --------------------------------------------------------
+def people_reached(event, directory: Directory) -> Recipients:
+    """The people an event keeps busy and tells, without its teams. Of an event with scope
+    columns only that is whom it names: reading them needs no team or league rows."""
+    if event.audience or not event.pk:
+        return Audience.from_json(event.audience).people_reached(directory)
+    return Audience.of_scope(
+        referees={referee.pk for referee in event.staff_referees.all()},
+        users={user.pk for user in event.staff_users.all()},
+    ).people_reached(directory)
 
 
-def to_values(audience: dict | None, disciplines=None) -> list[str]:
-    """The tree's ticked values for an audience (see the module docstring). ``disciplines``, the
-    tournament's, narrows the teams headings of an old-scope Everyone (``teams_only``)."""
-    a = audience or empty()
-    out: list[str] = []
-    if a.get("teams_only"):
-        # Carried over from the old scope fields: their teams headings, not Everyone.
-        every = DISCIPLINES if disciplines is None else [d for d in DISCIPLINES if d in disciplines]
-        wide = every if a.get("everyone") else a.get("disciplines", [])
-        out += [f"s:teams:{d}" for d in wide]
+def seen(event, directory: Directory | None) -> Audience:
+    """The audience as people saw it at the last Publish: the snapshot's, else that of the
+    snapshot's scope and people (only this reads ``directory``: a snapshot from before events had
+    an audience), else the event's own (never published). The people seated on it now are always
+    in: seats are staff information kept out of the snapshot (``TeamEvent.publish_snapshot``),
+    but whoever runs an item is told about it."""
+    snap = event.published_snapshot
+    if snap is None:
+        return effective(event)
+    if snap.get("audience"):
+        published = Audience.from_json(snap["audience"])
     else:
-        if a.get("everyone"):
-            out.append("everyone")
-        out += [f"d:{d}" for d in a.get("disciplines", [])]
-    contacts: dict[str, list] = {d: list(k) for d, k in (a.get("contacts") or {}).items()}
-    for sec in a.get("sections", []):
-        kind, discipline = sec.get("kind"), sec.get("discipline")
-        if kind == "volunteers" and discipline is None:
-            if sec.get("all"):
-                out.append("g:volunteers")
-            out += [f"v:{v}" for v in sec.get("people", [])]
-            continue
-        if sec.get("all"):
-            out.append(f"s:{kind}:{discipline}")
-        out += [f"l:{kind}:{lg}" for lg in sec.get("leagues", [])]
-        if kind == "teams":
-            out += [f"t:{t}" for t in sec.get("teams", [])]
-            contacts.setdefault(discipline, list(sec.get("contacts", DEFAULT_CONTACTS)))
-        elif kind == "referees":
-            out += [f"r:{r}" for r in sec.get("people", [])]
-        elif kind == "volunteers":
-            out += [f"v:{v}" for v in sec.get("people", [])]
-    for discipline, kinds in sorted(contacts.items()):
-        out += [f"c:{discipline}:{k}" for k in kinds]
-    out += [f"u:{u}" for u in a.get("people", [])]
-    return list(dict.fromkeys(out))
-
-
-def from_values(
-    values, tournament=None, directory: Directory | None = None, unknown: list | None = None
-) -> dict:
-    """The audience of the ticked values. Unknown or malformed values are dropped, and so is a
-    league, team, referee or volunteer of another tournament (the directory knows only this
-    tournament's)."""
-    d = directory or Directory(tournament)
-    audience = empty()
-    secs: dict[tuple, dict] = {}
-    contacts: dict[str, list] = {}
-    people: set[int] = set()
-
-    def sec(kind, discipline):
-        found = secs.get((kind, discipline))
-        if found is None:
-            found = {"kind": kind, "discipline": discipline, "all": False, "people": set()}
-            if kind == "teams":
-                found.update(leagues=set(), teams=set())
-            elif discipline is not None:
-                found["leagues"] = set()
-            secs[(kind, discipline)] = found
-        return found
-
-    for value in dict.fromkeys(str(v) for v in values or ()):
-        parts = value.split(":")
-        try:
-            number = int(parts[-1]) if len(parts) > 1 else None
-        except ValueError:
-            number = None
-        kind = parts[1] if len(parts) > 1 else None
-        if value == "everyone":
-            audience["everyone"] = True
-        elif value == "g:volunteers":
-            sec("volunteers", None)["all"] = True
-        elif parts[0] == "d" and len(parts) == 2 and kind in DISCIPLINES:
-            audience["disciplines"].append(kind)
-        elif (
-            parts[0] == "s" and len(parts) == 3 and kind in SECTIONS and parts[2] in d.by_discipline
-        ):
-            sec(kind, parts[2])["all"] = True
-        elif parts[0] == "l" and len(parts) == 3 and kind in SECTIONS and number in d.leagues:
-            sec(kind, d.leagues[number].league_type)["leagues"].add(number)
-        elif parts[0] == "t" and len(parts) == 2 and number in d.teams:
-            sec("teams", d.leagues[d.teams[number][0]].league_type)["teams"].add(number)
-        elif parts[0] == "r" and len(parts) == 2 and number in d.referees:
-            sec("referees", "soccer")["people"].add(number)
-        elif parts[0] == "v" and len(parts) == 2 and number in d.volunteers:
-            sec("volunteers", None)["people"].add(number)
-        elif (
-            parts[0] == "c"
-            and len(parts) == 3
-            and parts[2] in d.contact_kinds
-            and kind in DISCIPLINES
-        ):
-            contacts.setdefault(kind, []).append(parts[2])
-        elif parts[0] == "u" and len(parts) == 2 and number in d.accounts:
-            people.add(number)
-        elif unknown is not None:
-            unknown.append(value)
-    audience["disciplines"] = sorted(set(audience["disciplines"]))
-    covered = set(audience["disciplines"]) | (
-        set(d.by_discipline) if audience["everyone"] else set()
-    )
-    for discipline in set(contacts) | {disc for (kind, disc) in secs if kind == "teams"}:
-        # Both kinds unless the tree says otherwise ("no c: values at all" is the default).
-        kinds = [k for k in d.contact_kinds if k in contacts.get(discipline, d.contact_kinds)]
-        if ("teams", discipline) in secs:
-            secs[("teams", discipline)]["contacts"] = kinds
-        if discipline in covered and kinds != list(d.contact_kinds):
-            audience.setdefault("contacts", {})[discipline] = kinds
-    out = []
-    for key in sorted(secs, key=lambda k: (k[0], k[1] or "")):
-        found = secs[key]
-        for name in ("leagues", "teams", "people"):
-            if name in found:
-                found[name] = sorted(found[name])
-        if not (found["all"] or found.get("leagues") or found.get("teams") or found["people"]):
-            continue
-        if found["kind"] == "teams" or (found["discipline"] is None and not found["people"]):
-            found.pop("people")
-        out.append(found)
-    audience["sections"] = out
-    audience["people"] = sorted(people)
-    return audience
-
-
-# --- The category defaults: the audience without ids -----------------------------------------
-
-
-def from_who(values) -> dict:
-    """The audience of the category page's ticks, without ids: every team of every discipline
-    for the contacts ticked, all referees, all volunteers (and the general ones)."""
-    values = set(values or ())
-    a = empty()
-    contacts = [k for k, tick in (("member", "teams"), ("mentor", "mentors")) if tick in values]
-    if contacts:
-        for discipline in DISCIPLINES:
-            a["sections"].append(
-                {
-                    "kind": "teams",
-                    "discipline": discipline,
-                    "all": True,
-                    "leagues": [],
-                    "teams": [],
-                    "contacts": contacts,
-                }
-            )
-    if "referees" in values:
-        a["sections"].append({"kind": "referees", "discipline": "soccer", "all": True})
-    if "volunteers" in values:
-        for discipline in DISCIPLINES:
-            a["sections"].append({"kind": "volunteers", "discipline": discipline, "all": True})
-        a["sections"].append({"kind": "volunteers", "discipline": None, "all": True})
-    return a
-
-
-def to_who(audience: dict | None) -> list[str]:
-    """The category page's ticks of a default audience (the inverse of ``from_who``)."""
-    ticks = []
-    contacts = {
-        k
-        for sec in (audience or {}).get("sections", ())
-        if sec.get("kind") == "teams" and sec.get("all")
-        for k in sec.get("contacts", DEFAULT_CONTACTS)
-    }
-    if "member" in contacts:
-        ticks.append("teams")
-    if "mentor" in contacts:
-        ticks.append("mentors")
-    kinds = {sec.get("kind") for sec in (audience or {}).get("sections", ()) if sec.get("all")}
-    if "referees" in kinds:
-        ticks.append("referees")
-    if "volunteers" in kinds:
-        ticks.append("volunteers")
-    return ticks
+        scope, people = snap.get("scope") or {}, snap.get("people") or {}
+        published = Audience.of_scope(
+            disciplines=scope.get("disciplines", ()),
+            leagues={i: directory.discipline_of_league(i) for i in scope.get("leagues", ())},
+            teams={i: directory.discipline_of_team(i) for i in scope.get("teams", ())},
+            referees=people.get("referees", ()),
+            users=people.get("users", ()),
+        )
+    seated = event.seat_keys()
+    return published.with_people(seated) if seated else published

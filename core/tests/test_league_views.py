@@ -21,7 +21,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from inspection.models import LeagueInspection
-from soccer.fixtures import generate_round_robin, generate_single_elim, generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -200,7 +200,7 @@ def test_the_add_league_form_offers_standard_leagues_once(host_client, tournamen
     assert question < text.index('value="soccer_vision"')  # "Start from" follows the answer
     # Each answer offers only its own standard leagues, shown with it, and keeps the answer when
     # "Own league (empty)" reloads the form.
-    soccer = text[text.index("data-league-type-soccer-config data-pl-no-submit") :]
+    soccer = text[text.index('data-reveal-value="soccer" data-reveal-disable data-pl-no-submit') :]
     soccer = soccer[: soccer.index('id="id_template_soccer_help"')]
     assert 'value="soccer_vision"' in soccer and "rescue_maze" not in soccer
     assert '<input type="hidden" name="league_type" value="soccer" form="league-template">' in (
@@ -379,7 +379,7 @@ def test_detail_page_of_a_soccer_and_a_rescue_league(client_for, tournament, lea
     # W-31: once fixtures exist the top-level row action reads "All matches".
     for _ in range(2):
         StageEntryFactory(stage=groups)
-    generate_round_robin(groups)
+    generate_fixtures(groups)
     assert f'href="{entries_url}">All matches</a>' in host.get(url).content.decode()
 
     # A rescue stage has no empty "More" menu and links to the Rescue stage page.
@@ -495,12 +495,6 @@ def test_up_next_panel(client_for, public_tournament, stage, monkeypatch):
 
 # --- detail: per-stage fixture summary --------------------------------------
 
-_GENERATORS = {
-    STAGE_TYPE_ROUND_ROBIN: generate_round_robin,
-    STAGE_TYPE_SINGLE_ELIM: generate_single_elim,
-    STAGE_TYPE_SWISS: generate_swiss_round,
-}
-
 
 @pytest.fixture
 def fixture_league(public_tournament, league):
@@ -512,7 +506,7 @@ def _stage_with_fixtures(league, stage_type, teams, **config):
     SoccerStageConfigFactory(stage=stage, **{"third_place_match": False, **config})
     for _ in range(teams):
         StageEntryFactory(stage=stage)
-    _GENERATORS[stage_type](stage)
+    generate_fixtures(stage)
     return stage
 
 
@@ -708,7 +702,7 @@ def test_swiss_offers_its_next_round_until_every_round_is_reported(client_for, f
     assert _steps(response) == {"Swiss": ("swiss_round", "Generate round 2 of 3"), "Finals": None}
     assert "Advance to Finals now" in response.content.decode()
 
-    generate_swiss_round(stage)  # round 2 in progress: no next step
+    generate_fixtures(stage)  # round 2 in progress: no next step
     response = host.get(url)
     body = response.content.decode()
     assert _steps(response) == {"Swiss": None, "Finals": None}
@@ -716,7 +710,7 @@ def test_swiss_offers_its_next_round_until_every_round_is_reported(client_for, f
     assert "4 of 6 matches · round 2 of 3" in body
 
     _report_all(stage)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     _report_all(stage)
     response = host.get(url)
     body = response.content.decode()

@@ -12,11 +12,11 @@ from django.utils import timezone
 
 from core.models import PlaceOverride
 from core.roles import Cap
-from core.standings_pdf.tables import standings_tables
+from core.standings_pdf.views import standings_tables
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueOverallOverride, RescueRun
-from rescue.place_overrides import apply
+from rescue.place_overrides import OverallPlaces
 from rescue.ranking import compute_ranking
 from rescue.ranking_overall import OverallRow, compute_overall
 from rescue.tests.factories import RescueRunFactory
@@ -178,7 +178,7 @@ def test_the_stage_place_is_set_on_the_runs_tab_audited_and_shown_on_the_stage_r
     assert _bravo_first(page)
     assert "(overridden, computed 2)" in _stage_page(committee, world, "rescue:stage_ranking_print")
     # Neither the stage's computed ranking nor the Overall moves.
-    assert [r.team.name for r in compute_ranking(stage)[0]] == ["Alpha", "Bravo"]
+    assert [r.team.name for r in compute_ranking(stage).rows] == ["Alpha", "Bravo"]
     assert not RescueOverallOverride.objects.exists()
     assert [r.team.name for r in compute_overall(world["league"]).rows] == ["Alpha", "Bravo"]
 
@@ -243,9 +243,12 @@ def test_only_the_committee_and_the_host_override_and_an_archived_tournament_ref
 
 
 def test_a_place_set_by_hand_goes_before_a_computed_one_and_places_an_unranked_team():
-    first, second, unranked = (OverallRow(team=TeamFactory.build(pk=pk)) for pk in (1, 2, 3))
+    first, second, unranked = (OverallRow(team=TeamFactory()) for _ in range(3))
     first.rank, second.rank = 1, 2
-    rows = apply([first, second, unranked], {3: (1, "late document")})
+    places = OverallPlaces(unranked.team.league)
+    places.set(unranked.team, 1, "late document", None)
+    rows = [first, second, unranked]
+    places.apply(rows)
     assert rows == [unranked, first, second]
     assert (unranked.rank, unranked.computed_place, unranked.override_reason) == (
         1,

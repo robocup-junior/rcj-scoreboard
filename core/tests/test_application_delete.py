@@ -13,7 +13,6 @@ from django.utils import timezone
 from core.models import ApplicationMarker, PendingToast, User
 from core.people.models import Person, PersonAvailability, RoleAssignment
 from core.people.retract import (
-    BLOCKS_DELETION,
     DELETED_WITH_APPLICATION,
     RetractRefused,
     delete_application,
@@ -423,6 +422,14 @@ def test_the_collector_labels_name_the_models_it_would_null_out(tour):
 # -- every table that points at a person or a referee is classified -------------------------------
 
 
+#: Tables that point at a person or a referee and that BLOCK the deletion: recorded work.
+#: ``soccer.MatchReferee`` is the referee's seat on a match: seats on matches not played (a
+#: cancelled one too) are released first, one on a played match stays and the collector refuses
+#: (it is ``PROTECT``). For a check-in on site and a collected food voucher ``helped`` refuses
+#: first, the collector would too.
+BLOCKS_DELETION = frozenset({"soccer.MatchReferee", "core.Checkin", "core.VoucherIssue"})
+
+
 def _tables_below(*roots):
     """Every model that points at one of ``roots`` (a foreign key, a one-to-one field or an
     automatic many-to-many table) or at a model that is deleted with them."""
@@ -444,12 +451,12 @@ def _tables_below(*roots):
 def test_every_table_pointing_at_a_person_or_referee_is_classified():
     """A new table that points at a person or a referee must say whether deleting an application
     deletes it (``DELETED_WITH_APPLICATION``) or whether it is recorded work that blocks the
-    deletion (``BLOCKS_DELETION``): ``core.people.retract`` decides from these two lists."""
+    deletion (``BLOCKS_DELETION``)."""
     person, referee = apps.get_model("core.Person"), apps.get_model("soccer.Referee")
     unclassified = _tables_below(person, referee) - DELETED_WITH_APPLICATION - BLOCKS_DELETION
     assert not unclassified, (
-        f"classify {sorted(unclassified)} in core/people/retract.py: deleted with the "
-        "application, or blocks it"
+        f"classify {sorted(unclassified)}: deleted with the application "
+        "(core/people/retract.py), or blocks it (BLOCKS_DELETION)"
     )
     for label in DELETED_WITH_APPLICATION | BLOCKS_DELETION:
         assert apps.get_model(label)

@@ -12,7 +12,12 @@ from soccer.models import MatchReferee, Referee
 from soccer.models.referee import EXPERIENCED_LEVEL
 from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import RefereeFactory
-from soccer.tests.scheduling_helpers import eligible_referee, open_field, pending_match
+from soccer.tests.scheduling_helpers import (
+    eligible_referee,
+    open_field,
+    pending_match,
+    with_referees,
+)
 from tests.facets import cases, facet
 from tests.helpers import give_permission
 
@@ -76,7 +81,7 @@ def facet_greedy_prefers_fewer_matches_then_higher_experience(tournament, league
     junior = eligible_referee(league, experience_level=Decimal("1"))
     unrated = eligible_referee(league)
     first, second, third = (pending_match(stage) for _ in range(3))
-    scheduling.autoplace_stage(stage, n_referees_per_match=1)
+    scheduling.autoplace_stage(with_referees(stage, 1))
     # Equal workload on ordinary matches: the least experienced goes first, so the
     # experienced stay free for knockout matches. Then those with fewer matches.
     assert [_assigned(m) for m in (first, second, third)] == [
@@ -92,7 +97,7 @@ def facet_main_referee_is_the_most_experienced_of_those_picked(tournament, leagu
     expert = eligible_referee(league, experience_level=Decimal("4"))
     eligible_referee(league, experience_level=Decimal("2"))
     match = pending_match(stage)
-    scheduling.autoplace_stage(stage, n_referees_per_match=3)
+    scheduling.autoplace_stage(with_referees(stage, 3))
     main = MatchReferee.objects.get(match=match, role=MatchReferee.Role.MAIN)
     assert main.referee == expert
     assert MatchReferee.objects.filter(match=match).count() == 3

@@ -4,6 +4,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import StageEntry
+from core.publish.bar import match_changes
 from core.roles import Cap
 from core.setup.todo import TodoContext, league_todo, next_step
 from core.teams.reach import attach_reach
@@ -133,7 +134,7 @@ class StageProgressView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
             ),
             # Matches added to a published round wait for "Publish this one too?".
             prompts=publishing.pending_prompts(stage) if can_schedule else [],
-            changes_count=publishing.changed_count(self.tournament, stage=stage)
+            changes_count=match_changes(self.tournament, [stage.league_id])[0].get(stage.pk, 0)
             if can_schedule
             else 0,
             # The one primary action, from the to-do engine (#386).

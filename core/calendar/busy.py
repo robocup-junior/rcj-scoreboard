@@ -5,7 +5,7 @@ builds auto-place's and the hand edit's occupancy from it), moving a run (the ru
 team and judges), and saving or placing a calendar item (the item's locations, teams and seated
 people). The league rules on top (rest, maps, judge lines, how loud each warning is) stay with
 each check. Calendar items themselves are read by ``core.team_events.service``
-(``field_event_spans``, ``seats_overlapping``).
+(``event_spans``, ``seats_overlapping``).
 """
 
 from __future__ import annotations
@@ -35,15 +35,6 @@ class Hold:
 
     def clashes(self, start, end) -> bool:
         return self.start < end and start < self.end
-
-
-def holding_matches(matches):
-    """``matches`` (a ``Match`` queryset) without the ones that hold nothing: a cancelled or
-    withdrawn match keeps no location, team or person busy. ``holds``, the auto-place preload,
-    the shift preview and the schedule scan all read the rule here."""
-    from soccer.models import Match
-
-    return matches.exclude(status__in=[Match.Status.CANCELLED, Match.Status.WITHDRAWN_FORFEIT])
 
 
 def holds(
@@ -83,14 +74,12 @@ def holds(
             qs = qs.filter(finish__gt=start)
         return qs
 
-    matches = holding_matches(
-        window(
-            Match.objects.filter(
-                stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
-            ),
-            "scheduled_start",
-            match_finish_expression(),
-        )
+    matches = window(
+        Match.objects.holding_a_slot().filter(
+            stage__league__tournament=tournament, scheduled_start__isnull=False, is_bye=False
+        ),
+        "scheduled_start",
+        match_finish_expression(),
     ).exclude(pk__in=list(exclude_matches))
     if not everything:
         matches = matches.filter(

@@ -8,7 +8,7 @@ from core.tests.factories import TeamFactory
 from soccer.models import FieldAvailability
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
 from soccer.tests.calendar_moves_helpers import run_variants
-from soccer.tests.scheduling_helpers import at, pending_match
+from soccer.tests.scheduling_helpers import at, pending_match, with_referees
 from soccer.tests.team_event_scheduling_helpers import event, start_of
 from soccer.tests.team_event_scheduling_helpers import setup as setup
 
@@ -34,8 +34,8 @@ def _ordinary_event_respects_its_scheduling_label_in_both_passes(setup, scope, s
         scheduling=scheduling,
     )
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))
-    prediction = predict_autoplace(stage, n_referees_per_match=0)
-    report = autoplace_stage(stage, n_referees_per_match=0)
+    prediction = predict_autoplace(with_referees(stage, 0))
+    report = autoplace_stage(with_referees(stage, 0))
     allowed = scheduling in ("try", "info")
     assert prediction.placed_count == report.placed_count == int(allowed)
     assert start_of(match) == (at(tournament, 9) if allowed else None)
@@ -56,7 +56,7 @@ def _first_pass_prefers_a_free_slot_to_an_ordinary_try_event(setup, scope):
         scheduling="try",
     )
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))
-    report = autoplace_stage(stage, n_referees_per_match=0)
+    report = autoplace_stage(with_referees(stage, 0))
     assert start_of(match) == at(tournament, 9, 25)
     assert not any(p.warnings for p in report.placed)
 

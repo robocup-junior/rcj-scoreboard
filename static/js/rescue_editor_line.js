@@ -1,7 +1,6 @@
 /*
  * Placing on a Line map document: tiles from the tile set, turning and mirroring them, elements, the
- * start tile and walls. The twin of rescue/maps/line_placement.py
- * (same rules, same sentences), proven on rescue/tests/fixtures/line_placement.json.
+ * start tile and walls. Tested on rescue/tests/fixtures/line_placement.json.
  *
  * A palette design is what the editor offers from the tile set: the design as the server reads it
  * (`edges`, `routes` and `paths` already worked out from its shapes), `id` the key the document keeps
@@ -176,39 +175,13 @@
     else doc.elements.splice(doc.elements.indexOf(element), 1);
   }
 
-  // --- walls ----------------------------------------------------------------------------------
-
-  // Whether a wall is drawn on the edge (the field's border is no wall of a Line map).
-  function hasWall(doc, x, y, z, side) {
-    if (D.isBorder(doc, x, y, z, side)) return false;
-    const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
-    return D.wallIndex(doc, wx, wy, wz, wside) >= 0;
-  }
-
-  // Set or clear the wall on the edge `side` of `tile`; whether anything changed. A wall goes on any
-  // edge but the border (the evacuation zone is just walls, D80).
-  function setWall(doc, tile, side, on) {
-    const [x, y, z] = D.spotOf(doc, tile);
-    if (!D.SIDES.includes(side)) throw new PlacementError("Choose a tile edge.");
-    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError("The outer edge of the map can't have a wall.");
-    if (hasWall(doc, x, y, z, side) === !!on) return false;
-    const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
-    if (on) {
-      doc.walls.push({ x: wx, y: wy, z: wz, side: wside });
-      D.sortWalls(doc);
-    } else {
-      doc.walls.splice(D.wallIndex(doc, wx, wy, wz, wside), 1);
-    }
-    return true;
-  }
-
   E.line = {
     ops: {
       place_tile: (doc, palette, ...a) => placeTile(doc, palette, ...a),
       rotate_tile: rotateTile, remove_tile: removeTile, set_start: setStart, clear_start: clearStart,
-      mirror_tile: mirrorTile, place_element: placeElement, remove_element: removeElement, set_wall: setWall,
+      mirror_tile: mirrorTile, place_element: placeElement, remove_element: removeElement, set_wall: E.place.setWall,
     },
     tileAt, canonicalDesign, placeTile, rotateTile, mirrorTile, removeTile, setStart, clearStart,
-    placeElement, removeElement, hasWall, setWall, pruneDesigns, MAX_ROTATION,
+    placeElement, removeElement, pruneDesigns, MAX_ROTATION,
   };
 })(this);

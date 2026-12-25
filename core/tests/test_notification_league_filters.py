@@ -57,7 +57,7 @@ def test_held_change_keeps_its_league_filter_and_action_links(client):
             params["league"] = league.pk if league_filter == "matching" else other.pk
         response = client.get(url, params)
         assert response.status_code == 200, league_filter
-        held = [row for row in response.context["future"] if row.source == "held"]
+        held = [row for row in response.context["future"] if row.key.startswith("held-")]
         if league_filter == "unrelated":
             assert held == []
             continue
@@ -114,13 +114,13 @@ def test_held_referee_only_notice_uses_sport_based_league_filter(client):
             params["league"] = leagues[selected].pk
         response = client.get(url, params)
         assert response.status_code == 200, selected
-        held = [row for row in response.context["future"] if row.source == "held"]
+        held = [row for row in response.context["future"] if row.key.startswith("held-")]
         if selected == "rescue":
             assert held == []
             continue
         assert len(held) == 1, selected
         row = held[0]
-        assert row.to == [email] and row.team_ids == set() and row.for_referee and row.actions
+        assert row.to == [email] and row.team_ids == set() and row.actions
         assert b"Send now" in response.content and b"Don't send" in response.content
         if selected != "none":
             assert row.league_ids == {soccer.pk, other_soccer.pk}
@@ -151,7 +151,7 @@ def test_scheduled_fixed_team_mailing_matches_league_and_keeps_actions(client):
             params["league"] = league.pk if selected == "matching" else other.pk
         response = client.get(url, params)
         assert response.status_code == 200, selected
-        rows = [row for row in response.context["future"] if row.source == "mailing"]
+        rows = [row for row in response.context["future"] if row.key.startswith("mailing-")]
         if selected == "unrelated":
             assert rows == []
             continue

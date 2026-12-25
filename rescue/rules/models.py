@@ -4,27 +4,10 @@
 stage links to (:class:`RescueStageRules`). Runs keep the exact version they were scored with.
 """
 
-import hashlib
-import json
-
 from django.db import IntegrityError, models, transaction
 from django.db.models import Max, Q
 
 from core.rule_graph.model import content_hash
-from rescue.rules.layout import model as layout_model
-
-
-def version_hash(definition, layout) -> str:
-    """Hash of what makes a rule version: the graph, plus the score-affecting part of a stored
-    layout (how inputs are entered, and control rules). A rule set with no stored layout hashes as its graph."""
-    if not layout:
-        return content_hash(definition)
-    canonical = {
-        "graph": content_hash(definition),
-        "layout": layout_model.scoring_part(layout),
-    }
-    text = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 class RescueRuleSet(models.Model):
@@ -55,9 +38,10 @@ class RescueRuleSet(models.Model):
     variant = models.CharField(max_length=20, blank=True)
     notes = models.TextField(blank=True)
     definition = models.JSONField(default=dict)
+    # Unread: how a judge enters an input follows from the graph (``rescue.rules.layout.model``).
     layout = models.JSONField(
         default=dict,
-        db_default={},  # the release before this one creates rule sets without a layout
+        db_default={},
         blank=True,
         help_text="The judge-screen layout (how inputs are entered, controls); empty: generated from the rules.",
     )
@@ -84,17 +68,17 @@ class RescueRuleSet(models.Model):
         return self.name
 
     @property
+    def kind_label(self) -> str:
+        return "Competition" if self.kind == self.Kind.STANDARD else self.get_kind_display()
+
+    @property
     def is_library(self) -> bool:
         return self.tournament_id is None
-
-    def effective_layout(self) -> dict:
-        """The layout in force: the stored one, or the starter generated from the graph."""
-        return layout_model.effective(self.definition, self.layout)
 
     def current_version(self):
         """The version holding today's definition, written on first use. Safe to call from
         several requests at once: the unique (rule_set, content_hash) decides, the loser re-reads."""
-        digest = version_hash(self.definition, self.layout)
+        digest = content_hash(self.definition)
         version = self.versions.filter(content_hash=digest).first()
         if version:
             return version
@@ -106,7 +90,6 @@ class RescueRuleSet(models.Model):
                         number=number,
                         content_hash=digest,
                         definition=self.definition,
-                        layout=self.effective_layout(),
                     )
             except IntegrityError:
                 version = self.versions.filter(content_hash=digest).first()
@@ -122,9 +105,7 @@ class RescueRuleSetVersion(models.Model):
     number = models.PositiveIntegerField()
     content_hash = models.CharField(max_length=64)
     definition = models.JSONField()
-    layout = models.JSONField(
-        default=dict, db_default={}, blank=True
-    )  # frozen with the graph; never empty once written
+    layout = models.JSONField(default=dict, db_default={}, blank=True)  # unread too
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -8,7 +8,7 @@ import pytest
 from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.activity.page import ActivityFilter
+from core.activity.filters import ActivityFilter
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory, TournamentFactory
 from soccer.tests.factories import RefereeFactory
 

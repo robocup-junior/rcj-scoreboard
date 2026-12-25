@@ -8,16 +8,18 @@ from auditlog.models import LogEntry
 from core.tests.factories import LeagueFactory, StageFactory, make_event_block
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.grid import Block, Grid
 from soccer.schedule.problems import BLOCKED_PERIOD, TEAM_REST
 from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import (
     at,
     open_field,
     pending_match,
     scheduled_match,
     slot_25,
+    with_referees,
 )
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -45,7 +47,7 @@ def starts(*matches):
 
 def place(stage, n):
     matches = [pending_match(stage, duration=None) for _ in range(n)]
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     return matches
 
 
@@ -188,7 +190,7 @@ def _manual_move_into_a_blocked_period_needs_confirmation(stage):
     block(tournament, T(9), T(9, 45))
 
     with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)], persist=False)
+        change_schedule([_move(match, field, 9, 30)])
     assert error.value.needs_confirm
     assert f"Ceremony (09:00-{at(tournament, 9, 45):%H:%M %Z})" in error.value.errors[0]
     match.refresh_from_db()

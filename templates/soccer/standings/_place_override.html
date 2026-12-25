@@ -1,8 +1,8 @@
 {% comment %}Organizer override of a shown place: the "overridden" mark and, for hosts, the in-page form. Expects row (overridden, computed_place, override_reason, team, place), and optionally can_override, override_url, place_tokens (team id to stale-save token) and csrf_token.{% endcomment %}{% load form_extras %}
 {% if row.overridden %}
   <span class="pill warn" data-overridden title="An organizer set this place by hand{% if row.override_reason %}. Reason: {{ row.override_reason }}{% endif %}">overridden</span>
-  {% if row.computed_place %}<span class="muted small" data-computed-place>computed {{ row.computed_place }}</span>{% endif %}
-  {% if row.override_reason %}<span class="muted small" data-override-reason>· {{ row.override_reason }}</span>{% endif %}
+  {% if row.computed_place %}<span class="muted small">computed {{ row.computed_place }}</span>{% endif %}
+  {% if row.override_reason %}<span class="muted small">· {{ row.override_reason }}</span>{% endif %}
 {% endif %}
 {% if can_override and override_url %}
   <details class="d-inline-block place-override">

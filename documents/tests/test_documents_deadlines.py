@@ -108,9 +108,9 @@ def test_a_zone_is_stored_read_back_and_shown_and_the_picker_refuses_an_unknown_
 def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_extensions(tournament):
     from django.utils import timezone
 
-    from core.mail.views import _build_variables
+    from core.mail.sending import team_variables
     from core.tests.factories import TeamFactory
-    from documents.deadlines import deadline_text, team_deadline_text, team_deadline_texts
+    from documents.deadlines import deadline_text, team_deadline_texts
     from documents.models import Submission
     from documents.tests.factories import DocumentFactory
 
@@ -129,8 +129,8 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
         deadline_zone="aoe",
     )
 
-    def deadline(texts=None):
-        return _build_variables(team, tournament, texts=texts)["deadline"]
+    def deadline(texts=("due ${deadline}",)):
+        return team_variables([team], tournament, texts)[team.pk]["deadline"]
 
     assert deadline() == deadline_text(day, "", tournament)
     # The team's own extension counts: the extended document is now the later one.
@@ -143,7 +143,6 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
     assert deadline() == deadline_text(later, "aoe", tournament)
     # Only worked out when a text uses it.
     assert deadline(("Hi ${team_name}",)) == ""
-    assert deadline(("due ${deadline}",)) == deadline_text(later, "aoe", tournament)
 
     other = LeagueFactory(tournament=tournament, league_type="soccer", abbrev="TD2")
     seed_standard(other)
@@ -170,7 +169,6 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
     assert texts[alpha.pk] == deadline_text(later, second.deadline_zone, tournament)
     assert texts[bravo.pk] == deadline_text(extension, second.deadline_zone, tournament)
     assert texts[charlie.pk] == deadline_text(soon, first.deadline_zone, tournament)
-    assert team_deadline_text(charlie, tournament) == texts[charlie.pk]
 
 
 @pytest.mark.sweep

@@ -19,22 +19,19 @@ alone, unless the host replaces them: then drafts are deleted and published item
 from __future__ import annotations
 
 import datetime
-import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from django.db import transaction
 
-from core import audience as audience_module
-from core import audience_readers
-from core.calendar.availability import intersect_windows
+from core.audience import Directory, people_reached
 from core.calendar.busy import holds
 from core.calendar.component import plan_item
 from core.calendar.hours import TournamentHours
 from core.models import Field, Team, tournament_tz
 from core.people.service import INTERVIEWER
 from core.team_events.models import TeamEvent
-from core.team_events.plan import _busy
+from core.team_events.plan import PlanError, busy_spans, posted_rows
 from core.team_events.planner import ALIGN_MINUTES, align_up
 from core.team_events.service import RED_KINDS, _blocking, team_event_intervals
 from core.team_events.writes import (
@@ -43,7 +40,8 @@ from core.team_events.writes import (
     set_cancelled,
     transition_of,
 )
-from interviews.models import Interview, InterviewAssignment
+from interviews.models import Interview
+from interviews.scoring import assignments_qs
 
 Span = tuple[datetime.datetime, datetime.datetime]
 STEP = datetime.timedelta(minutes=ALIGN_MINUTES)
@@ -52,14 +50,18 @@ NO_WINDOW = "no free time in the chosen window: "
 
 @dataclass(frozen=True)
 class Group:
-    """Teams interviewed together. ``interviewers``: the accounts assigned to any of them."""
+    """Teams interviewed together, each with the interview it sits in, as ``(interview, team)``.
+    ``interviewers``: the accounts assigned to any of them."""
 
-    interviews: tuple[int, ...]
-    teams: tuple[int, ...]
-    interviewers: tuple[int, ...]
+    pairs: tuple[tuple, ...]
+    interviewers: tuple
     length: datetime.timedelta
     before: datetime.timedelta = datetime.timedelta()
     after: datetime.timedelta = datetime.timedelta()
+
+    @property
+    def teams(self) -> list:
+        return [team for _, team in self.pairs]
 
 
 @dataclass
@@ -67,26 +69,48 @@ class Busy:
     """What keeps things taken. ``games``: a team's matches and runs (kept clear by the buffers,
     at least the transition); ``items``: its other calendar items (kept clear by the transition)."""
 
-    rooms: dict[int, list[Span]] = field(default_factory=dict)
-    games: dict[int, list[Span]] = field(default_factory=dict)
-    items: dict[int, list[Span]] = field(default_factory=dict)
-    users: dict[int, list[Span]] = field(default_factory=dict)
+    rooms: dict[object, list[Span]] = field(default_factory=dict)
+    games: dict[object, list[Span]] = field(default_factory=dict)
+    items: dict[object, list[Span]] = field(default_factory=dict)
+    users: dict[object, list[Span]] = field(default_factory=dict)
     transition: datetime.timedelta = datetime.timedelta()
-    user_names: dict[int, str] = field(default_factory=dict)
 
 
-@dataclass(frozen=True)
-class Placed:
-    group: Group
-    room: int
+@dataclass
+class Slot:
+    """A placed group as the page and the saver read it: one calendar item. ``warnings``: the
+    calendar's check of it (``EventWarning``), filled by ``_mark``."""
+
+    pairs: list[tuple]  # (interview, team)
+    interviewers: list
+    room: object
     start: datetime.datetime
     end: datetime.datetime
+    warnings: list = field(default_factory=list)
 
+    @property
+    def teams(self) -> list:
+        return [team for _, team in self.pairs]
 
-@dataclass(frozen=True)
-class Failed:
-    group: Group
-    reason: str
+    @property
+    def interviews(self) -> list:
+        return list(dict.fromkeys(interview for interview, _ in self.pairs))
+
+    @property
+    def name(self) -> str:
+        interviews = " / ".join(dict.fromkeys(i.name for i in self.interviews))
+        return f"{interviews}: {', '.join(t.name for t in self.teams)}"[:120]
+
+    @property
+    def level(self) -> str:
+        """The calendar's colour of the check: red, amber or ok."""
+        if any(w.kind in RED_KINDS for w in self.warnings):
+            return "red"
+        return "amber" if self.warnings else "ok"
+
+    @property
+    def reasons(self) -> list[str]:
+        return list(dict.fromkeys(w.text for w in self.warnings))
 
 
 def chunk(entries: list[tuple[int, object]], size: int) -> list[list]:
@@ -108,8 +132,9 @@ def _clash(a: Span, b: Span, pad_before=datetime.timedelta(), pad_after=datetime
     return a[0] < b[1] + pad_after and b[0] - pad_before < a[1]
 
 
-def _starts(windows: dict[int, list[Span]], length) -> list[tuple[datetime.datetime, int]]:
-    """Every aligned ``(start, room)`` that fits a window, earliest first."""
+def _starts(windows: dict[object, list[Span]], length) -> list[tuple[datetime.datetime, object]]:
+    """Every aligned ``(start, room)`` that fits a window, earliest first, then in the order of
+    ``windows``."""
     found = []
     for room, spans in windows.items():
         for first, last in spans:
@@ -117,75 +142,64 @@ def _starts(windows: dict[int, list[Span]], length) -> list[tuple[datetime.datet
             while moment + length <= last:
                 found.append((moment, room))
                 moment += STEP
-    return sorted(found)
+    return sorted(found, key=lambda place: place[0])
 
 
 def place_groups(
-    groups: list[Group], windows: dict[int, list[Span]], busy: Busy
-) -> tuple[list[Placed], list[Failed]]:
+    groups: list[Group], windows: dict[object, list[Span]], busy: Busy
+) -> tuple[list[Slot], list[tuple[Group, str]]]:
     """Place each group, in order, at the earliest start that nothing blocks. ``windows`` is
-    ``{room id: open spans}``. A group nothing fits gets the reason in words."""
+    ``{room: open spans}``. A group nothing fits is returned with the reason in words. Rooms,
+    teams and interviewers are only compared, never read, except the name in a reason."""
     taken_room = {room: list(busy.rooms.get(room, ())) for room in windows}
-    taken_user: dict[int, list[Span]] = defaultdict(list)
-    taken_team: dict[int, list[Span]] = defaultdict(list)
+    taken_user: dict[object, list[Span]] = defaultdict(list)
+    taken_team: dict[object, list[Span]] = defaultdict(list)
+
+    def blocker(group, room, span) -> tuple[str, object]:
+        """What keeps ``group`` out of ``room`` at ``span``, and the interviewer when it is one;
+        ``("", None)`` for nothing."""
+        if any(_clash(span, b) for b in taken_room[room]):
+            return "room", None
+        pads = max(group.before, busy.transition), max(group.after, busy.transition)
+        for team in group.teams:
+            if any(_clash(span, b, *pads) for b in busy.games.get(team, ())):
+                return "games", None
+            items = (*busy.items.get(team, ()), *taken_team[team])
+            if any(_clash(span, b, busy.transition, busy.transition) for b in items):
+                return "items", None
+        for user in group.interviewers:
+            if any(_clash(span, b) for b in (*busy.users.get(user, ()), *taken_user[user])):
+                return "user", user
+        return "", None
+
     starts: dict[datetime.timedelta, list] = {}
     placed, failed = [], []
     for group in groups:
-        pad_before = max(group.before, busy.transition)
-        pad_after = max(group.after, busy.transition)
         if group.length not in starts:
             starts[group.length] = _starts(windows, group.length)
         tally: Counter = Counter()
-        culprit: Counter = Counter()
-        found = None
+        culprits: Counter = Counter()
         for start, room in starts[group.length]:
             span = (start, start + group.length)
-            cause = who = None
-            if any(_clash(span, b) for b in taken_room[room]):
-                cause = "room"
-            else:
+            cause, user = blocker(group, room, span)
+            if not cause:
+                placed.append(Slot(list(group.pairs), list(group.interviewers), room, *span))
+                taken_room[room].append(span)
                 for team in group.teams:
-                    if any(
-                        _clash(span, b, pad_before, pad_after) for b in busy.games.get(team, ())
-                    ):
-                        cause = "games"
-                    elif any(
-                        _clash(span, b, busy.transition, busy.transition)
-                        for b in (*busy.items.get(team, ()), *taken_team[team])
-                    ):
-                        cause = "items"
-                    if cause:
-                        break
-                else:
-                    for user in group.interviewers:
-                        if any(
-                            _clash(span, b) for b in (*busy.users.get(user, ()), *taken_user[user])
-                        ):
-                            cause, who = "user", user
-                            break
-            if cause is None:
-                found = (start, room, span)
+                    taken_team[team].append(span)
+                for user in group.interviewers:
+                    taken_user[user].append(span)
                 break
             tally[cause] += 1
-            if who is not None:
-                culprit[who] += 1
-        if found is None:
-            failed.append(
-                Failed(group, _reason(group, tally, culprit, busy, len(starts[group.length])))
-            )
-            continue
-        start, room, span = found
-        taken_room[room].append(span)
-        for team in group.teams:
-            taken_team[team].append(span)
-        for user in group.interviewers:
-            taken_user[user].append(span)
-        placed.append(Placed(group, room, *span))
+            if user is not None:
+                culprits[user] += 1
+        else:
+            failed.append((group, _reason(group, tally, culprits)))
     return placed, failed
 
 
-def _reason(group, tally, culprit, busy, candidates) -> str:
-    if not candidates:
+def _reason(group, tally, culprits) -> str:
+    if not tally:
         minutes = int(group.length.total_seconds() // 60)
         return (
             f"{NO_WINDOW}the chosen rooms are closed, or open for less than {minutes} minutes, "
@@ -199,43 +213,13 @@ def _reason(group, tally, culprit, busy, candidates) -> str:
         return f"{NO_WINDOW}matches or runs at every free room time"
     if cause == "items":
         return f"{NO_WINDOW}other calendar items of the teams at every free room time"
-    user = culprit.most_common(1)[0][0]
-    return f"interviewer {busy.user_names.get(user, 'someone')} is busy at every free room time"
+    user = culprits.most_common(1)[0][0]
+    return f"interviewer {user.get_full_name() or user.email} is busy at every free room time"
 
 
 # --- Reading and writing the tournament ------------------------------------------------
 
 UNREADABLE = "The planned interviews could not be read. Preview again."
-
-
-class PlanError(Exception):
-    """The posted slots cannot be checked or saved; the message says why."""
-
-
-@dataclass
-class Slot:
-    """A placed group as the page and the saver read it: one calendar item. ``warnings``: the
-    calendar's check of it (``EventWarning``), filled by ``_mark``."""
-
-    start: datetime.datetime
-    end: datetime.datetime
-    room: object
-    teams: list
-    interviewers: list
-    interviews: list
-    name: str
-    warnings: list = field(default_factory=list)
-
-    @property
-    def level(self) -> str:
-        """The calendar's colour of the check: red, amber or ok."""
-        if any(w.kind in RED_KINDS for w in self.warnings):
-            return "red"
-        return "amber" if self.warnings else "ok"
-
-    @property
-    def reasons(self) -> list[str]:
-        return list(dict.fromkeys(w.text for w in self.warnings))
 
 
 @dataclass
@@ -248,12 +232,12 @@ class Plan:
     calendar: dict = field(default_factory=dict)  # what ``preview``'s ``calendar`` read
 
 
-def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list, dict]:
-    """The groups of the chosen interviews, the teams left out with their reason, the teams
-    left alone because ``scheduled`` holds them, and ``{team id: Team}`` of the ones grouped."""
+def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list]:
+    """The groups of the chosen interviews, the teams left out with their reason, and the teams
+    left alone because ``scheduled`` holds them."""
     pools: dict[tuple, list] = defaultdict(list)
     mixing_in_league: Counter = Counter()
-    unplaced, kept, teams_by_id = [], [], {}
+    unplaced, kept = [], []
     for interview in interviews:
         teams = list(interview.league.teams.order_by("name", "pk"))
         if not teams:
@@ -274,25 +258,25 @@ def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list, d
             if (interview.pk, team.pk) in scheduled:
                 kept.append((team.name, scheduled[(interview.pk, team.pk)]))
                 continue
-            teams_by_id[team.pk] = team
             pools[key].append((interview.league_id, (interview, team)))
     groups = []
     for entries in pools.values():
         first = entries[0][1][0]
         for members in chunk(entries, first.teams_per_interview):
-            used = list(dict.fromkeys(i for i, _ in members))
-            users = dict.fromkeys(u for i, t in members for u in assigned.get((i.pk, t.pk), ()))
             groups.append(
                 Group(
-                    interviews=tuple(i.pk for i in used),
-                    teams=tuple(t.pk for _, t in members),
-                    interviewers=tuple(users),
+                    pairs=tuple(members),
+                    interviewers=tuple(_interviewers(members, assigned)),
                     length=datetime.timedelta(minutes=first.duration_minutes),
-                    before=datetime.timedelta(minutes=max(i.buffer_before_minutes for i in used)),
-                    after=datetime.timedelta(minutes=max(i.buffer_after_minutes for i in used)),
+                    before=datetime.timedelta(
+                        minutes=max(i.buffer_before_minutes for i, _ in members)
+                    ),
+                    after=datetime.timedelta(
+                        minutes=max(i.buffer_after_minutes for i, _ in members)
+                    ),
                 )
             )
-    return groups, unplaced, kept, teams_by_id
+    return groups, unplaced, kept
 
 
 def _minus(spans: list[Span], taken: list[Span]) -> list[Span]:
@@ -319,27 +303,18 @@ def _user_spans(tournament, user_ids) -> dict[int, list[Span]]:
     events = _blocking(tournament, None, None).prefetch_related(
         "teams", "leagues", "staff_referees", "staff_users"
     )
-    directory = audience_module.Directory(tournament)
+    directory = Directory(tournament)
     for event in events:
-        for user in audience_readers.user_ids(event, directory) & user_ids:
+        for user in people_reached(event, directory).user_ids & user_ids:
             spans[user].append((event.starts_at, event.ends_at))
     return spans
 
 
-def _windows(tournament, rooms, days, start, end) -> dict[int, list[Span]]:
-    tz = tournament_tz(tournament)
+def _windows(tournament, rooms, days, start, end) -> dict[Field, list[Span]]:
+    """When each room is open on ``days`` between ``start`` and ``end``, the rooms by pk."""
     hours = TournamentHours(tournament, rooms)
-    return {
-        room.pk: [
-            (
-                datetime.datetime.combine(day, a, tzinfo=tz),
-                datetime.datetime.combine(day, b, tzinfo=tz),
-            )
-            for day in sorted(days)
-            for a, b in intersect_windows(hours.windows(room, day), [(start, end)])
-        ]
-        for room in rooms
-    }
+    rooms = sorted(rooms, key=lambda r: r.pk)
+    return {room: hours.spans(room, days=days, within=(start, end)) for room in rooms}
 
 
 def _scheduled(interviews) -> dict[tuple[int, int], bool]:
@@ -356,10 +331,12 @@ def _scheduled(interviews) -> dict[tuple[int, int], bool]:
 
 
 def _assigned(interviews) -> dict[tuple[int, int], list]:
-    """``{(interview id, team id): [interviewer]}``, in name order."""
+    """``{(interview id, team id): [interviewer]}``, in name order, without the interviewers who
+    declared a conflict with the team."""
     assigned: dict[tuple[int, int], list] = defaultdict(list)
     for row in (
-        InterviewAssignment.objects.filter(interview__in=interviews)
+        assignments_qs(interviews)
+        .filter(conflict_declared=False)
         .select_related("interviewer")
         .order_by("interviewer__first_name", "interviewer__last_name", "interviewer__email")
     ):
@@ -373,57 +350,34 @@ def _owner(group, team):
     return next((i for i in group if i.league_id == team.league_id), None)
 
 
-def _slot(pairs, room, start, end, assigned) -> Slot:
-    """The slot of ``(interview, team)`` pairs: its interviewers are those assigned to them."""
-    interviews = list(dict.fromkeys(i for i, _ in pairs))
-    teams = [t for _, t in pairs]
-    return Slot(
-        start=start,
-        end=end,
-        room=room,
-        teams=teams,
-        interviewers=list(
-            dict.fromkeys(u for i, t in pairs for u in assigned.get((i.pk, t.pk), ()))
-        ),
-        interviews=interviews,
-        name=(
-            f"{' / '.join(dict.fromkeys(i.name for i in interviews))}: "
-            f"{', '.join(t.name for t in teams)}"
-        )[:120],
-    )
+def _interviewers(pairs, assigned) -> list:
+    """The interviewers assigned to any of the ``(interview, team)`` pairs."""
+    return list(dict.fromkeys(u for i, t in pairs for u in assigned.get((i.pk, t.pk), ())))
 
 
 def _plan(tournament, interviews, rooms, days, start, end) -> Plan:
     assigned = _assigned(interviews)
-    groups, unplaced, kept, teams = _groups(
-        interviews, _scheduled(interviews), {k: [u.pk for u in v] for k, v in assigned.items()}
-    )
+    groups, unplaced, kept = _groups(interviews, _scheduled(interviews), assigned)
     plan = Plan(unplaced=unplaced, kept=kept)
     if not rooms or not days:
         why = "no room chosen" if not rooms else "no day chosen"
-        plan.unplaced += [(teams[t].name, why) for g in groups for t in g.teams]
+        plan.unplaced += [(team.name, why) for group in groups for team in group.teams]
         return plan
-    users = {u.pk: u for us in assigned.values() for u in us}
-    team_ids = list(teams)
-    team_busy, room_busy = _busy(tournament, team_ids, [r.pk for r in rooms])
+    teams = {team for group in groups for team in group.teams}
+    users = {user for row in assigned.values() for user in row}
+    team_ids = [team.pk for team in teams]
+    team_busy, room_busy = busy_spans(tournament, team_ids, [r.pk for r in rooms])
     items = team_event_intervals(tournament, team_ids)
+    user_busy = _user_spans(tournament, {user.pk for user in users})
     busy = Busy(
-        rooms=room_busy,
-        games={t: _minus(spans, items.get(t, [])) for t, spans in team_busy.items()},
-        items=items,
-        users=_user_spans(tournament, set(users)),
+        rooms={room: room_busy.get(room.pk, []) for room in rooms},
+        games={t: _minus(team_busy.get(t.pk, []), items.get(t.pk, [])) for t in teams},
+        items={t: items.get(t.pk, []) for t in teams},
+        users={user: user_busy.get(user.pk, []) for user in users},
         transition=transition_of(tournament),
-        user_names={pk: u.get_full_name() or u.email for pk, u in users.items()},
     )
-    placed, failed = place_groups(groups, _windows(tournament, rooms, days, start, end), busy)
-    by_pk = {i.pk: i for i in interviews}
-    room_of = {r.pk: r for r in rooms}
-    for p in placed:
-        group = [by_pk[i] for i in p.group.interviews]
-        pairs = [(_owner(group, teams[t]), teams[t]) for t in p.group.teams]
-        plan.slots.append(_slot(pairs, room_of[p.room], p.start, p.end, assigned))
-    for f in failed:
-        plan.unplaced += [(teams[t].name, f.reason) for t in f.group.teams]
+    plan.slots, failed = place_groups(groups, _windows(tournament, rooms, days, start, end), busy)
+    plan.unplaced += [(team.name, reason) for group, reason in failed for team in group.teams]
     return plan
 
 
@@ -575,12 +529,9 @@ def _parse(tournament, interviews, raw: str) -> list[Slot]:
     """The posted slots (``slots_json``), checked: each names interviews of ``interviews``, teams
     of their leagues, a location of the tournament and a start before its end on one day. A team
     is planned once per interview, and only when it has no scheduled item of it."""
-    try:
-        rows = json.loads(raw or "")
-    except ValueError:
-        raise PlanError(UNREADABLE) from None
-    if not isinstance(rows, list) or not rows:
-        raise PlanError("There is nothing to schedule. Preview first.")
+    rows = posted_rows(
+        raw, unreadable=UNREADABLE, empty="There is nothing to schedule. Preview first."
+    )
     by_pk = {i.pk: i for i in interviews}
     teams = Team.objects.filter(league__in={i.league_id for i in interviews}).in_bulk()
     rooms = Field.objects.filter(tournament=tournament).in_bulk()
@@ -612,7 +563,7 @@ def _parse(tournament, interviews, raw: str) -> list[Slot]:
                 )
             seen.add((interview.pk, team.pk))
             pairs.append((interview, team))
-        slots.append(_slot(pairs, room, start, end, assigned))
+        slots.append(Slot(pairs, _interviewers(pairs, assigned), room, start, end))
     return slots
 
 

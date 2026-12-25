@@ -72,7 +72,7 @@ def test_the_hub_tabs_lists_and_default_view_of_a_host(
     def names(response):
         return (
             [r["checklist"].name for r in response.context["checklists"]],
-            [r["row"].name for r in response.context["library"]],
+            [r["row"].name for r in response.context["library"]["rows"]],
         )
 
     rescue_list = host_client.get(url("inspection:checklists", tournament, "rescue"))

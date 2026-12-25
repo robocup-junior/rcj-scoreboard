@@ -75,6 +75,7 @@ READ_ONLY = frozenset(
         "tournament:dashboard",
         "tournament:calendar",
         "tournament:setup",
+        "tournament:people",
         "tournament:setup_people",
         "tournament:setup_review",
         "tournament:setup_days",
@@ -320,7 +321,7 @@ LOCKED = frozenset(
         "tournament:referee_past_events",
         "tournament:calendar_referees_paint",
         "tournament:referee_conflict_reason",
-        "tournament:people",
+        "tournament:people_organizers",
         "tournament:mail_compose",
         "tournament:mail_template_create",
         "tournament:mail_template_save_as",
@@ -472,7 +473,6 @@ LOCKED = frozenset(
         "soccer:match_schedule",
         "soccer:stage_schedule",
         "soccer:stage_rest_clashes",
-        "soccer:stage_ripple",
         "soccer:stage_publish",
         "tournament:calendar_move_column",
     }
@@ -501,7 +501,7 @@ R_JOIN = (
 )
 R_NEW = "creates a new tournament; there is no archived one to protect"
 R_API = "referee API: refuses with 423 in MatchResultAPIView (tests below)"
-R_IMPORT = "CatiGoal: commit_plan raises ImportConflict (tests below)"
+R_IMPORT = "CatiGoal: the import raises ImportConflict (tests below)"
 R_TELEMETRY = (
     "mail tracking: records opens/clicks of mail already sent, also for an archived "
     "tournament (open question, pinned below)"

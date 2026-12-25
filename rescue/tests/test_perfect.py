@@ -1,5 +1,5 @@
-"""The maximum score of a map (:mod:`rescue.judge.perfect`): the judge log of a perfect run, scored by
-the code a judge's run goes through. Each bundled rule set is checked against the same log written
+"""The maximum score of a map (:mod:`rescue.judge.perfect`): the entries of a perfect run, scored by
+the code a judge's run goes through. Each bundled rule set is checked against the same entries written
 out by hand."""
 
 import copy
@@ -25,7 +25,6 @@ def rule_set(name, definition=None):
     entry = ENTRIES[name]
     return RescueRuleSet(
         definition=definition or entry["definition"],
-        layout={},
         year=entry["year"],
         variant=entry["variant"],
         league_type=entry["league_type"],
@@ -35,7 +34,7 @@ def rule_set(name, definition=None):
 def score_of(rules, doc, inputs):
     """What a judge entering ``inputs`` by hand earns: ``build_values`` and the graph."""
     entry = rules.variant == "entry"
-    values = build_values(rules.effective_layout(), rules.definition, doc, inputs, entry=entry)
+    values = build_values(rules.definition, doc, inputs, entry=entry)
     return evaluate(rules.definition, values).score
 
 
@@ -83,13 +82,12 @@ LINE_BY_HAND = {
 @pytest.mark.sweep
 def test_a_perfect_line_run_is_the_log_a_judge_ticking_everything_enters():
     rules, doc = rule_set("Rescue Line 2026"), line_map()
-    log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
-    assert log["v"] == 2
-    assert {k: v for k, v in log["inputs"].items() if k in LINE_BY_HAND} == LINE_BY_HAND
+    inputs = perfect_inputs(rules.definition, doc)
+    assert {k: v for k, v in inputs.items() if k in LINE_BY_HAND} == LINE_BY_HAND
     # nothing lacks progress
-    assert log["inputs"]["in_stretches"] == {"cp:1": {"lop": 0}}
+    assert inputs["in_stretches"] == {"cp:1": {"lop": 0}}
     result = maximum_score(rules, doc)
-    assert result["score"] == score_of(rules, doc, log["inputs"])
+    assert result["score"] == score_of(rules, doc, inputs)
     assert result["breakdown"]
     # the hand-ticked run without a mistake scores the same
     by_hand = {**LINE_BY_HAND, "in_stretches": {}, "list1": {}}
@@ -116,12 +114,12 @@ def test_a_perfect_run_scores_a_stretch_again_when_the_route_drives_it_back_the_
 
 def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
     rules, doc = rule_set("Rescue Line Entry 2026"), line_map()
-    log = perfect_inputs(rules.effective_layout(), rules.definition, doc, entry=True)
-    assert log["inputs"]["in_stretches"] == {"cp:1": {"reached": True, "lop": 0}}
-    assert log["inputs"]["in_showed"] is True and log["inputs"]["in_exit"] is True
+    inputs = perfect_inputs(rules.definition, doc, entry=True)
+    assert inputs["in_stretches"] == {"cp:1": {"reached": True, "lop": 0}}
+    assert inputs["in_showed"] is True and inputs["in_exit"] is True
     # Entry counts one ramp per run of ramp tiles: two directions, two rows
-    assert len(log["inputs"]["in_ramp"]) == 2
-    assert maximum_score(rules, doc)["score"] == score_of(rules, doc, log["inputs"])
+    assert len(inputs["in_ramp"]) == 2
+    assert maximum_score(rules, doc)["score"] == score_of(rules, doc, inputs)
 
 
 @pytest.mark.sweep
@@ -131,8 +129,8 @@ def test_a_map_with_no_evacuation_zone_rescues_nobody_and_has_no_exit_bonus():
     rules = rule_set("Rescue Line 2026")
     zoned, plain = line_map(), line_map(zone=False)
     assert zoned["victims"] == plain["victims"] == {"live": 1, "dead": 1}
-    log = perfect_inputs(rules.effective_layout(), rules.definition, plain)
-    assert log["inputs"]["in_order"] == [] and log["inputs"]["in_exit"] is False
+    inputs = perfect_inputs(rules.definition, plain)
+    assert inputs["in_order"] == [] and inputs["in_exit"] is False
     assert maximum_score(rules, zoned)["score"] == 217
     assert maximum_score(rules, plain)["score"] == 95
 
@@ -155,7 +153,7 @@ def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
 def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays_for():
     rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("phi", {}), ("psi", {}), ("omega", {}))
-    log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
+    inputs = perfect_inputs(rules.definition, doc)
     by_hand = {
         "in_checkpoint": {"checkpoint@2,1,0#0": True},
         "in_blue": {"blue@1,1,0#0": {"visits": 1}},  # every blue tile once
@@ -168,7 +166,7 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
         "in_misid": 0,
         "in_exit": True,
     }
-    assert {k: v for k, v in log["inputs"].items() if k in by_hand} == by_hand
+    assert {k: v for k, v in inputs.items() if k in by_hand} == by_hand
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, by_hand)
 
 
@@ -176,8 +174,8 @@ def test_a_perfect_maze_run_identifies_every_victim_with_the_kits_its_state_pays
 def test_a_perfect_maze_run_covers_smileys_too_in_the_same_rule_set():
     rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("smiley", {"state": "harmed"}), ("smiley", {"state": "stable"}))
-    log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
-    kits = {k: v["kits"] for k, v in log["inputs"]["in_victims"].items()}
+    inputs = perfect_inputs(rules.definition, doc)
+    kits = {k: v["kits"] for k, v in inputs["in_victims"].items()}
     assert kits == {"smiley@0,0,0#north": 2, "smiley@1,0,0#north": 1}
     assert maximum_score(rules, doc)["score"] > 0
 
@@ -195,8 +193,8 @@ def test_an_unharmed_smiley_scores_its_identification_and_no_kit_points():
     found = score(scored=True)
     assert found > score()
     assert score(scored=True, kits=2) == found
-    log = perfect_inputs(rules.effective_layout(), rules.definition, doc)
-    assert log["inputs"]["in_victims"][key] == {"scored": True, "kits": 0}
+    inputs = perfect_inputs(rules.definition, doc)
+    assert inputs["in_victims"][key] == {"scored": True, "kits": 0}
 
 
 @pytest.mark.sweep
@@ -247,7 +245,7 @@ def test_the_judges_own_counts_are_the_best_case_not_the_lowest_or_highest_numbe
     rules = rule_set("Rescue Maze 2026")
     doc = maze_map(("phi", {}))
     perfect = maximum_score(rules, doc)["score"]
-    inputs = perfect_inputs(rules.effective_layout(), rules.definition, doc)["inputs"]
+    inputs = perfect_inputs(rules.definition, doc)
     inputs["in_victims"]["phi@0,0,0#north"] = {"scored": False, "kits": 0}
     assert score_of(rules, doc, inputs) < perfect
 

@@ -43,7 +43,9 @@ def test_settings_preview_counts_only_queued_mail_newly_eligible_after_save(
     home, away = TeamFactory(league=league), TeamFactory(league=league)
     home.contacts.create(email="mentor@example.test", kind="mentor")
     # No cancellation change notice should obscure this reminder-only confirmation.
-    consent, _ = optin.record_optin(tournament, "mentor@example.test", source="host", changes=False)
+    consent, _ = optin.record_optin(tournament, "mentor@example.test", source="host")
+    consent.changes = False
+    consent.save()
     match = MatchFactory(
         stage=StageFactory(league=league, status="open"),
         home_team=home,

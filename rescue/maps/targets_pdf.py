@@ -24,8 +24,7 @@ MIT licence):
     DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-There is no PDF library in the project, so :func:`render` writes the few objects it needs itself:
-A4 pages, vector circles (four Bézier curves each), the standard Helvetica fonts (the text stays
+:func:`render` writes the few PDF objects it needs itself: A4 pages, vector circles (four Bézier curves each), the standard Helvetica fonts (the text stays
 extractable) and uncompressed streams.
 """
 

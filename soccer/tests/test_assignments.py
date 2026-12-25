@@ -213,7 +213,7 @@ def facet_update_conflicts_skips_teams_that_already_have_a_conflict(match):
     ref = eligible_referee(match.stage.league)
     RefereeTeamConflictFactory(referee=ref, team=match.home_team, reason="Kept")
     assignments.assign_referee(match, ref, confirm_conflict=True)  # a confirmed override
-    assignments.update_conflicts(ref, add=[match.home_team_id], reason="New")
+    assignments.update_conflicts(ref, add=[match.home_team_id])
     assert list(ref.conflicts.values_list("reason", flat=True)) == ["Kept"]
     assert MatchReferee.objects.filter(match=match, referee=ref).exists()
 

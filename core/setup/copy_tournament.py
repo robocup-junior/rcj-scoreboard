@@ -32,14 +32,13 @@ lock (``core.archive.lock_tournament``) inside its transaction.
 """
 
 import datetime
-import zoneinfo
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
 from django.core.files.base import File
 
-from core import audience, audience_readers
+from core.audience import Directory, effective
 from core.badges import kinds as badge_kinds
 from core.mail.models import MailTemplate
 from core.models import (
@@ -53,21 +52,21 @@ from core.models import (
     Stage,
     StandingsTemplate,
     TeamEvent,
+    tournament_tz,
 )
 from core.people.accommodation_models import AccommodationBlock
 from core.people.consent import own_text, save_notice
 from core.people.onsite_models import CheckinPoint
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
-from inspection.checklists import copy_checklist
+from documents.rubric import rubric_seed, sync_rubric
+from inspection.library import LIBRARY as CHECKLISTS
 from inspection.models import (
     ChecklistTemplate,
     InspectionPoint,
     LeagueInspection,
 )
 from interviews.models import Interview, InterviewTemplate
-from interviews.rubric import sync_interview_rubric
-from interviews.templates_lib import rubric_payload
 from rescue.league_provisioning import ADDABLE_STAGES, provision_rescue_league
 from rescue.models import (
     RescueLeagueConfig,
@@ -336,16 +335,16 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
     dropped = 0
     dropped_leagues = 0
     dropped_people = 0
-    directory = audience.Directory(target)
-    src_tz = zoneinfo.ZoneInfo(source.timezone)
-    dst_tz = zoneinfo.ZoneInfo(target.timezone)
+    directory = Directory(target)
+    src_tz = tournament_tz(source)
+    dst_tz = tournament_tz(target)
     kinds = VENUE_KINDS | {TeamEvent.Kind.CEREMONY, TeamEvent.Kind.AWARD, TeamEvent.Kind.BRIEFING}
     events = source.team_events.filter(kind__in=kinds).exclude(status=TeamEvent.Status.CANCELLED)
     for event in events.prefetch_related(
         "leagues", "teams", "fields", "staff_referees", "staff_users"
     ):
-        rule = deepcopy(audience_readers.effective(event))
-        if event.teams.exists() or any(sec.get("teams") for sec in rule.get("sections", ())):
+        rule = effective(event)
+        if event.teams.exists() or rule.teams:
             continue
         start = event.starts_at.astimezone(src_tz)
         end = event.ends_at.astimezone(src_tz)
@@ -353,24 +352,24 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
         if date is None:
             dropped += 1
             continue
-        old_leagues = {pk for sec in rule.get("sections", ()) for pk in sec.get("leagues", ())}
-        sections = []
-        for section in rule.get("sections", ()):
-            section["leagues"] = [
-                leagues[pk].pk for pk in section.get("leagues", ()) if pk in leagues
-            ]
-            section.pop("people", None)
-            if section.get("all") or section["leagues"]:
-                sections.append(section)
-        rule["sections"], rule["people"] = sections, []
-        if not (rule.get("everyone") or rule.get("disciplines") or sections):
+        named_leagues = any(sec.leagues for sec in rule.sections)
+        sections = [
+            replace(
+                sec,
+                leagues=tuple(leagues[pk].pk for pk in sec.leagues or () if pk in leagues),
+                people=None,
+            )
+            for sec in rule.sections
+        ]
+        rule = replace(rule, sections=tuple(sec for sec in sections if not sec.is_empty), people=())
+        if rule.is_empty:
             # Removing the only scope must not turn it into an everyone event.
-            if old_leagues:
+            if named_leagues:
                 dropped_leagues += 1
             else:
                 dropped_people += 1
             continue
-        columns = audience_readers.scope_columns(rule, directory)
+        columns = rule.columns(directory)
         values = _values(
             event,
             skip={
@@ -384,7 +383,7 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
                 "published_at",
                 "published_snapshot",
             },
-            audience=rule,
+            audience=rule.to_json(),
             disciplines=",".join(columns["disciplines"]),
         )
         values.pop("tournament_id", None)
@@ -436,13 +435,7 @@ def _copy_inspection(source, target, leagues, report) -> None:
     ):
         if point.checklist_id not in copies:
             original = point.checklist
-            copy = copy_checklist(
-                original,
-                target,
-                original.name,
-                link=original.source,
-                archived=original.archived,
-            )
+            copy = CHECKLISTS.copy(original, target, name=original.name, archived=original.archived)
             copies[point.checklist_id] = copy
             report.add("checklists")
         InspectionPoint.objects.create(
@@ -474,7 +467,7 @@ def _copy_interviews(source, target, leagues, report) -> None:
                 template=templates.get(interview.template_id),
             )
         )
-        sync_interview_rubric(copy, rubric_payload(interview))
+        sync_rubric(copy, rubric_seed(interview))
         report.add("interviews")
 
 

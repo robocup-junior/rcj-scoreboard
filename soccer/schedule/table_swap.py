@@ -1,10 +1,10 @@
-"""Move the remaining matches of a broken table to another one (R12).
+"""Move the remaining matches of a broken table to another one.
 
 "From <time> on, table X is out; use table Y." The not-yet-played matches on X from that time
 keep their times and go to Y. Each one is a normal single-match schedule change, so it gets the
 existing checks: a soft conflict (a team's rest, a team event, a blocked period, a test table,
 ...) asks the host, per match; a hard one (Y busy, closed, or not accepting the league) refuses
-that match. The move is all or nothing (SSC-073): it applies only when every remaining
+that match. The move is all or nothing: it applies only when every remaining
 match moves, so no match is ever left behind on X. X's playing times from then on can move to Y
 first, so the matches fit Y's availability.
 
@@ -17,25 +17,19 @@ row is locked first, so an archived tournament refuses.
 from __future__ import annotations
 
 import datetime
-import zoneinfo
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from auditlog.models import LogEntry
 from django.db import transaction
 
 from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
-from core.calendar.availability import AVAILABLE, UNAVAILABLE, diff, paint
-from core.calendar.hours import TournamentHours, tournament_days
+from core.calendar.availability import AVAILABLE, UNAVAILABLE, paint
+from core.calendar.hours import TournamentHours, store_windows, tournament_days
+from core.models import tournament_tz
 from soccer.fixtures.common import actor_context
-from soccer.models import FieldAvailability, FieldHoursDay, Match
+from soccer.models import Match
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-
-#: How X's playing times from the cut-over on are treated.
-AVAILABILITY_MOVE = "move"  # Y gains them, X loses them (X is out for good)
-AVAILABILITY_COPY = "copy"  # Y gains them, X keeps them
-AVAILABILITY_NONE = "none"  # nothing changes; Y must already be open
-AVAILABILITY_MODES = (AVAILABILITY_MOVE, AVAILABILITY_COPY, AVAILABILITY_NONE)
 
 MOVED = "moved"
 NEEDS_CONFIRM = "confirm"
@@ -43,7 +37,7 @@ REFUSED = "refused"
 
 
 class TableSwapError(Exception):
-    """The request itself is wrong (same table, bad mode, archived), nothing was judged."""
+    """The request itself is wrong (same table, another tournament, archived), nothing was judged."""
 
 
 @dataclass
@@ -55,11 +49,8 @@ class SwapRow:
 
 @dataclass
 class SwapPlan:
-    source: object
-    target: object
-    since: datetime.datetime
-    mode: str
     rows: list[SwapRow] = field(default_factory=list)
+    #: What became of the tables' hours, as lines to show.
     availability: list[str] = field(default_factory=list)
     applied: bool = False
 
@@ -76,48 +67,30 @@ class SwapPlan:
         return all(row.status == MOVED for row in self.rows)
 
 
-def remaining_matches(tournament, source, since):
-    """The matches that would move: scheduled, not a bye, on ``source``, starting at or after
-    ``since``. Played, cancelled and forfeited matches stay where they were played."""
-    return list(
+def _movable(tournament):
+    """The matches a table move may take: still to be played, and not a bye."""
+    return (
         Match.objects.filter(
-            stage__league__tournament=tournament,
-            field=source,
-            scheduled_start__gte=since,
-            status=Match.Status.SCHEDULED,
-            is_bye=False,
+            stage__league__tournament=tournament, status=Match.Status.SCHEDULED, is_bye=False
         )
-        .select_related("stage__league__tournament__schedule_template", "field")
+        .with_timing()
+        .select_related("field")
         .order_by("scheduled_start", "stage__order", "sequence", "pk")
     )
 
 
-def _apply_windows(rows, windows, *, field_obj, day):
-    """Turn ``rows`` (one table's windows on ``day``) into ``windows`` row by row, so every
-    change is audit-logged."""
-    change = diff(rows, windows)
-    for row, (starts_at, ends_at) in change.update:
-        row.starts_at, row.ends_at = starts_at, ends_at
-        row.save()
-    for starts_at, ends_at in change.create:
-        FieldAvailability(field=field_obj, date=day, starts_at=starts_at, ends_at=ends_at).save()
-    for row in change.delete:
-        row.delete()
+def remaining_matches(tournament, source, since):
+    """The matches that would move: on ``source``, starting at or after ``since``. Played,
+    cancelled and forfeited matches stay where they were played."""
+    return list(_movable(tournament).filter(field=source, scheduled_start__gte=since))
 
 
-def transfer_availability(source, target, since, mode, tz) -> list[str]:
-    """Give ``target`` the playing times ``source`` has from ``since`` on, and (``move``) take
-    them from ``source``. Returns lines describing what changed."""
-    if mode == AVAILABILITY_NONE:
-        return []
-    local = since.astimezone(tz)
+def _move_hours(source, target, since) -> list[str]:
+    """Move the hours ``source`` has from ``since`` on to ``target``. Returns lines describing
+    what changed."""
+    local = since.astimezone(tournament_tz(source.tournament))
     cut = local.time().replace(second=0, microsecond=0)
     hours = TournamentHours(source.tournament, [source, target])
-    source_rows = list(FieldAvailability.objects.filter(field=source, date__gte=local.date()))
-    target_rows = list(FieldAvailability.objects.filter(field=target, date__gte=local.date()))
-    by_day: dict[datetime.date, list] = {}
-    for row in source_rows:
-        by_day.setdefault(row.date, []).append(row)
     # Defaults are real hours too, even when no availability row has been written yet.
     days = set(tournament_days(source.tournament)) | hours.decided_days(source)
     notes = []
@@ -129,30 +102,21 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
             if end > day_start
         ]
         if pieces:
-            mine = [row for row in target_rows if row.date == day]
             windows = hours.windows(target, day)
             for start, end in pieces:
                 windows = paint(windows, start=start, end=end, mode=AVAILABLE)
-            FieldHoursDay.objects.get_or_create(field=target, date=day)
-            _apply_windows(mine, windows, field_obj=target, day=day)
-        if mode == AVAILABILITY_MOVE:
-            rows = by_day.get(day, [])
-            kept = paint(
-                hours.windows(source, day),
-                start=day_start,
-                end=datetime.time.max,
-                mode=UNAVAILABLE,
-            )
-            # An empty decided day stays closed instead of falling back to live defaults.
-            FieldHoursDay.objects.get_or_create(field=source, date=day)
-            _apply_windows(rows, kept, field_obj=source, day=day)
+            store_windows(target, day, windows)
+        kept = paint(
+            hours.windows(source, day), start=day_start, end=datetime.time.max, mode=UNAVAILABLE
+        )
+        # An empty decided day stays closed instead of falling back to live defaults.
+        store_windows(source, day, kept)
         if not pieces:
             continue
         notes.append(
             f"{day:%a %-d %b}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
         )
-    verb = "moved to" if mode == AVAILABILITY_MOVE else "copied to"
-    return [f"Hours {verb} {target.name}: " + "; ".join(notes)] if notes else []
+    return [f"Hours moved to {target.name}: " + "; ".join(notes)] if notes else []
 
 
 def _move_one(match, target, actor, confirm: bool):
@@ -173,71 +137,66 @@ def _move_one(match, target, actor, confirm: bool):
         return REFUSED, list(exc.errors)
 
 
+@contextmanager
+def _judging(plan, tournament, actor):
+    """Moves made here stay only when ``plan.applied`` is still set at the end."""
+    try:
+        with transaction.atomic(), actor_context(actor):
+            lock_tournament(tournament.pk)
+            yield
+            if not plan.applied:
+                transaction.set_rollback(True)
+    except TournamentArchived as exc:
+        raise TableSwapError(str(exc)) from exc
+
+
+def _judge(plan, matches, target, *, confirm_pks, actor, allowed) -> None:
+    """Move each of the ``matches``, one after the other, and note how it went."""
+    for match in matches:
+        if allowed(match):
+            status, messages = _move_one(match, target, actor, match.pk in confirm_pks)
+        else:
+            status, messages = REFUSED, ["You may not change this league's schedule."]
+        plan.rows.append(SwapRow(match, status, messages))
+
+
 def run_swap(
     tournament,
     source,
     target,
     since,
     *,
-    mode=AVAILABILITY_MOVE,
+    move_hours,
     confirm_pks=(),
     actor=None,
     apply=False,
     allowed=lambda match: True,
-    may_change_availability=True,
 ) -> SwapPlan:
     """Judge (``apply=False``: and roll back) or perform the move of ``source``'s remaining
-    matches from ``since`` on to ``target``. ``confirm_pks`` are the matches whose soft
-    warnings the host accepted; ``allowed(match)`` limits what this caller may change. It is
-    all or nothing: unless every match moves, nothing changes and ``plan.applied`` is False."""
+    matches from ``since`` on to ``target``, with the table's hours when ``move_hours``.
+    ``confirm_pks`` are the matches whose soft warnings the host accepted; ``allowed(match)``
+    limits what this caller may change. It is all or nothing: unless every match moves, nothing
+    changes and ``plan.applied`` is False."""
     if source.pk == target.pk:
         raise TableSwapError("Choose two different fields.")
     if source.tournament_id != tournament.pk or target.tournament_id != tournament.pk:
         raise TableSwapError("Both fields must belong to this tournament.")
-    if mode not in AVAILABILITY_MODES:
-        raise TableSwapError("Unknown way to treat the hours.")
     if since.tzinfo is None:
         raise TableSwapError("The time needs a time zone.")
-    if not may_change_availability:
-        mode = AVAILABILITY_NONE
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    confirm_pks = set(confirm_pks)
-    plan = SwapPlan(source, target, since, mode, applied=apply)
-    try:
-        with transaction.atomic(), actor_context(actor):
-            lock_tournament(tournament.pk)
-            plan.availability = transfer_availability(source, target, since, mode, tz)
-            for match in remaining_matches(tournament, source, since):
-                if not allowed(match):
-                    plan.rows.append(
-                        SwapRow(
-                            match,
-                            REFUSED,
-                            ["You may not change this league's schedule."],
-                        )
-                    )
-                    continue
-                status, messages = _move_one(match, target, actor, match.pk in confirm_pks)
-                plan.rows.append(SwapRow(match, status, messages))
-            if apply and plan.complete and plan.moved:
-                log_change(
-                    source,
-                    action=LogEntry.Action.UPDATE,
-                    actor=actor,
-                    changes={
-                        "table_swap": [
-                            "",
-                            f"{len(plan.moved)} match(es) moved to {target.name} from "
-                            f"{since.astimezone(tz):%-d %b %Y %H:%M %Z}"
-                            + (f"; hours {mode}" if mode != AVAILABILITY_NONE else ""),
-                        ]
-                    },
-                )
-            if not apply or not plan.complete:
-                plan.applied = False
-                transaction.set_rollback(True)
-    except TournamentArchived as exc:
-        raise TableSwapError(str(exc)) from exc
+    plan = SwapPlan(applied=apply)
+    with _judging(plan, tournament, actor):
+        if move_hours:
+            plan.availability = _move_hours(source, target, since)
+        matches = remaining_matches(tournament, source, since)
+        _judge(plan, matches, target, confirm_pks=confirm_pks, actor=actor, allowed=allowed)
+        plan.applied = apply and plan.complete
+        if plan.applied and plan.moved:
+            local = since.astimezone(tournament_tz(tournament))
+            moved = (
+                f"{len(plan.moved)} match(es) moved to {target.name} from "
+                f"{local:%-d %b %Y %H:%M %Z}" + ("; hours move" if move_hours else "")
+            )
+            log_change(source, actor=actor, changes={"table_swap": ["", moved]})
     return plan
 
 
@@ -252,46 +211,14 @@ def run_move(
     allowed=lambda match: True,
 ) -> SwapPlan:
     """Judge (``apply=False``: and roll back) or perform the move of the chosen ``matches`` to
-    ``target``, keeping their times: "select them and drag them to another column" (P-C12). Each
-    is a normal single-match schedule change, judged after the ones before it, like ``run_swap``
-    (whose rows and statuses this returns; no playing times change)."""
+    ``target``, keeping their times: "select them and drag them to another column". Each is a
+    normal single-match schedule change, judged after the ones before it, and those that can
+    move do."""
     if target.tournament_id != tournament.pk:
         raise TableSwapError("The field must belong to this tournament.")
-    ids = [m.pk for m in matches]
-    confirm_pks = set(confirm_pks)
-    first = matches[0] if matches else None
-    plan = SwapPlan(
-        first.field if first is not None else target,
-        target,
-        first.scheduled_start if first is not None else datetime.datetime.now(datetime.UTC),
-        AVAILABILITY_NONE,
-        applied=apply,
-    )
-    try:
-        with transaction.atomic(), actor_context(actor):
-            lock_tournament(tournament.pk)
-            rows = list(
-                Match.objects.filter(
-                    pk__in=ids,
-                    stage__league__tournament=tournament,
-                    status=Match.Status.SCHEDULED,
-                    is_bye=False,
-                )
-                .select_related("stage__league__tournament__schedule_template", "field")
-                .order_by("scheduled_start", "stage__order", "sequence", "pk")
-            )
-            for match in rows:
-                if match.field_id == target.pk:
-                    continue
-                if not allowed(match):
-                    plan.rows.append(
-                        SwapRow(match, REFUSED, ["You may not change this league's schedule."])
-                    )
-                    continue
-                status, messages = _move_one(match, target, actor, match.pk in confirm_pks)
-                plan.rows.append(SwapRow(match, status, messages))
-            if not apply:
-                transaction.set_rollback(True)
-    except TournamentArchived as exc:
-        raise TableSwapError(str(exc)) from exc
+    plan = SwapPlan(applied=apply)
+    with _judging(plan, tournament, actor):
+        rows = _movable(tournament).filter(pk__in=[m.pk for m in matches])
+        rows = [match for match in rows if match.field_id != target.pk]
+        _judge(plan, rows, target, confirm_pks=confirm_pks, actor=actor, allowed=allowed)
     return plan

@@ -1,4 +1,4 @@
-"""What "experienced" means, in ONE place (#382).
+"""What "experienced" means, in one place.
 
 The per-tournament threshold (``RefereePlanSettings.experienced_threshold``, default 3.0)
 drives every "experienced" label and rule: the referee page, the planner, and the
@@ -7,26 +7,18 @@ auto-placer's workload tie-break. Nothing else may hard-code the number.
 
 from decimal import Decimal
 
-#: 3.0 and up counts as experienced unless the tournament says otherwise.
-DEFAULT_EXPERIENCED_LEVEL = Decimal("3.0")
+from soccer.models.referee import EXPERIENCED_LEVEL
+from soccer.models.refplan import RefereePlanSettings
 
 
 def experienced_threshold(tournament) -> Decimal:
     """The tournament's "experienced" level. Reads only, never creates the settings row."""
-    level = DEFAULT_EXPERIENCED_LEVEL
-    try:
-        from soccer.models.refplan import RefereePlanSettings
-    except ImportError:  # the planner settings are not on this branch yet
-        pass
-    else:
-        found = (
-            RefereePlanSettings.objects.filter(tournament_id=tournament.pk)
-            .values_list("experienced_threshold", flat=True)
-            .first()
-        )
-        if found is not None:
-            level = found
-    return level
+    level = (
+        RefereePlanSettings.objects.filter(tournament_id=tournament.pk)
+        .values_list("experienced_threshold", flat=True)
+        .first()
+    )
+    return EXPERIENCED_LEVEL if level is None else level
 
 
 def is_experienced(level, tournament) -> bool:
@@ -51,14 +43,12 @@ def suggested_level(past_tournaments: int) -> Decimal | None:
     return next((level for least, level in SUGGESTED_LEVELS if past_tournaments >= least), None)
 
 
-def fill_level_if_blank(referee) -> bool:
+def fill_level_if_blank(referee) -> None:
     """Give a referee with no experience level the suggested one (saved, so audited); staff
-    change it on the referee page and a level they set is never replaced. True if it did."""
+    change it on the referee page and a level they set is never replaced."""
     if referee.experience_level is not None:
-        return False
+        return
     level = suggested_level(referee.person.experience.count())
-    if level is None:
-        return False
-    referee.experience_level = level
-    referee.save(update_fields=["experience_level"])
-    return True
+    if level is not None:
+        referee.experience_level = level
+        referee.save(update_fields=["experience_level"])

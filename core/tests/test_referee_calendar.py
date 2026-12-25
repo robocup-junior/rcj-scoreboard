@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.db import connection
 from django.urls import reverse
 
 from core.archive import lock_tournament
@@ -104,12 +103,6 @@ def test_the_filters_and_the_count_blocks_follow_the_windows(tournament, refs):
     )
     block = next(b for b in blocks if b["start"] <= 600 < b["end"])
     assert block["count"] == 2 and block["on_shift"] == ["Anna Berg"]
-
-    assert rc.paint_day([(480, 780)], 660, 720, "unavailable") == [(480, 660), (720, 780)]
-    assert rc.paint_day([(480, 600)], 600, 660, "available") == [(480, 660)]
-    assert rc.paint_day([], 600, 660, "available") == [(600, 660)]
-    with pytest.raises(ValueError):
-        rc.paint_day([], 700, 600, "available")
 
 
 @pytest.mark.sweep
@@ -210,6 +203,25 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
         painted = spans(anna)
         assert painted[0] == (local(tournament, 22), local(tournament, 23))
         assert painted[-1][1] == local(tournament, 2, day=1)
+        # Painting both days of such a window at once cuts it on each.
+        PersonAvailability.objects.filter(person=anna.person).delete()
+        PersonAvailability.objects.create(
+            person=anna.person, starts_at=local(tournament, 22), ends_at=local(tournament, 2, day=1)
+        )
+        days = [tournament.start_date + dt.timedelta(days=n) for n in range(2)]
+        both = paint(
+            host_client,
+            tournament,
+            [anna],
+            dates=[d.isoformat() for d in days],
+            start="01:00",
+            end="23:00",
+        )
+        assert both.status_code == 200
+        assert spans(anna) == [
+            (local(tournament, 23), local(tournament, 0, day=1)),
+            (local(tournament, 0, day=1), local(tournament, 1, day=1)),
+        ]
         PersonAvailability.objects.filter(person=anna.person).delete()
         window(tournament, anna, (8, 0), (13, 0))
 
@@ -266,7 +278,6 @@ def test_painting_changes_the_hours_and_asks_before_it_strands_a_shift(
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_painting_races_wait_for_the_competing_write(host_client, tournament, refs):
     """A second paint from the same page reads the hours only once the first one has committed.
     Both races share one test: each transaction test pays a full table flush."""

@@ -13,7 +13,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import dateformat
 
-from core.activity.audit import LINKS_EXACT, created_changes, log_change
+from core.activity.audit import LINKS_EXACT, log_change, log_created
 from core.activity.record_states import UNKNOWN, record_states
 from core.models import League, Person, RoleAssignment
 from core.tests.factories import (
@@ -231,7 +231,7 @@ def _csv_has_before_and_after(host_client, tournament, lifecycle):
 def _old_style_matches(stage, count):
     for _ in range(count):
         match = MatchFactory(stage=stage, field=FieldFactory(tournament=stage.league.tournament))
-        log_change(match, action=CREATE, changes=created_changes(match))
+        log_created([match])
         _strip_record(log_change(match, action=UPDATE, changes={"comment": ["", "x"]}))
 
 

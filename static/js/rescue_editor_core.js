@@ -146,7 +146,6 @@
 
     function stepBack(text) {
       swapIn(text);
-      if (ed.floor >= ed.doc.size.floors) ed.floor = ed.doc.size.floors - 1;
       if (ed.selection && ed.selection.kind === "element" && !ed.doc.elements.some((e) => e.id === ed.selection.id)) ed.selection = null;
       ed.emit("change", "history");
       ed.emit("select");

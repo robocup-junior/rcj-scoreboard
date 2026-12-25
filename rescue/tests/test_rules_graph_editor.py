@@ -11,7 +11,7 @@ from django.urls import reverse
 from core import archive
 from core.rule_graph import editor_forms, model
 from core.rule_graph.catalogue import NODE_TYPES, can_connect, ports_of
-from core.rule_graph.check import check
+from core.rule_graph.check import Analysis, check
 from core.rule_graph.editor_forms import _targets
 from core.rule_graph.model import content_hash
 from core.rule_graph.units import INT_MAX
@@ -239,12 +239,10 @@ def test_connect_refuses_a_loop_with_the_reason(client, world):
 
 @pytest.mark.sweep
 def test_a_copy_of_another_leagues_rules_cannot_be_opened_from_this_stage(client, world):
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     stage = _run_stage()
     tournament = stage.league.tournament
-    maze = library.copy_to_tournament(
-        [library.library_rows().get(name="Rescue Maze 2026")], tournament
-    )[0]
+    maze = library.LIBRARY.copy(library.LIBRARY.rows().get(name="Rescue Maze 2026"), tournament)
     host_client(client, tournament)
     assert client.get(edit_url(stage, maze)).status_code == 404
     assert post(client, edit_url(stage, maze), "{}", "check").status_code == 404
@@ -358,7 +356,9 @@ def test_an_oversized_post_is_refused_before_any_parse_work(client, world):
 
     with (
         mock.patch.object(model, "read", side_effect=guarded),
-        mock.patch("core.rule_graph.dryrun.analyse", side_effect=lambda g: (guarded(g) and [], [])),
+        mock.patch(
+            "core.rule_graph.dryrun.analyse", side_effect=lambda g: Analysis(guarded(g) and [], [])
+        ),
     ):
         for which, graph in _oversized().items():
             for action in ("check", "save"):
@@ -396,10 +396,11 @@ def test_a_400_digit_number_is_refused_cleanly_by_check_save_and_apply(client, w
     checked = post(client, url, graph, "check")
     assert checked.status_code == 200
     assert any(
-        p["field"] == key and "must be between" in p["message"] for p in checked.json()["problems"]
+        p["field"] == key and "Enter a number between" in p["message"]
+        for p in checked.json()["problems"]
     )
     saved = post(client, url, graph, "save")
-    assert saved.status_code == 400 and "must be between" in saved.content.decode()
+    assert saved.status_code == 400 and "Enter a number between" in saved.content.decode()
     rule_set.refresh_from_db()
     assert rule_set.definition == before
     for typed in (str(HUGE), "9" * 5000):
@@ -493,7 +494,7 @@ def test_the_connect_popup_builds_each_nodes_ports_once_and_lists_a_bounded_numb
 
 
 def _library_editor(client, django_user_model):
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     row = RescueRuleSet.objects.filter(tournament__isnull=True).first()
     client.force_login(django_user_model.objects.create_superuser("root@example.com", "pw"))
     return row, reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
@@ -594,7 +595,7 @@ def test_the_node_popup_shows_the_problem_of_a_port_that_needs_a_link():
     b = GraphBuilder("line", "Loose")
     b.add("plus", "add")
     graph = b.graph
-    popup = editor_forms.node_popup(model.node(graph, "plus"), graph, check(graph))
+    popup = editor_forms.node_popup(model.node(graph, "plus"), check(graph))
     assert any("needs a link" in p.message for p in popup["errors"])
 
 

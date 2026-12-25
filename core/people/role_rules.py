@@ -1,4 +1,4 @@
-"""Role requirements: what a role asks for, checked against a person's qualifications (#683).
+"""Role requirements: what a role asks for, checked against a person's qualifications.
 
 A requirement never blocks. :func:`warnings_for` returns the sentences to show beside an
 assignment (an approval, an inline assign) when the person falls short or the value for the
@@ -10,10 +10,11 @@ decides with the warning in front of them.
 person's own field, a custom one its :class:`~core.people.qualifications.PersonQualification`.
 """
 
-from django.db.models import Prefetch, prefetch_related_objects
+from django.db.models import Prefetch, Q, prefetch_related_objects
 
-from core.people.models import EnglishLevel
+from core.people.models import EnglishLevel, Role
 from core.people.qualifications import YES, Qualification, RoleRequirement
+from core.people.service import assigned_tokens
 
 
 def _custom_values(person) -> dict[int, str]:
@@ -105,3 +106,25 @@ def role_warnings(person, roles) -> list[str]:
     roles = list(roles)
     prefetch_requirements(roles)
     return [text for role in roles for text in warnings_for(person, role)]
+
+
+def gained_warnings(tournament, people, held) -> list[str]:
+    """Warnings for the roles each of ``people`` now holds and did not hold before the save, each
+    starting with the person's name: they show on a list, away from the person.
+
+    ``held`` maps each person's pk to the tokens it held then (``assigned_tokens``): a built-in
+    role's permission key, or the role's pk for a custom or referee role."""
+    after = assigned_tokens(people)
+    gained = {person.pk: after[person.pk] - held[person.pk] for person in people}
+    if not any(gained.values()):
+        return []
+    pks = {int(token) for tokens in gained.values() for token in tokens if token.isdigit()}
+    keys = {token for tokens in gained.values() for token in tokens if not token.isdigit()}
+    roles = list(
+        Role.objects.filter(tournament=tournament).filter(Q(pk__in=pks) | Q(permission__in=keys))
+    )
+    notes = []
+    for person in people:
+        own = [role for role in roles if (role.permission or str(role.pk)) in gained[person.pk]]
+        notes += [f"{person.full_name}: {text}" for text in role_warnings(person, own)]
+    return notes

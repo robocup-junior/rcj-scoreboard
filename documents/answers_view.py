@@ -5,14 +5,8 @@ from django.db.models import Count
 from django.views.generic import TemplateView
 
 from core.models import Team
-from core.web.picklists import league_filter_groups
 from core.web.saved_filters import (
-    FilterSpec,
     clean_text,
-    filter_bar_context,
-    leagues_cleaner,
-    resolve_filters,
-    sport_key,
 )
 from documents.blocks import choice_keys, choice_labels, is_empty_answer, shown_answer
 from documents.hub import DocumentsTabMixin
@@ -94,7 +88,7 @@ def _other_answers(config, answers) -> list[dict]:
     return out
 
 
-def answers_card(config, reached, *, block=None, query=""):
+def answers_card(config, reached, *, block, query):
     """``{"config", "sections", "voted", "reached"}`` of ``config``: one section per choice
     question (of the block titled ``block``, whose question title contains ``query``, when
     given) with its vote ``rows`` and the ``voters`` (each team that picked, with its other
@@ -163,18 +157,13 @@ class AnswersView(DocumentsTabMixin, TemplateView):
         )
         document_names = sorted({c.name for c in configs})
         block_names = sorted({t for c in configs for t, _ in _blocks_with_choices(c)})
-        spec = FilterSpec(
-            key=sport_key(ANSWERS_LIST, self.sport),
-            fields={
-                "league": leagues_cleaner(self.tournament, within=set(order)),
-                "document": lambda raw: raw if raw in document_names else None,
-                "block": lambda raw: raw if raw in block_names else None,
-                "q": clean_text,
-            },
-            multi=frozenset({"league"}),
-            carry=("sport",),
+        spec, state = self.saved_filter(
+            ANSWERS_LIST,
+            league=self.clean_leagues,
+            document=lambda raw: raw if raw in document_names else None,
+            block=lambda raw: raw if raw in block_names else None,
+            q=clean_text,
         )
-        state = resolve_filters(self.request, self.tournament, spec)
         chosen = {league.pk for league in state.values.get("league", [])}
         document = state.values.get("document")
         block = state.values.get("block")
@@ -200,14 +189,12 @@ class AnswersView(DocumentsTabMixin, TemplateView):
             {
                 "cards": cards,
                 "any_documents": bool(configs),
-                "league_groups": league_filter_groups(leagues),
-                "selected_leagues": sorted(chosen),
                 "document_names": document_names,
                 "block_names": block_names,
                 "document": document,
                 "block": block,
                 "q": query,
-                **filter_bar_context(
+                **self.filter_bar(
                     spec,
                     state,
                     shown=len(cards),

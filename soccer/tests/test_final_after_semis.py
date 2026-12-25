@@ -5,7 +5,7 @@ import pytest
 
 from core.models import StageEntry
 from core.tests.factories import StageFactory
-from soccer.fixtures import generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
@@ -59,9 +59,9 @@ def facet_a_four_team_final_takes_the_winners_and_the_losers_of_the_semi_finals(
     semis.play(upsets={"SF2"})  # 3 beats 2: finalists 1 and 3, semi losers 2 and 4
     final = _final_stage(semis, third=True)
     result = auto_seed_from_source(final)
-    seeded = [semis.seed[e.team_id] for e in sorted(result.entries, key=lambda e: e.seed)]
+    seeded = [semis.seed[e.team_id] for e in sorted(result, key=lambda e: e.seed)]
     assert seeded == [1, 3, 2, 4]  # the winners first, then the losers
-    matches = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(final)}
+    matches = {m.code.rsplit(":", 1)[1]: m for m in generate_fixtures(final)}
     assert set(matches) == {"F", "3RD"}
     assert (matches["F"].home_team, matches["F"].away_team) == (semis.team[1], semis.team[3])
     assert (matches["3RD"].home_team, matches["3RD"].away_team) == (semis.team[2], semis.team[4])
@@ -73,7 +73,7 @@ def facet_a_two_team_final_takes_only_the_winners():
     final = _final_stage(semis, third=False)
     auto_seed_from_source(final)
     assert StageEntry.objects.filter(stage=final).count() == 2
-    matches = generate_single_elim(final)
+    matches = generate_fixtures(final)
     assert [m.code.rsplit(":", 1)[1] for m in matches] == ["F"]
 
 

@@ -36,7 +36,7 @@
             </div>
             <ul class="list-unstyled mb-0">
               {% for p in row.reviewers %}
-              <li{% if p.missing %} class="fw-semibold"{% endif %}>{{ p.reviewer.get_full_name|default:p.reviewer.email }}{% role_mark p.reviewer %} &middot; {% include "documents/_review_line.html" %}{% if p.state == "conflict_declared" and p.conflict_reason %} <span class="muted">&middot; {{ p.conflict_reason }}</span>{% endif %} {% include "documents/_review_actions.html" with team=row.team config=row.config %}{% if p.conflict %} <span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}{% include "documents/_review_comments.html" %}</li>
+              <li{% if p.missing %} class="fw-semibold"{% endif %}>{{ p.reviewer.get_full_name|default:p.reviewer.email }}{% role_mark p.reviewer %} &middot; {% include "documents/_review_line.html" %}{% if p.state == "conflict_declared" and p.review.conflict_reason %} <span class="muted">&middot; {{ p.review.conflict_reason }}</span>{% endif %} {% include "documents/_review_actions.html" with team=row.team config=row.config %}{% if p.conflict %} <span class="muted">&middot; conflict: {{ p.conflict }}{% if p.conflict_confirmed %} (confirmed by a host){% endif %}</span>{% endif %}{% include "documents/_review_comments.html" %}</li>
               {% endfor %}
             </ul>
             {% endif %}

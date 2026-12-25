@@ -1,5 +1,5 @@
 """Cancel, reinstate and delete one calendar item: the confirmation page, or the edit
-page dialog's command (#435)."""
+page dialog's command."""
 
 import json
 from functools import cached_property
@@ -11,9 +11,8 @@ from django.shortcuts import redirect
 from django.template.loader import render_to_string
 from django.views.generic import TemplateView
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.concurrency import Stale, check_token, page_submitted, token_for
-from core.mixins import archived_response
 from core.team_events.models import TeamEvent
 from core.team_events.service import (
     event_league_ids,
@@ -27,7 +26,6 @@ from core.views.team_event import (
     CANCEL_WARNING,
     DELETE_WARNING,
     REINSTATE_WARNING,
-    _archived,
     _EventAccessMixin,
     _EventObjectMixin,
 )
@@ -78,7 +76,7 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
 
     @cached_property
     def foreign_leagues(self):
-        """C-CAL-1: the leagues of this event whose schedule the caller may not edit."""
+        """The leagues of this event whose schedule the caller may not edit."""
         return unschedulable_leagues(
             self.staff,
             self.tournament,
@@ -158,8 +156,6 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             return JsonResponse(
                 {"stale": True, "message": str(exc), "state": self.state()}, status=409
             )
-        except TournamentArchived:
-            return archived_response(request, self.tournament)
         except TeamEvent.DoesNotExist:
             return JsonResponse(
                 {"error": "That calendar item is gone.", "errors": ["That calendar item is gone."]},
@@ -183,8 +179,6 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             self.apply_if_current(request.POST)
         except Stale as exc:
             return self.render_to_response(self.get_context_data(stale=str(exc)), status=409)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
         except TeamEvent.DoesNotExist:
             raise Http404 from None
         return redirect(self.done_url())
@@ -201,8 +195,7 @@ class TeamEventCancelView(_EventConfirmView):
 
 
 class TeamEventReinstateView(_EventConfirmView):
-    """Puts a cancelled calendar item back (``set_cancelled(cancelled=False)``, the path the edit
-    form's status choice used). POST only: reinstating needs no confirmation page."""
+    """Puts a cancelled calendar item back. POST only: reinstating needs no confirmation page."""
 
     http_method_names = ["post", "options"]
     heading = "Reinstate this calendar item"

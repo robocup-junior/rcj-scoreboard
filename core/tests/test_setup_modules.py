@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.setup import setup_templates, wizard
+from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import Module
@@ -13,7 +13,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def started(tournament):
-    apply_template(tournament, setup_templates.load("rcj-standard"))
+    apply_template(tournament)
     wizard.enable(tournament, steps={"basics": wizard.DONE})
     return tournament
 

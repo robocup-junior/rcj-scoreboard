@@ -100,7 +100,7 @@ def test_the_category_default_makes_an_interview_public_and_a_briefing_not(tourn
     assert interview.public and not briefing.public
     publish_events(tournament, [interview, briefing])
     assert [e.name for e in public_events(tournament)] == ["Jury talk"]
-    assert {e.name for e in events_for_team(team, public=False, include_venue=True)} == {
+    assert {e.name for e in events_for_team(team, public=False)} == {
         "Jury talk",
         "Referees",
     }

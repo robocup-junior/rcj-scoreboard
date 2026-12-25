@@ -157,18 +157,13 @@ def test_parse_rows_reads_numbers_and_units_and_refuses_nonsense():
     assert reminders.describe(1440) == "1 day" and reminders.describe(90) == "90 minutes"
 
 
-# -- the pages: the host's editor and the team's own list (S16, S26), on rules ---------------
-# The step-5 editor kept as drawn, writing ReminderRule rows (tournament level per category,
-# ``minimum`` on the match rule, fixed times as item rules ``event:<pk>``).
+# -- the pages: the host's editor and the team's own list ---------------
 
-import datetime as dt  # noqa: E402
 
 from django.urls import reverse  # noqa: E402
 
 from core.models import NotificationSettings  # noqa: E402
-from core.notifications.views import plan_from_post  # noqa: E402
 from core.tests.factories import TeamFactory  # noqa: E402
-from tests.audit_guard import unlogged_writes  # noqa: E402
 
 
 def _url(name, tournament, **kw):
@@ -218,7 +213,7 @@ def _team_page(host_client, tournament, team):
 
 
 @pytest.mark.django_db
-def test_the_hosts_editor_shows_suggestions_saves_refuses_and_resets(host_client, tournament):
+def test_the_hosts_page_shows_suggestions_saves_them_and_resets(host_client, tournament):
     # until saved the page shows the suggested reminders, and the reset button says nothing is saved
     """One shared world for several facets of one scenario; a world costs more than a check."""
     settings = _url("notification_settings", tournament)
@@ -235,76 +230,35 @@ def test_the_hosts_editor_shows_suggestions_saves_refuses_and_resets(host_client
     assert host_client.get(api, {"category": "shift"}).json()["rows"] == [12]
     assert not NotificationSettings.objects.filter(tournament=tournament).exists()
 
-    # several reminders and a minimum; saving never switches notifications on
+    # saving the suggestions never switches notifications on
     save = _url("notification_reminders", tournament)
-    response = host_client.post(
-        save,
-        {
-            "offsets_match__value": ["20", "10"],
-            "offsets_match__unit": ["minutes", "minutes"],
-            "offsets_shift__value": ["12"],
-            "offsets_shift__unit": ["minutes"],
-            "minimum_match__value": ["5"],
-            "minimum_match__unit": ["minutes"],
-        },
-    )
-    assert response.status_code == 302
-    assert _befores(_top(tournament, "match").reminders) == [20, 10]
+    assert host_client.post(save).status_code == 302
+    assert _befores(_top(tournament, "match").reminders) == [15, 10, 5]
     assert _befores(_top(tournament, "match").minimum) == [5]
-    assert _top(tournament, "briefing").reminders == []
     assert not NotificationSettings.objects.get(tournament=tournament).enabled
 
-    # the plan from the post is what the planner reads
-    post = QueryDict("offsets_shift__value=12&offsets_shift__unit=minutes")
-    assert plan_from_post(post, tournament)["offsets"]["shift"] == [12]
-    rules = reminders.load_rules(tournament)
-    found = reminders.resolve(rules, reminders.Target(category="shift", item_key="shift:1"))
-    assert found == [{"before": 12}]
-
-    # a bad row saves nothing
-    host_client.post(save, {"offsets_match__value": ["soon"], "offsets_match__unit": ["minutes"]})
-    assert _befores(_top(tournament, "match").reminders) == [20, 10]
-
-    # saving keeps one-off times of events the editor did not list (V5-3: it lists 40 events)
-    from core.models import TeamEvent
-
-    with unlogged_writes("test setup: 45 calendar items, the editor lists 40"):
-        events = TeamEvent.objects.bulk_create(
-            TeamEvent(
-                tournament=tournament,
-                name=f"Calendar item {i}",
-                kind="ceremony",
-                starts_at=dt.datetime(2030, 3, 15, 10, i, tzinfo=dt.UTC),
-                ends_at=dt.datetime(2030, 3, 15, 11, i, tzinfo=dt.UTC),
-            )
-            for i in range(45)
-        )
-    hidden, listed = events[44], events[0]
-    stored = [{"at": "2030-03-15T09:00:00+00:00"}]
-    for event in (hidden, listed):
-        ReminderRule.objects.create(
-            tournament=tournament, item_key=f"event:{event.pk}", reminders=stored
-        )
-    host_client.post(save, {f"once_{listed.pk}": ["2030-03-15T08:30"]})
-    by_key = {r.item_key: r.reminders for r in ReminderRule.objects.filter(tournament=tournament)}
-    assert by_key[f"event:{hidden.pk}"] == stored
-    assert by_key[f"event:{listed.pk}"] != stored
-    ReminderRule.objects.filter(item_key__startswith="event:").delete()
+    # an event's own list goes with its fixed times; its times before the start stay
+    at = {"at": "2030-03-15T09:00:00+00:00"}
+    for key, stored in (("event:1", [at]), ("event:2", [{"before": 20}, at])):
+        ReminderRule.objects.create(tournament=tournament, item_key=key, reminders=stored)
 
     _set_top(tournament, "match", [30, 20], [5])
     html = host_client.get(settings).content.decode()
     assert "Team match: 30 minutes, 20 minutes before" in html, "the reset names what it replaces"
     assert "Team match: 15 minutes, 10 minutes, 5 minutes before" in html, "and the suggestions"
+    assert "2 fixed times for one-off calendar items" in html
 
     # back to the defaults: a token from before a change is refused
-    old = host_client.get(settings).context["reminder_reset_token"]
+    old = host_client.get(settings).context["reminder_reset"].token
     _set_top(tournament, "match", [40])
-    assert host_client.post(save, {"action": "defaults", "token": old}).status_code == 409
+    assert host_client.post(save, {"token": old}).status_code == 409
     assert _befores(_top(tournament, "match").reminders) == [40]
-    current = host_client.get(settings).context["reminder_reset_token"]
-    host_client.post(save, {"action": "defaults", "token": current})
+    current = host_client.get(settings).context["reminder_reset"].token
+    host_client.post(save, {"token": current})
     assert _befores(_top(tournament, "match").reminders) == [15, 10, 5]
     assert _befores(_top(tournament, "match").minimum) == [5]
+    (event,) = ReminderRule.objects.filter(tournament=tournament).exclude(item_key="")
+    assert event.item_key == "event:2" and event.reminders == [{"before": 20}]
 
 
 @pytest.mark.django_db

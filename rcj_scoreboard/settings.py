@@ -88,10 +88,9 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "core.web.context_processors.nav",
-                "core.web.context_processors.pending_toasts",
-                "core.web.context_processors.deployment_metadata",
-                "core.web.context_processors.mail_test_mode",
+                "core.web.shell.nav",
+                "core.web.toasts.pending_toasts",
+                "core.web.footer.deployment_metadata",
             ],
         },
     },
@@ -99,12 +98,9 @@ TEMPLATES = [
 
 FORM_RENDERER = "core.web.forms_rendering.RcjFormRenderer"
 
+# The app runs on PostgreSQL only. The default is for commands that need no database (collectstatic
+# in the image build, makemigrations --check in CI).
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
-if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
-    # A file instead of SQLite's default in-memory test database, so pytest's --reuse-db keeps
-    # the migrated schema between runs instead of replaying every migration each time
-    # (pytest-django adds a _gw<N> suffix per xdist worker). Run with --create-db to rebuild.
-    DATABASES["default"]["TEST"] = {"NAME": str(BASE_DIR / "test_db.sqlite3")}
 
 # Rate-limit counters live here, so the cache must be shared across workers and survive
 # redeploys (the DEBUG=False tripwire below rejects process-local backends). dbcache://<table>

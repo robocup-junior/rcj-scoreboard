@@ -13,6 +13,8 @@ pytestmark = pytest.mark.sweep
         ("/t/foo/leagues/IR/fields/", "/t/foo/leagues/IR/fields/"),
         ("https://evil.com/phish", None),
         ("//evil.com/phish", None),
+        ("http://testserver/t/foo/", "http://testserver/t/foo/"),
+        ("x", None),  # redirect("x") looks for a view of that name
         ("", None),
         (None, None),
     ],

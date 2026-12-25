@@ -135,7 +135,7 @@ out.blankImage = isBlank('<p><img src="/a/b.png"></p>');
 // The page hands `saver.flushAll` on unbound (Submit flushes with it).
 const flushSent = [];
 const flusher = createAutosave({
-  send: (qid, value) => { flushSent.push([qid, value]); return Promise.resolve({status: 200, data: {revision: 'r', saved_at: 'x', conflict: false}}); },
+  send: (qid, value) => { flushSent.push([qid, value]); return Promise.resolve({status: 200, body: {revision: 'r', saved_at: 'x', conflict: false}}); },
   getDelay: () => 5, setTimer: () => 0, clearTimer() {},
 });
 flusher.init('a', '', '');

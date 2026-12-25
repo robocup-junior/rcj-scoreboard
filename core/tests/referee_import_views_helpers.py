@@ -6,8 +6,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from core.referees.csv_import import COLUMNS
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from soccer.referees.csv_import import COLUMNS
 from soccer.tests.factories import (
     PersonAvailabilityFactory,
     RefereeFactory,

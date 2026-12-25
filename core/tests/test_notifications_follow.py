@@ -335,7 +335,7 @@ def test_real_follower_mail_is_private_without_hiding_contact_mail(client, world
             {"type": "reminder"},
         )
         assert response.status_code == 200, role
-        [reminder] = [r for r in response.context["future"] if r.source == "reminder"]
+        [reminder] = [r for r in response.context["future"] if r.key.startswith("reminder-")]
         assert reminder.pk is None and not reminder.can_open  # dry run, no invented detail route
         for scope in scopes:
             email = emails[scope]

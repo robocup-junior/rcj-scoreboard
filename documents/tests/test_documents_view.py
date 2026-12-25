@@ -63,8 +63,8 @@ def test_the_hub_has_its_tabs_cards_and_prompts_and_refuses_unknown_actions(
     client, tournament, league, host, hub_url
 ):
     html = client.get(hub_url).content.decode()
-    assert client.post(hub_url, {"action": "no_such_action"}).status_code == 404
-    assert client.post(hub_url, {}).status_code == 404
+    assert client.post(hub_url, {"action": "no_such_action"}).status_code == 400
+    assert client.post(hub_url, {}).status_code == 400
 
     # An empty league offers the standard types to add.
     assert "Use the standard items" not in html

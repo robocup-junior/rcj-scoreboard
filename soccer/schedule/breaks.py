@@ -1,4 +1,4 @@
-"""Lunch for teams and referees (#388): who has a free meal slot, and what to do when nobody can.
+"""Lunch for teams and referees: who has a free meal slot, and what to do when nobody can.
 
 Pure functions over busy intervals, shared by auto-place and its report. The cascade for one
 person on one day, with the day's lunch window and the slot length:
@@ -6,8 +6,7 @@ person on one day, with the day's lunch window and the slot length:
 1. a free interval of at least one slot inside the window (``level`` 1);
 2. otherwise the free interval of at least one slot, on their day (first start to last
    end), closest to the middle of that day (``level`` 2);
-3. otherwise the shortest longest run of back-to-back matches they can end up with
-   (``level`` 3: no free slot at all that day).
+3. otherwise nothing: no free slot at all that day (``level`` 3).
 
 Lunch is soft: auto-place steers around it when it can and never refuses a match for it.
 """
@@ -24,7 +23,6 @@ Interval = tuple[datetime.datetime, datetime.datetime]
 class Lunch:
     level: int
     interval: Interval | None = None
-    longest_run: datetime.timedelta | None = None
 
     @property
     def has_lunch(self) -> bool:
@@ -89,8 +87,7 @@ def assess(busy: list[Interval], window: Interval, slot: datetime.timedelta) -> 
         if gaps:
             best = min(gaps, key=lambda g: abs((g[0] + (g[1] - g[0]) / 2) - middle))
             return Lunch(2, best)
-    longest = max((end - start for start, end in merged), default=datetime.timedelta(0))
-    return Lunch(3, None, longest)
+    return Lunch(3)
 
 
 def keeps_lunch(

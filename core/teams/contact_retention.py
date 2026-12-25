@@ -1,4 +1,4 @@
-"""Team contacts' Discord handle and phone are deleted on archive unless kept (#384).
+"""Team contacts' Discord handle and phone are deleted on archive unless kept.
 
 Both the Archive page and the Django admin archive a tournament by calling
 ``archive_tournament`` under the tournament row lock (``core.archive.lock_tournament``),
@@ -7,7 +7,7 @@ between. The writes are normal saves: the audit log records that each value was 
 (``[redacted]`` before, blank after) and who did it.
 
 Archiving deletes personal data only while the site switch ``archive_deletes_data`` is on
-(``core.retention_switch``, #692); "Delete kept data" on the Archive page runs the same
+(``SiteSettings.deletes_data``); "Delete kept data" on the Archive page runs the same
 ``purge_kept_data`` on a tournament archived while it was off.
 """
 
@@ -25,7 +25,7 @@ from core.enquiries.retention import (
     lock_replies_for_archive,
     mails_to_delete,
 )
-from core.models import TeamContact
+from core.models import SiteSettings, TeamContact
 from core.notifications.archive import (
     drop_queued_mail,
     followers_to_forget,
@@ -36,7 +36,6 @@ from core.notifications.archive import (
 from core.people.accommodation import proofs_to_delete
 from core.people.rejection_notice import lock_rejection_notices_for_archive
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
-from core.retention_switch import deletes_data
 
 NOTHING_DELETED = "Deleting personal data is switched off, so nothing was deleted."
 
@@ -73,6 +72,43 @@ def purge_unconsented_messaging(tournament, actor=None) -> int:
     return cleared
 
 
+#: Field of ``Purged`` -> how it reads in ``listing``, and as a sentence of ``summary``.
+_WORDS = {
+    "contacts": (
+        "the Discord handles and phone numbers of {n} team contact{s}",
+        "Deleted the Discord handles and phone numbers of {n} contact{s}.",
+    ),
+    "people": (
+        'the personal details of {n} volunteer{s} without "Retain my data"',
+        'Blanked the personal details of {n} volunteer{s} who did not tick "Retain my data".',
+    ),
+    "drafts": (
+        "{n} unsent application draft{s}",
+        "Deleted {n} unsent application draft{s}.",
+    ),
+    "proofs": (
+        "the proof of travel of {n} volunteer{s}",
+        "Deleted the proof of travel of {n} volunteer{s}.",
+    ),
+    "follows": (
+        "the e-mail addresses of {n} visitor{s} who {follow} teams",
+        "Deleted the e-mail addresses of {n} visitor{s} who followed teams.",
+    ),
+    "enquiries": (
+        '{n} enquir{ies} from volunteers without "Retain my data"',
+        'Deleted {n} enquir{ies} from volunteers who did not tick "Retain my data".',
+    ),
+    "mails": (
+        '{n} e-mail{s} sent to volunteers without "Retain my data"',
+        'Deleted {n} e-mail{s} sent to volunteers who did not tick "Retain my data".',
+    ),
+    "planner": (
+        "the schedule-mail records of {n} e-mail address{es}",
+        "Deleted the schedule-mail records of {n} e-mail address{es}.",
+    ),
+}
+
+
 class Purged(NamedTuple):
     """What archiving removed (or, from ``kept_data``, would remove): contacts' Discord and
     phone, volunteers' personal details, the application drafts nobody sent, the proofs of
@@ -89,86 +125,27 @@ class Purged(NamedTuple):
     mails: int = 0
     planner: int = 0
 
+    def _said(self, form: int) -> list[str]:
+        return [
+            words[form].format(
+                n=n,
+                s=pluralize(n),
+                es=pluralize(n, "es"),
+                ies=pluralize(n, "y,ies"),
+                follow=pluralize(n, "follows,follow"),
+            )
+            for field, words in _WORDS.items()
+            if (n := getattr(self, field))
+        ]
+
     def listing(self) -> str:
         """The counted data as one phrase ("the Discord handles ... and 2 unsent application
         drafts"); empty when there is none."""
-        said = []
-        if self.contacts:
-            said.append(
-                "the Discord handles and phone numbers of"
-                f" {self.contacts} team contact{pluralize(self.contacts)}"
-            )
-        if self.people:
-            said.append(
-                f"the personal details of {self.people} volunteer{pluralize(self.people)}"
-                ' without "Retain my data"'
-            )
-        if self.drafts:
-            said.append(f"{self.drafts} unsent application draft{pluralize(self.drafts)}")
-        if self.proofs:
-            said.append(f"the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}")
-        if self.follows:
-            said.append(
-                f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
-                f" who follow{pluralize(self.follows, 's,')} teams"
-            )
-        if self.enquiries:
-            said.append(
-                f"{self.enquiries} enquir{pluralize(self.enquiries, 'y,ies')} from volunteers"
-                ' without "Retain my data"'
-            )
-        if self.mails:
-            said.append(
-                f"{self.mails} e-mail{pluralize(self.mails)} sent to volunteers without"
-                ' "Retain my data"'
-            )
-        if self.planner:
-            said.append(
-                "the schedule-mail records of"
-                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}"
-            )
-        return str(get_text_list(said, "and"))
+        return str(get_text_list(self._said(0), "and"))
 
     def summary(self) -> str:
         """What archiving removed, a sentence for each kind; empty when it removed nothing."""
-        said = []
-        if self.contacts:
-            said.append(
-                "Deleted the Discord handles and phone numbers of"
-                f" {self.contacts} contact{pluralize(self.contacts)}."
-            )
-        if self.people:
-            said.append(
-                f"Blanked the personal details of {self.people} volunteer{pluralize(self.people)}"
-                ' who did not tick "Retain my data".'
-            )
-        if self.drafts:
-            said.append(f"Deleted {self.drafts} unsent application draft{pluralize(self.drafts)}.")
-        if self.proofs:
-            said.append(
-                f"Deleted the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}."
-            )
-        if self.follows:
-            said.append(
-                f"Deleted the e-mail addresses of {self.follows}"
-                f" visitor{pluralize(self.follows)} who followed teams."
-            )
-        if self.enquiries:
-            said.append(
-                f"Deleted {self.enquiries} enquir{pluralize(self.enquiries, 'y,ies')} from"
-                ' volunteers who did not tick "Retain my data".'
-            )
-        if self.mails:
-            said.append(
-                f"Deleted {self.mails} e-mail{pluralize(self.mails)} sent to volunteers who did"
-                ' not tick "Retain my data".'
-            )
-        if self.planner:
-            said.append(
-                "Deleted the schedule-mail records of"
-                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}."
-            )
-        return " ".join(said)
+        return " ".join(self._said(1))
 
 
 def kept_data(tournament) -> Purged:
@@ -185,7 +162,7 @@ def kept_data(tournament) -> Purged:
     )
 
 
-def purge_kept_data(tournament, actor=None) -> Purged | None:
+def purge_kept_data(tournament, actor) -> Purged | None:
     """Purge contacts, blank the volunteers who did not ask to be retained, delete the unsent
     application drafts and proofs of travel (``core.people.retention``), forget the
     visitors who followed teams and the planner's records (``core.notifications.archive``)
@@ -196,7 +173,7 @@ def purge_kept_data(tournament, actor=None) -> Purged | None:
 
     The caller holds the tournament row lock (``lock_tournament``) in its transaction.
     """
-    if not deletes_data():
+    if not SiteSettings.deletes_data():
         return None
     contacts = purge_unconsented_messaging(tournament, actor)
     # Before the blanking: the mail is found by the addresses that it clears.
@@ -212,14 +189,14 @@ def purge_kept_data(tournament, actor=None) -> Purged | None:
     )
 
 
-def archive_tournament(tournament_id, *, actor=None, archived=True, refuse_archived=False):
+def archive_tournament(tournament_id, *, actor=None, archived=True):
     """Set ``is_archived`` under the tournament lock; archiving also drops the queued mail
     and runs ``purge_kept_data``.
 
     Returns ``(tournament, purged)``; ``purged`` counts nothing unless this call archived it,
     and is ``None`` when it archived with deleting personal data switched off.
     """
-    tournament = lock_tournament(tournament_id, refuse_archived=refuse_archived)
+    tournament = lock_tournament(tournament_id, refuse_archived=False)
     purged = Purged()
     # Read by callers that must act only when this call flipped the state.
     tournament.archive_changed = tournament.is_archived != archived

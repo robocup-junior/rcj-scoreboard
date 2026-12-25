@@ -49,6 +49,7 @@ def fit_graph(league):
     host does by deleting the nodes), so the documents' Mean has only the league's own documents."""
     from core.rule_graph import check
     from documents.graphs import overall, templates
+    from documents.graphs.parts import parts_of
     from documents.models import RankingSettings
 
     graph = overall.graph_of(league)
@@ -58,7 +59,10 @@ def fit_graph(league):
         if n["type"] == "assessed" and str(n["settings"].get("part", "")).startswith("document")
     }
     gone = {
-        n for p in templates.unlinked_problems(graph, league) for n in p.nodes if n in documents
+        n
+        for p in templates.unlinked_problems(graph, league, parts_of(league))
+        for n in p.nodes
+        if n in documents
     }
     while True:
         more = {

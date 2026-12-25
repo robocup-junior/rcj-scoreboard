@@ -2,7 +2,6 @@
 and the site admin page's actions."""
 
 import json
-import math
 import re
 
 import pytest
@@ -14,7 +13,6 @@ from rescue.maps.tile_library import (
     connections,
     drawing,
     library,
-    markers,
     palette,
     sets,
     tile_set_pdf,
@@ -22,7 +20,6 @@ from rescue.maps.tile_library import (
 )
 from rescue.models import RescueTileDesign
 from rescue.rules import library as rule_library
-from rescue.tests import fixture_io
 
 pytestmark = pytest.mark.django_db
 
@@ -68,6 +65,7 @@ def test_shapes_are_canonicalized_to_hundredths_and_whole_numbers_and_a_missing_
         ([shape("polyline", [(0, 0)])], "at least 2 points"),
         ([shape("area", [(0, 0), (9, 9)], width=0)], "at least 3 points"),
         ([shape(width="15")], "must be a number"),
+        ([shape(width=10**400)], "must be a number"),
         ([{"kind": "line", "width": 15, "points": [[1, 2, 3], [4, 5]]}], "pair of numbers"),
         ([{"kind": "marker", "points": [[1, 1], [2, 2]], "angle": 0}], "a marker has one point"),
         ([{"kind": "marker", "points": [[1, 1]], "angle": 360}], "from 0 up to 360 degrees"),
@@ -180,8 +178,8 @@ def test_the_bundled_tiles_load_once_as_the_demo_set_labelled_with_the_line_rule
     again = library.load_bundled()
     assert again == library.Loaded(unchanged=len(BUNDLED_TILES))
     assert again.message() == "The bundled tiles are already loaded."
-    rule_library.load_bundled()
-    assert {r.name for r in rule_library.library_rows()} >= {LINE, ENTRY}
+    rule_library.LIBRARY.load_bundled()
+    assert {r.name for r in rule_library.LIBRARY.rows()} >= {LINE, ENTRY}
     for design in rows:
         assert design.builtin and design.labels == [LINE, ENTRY] and design.kind == "drawing"
     assert (rows.filter(role="start").count(), rows.filter(role="end").count()) == (1, 1)
@@ -334,6 +332,8 @@ def test_the_bundled_tiles_are_all_drawings_without_the_seesaw_and_the_zone():
     }  # the seesaw is an element, the zone is walls
 
 
+#: The sides of the file's ``paths`` in the words of a map document.
+SIDE = {"left": "west", "top": "north", "right": "east", "bottom": "south"}
 PICTURE_WINS = {"tile-41", "tile-55", "exit"}  # organizer's decision, see the conversion report
 
 
@@ -347,9 +347,10 @@ def _check_converted(entries):
         assert connections.check_design(design) == [], name
         if name in PICTURE_WINS:  # the committee's paths disagree with the picture: it wins
             continue
-        sides = {connections.FROM_LEGACY[s] for pair in entry["paths"].items() for s in pair}
+        paths = {SIDE[a]: SIDE[b] for a, b in entry["paths"].items()}
+        sides = {s for pair in paths.items() for s in pair}
         assert {p["side"] for p in connections.design_edges(design)} == sides, name
-        assert connections.design_paths(design) == entry["paths"], name
+        assert connections.design_paths(design) == paths, name
 
 
 @pytest.mark.sweep
@@ -375,10 +376,14 @@ def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins()
 
 def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
     drawn = RescueTileDesign.objects.create(
-        name="tile-0", bundled_id="rcj-line-000", shapes=[ACROSS], labels=[LINE, ENTRY]
+        name="tile-0",
+        kind="drawing",
+        bundled_id="rcj-line-000",
+        shapes=[ACROSS],
+        labels=[LINE, ENTRY],
     )
     assert drawn.builtin
-    copy = library.copy_in_library(drawn)
+    copy = library.LIBRARY.duplicate(drawn)
     assert (copy.name, copy.kind, copy.builtin, copy.links) == (
         "Copy of tile-0",
         "drawing",
@@ -387,7 +392,7 @@ def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
     )
     assert copy.shapes == drawn.shapes and copy.edges == drawn.edges
     assert copy.labels == drawn.labels == [LINE, ENTRY]
-    again = library.copy_in_library(copy)
+    again = library.LIBRARY.duplicate(copy)
     assert again.name == "Copy of Copy of tile-0" and again.shapes == copy.shapes
 
 
@@ -410,10 +415,7 @@ def test_a_valid_drawing_gets_its_edge_points_when_it_is_checked():
 # --- what a design's links become under a rule set -------------------------------------------
 
 
-LAYOUT = {
-    "element_types": [{"id": "gap", "name": "Gap", "scored_by": {"input": "in_gap"}}],
-    "inputs": {"in_gap": {"enter": "map"}},
-}
+INPUTS = {"in_gap"}
 
 
 @pytest.mark.sweep
@@ -423,17 +425,10 @@ def test_links_to_inputs_the_rule_set_has_are_kept_and_the_others_are_cleared_wi
         {"input": "in_seesaw", "count": 1},
         {"input": "in_ramp", "count": 0},
     ]
-    linked = sets.link_attrs({"links": links}, LAYOUT)
+    linked = sets.link_attrs({"links": links}, INPUTS)
     assert linked.kept == [{"input": "in_gap", "count": 2}]
     assert linked.notes == ["Seesaw: not available with the current rule set"]
     assert [(c.input, c.count) for c in linked.cleared] == [("in_seesaw", 1)]
-
-
-def test_a_cleared_link_is_named_after_the_element_the_layout_scores_with_it():
-    layout = {**LAYOUT, "inputs": {}}  # the rule set lost the input but the type still names it
-    assert sets.link_attrs({"links": [{"input": "in_gap", "count": 1}]}, layout).notes == [
-        "Gap: not available with the current rule set"
-    ]
 
 
 def test_with_no_rule_set_every_link_is_kept_and_there_are_no_notes():
@@ -491,7 +486,7 @@ def test_the_notes_name_the_designs_with_a_link_the_rule_set_lacks_and_public_mo
         {"id": "a", "name": "A", "links": [{"input": "in_seesaw", "count": 1}], "lost_links": []},
         {"id": "b", "name": "B", "links": [], "lost_links": []},
     ]
-    assert palette.notes_for(shown, LAYOUT) == {
+    assert palette.notes_for(shown, INPUTS) == {
         "a": ["Seesaw: not available with the current rule set"]
     }
     assert palette.notes_for(shown, None) == {}
@@ -527,11 +522,14 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
     plain = tile("tile-0")
     assert plain.links == []
     body = admin_client.get(url(plain)).content.decode()
-    assert 'data-count-for="in_gap"' in body and 'data-count-for="in_gap" hidden' in body
-    assert '<div data-count-for="in_gap">' not in body
+    assert (
+        'data-reveal-when="link_inputs" data-reveal-value="in_gap"' in body
+        and 'data-reveal-when="link_inputs" data-reveal-value="in_gap" hidden' in body
+    )
+    assert '<div data-reveal-when="link_inputs" data-reveal-value="in_gap">' not in body
     body = admin_client.get(url(tile("tile-11"))).content.decode()
-    assert '<div data-count-for="in_gap">' in body
-    assert 'data-count-for="in_intersection" hidden' in body
+    assert '<div data-reveal-when="link_inputs" data-reveal-value="in_gap">' in body
+    assert 'data-reveal-when="link_inputs" data-reveal-value="in_intersection" hidden' in body
 
     # saving a tile sets its labels and links with whole number counts
     data = {
@@ -569,7 +567,7 @@ def test_the_admin_page_edits_labels_links_and_deletes_tiles_and_keeps_the_shipp
 
     # deleting removes the ticked drawings and names the shipped tiles it kept
     shipped = tile("tile-11")
-    one, two, spare = (library.copy_in_library(shipped) for _ in range(3))
+    one, two, spare = (library.LIBRARY.duplicate(shipped) for _ in range(3))
     admin_client.post(page, {"action": "delete", "tiles": [shipped.pk]})
     assert RescueTileDesign.objects.filter(pk=shipped.pk).exists()
     response = admin_client.post(
@@ -677,74 +675,19 @@ def test_the_preview_draws_the_shapes_and_reads_their_edge_points_joins_and_prob
     assert bad.status_code == 400
 
 
-# --- the marker preview ---------------------------------------------------------------------------
-
-SNAP_CASES = fixture_io.load("marker_snap")["cases"]
+# --- markers ------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("case", SNAP_CASES, ids=[c["name"] for c in SNAP_CASES])
-def test_a_marker_snaps_beside_the_nearest_line_facing_along_it(case):
-    got = markers.snap_marker(case["shapes"], case["pointer"])
-    want = case["expect"]
-    if want is None:
-        assert got is None
-        return
-    assert (got["angle"], got["side"]) == (want["angle"], want["side"])
-    assert got["point"] == pytest.approx(want["point"], abs=0.01)
-
-
-def test_a_marker_beside_a_slanting_line_lies_parallel_to_it_and_touches_its_edge():
-    line = shape(points=((0, 300), (300, 0)))  # 45 degrees, rising to the right
-    spot = markers.snap_marker(drawing.canonical_shapes([line]), (100, 170))
-    assert spot["angle"] % 90 == 45
-    # the marker's side runs along the line, so its distance to the line's axis is half the line's
-    # width plus half the marker's, measured across the line
-    mx, my = spot["point"]
-    across = abs((mx + my) - 300) / 2**0.5
-    assert across == pytest.approx(15 / 2 + drawing.MARKER_MM / 2, abs=0.05)
-
-
-@pytest.mark.sweep
-def test_a_marker_on_an_arc_faces_along_the_circle_s_tangent_at_that_point():
-    arc = shape(
-        "arc", [(50, 150), (150, 50), (250, 150)]
-    )  # a circle of radius 100 about (150, 150)
-    for pointer in ((80, 70), (150, 30), (230, 80)):
-        spot = markers.snap_marker(drawing.canonical_shapes([arc]), pointer)
-        mx, my = spot["point"]
-        radial = math.degrees(math.atan2(my - 150, mx - 150))
-        # the heading is at a right angle to the radius through the marker
-        assert abs((spot["angle"] - radial) % 180 - 90) < 2.0
-
-
-@pytest.mark.sweep
-def test_the_route_reads_the_hand_of_a_marker_turned_off_the_axes():
-    """A T whose bar slopes: the hand of a snapped marker on the stem is told from the exact heading."""
-    bar = shape(points=((0, 150), (300, 150)))
-    stem = shape(points=((150, 0), (150, 150)))
-    spot = markers.snap_marker(drawing.canonical_shapes([bar, stem]), (140, 60))
-    slanted = {
+@pytest.mark.parametrize("angle", [90, 100])
+def test_the_route_reads_the_hand_of_a_marker_beside_the_line_even_when_it_is_turned(angle):
+    """A marker west of a T's stem, facing down, turns the robot that comes down the stem right."""
+    bar, stem = ACROSS, shape(points=((150, 0), (150, 150)))
+    marker = {
         "kind": "marker",
         "colour": drawing.MARKER_GREEN,
-        "points": [spot["point"]],
-        "angle": spot["angle"] + 10,  # still heading down, a little turned
+        "points": [[130, 60]],
+        "angle": angle,
     }
-    routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, slanted]})
-    assert {
-        "enter": connections.point("north", 150),
-        "exit": connections.point("west", 150),
-    } in routes
-
-
-@pytest.mark.sweep
-def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():
-    """A marker snapped west of a T's stem, facing down, turns the robot that comes down the stem right."""
-    bar = shape(points=((0, 150), (300, 150)))
-    stem = shape(points=((150, 0), (150, 150)))
-    spot = markers.snap_marker(drawing.canonical_shapes([bar, stem]), (140, 60))
-    assert spot["side"] == "right"
-    marker = {"kind": "marker", "colour": drawing.MARKER_GREEN, **{k: spot[k] for k in ("angle",)}}
-    marker["points"] = [spot["point"]]
     routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, marker]})
     assert {
         "enter": connections.point("north", 150),
@@ -759,7 +702,7 @@ def test_the_tile_set_pdf_holds_the_tiles_the_filter_shows_twelve_to_a_page(admi
     for name, labels in (("In line", [LINE]), ("In both", [LINE, ENTRY]), ("Only other", [ENTRY])):
         RescueTileDesign.objects.create(name=name, shapes=[ACROSS], labels=labels)
     names = lambda values: sorted(  # noqa: E731
-        views.shown_designs(library.library_rows(), values).values_list("name", flat=True)
+        views.shown_designs(library.LIBRARY.rows(), values).values_list("name", flat=True)
     )
     assert names({}) == ["In both", "In line", "Only other"]
     assert names({"label": [LINE]}) == ["In both", "In line"]

@@ -19,6 +19,7 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeTeamConflictFactory,
 )
+from soccer.tests.publish_changes_helpers import publish_changes
 
 pytestmark = pytest.mark.django_db
 
@@ -400,7 +401,7 @@ def _unpublished_referee_swap_does_not_leak(client_for, auckland, stage):
     staff = get_html(client_for("host"), schedule_url(auckland))
     assert "Bravo New (Main)" in staff and "Alpha Old" not in staff
 
-    publishing.publish_changes(auckland)
+    publish_changes(auckland)
     public = get_html(client_for("anon"), schedule_url(auckland))
     assert "Bravo New (Main)" in public and "Alpha Old" not in public
 
@@ -411,7 +412,7 @@ def _hidden_placeholders_read_opponent_to_be_decided(client_for, public_tourname
         stage=stage, home_team=team, away_team=None, away_placeholder="Winner of SO#0:SF1"
     )
     publishing.set_hide_placeholders(public_tournament, [match.pk], True)
-    publishing.publish_changes(public_tournament)
+    publish_changes(public_tournament)
     html = get_html(client_for("anon"), schedule_url(public_tournament))
     assert "Known Team" in html and "Opponent to be decided" in html
     assert "SF1" not in html

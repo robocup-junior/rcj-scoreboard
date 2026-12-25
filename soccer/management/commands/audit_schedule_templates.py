@@ -1,10 +1,9 @@
 """Report (and with --repair create) ScheduleTemplates missing after bulk/raw writes."""
 
-from auditlog.models import LogEntry
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.activity.audit import audit_context, created_changes, log_bulk, not_yet_logged
+from core.activity.audit import audit_context, log_created
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Tournament
 from soccer.models import ScheduleTemplate
@@ -59,11 +58,7 @@ class Command(BaseCommand):
                 )
                 # ignore_conflicts leaves pks unset: re-read, skipping rows a racing save logged.
                 repaired_qs = ScheduleTemplate.objects.filter(tournament_id__in=orphan_ids)
-                log_bulk(
-                    not_yet_logged(repaired_qs),
-                    action=LogEntry.Action.CREATE,
-                    changes_for=created_changes,
-                )
+                log_created(repaired_qs)
             repaired = repaired_qs.count()
             self.stdout.write(
                 self.style.SUCCESS(

@@ -16,7 +16,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
-from django.utils.functional import SimpleLazyObject
+from django.utils.functional import SimpleLazyObject, cached_property
 from django.views.generic import View
 
 from core.activity.audit import log_change
@@ -25,9 +25,9 @@ from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
-from inspection.gate_views import confirm_conditions_post
-from inspection.notices import notices_for_league
+from inspection.points import notices_for_league
 from inspection.rules import block_message
+from inspection.team_notes import confirmed_notes
 from soccer.forms import MatchResultForm, MatchTeamsForm
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, MatchReferee, Referee
@@ -44,12 +44,11 @@ from soccer.referees.assignments import (
     ensure_user_assigned,
     needs_referee,
     remove_referee,
-    required_referees,
     set_pinned,
 )
 from soccer.results.scoring import result_warnings, unconfirmed
-from soccer.results.team_notes import referee_notes
 from soccer.schedule import warnings as registry
+from soccer.schedule.timing import referees_needed
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_teams import (
     TeamChangeError,
@@ -59,17 +58,14 @@ from soccer.services.match_teams import (
     team_choices,
 )
 from soccer.services.match_writes import (
+    InvalidResult,
     cleared_payload,
     comment_marks,
-    commit_match_result_cas,
     completion_payload,
-    confirmation_audit,
-    parse_device_time,
     parse_version,
-    resolve_downstream_placeholders_best_effort,
-    shadow_validate_match_payload,
+    save_result,
 )
-from soccer.services.swiss_auto_pair import auto_pair_next_round
+from soccer.services.result_requests import parse_device_time
 from soccer.views.referee_app import no_store
 
 logger = logging.getLogger(__name__)
@@ -93,21 +89,32 @@ def _raw_user_submission(post):
 
 
 class MatchMixin:
-    """``get_match()`` for the ``code`` URL kwarg, scoped to ``self.tournament``."""
+    """``get_match()``: the match the URL names, scoped to ``self.tournament``."""
 
     match_select_related = ("stage__league__tournament",)
 
     def get_match(self) -> Match:
-        if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related),
-                stage__league__tournament=self.tournament,
-                number=self.kwargs["number"],
-            )
-        return self._match_cache
+        return self._match
+
+    @cached_property
+    def _match(self) -> Match:
+        return self.find_match(Match.objects.select_related(*self.match_select_related))
+
+    def find_match(self, matches) -> Match:
+        return get_object_or_404(
+            matches,
+            stage__league__tournament=self.tournament,
+            number=self.kwargs["number"],
+        )
 
     def edit_url(self, match):
         return self.url("soccer:match_edit", number=match.number)
+
+    def confirm_page(self, match, **page):
+        """The second step of a change that breaks something: ``soccer/match_confirm.html`` says
+        what ``page`` holds."""
+        context = self.get_context_data(match=match, **page)
+        return render(self.request, "soccer/match_confirm.html", context)
 
     def dashboard(self, warning=None):
         if warning:
@@ -115,13 +122,20 @@ class MatchMixin:
         return redirect(self.url("tournament:dashboard"))
 
 
+class MatchCapabilityMixin(MatchMixin, CapabilityRequiredMixin):
+    """A page of one match, gated on a capability in the match's league."""
+
+    def capability_league(self):
+        return self.get_match().stage.league
+
+
 class MatchEditAccessMixin(MatchMixin, RoleRequiredMixin):
     """Result staff or this match's assigned referees."""
 
     required_role = "result staff and this match's referees"
 
-    def has_required_role(self, user, tournament) -> bool:
-        return can_edit_match(user, self.get_match())
+    def has_required_role(self) -> bool:
+        return can_edit_match(self.request.user, self.get_match())
 
 
 class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
@@ -135,14 +149,12 @@ class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
 
     allow_when_archived = True  # writes nothing; the page it leads to refuses
 
-    def get_match(self) -> Match:
-        if not hasattr(self, "_match_cache"):
-            self._match_cache = get_object_or_404(
-                Match.objects.select_related(*self.match_select_related).exclude(number=None),
-                stage__league__tournament=self.tournament,
-                code=self.kwargs["code"],
-            )
-        return self._match_cache
+    def find_match(self, matches) -> Match:
+        return get_object_or_404(
+            matches.exclude(number=None),
+            stage__league__tournament=self.tournament,
+            code=self.kwargs["code"],
+        )
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
@@ -202,7 +214,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             ).exists()
         )
         context.update(KIND.panel(match, context["caps"], next_url=self.edit_url(match)))
-        context["referee_notes"] = referee_notes(match)
+        context["referee_notes"] = confirmed_notes(KIND, match)
         context["inspection_notices"] = (
             notices_for_league(match.stage.league) if match.status == Match.Status.SCHEDULED else []
         )
@@ -216,7 +228,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 )
             )
             choices = assign_choices(match)
-            required = required_referees(match.stage)
+            required = referees_needed(match.stage)
             context["referee_section"] = {
                 "assignees": [
                     {"mr": mr, "warnings": assignment_warnings(match, mr.referee)}
@@ -326,7 +338,7 @@ class MatchEditView(MatchEditAccessMixin, View):
                 cleaned.get("away_points"),
             )
         if unconfirmed(warnings, request.POST.getlist("confirm")):
-            # Soft checks (#433): show them with a tick box each; the resend carries the ticks.
+            # Soft checks: show them with a tick box each; the resend carries the ticks.
             context = self.get_context_data(
                 match=match,
                 form=form,
@@ -343,23 +355,22 @@ class MatchEditView(MatchEditAccessMixin, View):
         payload = self._build_payload(
             cleaned, match, request.user, parse_device_time(device_time_raw)
         )
-        model_errors = shadow_validate_match_payload(match, payload)
-        if model_errors:
-            for field, errors in model_errors.items():
+        try:
+            saved = save_result(
+                match,
+                payload,
+                version=cleaned["version"],
+                actor=request.user,
+                confirmed=[w["code"] for w in warnings],
+            )
+        except InvalidResult as exc:
+            for field, errors in exc.errors.items():
                 for error in errors:
                     form.add_error(field if field in form.fields else None, error)
             return self._render_form(request, match, form)
-        if not commit_match_result_cas(
-            match=match,
-            payload=payload,
-            submitted_version=form.cleaned_data["version"],
-            actor=request.user,
-            audit_extra=confirmation_audit([w["code"] for w in warnings]),
-        ):
-            return self._render_conflict(request, match, form.cleaned_data)
-        if not resolve_downstream_placeholders_best_effort(
-            match, actor=request.user, expected_feeder_version=match.version
-        ):
+        if saved is None:
+            return self._render_conflict(request, match, cleaned)
+        if saved.propagation_failed:
             return self.dashboard(
                 f"Result saved, but downstream bracket propagation failed for "
                 f"{match.code}. Please contact an organizer."
@@ -370,18 +381,17 @@ class MatchEditView(MatchEditAccessMixin, View):
         messages.success(request, f"Result saved for {match.code}.")
         if blocks:
             messages.warning(request, f"Inspection: {block_message(blocks)}")
-        paired = auto_pair_next_round(match, actor=request.user)
-        # A cancel stays a working change until published (P-4): the dialog reminds the host, on
+        # A cancel stays a working change until published: the dialog reminds the host, on
         # every cancel path (this form, the automatic pairing that cancels surplus rows).
         publishing.remind_to_publish_cancels(
             request,
             match.stage,
             can_publish=Cap.SCHEDULE_EDIT in self.staff.caps(match.stage.league),
         )
-        if paired is not None:
+        if saved.paired_round is not None:
             messages.info(
                 request,
-                f"Round {paired.index} was paired automatically. Schedule and publish its matches.",
+                f"Round {saved.paired_round.index} was paired automatically. Schedule and publish its matches.",
             )
         return self.dashboard()
 
@@ -403,7 +413,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         return "another user", match.updated_at
 
     @staticmethod
-    def _build_payload(cleaned, match, user, device_submitted_at=None):
+    def _build_payload(cleaned, match, user, device_submitted_at):
         """A hand-entered result clears referee-app confirmations, like ``reopen_match``."""
         status = cleaned["status"]
         home, away, comment = cleaned["home_goals"], cleaned["away_goals"], cleaned["comment"]
@@ -444,7 +454,7 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
 
     required_role = "soccer committee and organizers"
 
-    def has_required_role(self, user, tournament) -> bool:
+    def has_required_role(self) -> bool:
         return Cap.REFEREES_MANAGE in self.staff.caps(self.get_match().stage.league)
 
     def post(self, request, *args, **kwargs):
@@ -453,8 +463,8 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
             try:
                 if (response := self.change(request, match)) is not None:
                     return response
-            except PlayedNeedsConfirmation as exc:
-                return self.render_played_confirm(request, match, exc)
+            except PlayedNeedsConfirmation:
+                return self.render_played_confirm(request, match)
             except AssignmentError as exc:
                 messages.error(request, str(exc))
         else:
@@ -472,19 +482,29 @@ class _RefereeAssignmentView(MatchEditAccessMixin, View):
         """The red confirmation was posted for the played-match warning (and for nothing else)."""
         return registry.PLAYED_MATCH in registry.confirmed_from_post(request.POST)
 
-    def render_played_confirm(self, request, match, exc):
+    def render_played_confirm(self, request, match):
         """The red step: the match has been played, the result stays, and the host confirms."""
-        context = self.get_context_data(
-            match=match,
+        return self.confirm_page(
+            match,
+            question=f"Change the Referees of {match.code}?",
+            heading="This needs a stronger confirmation",
+            lead=f"{match.code}: {match.home_label} vs {match.away_label}",
             warning=registry.sentence(registry.PLAYED_MATCH),
-            action_label=self.played_action,
+            consequence=(
+                f"You are about to {self.played_action} {match.code}. The confirmation is logged."
+            ),
             posted=[
-                (k, v)
-                for k in ("referee", "role", "confirm_conflict")
-                if (v := request.POST.get(k))
+                *(
+                    (k, v)
+                    for k in ("referee", "role", "confirm_conflict")
+                    if (v := request.POST.get(k))
+                ),
+                ("confirm_kinds", registry.PLAYED_MATCH),
             ],
+            submit="Change the referees: the match was already played",
+            red=True,
+            confirm_red=True,
         )
-        return render(request, "soccer/match_referee_played_confirm.html", context)
 
     def change(self, request, match):
         """Apply the change; return a response to show instead of the redirect, or None."""
@@ -528,18 +548,28 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
 
     def render_confirm(self, request, match, exc, role):
         """The second step: names the conflict (never its reason) and asks for a tick."""
-        confirm_error = None
-        if request.POST.get("confirm_step"):
-            confirm_error = "Tick the box to confirm, or cancel."
-        context = self.get_context_data(
-            match=match,
-            referee=exc.referee,
-            conflict=exc.label,
-            role=role,
-            confirm_error=confirm_error,
-            confirm_played=self.confirm_played(request),
+        posted = [("referee", exc.referee.pk), ("role", role), ("confirm_step", "1")]
+        if self.confirm_played(request):
+            posted += [("confirm_kinds", registry.PLAYED_MATCH), ("confirm_red", "1")]
+        return self.confirm_page(
+            match,
+            question=f"Assign {exc.referee} to {match.code}?",
+            lead=f"{match.home_label} vs {match.away_label}",
+            warning=f"{exc.referee} has a {exc.label}.",
+            consequence=(
+                "Automatic scheduling never picks them for this match. Assign them only if no "
+                "other referee can take it. The activity log records that you confirmed it."
+            ),
+            posted=posted,
+            tick=(
+                f"I confirm that {exc.referee} referees {match.code} despite the conflict of "
+                "interest."
+            ),
+            tick_error=(
+                "Tick the box to confirm, or cancel." if request.POST.get("confirm_step") else ""
+            ),
+            submit="Assign anyway",
         )
-        return render(request, "soccer/match_referee_conflict_confirm.html", context)
 
 
 class MatchRefereeRemoveView(_RefereeAssignmentView):
@@ -561,15 +591,12 @@ class MatchRefereePinView(_RefereeAssignmentView):
         return None
 
 
-class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
+class MatchTeamsView(MatchCapabilityMixin, View):
     """POST: change the teams of a match still to play (the Teams card). Warnings render the
     red "Change anyway" step, which posts the same picks back with ``confirm=1``."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team")
     required_caps = Cap.SCHEDULE_EDIT
-
-    def capability_league(self):
-        return self.get_match().stage.league
 
     def post(self, request, *args, **kwargs):
         match = self.get_match()
@@ -584,10 +611,24 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
                 match, home, away, version=version, confirmed=request.POST.get("confirm") == "1"
             )
         except TeamChangeNeedsConfirmation as exc:
-            context = self.get_context_data(
-                match=match, warnings=exc.warnings, home=home, away=away, version=version
+            return self.confirm_page(
+                match,
+                question=f"Change the teams of {match.code}?",
+                lead=(
+                    f"{match.home_label} vs {match.away_label} becomes "
+                    f"{home.name if home else match.home_label} vs "
+                    f"{away.name if away else match.away_label}."
+                ),
+                warnings=exc.warnings,
+                posted=[
+                    ("home_team", home.pk if home else ""),
+                    ("away_team", away.pk if away else ""),
+                    ("version", version),
+                    ("confirm", "1"),
+                ],
+                submit="Change anyway",
+                red=True,
             )
-            return render(request, "soccer/match_teams_confirm.html", context)
         except TeamChangeError as exc:
             messages.error(request, str(exc))
             return redirect(self.edit_url(match))
@@ -606,7 +647,7 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
 
 # The reopen service opens a ``durable`` transaction, which ATOMIC_REQUESTS would break.
 @method_decorator(transaction.non_atomic_requests, name="dispatch")
-class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
+class MatchReopenView(MatchCapabilityMixin, View):
     """GET confirms (``match_reopen_confirm``), POST reopens (``match_reopen``)."""
 
     match_select_related = (
@@ -617,9 +658,6 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
         "reported_by",
     )
     required_caps = Cap.RESULTS_CORRECT
-
-    def capability_league(self):
-        return self.get_match().stage.league
 
     def _render_confirm(self, request, match, *, conflict=False):
         return render(
@@ -669,7 +707,7 @@ class MatchReopenView(MatchMixin, CapabilityRequiredMixin, View):
 
 
 def _archived_meanwhile(match) -> bool:
-    """Whether the tournament is archived now: propagation then skips by design (#213), which
+    """Whether the tournament is archived now: propagation then skips by design, which
     is not the failure that "contact the host" means."""
     return League.objects.filter(pk=match.stage.league_id, tournament__is_archived=True).exists()
 
@@ -680,7 +718,7 @@ def _lock_league_for_tokens(match):
     The league row is the shared lock, not the match or stage: the result API locks
     tournament -> token -> stage -> match, so taking a match or stage lock before token
     rows would invert that order and risk deadlock. The tournament row comes first, as
-    there, and is re-checked for an archive that landed after dispatch (#213).
+    there, and is re-checked for an archive that landed after dispatch.
     """
     lock_tournament(match.stage.league.tournament_id)
     League.objects.select_for_update().get(pk=match.stage.league_id)
@@ -710,7 +748,7 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
                     "expires_at": ["None", str(token.expires_at)],
                 },
             )
-        # The referee who opens a match in the app is assigned to it (D-W-3), through the normal
+        # The referee who opens a match in the app is assigned to it, through the normal
         # assignment write path. A conflict of interest never blocks: they are added, flagged,
         # and told the committee will resolve it.
         added = ensure_user_assigned(match, request.user)
@@ -759,12 +797,7 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
             )
             for token in tokens:
                 # The token model is not auditlog-registered and update() skips signals.
-                log_change(
-                    token,
-                    action=LogEntry.Action.UPDATE,
-                    actor=request.user,
-                    changes={"revoked_at": ["None", str(now)]},
-                )
+                log_change(token, actor=request.user, changes={"revoked_at": ["None", str(now)]})
         if tokens:
             noun = "link" if len(tokens) == 1 else "links"
             messages.success(request, f"Revoked {len(tokens)} referee app {noun}.")
@@ -778,5 +811,5 @@ class MatchInspectionConfirmView(TournamentLockedPostMixin, MatchEditAccessMixin
 
     def locked_post(self, request, *args, **kwargs):
         match = self.get_match()
-        confirm_conditions_post(request, KIND, match)
+        KIND.confirm_posted(request, match)
         return redirect(self.edit_url(match))

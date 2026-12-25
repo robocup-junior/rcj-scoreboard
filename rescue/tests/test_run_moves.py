@@ -10,7 +10,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 from django.urls import reverse
 
-from core import audience as aud
+from core.audience import Audience
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.models import TeamEvent
@@ -199,10 +199,9 @@ def test_a_move_that_clashes_warns_and_leaves_the_run_where_it_is(host_client, w
         "Roundup",
         at(w.t, 13),
         at(w.t, 14),
-        audience={
-            **aud.empty(),
-            "sections": [{"kind": "referees", "discipline": "soccer", "all": True}],
-        },
+        audience=Audience.from_json(
+            {"sections": [{"kind": "referees", "discipline": "soccer", "all": True}]}
+        ).to_json(),
     )
     lines = _warnings(move(host_client, w.run, w.f1, "13:15"))
     assert any("Kim Ref is in the calendar item Roundup" in x for x in lines)

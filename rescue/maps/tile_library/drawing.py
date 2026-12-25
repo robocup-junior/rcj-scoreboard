@@ -1,5 +1,5 @@
 """The shapes of a tile design: coloured lines and filled areas on a 300 mm square, stored as data,
-never a bitmap (Round 8, D67).
+never a bitmap.
 
 A design's ``shapes`` is a list of
 
@@ -45,6 +45,7 @@ HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 MAX_MARKERS = 16
 WIDTH_MM = (1, 60)
 MAX_SHAPES = 500
+CHORD_MM = 3  # an arc drawn as a polyline is cut into chords of about this
 MAX_POINTS = 500
 EMPTY: list = []
 
@@ -54,9 +55,15 @@ class DrawingError(ValueError):
 
 
 def _number(value, what: str):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise DrawingError(f"{what} must be a number.")
-    rounded = round(float(value), 2)
+    try:
+        number = float(value)
+    except OverflowError:  # a whole number of more digits than a float holds
+        number = math.inf
+    if not math.isfinite(number):
+        raise DrawingError(f"{what} must be a number.")
+    rounded = round(number, 2)
     return int(rounded) if rounded.is_integer() else rounded
 
 
@@ -170,9 +177,9 @@ def _turn(a, b, c) -> bool:
     return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 0
 
 
-def flatten(shape: dict, step: float = 3.0) -> list:
+def flatten(shape: dict) -> list:
     """The points of a canonical line or area shape as a polyline: an arc is cut into chords of
-    about ``step`` mm. Not for a marker."""
+    about :data:`CHORD_MM`. Not for a marker."""
     pts = shape["points"]
     if shape["kind"] != "arc":
         return pts
@@ -182,7 +189,7 @@ def flatten(shape: dict, step: float = 3.0) -> list:
     start = math.atan2(a[1] - cy, a[0] - cx)
     turn = math.atan2(c[1] - cy, c[0] - cx) - start
     sweep = (turn if clockwise else -turn) % (2 * math.pi) * (1 if clockwise else -1)
-    n = max(2, math.ceil(r * abs(sweep) / step))
+    n = max(2, math.ceil(r * abs(sweep) / CHORD_MM))
     inner = [
         [cx + r * math.cos(start + sweep * i / n), cy + r * math.sin(start + sweep * i / n)]
         for i in range(1, n)

@@ -1,4 +1,4 @@
-"""Soccer's side of inspection: matches as occasions, and the gate on a match (#403).
+"""Soccer's side of inspection: matches as occasions, and the gate on a match.
 
 ``inspection.occasions`` holds what every sport shares; here a soccer match becomes the
 occasion ``match:<pk>``, and the clearances are asked per match and side. Used by the match page,
@@ -14,33 +14,13 @@ from core.roles import Cap
 from inspection.models import InspectionPoint, LeagueInspection, Robot
 from inspection.occasions import OccasionKind
 from inspection.rules import Need
-from inspection.service import day_bounds, robots_per_team, tournament_today
+from inspection.service import day_bounds, tournament_today
 from inspection.sports import SportDefaults
 from soccer.models import Match
 
 
-def pregame_match_error(robot, profile, match, *, correcting=False) -> str | None:
-    """Why a full inspection cannot be recorded for ``match`` (None when it can).
-
-    The league must be in every-game mode, the match unplayed, not cancelled and not a bye,
-    and it must be one of the robot's team's matches with the robot fielded. Registering it
-    ahead of a later match is allowed (a deliberate choice); it is never done by default.
-    ``correcting``: the committee fixing a record that already exists, so a played match is fine.
-    """
-    if profile.mode != profile.Mode.EVERY_GAME:
-        return "This league does not inspect before every match."
-    # Checked before anything that names the match: the key may be another tournament's.
-    if robot.team_id not in (match.home_team_id, match.away_team_id):
-        return "That is not a match of this team."
-    if match.is_bye or (not correcting and match.status != Match.Status.SCHEDULED):
-        return f"Match {match.code} is not an upcoming match."
-    if match.stage.league_id != robot.team.league_id or robot.number > robots_per_team(profile):
-        return "This robot does not play that match."
-    return None
-
-
 def pregame_matches_today(league, *, today=None) -> int:
-    """How many matches of ``league`` on its local day need a pre-game inspection (#403).
+    """How many matches of ``league`` on its local day need a pre-game inspection.
 
     Scheduled matches with a team on each side, where the resolver still asks for a pre-game
     inspection of at least one fielded robot: what switching the league to every-game mode
@@ -85,12 +65,12 @@ class SoccerOccasions(OccasionKind):
     noun_plural = "matches"
     start_field = "scheduled_start"
     open_statuses = (Match.Status.SCHEDULED,)
+    reported_statuses = Match.REOPENABLE_STATUSES
     cancelled_status = Match.Status.CANCELLED
     order_tail = ("stage__order", "sequence", "pk")
     select = ("stage__league__tournament", "field")
     panel_id = "before-kickoff"
     panel_title = "Before kick-off"
-    other_link_label = ""
     # The soccer pages of the inspection section (the module registry is the Modules tool).
     view_prefixes = ("soccer:inspection_surplus_robots", "soccer:robot_")
     # What the modules panel of a robot on the team page needs: the MAC field and its QR scanner
@@ -129,8 +109,11 @@ class SoccerOccasions(OccasionKind):
     def is_next(self, match, now) -> bool:
         return match.scheduled_start is not None and match.scheduled_start >= now
 
-    def error(self, robot, setup, match, *, correcting=False) -> str | None:
-        return pregame_match_error(robot, setup, match, correcting=correcting)
+    def is_open(self, match) -> bool:
+        return not match.is_bye and super().is_open(match)
+
+    def not_upcoming(self, match) -> str:
+        return f"Match {match.code} is not an upcoming match."
 
     def before_each_warning(self, league) -> str | None:
         count = pregame_matches_today(league)

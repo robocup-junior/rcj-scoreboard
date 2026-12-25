@@ -13,8 +13,9 @@ from unittest import mock
 import pytest
 from django.db import connection, transaction
 
-from soccer.fixtures import proposal
-from soccer.fixtures.single_elim import generate_single_elim, plan_single_elim
+from soccer.fixtures import edits
+from soccer.fixtures.generate import generate_fixtures
+from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import make_soccer_stage
@@ -22,7 +23,6 @@ from soccer.tests.scheduling_helpers import eligible_referee, open_field, slot_2
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
@@ -42,7 +42,7 @@ def test_knockout_fill_and_autoplace_on_one_stage_wait_for_each_other_without_de
     autoplace_stage(stage)
     fill_holds_locks = threading.Event()
     order = []
-    real_write = proposal.write_matches
+    real_write = edits.write_matches
 
     def slow_write(*args, **kwargs):
         # The fill holds the tournament, stage and match locks here; give auto-place time
@@ -54,8 +54,8 @@ def test_knockout_fill_and_autoplace_on_one_stage_wait_for_each_other_without_de
     def filling():
         try:
             _short_lock_timeout()
-            with mock.patch.object(proposal, "write_matches", slow_write):
-                generate_single_elim(stage)
+            with mock.patch.object(edits, "write_matches", slow_write):
+                generate_fixtures(stage)
             order.append("fill")
         finally:
             connection.close()

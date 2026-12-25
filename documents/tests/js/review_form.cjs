@@ -1,6 +1,8 @@
 // Runs the shipped static/js/review_form.js (buildSend, statusText) with PortalForm.createAutosave
 // against a fake fetch: retries with backoff, network errors, auth, 409 and independent items.
 const path = require('node:path');
+globalThis.document = {querySelector: () => ({getAttribute: () => 'tok'})};
+require(path.resolve(__dirname, '../../../static/js/rcj.js'));
 const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
 const {buildSend, statusText, rangeFor, keyToScore, createHold, submitDialog, showRangesDefault} = require(path.resolve(__dirname, '../../../static/js/review_form.js'));
 
@@ -9,7 +11,7 @@ function make(replies) {
   const timers = [];
   const states = [];
   const refused = [];
-  const fetch = (url, init) => {
+  globalThis.fetch = (url, init) => {
     calls.push({url, body: JSON.parse(init.body), csrf: init.headers['X-CSRFToken']});
     const r = replies.shift();
     if (r && r.redirected) return Promise.resolve({status: 200, redirected: true, json: () => Promise.reject(new Error('html'))});
@@ -18,7 +20,7 @@ function make(replies) {
     return Promise.resolve({status: r.status, headers: {get: () => type}, json: () => r.html ? Promise.reject(new Error('html')) : Promise.resolve(r.data || {})});
   };
   const saver = createAutosave({
-    send: buildSend({fetch, url: '/save/', csrf: () => 'tok'}),
+    send: buildSend({url: '/save/'}),
     getDelay: () => 1,
     setTimer: (fn, ms) => { timers.push({fn, ms}); return timers.length - 1; },
     clearTimer: id => { if (timers[id]) timers[id].fn = null; },
@@ -109,10 +111,8 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
   // (f) the version the page shows goes along with each save, so the server can refuse a stale first save.
   const seen = [];
-  const versioned = buildSend({
-    fetch: (url, init) => { seen.push(JSON.parse(init.body)); return Promise.resolve({status: 200, json: () => Promise.resolve({})}); },
-    url: '/save/', csrf: () => 'tok', version: () => '12',
-  });
+  globalThis.fetch = (url, init) => { seen.push(JSON.parse(init.body)); return Promise.resolve({status: 200, json: () => Promise.resolve({})}); };
+  const versioned = buildSend({url: '/save/', version: () => '12'});
   await versioned('q:5', 3);
   out.versioned = seen[0];
 

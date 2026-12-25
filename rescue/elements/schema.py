@@ -70,33 +70,43 @@ EFFECT_SCOPE = {
 #: ``fill``); at most one element of a role start may be on a map (the checks say so).
 ROLES = {"start": "Start: the route begins on this tile (one per map)"}
 ROLE_PLACEMENTS = WHOLE_TILE
-#: Where a role applies, as :data:`EFFECT_SCOPE` (a type of no league may carry it too).
-ROLE_SCOPE = {"start": {"leagues": ("maze",), "placements": ROLE_PLACEMENTS}}
+#: Where a role applies, as :data:`EFFECT_SCOPE` ("": a type of no league may carry it too).
+ROLE_SCOPE = {"start": {"leagues": ("maze", ""), "placements": ROLE_PLACEMENTS}}
 FIELD_KINDS = ("text", "number", "tick", "choice", "rings")
-#: Where a field kind applies, as :data:`EFFECT_SCOPE` (the cognitive target's rings are Maze only).
-FIELD_SCOPE = {"rings": {"leagues": ("maze",), "placements": PLACEMENTS}}
+#: Where a field kind applies, as :data:`EFFECT_SCOPE` (the cognitive target's rings are Maze only;
+#: a type of no league may have them).
+FIELD_SCOPE = {"rings": {"leagues": ("maze", ""), "placements": PLACEMENTS}}
 ICON_KINDS = ("svg", "png", "text")
 BUILTIN_SOURCE = "builtin"
 
 MAX_TEXT, MAX_LIST, MAX_FIELDS = 200, 64, 24
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,59}$")
 _COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_UNSTORABLE = re.compile(r"[\x00\ud800-\udfff]")
 
 
 class ElementTypeError(ValueError):
     """The element type breaks the schema; the message is a plain sentence."""
 
 
+def storable(value) -> bool:
+    """Whether ``value`` is text that the database (a JSON column) and a UTF-8 file can hold: no NUL
+    character and no half of a surrogate pair."""
+    return isinstance(value, str) and not _UNSTORABLE.search(value)
+
+
 def _text(value, what, *, empty=False, limit=MAX_TEXT):
     if not isinstance(value, str) or len(value) > limit or (not value and not empty):
         raise ElementTypeError(f"{what} must be text of at most {limit} characters.")
+    if not storable(value):
+        raise ElementTypeError(f"{what} has a character that can't be stored.")
     return value
 
 
 def _scalar(value) -> bool:
     return value is None or (
         isinstance(value, (bool, int, float, str))
-        and (not isinstance(value, str) or len(value) <= MAX_TEXT)
+        and (not isinstance(value, str) or (len(value) <= MAX_TEXT and storable(value)))
         and (not isinstance(value, float) or math.isfinite(value))
     )
 
@@ -134,7 +144,7 @@ def _link(value, where):
         raise ElementTypeError(f"{where}: a link needs the id of a rule set input.")
     values = value.get("values") or {}
     if not isinstance(values, dict) or not all(
-        isinstance(k, str) and _scalar(v) for k, v in values.items()
+        storable(k) and _scalar(v) for k, v in values.items()
     ):
         raise ElementTypeError(f"{where}: the values a link fixes must be plain values by field.")
     _text(value["input"], f"{where}: the input", limit=60)
@@ -144,30 +154,23 @@ def _link(value, where):
 def _effects(value, where):
     raw = {} if value is None else value
     if not isinstance(raw, dict) or not all(
-        isinstance(k, str) and isinstance(v, bool) for k, v in raw.items()
+        storable(k) and isinstance(v, bool) for k, v in raw.items()
     ):
         raise ElementTypeError(f"{where}: effects are yes or no by name.")
     return {**dict.fromkeys(EFFECTS, False), **dict(sorted(raw.items()))}
 
 
-def in_scope(scope: dict, name: str, league: str, placement: str, *, any_league=False) -> bool:
+def in_scope(scope: dict, name: str, league: str, placement: str) -> bool:
     """Whether the effect, role or field kind ``name`` applies to a type of ``league`` and
     ``placement`` under ``scope`` (:data:`EFFECT_SCOPE`, :data:`ROLE_SCOPE` or :data:`FIELD_SCOPE`); a
-    name with no entry applies anywhere, ``any_league``: a type of no league is in scope."""
+    name with no entry applies anywhere."""
     one = scope.get(name)
-    if one is None:
-        return True
-    leagues_ok = league in one["leagues"] or (any_league and league == "")
-    return leagues_ok and placement in one["placements"]
+    return one is None or (league in one["leagues"] and placement in one["placements"])
 
 
-def for_league(scope: dict, names, league: str, *, any_league=False) -> list[str]:
+def for_league(scope: dict, names, league: str) -> list[str]:
     """The ``names`` that apply to a type of ``league`` on some placement, in order: what its form offers."""
-    return [
-        n
-        for n in names
-        if n not in scope or league in scope[n]["leagues"] or (any_league and league == "")
-    ]
+    return [n for n in names if n not in scope or league in scope[n]["leagues"]]
 
 
 _WHERE = {
@@ -203,7 +206,7 @@ def roles_for(league: str) -> list[dict]:
     """The roles a type of ``league`` may carry, as :func:`effects_for` for the effects."""
     return [
         {"name": name, "label": ROLES[name], **_placements_of(name, ROLE_SCOPE)}
-        for name in for_league(ROLE_SCOPE, ROLES, league, any_league=True)
+        for name in for_league(ROLE_SCOPE, ROLES, league)
     ]
 
 
@@ -229,7 +232,7 @@ def _effects_in_scope(effects, league, placement, where):
 
 def _role(value, league, placement, where):
     role = _text(value or "", f"{where}: the role", empty=True, limit=60)
-    if role in ROLES and not in_scope(ROLE_SCOPE, role, league, placement, any_league=True):
+    if role in ROLES and not in_scope(ROLE_SCOPE, role, league, placement):
         raise ElementTypeError(
             f"{where}: a {role} sits on a whole tile (icon or fill placement) of a Maze map."
         )
@@ -242,6 +245,7 @@ def _rings(value, where):
         or not isinstance(value.get("colours"), dict)
         or not isinstance(value.get("states"), dict)
         or not value["colours"]
+        or not all(storable(k) for k in (*value["colours"], *value["states"]))
     ):
         raise ElementTypeError(f"{where}: rings need colours and states to read a state from.")
     colours = {str(k): int(_number(v, where)) for k, v in value["colours"].items()}
@@ -263,7 +267,7 @@ def _field(raw, n, type_id):
     ):
         raise ElementTypeError(f"{where} needs a key that is a plain word.")
     kind = raw.get("kind")
-    if not isinstance(kind, str) or not kind:
+    if not storable(kind) or not kind:
         raise ElementTypeError(f"{where} needs a kind.")
     out = {
         "key": raw["key"],
@@ -277,7 +281,7 @@ def _field(raw, n, type_id):
             not isinstance(options, list)
             or not options
             or len(options) > MAX_LIST
-            or not all(isinstance(o, str) and o for o in options)
+            or not all(storable(o) and o for o in options)
         ):
             raise ElementTypeError(f"{where}: a choice needs a short list of options.")
         out["options"] = list(options)
@@ -290,7 +294,7 @@ def _field(raw, n, type_id):
         if raw.get("decides") is not None:
             out["decides"] = _text(raw["decides"], f"{where}: decides", limit=60)
     elif kind not in FIELD_KINDS:  # a kind this site lacks is kept as it is, shown read only
-        out.update({k: v for k, v in raw.items() if k not in out and _scalar(v)})
+        out.update({k: v for k, v in raw.items() if k not in out and storable(k) and _scalar(v)})
     return out
 
 
@@ -320,8 +324,7 @@ def validate_type(t) -> dict:
     effects = _effects(t.get("effects"), where)
     _effects_in_scope(effects, league, t["placement"], where)
     if any(
-        f["kind"] in FIELD_SCOPE
-        and not in_scope(FIELD_SCOPE, f["kind"], league, t["placement"], any_league=True)
+        f["kind"] in FIELD_SCOPE and not in_scope(FIELD_SCOPE, f["kind"], league, t["placement"])
         for f in clean_fields
     ):
         raise ElementTypeError(f"{where}: the rings of a cognitive target are for a Maze type.")

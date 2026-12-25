@@ -321,14 +321,13 @@ def _conditional_page(client, team, **kw):
 def facet_the_read_only_page_renders_an_open_cleared_or_match_met_condition(
     inspector, team, profile, stage, state
 ):
-    from inspection.service import clear_open_conditional
 
     inspection, _ = _conditional_page(inspector, team)
     condition = InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
     match = MatchFactory(stage=stage)
     if state == "cleared":
         clearer = UserFactory(first_name="Cora", last_name="Mittee")
-        clear_open_conditional(inspection, user=clearer, note="Fixed in the pit")
+        inspection.clear("committee", user=clearer, note="Fixed in the pit")
     elif state == "met_at_match":
         condition.met_at = dt.datetime.now(dt.UTC)
         condition.met_occasion = KIND.key(match)

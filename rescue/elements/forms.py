@@ -37,7 +37,7 @@ from django import forms
 from django.db import IntegrityError
 
 from core.concurrency import TokenFormMixin
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 from rescue.elements import icons, icons_upload, library
 from rescue.elements.schema import (
     EFFECTS,
@@ -138,7 +138,7 @@ class ElementTypeForm(TokenFormMixin, forms.Form):
     group = forms.CharField(
         max_length=NAME_MAX,
         required=False,
-        widget=PickList(single=True, rows=6, label="Group", submit=False),
+        widget=PickOne("Group", rows=6, submit=False),
         help_text="Types of one group are copied and listed together, such as Maze victims 2027.",
     )
     group_new = forms.CharField(
@@ -174,7 +174,7 @@ class ElementTypeForm(TokenFormMixin, forms.Form):
     colour_custom = forms.CharField(max_length=7, required=False)
     link_input = forms.ChoiceField(
         required=False,
-        widget=PickList(single=True, rows=6, label="Link", submit=False),
+        widget=PickOne("Link", rows=6, submit=False),
         help_text="The rule set input a placement of this type feeds. Without one the type is "
         "only drawn on the map.",
     )
@@ -210,7 +210,7 @@ class ElementTypeForm(TokenFormMixin, forms.Form):
             self.fields["role"].choices = self._role_choices(doc.get("role", ""))
         else:
             del self.fields["role"]
-        if not for_league(FIELD_SCOPE, ["rings"], row.league, any_league=True):
+        if not for_league(FIELD_SCOPE, ["rings"], row.league):
             del self.fields["cognitive_rings"]
         self.effect_rows = effects_for(row.league)
         self.effect_names = [e["name"] for e in self.effect_rows]

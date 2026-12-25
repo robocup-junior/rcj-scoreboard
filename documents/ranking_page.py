@@ -1,9 +1,9 @@
 """What the Ranking pages of the sports share: committee and host only, one league filter saved
 per sport, the tab bar, and settings that save as you change them.
 
-A sport's page (``rescue.ranking_page``, ``soccer.results.ranking_page``) sets ``sport``, ``tabs`` and
-``active_tab`` and handles its own POST actions through ``act``. Nothing here is public, and an
-archived tournament is read-only (``core.archive.locks_tournament``).
+``rescue.ranking_page`` and ``soccer.results.ranking_page`` have a sport's own tabs; each handles its
+POST actions with ``do_<action>`` methods (``core.web.post_actions``). Nothing here is public, and
+an archived tournament is read-only.
 """
 
 from django.contrib import messages
@@ -11,13 +11,16 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.views.generic import TemplateView
 
-from core.archive import locks_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.mixins import CapabilityRequiredMixin
+from core.models import League
 from core.roles import Cap
 from core.scopes import leagues_for
 from core.sports import RANKING_LIST
 from core.web.picklists import league_filter_groups
+from core.web.post_actions import PostActions
 from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
@@ -33,47 +36,63 @@ from documents.scoring import counting_documents
 GROUPS = {"document": "documents", "interview": "interviews"}
 
 
-def _base_weight(text: str) -> str:
-    """``"20%"`` of ``"20% shared by 3 parts"``."""
-    return text.split(" shared by ")[0]
-
-
-def _summary_line(parts, rows) -> str:
+def _summary_line(rows) -> str:
     """``Main competition 80%, documents 20% (to the maximum, shared by 3), interviews 0%``: each
     stage or gameplay part by its weight, documents and interviews together when they weigh the
     same."""
     pieces, grouped = [], {}
-    for part, row in zip(parts, rows, strict=False):
-        group = GROUPS.get(part.kind)
-        if group:
+    for row in rows:
+        if group := GROUPS.get(row.kind):
             grouped.setdefault(group, []).append(row)
-        else:
-            pieces.append(_piece(row["label"], row, 1))
+        elif row.kind:  # not a part the league no longer has
+            pieces.append(_piece(row.label, row))
     for group, members in grouped.items():
-        same = len({(_base_weight(r["weight"]), r["normalize"]) for r in members}) == 1
-        if same:
+        if len({(row.weight, row.normalize) for row in members}) == 1:
             pieces.append(_piece(group, members[0], len(members)))
         else:
-            pieces += [_piece(r["label"], r, 1) for r in members]
+            pieces += [_piece(row.label, row) for row in members]
     return ", ".join(pieces) or "No part counts yet"
 
 
-def _piece(name, row, count) -> str:
-    if not row["weight"]:
-        return f"{name} ({row['status']})"
-    notes = [row["normalize"]] if row["normalize"] else []
+def _piece(name, row, count=1) -> str:
+    if not row.weight:
+        return f"{name} ({row.status})"
+    notes = [row.normalize] if row.normalize else []
     if count > 1:
         notes.append(f"shared by {count}")
-    return f"{name} {_base_weight(row['weight'])}" + (f" ({', '.join(notes)})" if notes else "")
+    return f"{name} {row.weight}" + (f" ({', '.join(notes)})" if notes else "")
 
 
-class RankingPageMixin(CapabilityRequiredMixin):
+#: The tab a sport has of its own, between the shared ones: ``(key, label)``.
+RESULTS_TAB = {
+    League.Type.SOCCER: ("matches", "Matches"),
+    League.Type.RESCUE: ("runs", "Runs"),
+}
+
+
+class RankingPage(TournamentLockedPostMixin, CapabilityRequiredMixin, PostActions, TemplateView):
+    """One tab of a sport's Ranking page. ``sport`` (a ``League.Type`` value) is the sport's class
+    attribute, or given in the URLconf for the tabs every sport shares. The route of tab ``key`` is
+    ``<sport>:ranking_<key>``."""
+
     required_caps = Cap.LEAGUE_CONFIGURE
-    #: ``League.Type`` value of the sport; the page sets ``capability_sport`` to the same.
     sport = ""
-    #: ``(key, label, url name)`` of the sport's tabs.
-    tabs = ()
     active_tab = "overall"
+
+    @property
+    def capability_sport(self):
+        return self.sport
+
+    def tabs(self) -> list[tuple[str, str, str]]:
+        """``(key, label, url name)`` of the sport's tabs."""
+        keys = (
+            ("overall", "Overall"),
+            RESULTS_TAB[self.sport],
+            ("documents", "Documents"),
+            ("interviews", "Interviews"),
+            ("graph", "Scoring graph"),
+        )
+        return [(key, label, f"{self.sport}:ranking_{key}") for key, label in keys]
 
     @cached_property
     def leagues(self) -> list:
@@ -109,87 +128,75 @@ class RankingPageMixin(CapabilityRequiredMixin):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["tabs"] = tab_items(self.request, self.tabs, self.active_tab, slug=self.tournament.slug)
+        ctx["tabs"] = tab_items(
+            self.request, self.tabs(), self.active_tab, slug=self.tournament.slug
+        )
         ctx["tournament"] = self.tournament
         ctx["sport"] = self.sport
         return ctx
 
     # -- saving ------------------------------------------------------------------------------
 
-    def league_of(self, request):
+    def action_args(self, request):
         """The posted league, when the caller configures it."""
         league = next((lg for lg in self.leagues if str(lg.pk) == request.POST.get("league")), None)
         if league is None:
             raise Http404
-        return league
+        return (league,)
 
-    def act(self, request, action, league) -> tuple[str | None, str]:
-        """Do the POST ``action`` on ``league``: ``(error or None, confirmation text)``. A sport
-        adds its own actions."""
-        raise Http404
+    @property
+    def _autosaving(self) -> bool:
+        """Whether the page's script posted: it reads the answer, a plain form gets a page."""
+        return "application/json" in self.request.headers.get("Accept", "")
+
+    def saved(self, text, tokens=None):
+        """The answer to a save. ``tokens``: the hidden fields the next autosave submits."""
+        if self._autosaving:
+            return JsonResponse({"message": text, "tokens": tokens or {}})
+        messages.success(self.request, text)
+        return redirect(self.request.get_full_path())
+
+    def refused(self, error):
+        """The answer to a post that saved nothing."""
+        if self._autosaving:
+            return JsonResponse({"error": error}, status=400)
+        messages.error(self.request, f"{error} Nothing was saved.")
+        return redirect(self.request.get_full_path())
+
+    def stale(self, error, settings=None, form=None):
+        """The 409 when somebody else changed what was posted; the page keeps the draft: the
+        ``form`` and the ``settings`` (label -> text)."""
+        if self._autosaving:
+            return JsonResponse({"error": error, "stale": True}, status=409)
+        draft = {"form": form} if form else {"error": error}
+        context = {**draft, "settings": settings}
+        return render(self.request, "crud/conflict.html", context, status=409)
 
     def graph_tab_url(self, league=None) -> str:
-        """The Scoring graph tab of this sport's Ranking page: the list, or ``league``'s editor
-        (the route of the editor is the tab's with ``_edit``)."""
-        name = next(name for key, _label, name in self.tabs if key == "graph")
+        """The Scoring graph tab of this sport's Ranking page: the list, or ``league``'s editor."""
+        name = f"{self.sport}:ranking_graph"
         slug = self.tournament.slug
         if league is None:
             return reverse(name, kwargs={"slug": slug})
         return reverse(f"{name}_edit", kwargs={"slug": slug, "league": league.pk})
 
-    def overall_summary(self, league, score_error: str) -> dict:
+    def overall_summary(self, league, evaluated: overall.Evaluated) -> dict:
         """What ``ranking/_overall_summary.html`` shows of how the league's overall score is made:
         a one-line summary, then the parts with their status, weight and normalization, the problems
         of the graph and the link to the Scoring graph tab."""
-        parts = overall.parts_of(league)
-        graph = overall.graph_of(league, parts)
-        weights = overall.part_weights(graph, parts)
-        status = overall.part_status(league, graph, parts)  # the parts in order, then removed ones
-        rows = [
-            {"label": label, "status": text, **vars(weights[parts[i].key])}
-            if i < len(parts)
-            else {"label": label, "status": text, "weight": "", "normalize": ""}
-            for i, (label, text, _node) in enumerate(status)
-        ]
+        rows = overall.part_rows(evaluated.graph, evaluated.parts)
+        found = overall.part_problems(evaluated.graph, evaluated.parts)
         return {
             "league": league,
-            "summary": _summary_line(parts, rows),
+            "summary": _summary_line(rows),
             "rows": rows,
-            "problems": [p.message for p in overall.part_problems(graph, parts)],
-            "score_error": score_error,
+            "problems": [p.message for p in found],
+            "score_error": evaluated.error,
             "graph_url": self.graph_tab_url(league),
         }
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action") or ""
-        league = self.league_of(request) if request.POST.get("league") else None
-        error, text = self.act(request, action, league)
-        wants_json = "application/json" in request.headers.get("Accept", "")
-        form = getattr(self, "stale_form", None)
-        scores = getattr(self, "stale_scores", None)
-        if form or scores:
-            if wants_json:
-                return JsonResponse({"error": error, "stale": True}, status=409)
-            context = (
-                {"form": form, "settings": scores} if form else {"error": error, "settings": scores}
-            )
-            return render(request, "crud/conflict.html", context, status=409)
-        if wants_json:
-            if error:
-                return JsonResponse({"error": error}, status=400)
-            # Each key is the name of the hidden field the next autosave will submit.
-            return JsonResponse(
-                {"message": text or "Saved", "tokens": getattr(self, "saved_tokens", {})}
-            )
-        if error:
-            messages.error(request, f"{error} Nothing was saved.")
-        else:
-            messages.success(request, text or "Saved.")
-        return redirect(request.get_full_path())
 
-
-class DocumentsTabMixin(RankingPageMixin):
+class DocumentsRankingView(RankingPage):
     """The Documents tab: per league the team x counting document table, with the points each
     document's score gives."""
 

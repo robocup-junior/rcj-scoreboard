@@ -1,4 +1,4 @@
-{# Sidebar account row: display_name / role_label from core.web.context_processors.nav. #}
+{# Sidebar account row: display_name / role_label from core.web.shell. #}{% load ui %}
 <div class="side-item">
   <span class="icon">◉</span>
   <span>{{ display_name }}{% if role_label %} · {{ role_label }}{% endif %}</span>
@@ -8,10 +8,4 @@
     <span class="icon" aria-hidden="true">◉</span><span>Your data</span>
   </a>
 {% endif %}
-<form method="post" action="{% url 'accounts:logout' %}" class="side-item side-logout-form">
-  {% csrf_token %}
-  <button type="submit" class="side-logout-button">
-    <span class="icon">⎋</span>
-    <span>Sign out</span>
-  </button>
-</form>
+{% post_button '<span class="icon">⎋</span> <span>Sign out</span>' "accounts:logout" css="side-logout-button" form_css="side-item side-logout-form" %}

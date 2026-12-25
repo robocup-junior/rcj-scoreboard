@@ -4,12 +4,12 @@ import pytest
 
 from core.teams.csv_import import parse_teams_csv
 from core.tests.factories import LeagueFactory, TeamFactory
+from tests.helpers import file_errors
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
 HEADER = "name,country,seed,start_number,mentor_name,mentor_email,members"
-EMPTY_SUMMARY = {"create": 0, "update": 0, "error": 0}
 
 
 def _csv(*rows: str) -> io.BytesIO:
@@ -47,17 +47,13 @@ def _parse(league, *rows):
     ],
 )
 def test_whole_file_errors_short_circuit(league, body, expected):
-    result = parse_teams_csv(io.BytesIO(body), league)
-    assert result.rows == []
-    assert result.summary == EMPTY_SUMMARY
-    assert expected in " ".join(result.file_errors)
+    assert expected in " ".join(file_errors(parse_teams_csv, io.BytesIO(body), league))
 
 
 @pytest.mark.sweep
 def test_accepts_2000_rows_and_a_utf8_bom(league):
     assert len(_parse(league, *[f"Team {i:04d},SK,,,,," for i in range(2000)]).rows) == 2000
     result = parse_teams_csv(io.BytesIO(b"\xef\xbb\xbf" + _csv("Alice,SK,,,,,").getvalue()), league)
-    assert result.file_errors == []
     assert result.rows[0].data["name"] == "Alice"
 
 
@@ -253,7 +249,7 @@ def test_old_region_header_is_read_as_regions(league):
 
 def test_old_region_header_next_to_regions_is_a_duplicate(league):
     body = f"{HEADER},region,regions\nNew Team,SK,,,,,,Germany,Austria\n".encode()
-    assert "Duplicate" in " ".join(parse_teams_csv(io.BytesIO(body), league).file_errors)
+    assert "Duplicate" in " ".join(file_errors(parse_teams_csv, io.BytesIO(body), league))
 
 
 # --- the old country column (Q-COUNTRY): read as a region, never stored -----------------------
@@ -285,7 +281,6 @@ def test_a_nonsense_country_is_ignored_with_a_warning_not_an_error(league):
 def test_country_is_optional_and_the_file_needs_no_country_column(league):
     header = "name,seed,start_number,mentor_name,mentor_email,members"
     parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,,,,,\n".encode()), league)
-    assert parsed.file_errors == []
     assert parsed.rows[0].warnings == {}
 
 
@@ -303,10 +298,9 @@ def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
     league = LeagueFactory(tournament__region="germany")
     body = b"Team Name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
     # "Team Name" is not an alias; only a ``name`` column is needed.
-    assert "name" in " ".join(parse_teams_csv(io.BytesIO(body), league).file_errors)
+    assert "name" in " ".join(file_errors(parse_teams_csv, io.BytesIO(body), league))
     body = b"name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
     result = parse_teams_csv(io.BytesIO(body), league)
-    assert result.file_errors == []
     assert result.summary == {"create": 1, "update": 0, "error": 0}
     row = result.rows[0]
     assert row.data["organizations"] == ["Gymnasium Nord"]

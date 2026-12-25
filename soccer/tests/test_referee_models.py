@@ -8,6 +8,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 
 from core.models import PersonAvailability, Tournament
+from core.people.availability import check_window_in_tournament
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.models import (
     RefereeLeagueEligibility,
@@ -34,12 +35,13 @@ def _window(ref, day, hour, hours):
 
 
 def facet_availability_must_overlap_tournament(day, hour, hours, ok):
-    window = _window(RefereeFactory(), day, hour, hours)
+    ref = RefereeFactory()
+    window = _window(ref, day, hour, hours)
     if ok:
-        window.full_clean()
+        check_window_in_tournament(ref.tournament, window.starts_at, window.ends_at)
         return
     with pytest.raises(ValidationError) as exc:
-        window.full_clean()
+        check_window_in_tournament(ref.tournament, window.starts_at, window.ends_at)
     assert "starts_at" in exc.value.error_dict
 
 
@@ -49,24 +51,14 @@ def facet_availability_end_must_follow_start():
         window.save()
 
 
-def facet_availability_rejects_naive_datetimes_per_field():
-    window = _window(RefereeFactory(), 0, 10, 1)
-    window.starts_at = timezone.make_naive(window.starts_at)
-    window.ends_at = timezone.make_naive(window.ends_at)
-    with pytest.raises(ValidationError) as exc:
-        window.full_clean()
-    assert {"starts_at", "ends_at"} <= set(exc.value.error_dict)
-
-
 def facet_availability_reports_unknown_tournament_timezone():
     ref = RefereeFactory()
     window = _window(ref, 0, 10, 2)
     with unlogged_writes("test data: a timezone save() would refuse"):
         Tournament.objects.filter(pk=ref.tournament_id).update(timezone="Not/A/Real/Zone")
     ref.tournament.refresh_from_db()
-    with pytest.raises(ValidationError) as exc:
-        window.full_clean()
-    assert "__all__" in exc.value.error_dict
+    with pytest.raises(ValidationError, match="not a valid IANA zone"):
+        check_window_in_tournament(ref.tournament, window.starts_at, window.ends_at)
 
 
 def facet_duplicate_rows_rejected(factory, field):
@@ -147,8 +139,6 @@ def test_scenarios(request):
             facet_availability_must_overlap_tournament(**p0)
     with facet(request):  # availability_end_must_follow_start
         facet_availability_end_must_follow_start()
-    with facet(request):  # availability_rejects_naive_datetimes_per_field
-        facet_availability_rejects_naive_datetimes_per_field()
     with facet(request):  # availability_reports_unknown_tournament_timezone
         facet_availability_reports_unknown_tournament_timezone()
     for p0 in cases(

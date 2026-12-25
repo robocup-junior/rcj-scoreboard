@@ -1,16 +1,15 @@
-"""Helpers shared by the round-robin / Swiss / single-elim generators."""
+"""What the round-robin, Swiss and single-elim generators share: the refusal, the stage lock."""
 
 from contextlib import nullcontext
 
-from auditlog.models import LogEntry
+from django.core.exceptions import ValidationError
 from django.db.models import F, Value
 from django.db.models.functions import Greatest
 from django.utils import timezone
 
-from core.activity.audit import audit_context, log_bulk, updated_changes
+from core.activity.audit import audit_context, log_updated, updated_changes
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage, StageEntry
-from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (
     _SOCCER_TYPE_FIELD,
     STAGE_TYPE_ROUND_ROBIN,
@@ -26,6 +25,14 @@ _TYPE_LABEL = {
 }
 
 
+class FixtureGenerationError(ValidationError):
+    """Fixture generation refused; the message is for the host."""
+
+
+class DependentAlreadyPlayed(FixtureGenerationError):
+    """A played match should get other teams from its feeder; the ones still to play got theirs."""
+
+
 def actor_context(actor):
     """``audit_context`` attributing writes to ``actor`` when given, else a no-op context.
 
@@ -34,20 +41,20 @@ def actor_context(actor):
     return nullcontext() if actor is None else audit_context(actor=actor)
 
 
-def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):
+def lock_stage(stage, stage_type):
     """Re-read ``stage`` under a row lock; return ``(stage, config)`` after type/config checks.
 
     The tournament row is locked first, as every writer that locks it does, and an
-    archive that committed after the view's check refuses (#213).
-    Lock targets are explicit via ``of=``: PostgreSQL refuses FOR UPDATE on the nullable
-    side of an outer join. ``lock_parents`` also locks the named inner-joined ancestors.
+    archive that committed after the view's check refuses. The league row is locked
+    with the stage: its abbreviation is in the codes of the matches. Lock targets are explicit
+    via ``of=``: PostgreSQL refuses FOR UPDATE on the nullable side of an outer join.
     """
     try:
         lock_tournament(stage.league.tournament_id)
     except TournamentArchived as exc:
         raise FixtureGenerationError(str(exc)) from exc
     locked = (
-        Stage.objects.select_for_update(of=("self", *lock_parents))
+        Stage.objects.select_for_update(of=("self", "league"))
         .select_related("league__tournament")
         .get(pk=stage.pk)
     )
@@ -60,17 +67,11 @@ def lock_stage(stage, stage_type, *, supported=None, lock_parents=()):
     if config is None:
         raise FixtureGenerationError(f"Stage {locked.name!r} has no SoccerStageConfig.")
     field = _SOCCER_TYPE_FIELD[stage_type]
-    value = getattr(config, field)
-    if value is None:
+    if getattr(config, field) is None:
         raise FixtureGenerationError(
             f"SoccerStageConfig for stage {locked.name!r} has no {field} value despite "
             f"stage_type={stage_type} — the row bypassed clean() (check for a stray "
             f".update() on this row)."
-        )
-    if supported is not None and value not in supported:
-        raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {locked.name!r} has {field}={value}, "
-            f"not in {sorted(supported)}."
         )
     return locked, config
 
@@ -83,15 +84,6 @@ def assert_no_existing_matches(stage):
         )
 
 
-def active_entries_by_seed(stage, *, group_first=False, for_update=False):
-    """Active entries ordered by seed (NULL seeds last, then id)."""
-    qs = stage.entries.filter(status=StageEntry.Status.ACTIVE)
-    if for_update:
-        qs = qs.select_for_update().select_related("team")
-    order = [F("seed").asc(nulls_last=True), "id"]
-    return qs.order_by(*(["group", *order] if group_first else order))
-
-
 def freeze_active_entries(stage):
     """Stamp ``frozen_at`` on the stage's active entries; the audit actor comes from the context."""
     entries = stage.entries.filter(status=StageEntry.Status.ACTIVE, frozen_at__isnull=True)
@@ -100,9 +92,8 @@ def freeze_active_entries(stage):
     # Greatest: a clock that stepped back since the entries were added must not break the
     # frozen_at >= entered_at CHECK.
     entries.update(frozen_at=Greatest(Value(now), F("entered_at")))
-    log_bulk(
+    log_updated(
         to_freeze,
-        action=LogEntry.Action.UPDATE,
         changes_for=lambda entry: updated_changes(entry, frozen_at=max(now, entry.entered_at)),
     )
 

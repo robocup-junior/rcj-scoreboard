@@ -4,31 +4,30 @@ are the only ways a library template reaches a tournament."""
 
 from django.contrib import messages
 from django.db.models import Prefetch
-from django.http import Http404, HttpResponse
+from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive import locks_tournament
-from core.ids import parse_pk
+from core.archive_views import TournamentLockedPostMixin
+from core.mixins import SiteAdminRequiredMixin
 from core.models import League
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
+from core.web.library_views import LibraryCopyView, copy_to_tournament, library_card, posted_row
 from core.web.nav import append_next, safe_next_url
-from core.web.picklists import league_filter_groups
+from core.web.post_actions import PostActions
+from core.web.responses import attachment
 from core.web.saved_filters import (
     FilterSpec,
     clean_text,
     filter_bar_context,
-    leagues_cleaner,
     resolve_filters,
-    sport_key,
 )
 from documents.forms import DocumentTypeForm, audience_choices
 from documents.hub import DocumentsTabMixin
 from documents.library import (
+    LIBRARY,
     MAX_BYTES,
     LibraryFileError,
     export_json,
@@ -40,12 +39,7 @@ from documents.nav import SITE_TYPES_LIST, TYPES_LIST
 from documents.rubric import PostedRubric, points_line
 from documents.scoring import payload_max_points
 from documents.tabs import SITE_BASE, TOURNAMENT_BASE, editor_context, save_editor
-from documents.types import (
-    blank_type_fields,
-    copy_in_library,
-    copy_to_tournament,
-    update_from_library,
-)
+from documents.types import blank_type_fields
 
 
 class _TypePages:
@@ -63,10 +57,10 @@ class _TypePages:
         return {**({"slug": tournament.slug} if tournament else {}), **extra}
 
     def types(self):
-        return DocumentType.objects.filter(tournament=self.scope_tournament())
+        return LIBRARY.rows(self.scope_tournament())
 
     def library(self):
-        return DocumentType.objects.filter(tournament__isnull=True)
+        return LIBRARY.rows()
 
     def form_sports(self):
         """The sports the caller may file a template under; None means every sport (and Everyone)."""
@@ -99,12 +93,15 @@ class _TypePages:
     def edit_url(self, doc_type):
         return self.scoped(reverse(self.edit_name, kwargs=self.type_route_kwargs(pk=doc_type.pk)))
 
-    def update_url(self, doc_type):
-        """The confirm page of a copy's "Update from library", back here when done."""
+    def update_url(self, doc_type, back) -> str:
+        """The confirm page of "Update from library", then ``back``; empty unless ``doc_type`` is a
+        tournament's copy."""
+        if not (self.scope_tournament() and doc_type.source_id):
+            return ""
         url = reverse(
             "documents:tournament_type_update", kwargs=self.type_route_kwargs(pk=doc_type.pk)
         )
-        return append_next(self.scoped(url), self.request.get_full_path())
+        return append_next(self.scoped(url), back)
 
     def edit_link(self, doc_type, url=None):
         """The editor of ``doc_type`` (``url``) opened from this page: Save returns here."""
@@ -117,15 +114,18 @@ def _with_documents(qs):
     )
 
 
-class _ListPage(_TypePages):
+class _ListPage(PostActions, _TypePages):
     """A list of templates under one saved filter bar. A subclass says which filter it has
-    (``filter_spec`` / ``narrow``), what keeps a template from being deleted (``in_use``) and
+    (``filters`` / ``narrow``), what keeps a template from being deleted (``in_use``) and
     what else the page shows (``list_context``)."""
+
+    default_action = "create"
 
     def list_context(self, values):
         return {}
 
-    def filter_spec(self):
+    def filters(self) -> tuple:
+        """The ``(spec, state)`` of the saved filter bar."""
         raise NotImplementedError
 
     def narrow(self, qs, values):
@@ -149,30 +149,28 @@ class _ListPage(_TypePages):
             {
                 "type": t,
                 "url": self.edit_link(t),
-                "update_url": self.update_url(t) if t.source_id and self.scope_tournament() else "",
+                "update_url": self.update_url(t, self.request.get_full_path()),
                 "in_use": self.in_use(t),
             }
             for t in _with_documents(qs)
         ]
 
     def get(self, request, *args, **kwargs):
-        spec = self.filter_spec()
-        state = resolve_filters(request, self.scope_tournament(), spec)
+        spec, state = self.filters()
         everything = self.types()
         shown = self.narrow(everything, state.values)
         context = {
             "types": self.rows(shown),
-            "edit_name": self.edit_name,
             **self.list_context(state.values),
         }
         total = everything.count() + context.get("library_total", 0)
-        count = len(context["types"]) + len(context.get("library", ()))
+        count = len(context["types"]) + len(context.get("library", {}).get("rows", ()))
         context.update(self.bar_context(spec, state, shown=count, total=total))
         context.update(self.filter_context())
         return self.page(request, "documents/types.html", context)
 
-    def delete_type(self, request):
-        chosen = self.types().filter(pk=parse_pk(request.POST.get("type", "")) or 0).first()
+    def do_delete(self, request):
+        chosen = posted_row(request, "type", self.types())
         if chosen is None:
             raise Http404
         used = self.in_use(chosen)
@@ -188,7 +186,7 @@ class _ListPage(_TypePages):
         order, limited to those the caller may file under."""
         return audience_choices(self.form_sports())
 
-    def create(self, request):
+    def do_create(self, request):
         name = (request.POST.get("name") or "").strip()
         if not name:
             messages.error(request, "Give the new template a name.")
@@ -225,17 +223,7 @@ class _EditPage(_TypePages):
             cancel_url=self.return_url(request),
             is_document=False,
             doc_type=chosen,
-            update_url=append_next(
-                self.scoped(
-                    reverse(
-                        "documents:tournament_type_update",
-                        kwargs=self.type_route_kwargs(pk=chosen.pk),
-                    )
-                ),
-                safe_next_url(request),
-            )
-            if self.scope_tournament() and chosen.source_id
-            else "",
+            update_url=self.update_url(chosen, safe_next_url(request)),
         )
         return self.page(request, "documents/editor.html", context, status=status)
 
@@ -254,7 +242,7 @@ class _EditPage(_TypePages):
         saved.rubric = payload
         saved.save(update_fields=["rubric"])
 
-    def save(self, request):
+    def post(self, request, *args, **kwargs):
         """One save for the whole editor: settings, blocks and rubric together, or nothing."""
         chosen = self.get_type()
         form = DocumentTypeForm(request.POST, instance=chosen, sports=self.form_sports())
@@ -279,12 +267,13 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
     def for_choices(self):
         return {self.EVERYONE: "Everyone", **dict(League.Type.ordered_choices())}
 
-    def filter_spec(self):
+    def filters(self):
         choices = self.for_choices()
-        return FilterSpec(
+        spec = FilterSpec(
             key=SITE_TYPES_LIST,
             fields={"q": clean_text, "audience": lambda raw: raw if raw in choices else None},
         )
+        return spec, resolve_filters(self.request, None, spec)
 
     def narrow(self, qs, values):
         qs = super().narrow(qs, values)
@@ -306,20 +295,21 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
     def filter_context(self):
         return {"for_choices": self.for_choices()}
 
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
-        if action == "delete":
-            return self.delete_type(request)
-        if action not in ("import", "load_bundled"):
-            return self.create(request)
+    def do_load_bundled(self, request):
+        return self._imported(request, import_bundled)
+
+    def do_import(self, request):
+        def load():
+            upload = request.FILES.get("file")
+            if upload is None:
+                raise LibraryFileError(["Choose a template file to import."])
+            return import_library(upload.read(MAX_BYTES + 1))
+
+        return self._imported(request, load)
+
+    def _imported(self, request, load):
         try:
-            if action == "load_bundled":
-                added, updated = import_bundled()
-            else:
-                upload = request.FILES.get("file")
-                if upload is None:
-                    raise LibraryFileError(["Choose a template file to import."])
-                added, updated = import_library(upload.read(MAX_BYTES + 1))
+            added, updated = load()
         except LibraryFileError as error:
             shown = error.errors[: self.MAX_SHOWN]
             if len(error.errors) > len(shown):
@@ -333,30 +323,20 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
 class SiteTypeCopyView(LibraryCopyView):
     """ "Copy" on the site library: a new library template, opened in its editor."""
 
+    library = LIBRARY
     edit_route = "documents:type_edit"
-
-    def rows(self):
-        return DocumentType.objects.filter(tournament__isnull=True)
-
-    def copy(self, row):
-        return copy_in_library(row)
 
 
 class SiteTypesExportView(SiteAdminRequiredMixin, View):
     """The site library as a downloadable file."""
 
     def get(self, request, *args, **kwargs):
-        response = HttpResponse(export_json(), content_type="application/json")
-        response["Content-Disposition"] = 'attachment; filename="rcj-templates.json"'
-        return response
+        return attachment(export_json(), "application/json", "rcj-templates.json")
 
 
 class SiteTypeEditView(SiteAdminRequiredMixin, _EditPage, TemplateView):
     list_name = "documents:types"
     edit_name = "documents:type_edit"
-
-    def post(self, request, *args, **kwargs):
-        return self.save(request)
 
 
 class _TournamentPage(DocumentsTabMixin):
@@ -386,16 +366,13 @@ class _TournamentPage(DocumentsTabMixin):
         return super().get_context_data()
 
 
-class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
+class TournamentTypesView(TournamentLockedPostMixin, _TournamentPage, _ListPage, TemplateView):
     """The tournament's own templates, and the library they are copied from."""
 
     list_name = "documents:tournament_types"
     edit_name = "documents:tournament_type_edit"
     #: Leagues named beside "In use by N documents" before the note falls back to the count.
     MAX_LEAGUES_NAMED = 3
-
-    def league_choices(self):
-        return self.leagues()
 
     def _in_sport(self, qs):
         """Inside ``?sport=``, the templates usable there: Everyone's and that sport's."""
@@ -411,14 +388,8 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         url = super().list_url()
         return f"{url}?sport={self.sport}" if self.sport else url
 
-    def filter_spec(self):
-        mine = {league.pk for league in self.league_choices()}
-        return FilterSpec(
-            key=sport_key(TYPES_LIST, self.sport),
-            fields={"q": clean_text, "league": leagues_cleaner(self.tournament, within=mine)},
-            multi=frozenset({"league"}),
-            carry=("sport",),
-        )
+    def filters(self):
+        return self.saved_filter(TYPES_LIST, q=clean_text, league=self.clean_leagues)
 
     def narrow(self, qs, values):
         """A league filter shows the templates offered to those leagues: Everyone's and each
@@ -434,15 +405,12 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         values = [value for value, _ in offered]
         chosen = self.sport if self.sport in values else (values[0] if values else "")
         return {
-            "league_groups": league_filter_groups(self.league_choices()),
             "new_for_choices": offered,
             "new_for": chosen,
         }
 
     def bar_context(self, spec, state, *, shown, total):
-        context = super().bar_context(spec, state, shown=shown, total=total)
-        context["selected_leagues"] = sorted(lg.pk for lg in state.values.get("league", []))
-        return context
+        return self.filter_bar(spec, state, shown=shown, total=total, noun="template")
 
     def in_use(self, doc_type):
         documents = list(doc_type.documents.all())
@@ -453,55 +421,35 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         return f"In use by {len(documents)} document{'s' if len(documents) != 1 else ''}{named}"
 
     def list_context(self, values):
-        copies = {t.source_id: t for t in self.types() if t.source_id}
-        library = self.narrow(self.library(), values)
         return {
-            "library": [
-                {
-                    "type": t,
-                    "copy": copies.get(t.pk),
-                    "copy_url": self.edit_link(copies[t.pk]) if t.pk in copies else "",
-                    "original_url": self.edit_link(
-                        t, reverse("documents:type_edit", kwargs={"pk": t.pk})
-                    ),
-                }
-                for t in library
-            ],
+            "library": library_card(
+                self.narrow(self.library(), values),
+                self.types(),
+                {"Year": lambda t: t.year or "", "For": DocumentType.get_audience_display},
+                copy_url=self.edit_link,
+                original_url=lambda t: self.edit_link(
+                    t, reverse("documents:type_edit", kwargs={"pk": t.pk})
+                ),
+            ),
             "library_total": self.library().count(),
             "archived": self.tournament.is_archived,
             "is_site_admin": self.request.user.is_superuser,
         }
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
-        if action == "delete":
-            return self.delete_type(request)
-        if action != "copy":
-            return self.create(request)
-        pk = request.POST.get("type", "")
-        site = self.library().filter(pk=parse_pk(pk)).first() if parse_pk(pk) else None
-        if site is None:
-            messages.error(request, "That template is not in the library.")
-            return redirect(self.list_url())
-        (copy,) = copy_to_tournament([site], self.tournament) or (None,)
-        if copy is None:
-            messages.info(request, f"{site.name} is already copied to this tournament.")
-        else:
-            messages.success(request, f"Copied {site.name} to this tournament.")
+    def do_copy(self, request):
+        site = posted_row(request, "type", self.library())
+        copy_to_tournament(request, LIBRARY, site, self.tournament, "template")
         return redirect(self.list_url())
 
 
-class TournamentTypeEditView(_TournamentPage, _EditPage, TemplateView):
+class TournamentTypeEditView(TournamentLockedPostMixin, _TournamentPage, _EditPage, TemplateView):
     list_name = "documents:tournament_types"
     edit_name = "documents:tournament_type_edit"
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        return self.save(request)
 
-
-class TournamentTypeUpdateView(_TournamentPage, _TypePages, TemplateView):
+class TournamentTypeUpdateView(
+    TournamentLockedPostMixin, _TournamentPage, _TypePages, TemplateView
+):
     """ "Update from library": a confirm page, then the POST that replaces the copy's settings,
     hand-in form and rubric with its library template's current version. Documents made from the
     copy keep what they have."""
@@ -527,9 +475,8 @@ class TournamentTypeUpdateView(_TournamentPage, _TypePages, TemplateView):
             },
         )
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
+    def locked_post(self, request, *args, **kwargs):
         copy = self._copy()
-        update_from_library(copy)
+        LIBRARY.update(copy)
         messages.success(request, f"{copy.name} now matches the library version.")
         return redirect(append_next(self.edit_url(copy), safe_next_url(request)))

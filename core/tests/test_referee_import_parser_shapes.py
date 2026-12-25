@@ -9,19 +9,20 @@ from decimal import Decimal
 
 import pytest
 
-from core.referees.csv_import import (
-    LEGACY_POSITION_WARNING,
-    parse_referee_file,
-    parse_windows,
-)
 from core.tests.factories import TeamFactory
 from core.tests.referee_import_parser_helpers import HEADER, _day, _parse, _tz
 from core.tests.referee_import_parser_helpers import vis as vis
+from soccer.referees.csv_import import (
+    LEGACY_POSITION_WARNING,
+    parse_referee_file,
+)
+from soccer.referees.windows import parse_windows
 from soccer.tests.factories import (
     PersonAvailabilityFactory,
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
+from tests.helpers import file_errors
 
 pytestmark = pytest.mark.django_db
 
@@ -111,7 +112,6 @@ def test_the_diff_of_an_update_says_what_changes(tournament, league):
     # The legacy position column is accepted, ignored and warned about; its cell never changes
     # an existing referee.
     result = _parse(tournament, "Quin,Schulz,3", header="first_name,last_name,position")
-    assert result.file_errors == []
     (row,) = result.rows
     assert (row.action, row.errors) == ("create", {})
     assert "position" not in row.data and "position" not in result.columns
@@ -166,13 +166,14 @@ def test_names_headers_and_unicode_shapes(tournament, league, vis):
     # Columns the format does not have are refused.
     for column in ("email", "priority"):
         raw = f"first_name,last_name,{column}\nMia,Schulz,x\n".encode()
-        result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
-        assert result.file_errors == [f"Unexpected columns: {column}"], column
-        assert result.rows == []
+        errors = file_errors(parse_referee_file, io.BytesIO(raw), "refs.csv", tournament)
+        assert errors == [f"Unexpected columns: {column}"], column
     # A header-only file has no rows.
-    assert _parse(tournament).file_errors == ["The file has no referee rows."]
-    blank = parse_referee_file(io.BytesIO(b"first_name,last_name\n\n,\n"), "r.csv", tournament)
-    assert blank.file_errors == ["The file has no referee rows."]
+    assert file_errors(_parse, tournament) == ["The file has no referee rows."]
+    blank = io.BytesIO(b"first_name,last_name\n\n,\n")
+    assert file_errors(parse_referee_file, blank, "r.csv", tournament) == [
+        "The file has no referee rows."
+    ]
 
     # Names: spaces collapse, umlauts and accents survive as written, decomposed ones match.
     row = _one(tournament, "  Peter ,  van   der Berg ", "first_name,last_name")

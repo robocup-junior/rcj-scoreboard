@@ -8,10 +8,11 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.scopes import StaffSnapshot
-from core.setup.todo import can_dismiss, tournament_todo
+from core.setup.todo import TodoContext, can_dismiss, tournament_todo
 from core.tests.factories import TeamFactory, TournamentFactory
+from inspection.team_notes import confirmed_notes, pending_reviews
+from rescue.inspection_gate import KIND
 from rescue.models import RescueRun
-from rescue.team_notes import judge_notes, pending_reviews
 from rescue.tests.views_helpers import _member, _simulation_run, _simulation_stage
 
 pytestmark = pytest.mark.django_db
@@ -63,12 +64,12 @@ def next_run(scored, **fields):
 
 def test_review_waits_for_the_teams_next_run(scored):
     tournament = scored.stage.league.tournament
-    assert not pending_reviews(tournament)
+    assert not pending_reviews(KIND, tournament)
     start = timezone.now() + timedelta(hours=1)
     next_run(scored, start_time=start)
-    assert [run.next_start for run in pending_reviews(tournament)] == [start]
+    assert [run.next_start for run in pending_reviews(KIND, tournament)] == [start]
     staff = StaffSnapshot(everything=True)
-    items = tournament_todo(tournament, staff=staff)[scored.stage.league]
+    items = tournament_todo(TodoContext.load(tournament, staff=staff))[scored.stage.league]
     review = next(item for item in items if item.step == "run_note")
     assert review.due == start
     assert not can_dismiss(staff, review)
@@ -80,7 +81,9 @@ def test_review_stays_while_the_next_run_is_running(scored):
     _simulation_run(
         scored.stage, team=scored.team, status=RescueRun.Status.RUNNING, start_time=start
     )
-    assert [run.next_start for run in pending_reviews(scored.stage.league.tournament)] == [start]
+    assert [run.next_start for run in pending_reviews(KIND, scored.stage.league.tournament)] == [
+        start
+    ]
 
 
 @pytest.mark.sweep
@@ -94,18 +97,18 @@ def test_next_judge_sees_the_confirmed_note(committee, scored):
     upcoming = next_run(scored)
     response = committee.post(review_url(scored), decision(scored, review_revision=""))
     assert response.status_code == 302
-    assert [r.note for r in judge_notes(upcoming)] == ["Check the wheels are fixed."]
-    assert not pending_reviews(scored.stage.league.tournament)
+    assert [r.note for r in confirmed_notes(KIND, upcoming)] == ["Check the wheels are fixed."]
+    assert not pending_reviews(KIND, scored.stage.league.tournament)
 
     scored.comment = "The robot lost both wheels."
     scored.save()
-    assert not judge_notes(upcoming)
+    assert not confirmed_notes(KIND, upcoming)
 
 
 def test_nothing_from_the_run_shows_no_note(committee, scored):
     upcoming = next_run(scored)
     committee.post(review_url(scored), decision(scored, "none", "", review_revision=""))
-    assert not judge_notes(upcoming)
+    assert not confirmed_notes(KIND, upcoming)
     assert scored.note_reviews.get().note == ""
 
 

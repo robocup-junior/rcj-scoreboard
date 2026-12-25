@@ -1,7 +1,7 @@
 // The dashboard's to-do filter (templates/tournament/_todo_filter_controls.html): ticking
 // "No league" turns "Show tournament-wide to-dos" on, and turning the switch off unticks "No
-// league". It runs in the capture phase, before the pick list and auto-submit.js submit the form,
-// so the request carries both. The server applies the first rule too (core.views.tournament).
+// league". It runs in the capture phase, before the pick list and page_behaviours.js submit the form,
+// so the request carries both. The server applies the first rule too (core.setup.todo_panel).
 (function () {
   "use strict";
   if (window.RCJTodoFilter) return; // tab_swap.js runs the swapped region's scripts again

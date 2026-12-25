@@ -7,7 +7,7 @@ confirms.
 Pure functions on a map document (:mod:`rescue.maps.format`) and on type documents, plus the few
 database reads and writes of the map pages and of re-scoring (the "Update this map's types too" step,
 :func:`updated_map_for_rescoring` and :func:`save_updated_types`). A map with judged runs is locked: its
-types change only through that audited re-score step, never through :func:`update_embedded`.
+types change only through that audited re-score step.
 """
 
 from __future__ import annotations
@@ -23,10 +23,6 @@ from rescue.maps import format as map_format
 from rescue.models import RescueElementType, RescueMap, RescueRun
 
 
-class MapLocked(Exception):
-    """The map has judged runs: its types change only through the re-score step."""
-
-
 def ref(row: RescueElementType) -> str:
     """The ``source`` an embedded copy of ``row`` carries."""
     return f"{'library' if row.stage_id is None else 'stage'}:{row.pk}"
@@ -37,23 +33,6 @@ def embedded(row: RescueElementType) -> dict:
     return schema.validate_type(
         {**row.document, "source": ref(row), "hash": schema.content_hash(row.document)}
     )
-
-
-def embed(doc: dict, type_docs) -> dict:
-    """``doc`` with each of ``type_docs`` embedded (a type of the same id is replaced), each carrying
-    the hash of its content. The built-in types and a type of the other league are refused
-    (:class:`schema.ElementTypeError`)."""
-    types = {t["id"]: t for t in doc["types"]}
-    for raw in type_docs:
-        clean = schema.validate_type({**raw, "hash": schema.content_hash(raw)})
-        if clean["id"] in schema.BUILTIN_TYPES:
-            raise schema.ElementTypeError(f"{clean['name']} is built in; every map has it.")
-        if clean["league"] not in ("", doc["league"]):
-            raise schema.ElementTypeError(
-                f"{clean['name']} is for Rescue {clean['league'].title()}, not for this map."
-            )
-        types[clean["id"]] = clean
-    return {**doc, "types": list(types.values())}
 
 
 def _link_text(link) -> str:
@@ -113,9 +92,7 @@ def diff_embedded(doc: dict, sources: dict[str, dict]) -> list[dict]:
 
 
 def _replaced(doc: dict, type_id: str, source_doc: dict) -> dict:
-    old = next((t for t in doc["types"] if t["id"] == type_id), None)
-    if old is None:
-        raise ValueError(f"The map has no type {type_id}.")
+    old = next(t for t in doc["types"] if t["id"] == type_id)
     new = schema.validate_type(
         {
             **source_doc,
@@ -125,14 +102,6 @@ def _replaced(doc: dict, type_id: str, source_doc: dict) -> dict:
         }
     )
     return {**doc, "types": [new if t["id"] == type_id else t for t in doc["types"]]}
-
-
-def update_embedded(doc: dict, type_id: str, source_doc: dict, *, locked: bool = False) -> dict:
-    """``doc`` with its embedded type ``type_id`` replaced by ``source_doc`` (keeping the id and the
-    source). A ``locked`` map (judged runs) raises :class:`MapLocked`: duplicate it, or re-score."""
-    if locked:
-        raise MapLocked("This map has judged runs: its types change only when you re-score them.")
-    return _replaced(doc, type_id, source_doc)
 
 
 def sources_of(doc: dict, stage) -> dict[str, dict]:

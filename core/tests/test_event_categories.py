@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from core.models import TeamEvent
 from core.notifications.models import ReminderRule
+from core.seeded import ListError
 from core.team_events import categories as cats
 from core.team_events.models import EventCategory
 from core.tests.factories import TournamentFactory
@@ -107,20 +108,20 @@ def test_the_seed_the_first_category_as_the_kind_and_adding_and_deleting_categor
     assert not other.event_categories.filter(label="Jury walk").exists()
     assert added.key == "jury_walk" and added.who == ["teams"]
     assert added.default_scheduling == "try" and added.default_public and added.colour == "#aa0000"
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.add_category(tournament, "jury WALK")
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.add_category(tournament, "  ")
     # Deleting: an unused category plainly, a built-in never, one with events needs a target.
     assert cats.delete_category(added) == 0
     assert not EventCategory.objects.filter(pk=added.pk).exists()
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.delete_category(tournament.event_categories.get(key="lunch"))
     ReminderRule.objects.create(
         tournament=tournament, category="interview", reminders=[{"before": 30}]
     )
     moved = make_event(tournament, kind="interview")
-    with pytest.raises(cats.CategoryError):
+    with pytest.raises(ListError):
         cats.delete_category(row)
     target = tournament.event_categories.get(key="other")
     assert cats.delete_category(row, move_to=target) == 2
@@ -243,11 +244,11 @@ def test_reading_never_writes(host_client, tournament, league):
 
 def test_the_default_who_of_the_categories_page_round_trips():
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    from core import audience as aud
+    from core.audience import Audience
 
     for ticks in ([], ["teams"], ["teams", "mentors"], ["referees"], ["referees", "volunteers"]):
-        assert aud.to_who(aud.from_who(ticks)) == ticks
-    only_mentors = aud.from_who(["mentors"])
-    assert aud.to_who(only_mentors) == ["mentors"]
-    assert only_mentors["sections"][0]["contacts"] == ["mentor"]
-    assert all("leagues" not in s or s["leagues"] == [] for s in only_mentors["sections"])
+        assert Audience.from_who(ticks).to_who() == ticks
+    only_mentors = Audience.from_who(["mentors"])
+    assert only_mentors.to_who() == ["mentors"]
+    assert only_mentors.sections[0].contacts == ("mentor",)
+    assert not any(sec.leagues for sec in only_mentors.sections)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.web.widgets import PickGroup, league_group, league_label
+from core.web.widgets import league_group, league_label
 
 
 def league_options(leagues) -> list[tuple]:
@@ -26,16 +26,3 @@ def league_filter_groups(leagues) -> list[tuple]:
 def team_groups(grouped) -> list[tuple]:
     """``[(league, [team, ...])]`` -> grouped choices, one heading per league."""
     return [(league_group(league), [(t.pk, t.name) for t in teams]) for league, teams in grouped]
-
-
-def flat(pairs) -> list[tuple]:
-    return list(pairs)
-
-
-__all__ = [
-    "PickGroup",
-    "flat",
-    "league_filter_groups",
-    "league_options",
-    "team_groups",
-]

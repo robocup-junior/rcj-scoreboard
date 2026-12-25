@@ -13,9 +13,8 @@ from documents.graphs import overall
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.scoring_helpers import _scored_document, fit_graph
 from rescue.league_provisioning import provision_rescue_league
-from rescue.models import RescueRankingConfig, RescueRun
+from rescue.models import RescueRankingConfig, RescueRun, RescueTechnicalChallengeScore
 from rescue.ranking_overall import compute_overall
-from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _staff
 from tests.world import module_world
@@ -195,7 +194,7 @@ def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(
     graph = client.get(_url(tournament)).context["cards"][0]["summary"]
     assert len(calls) == 1, "the overall page works the graph out once per league"
     assert graph["summary"].startswith("Main competition 100%")
-    assert [(r["label"], r["status"], r["weight"]) for r in graph["rows"]] == [
+    assert [(r.label, r.status, r.weight_text) for r in graph["rows"]] == [
         ("Main competition", "counts", "100%"),
         ("Technical Challenge", "in the graph, weight 0", "0%"),
         ("TDP", "in the graph, weight 0", "0%"),
@@ -341,6 +340,24 @@ def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
     rows = compute_overall(league).rows
     assert [r.total for r in rows] == [100, 100, 100]
     assert [(r.team.name, r.rank) for r in rows] == [("C", 1), ("A", 2), ("B", 3)]
+
+
+def test_the_run_time_decides_an_exact_tie_on_the_run_part(world):
+    _t, league, main, _challenge, a, b = world
+    _main_only(league, main)
+    best = TeamFactory(league=league, name="Best")
+    # A and B both have exactly 1/3: 100/150 + 0 and 50/150 + 50/150 over two runs
+    for team, scores, seconds in ((best, (150, 150), 100), (a, (100, 0), 400), (b, (50, 50), 60)):
+        for score in scores:
+            RescueRunFactory(
+                stage=main,
+                team=team,
+                score=score,
+                time_seconds=seconds,
+                status=RescueRun.Status.SCORED,
+            )
+    rows = compute_overall(league).rows
+    assert [(r.team.name, r.rank) for r in rows] == [("Best", 1), ("B", 2), ("A", 3)]
 
 
 @pytest.mark.sweep

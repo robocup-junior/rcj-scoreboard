@@ -4,6 +4,7 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
+from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import StageFactory, TeamFactory, make_event_block
@@ -23,7 +24,6 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
-from soccer.views.rest_clashes import rest_clashes_url
 
 pytestmark = pytest.mark.django_db
 
@@ -37,7 +37,9 @@ def _rest(tournament, **flags):
 
 
 def _url(stage):
-    return rest_clashes_url(stage)
+    league = stage.league
+    kwargs = {"slug": league.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
+    return reverse("soccer:stage_rest_clashes", kwargs=kwargs)
 
 
 def _clash(tournament, league, *, window_end=datetime.time(9, 50)):

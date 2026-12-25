@@ -2,14 +2,13 @@
 
 import pytest
 
+from core.affiliation import organization_keys
 from soccer.models import MatchReferee
 from soccer.referees import assignments
 from soccer.referees.conflicts import (
     KIND_ORGANIZATION,
     KIND_REGION,
     KIND_TEAM,
-    ConflictRules,
-    affiliation_kinds,
     conflict_map,
     conflicts_for_tournament,
 )
@@ -21,12 +20,11 @@ from soccer.tests.scheduling_helpers import (
     open_field,
     pending_match,
     scheduled_match,
+    with_referees,
 )
 from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
-
-ALL = ConflictRules()
 
 
 def _affiliate(obj, *, organizations=None, regions=None):
@@ -51,19 +49,7 @@ def _rules(tournament, **switches):
 
 
 def _organizations_match_ignoring_case_spacing_and_unicode_form(ref_orgs, team_orgs, expected):
-    kinds = affiliation_kinds(ref_orgs, [], team_orgs, [], ALL)
-    assert (KIND_ORGANIZATION in kinds) is expected
-
-
-def _regions_match_on_any_overlap_and_blank_never_matches():
-    assert KIND_REGION in affiliation_kinds([], ["germany", "france"], [], ["france"], ALL)
-    assert not affiliation_kinds([], ["germany"], [], ["france"], ALL)
-    assert not affiliation_kinds([], [], [], [], ALL)
-
-
-def _a_switched_off_rule_never_trips():
-    off = ConflictRules(organization=False, region=False)
-    assert not affiliation_kinds(["A"], ["germany"], ["a"], ["germany"], off)
+    assert bool(organization_keys(ref_orgs) & organization_keys(team_orgs)) is expected
 
 
 # --- the tournament's data ----------------------------------------------------------------
@@ -141,7 +127,7 @@ def _auto_place_skips_a_referee_with_a_shared_affiliation(tournament, league, st
         _affiliate(match.away_team, regions=["france"])
         _affiliate(preferred, regions=["germany", "france"])
 
-    assert scheduling.autoplace_stage(stage, n_referees_per_match=1).placed_count == 1
+    assert scheduling.autoplace_stage(with_referees(stage, 1)).placed_count == 1
     assert list(MatchReferee.objects.values_list("referee_id", flat=True)) == [fallback.pk]
 
 
@@ -156,7 +142,7 @@ def _auto_place_ignores_an_affiliation_rule_the_tournament_switched_off(tourname
     _affiliate(preferred, organizations=["Alpha"])
     _rules(tournament, organization=False)
 
-    scheduling.autoplace_stage(stage, n_referees_per_match=1)
+    scheduling.autoplace_stage(with_referees(stage, 1))
     assert list(MatchReferee.objects.values_list("referee_id", flat=True)) == [preferred.pk]
 
 
@@ -169,7 +155,7 @@ def _the_only_conflicted_referee_leaves_the_match_understaffed_not_unplaced(
     _affiliate(match.home_team, regions=["germany"])
     _affiliate(ref, regions=["germany"])
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+    report = scheduling.autoplace_stage(with_referees(stage, 1))
     assert report.placed_count == 1 and [p.match for p in report.understaffed] == [match]
     assert not MatchReferee.objects.exists()
 
@@ -261,8 +247,6 @@ def test_conflict_rules(stage, tournament, league):
                 _organizations_match_ignoring_case_spacing_and_unicode_form,
                 {"ref_orgs": [""], "team_orgs": [""], "expected": False},
             ),
-            _regions_match_on_any_overlap_and_blank_never_matches,
-            _a_switched_off_rule_never_trips,
             _conflict_map_names_each_kind,
             _each_switch_turns_off_only_its_rule,
             _a_regional_event_can_exclude_only_the_same_school,

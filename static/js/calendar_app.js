@@ -2163,13 +2163,13 @@
       }
       return '';
     };
-    $$('[data-pub-verb]', menu).forEach((b) => b.addEventListener('click', () => {
+    $$('[data-pub-verb]', menu).forEach((b) => b.addEventListener('click', async () => {
       const selected = picked(), action = b.dataset.pubVerb;
       open(false);
       if (action === 'publish') { openPublishPopup(selected); return; }
       const ask = warning(action);
       const label = selected.length === 1 ? 'Unpublish it' : 'Unpublish them';
-      if (ask && window.rcjConfirm) window.rcjConfirm(ask, () => run(action, selected), label, { anchor: go }); else run(action, selected);
+      if (!ask || await rcj.dialog.confirm({ body: ask, action: label, anchor: go })) run(action, selected);
     }));
     /* MAIL-C a: the pop-up on top of the calendar. What starts too soon for the batching window
        is listed red with a slice of the tables around it; three buttons say who is told, when. */

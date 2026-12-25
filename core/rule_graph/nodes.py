@@ -9,7 +9,8 @@ Three kinds of function, registered with a decorator; ``evaluate.py`` reads the 
   column, so the function never sees a column.
 * ``@strict(type)``: an extra ``fn(settings, ins)`` that raises ``RuleError`` for a run the dry run must refuse.
 
-A **column** is one value per row of one List input. ``None`` only exists as an unrecorded time and the
+A **column** is one value per row of one List input, or per question of one document or interview (its judges'
+scores, then the number a Combine judges node makes of each). ``None`` only exists as an unrecorded time and the
 evaluator turns it into 0 before any node but Final sees it.
 """
 
@@ -42,7 +43,7 @@ class TooLarge(RuleError):
 
 @dataclass
 class Column:
-    """One value per row of the List input ``list_id``."""
+    """One value per row of the list ``list_id``: a List input's id or a ``catalogue.question_list``."""
 
     list_id: object
     values: list
@@ -415,22 +416,26 @@ def _question_rows(value) -> list[dict]:
     return [q for q in (questions if isinstance(questions, list) else []) if isinstance(q, dict)]
 
 
-@register("assessed")
-def _assessed(settings, ins, run_value):
-    """``scores``: every question of the rubric; ``q.<key>``: one question (none: no ratings);
-    ``factor``: the on-time factor (1 when the run value has none)."""
+def assessed_values(node: dict, run_value) -> dict:
+    """``scores``: every question of the rubric; ``q.<key>``: one question (none: no ratings), each a
+    ``Column`` of questions; ``factor``: the on-time factor (1 when the run value has none)."""
     value = _dict(run_value)
     rows = _question_rows(run_value)
+
+    def questions(port_id, found):
+        return Column(catalogue.question_list(node["id"], port_id), found)
+
     out = {
-        "scores": rows,
+        "scores": questions("scores", rows),
         "max": _frac(value.get("max")),
         "factor": _frac(value["factor"]) if "factor" in value else Fraction(1),
     }
-    for q in catalogue.form_questions({"settings": settings}):
-        key = q["key"]
-        out[f"q.{key}"] = [
-            next((r for r in rows if r.get("key") == key), {"key": key, "ratings": [], "top": None})
-        ]
+    for q in catalogue.form_questions(node):
+        key, port_id = q["key"], f"q.{q['key']}"
+        row = next(
+            (r for r in rows if r.get("key") == key), {"key": key, "ratings": [], "top": None}
+        )
+        out[port_id] = questions(port_id, [row])
     return out
 
 
@@ -466,14 +471,14 @@ def _ratings(question) -> list[Fraction]:
 
 def _per_question(ins, combine) -> dict:
     """One number per question: ``combine(sorted ratings)``, at most the question's top, 0 for no ratings."""
-    out = []
-    for q in _first(ins, "scores", []):
+    scores, out = _first(ins, "scores", Column(None, [])), []
+    for q in scores.values:
         ratings = sorted(_ratings(q))
         value = combine(ratings) if ratings else _ZERO
         if q.get("top") is not None:
             value = min(value, _frac(q["top"]))
         out.append(value)
-    return {"value": Column("questions", out)}
+    return {"value": Column(scores.list_id, out)}
 
 
 def _mean(ratings) -> Fraction:

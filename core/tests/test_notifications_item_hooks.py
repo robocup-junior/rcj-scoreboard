@@ -10,7 +10,7 @@ from core.notifications import items as items_module
 from core.notifications import optin as optins
 from core.notifications.audience import Audience, FollowerPrefs
 from core.notifications.items import Item
-from core.notifications.planner import _recipient_items, plan_tournament
+from core.notifications.planner import plan_tournament, recipient_items
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 
 pytestmark = pytest.mark.django_db
@@ -42,7 +42,7 @@ def world(monkeypatch):
     team.contacts.create(email="a@example.test", kind="mentor")
     optins.record_optin(tournament, "a@example.test", source="host")
 
-    def provider(_tournament):
+    def all_items(_tournament):
         return [
             Item(
                 key="slot:1",
@@ -62,7 +62,7 @@ def world(monkeypatch):
             ),
         ]
 
-    monkeypatch.setattr(items_module, "PROVIDERS", [provider])
+    monkeypatch.setattr(items_module, "all_items", all_items)
     return tournament, team
 
 
@@ -76,7 +76,7 @@ def test_item_hooks_set_the_lead_and_who_gets_the_item(world):
     # Without an item lead the tournament lead applies.
     (reminder,) = OutboundEmail.objects.filter(kind="reminder")
     assert reminder.subject == "Reminder: Alpha with the jury at Thu 14 Mar 14:00 UTC"
-    assert reminder.payload["lines"] == ["Alpha with the jury, Thu 14 Mar 14:00 UTC, Room B."]
+    assert reminder.lines == ["Alpha with the jury, Thu 14 Mar 14:00 UTC, Room B."]
     plan_tournament(tournament, at(14, 30))  # the item's own 15 minutes win over the 30
     assert OutboundEmail.objects.filter(kind="reminder").count() == 1
     plan_tournament(tournament, at(14, 45))
@@ -85,14 +85,12 @@ def test_item_hooks_set_the_lead_and_who_gets_the_item(world):
     private = Item("k", ("team", team.pk), "t", at(14), {}, public=False)
     public = Item("p", ("team", team.pk), "t", at(14), {})
 
-    class Ctx:
-        items = {("team", team.pk): [private, public]}
-
+    items = {("team", team.pk): [private, public]}
     follower = Audience("f@example.test", FollowerPrefs("tok"), follow_team_ids={team.pk})
     contact = Audience("a@example.test", FollowerPrefs("tok"), team_ids={team.pk})
     both = Audience(
         "b@example.test", FollowerPrefs("tok"), team_ids={team.pk}, follow_team_ids={team.pk}
     )
-    assert set(_recipient_items(Ctx, follower)) == {"p"}
-    assert set(_recipient_items(Ctx, contact)) == {"k", "p"}
-    assert set(_recipient_items(Ctx, both)) == {"k", "p"}
+    assert set(recipient_items(items, follower)) == {"p"}
+    assert set(recipient_items(items, contact)) == {"k", "p"}
+    assert set(recipient_items(items, both)) == {"k", "p"}

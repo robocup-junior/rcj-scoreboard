@@ -1,8 +1,5 @@
-"""Tournament-scoped Rescue HTML URLs.
-
-Mounted under ``/t/<slug:slug>/`` beside ``core.tournament_urls`` and
-``soccer.urls``.
-"""
+"""Rescue URLs: ``urlpatterns``, mounted under ``/t/<slug:slug>/`` beside
+``core.tournament_urls`` and ``soccer.urls``, and ``NAMESPACES`` without a tournament."""
 
 from django.urls import path
 
@@ -10,16 +7,16 @@ from core.models import League
 from core.views.locations import OldFieldsPageView
 from core.views.people import RescuePeopleListView
 from core.views.sport import SportOverviewView
-from rescue import (
-    judging_line,
-    judging_maze,
-    judging_simulation,
-    ranking_page,
-    run_page,
-    technical_challenge,
-)
+from documents.graphs.tab import ScoringGraphEditView, ScoringGraphListView
+from documents.ranking_page import DocumentsRankingView
+from interviews.ranking_page import InterviewsRankingView
+from rescue import ranking_page, run_page
 from rescue.elements import views as element_views
+from rescue.judge import simulation as judge_simulation
+from rescue.judge import views as judge_views
 from rescue.maps.tile_library import stage_views as tile_views
+from rescue.maps.tile_library import views as tile_library_views
+from rescue.public import views as public_views
 from rescue.rules import views as rules_views
 from rescue.views import map_check, map_targets
 from rescue.views import maps as map_views
@@ -27,25 +24,32 @@ from rescue.views import ranking as ranking_views
 from rescue.views import runs as run_views
 from rescue.views import schedule as schedule_views
 from rescue.views import setup as setup_views
+from rescue.views import technical_challenge as technical_challenge_views
 
 app_name = "rescue"
 
 urlpatterns = [
     path("rescue/", SportOverviewView.as_view(sport=League.Type.RESCUE), name="landing"),
     path("rescue/ranking/", ranking_page.OverallView.as_view(), name="ranking_overall"),
-    path("rescue/ranking/graph/", ranking_page.GraphView.as_view(), name="ranking_graph"),
+    path(
+        "rescue/ranking/graph/",
+        ScoringGraphListView.as_view(sport=League.Type.RESCUE),
+        name="ranking_graph",
+    ),
     path(
         "rescue/ranking/graph/<int:league>/",
-        ranking_page.GraphEditView.as_view(),
+        ScoringGraphEditView.as_view(sport=League.Type.RESCUE),
         name="ranking_graph_edit",
     ),
     path("rescue/ranking/runs/", ranking_page.RunsView.as_view(), name="ranking_runs"),
     path(
-        "rescue/ranking/documents/", ranking_page.DocumentsView.as_view(), name="ranking_documents"
+        "rescue/ranking/documents/",
+        DocumentsRankingView.as_view(sport=League.Type.RESCUE),
+        name="ranking_documents",
     ),
     path(
         "rescue/ranking/interviews/",
-        ranking_page.InterviewsView.as_view(),
+        InterviewsRankingView.as_view(sport=League.Type.RESCUE),
         name="ranking_interviews",
     ),
     path(
@@ -177,7 +181,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/technical-challenge/",
-        technical_challenge.RescueTechnicalChallengeScoreView.as_view(),
+        technical_challenge_views.RescueTechnicalChallengeScoreView.as_view(),
         name="stage_technical_challenge",
     ),
     path(
@@ -197,17 +201,17 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/",
-        judging_line.RescueRunJudgeLineView.as_view(),
+        judge_views.RescueRunJudgeLineView.as_view(),
         name="stage_run_judge_line",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-sim/",
-        judging_simulation.RescueSimulationJudgeView.as_view(),
+        judge_simulation.RescueSimulationJudgeView.as_view(),
         name="stage_run_judge_simulation",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-maze/",
-        judging_maze.RescueRunJudgeMazeView.as_view(),
+        judge_views.RescueRunJudgeMazeView.as_view(),
         name="stage_run_judge_maze",
     ),
     path(
@@ -241,3 +245,72 @@ urlpatterns = [
         name="stage_map_element_type_edit",
     ),
 ]
+
+#: Namespace -> patterns without a tournament, mounted at the site root (``rcj_scoreboard.urls``):
+#: the site libraries (site admins) and the public map builders (no login, nothing stored).
+NAMESPACES = {
+    "rescue_rules": [
+        path("rescue-rule-sets/", rules_views.LibraryView.as_view(), name="library"),
+        path(
+            "rescue-rule-sets/<int:pk>/", rules_views.LibraryEditView.as_view(), name="library_edit"
+        ),
+        path(
+            "rescue-rule-sets/<int:pk>/copy/",
+            rules_views.LibraryCopyRuleSetView.as_view(),
+            name="library_copy",
+        ),
+    ],
+    "rescue_tiles": [
+        path("rescue-line-tiles/", tile_library_views.TileLibraryView.as_view(), name="library"),
+        path(
+            "rescue-line-tiles/pdf/",
+            tile_library_views.TileSetPdfView.as_view(),
+            name="library_pdf",
+        ),
+        path(
+            "rescue-line-tiles/new/", tile_library_views.DesignNewView.as_view(), name="library_new"
+        ),
+        path(
+            "rescue-line-tiles/preview/",
+            tile_library_views.DesignPreviewView.as_view(),
+            name="library_preview",
+        ),
+        path(
+            "rescue-line-tiles/<int:pk>/",
+            tile_library_views.DesignEditView.as_view(),
+            name="library_edit",
+        ),
+        path(
+            "rescue-line-tiles/<int:pk>/copy/",
+            tile_library_views.DesignCopyView.as_view(),
+            name="library_copy",
+        ),
+    ],
+    "rescue_elements": [
+        path("rescue-element-types/", element_views.LibraryView.as_view(), name="library"),
+        path(
+            "rescue-element-types/new/<str:league>/",
+            element_views.LibraryEditView.as_view(),
+            name="library_new",
+        ),
+        path(
+            "rescue-element-types/<int:pk>/",
+            element_views.LibraryEditView.as_view(),
+            name="library_edit",
+        ),
+        path(
+            "rescue-element-types/<int:pk>/copy/",
+            element_views.LibraryCopyTypeView.as_view(),
+            name="library_copy",
+        ),
+    ],
+    "rescue_public": [
+        path("service/", public_views.HomeView.as_view(), name="home"),
+        path("service/line/", public_views.BuilderView.as_view(kind="line"), name="line"),
+        path("service/maze/", public_views.BuilderView.as_view(kind="maze"), name="maze"),
+        path("service/cards/", public_views.CardsView.as_view(), name="cards"),
+        path("service/check/", public_views.CheckView.as_view(), name="check"),
+        path("service/png/", public_views.PngView.as_view(), name="png"),
+        path("service/targets-pdf/", public_views.TargetsPdfView.as_view(), name="targets_pdf"),
+    ],
+}

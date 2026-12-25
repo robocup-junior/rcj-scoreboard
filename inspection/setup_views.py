@@ -14,12 +14,19 @@ from django.contrib import messages
 from django.db.models import Count
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
-from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.concurrency import Stale, field_tokens, page_submitted, token_matches
+from core.concurrency import (
+    Stale,
+    field_tokens,
+    page_submitted,
+    posted_token_matches,
+    snapshot_token,
+    token_matches,
+)
 from core.ids import parse_pk
+from core.web.post_actions import PostActions
 from core.web.widgets import league_label
 from inspection import points
 from inspection.hub import InspectionTabMixin
@@ -30,7 +37,7 @@ from inspection.models import (
     LeagueInspection,
     Robot,
 )
-from inspection.sports import defaults_for, hooks_for
+from inspection.sports import hooks_for
 
 
 def _settings_tokens(profile) -> dict[str, str]:
@@ -41,7 +48,12 @@ def _settings_tokens(profile) -> dict[str, str]:
     )
 
 
-class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, TemplateView):
+def _checklist_token(point) -> str:
+    """The conflict token of the checklist ``point`` uses."""
+    return snapshot_token(point, {"checklist": point.checklist_id})
+
+
+class InspectionSetupView(TournamentLockedPostMixin, PostActions, InspectionTabMixin, TemplateView):
     template_name = "inspection/setup.html"
     active_tab = "setup"
 
@@ -50,7 +62,9 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
     def _league(self, abbrev):
         return next((lg for lg in self.leagues() if lg.abbrev == abbrev), None)
 
-    def _blocks(self, *, confirm=None, add=None, stale=()):
+    def _blocks(self, *, confirm=None, add=None, stale=(), stale_point=None):
+        """One block per league. ``stale_point``: the point whose new checklist was refused because
+        it changed meanwhile; its row keeps the pick and the token it came with."""
         leagues = self.leagues()
         all_points = list(
             InspectionPoint.objects.filter(league__in=leagues, active=True).select_related(
@@ -64,7 +78,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             .values_list("point", "n")
         )
         checklist_ids = {p.checklist_id for p in all_points if p.checklist_id}
-        users = points.users_of(checklist_ids, self.tournament)
+        users = points.users_of(checklist_ids)
         confirm = confirm or {}
         add = add or {}
         blocks = []
@@ -75,12 +89,17 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 if point.league_id != league.pk:
                     continue
                 shared = users.get(point.checklist_id, [])
+                pick, token = point.checklist_id, _checklist_token(point)
+                if point == stale_point:
+                    post = self.request.POST
+                    pick, token = post.get("checklist", ""), post.get("token", "")
                 mine.append(
                     {
                         "point": point,
+                        "selected": pick,
+                        "token": token,
                         "records": recorded.get(point.pk, 0),
-                        "checklist_label": points.checklist_label(point.checklist),
-                        "edit_url": self._edit_url(point.checklist_id),
+                        "edit_url": self.edit_url(point.checklist_id),
                         "shared_with": shared if len(shared) > 1 else [],
                     }
                 )
@@ -94,8 +113,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "inspectable": points.is_inspectable(league),
                     "profile": profile,
                     "settings": self._settings(league, profile, stale) if profile else None,
-                    "robots_fixed": defaults_for(league.league_type).robots_fixed,
+                    "robots_fixed": hooks_for(league.league_type).defaults.robots_fixed,
                     "points": mine,
+                    "point_conflict": [str(Stale(stale_point))]
+                    if stale_point is not None and stale_point.league_id == league.pk
+                    else [],
                     "options": points.checklist_menu(self.tournament, league),
                     "confirm": confirm if confirm.get("abbrev") == league.abbrev else None,
                     "add": add if add.get("abbrev") == league.abbrev else None,
@@ -129,14 +151,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
 
     def _surplus_url(self, league, profile):
         """The sport's page for deleting robots above the league's robots per team."""
-        hooks = hooks_for(league.league_type)
-        return hooks.surplus_robots_url(league) if profile and hooks else None
-
-    def _edit_url(self, pk):
-        return (
-            reverse("inspection:checklist_edit", kwargs={"slug": self.tournament.slug, "pk": pk})
-            + self.sport_query()
-        )
+        return hooks_for(league.league_type).surplus_robots_url(league) if profile else None
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -144,11 +159,13 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         ctx["moments"] = InspectionPoint.Moment.choices
         ctx["on_missing_choices"] = LeagueInspection.OnMissing.choices
         ctx["page_url"] = self._page_url()
-        ctx["assign"] = self._assign_context()
+        if "assign" not in ctx:
+            ctx["assign"] = self._assign_context()
         return ctx
 
-    def _assign_context(self):
-        """The "Assign this checklist" pop-over when arriving with ``?assign=<id>``."""
+    def _assign_context(self, stale_point=None):
+        """The "Assign this checklist" pop-over when arriving with ``?assign=<id>``, or again with
+        the pick and its token when ``stale_point`` changed since the page was loaded."""
         pk = parse_pk(self.request.GET.get("assign") or self.request.POST.get("assign_checklist"))
         if pk is None:
             return None
@@ -162,23 +179,29 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             for lg in self.leagues()
             if points.is_inspectable(lg) and lg.league_type == checklist.sport
         ]
-        existing = [
-            (p.pk, f"{p.league.abbrev} · {p.name}")
-            for p in InspectionPoint.objects.filter(league__in=leagues, active=True).select_related(
-                "league"
-            )
-        ]
+        existing = list(
+            InspectionPoint.objects.filter(league__in=leagues, active=True).select_related("league")
+        )
+        tokens = {f"token__{p.pk}": _checklist_token(p) for p in existing}
+        if stale_point is not None:
+            name = f"token__{stale_point.pk}"
+            tokens[name] = self.request.POST.get(name, "")
+            selected = stale_point.pk
+        else:
+            selected = existing[0].pk if existing else ""
         choices = [(lg.abbrev, league_label(lg)) for lg in leagues]
         return {
             "checklist": checklist,
-            "points": existing,
+            "points": [(p.pk, f"{p.league.abbrev} · {p.name}") for p in existing],
+            "selected": selected,
+            "tokens": tokens,
+            "conflict": [str(Stale(stale_point))] if stale_point is not None else [],
             "leagues": choices,
-            "league_selected": choices[0][0] if choices else "",  # the old select posted the first
+            "league_selected": choices[0][0] if choices else "",
         }
 
     def _page_url(self, abbrev=""):
-        url = reverse("inspection:setup", kwargs={"slug": self.tournament.slug})
-        url += self.sport_query()
+        url = self.url("inspection:setup")
         return f"{url}#insp-{abbrev}" if abbrev else url
 
     def _render(self, *, confirm=None, add=None):
@@ -188,25 +211,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
 
     # -- commands ------------------------------------------------------------------------
 
-    def locked_post(self, request, *args, **kwargs):
-        action = request.POST.get("action", "")
-        if action == "save_robots":
-            return self._save_robots(request)
-        if action == "assign":
-            return self._assign(request)
-        league = self._league(request.POST.get("league", ""))
-        if league is None:
-            return HttpResponseBadRequest("Unknown league.")
-        handler = {
-            "add_point": self._add_point,
-            "set_checklist": self._set_checklist,
-            "remove_point": self._remove_point,
-        }.get(action)
-        if handler is None:
-            return HttpResponseBadRequest("Unknown action.")
-        return handler(request, league)
-
-    def _assign(self, request):
+    def do_assign(self, request):
         """Use a checklist for an existing point (red box when it has records) or a new one."""
         checklist = ChecklistTemplate.objects.filter(
             pk=parse_pk(request.POST.get("assign_checklist")) or 0,
@@ -230,44 +235,41 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 messages.error(request, str(exc))
                 sep = "&" if "?" in self._page_url() else "?"
                 return redirect(f"{self._page_url()}{sep}assign={checklist.pk}")
-            self._warn_pregame(request, league, point)
-            messages.success(request, f"Added {point.name} to {league.abbrev}.")
-            return self._back(league)
-        point = (
+            return self._added(request, league, point)
+        point = self._point(request.POST.get("existing"))
+        if point is None:
+            return HttpResponseBadRequest("Unknown point.")
+        if point.checklist_id != checklist.pk and not posted_token_matches(
+            _checklist_token(point), request.POST, f"token__{point.pk}"
+        ):
+            return self.render_to_response(
+                self.get_context_data(assign=self._assign_context(stale_point=point)), status=409
+            )
+        return self._use_checklist(request, point, checklist)
+
+    def _point(self, raw) -> InspectionPoint | None:
+        """The active point whose id is ``raw``, of a league the caller configures."""
+        return (
             InspectionPoint.objects.filter(
-                pk=parse_pk(request.POST.get("existing")) or 0,
-                active=True,
-                league__in=self.leagues(),
+                pk=parse_pk(raw) or 0, active=True, league__in=self.leagues()
             )
             .select_related("league", "checklist")
             .first()
         )
-        if point is None:
-            return HttpResponseBadRequest("Unknown point.")
-        request.POST = request.POST.copy()
-        request.POST.update(
-            {"league": point.league.abbrev, "point": str(point.pk), "checklist": str(checklist.pk)}
-        )
-        return self._set_checklist(request, point.league)
-
-    def _point(self, request, league):
-        try:
-            return InspectionPoint.objects.select_related("checklist", "league").get(
-                pk=int(request.POST.get("point", "")), league=league, active=True
-            )
-        except ValueError, InspectionPoint.DoesNotExist:
-            return None
 
     def _back(self, league):
         return redirect(self._page_url(league.abbrev))
 
-    def _add_point(self, request, league):
+    def do_add_point(self, request):
+        league = self._league(request.POST.get("league", ""))
+        if league is None:
+            return HttpResponseBadRequest("Unknown league.")
         name = request.POST.get("name", "")
         moment = request.POST.get("moment", "")
         checklist = request.POST.get("checklist", "")
         add = {"abbrev": league.abbrev, "name": name, "moment": moment, "checklist": checklist}
         try:
-            chosen = points._checklist(league, checklist)
+            chosen = points.live_checklist(league, checklist)
         except points.PointError:
             chosen = None  # add_point says "Pick a checklist."
         # Another sport's checklist: the add row asks first. The confirm names the checklist it
@@ -282,30 +284,39 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             point = points.add_point(league, name=name, moment=moment, checklist_id=checklist)
         except points.PointError as exc:
             return self._render(add={**add, "error": str(exc)})
-        self._warn_pregame(request, league, point)
+        return self._added(request, league, point)
+
+    def _added(self, request, league, point):
+        """Say so and go back. A point "before each occasion" puts today's matches or runs in
+        front of the desk: the sport says how many (``OccasionKind.before_each_warning``)."""
+        if point.moment == InspectionPoint.Moment.BEFORE_EACH:
+            text = hooks_for(league.league_type).before_each_warning(league)
+            if text:
+                messages.warning(request, text)
         messages.success(request, f"Added {point.name} to {league.abbrev}.")
         return self._back(league)
 
-    def _warn_pregame(self, request, league, point):
-        """A point "before each occasion" puts today's matches or runs in front of the desk: the
-        sport says how many (``InspectionHooks.before_each_warning``)."""
-        if point.moment != InspectionPoint.Moment.BEFORE_EACH:
-            return
-        hooks = hooks_for(league.league_type)
-        text = hooks.before_each_warning(league) if hooks is not None else None
-        if text:
-            messages.warning(request, text)
-
-    def _set_checklist(self, request, league):
-        point = self._point(request, league)
+    def do_set_checklist(self, request):
+        point = self._point(request.POST.get("point"))
         if point is None:
             return HttpResponseBadRequest("Unknown point.")
-        checklist_id = request.POST.get("checklist", "")
         try:
-            new = points._checklist(league, checklist_id)
+            new = points.live_checklist(point.league, request.POST.get("checklist", ""))
         except points.PointError as exc:
             messages.error(request, str(exc))
-            return self._back(league)
+            return self._back(point.league)
+        if point.checklist_id != new.pk and not posted_token_matches(
+            _checklist_token(point), request.POST
+        ):
+            return self.render_to_response(
+                self.get_context_data(blocks=self._blocks(stale_point=point)), status=409
+            )
+        return self._use_checklist(request, point, new)
+
+    def _use_checklist(self, request, point, new):
+        """Switch ``point`` to the checklist ``new``: a red box asks first when the point has
+        records or the checklist is another sport's."""
+        league = point.league
         if point.checklist_id == new.pk:
             return self._back(league)
         records = points.records_of(point)
@@ -321,16 +332,18 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "old": points.checklist_label(point.checklist) if point.checklist else "",
                     "new": new.name,
                     "checklist": new.pk,
+                    "token": _checklist_token(point),
                 }
             )
         points.set_checklist(point, new.pk)
         messages.success(request, f"{league.abbrev} · {point.name} now uses {new.name}.")
         return self._back(league)
 
-    def _remove_point(self, request, league):
-        point = self._point(request, league)
+    def do_remove_point(self, request):
+        point = self._point(request.POST.get("point"))
         if point is None:
             return HttpResponseBadRequest("Unknown point.")
+        league = point.league
         records = points.records_of(point)
         if records and not request.POST.get("confirm"):
             return self._render(
@@ -353,7 +366,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             messages.success(request, f"Removed the inspection point {name} from {league.abbrev}.")
         return self._back(league)
 
-    def _save_robots(self, request):
+    def do_save_robots(self, request):
         """Validate every number first, then save: a refused save changes nothing."""
         leagues = self.leagues()
         inspected = [lg for lg in leagues if getattr(lg, "inspection_setup", None)]
@@ -364,7 +377,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             if value in LeagueInspection.OnMissing.values and value != profile.on_missing:
                 missing.append((profile, value))
             raw = request.POST.get(f"robots__{league.abbrev}")
-            if raw is None or defaults_for(league.league_type).robots_fixed:
+            if raw is None or hooks_for(league.league_type).defaults.robots_fixed:
                 continue
             try:
                 number = points.clean_robots(raw)
@@ -409,8 +422,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         if sent:
             messages.success(request, f"Saved {', '.join(sent)}.")
         if surplus is not None:  # robots above the new number: offer to remove them
-            hooks = hooks_for(surplus.league_type)
-            url = hooks.surplus_robots_url(surplus) if hooks is not None else None
+            url = hooks_for(surplus.league_type).surplus_robots_url(surplus)
             if url:
                 messages.warning(
                     request, "Some robots are now above the profile. You can remove them here."

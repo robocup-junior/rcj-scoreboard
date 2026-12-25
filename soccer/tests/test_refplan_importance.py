@@ -8,7 +8,6 @@ from soccer.importance import (
     ImportanceContext,
     _Outlook,
     match_importance,
-    match_importances,
 )
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
 from soccer.schedule.rest_resolution import _standing_lookup
@@ -223,8 +222,10 @@ def facet_many_matches_cost_the_same_queries_as_a_few():
 
     def cost(matches):
         fresh = type(matches[0]).objects.filter(pk__in=[m.pk for m in matches])
+        ctx = ImportanceContext()
         with CaptureQueriesContext(connection) as queries:
-            match_importances(fresh)
+            for match in fresh.select_related("stage__league", "stage_round"):
+                match_importance(match, ctx)
         return len(queries)
 
     assert cost(many) == cost(few)

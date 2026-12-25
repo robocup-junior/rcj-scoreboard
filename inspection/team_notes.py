@@ -1,17 +1,110 @@
 """Committee review of a result comment, one decision per team (#141), for every sport.
 
 A sport's occasion (a soccer match, a Rescue run) has a ``comment``, a ``version`` and a
-``note_reviews`` relation to its review model; the sport's view supplies which teams the
-comment can be about and the pages around the review.
+``note_reviews`` relation to its review model, whose foreign key is named after the noun; its
+``OccasionKind`` says which teams the comment can be about and when a result stands. The sport's
+view supplies the pages around the review.
 """
 
 from django import forms
 from django.contrib import messages
+from django.db.models import Exists, F, OuterRef, Q
+from django.db.models.functions import Trim
 from django.shortcuts import redirect, render
 
 from core.concurrency import Stale, check_token
+from core.roles import Cap
 
 NOTE_MAX = 2000
+
+
+def is_reviewable(kind, occasion) -> bool:
+    """Whether the occasion's result stands and has a comment about teams that are known."""
+    return bool(
+        occasion.status in kind.reported_statuses
+        and occasion.comment.strip()
+        and len(kind.team_ids(occasion)) == len(kind.team_fields)
+    )
+
+
+def pending_reviews(kind, tournament) -> list:
+    """The reported comments of ``tournament`` still to be reviewed for one of their teams that
+    plays again, the soonest first. ``next_start`` is when it does (None before that has a start).
+
+    A next occasion can exist before its place or start is assigned. Read from the current draw,
+    including later stages, so a change of opponents also moves the deadline.
+    """
+    rows = kind.queryset().filter(stage__league__tournament=tournament)
+    # A review that carried a condition a re-save has since replaced is asked again, as when
+    # the condition is deleted (and the review with it).
+    reviewed = kind.model.note_reviews.rel.related_model.objects.filter(
+        **{kind.noun: OuterRef("pk")},
+        reviewed_comment=OuterRef("comment"),
+        condition__replaced_at__isnull=True,
+    )
+    pending = [
+        occasion
+        for occasion in rows.filter(
+            status__in=kind.reported_statuses,
+            **{f"{name}__isnull": False for name in kind.team_fields},
+        )
+        .alias(text=Trim("comment"))
+        .exclude(text="")
+        .exclude(*(Exists(reviewed.filter(team=OuterRef(name))) for name in kind.team_fields))
+        .select_related("stage__league", *kind.team_fields)
+        if is_reviewable(kind, occasion)
+    ]
+    if not pending:
+        return []
+    starts = {}
+    upcoming = rows.filter(
+        kind.team_q({pk for occasion in pending for pk in kind.team_ids(occasion)}),
+        status__in=kind.open_statuses,
+    ).order_by(F(kind.start_field).asc(nulls_last=True))
+    for start, *teams in upcoming.values_list(kind.start_field, *kind.team_fields):
+        for team_id in teams:
+            starts.setdefault(team_id, start)
+    out = []
+    for occasion in pending:
+        mine = [starts[pk] for pk in kind.team_ids(occasion) if pk in starts]
+        if mine:
+            occasion.next_start = min((start for start in mine if start), default=None)
+            out.append(occasion)
+    return sorted(out, key=lambda o: (o.next_start is None, o.next_start, o.number))
+
+
+def notes_to_review(ctx, kind) -> list:
+    """``pending_reviews`` for the to-do list (a ``core.setup.todo.TodoContext``): only for a viewer
+    of the setup lists who may correct the sport's results."""
+    if not ctx.setup or ctx.tournament.is_archived:
+        return []
+    if ctx.staff is not None and Cap.RESULTS_CORRECT not in ctx.staff.caps(sport=kind.sport):
+        return []
+    return pending_reviews(kind, ctx.tournament)
+
+
+def confirmed_notes(kind, occasion):
+    """The confirmed notes about the teams of an occasion still to be played, by team, the newest
+    first. A changed comment needs a fresh review; reopening its result also takes the note out of
+    circulation."""
+    reviews = kind.model.note_reviews.rel.related_model.objects
+    if not kind.is_open(occasion):
+        return reviews.none()
+    noun = kind.noun
+    still_plays = Q()
+    for name in kind.team_fields:
+        still_plays |= Q(team=F(f"{noun}__{name}"))
+    return (
+        reviews.filter(
+            still_plays,
+            team_id__in=kind.team_ids(occasion),
+            reviewed_comment=F(f"{noun}__comment"),
+            **{f"{noun}__status__in": kind.reported_statuses},
+        )
+        .exclude(note="")
+        .select_related("team", f"{noun}__stage__league")
+        .order_by("team__name", "-reviewed_at")
+    )
 
 
 class TeamDecision(forms.Form):
@@ -104,14 +197,6 @@ class NoteReviewMixin:
     def get_occasion(self):
         raise NotImplementedError
 
-    def review_teams(self, occasion) -> tuple:
-        """The teams the comment can be about, one decision each."""
-        raise NotImplementedError
-
-    def is_reviewable(self, occasion) -> bool:
-        """Whether the occasion's result stands (its comment is checked here)."""
-        raise NotImplementedError
-
     def marked_teams(self, occasion) -> set[int]:
         """Ids of the teams the comment says it is about."""
         return set()
@@ -156,8 +241,8 @@ class NoteReviewMixin:
         occasion = self.get_occasion()
         if data is not None:
             occasion.refresh_from_db()
-        teams = self.review_teams(occasion)
-        reviewable = bool(occasion.comment.strip() and all(teams) and self.is_reviewable(occasion))
+        teams = [getattr(occasion, name) for name in self.kind.team_fields]
+        reviewable = is_reviewable(self.kind, occasion)
         if not reviewable and data is None:
             return self.nothing_to_review(occasion)
 

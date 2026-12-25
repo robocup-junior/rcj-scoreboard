@@ -9,7 +9,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
-from core.forms.volunteer import VolunteerForm
+from core.forms.volunteer import PersonForm
 from core.models import (
     OutboundEmail,
     Person,
@@ -18,15 +18,13 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from core.people.builtin_roles import ensure_builtin_roles
 from core.people.csv_import import COLUMN_ORDER
 from core.people.default_roles import (
-    SELF_ADDED,
     default_keys_given_by,
     default_roles_for,
     default_roles_given_by,
+    ensure_builtin_roles,
     grant_default_roles,
-    roles_for_keys,
     start_role_list,
 )
 from core.people.service import link_people, permission_role, person_for, referee_role
@@ -34,7 +32,7 @@ from core.roles import ROLES
 from core.tests.factories import PersonFactory, UserFactory
 from core.tests.volunteer_import_helpers import post_confirm
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import give_permission, permission_assignments
+from tests.helpers import give_permission, permission_assignments, roles
 
 pytestmark = pytest.mark.django_db
 
@@ -50,7 +48,7 @@ def _url(name, tournament, **kwargs):
 
 
 def _narrow(tournament, keys):
-    tournament.default_roles.set(roles_for_keys(tournament, keys))
+    tournament.default_roles.set(roles(tournament, *keys))
 
 
 def _default_keys(tournament):
@@ -139,9 +137,9 @@ def test_a_tournament_created_in_a_request_logs_its_roles_to_the_creator(
 
 def test_the_default_role_rules(tournament, host, soccer_chair, rf):
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    roles = default_roles_for(tournament, self_added=False)
-    assert [role.permission for role in roles] == [k for k in ROLES if k in DEFAULTS]
-    assert not any(role.is_referee for role in roles)
+    defaults = default_roles_for(tournament)
+    assert [role.permission for role in defaults] == [k for k in ROLES if k in DEFAULTS]
+    assert not any(role.is_referee for role in defaults)
     assert tournament.default_roles_for_self_added is True
     # The referee role is no default and not on the start list.
     referee = referee_role(tournament)
@@ -151,14 +149,14 @@ def test_the_default_role_rules(tournament, host, soccer_chair, rf):
     assert set(default_keys_given_by(tournament, soccer_chair)) == SOCCER_DEFAULTS
     # A committee or referee role left in an older default list is never a default.
     tournament.default_roles.add(referee, *(permission_role(tournament, k) for k in ALL - DEFAULTS))
-    assert referee not in default_roles_for(tournament, self_added=False)
+    assert referee not in default_roles_for(tournament)
     assert referee not in default_roles_given_by(tournament, None)
     assert set(default_keys_given_by(tournament, None)) == DEFAULTS
     assert set(default_keys_given_by(tournament, host)) == DEFAULTS
     # A default role without a permission set is given only by an organizer.
     desk = Role.objects.create(tournament=tournament, name="Desk")
     tournament.default_roles.add(desk)
-    assert desk in default_roles_for(tournament, self_added=False)
+    assert desk in default_roles_for(tournament)
     assert "" not in default_keys_given_by(tournament, host)  # a tick list posts keys only
     user = UserFactory(email="new@example.test")
     holder = person_for(user, tournament)
@@ -166,10 +164,10 @@ def test_the_default_role_rules(tournament, host, soccer_chair, rf):
     assert desk in grant_default_roles(None, holder, actor=host)
     assert RoleAssignment.objects.filter(person__user=user, role=desk).exists()
     # Self-added people follow the setting; host-added ones are unaffected.
-    assert default_keys_given_by(tournament, host, added_by=SELF_ADDED)
+    assert default_roles_for(tournament, self_added=True)
     tournament.default_roles_for_self_added = False
     tournament.save()
-    assert default_keys_given_by(tournament, host, added_by=SELF_ADDED) == []
+    assert default_roles_for(tournament, self_added=True) == []
     assert default_keys_given_by(tournament, host)
     # An inactive account gets none.
     inactive = UserFactory(is_active=False)
@@ -243,12 +241,12 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
     assert OutboundEmail.objects.count() == 2, "one mail per person"
     # The new volunteer form pre-ticks only the narrowed set; editing does not pre-tick.
     _narrow(tournament, ["rescue.judge"])
-    form = VolunteerForm(tournament=tournament, actor=host)
+    form = PersonForm(tournament=tournament, actor=host)
     assert form.fields["assigned_roles"].initial == ["rescue.judge"]
     volunteer = Person.objects.create(
         tournament=tournament, first_name="A", last_name="B", email="a@example.test"
     )
-    form = VolunteerForm(tournament=tournament, actor=host, instance=volunteer)
+    form = PersonForm(tournament=tournament, actor=host, instance=volunteer)
     assert not form.fields["assigned_roles"].initial
 
 

@@ -1,4 +1,4 @@
-// Fixture preview (#375): tap a team, then tap another, to swap them between pairings.
+// Fixture preview: tap a team, then tap another, to swap them between pairings.
 // The seat <select>s stay the source of truth (they are what the forms submit), so the
 // page works without this script; here each select is hidden behind a button. Changing the
 // bench or bring-in lists changes the structure, so those re-render the preview from the
@@ -59,11 +59,10 @@
   }
 
   root.querySelectorAll("select.seat-select").forEach(function (select) {
-    var chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "btn btn-sm seat-chip";
-    chip.setAttribute("aria-pressed", "false");
-    chip.setAttribute("aria-label", select.getAttribute("aria-label") + ": " + label(select));
+    var chip = rcj.el("button", {
+      type: "button", class: "btn btn-sm seat-chip", "aria-pressed": "false",
+      "aria-label": select.getAttribute("aria-label") + ": " + label(select),
+    });
     chip._select = select;
     refresh(chip);
     chip.addEventListener("click", function () {

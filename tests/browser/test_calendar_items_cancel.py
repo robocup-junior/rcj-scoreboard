@@ -11,8 +11,6 @@ from core.fields.locations import room
 from core.models import TeamEvent
 from tests.browser.picklist import pick
 
-pytestmark = pytest.mark.ledger("GAP-team_event_cancel", "GAP-team_event_delete", "DW7-L58")
-
 
 @pytest.fixture
 def item(smoke):

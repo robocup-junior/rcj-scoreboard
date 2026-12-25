@@ -20,7 +20,7 @@
 
 ## Forms and pages that save
 
-- Every form or page that saves an edit uses the shared check in `core/concurrency.py`, including the ones you add. Project model forms inherit `core.concurrency.ModelForm`; other editors call `check_token` before they write (docs/ARCHITECTURE.md § Saving an edit form). A save made over a newer edit is refused with a 409 that says who changed it, keeps what the person typed, and links the newest version in a new tab. Only game events from the referee app keep their own check (`expected_feeder_version`).
+- Every form or page that saves an edit uses the shared check in `core/concurrency.py`, including the ones you add. Project model forms inherit `core.concurrency.ModelForm`; other editors call `check_token` before they write (docs/ARCHITECTURE.md § Saving an edit form). A save made over a newer edit is refused with a 409 that says who changed it, keeps what the person typed, and links the newest version in a new tab. Only game events from the referee app keep their own check (`propagate_result` in `soccer/services/match_writes.py`).
 
 ## Code layout
 

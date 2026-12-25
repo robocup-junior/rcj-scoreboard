@@ -33,17 +33,17 @@
   <div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
 {% endif %}
 
-<form id="import-form" method="post" action="{% url 'tournament:referee_import_confirm' slug=tournament.slug %}">
+<form id="import-form" method="post" action="{{ confirm_url }}">
   {% csrf_token %}
   <input type="hidden" name="preview_id" value="{{ preview_id }}">
   {% if not has_errors and importable %}
     {% include "_role_ticks.html" with ticks=role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="import-role" legend="Roles for referees with a sign-in e-mail" intro="Given to each referee whose sign-in e-mail is new in this file. They take effect once the referee signs in with it. The default is every role except host. Untick any to leave it out." %}
   {% endif %}
-  {% if overwrites %}
+  {% if summary.update %}
     <div class="confirm-box">
-      <h3>&#9888; {{ overwrites|length }} referee{{ overwrites|length|pluralize }} already exist{{ overwrites|length|pluralize:"s," }} and will be overwritten</h3>
+      <h3>&#9888; {{ summary.update }} referee{{ summary.update|pluralize }} already exist{{ summary.update|pluralize:"s," }} and will be overwritten</h3>
       <ul>
-        {% for row in overwrites %}
+        {% for row in rows %}{% if row.action == "update" %}
           <li><strong>{{ row.name }}</strong>:
             {% for label, text in row.changes %}{{ label }} {{ text }}{% if not forloop.last %}; {% endif %}{% empty %}no changes{% endfor %}
             {% if row.past_events_ask %}
@@ -54,15 +54,15 @@
               </fieldset>
             {% endif %}
           </li>
-        {% endfor %}
+        {% endif %}{% endfor %}
       </ul>
       <div class="lost mb-2">
-        Anything added to {% if overwrites|length == 1 %}this referee{% else %}these referees{% endif %} by hand in the app and
+        Anything added to {% if summary.update == 1 %}this referee{% else %}these referees{% endif %} by hand in the app and
         missing from the file will be removed. Columns not in the file are left unchanged.
       </div>
       {% if not has_errors %}
         <label class="d-flex gap-2 align-items-center small">
-          <input type="checkbox" name="confirm_overwrite" id="confirm-overwrite"> Yes, overwrite {% if overwrites|length == 1 %}this referee{% else %}these {{ overwrites|length }} referees{% endif %}
+          <input type="checkbox" name="confirm_overwrite" id="confirm-overwrite"> Yes, overwrite {% if summary.update == 1 %}this referee{% else %}these {{ summary.update }} referees{% endif %}
         </label>
       {% endif %}
     </div>
@@ -151,9 +151,7 @@
           <tr class="table-danger">
             <td colspan="11" class="ri-note">
               <small class="ri-note-text d-block">
-                {% for label, msg in row.errors %}
-                  <strong>{{ label }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
-                {% endfor %}
+                {% include "_import_messages.html" with messages=row.errors %}
               </small>
             </td>
           </tr>
@@ -162,9 +160,7 @@
           <tr class="table-warning">
             <td colspan="11" class="ri-note">
               <small class="ri-note-text d-block">
-                {% for label, msg in row.warnings %}
-                  &#9888; <strong>{{ label }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
-                {% endfor %}
+                {% include "_import_messages.html" with messages=row.warnings mark=True %}
               </small>
             </td>
           </tr>
@@ -174,29 +170,19 @@
   </table>
   </div>
 
-  <p style="margin:12px 0 0"><a class="btn" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a></p>
+  <p style="margin:12px 0 0"><a class="btn" href="{{ upload_url }}">Upload a different file</a></p>
 </form>
 {% endblock %}
 
 {% block page_actions %}
-  {% url 'tournament:referee_list' slug=tournament.slug as cancel %}
   {% if not has_errors and importable %}
     <div class="page-actions" role="group" aria-label="Page actions">
-      <a class="btn btn-outline-secondary page-actions-back" href="{{ cancel }}">Cancel</a>
-      <button type="submit" form="import-form" class="btn btn-primary page-actions-primary" id="import-go"{% if overwrites %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
+      <a class="btn btn-outline-secondary page-actions-back" href="{{ list_url }}">Cancel</a>
+      <button type="submit" form="import-form" class="btn btn-primary page-actions-primary" id="import-go"{% if summary.update %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
     </div>
   {% else %}
-    {% include "_page_actions.html" with back_url=cancel %}
+    {% include "_page_actions.html" with back_url=list_url %}
   {% endif %}
   {# After the button: page_actions renders after the content block. #}
-  <script>
-    (function () {
-      var box = document.getElementById("confirm-overwrite");
-      var go = document.getElementById("import-go");
-      if (box && go) {
-        go.disabled = !box.checked;  // a browser may restore the box ticked
-        box.addEventListener("change", function () { go.disabled = !box.checked; });
-      }
-    })();
-  </script>
+  {% include "_import_tick.html" with box="confirm-overwrite" %}
 {% endblock %}

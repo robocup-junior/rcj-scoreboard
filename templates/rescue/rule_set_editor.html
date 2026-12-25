@@ -1,5 +1,5 @@
 {% extends "rule_graph/editor.html" %}
-{% block editor_intro %}<p class="muted">{{ rule_set.get_league_type_display }} &middot; {% if rule_set.kind == "standard" %}Competition{% else %}{{ rule_set.get_kind_display }}{% endif %} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
+{% block editor_intro %}<p class="muted">{{ rule_set.get_league_type_display }} &middot; {{ rule_set.kind_label }} &middot; {{ rule_set.year }}{% if rule_set.variant %} &middot; {{ rule_set.variant }}{% endif %}.
   {% if rule_set.is_library %}This is the library original: saving changes it only. The {{ copies }} tournament cop{{ copies|pluralize:"y,ies" }} made from it keep their own rules until an organizer uses Update from library.{% else %}Used by: {% if used_by %}{{ used_by|join:", " }}{% else %}no stage yet{% endif %}.
   Saving changes the rules for runs scored from now on. Runs scored before keep their score until you re-score them.{% endif %}</p>
 {% if rule_set.notes %}<p class="muted">{{ rule_set.notes }}</p>{% endif %}

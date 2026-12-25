@@ -1,4 +1,4 @@
-"""The old scheduling pages: a match and a stage are scheduled on the calendar now."""
+"""The scheduling addresses of a match and a stage: both are scheduled on the calendar."""
 
 from django.http import Http404
 from django.shortcuts import redirect
@@ -7,7 +7,7 @@ from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
-from soccer.views.match_edit import MatchMixin
+from soccer.views.match_edit import MatchCapabilityMixin
 
 
 def schedule_url(match):
@@ -32,16 +32,11 @@ def stage_schedule_url(stage):
     )
 
 
-class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
-    """The old Schedule Match page. A match is scheduled on the calendar: moving it changes its
-    time and field, its panel holds the Important value and Schedule automatically (SSC-065).
-    The page sends everyone there with the match selected."""
+class MatchScheduleView(MatchCapabilityMixin, View):
+    """A match is scheduled on the calendar: the address sends everyone there with the match
+    selected."""
 
     required_caps = Cap.SCHEDULE_EDIT
-    match_select_related = ("stage__league__tournament",)
-
-    def capability_league(self):
-        return self.get_match().stage.league
 
     def get(self, request, *args, **kwargs):
         match = self.get_match()
@@ -54,9 +49,8 @@ class MatchScheduleView(MatchMixin, CapabilityRequiredMixin, View):
 
 
 class StageScheduleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
-    """The old stage schedule page. Its batch box and per-row editors are gone: selecting
-    matches and dragging them on the calendar replaces them (CONCEPT2-3 b), so the page sends
-    everyone to the fixtures page's calendar."""
+    """A stage is scheduled on the calendar of its fixtures page: the address sends everyone
+    there."""
 
     required_caps = Cap.SCHEDULE_EDIT
 

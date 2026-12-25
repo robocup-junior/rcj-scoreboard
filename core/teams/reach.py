@@ -1,4 +1,4 @@
-"""How staff reach a team: its contacts' Discord handles and phone numbers (#384).
+"""How staff reach a team: its contacts' Discord handles and phone numbers.
 
 Shown only to holders of ``Cap.TEAMS_REACH_VIEW`` (hosts, committees and admins; not
 referees). Storing them needs the contact's consent, so a row here always has it.
@@ -16,9 +16,10 @@ def attach_reach(teams) -> None:
         by_id.setdefault(team.pk, []).append(team)
     found = {team_id: [] for team_id in by_id}
     contacts = list(
-        reach_queryset()
-        .filter(team_id__in=by_id)
+        TeamContact.objects.filter(team_id__in=by_id)
+        .exclude(discord_handle="", phone="")
         .annotate(tournament_id=F("team__league__tournament_id"))
+        .order_by("kind", "name", "pk")
     )
     # The kinds' names, one query for every tournament involved: no query per contact later.
     names: dict[int, dict[str, str]] = {}
@@ -32,10 +33,6 @@ def attach_reach(teams) -> None:
     for team_id, same in by_id.items():
         for team in same:
             team.reach_contacts = found[team_id]
-
-
-def reach_queryset():
-    return TeamContact.objects.exclude(discord_handle="", phone="").order_by("kind", "name", "pk")
 
 
 def reach_contacts(team) -> list[TeamContact]:

@@ -1,18 +1,17 @@
-"""What archiving a tournament deletes of its enquiries (#692): the enquiries of the volunteers
-who did not tick "Retain my data", and the mail sent to them, when the site switch
-``archive_deletes_data`` is on (``core.retention_switch``).
+"""What archiving a tournament deletes of its enquiries when the site switch
+``archive_deletes_data`` is on (``SiteSettings.deletes_data``): the enquiries of the volunteers who
+did not tick "Retain my data" (``Enquiry.person``; one from a sender who is no volunteer stays),
+and the mail sent to them.
 
-An enquiry counts when it is linked to such a volunteer (``Enquiry.person``); one from a sender
-who is no volunteer stays. The mail is what the volunteer mail log lists
-(:func:`core.mail.volunteer_texts.volunteer_mail_log`) to them (``OutboundEmail.person``) and
-the replies to their enquiries. Log mail that names no volunteer (from before the link) counts
-by address: it is matched against the addresses of the tournament's current volunteers, the one
-they applied with or their account's; such an address that a volunteer who ticked the box uses
-too is left alone: the mail may be theirs. Mail of an application deleted before the archive
-keeps its row, with its volunteer link cleared. The archive page lists the enquiries before;
-:func:`core.teams.contact_retention.purge_kept_data` deletes them (when archiving, or later from
-"Delete kept data"), under the tournament row lock, before it blanks the addresses this matching
-reads.
+That mail is the replies to those enquiries and what the volunteer mail log
+(:func:`core.mail.volunteer_texts.volunteer_mail_log`) lists to them (``OutboundEmail.person``).
+Log mail that names no volunteer is matched by address, the one a current volunteer applied with
+or their account's; an address that a volunteer who ticked the box uses too is left alone,
+because the mail may be theirs. Mail of an application deleted before the archive keeps its row,
+with its volunteer link cleared.
+
+:func:`core.teams.contact_retention.purge_kept_data` deletes them under the tournament row lock,
+before it blanks the addresses this matching reads.
 """
 
 from auditlog.models import LogEntry
@@ -85,7 +84,7 @@ def lock_replies_for_archive(tournament) -> None:
     )
 
 
-def delete_for_archive(tournament, actor=None) -> tuple[int, int]:
+def delete_for_archive(tournament, actor) -> tuple[int, int]:
     """Delete what :func:`enquiries_to_delete` and :func:`mails_to_delete` name; returns how
     many enquiries and e-mails. The activity log keeps its entries about the e-mails without
     their label (subject and address) and without the address a dropped one logs; the

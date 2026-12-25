@@ -23,7 +23,7 @@ def _add(client, tournament, **form):
         _url("team_event_create", tournament),
         {
             "name": "Interview",
-            "kind": "interview",
+            "categories": ["interview"],
             "when": "once",
             "length": 30,
             "audience": ["everyone"],
@@ -79,7 +79,9 @@ def test_calendar_items_hold_their_locations_and_never_create_one(host_client, t
     cafeteria = FieldFactory(
         tournament=tournament, group="room", name="Cafeteria", short_name="Cafeteria"
     )
-    response = _add(host_client, tournament, name="Lunch", kind="lunch", tables=[cafeteria.pk])
+    response = _add(
+        host_client, tournament, name="Lunch", categories=["lunch"], tables=[cafeteria.pk]
+    )
     assert response.status_code == 302
     assert TeamEvent.objects.latest("pk").field_ids == {cafeteria.pk}
     lunch = _event(host_client, tournament, "Lunch")
@@ -104,7 +106,7 @@ def test_a_band_without_a_location_covers_the_groups_of_its_leagues(host_client,
         ("Soccer lunch", [f"l:teams:{soccer.pk}"], {"Pitch"}),
         ("Lunch for all", ["everyone"], {"Pitch", "Line 1", "Room A"}),
     ]:
-        response = _add(host_client, tournament, name=name, kind="lunch", audience=who)
+        response = _add(host_client, tournament, name=name, categories=["lunch"], audience=who)
         assert response.status_code == 302
         lunch = _event(host_client, tournament, name)
         assert {columns[t] for t in lunch["tables"]} == banded, name

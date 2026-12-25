@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.models import ReminderRule
 from core.notifications import reminders
-from core.setup import setup_templates, wizard
+from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.notification_settings_helpers import post_reminders
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def started(tournament):
-    apply_template(tournament, setup_templates.load("rcj-standard"))
+    apply_template(tournament)
     wizard.enable(tournament, steps={"basics": wizard.DONE})
     return tournament
 

@@ -1,13 +1,7 @@
 {% extends "crud/form.html" %}
 
 {% block form_fields %}
-{% if file_errors %}
-  <div class="alert alert-danger" role="alert">
-    <ul class="mb-0">
-      {% for err in file_errors %}<li>{{ err }}</li>{% endfor %}
-    </ul>
-  </div>
-{% endif %}
+{% include "_import_file_errors.html" %}
 <p class="small">
   One row per referee. Re-uploading the same file updates referees with the same name
   instead of creating duplicates.

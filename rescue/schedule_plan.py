@@ -12,29 +12,29 @@ answers a drag, ``save`` writes them for good (refusing the rows the check refus
 from __future__ import annotations
 
 import datetime
-import json
 import re
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
-from auditlog.models import LogEntry
 from django.db import transaction
 
-from core.activity.audit import created_changes, import_context, log_bulk
+from core.activity.audit import import_context, log_created
 from core.calendar.component import plan_item
+from core.calendar.hours import TournamentHours, tournament_span
 from core.models import Field, Team, User, tournament_tz
 from core.people import service as people
+from core.team_events.models import AVOID
+from core.team_events.plan import PlanError, busy_spans, posted_rows
+from core.team_events.planner import align_up
+from core.team_events.service import labelled_events
 from rescue.calendar_moves import AVOID_PERIOD, LOCATION, RunVerdict, evaluate_run_move
 from rescue.models import MAP_STAGE_TYPES, RescueMap, RescueRound, RescueRun, RunPerson
 from rescue.rules.service import time_limit, time_limits
+from rescue.schedule_generator import GeneratedRun
 
 UNREADABLE = "The proposed runs could not be read. Generate again."
 #: The run move check's kinds the calendar draws red: the field is taken or the time is avoided.
 RED_KINDS = frozenset({LOCATION, AVOID_PERIOD})
-
-
-class PlanError(Exception):
-    """The posted runs cannot be checked or saved; the message says why."""
 
 
 @dataclass
@@ -127,8 +127,57 @@ def double_booked(tournament) -> set[int]:
     return busy
 
 
+def calendar_fit(stage, teams, fields):
+    """``fit(start, length, pairs)`` for ``stage``: the earliest start at or after ``start``
+    where every ``(team, field)`` of ``pairs`` is free for ``length``: the field open
+    (a field with no hours on any day is not limited), no Avoid item, no busy span."""
+    league = stage.league
+    tournament = league.tournament
+    tz = tournament_tz(tournament)
+    end_of_days = tournament_span(tournament)[1]
+    team_busy, field_busy = busy_spans(tournament, [t.pk for t in teams], [f.pk for f in fields])
+    avoid = [
+        (event.starts_at, event.ends_at)
+        for event, league_id in labelled_events(tournament, AVOID)
+        if league_id in (None, league.pk)
+    ]
+    hours = TournamentHours(tournament, list(fields))
+    # field id -> its open spans; absent: not limited
+    open_by_field = {f.pk: hours.spans(f, league) for f in hours.fields if hours.limits(f)}
+
+    def blocked_until(start, end, pairs):
+        """The later start the first blocker forces, or ``None`` when the slot fits."""
+        for span_start, span_end in avoid:
+            if span_start < end and start < span_end:
+                return span_end
+        for team, field_ in pairs:
+            for span_start, span_end in team_busy.get(team.pk, []) + field_busy.get(field_.pk, []):
+                if span_start < end and start < span_end:
+                    return span_end
+            if field_.pk in open_by_field:
+                windows = open_by_field[field_.pk]
+                if not any(ws <= start and end <= we for ws, we in windows):
+                    return min((ws for ws, _ in windows if ws > start), default=end_of_days)
+        return None
+
+    def fit(start, length, pairs):
+        candidate = start  # a free slot keeps its time: a round's runs stay back to back
+        while candidate < end_of_days:
+            later = blocked_until(candidate, candidate + length, pairs)
+            if later is None:
+                return candidate
+            candidate = align_up(later, 5)  # pushed past a blocker: its end, on 5 minutes
+        raise ValueError(
+            "The runs do not fit before the end of the tournament: "
+            f"no free time for {len(pairs)} run(s) of {int(length.total_seconds() // 60)} minutes "
+            f"from {start.astimezone(tz):%a %-d %b %H:%M %Z}."
+        )
+
+    return fit
+
+
 class _Names:
-    """The stage's rounds, teams, fields and maps by name (what the generator and a CSV name)."""
+    """The stage's rounds, teams, fields and maps by name (what a CSV names)."""
 
     def __init__(self, stage):
         tournament_id = stage.league.tournament_id
@@ -141,20 +190,20 @@ class _Names:
         self.maps = {m.name: m for m in stage.rescue_maps.all()}
 
 
-def from_generated(stage, generated, judges_by_field: dict[str, User]) -> list[Planned]:
-    """The generator's runs (``schedule_generator.GeneratedRun``), each field's run judged by
-    ``judges_by_field[field name]`` when given."""
-    names = _Names(stage)
+def from_generated(
+    stage, generated: list[GeneratedRun], judges: dict[Field, User]
+) -> list[Planned]:
+    """The generator's runs, each judged by the one of ``judges`` its field has, if any."""
     limit = time_limit(stage.pk)
     return [
         Planned(
-            round=names.rounds[g.round_name],
-            team=names.teams[g.team_name],
-            field=names.fields[g.field_name],
-            map=names.maps.get(g.map_name),
-            start=g.start_time,
-            group=str(g.normalization_group),
-            judge=judges_by_field.get(g.field_name),
+            round=g.round,
+            team=g.team,
+            field=g.field,
+            map=g.map,
+            start=g.start,
+            group=str(g.group),
+            judge=judges.get(g.field),
             limit=limit,
         )
         for g in generated
@@ -196,13 +245,13 @@ def _create(stage, planned: list[Planned], actor=None) -> list[RescueRun]:
     runs = [p.run(stage) for p in planned]
     RescueRun.assign_references(stage, runs)
     RescueRun.objects.bulk_create(runs)
-    log_bulk(runs, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+    log_created(runs, actor=actor)
     seats = RunPerson.objects.bulk_create(
         RunPerson(run=run, user=p.judge, role=people.JUDGE)
         for run, p in zip(runs, planned, strict=True)
         if p.judge is not None
     )
-    log_bulk(seats, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+    log_created(seats, actor=actor)
     return runs
 
 
@@ -263,12 +312,9 @@ def to_json(tournament, planned: list[Planned]) -> list[dict]:
 def parse(stage, raw: str) -> list[Planned]:
     """The posted runs (``to_json``), checked: rounds and maps of ``stage``, teams of its league,
     rescue fields of its tournament, judges holding the Rescue judge role."""
-    try:
-        rows = json.loads(raw or "")
-    except ValueError:
-        raise PlanError(UNREADABLE) from None
-    if not isinstance(rows, list) or not rows:
-        raise PlanError("There is nothing to save. Generate or import first.")
+    rows = posted_rows(
+        raw, unreadable=UNREADABLE, empty="There is nothing to save. Generate or import first."
+    )
     tournament = stage.league.tournament
     rounds = stage.rescue_rounds.in_bulk()
     teams = stage.league.teams.in_bulk()

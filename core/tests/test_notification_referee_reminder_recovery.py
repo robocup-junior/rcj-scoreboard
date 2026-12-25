@@ -59,7 +59,9 @@ def world(client, monkeypatch, settings):
     referee = RefereeFactory(
         tournament=tournament, person__email=EMAIL, person__user=None, active=True
     )
-    optins.record_optin(tournament, EMAIL, source="self", reminders=True, changes=False)
+    optin, _ = optins.record_optin(tournament, EMAIL, source="self")
+    optin.changes = False
+    optin.save()
     client.force_login(make_caller("host", tournament))
     world = SimpleNamespace(tournament=tournament, match=match, referee=referee, clock=clock)
     world.assignment = _assign(client, world)

@@ -27,7 +27,6 @@ from rescue.maps import model as map_model
 from rescue.rules import library
 from rescue.rules.adapters import line, maze, simulation
 from rescue.rules.adapters.binds import inputs_by_binds
-from rescue.rules.layout import model as layout_model
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 logger = logging.getLogger(__name__)
@@ -115,15 +114,15 @@ def ensure_stage_rules(stage) -> RescueStageRules | None:
     tournament = stage.league.tournament
     copy = RescueRuleSet.objects.filter(
         tournament=tournament, source=site, archived=False
-    ).first() or library.copy_one(site, tournament)
+    ).first() or library.LIBRARY.copy(site, tournament)
     label = site.name if stage.stage_type == RESCUE_STAGE_TYPE_LINE else ""
     link, made = RescueStageRules.objects.get_or_create(
         stage=stage, defaults={"rule_set": copy, "tile_label": label}
     )
     if made:  # a new stage (or a new league type): it gets its own copies of the element library
-        from rescue.elements import copies
+        from rescue.elements import library as element_library
 
-        copies.provision(stage)
+        element_library.provision(stage)
         if label:  # and a Line stage its own copies of the tiles labelled with its default's name
             from rescue.maps.tile_library import stage_tiles
 
@@ -199,27 +198,20 @@ def compute(run, payload: dict, graph: dict, *, stored: bool = False, entry=None
 
 def compute_from_inputs(run, log: dict) -> dict:
     """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
-    under the stage's current rule version and its frozen layout, which is returned as
-    ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
-    :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
-    Writes nothing."""
+    under the stage's current rule version, which is returned as ``rule_version`` next to the fields.
+    Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like :func:`score_run`, and
+    ``InvalidJudgeLog`` for a log that does not fit the rules or the map. Writes nothing."""
     rule_set = rule_set_for(run.stage)
     if reason := unusable_reason(rule_set.definition):
         raise RulesCannotScore(run.stage, reason)
     version = rule_set.current_version()
-    try:
-        layout = layout_model.effective(version.definition, version.layout)
-    except layout_model.LayoutFormatError as error:
-        raise RulesCannotScore(run.stage, error) from error
     cleaned = judge_log.clean(log)
     definition = _normalized_map(run)
     values = build_values(
-        layout,
         version.definition,
         definition,
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
-        controls=cleaned["controls"],
         entry=wanted_variant(run.stage) == "entry",
     )
     return {**_scored(run, version.definition, values, cleaned), "rule_version": version}
@@ -277,10 +269,7 @@ def copy_rescue_stage_rules(pairs) -> None:
         source = link.rule_set
         key = (source.pk, tournament.pk)
         if key not in copies:
-            copy = library.copy_one(source, tournament, link=False)
-            copy.source = source.source
-            copy.save(update_fields=["source"])
-            copies[key] = copy
+            copies[key] = library.LIBRARY.copy(source, tournament)
         RescueStageRules.objects.create(
             stage=twin, rule_set=copies[key], tile_label=link.tile_label
         )

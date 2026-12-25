@@ -16,6 +16,7 @@ from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
 from core.roles import Cap, Sport
+from core.sports import MODULES_LIST
 from core.web.crud import FormPageMixin
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
@@ -25,17 +26,15 @@ from core.web.saved_filters import (
     resolve_filters,
     sport_key,
 )
+from inspection.forms import form_error_text
 from inspection.models import (
     Robot,
 )
 from inspection.nav import team_url
-from inspection.service import (
-    robots_per_team,
-)
-from inspection.team_views import form_error_text, scoped_robot
+from inspection.team_views import scoped_robot
+from soccer.forms import ModuleForm
 from soccer.models import Module
-from soccer.module_forms import ModuleForm
-from soccer.modules import MAC_PATTERN, MODULES_LIST, normalize_mac
+from soccer.models.module import MAC_PATTERN, normalize_mac
 
 # The Assigned choices of the registry's filter bar.
 ASSIGNED = {"yes": "To a robot", "no": "Not assigned"}
@@ -54,7 +53,7 @@ class InspectionSurplusRobotsView(
         if profile is None:
             raise Http404("League is not inspectable.")
         return Robot.objects.filter(
-            team__league=self.league, number__gt=robots_per_team(profile)
+            team__league=self.league, number__gt=profile.robots_per_team
         ).select_related("team")
 
     def get_context_data(self, **kwargs):
@@ -102,7 +101,7 @@ def scanned_robot(tournament, raw):
     profile = getattr(robot.team.league, "inspection_setup", None)
     if profile is None:
         return f"Module {mac} belongs to a league without inspection."
-    if robot.number > robots_per_team(profile):
+    if robot.number > profile.robots_per_team:
         return f"Module {mac} belongs to a robot outside this league's inspection profile."
     return robot
 

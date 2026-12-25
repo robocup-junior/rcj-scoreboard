@@ -1,12 +1,12 @@
 """Team roster and CRUD views. Reads are public-or-member; mutations need ``league.configure``."""
 
-import zoneinfo
 from functools import cached_property
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import Q, prefetch_related_objects
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import ListView, TemplateView, View
@@ -14,12 +14,13 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.concurrency import FORM_STALE, posted_token_matches
+from core.concurrency import FORM_STALE
 from core.forms.team import TeamContactFormSet, TeamEditForm, TeamForm, TeamWithdrawForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
-from core.models import League, ReminderRule, Team, TeamFollow, tournament_tz
-from core.notifications import reminders
+from core.models import League, Team, TeamFollow, tournament_tz
 from core.notifications.audience import follows_on
+from core.notifications.reminders import ReminderError
+from core.notifications.team_reminders import TeamReminders
 from core.regions import REGIONS
 from core.roles import Cap
 from core.teams import contact_kinds
@@ -36,12 +37,11 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from documents.portal import can_view_as_team_cached
-from inspection.service import team_inspection_statuses
+from inspection.rules import day_clearances
 from soccer.models import Match
 from soccer.referees.assignments import (
+    AffiliationEdit,
     AffiliationNeedsConfirmation,
-    conflicted_assignments,
-    settle_affiliation_conflicts,
 )
 
 
@@ -182,12 +182,10 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         picked = values["league"][0] if len(values.get("league", ())) == 1 else None
         show_inspection = self.inspection_applies(picked)
         if show_inspection:
-            tz = zoneinfo.ZoneInfo(self.tournament.timezone)
-            today = timezone.now().astimezone(tz).date()
+            today = timezone.localdate(timezone=tournament_tz(self.tournament))
             profile = picked.inspection_setup
-            pairs = {(t.pk, today) for t in teams}
-            raw = team_inspection_statuses(pairs, {t.pk: profile for t in teams}) if pairs else {}
-            statuses = {team_id: status for (team_id, _), status in raw.items()}
+            clearances = day_clearances(teams, profile, today)
+            statuses = {team_id: clearance.status for team_id, clearance in clearances.items()}
             wanted = values.get("inspection")
             if wanted:
                 accepted = {"not_ok": {"failed", "missing", "conditional", "pregame"}}.get(
@@ -200,7 +198,7 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         groups: dict = {}
         for team in teams:
             groups.setdefault(team.league, []).append(team)
-        # An empty league sits next to the filled ones with its own New team button (TM-03),
+        # An empty league sits next to the filled ones with its own New team button,
         # unless a filter other than the league one is narrowing the list.
         addable = [
             league
@@ -309,7 +307,7 @@ class _TeamFormMixin(UniqueRaceMixin, NextUrlMixin, FormPageMixin, _TeamMixin):
         ctx = super().get_context_data(**kwargs)
         ctx["contact_formset"] = self.get_contacts()
         if self.object is not None:
-            ctx.update(team_reminder_context(self.object))
+            ctx.update(TeamReminders(self.object).context())
         return ctx
 
     def form_valid(self, form):
@@ -331,114 +329,17 @@ class _TeamFormMixin(UniqueRaceMixin, NextUrlMixin, FormPageMixin, _TeamMixin):
         return response
 
 
-def _team_match_target(team) -> reminders.Target:
-    return reminders.Target(
-        category=reminders.MATCH,
-        discipline=team.league.league_type,
-        league_id=team.league_id,
-        team_id=team.pk,
-    )
-
-
-#: ``core.notifications.reminders.specificity`` of a team's own match rule.
-_TEAM_RULE = (0, 1, 0, 0, 1)
-
-
-def _team_rule(rules, team):
-    return next(
-        (
-            r
-            for r in rules
-            if r.team_id == team.pk
-            and r.category == reminders.MATCH
-            and not r.item_key
-            and r.league_id is None
-            and not r.discipline
-        ),
-        None,
-    )
-
-
-def _level_label(rule, team) -> str:
-    """Where a rule comes from, in words: "this team's own", "the SE league's", ..."""
-    lvl = reminders.level(rule)
-    if lvl == "team":
-        return "this team's own"
-    if lvl == "league":
-        return f"the {team.league.name} league's"
-    if lvl == "discipline":
-        return f"{team.league.get_league_type_display()}'s"
-    if lvl == "item":
-        return "one match's own"
-    return "the tournament's"
-
-
-def _source_line(effective, team) -> str:
-    """ "These come from the tournament's reminders for any event category."""
-    if effective.rule is None:
-        return "No reminders apply to this team's matches."
-    where = _level_label(effective.rule, team)
-    for_what = "" if effective.rule.category else " for every calendar item category"
-    if reminders.level(effective.rule) == "team":
-        return "These are this team's own reminders."
-    return f"These come from {where} reminders{for_what}."
-
-
-def _team_reminder_token(team, rules):
-    target = _team_match_target(team)
-    return reminders.edit_token(
-        team.league.tournament, (r for r in rules if reminders.matches(r, target))
-    )
-
-
-def team_reminder_context(team) -> dict:
-    """What the team's match-reminder form shows: its own rule, else the reminders in force
-    for its matches, and the minimum from the levels above (S16, S26). The form
-    (``notifications/_team_reminders.html``) is shared with the registration flow to come."""
-    rules = reminders.load_rules(team.league.tournament)
-    target = _team_match_target(team)
-    own = _team_rule(rules, team)
-    floor = reminders.minimum_above(rules, target, below=_TEAM_RULE)
-    effective = reminders.effective_with_source(rules, target)
-    context = {
-        "reminder_own": own is not None,
-        "reminder_token": _team_reminder_token(team, rules),
-        "reminder_rows": reminders.rows(effective.befores),
-        "reminder_source": _source_line(effective, team),
-        "reminder_floor": [reminders.describe(m) for m in floor],
-        "reminder_units": [unit for unit, _ in reminders.UNITS],
-    }
-    if own is not None:
-        # What "Back to ..." puts in the place of the team's own list, and where it comes from.
-        inherited = reminders.effective_with_source([r for r in rules if r is not own], target)
-        context["reminder_back_label"] = (
-            _level_label(inherited.rule, team) if inherited.rule else "the tournament's"
-        )
-        context["reminder_back_text"] = (
-            ", ".join(reminders.describe(m) for m in inherited.befores) + " before"
-            if inherited.befores
-            else "no reminders"
-        )
-        context["reminder_own_text"] = ", ".join(
-            reminders.describe(m) for m in reminders.rows_minutes(own)
-        )
-    return context
-
-
 class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
-    """POST: the team's own match reminders, a team rule (``action=default`` deletes it and
-    the team goes back to the tournament's). The minimum from above always stays (S26)."""
+    """POST: the team's own match reminders (``action=default``: back to the tournament's)."""
 
     http_method_names = ["post"]
 
     def locked_post(self, request, *args, **kwargs):
         team = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
-        edit = reverse(
-            "tournament:team_edit",
-            kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev, "pk": team.pk},
-        )
-        rules = reminders.load_rules(self.tournament)
-        if not posted_token_matches(_team_reminder_token(team, rules), request.POST):
+        edit = self.url("tournament:team_edit", pk=team.pk)
+        own = TeamReminders(team)
+        use_default = request.POST.get("action") == "default"
+        if not own.is_current(request.POST):
             rows = ", ".join(
                 f"{value} {unit}"
                 for value, unit in zip(
@@ -453,39 +354,20 @@ class TeamRemindersView(TournamentLockedPostMixin, _TeamMixin, View):
                 {
                     "error": FORM_STALE,
                     "latest_url": edit,
-                    "settings": {
-                        "Match reminders": "Use default"
-                        if request.POST.get("action") == "default"
-                        else rows
-                    },
+                    "settings": {"Match reminders": "Use default" if use_default else rows},
                 },
                 status=409,
             )
-        own_rule = _team_rule(rules, team)
-        if request.POST.get("action") == "default":
-            if own_rule is not None:
-                own_rule.delete()
-            message = f"{team.name} uses the tournament's reminders."
+        if use_default:
+            own.use_default()
+            messages.success(request, f"{team.name} uses the tournament's reminders.")
+            return redirect(edit)
+        try:
+            own.save(request.POST, by=request.user)
+        except ReminderError as exc:
+            messages.error(request, f"Nothing was saved. {exc}")
         else:
-            try:
-                own = reminders.parse_rows(request.POST, "own")
-                if not own:
-                    raise reminders.ReminderError("Add at least one reminder, or use the default.")
-                reminders.check_lower_level(rules, _team_match_target(team), own, _TEAM_RULE)
-            except reminders.ReminderError as exc:
-                messages.error(request, f"Nothing was saved. {exc}")
-                return redirect(edit)
-            ReminderRule.objects.update_or_create(
-                tournament=self.tournament,
-                category=reminders.MATCH,
-                discipline="",
-                league=None,
-                team=team,
-                item_key="",
-                defaults={"reminders": reminders.as_entries(own), "set_by": request.user},
-            )
-            message = f"Saved the match reminders of {team.name}."
-        messages.success(request, message)
+            messages.success(request, f"Saved the match reminders of {team.name}.")
         return redirect(edit)
 
 
@@ -505,8 +387,7 @@ class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
         Unassigning is a referee-rights action, not a team edit: a user with referees.manage
         is asked first (under the tournament lock; the savepoint undoes the save when it has
         to ask). Anyone else saves the team, and is told which assignments now conflict, for
-        a referee manager to settle. A Rescue team has no such referee flow and is saved as
-        before.
+        a referee manager to settle. A Rescue team has no such referee flow.
         """
         if self.league.league_type == League.Type.RESCUE:
             return super().form_valid(form)
@@ -515,29 +396,25 @@ class TeamUpdateView(TournamentLockedPostMixin, _TeamFormMixin, UpdateView):
         try:
             with transaction.atomic():
                 lock_tournament(self.league.tournament_id)
-                before = conflicted_assignments(team=self.object, lock=True)
+                edit = AffiliationEdit(self.object)
                 response = super().form_valid(form)
                 if response.status_code == 302:
-                    settle_affiliation_conflicts(
-                        before, team=self.object, confirmed=form.confirmed_matches()
-                    )
+                    edit.settle(form.confirmed_matches())
                 return response
         except AffiliationNeedsConfirmation as exc:
             form.ask_affiliation(exc)
             return self.render_to_response(self.get_context_data(form=form))
 
     def save_and_warn(self, form):
-        before = conflicted_assignments(team=self.object)
+        edit = AffiliationEdit(self.object)
         response = super().form_valid(form)
-        if response.status_code == 302:
-            new = set(conflicted_assignments(team=self.object)) - set(before)
-            if new:
-                messages.warning(
-                    self.request,
-                    f"{len(new)} assigned referee{'s' if len(new) != 1 else ''} now "
-                    f"conflict{'s' if len(new) == 1 else ''} with {self.object.name}. They were not "
-                    "unassigned: someone who manages referees needs to review them.",
-                )
+        if response.status_code == 302 and (new := edit.new()):
+            messages.warning(
+                self.request,
+                f"{len(new)} assigned referee{pluralize(len(new))} now "
+                f"conflict{pluralize(len(new), 's,')} with {self.object.name}. They were not "
+                "unassigned: someone who manages referees needs to review them.",
+            )
         return response
 
     def get_form_title(self):
@@ -601,7 +478,7 @@ class TeamDeleteView(NextUrlMixin, _TeamMixin, ConfirmDeleteView):
 
 
 class TeamWithdrawView(TournamentLockedPostMixin, NextUrlMixin, _TeamMixin, TemplateView):
-    """Withdraw a team from the whole tournament (TM-030): GET lists what changes, POST
+    """Withdraw a team from the whole tournament: GET lists what changes, POST
     withdraws it from every stage once its code is typed. Like the per-stage Withdraw, nothing
     else changes: the open matches, runs and calendar items are listed for the organizer."""
 

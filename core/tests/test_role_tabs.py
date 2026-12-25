@@ -1,4 +1,4 @@
-"""The Roles page's tab bar (core.views.role_tabs)."""
+"""The Roles page's tab bar (core.views.role_setup)."""
 
 import pytest
 

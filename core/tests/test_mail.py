@@ -13,7 +13,7 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
 from django.urls import reverse
 
-from core.mail.views import render_template
+from core.mail.sending import render_template
 from core.models import MailTemplate, OutboundEmail
 from core.tests.factories import (
     LeagueFactory,
@@ -97,12 +97,10 @@ def test_render_template_handles_empty_text():
 
 
 @pytest.mark.sweep
-def test_the_compose_form_ticks_every_team_and_prefills_only_own_templates(host_client, tournament):
-    league = LeagueFactory(tournament=tournament)
-    teams = [TeamFactory(league=league, name=f"Team {i}") for i in range(3)]
+def test_the_compose_form_offers_the_audience_and_prefills_only_own_templates(
+    host_client, tournament
+):
     resp = host_client.get(_compose_url(tournament))
-    assert set(resp.context["form"].initial["teams"]) == {t.pk for t in teams}
-    # The screen itself starts from the audience tree, with nothing ticked (P-M15b).
     assert b'name="audience"' in resp.content
 
     template = MailTemplateFactory(
@@ -305,7 +303,7 @@ def test_sending_survives_failures_and_stops_at_the_batch_deadline(
     from django.test import override_settings
 
     from core.mail.models import TEST_MODE_REASON
-    from core.mail.views import send_outbound_email
+    from core.mail.sending import send_outbound_email
 
     mail.outbox.clear()
     row = OutboundEmail.objects.create(

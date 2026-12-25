@@ -67,7 +67,7 @@ def test_defaults_soccer_block_rescue_warn():
 def test_on_missing_ignore_keeps_the_status_and_mode_but_never_blocks(match, client):
     from django.urls import reverse
 
-    from inspection.service import team_inspection_statuses
+    from inspection.rules import day_clearances
     from inspection.tests.factories import InspectionFactory, RobotFactory
     from soccer.tests.referee_api_helpers import mint_scorer_token
 
@@ -85,14 +85,9 @@ def test_on_missing_ignore_keeps_the_status_and_mode_but_never_blocks(match, cli
     assert home.can_play and away.can_play  # nothing is enforced for either
     assert not (away.blocked or away.warns) and away.cant_play == () and away.label == ""
     assert KIND.block(match) == []
-    teams_page = team_inspection_statuses(
-        [(match.home_team.pk, home.date), (match.away_team.pk, home.date)],
-        {match.home_team.pk: setup, match.away_team.pk: setup},
-    )
-    assert teams_page == {
-        (match.home_team.pk, home.date): "ok",
-        (match.away_team.pk, home.date): "missing",
-    }
+    teams_page = day_clearances([match.home_team, match.away_team], setup, home.date)
+    assert teams_page[match.home_team.pk].status == "ok"
+    assert teams_page[match.away_team.pk].status == "missing"
 
     _token, raw, _ = mint_scorer_token(match)
     body = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}").json()

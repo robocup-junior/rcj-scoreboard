@@ -5,7 +5,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core import audience
+from core.audience import Audience, Directory
 from core.models import TeamEvent
 from core.team_events.writes import publish_events, save_team_event, set_cancelled
 from core.tests.factories import TeamFactory
@@ -29,7 +29,7 @@ def test_published_cancellation_can_be_published_through_page(host_client, tourn
             "kind": "interview",
             "starts_at": at(tournament, 10),
             "ends_at": at(tournament, 10, 20),
-            "audience": audience.from_values([f"t:{team.pk}"], tournament),
+            "audience": Audience.from_values([f"t:{team.pk}"], Directory(tournament)),
         },
         confirm=True,
     )

@@ -1,11 +1,13 @@
 """Tournament permission predicates and composable (unordered) visibility querysets."""
 
 from dataclasses import dataclass
+from functools import cached_property
 
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import F, Q, QuerySet
 
 from core.models import (
+    Field,
     League,
     OrganizerRequest,
     RegionAdmin,
@@ -23,6 +25,7 @@ from core.roles import (
     REVIEWER_ROLES,
     ROLES,
     Cap,
+    Sport,
 )
 
 _COMMITTEE_KEYS = frozenset(key for key, role in ROLES.items() if role.committee)
@@ -102,11 +105,10 @@ _READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 def _own_q(user: User, request=None) -> Q:
     """``Q`` matching the tournaments the caller is linked to.
 
-    Seven subqueries OR-ed; building and compiling them costs more than running them, and a page
-    asks for the Q four times (visibility check, account menu, running banner...). Given the
-    ``request`` of a read-only method, the ids are read once by one query, kept on the request
-    (which ends with the response) and matched by value. A write may change the links before it
-    renders, so it, and a call without a request, builds the subqueries as before."""
+    Building and compiling its seven subqueries costs more than running them, and a page asks
+    several times. Given the ``request`` of a read-only method, one query reads the ids, which are
+    kept on the request and matched by value. A write may change the links before it renders, so
+    it, and a call without a request, gets the subqueries."""
     if request is not None and request.method in _READ_ONLY_METHODS:
         memo = request.__dict__.setdefault("_own_tournament_ids", {})
         if user.pk not in memo:
@@ -316,6 +318,14 @@ class StaffSnapshot:
             )
         )
 
+    @cached_property
+    def managed_sports(self) -> frozenset[str]:
+        """The sports whose volunteers the caller manages: every sport for an admin or a host,
+        else those whose committee they sit on."""
+        return frozenset(
+            sport.value for sport in Sport if Cap.VOLUNTEERS_MANAGE in self.caps(None, sport.value)
+        )
+
     @property
     def has_role(self) -> bool:
         """Any staff seat here: admin, host, a role grant or a reviewer row (not referees)."""
@@ -340,35 +350,38 @@ def is_below_committee(snapshot: StaffSnapshot) -> bool:
 
 
 def staff_snapshot(
-    user_or_token,
-    tournament: Tournament | None = None,
-    *,
-    slug: str | None = None,
-    is_admin: bool | None = None,
-    membership_role: str | None = None,
-    with_reviews: bool = True,
+    user_or_token, tournament: Tournament, *, with_reviews: bool = True
 ) -> StaffSnapshot:
-    """Load the caller's snapshot for ``tournament`` (or the tournament with ``slug``).
-
-    Callers that already know ``is_admin`` and ``membership_role`` (the sidebar) pass
-    them to save the queries; then ``membership_role=None`` means "no membership".
-    ``with_reviews=False`` skips the reviewer lookup (no rescue league to review in).
-    """
+    """Load the caller's snapshot for ``tournament``. ``with_reviews=False`` skips the reviewer
+    lookup, for a caller that asks about a capability reviewers do not hold."""
     user = _resolve_principal(user_or_token)
     if user is None:
         return _NOBODY
-    where = {"tournament": tournament} if tournament is not None else {"tournament__slug": slug}
-    if is_admin is None:
-        if tournament is None:
-            raise ValueError("staff_snapshot(slug=...) needs is_admin and membership_role")
-        is_admin = _is_admin_of(user, tournament.region)
-        membership_role = (
-            TournamentMembership.objects.filter(user=user, **where)
-            .values_list("role", flat=True)
-            .first()
-        )
+    if (
+        _is_admin_of(user, tournament.region)
+        or TournamentMembership.objects.filter(
+            user=user, tournament=tournament, role=TournamentMembership.Role.HOST
+        ).exists()
+    ):
+        return _EVERYTHING
+    return _granted(user, {"tournament": tournament}, with_reviews=with_reviews)
+
+
+def shell_snapshot(
+    user_or_token, *, slug: str, is_admin: bool, membership_role: str | None
+) -> StaffSnapshot:
+    """:func:`staff_snapshot` for the page shell, which has already read whether the user is an
+    admin of tournament ``slug`` and the role of their membership (``None``: no membership)."""
+    user = _resolve_principal(user_or_token)
+    if user is None:
+        return _NOBODY
     if is_admin or membership_role == TournamentMembership.Role.HOST:
         return _EVERYTHING
+    return _granted(user, {"tournament__slug": slug})
+
+
+def _granted(user: User, where: dict, *, with_reviews: bool = True) -> StaffSnapshot:
+    """What the roles and reviewer rows of ``user`` give in the tournament ``where`` names."""
     person = {f"person__{key}": value for key, value in where.items()}
     return StaffSnapshot(
         grants=frozenset(
@@ -391,18 +404,10 @@ def _reviewed_leagues(user: User, **where) -> dict:
     }
 
 
-def can(
-    user_or_token,
-    tournament: Tournament,
-    cap: Cap,
-    *,
-    league: League | None = None,
-    sport: str | None = None,
-) -> bool:
-    """Whether the caller holds ``cap`` in ``league`` (or anywhere in ``sport``, or
-    anywhere in the tournament when neither is given)."""
+def can(user_or_token, tournament: Tournament, cap: Cap, *, league: League | None = None) -> bool:
+    """Whether the caller holds ``cap`` in ``league`` (or anywhere in the tournament without one)."""
     snapshot = staff_snapshot(user_or_token, tournament, with_reviews=cap in REVIEWER_CAPS)
-    return cap in snapshot.caps(league, sport)
+    return cap in snapshot.caps(league)
 
 
 def leagues_for(
@@ -434,3 +439,18 @@ def is_linked_referee(user, slug: str) -> bool:
             tournament__slug=slug, person__user=user, person__status=Person.Status.APPROVED
         ).exists()
     return cache[slug]
+
+
+def may_write_field(staff, field, tournament) -> bool:
+    """Whoever may change this table's times: hosts, or the fields capability in every league
+    the table serves (a table with no league serves every league of its group). The Fields
+    pages' rule."""
+    if staff.everything:
+        return True
+    served = {league.pk for league in field.leagues.all()}
+    leagues = [
+        lg
+        for lg in tournament.leagues.all()
+        if (lg.pk in served if served else Field.group_for(lg) == field.group)
+    ]
+    return bool(leagues) and all(Cap.TOURNAMENT_FIELDS_MANAGE in staff.caps(lg) for lg in leagues)

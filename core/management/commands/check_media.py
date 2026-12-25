@@ -1,4 +1,4 @@
-"""List the file names in the database that have no file in storage (#748)."""
+"""List the file names in the database that have no file in storage."""
 
 from django.apps import apps
 from django.core.management.base import BaseCommand, CommandError

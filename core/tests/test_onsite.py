@@ -6,12 +6,14 @@ check-in points a tournament copies."""
 
 import datetime
 import zoneinfo
+from unittest import mock
 
 import pytest
 from django.db import connection
 from django.urls import reverse
+from django.utils import timezone
 
-from core.forms.join import VolunteerForm as JoinForm
+from core.forms.join import ApplicationForm
 from core.models import JoinLink
 from core.people import onsite
 from core.people.applications import record_application
@@ -96,11 +98,13 @@ def test_check_in_at_a_point_warnings_the_points_page_and_the_delete_guard(tour,
     # ... and outside the stated hours
     tz = zoneinfo.ZoneInfo(tour.timezone)
 
-    def at(hour):
-        return datetime.datetime.combine(tour.start_date, datetime.time(hour), tzinfo=tz)
+    def outside_at(hour):
+        now = datetime.datetime.combine(tour.start_date, datetime.time(hour), tzinfo=tz)
+        with mock.patch.object(timezone, "now", return_value=now):
+            return onsite.outside_stated(volunteer, tour.start_date)
 
-    assert onsite.outside_stated(volunteer, tour.start_date, at(10)) == ""
-    assert onsite.outside_stated(volunteer, tour.start_date, at(12)) == onsite.HOURS_OUTSIDE
+    assert outside_at(10) == ""
+    assert outside_at(12) == onsite.HOURS_OUTSIDE
 
     # a point with check-ins stays and keeps its days
     url = reverse("tournament:onsite_points", kwargs={"slug": tour.slug})
@@ -242,7 +246,8 @@ def test_on_site_is_a_layout_of_everyone_and_the_filters_and_no_show_follow_the_
     def offered(day):
         now = datetime.datetime.combine(day, datetime.time(12), tzinfo=tz)
         rows = desk_rows(tour, [arrival], day, desk=arrival)
-        return onsite.no_show_ids(tour, rows, now)
+        with mock.patch.object(timezone, "now", return_value=now):
+            return onsite.no_show_ids(tour, rows)
 
     assert offered(_day(tour, 0)) == set()
     with django_assert_max_num_queries(8):
@@ -354,13 +359,13 @@ def test_the_sites_points_are_copied_once_and_a_copied_setup_has_nobody_checked_
 
     # an older join form does not supply the new detail fields
     public_tournament.tshirts_enabled = True
-    older = JoinForm(
+    older = ApplicationForm(
         {**TICK, "first_name": "G", "last_name": "H"},
         tournament=public_tournament,
         join_link=JoinLink.create_for(public_tournament),
     )
     assert older.is_valid(), older.errors
-    assert {"dietary", "dietary_note", "tshirt_size"}.isdisjoint(older.details())
+    assert {"dietary", "dietary_note", "tshirt_size"}.isdisjoint(older.application()["details"])
 
     # a copied setup has the points, not the check-ins
     person = PersonFactory(tournament=public_tournament, status=Person.Status.APPROVED)

@@ -5,9 +5,13 @@ class DocumentsConfig(AppConfig):
     name = "documents"
 
     def ready(self):
-        from documents import review_digest
+        from core import league_apps
+        from core.notifications.passes import register_planner
+        from documents import todo
+        from documents.review_digest import review_digests
 
-        review_digest.register()
+        league_apps.register(league_apps.LeagueApp(key="documents", every_sport=True, todo=todo))
+        register_planner("review digest", review_digests)
 
         from django.db.models.signals import post_save
 

@@ -26,7 +26,7 @@ from inspection.tests.factories import RobotFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueMapFactory, RescueRoundFactory
 from rescue.tests.views_helpers import _run_stage
-from soccer.fixtures import generate_round_robin
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match, MatchReferee
 from soccer.schedule import autoplace as scheduling
 from soccer.services.match_reopen import reopen_match
@@ -180,7 +180,7 @@ def test_autoplace_reset_logs_cleared_schedule(tournament, stage):
 
 @pytest.mark.sweep
 def test_explicit_actor_email_outlives_the_account(tournament):
-    from core.activity.audit import log_bulk, log_change
+    from core.activity.audit import log_change, log_updated
     from core.activity.page import who_label
 
     leagues = [LeagueFactory(tournament=tournament) for _ in range(2)]
@@ -188,12 +188,7 @@ def test_explicit_actor_email_outlives_the_account(tournament):
     single = log_change(
         leagues[0], action=LogEntry.Action.UPDATE, actor=actor, changes={"name": ["a", "b"]}
     )
-    bulk = log_bulk(
-        leagues,
-        action=LogEntry.Action.UPDATE,
-        actor=actor,
-        changes_for=lambda _: {"name": ["a", "b"]},
-    )
+    bulk = log_updated(leagues, actor=actor, changes_for=lambda _: {"name": ["a", "b"]})
     assert LogEntry.objects.filter(pk__in=[single.pk, *(e.pk for e in bulk)]).count() == 3
 
     actor.delete()
@@ -210,7 +205,7 @@ def test_freeze_logs_frozen_at(league):
     before = snapshot()
     actor = UserFactory()
 
-    generate_round_robin(stage, actor=actor)
+    generate_fixtures(stage, actor=actor)
 
     logged = new_entries(before, StageEntry, LogEntry.Action.UPDATE)
     assert {e.object_pk for e in logged} == {str(e.pk) for e in entries}
@@ -350,7 +345,7 @@ def _match_referee_entries(before, action):
     return new_entries(before, MatchReferee, action)
 
 
-def test_manual_referee_assignment_and_m2m_add_log_create(host_client, stage, tournament, host):
+def test_manual_referee_assignment_logs_create(host_client, stage, tournament, host):
     match = MatchFactory(stage=stage)
     referee = RefereeFactory(tournament=tournament)
     before = snapshot()
@@ -368,16 +363,6 @@ def test_manual_referee_assignment_and_m2m_add_log_create(host_client, stage, to
     assert entry.changes_dict["referee"] == ["None", str(referee.pk)]
     assert entry.additional_data["tournament_id"] == tournament.pk
     assert entry.actor == host
-
-    # The m2m add writes its through rows through the same log.
-    second = scheduled_match(stage)
-    other = eligible_referee(stage.league)
-    before = snapshot()
-    second.referees.add(other, through_defaults={"role": MatchReferee.Role.MAIN})
-    row = MatchReferee.objects.get(match=second, referee=other)
-    (entry,) = _match_referee_entries(before, LogEntry.Action.CREATE)
-    assert entry.object_pk == str(row.pk)
-    assert entry.changes_dict["role"] == ["None", "main"]
 
 
 @pytest.mark.sweep

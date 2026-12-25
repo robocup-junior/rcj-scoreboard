@@ -42,12 +42,14 @@ from core.calendar.page import build_calendar_data, venue_only
 from core.concurrency import page_submitted
 from core.fields import types as field_types
 from core.fields.setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields, derive_short_name
-from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
+from core.forms.field import FieldForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.models import Field, League
 from core.roles import Cap
-from core.views.calendar import grid_size, may_write_field
+from core.scopes import may_write_field
+from core.text import counted, listed
+from core.views.calendar import grid_size
 from core.web.nav import safe_next_url
 from core.web.widgets import PickGroup
 
@@ -142,10 +144,7 @@ def uses_of(field) -> list[str]:
     for one, many, names in groups:
         if not names:
             continue
-        shown = ", ".join(names[:_NAMED])
-        if len(names) > _NAMED:
-            shown += f" and {len(names) - _NAMED} more"
-        out.append(f"{len(names)} {one if len(names) == 1 else many} ({shown})")
+        out.append(f"{counted(len(names), one, many)} ({listed(names, _NAMED)})")
     return out
 
 
@@ -206,6 +205,33 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             if allowed:
                 out.append({"group": group, "label": label, "prefix": prefix})
         return out
+
+    def group_offers(self, leagues) -> tuple[dict, dict]:
+        """What the edit card and the add page offer for each typed group: the pick lists of
+        field types and leagues, and for the page's script the types, each soccer league's type
+        (a soccer field's type ticks the leagues set to it) and the leagues the caller may pick."""
+        choices, writable = {}, {}
+        for group in Field.TYPED_GROUPS:
+            mine = [lg for lg in leagues if Field.group_for(lg) == group]
+            choices[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
+            pool = self.writable_leagues(group)
+            writable[group] = [lg.pk for lg in (mine if pool is None else pool)]
+        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
+        page = {
+            "type_choices": list(types.items()),
+            "soccer_leagues": choices[Field.Group.SOCCER],
+            "rescue_leagues": choices[Field.Group.RESCUE],
+        }
+        script = {
+            "types": types,
+            "leagueTypes": {
+                lg.pk: lg.table_type
+                for lg in leagues
+                if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
+            },
+            "writableLeagues": writable,
+        }
+        return page, script
 
     def show_list(self, leagues, preset: str) -> tuple[list, list[str]]:
         """The Show pick list and what is picked (``?show=``): the leagues of each field group
@@ -268,39 +294,20 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             for f in fields
         ]
         leagues = list(self.tournament.leagues.order_by("order", "name"))
-        offered = {}
-        for group in Field.TYPED_GROUPS:
-            writable = self.writable_leagues(group)
-            mine = [lg for lg in leagues if Field.group_for(lg) == group]
-            offered[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
-            offered[f"{group}_writable"] = (
-                [lg.pk for lg in mine] if writable is None else [lg.pk for lg in writable]
-            )
+        offers, script_offers = self.group_offers(leagues)
         show_groups, show_picked = self.show_list(leagues, show)
         page["page_state"]["showPicks"] = show_picked
         add_url = reverse("tournament:locations_add", kwargs={"slug": self.tournament.slug})
-        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
         ctx.update(page)
         ctx.update(
-            type_choices=list(types.items()),
+            offers,
             show_groups=show_groups,
             show_picked=show_picked,
             add_url=f"{add_url}?sport={show}" if show else add_url,
             add_groups=[] if locked else self.add_groups(),
-            soccer_leagues=offered[Field.Group.SOCCER],
-            rescue_leagues=offered[Field.Group.RESCUE],
             panel_data={
                 "locations": locations,
-                "types": types,
-                # A soccer field's type ticks the leagues set to that type (LF-05).
-                "leagueTypes": {
-                    lg.pk: lg.table_type
-                    for lg in leagues
-                    if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
-                },
-                "writableLeagues": {
-                    group: offered[f"{group}_writable"] for group in Field.TYPED_GROUPS
-                },
+                **script_offers,
                 "panel": panel,
                 "selected": self.request.GET.get("location", ""),
             },
@@ -317,9 +324,8 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
         if action not in ("save", "delete"):
             return HttpResponseBadRequest("Unknown action.")
         location = get_object_or_404(
-            Field.objects.prefetch_related("leagues"),
+            self.tournament.fields.prefetch_related("leagues"),
             pk=parse_pk(request.POST.get("pk")),
-            tournament=self.tournament,
         )
         if not may_edit_location(self.staff, location, self.tournament):
             messages.error(request, f"You may not change {location.name}.")
@@ -335,7 +341,6 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
 
     def _save(self, request, location):
         post = request.POST
-        leagues = post.getlist("leagues")
         name = " ".join(post.get("name", "").split())
         short = post.get("short_name", "") or location.short_name
         # The form posts the old short name back: one derived from the old name follows a rename.
@@ -351,37 +356,27 @@ class LocationsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Template
             if location.group == Field.Group.SOCCER
             else "",
             "is_test": post.get("is_test", "") if location.group in Field.TYPED_GROUPS else "",
-            "scope": LISTED_LEAGUES if leagues else ANY_LEAGUE,
-            "leagues": leagues,
+            "leagues": post.getlist("leagues"),
         }
         if page_submitted(post):
             data["token"] = post.get("token", "")
         form = FieldForm(
-            data,
-            instance=location,
-            tournament=self.tournament,
-            writable_leagues=self.writable_leagues(),
+            data, instance=location, writable_leagues=self.writable_leagues(location.group)
         )
-        # Names differ by more than case (a room "Stage" and a "stage" would be one place).
-        taken = Field.objects.filter(tournament=self.tournament, name__iexact=data["name"])
         if form.is_valid():
-            if taken.exclude(pk=location.pk).exists():
-                form.add_error("name", f"{data['name']!r} is already in use; pick another name.")
-            else:
-                try:
-                    with transaction.atomic():  # a savepoint: the page is shown again after
-                        form.save()
-                except IntegrityError:
-                    form.add_error("name", "This name is already in use in this tournament.")
+            try:
+                with transaction.atomic():  # a savepoint: the page is shown again after
+                    form.save()
+            except IntegrityError:
+                form.add_error("name", "This name is already in use in this tournament.")
         if form.errors:
             text = " ".join(str(m) for errors in form.errors.values() for m in errors)
-            values = {k: v for k, v in data.items() if k != "scope"}
             return self._refused(
                 request,
                 {
                     "mode": "edit",
                     "id": location.pk,
-                    "values": values,
+                    "values": data,
                     "error": text,
                     "stale": form.stale,
                 },
@@ -452,22 +447,14 @@ class FieldsAddView(LocationsView):
             start = self.PRESET_GROUP.get(preset)
             state["group"] = start if start in allowed else allowed[0]
         leagues = list(self.tournament.leagues.order_by("order", "name"))
-        offered, writable = {}, {}
-        for group in Field.TYPED_GROUPS:
-            mine = [lg for lg in leagues if Field.group_for(lg) == group]
-            offered[group] = [(lg.pk, f"{lg.name} ({lg.abbrev})") for lg in mine]
-            pool = self.writable_leagues(group)
-            writable[group] = [lg.pk for lg in (mine if pool is None else pool)]
-        types = {group: field_types.choices(self.tournament, group) for group in Field.TYPED_GROUPS}
+        offers, script_offers = self.group_offers(leagues)
         ctx.update(self.calendar_context(preset), add_preview=True)
         ctx.update(
+            offers,
             values=state,
             error=error,
             add_groups=groups,
             group_choices=[(g["group"], f"{g['label']}s") for g in groups],
-            type_choices=list(types.items()),
-            soccer_leagues=offered[Field.Group.SOCCER],
-            rescue_leagues=offered[Field.Group.RESCUE],
             cancel_url=self.page_url(self.request.GET),
             from_item=self.from_item(),
             next_url=safe_next_url(self.request) or "",
@@ -475,14 +462,7 @@ class FieldsAddView(LocationsView):
                 "exact": self.from_item(),
                 "groups": groups,
                 "values": state,
-                "types": types,
-                # A soccer field's type ticks the leagues set to that type (LF-05).
-                "leagueTypes": {
-                    lg.pk: lg.table_type
-                    for lg in leagues
-                    if Field.group_for(lg) == Field.Group.SOCCER and lg.table_type
-                },
-                "writableLeagues": writable,
+                **script_offers,
                 "groupLabels": dict(Field.Group.choices),
                 "usedNames": list(self.tournament.fields.values_list("name", flat=True)),
                 "maxBulk": MAX_BULK,
@@ -555,9 +535,7 @@ class FieldsAddView(LocationsView):
                 },
                 using=self.template_engine,
             )
-        names = ", ".join(f.name for f in made[:8])
-        if len(made) > 8:
-            names += f" and {len(made) - 8} more"
+        names = listed([f.name for f in made], 8)
         noun = "room" if state["group"] == Field.Group.ROOM else "field"
         messages.success(request, f"Added {len(made)} {noun}{pluralize(len(made))} ({names}).")
         return redirect(self.page_url(post))

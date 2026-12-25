@@ -5,6 +5,7 @@ run reproducible whatever the machine's load; the wall-clock limit is only a gen
 """
 
 import datetime
+import time
 from decimal import Decimal
 
 import pytest
@@ -214,7 +215,7 @@ def facet_no_long_run_of_back_to_back_matches_when_it_can_be_avoided():
 def facet_replanning_keeps_an_unpinned_assignment_when_moving_it_gains_nothing():
     matches = [match(1, 0, lo=1, hi=1), match(2, 60, lo=1, hi=1)]
     refs = [ref(1, 2), ref(2, 2)]
-    result = run(matches, refs, movable={(1, 1), (2, 2)})
+    result = run(matches, refs, roles={(1, 1): "main", (2, 2): "main"})
     assert members(result, 1) == [1] and members(result, 2) == [2]
 
 
@@ -305,9 +306,12 @@ def facet_a_big_event_is_planned_one_day_at_a_time_within_the_time_cap():
     fixed_count: dict[int, int] = {}
     for day in range(2):
         data = _big_event_day(day, referees, fixed_count)
+        started = time.monotonic()
         result = plan(data)
         assert result.found, (day, result.status)
-        assert result.seconds < data.time_limit  # far inside the backstop, even on a busy machine
+        assert (
+            time.monotonic() - started < data.time_limit
+        )  # far inside the backstop, even on a busy machine
         assert len(result.understaffed) <= 7, (day, result.understaffed[:3])
         # an understaffed match may come back with fewer referees than its minimum, even none:
         # check the structure, not how far the search got

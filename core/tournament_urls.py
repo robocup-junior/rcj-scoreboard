@@ -8,10 +8,12 @@ from core.ical import views as ical_views
 from core.mail import compose_views as mail_compose_views
 from core.mail import template_views as mail_template_views
 from core.notifications import views as notification_views
+from core.roles import Cap
 from core.standings_pdf import views as standings_pdf
 from core.views import (
     accommodation,
     activity,
+    application_actions,
     application_pages,
     application_retract,
     application_settings,
@@ -22,7 +24,6 @@ from core.views import (
     badge_setup,
     calendar,
     calendar_api,
-    catigoal_import,
     contact_kinds,
     event_categories,
     export,
@@ -31,28 +32,20 @@ from core.views import (
     league,
     locations,
     onsite,
+    organizers,
     outgoing_mails,
     people,
     people_import,
     person_page,
     publish_popup,
     qualifications,
-    referee,
-    referee_calendar,
-    referee_import,
     registration,
     role_setup,
-    role_tabs,
     screens,
-    setup_breaks,
-    setup_modules,
+    setup,
     setup_reminders,
-    setup_wizard,
     sidebar,
     staff,
-    stage,
-    stage_entry,
-    stage_series,
     team,
     team_event,
     team_event_confirm,
@@ -62,12 +55,24 @@ from core.views import (
     todo,
     tournament,
     venue_screen,
+    volunteer_accommodation,
     volunteer_checklist,
     volunteer_data,
     volunteer_form,
     volunteer_peers,
 )
-from soccer.views import autoplace, fixtures, swiss
+from soccer.views import (
+    autoplace,
+    catigoal_import,
+    fixtures,
+    referee,
+    referee_import,
+    stage,
+    stage_entry,
+    stage_entry_reset,
+    stage_series,
+    swiss,
+)
 
 app_name = "tournament"
 
@@ -76,7 +81,7 @@ entry_patterns = [
     path("new/", stage_entry.StageEntryCreateView.as_view(), name="entry_create"),
     path(
         "populate-from-source/",
-        stage_entry.StageEntryResetToSourceView.as_view(),
+        stage_entry_reset.StageEntryResetToSourceView.as_view(),
         name="entry_populate_from_source",
     ),
     path("save/", stage_entry.StageEntryBulkUpdateView.as_view(), name="entry_bulk_update"),
@@ -236,6 +241,7 @@ referee_patterns = [
 # (``applications*``).
 people_patterns = [
     path("", people.PeopleListView.as_view(), name="people"),
+    path("organizers/", organizers.OrganizersView.as_view(), name="people_organizers"),
     path("badges.pdf", badge_pdfs.PeopleBadgesPdfView.as_view(), name="people_badges_pdf"),
     path("new/", people.PersonCreateView.as_view(), name="person_create"),
     path("accommodation/", accommodation.AccommodationView.as_view(), name="accommodation"),
@@ -252,7 +258,7 @@ people_patterns = [
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
         "<int:pk>/delete/",
-        application_retract.PersonOrApplicationDeleteView.as_view(),
+        application_retract.PersonDeleteView.as_view(),
         name="person_delete",
     ),
     path(
@@ -282,19 +288,19 @@ people_patterns = [
         name="people_peer_roles",
     ),
     path("roles/", role_setup.RolesView.as_view(), name="roles"),
-    path("roles/permissions/", role_tabs.RolePermissionsView.as_view(), name="role_permissions"),
+    path("roles/permissions/", role_setup.RolePermissionsView.as_view(), name="role_permissions"),
     path("roles/new/", role_setup.RoleCreateView.as_view(), name="role_create"),
     path("roles/<int:pk>/edit/", role_setup.RoleUpdateView.as_view(), name="role_edit"),
     path("roles/<int:pk>/delete/", role_setup.RoleDeleteView.as_view(), name="role_delete"),
     path("qualifications/", qualifications.QualificationsView.as_view(), name="qualifications"),
     path(
         "qualifications/new/",
-        qualifications.QualificationCreateView.as_view(),
+        qualifications.QualificationEditView.as_view(),
         name="qualification_create",
     ),
     path(
         "qualifications/<int:pk>/edit/",
-        qualifications.QualificationUpdateView.as_view(),
+        qualifications.QualificationEditView.as_view(),
         name="qualification_edit",
     ),
     path(
@@ -304,12 +310,12 @@ people_patterns = [
     ),
     path(
         "past-tournaments/new/",
-        role_setup.PastEventCreateView.as_view(),
+        role_setup.PastEventEditView.as_view(),
         name="past_event_create",
     ),
     path(
         "past-tournaments/<int:pk>/edit/",
-        role_setup.PastEventUpdateView.as_view(),
+        role_setup.PastEventEditView.as_view(),
         name="past_event_edit",
     ),
     path(
@@ -344,7 +350,7 @@ people_patterns = [
     ),
     path(
         "applications/<int:pk>/decide/",
-        applications.ApplicationDecideView.as_view(),
+        application_actions.ApplicationDecideView.as_view(),
         name="application_decide",
     ),
     path(
@@ -394,12 +400,12 @@ people_patterns = [
     ),
     path(
         "applications/<int:pk>/comment/",
-        applications.ApplicationCommentView.as_view(),
+        application_actions.ApplicationCommentView.as_view(),
         name="application_comment",
     ),
     path(
         "applications/<int:pk>/rejection/",
-        applications.ApplicationRejectionView.as_view(),
+        application_actions.ApplicationRejectionView.as_view(),
         name="application_rejection",
     ),
     path("join-links/", staff.JoinLinksView.as_view(), name="join_links"),
@@ -426,18 +432,20 @@ urlpatterns = [
     path("", tournament.TournamentDashboardView.as_view(), name="dashboard"),
     path("edit/", tournament.TournamentUpdateView.as_view(), name="edit"),
     path("schedule/edit/", tournament.ScheduleSettingsView.as_view(), name="schedule_settings"),
-    path("setup/", setup_wizard.SetupOverviewView.as_view(), name="setup"),
-    path("setup/move/", setup_wizard.SetupMoveView.as_view(), name="setup_move"),
-    path("setup/modules/", setup_modules.SetupModulesView.as_view(), name="setup_modules"),
+    path("setup/", setup.SetupOverviewView.as_view(), name="setup"),
+    path("setup/move/", setup.SetupMoveView.as_view(), name="setup_move"),
+    path("setup/modules/", setup.SetupModulesView.as_view(), name="setup_modules"),
     path("setup/reminders/", setup_reminders.SetupRemindersView.as_view(), name="setup_reminders"),
-    path("setup/breaks/add/", setup_breaks.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
+    path("setup/breaks/add/", setup.SetupBreaksAddView.as_view(), name="setup_breaks_add"),
     # The addresses of the old wizard's pages, now steps inside the normal pages.
-    path("setup/leagues/", setup_wizard.SetupLeaguesRedirect.as_view(), name="setup_leagues"),
-    path("setup/days/", setup_wizard.SetupDaysRedirect.as_view(), name="setup_days"),
-    path("setup/venue/", setup_wizard.SetupVenueRedirect.as_view(), name="setup_venue"),
-    path("setup/plans/", setup_wizard.SetupPlansRedirect.as_view(), name="setup_plans"),
-    path("setup/people/", setup_wizard.SetupPeopleRedirect.as_view(), name="setup_people"),
-    path("setup/review/", setup_wizard.SetupOverviewView.as_view(), name="setup_review"),
+    path(
+        "setup/leagues/", setup.SetupStepRedirect.as_view(step_key="leagues"), name="setup_leagues"
+    ),
+    path("setup/days/", setup.SetupStepRedirect.as_view(step_key="breaks"), name="setup_days"),
+    path("setup/venue/", setup.SetupStepRedirect.as_view(step_key="tables"), name="setup_venue"),
+    path("setup/plans/", setup.SetupStepRedirect.as_view(step_key="stages"), name="setup_plans"),
+    path("setup/people/", setup.SetupStepRedirect.as_view(step_key="people"), name="setup_people"),
+    path("setup/review/", setup.SetupOverviewView.as_view(), name="setup_review"),
     path("visibility/", tournament.TournamentVisibilityView.as_view(), name="visibility"),
     path("delete/", tournament.TournamentDeleteView.as_view(), name="delete"),
     path("export/", export.TournamentExportView.as_view(), name="export"),
@@ -471,15 +479,13 @@ urlpatterns = [
         screens.ReadyDisplayPublicView.as_view(),
         name="screen_ready_public",
     ),
-    path("screens/new/", screens.ScreenCreateView.as_view(), name="screen_create"),
-    path("screens/<int:pk>/edit/", screens.ScreenUpdateView.as_view(), name="screen_edit"),
+    path("screens/new/", screens.ScreenEditView.as_view(), name="screen_create"),
+    path("screens/<int:pk>/edit/", screens.ScreenEditView.as_view(), name="screen_edit"),
     path("screens/<int:pk>/delete/", screens.ScreenDeleteView.as_view(), name="screen_delete"),
-    path(
-        "screens/groups/new/", screens.ScreenGroupCreateView.as_view(), name="screen_group_create"
-    ),
+    path("screens/groups/new/", screens.ScreenGroupEditView.as_view(), name="screen_group_create"),
     path(
         "screens/groups/<int:pk>/edit/",
-        screens.ScreenGroupUpdateView.as_view(),
+        screens.ScreenGroupEditView.as_view(),
         name="screen_group_edit",
     ),
     path(
@@ -489,12 +495,12 @@ urlpatterns = [
     ),
     path(
         "screens/configurations/new/",
-        screens.ScreenConfigCreateView.as_view(),
+        screens.ScreenConfigEditView.as_view(),
         name="screen_config_create",
     ),
     path(
         "screens/configurations/<int:pk>/edit/",
-        screens.ScreenConfigUpdateView.as_view(),
+        screens.ScreenConfigEditView.as_view(),
         name="screen_config_edit",
     ),
     path(
@@ -507,37 +513,48 @@ urlpatterns = [
     path("calendar/grid-size/", calendar.CalendarGridSizeView.as_view(), name="calendar_grid_size"),
     path(
         "calendar/referees/",
-        referee_calendar.RefereeCalendarView.as_view(),
+        calendar.RefereeCalendarView.as_view(),
         name="calendar_referees",
     ),
     path(
         "calendar/referees/paint/",
-        referee_calendar.RefereePaintView.as_view(),
+        calendar.RefereePaintView.as_view(),
         name="calendar_referees_paint",
     ),
     path("calendar/data/", calendar_api.CalendarDataView.as_view(), name="calendar_data"),
     path("calendar/marks/", calendar_api.CalendarMarksView.as_view(), name="calendar_marks"),
-    path("calendar/move/", calendar_api.CalendarMoveView.as_view(), name="calendar_move"),
-    path("calendar/swap/", calendar_api.CalendarSwapView.as_view(), name="calendar_swap"),
+    path(
+        "calendar/move/",
+        calendar_api.CalendarCommandView.as_view(hook="move"),
+        name="calendar_move",
+    ),
+    path(
+        "calendar/swap/",
+        calendar_api.CalendarCommandView.as_view(hook="swap"),
+        name="calendar_swap",
+    ),
     path(
         "calendar/move-column/",
-        calendar_api.CalendarMoveColumnView.as_view(),
+        # The mover checks who may move what: whoever manages the locations may empty a closed one.
+        calendar_api.CalendarCommandView.as_view(
+            hook="move_column", required_caps=Cap.SCHEDULE_VIEW
+        ),
         name="calendar_move_column",
     ),
     path("calendar/shift/", calendar_api.CalendarShiftView.as_view(), name="calendar_shift"),
     path(
         "calendar/unplace/",
-        calendar_api.CalendarUnplaceView.as_view(),
+        calendar_api.CalendarCommandView.as_view(hook="unplace"),
         name="calendar_unplace",
     ),
     path(
         "calendar/importance/",
-        calendar_api.CalendarImportanceView.as_view(),
+        calendar_api.CalendarCommandView.as_view(hook="importance"),
         name="calendar_importance",
     ),
     path(
         "calendar/schedule-automatically/",
-        calendar_api.CalendarResolveView.as_view(),
+        calendar_api.CalendarCommandView.as_view(hook="resolve"),
         name="calendar_resolve",
     ),
     path("calendar/publish/", calendar_api.CalendarPublishView.as_view(), name="calendar_publish"),
@@ -594,10 +611,10 @@ urlpatterns = [
     path("badges/", badge_setup.BadgeSetupView.as_view(), name="badge_setup"),
     path("badges/sample.pdf", badge_setup.BadgeSampleView.as_view(), name="badge_sample"),
     path("artwork/<path:file>", artwork_files.ArtworkFileView.as_view(), name="artwork_file"),
-    path("badges/kinds/new/", badge_setup.BadgeKindCreateView.as_view(), name="badge_kind_create"),
+    path("badges/kinds/new/", badge_setup.BadgeKindEditView.as_view(), name="badge_kind_create"),
     path(
         "badges/kinds/<int:pk>/edit/",
-        badge_setup.BadgeKindUpdateView.as_view(),
+        badge_setup.BadgeKindEditView.as_view(),
         name="badge_kind_edit",
     ),
     path(
@@ -606,11 +623,11 @@ urlpatterns = [
         name="badge_kind_delete",
     ),
     path(
-        "badges/other/new/", badge_setup.CustomBadgeCreateView.as_view(), name="custom_badge_create"
+        "badges/other/new/", badge_setup.CustomBadgeEditView.as_view(), name="custom_badge_create"
     ),
     path(
         "badges/other/<int:pk>/edit/",
-        badge_setup.CustomBadgeUpdateView.as_view(),
+        badge_setup.CustomBadgeEditView.as_view(),
         name="custom_badge_edit",
     ),
     path(
@@ -803,12 +820,12 @@ urlpatterns = [
     ),
     path(
         "volunteer/accommodation/",
-        accommodation.VolunteerAccommodationView.as_view(),
+        volunteer_accommodation.VolunteerAccommodationView.as_view(),
         name="volunteer_accommodation",
     ),
     path(
         "volunteer/accommodation/files/<int:file_pk>/",
-        accommodation.AccommodationFileView.as_view(),
+        volunteer_accommodation.AccommodationFileView.as_view(),
         name="accommodation_file",
     ),
     path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),

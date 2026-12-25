@@ -1,4 +1,4 @@
-"""Show by People (P-C9, REF-1 b, #553): the calendar with a column per person who runs
+"""Show by People: the calendar with a column per person who runs
 something (referees, judges, interviewers, any seated role), and a "how many referees are
 available" view. Referee hours are unchanged: a ``PersonAvailability`` row means the referee
 is available then, no row means never. Everything here works on minutes of a day in the
@@ -10,8 +10,7 @@ a location (a column; their matches, runs and calendar items are read-only cards
   planner uses) and name;
 * ``day_windows`` / ``availability_blocks``: the windows of a day, and one block wherever the
   count of available referees is constant;
-* ``paint_day`` / ``write_day``: painting available joins, painting not available cuts out, and
-  rows that cross midnight keep their other days;
+* ``write_day``: the windows of a day replaced; rows that cross midnight keep their other days;
 * ``build_data``: the calendar's JSON with people as columns.
 """
 
@@ -20,11 +19,11 @@ from __future__ import annotations
 import datetime
 import hashlib
 import itertools
-import zoneinfo
 from decimal import Decimal
 
-from core.calendar.availability import AVAILABLE, UNAVAILABLE
+from core.calendar.availability import merge
 from core.ids import parse_pks
+from core.models import tournament_tz
 
 EXPERIENCE_CHOICES = [
     ("any", "Any"),
@@ -124,10 +123,6 @@ def rname(referee) -> str:
     return referee.person.full_name.strip()
 
 
-def _tz(tournament):
-    return zoneinfo.ZoneInfo(tournament.timezone)
-
-
 def clip(row, day: datetime.date, tz) -> Window | None:
     """The part of an availability row on ``day``, in minutes, or ``None``."""
     start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
@@ -138,38 +133,8 @@ def clip(row, day: datetime.date, tz) -> Window | None:
     return (int((a - start).total_seconds() // 60), int((b - start).total_seconds() // 60))
 
 
-def merge(windows) -> list[Window]:
-    out: list[Window] = []
-    for s, e in sorted(windows):
-        if out and s <= out[-1][1]:
-            out[-1] = (out[-1][0], max(out[-1][1], e))
-        else:
-            out.append((s, e))
-    return out
-
-
 def day_windows(rows, day, tz) -> list[Window]:
     return merge(w for w in (clip(r, day, tz) for r in rows) if w)
-
-
-def paint_day(windows, start: int, end: int, mode: str) -> list[Window]:
-    """``windows`` after painting ``[start, end)`` available (join) or not available (cut)."""
-    if mode not in (AVAILABLE, UNAVAILABLE):
-        raise ValueError(mode)
-    if end <= start:
-        raise ValueError("end must be after start")
-    if mode == AVAILABLE:
-        return merge([*windows, (start, end)])
-    out: list[Window] = []
-    for s, e in merge(windows):
-        if e <= start or s >= end:
-            out.append((s, e))
-            continue
-        if s < start:
-            out.append((s, start))
-        if e > end:
-            out.append((end, e))
-    return out
 
 
 def write_day(referee, day, new: list[Window], tz) -> None:
@@ -179,7 +144,9 @@ def write_day(referee, day, new: list[Window], tz) -> None:
 
     start = datetime.datetime.combine(day, datetime.time(), tzinfo=tz)
     end = start + datetime.timedelta(days=1)
-    touching = [r for r in referee.person.availability.all() if clip(r, day, tz)]
+    # Read again: writing the day before may have split a row that reaches into this one.
+    rows = referee.person.availability.filter(starts_at__lt=end, ends_at__gt=start)
+    touching = [r for r in rows if clip(r, day, tz)]
     unchanged = {(a, b) for a, b in day_windows(touching, day, tz)} == set(new)
     if unchanged and all(
         r.starts_at.astimezone(tz) >= start and r.ends_at.astimezone(tz) <= end for r in touching
@@ -272,69 +239,78 @@ def _group(role: str) -> tuple[int, str, str]:
     return (2, f"role:{role}", label if not role or label.endswith("s") else f"{label}s")
 
 
-def build_data(
-    tournament,
-    staff,
-    *,
-    mode=MODE_PER,
-    league_ids=(),
-    experience="any",
-    q="",
-    only=None,
-    may_paint=False,
-    per_url="",
-    base=None,
-    shortfalls=None,
-):
-    """The calendar page's data (``base``, else built) with people as the columns, or, for
-    ``count``, one pseudo column and a block per constant count of available referees.
-    ``shortfalls``: the ``RoleShortfalls`` ``base`` was built with.
+def build_data(tournament, base, shortfalls, params, *, may_paint, per_url) -> dict:
+    """The calendar page's data ``base`` (built with the ``RoleShortfalls`` ``shortfalls``) under
+    the filters ``params`` (:func:`params`), read only: people as the columns, or, for ``count``,
+    one pseudo column and a block per constant count of available referees. ``per_url`` is the
+    People page with the current filters."""
+    filters = {key: params[key] for key in ("league_ids", "experience", "q", "only")}
+    referees = filter_referees(tournament, **filters)
+    if params["mode"] == MODE_COUNT:
+        view = _count_blocks(tournament, base, referees, per_url)
+    else:
+        named = params["only"] is not None or bool(params["q"])
+        view = _by_person(tournament, base, shortfalls, referees, named=named, may_paint=may_paint)
+    return {
+        **base,
+        "unplaced": [],
+        "by": "people",
+        "mode": params["mode"],
+        "canAdd": False,
+        **view,
+    }
 
-    Per person: the referees passing the filters (their hours painted as a location's), then
-    everyone seated on a shown match, run or calendar item (unless the filters name referees);
-    each item is a read-only card in the column of each person on it, and an item with an empty
-    seat also in the "Missing people" column. ``per_url`` is the People page with the current
-    filters: a count block links to it with ``&referee=`` for each referee it counts."""
-    from core.calendar.page import Copies, band_events, build_calendar_data, column, event_cards
+
+def _days(data) -> list[datetime.date]:
+    return [datetime.date.fromisoformat(d["date"]) for d in data["days"]]
+
+
+def _count_blocks(tournament, data, referees, per_url) -> dict:
+    """The blocks of the count view. Each links to ``per_url`` with ``&referee=`` for each referee
+    it counts."""
+    from core.calendar.page import column
+
+    shifts_by_day: dict[str, dict[int, list[Window]]] = {}
+    matches = {m["id"]: m for m in data["matches"] if m["kind"] == "match"}
+    for match_id, rid in assignments(tournament, referees):
+        m = matches.get(match_id)
+        if m is not None:
+            shifts_by_day.setdefault(m["day"], {}).setdefault(rid, []).append(
+                (m["start"], m["start"] + m["dur"])
+            )
+    events = []
+    for day in _days(data):
+        for block in availability_blocks(
+            referees,
+            day,
+            tournament_tz(tournament),
+            on_shift=shifts_by_day.get(day.isoformat(), {}),
+        ):
+            events.append(_block_event(day, block, len(events), per_url))
+    return {
+        "tables": [column(-1, "Available", "count", "Referees")],
+        "matches": [],
+        "events": events,
+        "canPaint": False,
+    }
+
+
+def _by_person(tournament, data, shortfalls, referees, *, named: bool, may_paint: bool) -> dict:
+    """The columns and cards of the per-person view: the ``referees`` (their hours painted as a
+    location's), then everyone seated on a shown match, run or calendar item (unless the filters
+    ``named`` referees). Each item is a read-only card in the column of each person on it, and an
+    item with an empty seat also in the "Missing people" column."""
+    from core.calendar.page import Copies, band_events, column, event_cards
     from core.people import service as people
-    from core.people.role_shortfalls import RoleShortfalls
+    from soccer.models import MatchReferee
 
-    shortfalls = shortfalls or RoleShortfalls(tournament, staff)
-    data = base if base is not None else build_calendar_data(tournament, staff, shortfalls)
-    tz = _tz(tournament)
-    referees = filter_referees(
-        tournament, league_ids=league_ids, experience=experience, q=q, only=only
-    )
-    days = [datetime.date.fromisoformat(d["date"]) for d in data["days"]]
-    out = {**data, "unplaced": [], "by": "people", "mode": mode, "canAdd": False}
-    if mode == MODE_COUNT:
-        shifts_by_day: dict[str, dict[int, list[Window]]] = {}
-        matches = {m["id"]: m for m in data["matches"] if m["kind"] == "match"}
-        for match_id, rid in assignments(tournament, referees):
-            m = matches.get(match_id)
-            if m is not None:
-                shifts_by_day.setdefault(m["day"], {}).setdefault(rid, []).append(
-                    (m["start"], m["start"] + m["dur"])
-                )
-        out["tables"] = [column(-1, "Available", "count", "Referees")]
-        out["matches"] = []
-        events = []
-        for day in days:
-            for block in availability_blocks(
-                referees, day, tz, on_shift=shifts_by_day.get(day.isoformat(), {})
-            ):
-                events.append(_block_event(day, block, len(events), per_url))
-        out["events"] = events
-        out["canPaint"] = False
-        return out
-
+    tz = tournament_tz(tournament)
+    days = _days(data)
     by_referee = {r.pk: r for r in referees}
     # (role, Person) of every shown item, by the item's key.
     seats: dict[str, list] = {}
     matches = [m for m in data["matches"] if m["kind"] == "match"]
     match_ids = {m["id"] for m in matches}
-    from soccer.models import MatchReferee
-
     for match_id, rid, first, last in MatchReferee.objects.filter(
         match_id__in=match_ids
     ).values_list(
@@ -379,7 +355,6 @@ def build_data(
             (role, people.SeatPerson(alias[p.key], p.name) if p.key in alias else p)
             for role, p in rows
         ]
-    named = only is not None or bool(q)
     others: dict[str, tuple] = {}
     for rows in seats.values():
         for role, person in rows:
@@ -438,11 +413,13 @@ def build_data(
         }
         for item in missing:
             copies.add(item, MISSING)
-    out["tables"] = list(columns.values())
-    out["matches"] = copies.items
-    out["events"] = band_events(rest, out["tables"], lambda event: [])
-    out["canPaint"] = bool(may_paint and referees)
-    return out
+    tables = list(columns.values())
+    return {
+        "tables": tables,
+        "matches": copies.items,
+        "events": band_events(rest, tables, lambda event: []),
+        "canPaint": bool(may_paint and referees),
+    }
 
 
 def _shift_problem(referee, match, tz) -> str:
@@ -462,7 +439,7 @@ def _shift_problem(referee, match, tz) -> str:
     return warnings.sentence(warnings.REFEREE_OVERLAP, referee=rname(referee))
 
 
-def _block_event(day, block, index, per_url="") -> dict:
+def _block_event(day, block, index, per_url) -> dict:
     """A count block as a calendar item holding the one column of its day. Hovering lists "15
     available · 2 on a shift: <names>"; clicking opens the Per referee view of those referees."""
     title = f"{block['count']} available"
@@ -487,15 +464,12 @@ def _block_event(day, block, index, per_url="") -> dict:
         "scope": {"kind": "competition", "disciplines": [], "leagues": [], "teams": []},
         "start": "",
         "end": "",
-        "startLocal": "",
-        "endLocal": "",
         "segments": [{"day": day.isoformat(), "start": block["start"], "end": block["end"]}],
         "held": [-1],
         "table": -1,
         "tables": [],
         "locations": [],  # on no location: the Field types filter keeps it
         "where": ", ".join(block["names"][:12]),
-        "teamCount": 0,
         "conflicts": 0,
         "edit": False,
         "url": url,

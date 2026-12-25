@@ -8,20 +8,16 @@ after it, never against a half state. Synced on ``pg_locks``, not on sleeps.
 import datetime
 
 import pytest
-from django.db import connection
 from django.urls import reverse
 
 from core.models import TeamEvent
 from core.tests.factories import make_event_block
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.tests.scheduling_helpers import at, open_field, pending_match
+from soccer.tests.scheduling_helpers import at, open_field, pending_match, with_referees
 from tests.helpers import as_add_events, race
 
-pytestmark = [
-    pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
-]
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.mark.sweep
@@ -42,7 +38,7 @@ def test_auto_place_waits_for_a_block_being_saved_and_then_honours_it(tournament
 
     race(
         tournament,
-        lambda: autoplace_stage(stage, n_referees_per_match=0),
+        lambda: autoplace_stage(with_referees(stage, 0)),
         archive=False,
         while_blocked=save_the_block,
     )

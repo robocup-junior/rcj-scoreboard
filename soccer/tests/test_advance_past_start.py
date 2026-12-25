@@ -7,18 +7,17 @@ import datetime as dt
 
 import pytest
 from auditlog.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import StageRound
 from core.tests.factories import FieldFactory
-from soccer.fixtures import generate_swiss_round, plan_fixtures
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import change_schedule
+from soccer.tests.advance_wizard_helpers import _advance, _url
 from soccer.tests.factories import FieldAvailabilityFactory, make_soccer_stage
-from soccer.tests.schedule_changes_helpers import change
+from soccer.tests.schedule_changes_helpers import change, change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.facets import run_facets
@@ -27,15 +26,6 @@ pytestmark = pytest.mark.django_db
 
 PAST = "The start time has already passed."
 MIN = dt.timedelta(minutes=1)
-
-
-def _url(stage, name):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
-
-
-def _advance(client, target, **data):
-    return client.post(_url(target, "soccer:advance_confirm"), data)
 
 
 def _planned(host_client, advanceable, tournament, *starts):
@@ -154,7 +144,7 @@ def facet_generate_fixtures_shows_the_past_start_notice_and_generates_once_confi
 
 def facet_generate_next_swiss_round_shows_the_past_start_notice(host_client, league):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     row = _in_the_past(
         Match.objects.filter(stage=stage, stage_round__index=2).order_by("sequence").first()
@@ -162,7 +152,7 @@ def facet_generate_next_swiss_round_shows_the_past_start_notice(host_client, lea
 
     resp = host_client.post(
         _url(stage, "tournament:stage_next_round"),
-        {"fingerprint": plan_fixtures(stage).fingerprint()},
+        {"fingerprint": review_fixtures(stage).proposal.fingerprint()},
     )
 
     html = resp.content.decode()

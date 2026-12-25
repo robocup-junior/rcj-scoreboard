@@ -14,27 +14,25 @@ from core.activity import audit
 from core.activity.audit import (
     AuditScopeError,
     audit_context,
-    created_changes,
-    log_bulk,
     log_change,
+    log_created,
+    log_updated,
     scoped_models,
     site_entries,
 )
 from core.activity.tags import (
     ACCESS_EVENTS,
-    CATEGORIES,
     EVENTS,
     TAG_VERSION,
-    TAGS,
     UPDATE,
-    Tags,
     classify,
     involvement,
+    tags_for,
 )
 from core.models import RegionAdmin, Team
 from core.tests import factories
 from core.tests.activity_tags_helpers import _latest, _scheduled_match
-from soccer.fixtures import generate_fixtures
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match, MatchCapabilityToken
 from soccer.tests import factories as soccer_factories
 from soccer.tests.referee_api_helpers import mint_scorer_token
@@ -58,32 +56,38 @@ def _walk(model, path):
 
 
 @pytest.mark.sweep
-def test_every_scoped_model_declares_involvement():
-    """Like ``UNAUDITED``: a new audit-scoped model (#402's, say) fails here until ``TAGS``
-    says what its entries involve, or why they involve nothing."""
-    scoped = {model._meta.label: model for model in scoped_models()}
-    missing = sorted(set(scoped) - set(TAGS))
-    assert not missing, f"Declare these in core.activity.tags.TAGS: {missing}"
-    assert not set(TAGS) - set(scoped), "stale TAGS rows"
-    for label, tags in TAGS.items():
-        assert tags.category in CATEGORIES
-        assert tags.paths(UPDATE) or tags.none.strip(), label
+def test_every_path_names_real_fields():
+    for model in scoped_models():
+        tags = tags_for(model._meta.label)
         for path in tags.paths(UPDATE):
             try:
-                _walk(scoped[label], path)
+                _walk(model, path)
             except FieldDoesNotExist as exc:
-                pytest.fail(f"{label}: {path}: {exc}")
-        for name in tags.links:
-            assert name in {f.name for f in scoped[label]._meta.many_to_many}, (label, name)
+                pytest.fail(f"{model._meta.label}: {path}: {exc}")
 
 
-def test_a_declaration_without_paths_must_say_why():
-    with pytest.raises(ValueError):
-        Tags("setup")
-    with pytest.raises(ValueError):
-        Tags("setup", leagues=("league_id",), none="but why")
-    with pytest.raises(ValueError):
-        Tags("nonsense", none="x")
+@pytest.mark.parametrize(
+    "label,ids",
+    [
+        ("core.Team", {"league_ids": ("league_id",), "team_ids": ("pk",)}),  # the row itself
+        # The scope path, then the row's own foreign keys.
+        ("core.StageEntry", {"league_ids": ("stage__league_id",), "team_ids": ("team_id",)}),
+        # No league of its own: the team's.
+        (
+            "soccer.RefereeTeamConflict",
+            {
+                "league_ids": ("team__league_id",),
+                "team_ids": ("team_id",),
+                "referee_ids": ("referee_id",),
+            },
+        ),
+        # A declared path replaces the derived one; ``()`` leaves it out.
+        ("core.TeamFollow", {"team_ids": ("team_id",)}),
+        ("core.Person", {}),
+    ],
+)
+def test_a_model_involves_what_its_foreign_keys_lead_to(label, ids):
+    assert {key: paths for key, paths in tags_for(label).by_key().items() if paths} == ids
 
 
 @pytest.mark.sweep
@@ -98,7 +102,7 @@ def test_involvement_reads_recorded_strings_too():
         "pk": "9",
         "code": "SE-12",
     }
-    assert involvement(TAGS["soccer.Match"], values) == {
+    assert involvement(tags_for("soccer.Match"), values) == {
         "league_ids": [3],
         "team_ids": [12],
         "referee_ids": [4, 5],
@@ -287,7 +291,7 @@ def test_a_cascade_delete_keeps_the_ids_read_before_it(stage):
 def test_bulk_logged_entries_carry_tags(league):
     teams = [factories.TeamFactory.build(league=league, name=f"T{i}") for i in range(3)]
     Team.objects.bulk_create(teams)
-    entries = log_bulk(teams, action=CREATE, changes_for=created_changes)
+    entries = log_created(teams)
     for team, entry in zip(teams, entries, strict=True):
         assert entry.additional_data["involves"] == {
             "league_ids": [league.pk],
@@ -406,7 +410,7 @@ def test_bulk_match_updates_read_their_referees_in_one_query(stage):
     referees = [soccer_factories.MatchRefereeFactory(match=m).referee_id for m in matches]
     rows = list(Match.objects.filter(stage=stage).select_related("stage__league").order_by("pk"))
     with CaptureQueriesContext(connection) as ctx:
-        entries = log_bulk(rows, action=UPDATE, changes_for=lambda m: {"comment": ["", "x"]})
+        entries = log_updated(rows, changes_for=lambda m: {"comment": ["", "x"]})
     assert len(ctx) == 2  # one read of the referees, one insert for all the entries
     assert [e.additional_data["involves"]["referee_ids"] for e in entries] == [
         [r] for r in referees

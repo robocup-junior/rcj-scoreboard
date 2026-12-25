@@ -226,7 +226,6 @@ def test_scenarios(request, stage):
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_concurrent_creates_get_distinct_numbers_pg(stage):
     def create():
         try:

@@ -57,7 +57,7 @@ def test_the_graph_flags_a_new_or_removed_stage_and_names_the_node_of_each_part(
 
     Stage.objects.filter(league=rescue).delete()
     assert [c for c, _ in codes(graph, rescue)] == ["part-removed"]
-    assert [row[:2] for row in overall.part_status(rescue, graph)] == [
+    assert [(row.label, row.status) for row in overall.part_rows(graph, parts_of(rescue))] == [
         ("Poster", "counts"),
         ("Run stage 1", "removed from the league"),  # the library graph's own name for the node
     ]
@@ -253,7 +253,7 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
 
 
 @pytest.mark.sweep
-def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescue):
+def test_part_rows_say_counts_weight_zero_or_missing_and_names_the_node(rescue):
 
     StageFactory(
         league=rescue,
@@ -270,8 +270,9 @@ def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescu
             entry["weight"] = "0"
         elif entry["key"] == "run_1":
             entry["weight"] = "80"
-    main, _challenge, _second = parts_of(rescue)
-    rows = {label: (status, node) for label, status, node in overall.part_status(rescue, graph)}
+    parts = parts_of(rescue)
+    main = parts[0]
+    rows = {row.label: (row.status, row.node) for row in overall.part_rows(graph, parts)}
     assert rows["Main"][0] == "counts"
     assert rows["Challenge"][0] == "in the graph, weight 0"
     assert rows["Second"][0] == "missing from the graph"
@@ -288,8 +289,7 @@ def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescu
 def staged(rescue):
     """A Line league with its Main stage and a Technical Challenge; team A has a run (score 50) in
     Main and the Challenge score 40 (of a best of 40: 100%), team B has neither."""
-    from rescue.models import RescueRun
-    from rescue.technical_challenge import RescueTechnicalChallengeScore
+    from rescue.models import RescueRun, RescueTechnicalChallengeScore
     from rescue.tests.factories import RescueRunFactory
 
     challenge = StageFactory(
@@ -330,11 +330,13 @@ def test_all_run_stages_counts_the_main_runs_only_and_flags_the_teams_without_on
 
     graph = _all_stages_graph()
     parts = parts_of(rescue)
-    status = {label: state for label, state, _node in overall.part_status(rescue, graph, parts)}
-    assert status == {"Main": "counts", "Challenge": "missing from the graph"}
+    rows = overall.part_rows(graph, parts)
+    assert {row.label: row.status for row in rows} == {
+        "Main": "counts",
+        "Challenge": "missing from the graph",
+    }
     # The card's row for the stage selects the All run stages node.
-    nodes = {label: node for label, _state, node in overall.part_status(rescue, graph, parts)}
-    assert nodes["Main"] == "all"
+    assert {row.label: row.node for row in rows}["Main"] == "all"
     assert [p.code for p in overall.part_problems(graph, parts)] == ["part-not-counted"]
     # "Add the missing parts" adds a node for the Challenge only, not for a covered stage.
     synced = overall.sync_parts(graph, parts)

@@ -1,5 +1,5 @@
 // Regenerates rescue/tests/fixtures/maze_linear.json: what the Rescue CMS's own mazeLinear.js (MIT)
-// computes for 78 maps. Both ports (rescue/maps/maze_linear.py, static/js/rescue_maze_linear.js)
+// computes for 78 maps. Both ports (rescue/maps/maze_linear.py, static/js/rescue_maze_overlay.js)
 // are tested against that file, so it must come from the CMS file, not from either port.
 //
 //   curl -sL https://raw.githubusercontent.com/robocup-junior/rcj-rescue-cms/b36fd4ad55fa148734f1c5bb7ad2c79ca8cad66c/public/javascripts/admin/mapEditor/mazeLinear.js -o /tmp/mazeLinear.js

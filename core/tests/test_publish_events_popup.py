@@ -120,7 +120,7 @@ def test_events_publish_through_the_popup_and_notify(host_client, world):
 
 def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, client_for, world):
     """The no-JS fallback (?plain=1): scoped to the items asked for, 409 on anything stale."""
-    from soccer.publish.snapshot import INTERNAL
+    from core.visibility import Visibility
 
     publish_page = team_events_url(world.tournament, "team_event_publish")
     event = base.make(world, published=False)
@@ -150,8 +150,8 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
 
     # A match deep link publishes only that match.
     stage = StageFactory(league=world.league)
-    match = MatchFactory(stage=stage, home_team=world.team, visibility=INTERNAL)
-    sibling = MatchFactory(stage=stage, home_team=world.team, visibility=INTERNAL)
+    match = MatchFactory(stage=stage, home_team=world.team, visibility=Visibility.INTERNAL)
+    sibling = MatchFactory(stage=stage, home_team=world.team, visibility=Visibility.INTERNAL)
     calendar = host_client.get(
         team_events_url(world.tournament, "calendar"), {"publish": f"match:{match.pk}"}
     )
@@ -166,8 +166,8 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     assert response.status_code == 302
     match.refresh_from_db()
     sibling.refresh_from_db()
-    assert match.visibility != INTERNAL
-    assert sibling.visibility == INTERNAL
+    assert match.visibility != Visibility.INTERNAL
+    assert sibling.visibility == Visibility.INTERNAL
 
     # One stale match refuses the whole mixed fallback.
     mixed_event = base.make(world, published=False)

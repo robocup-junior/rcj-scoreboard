@@ -1,9 +1,9 @@
-"""The Reminders step's panel (P-S13b'): one event category and one level at a time.
+"""The Reminders step's panel: one event category and one level at a time.
 
-The panel is the calendar's Reminders panel (REM-B b) without a selection: the host picks the
+The panel is the calendar's Reminders panel without a selection: the host picks the
 category (Match first), then the level in the ``mode="where"`` tree (the tournament, a discipline,
 a league or a team), edits the rows and saves that level on its own. The words of the effect are
-the calendar panel's (``core.notifications.reminders_describe.describe_change``).
+the calendar panel's (``core.notifications.reminders_describe.ReminderPanel.describe``).
 
 GET ``?category=match&level=l:teams:3`` returns the live line, the rows in effect and the
 ``token`` of what it shows; POST ``{category, level, verb, rows, token, preview?}`` previews or
@@ -12,16 +12,14 @@ writes one level. A write whose token no longer matches is refused (409, ``stale
 
 from __future__ import annotations
 
-import zoneinfo
-
 from django.db import transaction
 
 from core.archive import lock_tournament
-from core.archive_views import archived_response
 from core.calendar.api_replies import BadRequest, json_reply
 from core.concurrency import snapshot_token, token_matches
+from core.models import tournament_tz
 from core.notifications import reminders
-from core.notifications import reminders_describe as rd
+from core.notifications.reminders_describe import VERBS, Level, ReminderPanel, Sel, parse_entries
 from core.roles import Cap
 from core.views.calendar_api import _Api
 
@@ -31,7 +29,7 @@ STALE = "These reminders changed since you opened them. Nothing was saved."
 def _shown(tournament, level, category) -> dict:
     """The panel and the token of what it shows: the rows in effect at the level and where they
     come from (not the item count, which other pages change)."""
-    panel = rd.step_panel(tournament, level, category)
+    panel = ReminderPanel(tournament).step(level, category)
     seen = {key: panel[key] for key in ("level", "category", "rows", "at", "now")}
     return {**panel, "token": snapshot_token(tournament, seen)}
 
@@ -41,9 +39,9 @@ class SetupRemindersView(_Api):
 
     def _read(self, category, value):
         try:
-            level = rd.level_of_value(self.tournament, value)
+            level = Level.from_tree(self.tournament, value)
             return level, _shown(self.tournament, level, category)
-        except rd.PanelError as exc:
+        except reminders.ReminderError as exc:
             raise BadRequest(str(exc)) from exc
 
     def get(self, request, *args, **kwargs):
@@ -54,20 +52,17 @@ class SetupRemindersView(_Api):
     def post(self, request, *args, **kwargs):
         body = self.body()
         level, panel = self._read(body.get("category", "match"), body.get("level", "everyone"))
-        sel = rd.category_sel(panel["category"])
+        sel = [Sel(category=panel["category"])]
         verb = body.get("verb", "replace")
-        if verb not in rd.VERBS:
+        if verb not in VERBS:
             raise BadRequest("Choose Replace, Add or Remove.")
         try:
-            minutes = rd.parse_minutes(body.get("rows"))
-            at = rd.parse_at(body.get("rows"), zoneinfo.ZoneInfo(self.tournament.timezone))
-        except rd.PanelError as exc:
+            entries = parse_entries(body.get("rows"), tournament_tz(self.tournament))
+        except reminders.ReminderError as exc:
             raise BadRequest(str(exc)) from exc
-        bullets = rd.describe_change(self.tournament, level, sel, verb, minutes, at)
+        bullets = ReminderPanel(self.tournament).describe(level, sel, verb, entries)
         if body.get("preview"):
             return json_reply({"bullets": bullets, **panel})
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
         try:
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
@@ -76,9 +71,9 @@ class SetupRemindersView(_Api):
                     return json_reply({"stale": True, "error": STALE, "errors": [STALE]}, 409)
                 # Saving a level also saves the suggested rest, so nothing stays "unsaved".
                 reminders.seed(self.tournament)
-                rd.apply(self.tournament, level, sel, verb, minutes, user=request.user, at=at)
+                ReminderPanel(self.tournament).apply(level, sel, verb, entries, request.user)
                 after = _shown(self.tournament, level, panel["category"])
-        except rd.PanelError as exc:
+        except reminders.ReminderError as exc:
             raise BadRequest(str(exc)) from exc
         return json_reply(
             {

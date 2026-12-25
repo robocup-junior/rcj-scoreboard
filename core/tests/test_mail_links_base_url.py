@@ -47,7 +47,11 @@ def queue_reminder(tournament):
         kind=OutboundEmail.Kind.REMINDER,
         send_after=timezone.now(),
         subject="Match at 10:00",
-        payload={"heading": "Match at 10:00", "lines": ["Table 3"], "link_path": "/t/x/"},
+        payload={
+            "heading": "Match at 10:00",
+            "link_path": "/t/x/",
+            "parts": [{"type": "reminder", "scope": None, "line": "Table 3"}],
+        },
     )
 
 

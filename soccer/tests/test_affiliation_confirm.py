@@ -193,10 +193,10 @@ def _v1_19_the_import_preview_only_reads_the_assignments_of_the_rows_in_the_file
         team.organizations = ["Ada School"]
         team.save()
 
-    tournament_id = team.league.tournament_id
-    outside = affiliation_conflicts_if(tournament_id, change, team_ids=[team.pk + 1000])
-    inside = affiliation_conflicts_if(tournament_id, change, team_ids=[team.pk])
-    everything = affiliation_conflicts_if(tournament_id, change)
+    teams = team.league.teams
+    outside = affiliation_conflicts_if(teams.filter(pk=team.pk + 1000), change)
+    inside = affiliation_conflicts_if(teams.filter(pk=team.pk), change)
+    everything = affiliation_conflicts_if(team.league.tournament, change)
 
     assert outside == []
     assert inside == everything and len(inside) == 1

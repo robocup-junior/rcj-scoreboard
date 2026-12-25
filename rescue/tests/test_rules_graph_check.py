@@ -5,8 +5,9 @@ from unittest import mock
 import pytest
 
 from core.rule_graph import model
-from core.rule_graph.catalogue import ports_of
-from core.rule_graph.check import analyse, check, errors, port_kinds
+from core.rule_graph.catalogue import link_kinds, ports_of
+from core.rule_graph.check import analyse, check, errors
+from core.rule_graph.port_kinds import port_kinds
 from core.rule_graph.units import INT_MAX, MAX_ROWS
 from rescue.tests.graph_builder import GraphBuilder, one_list
 
@@ -256,7 +257,7 @@ def test_capped_needs_a_highest_value():
     b = GraphBuilder("line", "T")
     b.add("cap", "capped", "Attempts", max=0, binds="line.lops_total")
     b.link("cap.count", "final.score")
-    p = one(b.graph, "capped-max")
+    p = one(b.graph, "setting")
     assert (p.nodes, p.field) == (["cap"], "max")
 
 
@@ -269,7 +270,7 @@ def test_a_number_needs_a_valid_decimal(value):
     b = GraphBuilder("line", "T")
     b.add("n", "number", "Bonus", value=value)
     b.link("n.value", "final.score")
-    p = one(b.graph, "number-value")
+    p = one(b.graph, "setting")
     assert (p.nodes, p.field) == (["n"], "value") and "Bonus" in p.message
 
 
@@ -278,7 +279,7 @@ def test_a_number_of_the_wrong_kind_is_a_setting_type_error(value):
     b = GraphBuilder("line", "T")
     b.add("n", "number", value=value)
     b.link("n.value", "final.score")
-    assert one(b.graph, "setting-type").field == "value"
+    assert one(b.graph, "setting").field == "value"
 
 
 def _lookup(values):
@@ -292,12 +293,12 @@ def _lookup(values):
 
 def test_a_lookup_needs_numbers():
     assert errors(check(_lookup(["5", 3, "0"]))) == []
-    p = one(_lookup([]), "lookup-empty")
+    p = one(_lookup([]), "setting")
     assert (p.nodes, p.field) == (["x"], "values")
-    p = one(_lookup(["5", "many"]), "setting-type")
+    p = one(_lookup(["5", "many"]), "setting")
     assert p.field == "values" and "many" in p.message
-    assert one(_lookup("5"), "setting-type").field == "values"
-    assert one(_lookup([1.5]), "setting-type").field == "values"
+    assert one(_lookup("5"), "setting").field == "values"
+    assert one(_lookup([1.5]), "setting").field == "values"
 
 
 @pytest.mark.sweep
@@ -315,7 +316,7 @@ def test_a_compare_op_must_be_one_of_the_five():
     b.link("w.out", "final.score")
     assert errors(check(b.graph)) == []
     b.graph["nodes"][2]["settings"]["op"] = "between"
-    assert one(b.graph, "setting-type").field == "op"
+    assert one(b.graph, "setting").field == "op"
 
 
 def test_list_fields_must_be_well_formed():
@@ -337,10 +338,10 @@ def test_list_fields_must_be_well_formed():
         [*good, {"key": "k", "kind": "choice", "options": [{"key": "a"}, {"key": "a"}]}],
         [*good, "text"],
     ):
-        assert any(p.code == "setting-type" and p.field == "fields" for p in check(graph(bad))), bad
+        assert any(p.code == "setting" and p.field == "fields" for p in check(graph(bad))), bad
     broken = graph(good)
     broken["nodes"][1]["settings"]["fields"] = "x"
-    assert one(broken, "setting-type").field == "fields"
+    assert one(broken, "setting").field == "fields"
 
 
 # Shapes and fractions ----------------------------------------------------------------------------
@@ -424,8 +425,8 @@ def test_analyse_names_the_row_nodes_which_are_the_nodes_whose_output_is_a_value
     b.link("plus.out", "s.in")
     b.link("s.out", "final.score")
     # a column stays a column through a calculation; a Sum makes it one value again
-    assert set(analyse(b.graph)[1]) == {"l", "plus"}
-    assert analyse("not a graph") == (check("not a graph"), [])
+    assert set(analyse(b.graph).rows) == {"l", "plus"}
+    assert analyse("not a graph").rows == []
 
 
 def _scaled(*, rounding, value="1.5"):
@@ -572,30 +573,30 @@ CASES = [("count", "max"), ("count", "min"), ("capped", "max"), ("time", "limit"
 @pytest.mark.parametrize("which", ["min", "max"])
 def test_the_check_refuses_a_field_bound_that_is_not_a_whole_number(bound, which):
     graph = one_list({"key": "f", "kind": "count", which: bound}).graph
-    found = [p for p in check(graph) if p.code == "setting-type" and p.nodes == ["l"]]
+    found = [p for p in check(graph) if p.code == "setting" and p.nodes == ["l"]]
     assert len(found) == 1 and found[0].field == "fields"
-    assert "“List”" in found[0].message or "field “f”" in found[0].message
+    assert "“List”" in found[0].message
     assert "must be a whole number" in found[0].message
 
 
 @pytest.mark.parametrize(("kind", "key"), CASES)
 def test_the_check_names_the_node_and_the_setting_of_a_number_above_int_max(kind, key):
     graph = _huge_node(kind, key, HUGE)
-    problems = [p for p in check(graph) if p.code == "setting-type" and p.nodes == ["n"]]
+    problems = [p for p in check(graph) if p.code == "setting" and p.nodes == ["n"]]
     assert len(problems) == 1 and problems[0].field == key
-    assert f"must be between -{INT_MAX} and {INT_MAX}" in problems[0].message
+    assert f"between -{INT_MAX} and {INT_MAX}" in problems[0].message
     assert "“" in problems[0].message  # names the node and the setting
 
 
 def test_the_check_refuses_a_list_field_bound_above_int_max():
     graph = one_list({"key": "f", "kind": "count", "max": HUGE}).graph
-    messages = [p.message for p in check(graph) if p.code == "setting-type"]
-    assert any("field “f”" in m and "Highest" in m for m in messages)
+    messages = [p.message for p in check(graph) if p.code == "setting"]
+    assert any("“List”" in m and "Row 1" in m and str(INT_MAX) in m for m in messages)
 
 
 @pytest.mark.sweep
 def test_int_max_itself_is_fine():
-    assert not [p for p in check(_huge_node("count", "max", INT_MAX)) if p.code == "setting-type"]
+    assert not [p for p in check(_huge_node("count", "max", INT_MAX)) if p.code == "setting"]
 
 
 def test_a_graph_holding_infinity_that_got_past_the_parser_names_the_node_or_is_a_format_problem():
@@ -631,16 +632,16 @@ def test_the_check_computes_each_nodes_ports_once_and_refuses_a_huge_list(fields
     with mock.patch("core.rule_graph.check.ports_of", wraps=check.__globals__["ports_of"]) as spy:
         found = check(graph)
     assert spy.call_count <= 2 * len(graph["nodes"])
-    assert any(p.code == "too-many-fields" for p in found)
+    assert any(p.field == "fields" and "at most" in p.message for p in found)
 
 
 @pytest.mark.sweep
-def test_a_list_of_the_largest_size_has_no_too_many_fields_problem():
-    assert not any(p.code == "too-many-fields" for p in check(_wide(MAX_ROWS, 3)))
+def test_a_list_of_the_largest_size_has_no_problem_with_its_fields():
+    assert not any(p.field == "fields" for p in check(_wide(MAX_ROWS, 3)))
 
 
 def _kinds(b):
-    return port_kinds(b.graph, analyse(b.graph)[1])
+    return port_kinds(b.graph, analyse(b.graph).rows, link_kinds("line"))
 
 
 @pytest.mark.sweep
@@ -764,7 +765,7 @@ def test_a_running_sum_with_nothing_wired_in_can_give_either_and_a_column_in_mak
     b.add("rs", "running_sum")
     assert _kinds(b)["rs"] == {"in": ["number_rows"], "out": ["number", "number_rows"]}
     b.link("l.q", "rs.in")
-    assert _kinds(b)["rs"]["out"] == ["number_rows"] and "rs" in analyse(b.graph)[1]
+    assert _kinds(b)["rs"]["out"] == ["number_rows"] and "rs" in analyse(b.graph).rows
 
 
 @pytest.mark.sweep

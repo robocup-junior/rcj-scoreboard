@@ -3,7 +3,7 @@
 {% comment %}
   The TV form (core.forms.screens.ScreenForm), two cards: the TV (name, size, orientation) and what
   it shows. "Shows" is one choice, its own displays or the same as a TV group; each choice's pick
-  list shows only while it is chosen (js/reveal_when.js; without the script both show, and the
+  list shows only while it is chosen (static/js/page_behaviours.js; without the script both show, and the
   server reads the choice). With no TV group to follow the choice is a hidden "own" and only the
   displays show.
 {% endcomment %}
@@ -35,4 +35,3 @@
   {% endcard %}
 {% endblock %}
 
-{% block form_scripts %}<script src="{% static 'js/reveal_when.js' %}" defer></script>{% endblock %}

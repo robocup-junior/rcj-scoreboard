@@ -11,8 +11,8 @@ from core.activity.audit import (
     SITE_MODELS,
     AuditScopeError,
     audit_context,
-    log_bulk,
     log_change,
+    log_updated,
     scoped_models,
     site_entries,
     site_models,
@@ -317,11 +317,11 @@ def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournamen
     entry = log_change(team2, action=LogEntry.Action.UPDATE, changes={}, extra={"operation": "x"})
     assert entry_markers(entry) == {"operation": "x", "tournament_id": other.pk}
     team = factories.TeamFactory()
-    both = log_bulk([team, team2], action=LogEntry.Action.UPDATE, changes_for=lambda t: {})
+    both = log_updated([team, team2], changes_for=lambda t: {})
     assert [e.additional_data["tournament_id"] for e in both] == [
         team.league.tournament_id,
         other.pk,
-    ], "log_bulk stamps each object's own tournament"
+    ], "log_updated stamps each object's own tournament"
     team.league = factories.LeagueFactory(tournament=team.league.tournament)
     team.save()  # moving within its tournament is allowed
 
@@ -361,10 +361,10 @@ def test_site_entries_stay_off_every_tournament_activity(tournament):
         RegionAdmin.objects.create(user=factories.UserFactory(), region=tournament.region)
     entry = site_entries().get(content_type__model="regionadmin")
     assert entry.additional_data["operation"] == "x"  # markers still apply
-    # The Activity page and its CSV read one tournament's entries only (``activity_queryset``).
-    from core.activity.page import ActivityFilter, activity_queryset
+    # The Activity page and its CSV read one tournament's entries only (``ActivityFilter.entries``).
+    from core.activity.filters import ActivityFilter
 
-    assert entry not in activity_queryset(tournament, ActivityFilter())
+    assert entry not in ActivityFilter().entries(tournament)
     assert not site_entries().filter(additional_data__has_key="tournament_id").exists()
 
 
@@ -536,7 +536,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
 
 
 def test_volunteer_role_bulk_write_and_assignments_are_logged(tournament):
-    from core.forms.volunteer import VolunteerRoleCreateForm
+    from core.forms.roles import VolunteerRoleCreateForm
     from core.people.service import give_role, take_role
 
     league = factories.LeagueFactory(tournament=tournament)

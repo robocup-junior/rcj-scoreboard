@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from core.models import TeamContact
-from core.people.service import assign_role, referee_role
+from core.people.service import give_role, referee_role
 from core.roles import Cap
 from core.scopes import staff_snapshot
 from core.tests.factories import PersonFactory, UserFactory, make_applicant
@@ -42,7 +42,7 @@ def referee_user(tournament, own):
     """A referee holding the referee role, assigned to ``own`` only."""
     user = UserFactory()
     referee = RefereeFactory(tournament=tournament, person__user=user)
-    assign_role(referee.person, referee_role(tournament), by=make_caller("host", tournament))
+    give_role(referee.person, referee_role(tournament), by=make_caller("host", tournament))
     MatchRefereeFactory(match=own, referee=referee)
     return user
 
@@ -130,7 +130,7 @@ def facet_approving_a_referee_wish_gives_no_results_for_all(host_client, tournam
 def facet_the_referee_role_needs_no_email_address(tournament):
     host = make_caller("host", tournament)
     person = PersonFactory(tournament=tournament, email="")
-    assert assign_role(person, referee_role(tournament), by=host) is True
+    assert give_role(person, referee_role(tournament), by=host)[1]
     assert person.referee.active and person.user_id is None
 
 

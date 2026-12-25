@@ -13,9 +13,8 @@ from core.models import Field, PendingToast, User, tournament_tz
 from soccer.models import Match
 from soccer.services.match_writes import (
     cleared_payload,
-    log_result_change,
-    resolve_downstream_placeholders_best_effort,
-    snapshot,
+    commit_match_result_cas,
+    propagate_result,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,12 +41,12 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
     ``durable=True`` makes a caller's surrounding ``atomic()`` fail loudly instead of
     turning the CAS + audit + toast into a savepoint. Propagation runs after the commit.
     Raises ``core.archive.TournamentArchived`` when the tournament, read under its row
-    lock, is archived (#213); the view answers it like dispatch's archive check.
+    lock, is archived; the view answers it like dispatch's archive check.
     """
     if not match.is_reopenable:
         return ReopenOutcome(reason="terminal_mismatch")
 
-    before = snapshot(match)
+    reporter_id = match.reported_by_id
     with transaction.atomic(durable=True):
         # Field sharing edits and schedule writers hold this row too, so the field's
         # leagues can't change between the check below and the reopen.
@@ -64,20 +63,20 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
                     f"share the field with {league.abbrev} again or move the match first."
                 ),
             )
-        updated = Match.objects.filter(
-            pk=match.pk, version=submitted_version, status__in=Match.REOPENABLE_STATUSES
-        ).update(**cleared_payload())
-        if updated != 1:
+        if not commit_match_result_cas(
+            match=match,
+            payload=cleared_payload(),
+            submitted_version=submitted_version,
+            actor=actor,
+            # Audit consumers tell a reopen from an amend by this, not by ``changes``.
+            audit_extra={"event": "match_reopen"},
+        ):
             return ReopenOutcome(reason="version_mismatch")
-        match.refresh_from_db()
-        # Audit consumers tell a reopen from an amend by additional_data, not ``changes``.
-        log_result_change(match, before, actor, additional_data={"event": "match_reopen"})
-        toast_queued = _queue_reopen_toast(match, actor, before["reported_by_id"])
+        toast_queued = _queue_reopen_toast(match, actor, reporter_id)
 
-    propagation_failed = not resolve_downstream_placeholders_best_effort(
-        match, actor=actor, expected_feeder_version=match.version
-    )
-    return ReopenOutcome(toast_queued=toast_queued, propagation_failed=propagation_failed)
+    propagated = propagate_result(match, actor=actor)
+    match.refresh_from_db()  # its feeders may have given it other teams
+    return ReopenOutcome(toast_queued=toast_queued, propagation_failed=not propagated.complete)
 
 
 def _queue_reopen_toast(match, actor, reporter_id) -> bool:

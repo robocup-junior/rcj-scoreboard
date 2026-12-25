@@ -6,14 +6,14 @@ from collections import Counter
 
 from django.contrib import messages
 from django.db import transaction
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
-from documents.conflicts import conflicts_of_users
+from core.web.post_actions import PostActions
+from documents.conflicts import conflict_sentences, conflicts_of_users
 from interviews.assign import apply_proposal, build_proposal, interviewer_users
 from interviews.forms import AssignForm
 from interviews.hub import InterviewsTabMixin, LeagueFilterMixin, interview_slots
@@ -27,7 +27,7 @@ def _name(user) -> str:
 
 
 class AssignmentsView(
-    LeagueFilterMixin, TournamentLockedPostMixin, InterviewsTabMixin, TemplateView
+    LeagueFilterMixin, TournamentLockedPostMixin, PostActions, InterviewsTabMixin, TemplateView
 ):
     template_name = "interviews/assignments.html"
     active_tab = "assignments"
@@ -36,9 +36,9 @@ class AssignmentsView(
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues, shown, spec, state = self.filtered()
+        shown, spec, state = self.filtered()
         cards, total, count = [], 0, 0
-        for league, interview in interview_slots(leagues):
+        for league, interview in interview_slots(self.leagues()):
             teams = list(league.teams.order_by("name")) if interview else []
             total += len(teams)
             if not self.card_shown(state, shown, league, interview):
@@ -81,22 +81,17 @@ class AssignmentsView(
         ctx.update(
             cards=cards,
             hub_url=self.url("interviews:hub"),
-            **self.filter_context(leagues, spec, state, shown=count, total=total),
+            **self.filter_context(spec, state, shown=count, total=total),
         )
         return ctx
 
     def back(self, interview):
         return redirect(self.url("interviews:assignments") + f"#interview-{interview.pk}")
 
-    def locked_post(self, request, *args, **kwargs):
-        handler = {"assign": self._assign, "add": self._add, "remove": self._remove}.get(
-            request.POST.get("action")
-        )
-        if handler is None:
-            raise Http404
-        return handler(request, self.interview(parse_pk(request.POST.get("interview", "")) or 0))
+    def action_args(self, request):
+        return (self.interview(parse_pk(request.POST.get("interview", "")) or 0),)
 
-    def _assign(self, request, interview):
+    def do_assign(self, request, interview):
         proposal = build_proposal(interview)
         created = apply_proposal(interview, proposal)
         abbrev = interview.league.abbrev
@@ -115,7 +110,7 @@ class AssignmentsView(
             )
         return self.back(interview)
 
-    def _add(self, request, interview):
+    def do_add(self, request, interview):
         league = interview.league
         form = AssignForm(
             request.POST,
@@ -126,18 +121,12 @@ class AssignmentsView(
             messages.error(request, "; ".join(e for errs in form.errors.values() for e in errs))
             return self.back(interview)
         users, teams = form.cleaned_data["interviewer"], list(form.cleaned_data["team"])
-        confirm = request.POST.get("confirm_conflict") == "1"
         conflicts = conflicts_of_users(users, league.tournament, teams)
-        unconfirmed = [
-            f"{_name(user)} has a conflict of interest with {team.name} ({'; '.join(reasons)})"
-            for user in users
-            for team in teams
-            if (reasons := conflicts[user.pk].get(team.pk))
-        ]
-        if unconfirmed and not confirm:
+        warnings = conflict_sentences(conflicts, users, teams, _name)
+        if warnings and request.POST.get("confirm_conflict") != "1":
             messages.warning(
                 request,
-                "; ".join(unconfirmed) + ". Nothing was assigned. Tick the confirmation to "
+                "; ".join(warnings) + ". Nothing was assigned. Tick the confirmation to "
                 "assign them anyway.",
             )
             return self.back(interview)
@@ -166,7 +155,7 @@ class AssignmentsView(
         )
         return self.back(interview)
 
-    def _remove(self, request, interview):
+    def do_remove(self, request, interview):
         row = get_object_or_404(
             InterviewAssignment.objects.select_related("interviewer", "team"),
             pk=parse_pk(request.POST.get("assignment", "")) or 0,

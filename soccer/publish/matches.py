@@ -1,4 +1,4 @@
-"""Publishing Soccer matches (2026-11-03): one visibility per match, bulk actions over rounds.
+"""Publishing Soccer matches: one visibility per match, bulk actions over rounds.
 
 Two levels only, internal and published (``core.visibility``). A round or stage is not a
 stored state: publishing one is a bulk action over its matches, like unpublishing. The host UI
@@ -12,12 +12,11 @@ Rules, all in this module:
   planned round reads "not yet scheduled" (the host decides, nothing is refused).
 * One ``UPDATE`` per action under the tournament lock; ``Match.version`` is not bumped
   (visibility is not result data, a bump would make live scoring see false conflicts). One
-  audit entry per match is written with ``log_bulk``.
+  audit entry per match is written with ``log_updated``.
 * Publishing stores the published snapshot (``soccer.publish.snapshot``): what teams, the public, the
   feeds and the notifications read. Saving a published match changes the working values only;
-  "Publish changes" (``publish_changes``, per stage, round or tournament) copies them over. The
-  planner compares each person's last known state with the snapshot, so change notices go out
-  when a snapshot changes, never on a plain save.
+  publishing it again copies them over. The planner compares each person's last known state with
+  the snapshot, so change notices go out when a snapshot changes, never on a plain save.
 * ``published_at`` is the change marker: set on publish and republish, cleared on unpublish.
 * The first publish in a tournament (and every later one, idempotently) queues the welcome
   mail of the host-recorded contacts (``core.notifications.optin.queue_pending_welcomes``).
@@ -29,21 +28,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
-from core.activity.audit import log_bulk
+from core.activity.audit import log_updated
 from core.archive import lock_tournament
+from core.publish.state import ACTIONS, CHANGED, PUBLISH, REPUBLISH, UNPUBLISH
 from core.visibility import Visibility
 from soccer.models import Match
-from soccer.publish.snapshot import CHANGED, snapshot_of
 from soccer.stages.sections import sections
-
-PUBLISH = "publish"
-UNPUBLISH = "unpublish"
-REPUBLISH = "republish"
-ACTIONS = (PUBLISH, UNPUBLISH, REPUBLISH)
 
 
 @dataclass
@@ -71,9 +64,8 @@ def _update(rows, fields: dict, actor=None) -> None:
         Match.objects.bulk_update(rows, list(fields))
     else:
         Match.objects.filter(pk__in=[m.pk for m in rows]).update(**fields)
-    log_bulk(
+    log_updated(
         rows,
-        action=LogEntry.Action.UPDATE,
         actor=actor,
         changes_for=lambda m: {
             name: [str(before[m.pk][name]), str(value)]
@@ -101,10 +93,6 @@ def _skip_reason(match) -> str:
     if match.status == Match.Status.CANCELLED:
         return "cancelled"
     return ""
-
-
-def _label(match) -> str:
-    return match.code.partition(":")[2] or match.code
 
 
 def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None) -> PublishResult:
@@ -138,7 +126,7 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
                 continue
             # A published match that was cancelled meanwhile can still be republished.
             if (reason := _skip_reason(match)) and not (match.is_published and not match.is_bye):
-                result.skipped.append(f"{_label(match)}: {reason}")
+                result.skipped.append(f"{match.short_code}: {reason}")
             else:
                 todo.append(match)
         if todo:
@@ -148,7 +136,7 @@ def set_visibility(tournament, match_ids, action: str, *, actor=None, stage=None
             fields = {
                 "visibility": Visibility.PUBLISHED if publishing else Visibility.INTERNAL,
                 "published_at": now if publishing else None,
-                "published_snapshot": snapshot_of if publishing else None,
+                "published_snapshot": Match.publish_snapshot if publishing else None,
                 # Answering the host's question by hand settles it.
                 "publish_prompt_pending": False,
             }
@@ -187,7 +175,7 @@ def _seed_legacy_notice_ends(tournament, matches) -> None:
         return
     changed = []
     ids = list(durations)
-    # Keep each portable OR query comfortably below SQLite's expression-depth limit.
+    # In batches: every match adds two prefixes to the OR.
     for offset in range(0, len(ids), 200):
         scope = Q()
         for pk in ids[offset : offset + 200]:
@@ -221,40 +209,11 @@ def _seed_legacy_notice_ends(tournament, matches) -> None:
         NotifiedItemState.objects.bulk_update(changed, ["notified_fp", "current_fp"])
 
 
-def changed_matches(tournament, *, stage=None, match_ids=None) -> list[Match]:
-    """Published matches whose working values differ from the published snapshot."""
-    rows = Match.objects.published().filter(stage__league__tournament=tournament)
-    if stage is not None:
-        rows = rows.filter(stage=stage)
-    if match_ids is not None:
-        rows = rows.filter(pk__in=list(match_ids))
-    return [
-        m
-        for m in rows.select_related("stage__league")
-        .prefetch_related("match_referees")
-        .order_by("pk")
-        if m.publish_state == CHANGED
-    ]
-
-
-def changed_count(tournament, *, stage=None) -> int:
-    return len(changed_matches(tournament, stage=stage))
-
-
-def publish_changes(tournament, *, stage=None, match_ids=None, actor=None) -> PublishResult:
-    """Copy the working values of every published match with unpublished changes into its
-    snapshot: the one moment its teams and followers hear about it. ``stage`` or ``match_ids``
-    (a round) narrow it; neither means the whole tournament. Matches without changes are left
-    alone (no new snapshot, no notice)."""
-    ids = [m.pk for m in changed_matches(tournament, stage=stage, match_ids=match_ids)]
-    return set_visibility(tournament, ids, PUBLISH, actor=actor, stage=stage)
-
-
 def _after_publish(tournament) -> None:
     """The host published something: the contacts get their one welcome mail (idempotent)."""
-    from core.notifications.optin import after_publish
+    from core.notifications.optin import queue_pending_welcomes
 
-    after_publish(tournament)
+    queue_pending_welcomes(tournament)
 
 
 def set_hide_placeholders(tournament, match_ids, hide: bool, *, actor=None, stage=None) -> int:
@@ -320,22 +279,20 @@ def answer_prompt(tournament, stage, publish: bool, *, actor=None) -> PublishRes
     return result
 
 
-def publish_quietly(matches) -> int:
-    """Publish a queryset of matches without the welcome mail: for seeding the demo and the
-    CatiGoal replay, where the schedule is already public elsewhere. Still audited."""
+def publish_quietly(matches) -> None:
+    """Publish a queryset of matches without the welcome mail (seeding the demo). Still audited."""
     rows = list(matches.filter(visibility=Visibility.INTERNAL).prefetch_related("match_referees"))
     _update(
         rows,
         {
             "visibility": Visibility.PUBLISHED,
             "published_at": timezone.now(),
-            "published_snapshot": snapshot_of,
+            "published_snapshot": Match.publish_snapshot,
         },
     )
-    return len(rows)
 
 
-# --- The reminder after a cancel (P-4, V8-11) -----------------------------------------------
+# --- The reminder after a cancel -----------------------------------------------
 
 REMINDER_SESSION_KEY = "publish_reminder"
 
@@ -376,13 +333,3 @@ def pop_publish_reminder(request) -> list[dict]:
     if session is None or REMINDER_SESSION_KEY not in session:
         return []
     return session.pop(REMINDER_SESSION_KEY)
-
-
-def unpublished_count(stage) -> int:
-    """Matches of ``stage`` a host could still publish: internal, not a bye, not cancelled."""
-    return (
-        Match.objects.internal()
-        .filter(stage=stage, is_bye=False)
-        .exclude(status=Match.Status.CANCELLED)
-        .count()
-    )

@@ -49,7 +49,7 @@ def test_the_tournament_templates_are_filtered_and_deleted_from_their_rows(
 
     page = client.get(url, {"q": "", "league": league.pk})  # SOC: Everyone's and soccer's
     assert {r["type"].name for r in page.context["types"]} == {"Alpha form", "Gamma form"}
-    assert {r["type"].name for r in page.context["library"]} == {"Alpha site"}
+    assert {r["row"].name for r in page.context["library"]["rows"]} == {"Alpha site"}
 
     restored = client.get(url)  # saved: the league filter comes back
     assert "Showing your saved filter" in restored.content.decode()

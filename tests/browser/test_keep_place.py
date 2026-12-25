@@ -1,12 +1,9 @@
 """A3: a saved block is replaced without losing neighbouring drafts or page position."""
 
-import pytest
 from playwright.sync_api import expect
 
 from core.tests.factories import LeagueFactory
 from soccer.stages import series
-
-pytestmark = pytest.mark.ledger("FE-02", "CA-09", "DW7-L10", "SET-1")
 
 
 def test_ck_keepplace_01_02_03_04_stage_save_keeps_drafts_and_scroll_asks_first_and_a_delete_stays(

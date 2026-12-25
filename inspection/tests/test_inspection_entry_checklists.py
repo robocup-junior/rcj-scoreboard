@@ -18,7 +18,7 @@ from inspection.criteria import (
     full_charge_limit,
     resolve_battery,
 )
-from inspection.forms import build_inspection_form_class
+from inspection.forms import InspectionForm
 from inspection.library import bundled, import_bundled
 from inspection.models import Inspection, InspectionResult, LeagueInspection
 from inspection.tests.factories import (
@@ -219,7 +219,7 @@ class TestBattery:
 
 
 def entry_form(category, **data):
-    return build_inspection_form_class(category)(data)
+    return InspectionForm(data, category=category)
 
 
 def answered(category, **data):

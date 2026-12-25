@@ -91,45 +91,30 @@ def test_the_edge_points_are_where_a_line_meets_the_tiles_border(shapes, edges):
 @pytest.mark.parametrize(
     "shapes, joined",
     [
-        ((ACROSS,), [(("east", 150), ("west", 150))]),
+        ((ACROSS,), "Connects left and right"),
         # two tracks that do not touch are two connections
         (
             (line((0, 150), (150, 0)), line((300, 150), (150, 300))),
-            [(("north", 150), ("west", 150)), (("east", 150), ("south", 150))],
+            "Connects left and top; right and bottom",
         ),
         # a gap joins the two edge points across the missing line
         (
             (line((0, 150), (130, 150)), line((170, 150), (300, 150))),
-            [(("east", 150), ("west", 150))],
+            "Connects left and right",
         ),
         # a T joins its three points to each other; a + its four
-        (
-            TEE,
-            [
-                (("east", 150), ("south", 150)),
-                (("east", 150), ("west", 150)),
-                (("south", 150), ("west", 150)),
-            ],
-        ),
-        ((line((0, 150), (130, 150)),), []),
+        (TEE, "Connects left, right and bottom"),
+        (PLUS, "Connects left, top, right and bottom"),
+        ((line((0, 150), (130, 150)),), "Joins no edges"),
     ],
 )
 def test_the_edge_points_of_one_track_and_of_a_gap_are_joined(shapes, joined):
-    got = [
-        tuple((p["side"], p["at"]) for p in pair)
-        for pair in connections.design_connections(design(*shapes))
-    ]
-    assert got == joined
-
-
-@pytest.mark.sweep
-def test_a_plus_joins_all_four_points_in_six_pairs():
-    assert len(connections.design_connections(design(*PLUS))) == 6
+    assert connections.describe(design(*shapes)) == joined
 
 
 def test_the_gaps_ends_must_be_close_enough_to_be_one_gap():
     far = design(line((0, 150), (20, 150)), line((280, 150), (300, 150)))
-    assert connections.design_connections(far) == []
+    assert connections.describe(far) == "Joins no edges"
     assert len(connections.check_design(far)) == 2
 
 
@@ -138,10 +123,10 @@ def test_gaps_pair_the_ends_that_face_each_other_not_the_nearest_ones():
     dashes = design(
         line((0, 150), (40, 150)), line((110, 150), (190, 150)), line((260, 150), (300, 150))
     )
-    assert connections.design_paths(dashes) == {"left": "right", "right": "left"}
+    assert connections.design_paths(dashes) == {"west": "east", "east": "west"}
     assert connections.check_design(dashes) == []
     wide = design(line((0, 150), (40, 150)), line((260, 150), (300, 150)))
-    assert connections.design_paths(wide) == {"left": "right", "right": "left"}
+    assert connections.design_paths(wide) == {"west": "east", "east": "west"}
     cross = design(
         line((0, 150), (40, 150)),
         line((260, 150), (300, 150)),
@@ -149,15 +134,15 @@ def test_gaps_pair_the_ends_that_face_each_other_not_the_nearest_ones():
         line((150, 260), (150, 300)),
     )
     assert connections.design_paths(cross) == {
-        "left": "right",
-        "right": "left",
-        "top": "bottom",
-        "bottom": "top",
+        "west": "east",
+        "east": "west",
+        "north": "south",
+        "south": "north",
     }
     assert connections.check_design(cross) == []
     # two ends that do not point at each other are no gap
     sideways = design(line((0, 150), (40, 150)), line((150, 0), (150, 40)))
-    assert connections.design_connections(sideways) == []
+    assert connections.describe(sideways) == "Joins no edges"
     assert len(connections.check_design(sideways)) == 2
 
 
@@ -178,34 +163,34 @@ def test_a_loop_with_a_gap_in_it_is_not_a_loose_end():
 @pytest.mark.parametrize(
     "shapes, paths",
     [
-        ((ACROSS,), {"left": "right", "right": "left"}),
+        ((ACROSS,), {"west": "east", "east": "west"}),
         # a gap goes straight across, the line that stops inside joins nothing
         (
             (line((0, 150), (130, 150)), line((170, 150), (300, 150))),
-            {"left": "right", "right": "left"},
+            {"west": "east", "east": "west"},
         ),
         ((line((0, 150), (130, 150)),), {}),
         # no marker: straight ahead, and nothing from the stem of a T
-        (TEE, {"left": "right", "right": "left"}),
-        (PLUS, {"left": "right", "top": "bottom", "right": "left", "bottom": "top"}),
+        (TEE, {"west": "east", "east": "west"}),
+        (PLUS, {"west": "east", "north": "south", "east": "west", "south": "north"}),
         # a marker on the robot's left (above the line, heading right) turns it left
         (
             (*PLUS, WEST_BRANCH_ABOVE),
-            {"left": "top", "top": "bottom", "right": "left", "bottom": "top"},
+            {"west": "north", "north": "south", "east": "west", "south": "north"},
         ),
         (
             (*PLUS, WEST_BRANCH_BELOW),
-            {"left": "bottom", "top": "bottom", "right": "left", "bottom": "top"},
+            {"west": "south", "north": "south", "east": "west", "south": "north"},
         ),
         # two markers before the intersection: a dead end, the robot turns round
         (
             (*PLUS, WEST_BRANCH_ABOVE, WEST_BRANCH_BELOW),
-            {"left": "left", "top": "bottom", "right": "left", "bottom": "top"},
+            {"west": "west", "north": "south", "east": "west", "south": "north"},
         ),
         # the stem of the T needs a marker: heading up, a marker right of the line turns right
-        ((*TEE, marker(170, 250, 270)), {"left": "right", "right": "left", "bottom": "right"}),
+        ((*TEE, marker(170, 250, 270)), {"west": "east", "east": "west", "south": "east"}),
         # a turn towards a side the T does not have: the line ends
-        ((*TEE, marker(130, 250, 270)), {"left": "right", "right": "left", "bottom": "left"}),
+        ((*TEE, marker(130, 250, 270)), {"west": "east", "east": "west", "south": "west"}),
     ],
 )
 def test_an_intersection_goes_straight_unless_a_marker_turns_or_turns_it_round(shapes, paths):
@@ -267,9 +252,8 @@ def test_four_quarter_turns_are_the_identity_and_two_mirrors_too():
     assert mirrored == edges
 
 
-def test_a_turned_tile_turns_its_connections_and_routes_with_it():
+def test_a_turned_tile_turns_its_routes_with_it():
     tile = design(line((0, 100), (300, 200)))
-    assert connections.turned_connections(tile, 90, False) == [pts(("north", 200), ("south", 100))]
     routes = {
         (tuple(r["enter"].values()), tuple(r["exit"].values()))
         for r in connections.turned_routes(tile, 90, False)

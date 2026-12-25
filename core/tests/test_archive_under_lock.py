@@ -23,9 +23,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.archive import ARCHIVED_MESSAGE, TournamentArchived, lock_tournament
+from core.concurrency import token_for
 from core.models import Field, League, Person, Stage, StageEntry, Tournament
 from core.people.csv_import import COLUMN_ORDER as VOLUNTEER_COLUMNS
-from core.referees.csv_import import COLUMNS
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -44,14 +44,14 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
 )
 from rescue.models import RescueRun
-from rescue.run_writes import run_version
 from rescue.tests.factories import (
     RescueFieldFactory,
     RescueMapFactory,
     RescueRoundFactory,
     RescueRunFactory,
 )
-from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -68,6 +68,7 @@ from soccer.referees.assignments import (
     remove_referee,
     update_conflicts,
 )
+from soccer.referees.csv_import import COLUMNS
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import (
     ScheduleChange,
@@ -75,8 +76,8 @@ from soccer.schedule.changes import (
     change_schedule,
     resolve_match,
 )
-from soccer.services import AutoSeedError, auto_seed_from_source
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
+from soccer.services.match_writes import Propagation, propagate_result
 from soccer.tests.calendar_moves_helpers import resolve, set_importance
 from soccer.tests.factories import (
     MatchFactory,
@@ -422,20 +423,16 @@ def service_autoplace(w):
 
 @writers("round_robin_generation", "swiss_generation", "single_elim_generation")
 def fixture_generation(w, name):
-    stage_type, generate, config = {
-        "round_robin_generation": (STAGE_TYPE_ROUND_ROBIN, generate_fixtures, {}),
-        "swiss_generation": (STAGE_TYPE_SWISS, generate_fixtures, {}),
-        "single_elim_generation": (
-            STAGE_TYPE_SINGLE_ELIM,
-            generate_single_elim,
-            {"se_bracket_size": 4},
-        ),
+    stage_type, config = {
+        "round_robin_generation": (STAGE_TYPE_ROUND_ROBIN, {}),
+        "swiss_generation": (STAGE_TYPE_SWISS, {}),
+        "single_elim_generation": (STAGE_TYPE_SINGLE_ELIM, {"se_bracket_size": 4}),
     }[name]
     stage, _ = make_soccer_stage(stage_type, entries=4, **config)
     yield stage.league.tournament
     # FixtureGenerationError is the refusal the fixture and advance views already render.
     with pytest.raises(FixtureGenerationError, match="archived"):
-        generate(stage)
+        generate_fixtures(stage)
     assert not Match.objects.filter(stage=stage).exists()
     assert not stage.entries.filter(frozen_at__isnull=False).exists()
 
@@ -509,7 +506,7 @@ def service_update_conflicts(w):
     assert not RefereeTeamConflict.objects.filter(referee=referee).exists()
 
 
-# -- Stage entries: ``_lock_stage_for_write`` takes the tournament lock before the stage ---
+# -- Stage entries: ``lock_stage_for_write`` takes the tournament lock before the stage ---
 
 
 def _stage_url(name, stage, **extra):
@@ -659,7 +656,7 @@ def match_reopen(w):
 
 def _final_and_semi():
     stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
-    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
+    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_fixtures(stage)}
     return bracket["F"], report_match(bracket["SF1"], 3, 1)
 
 
@@ -667,12 +664,10 @@ def _final_and_semi():
 def result_propagation(w):
     final, sf1 = _final_and_semi()
     yield final.stage.league.tournament
-    propagated = resolve_downstream_placeholders_best_effort(
-        sf1, actor=None, expected_feeder_version=sf1.version
-    )
+    propagated = propagate_result(sf1, actor=None)
     final.refresh_from_db()
-    # False tells the caller to warn: the archived bracket keeps its placeholder.
-    assert propagated is (not w.archived)
+    # Not complete tells the caller to warn: the archived bracket keeps its placeholder.
+    assert propagated.complete is not w.archived
     assert (final.home_team_id is None) is w.archived
 
 
@@ -824,7 +819,7 @@ def rescue_run_edit(w):
             "score": 7,
             "time_seconds": 0,
             "adjustment": 0,
-            "version": run_version(run),
+            "version": token_for(run),
         },
     )
     run.refresh_from_db()
@@ -957,11 +952,10 @@ def test_a_result_saved_just_before_an_archive_says_the_bracket_was_not_updated(
 
     def archived_before_propagation(*args, **kwargs):
         _archive(stage.league.tournament)
-        return False
+        return Propagation(False, [])
 
     monkeypatch.setattr(
-        "soccer.views.match_edit.resolve_downstream_placeholders_best_effort",
-        archived_before_propagation,
+        "soccer.services.match_writes.propagate_result", archived_before_propagation
     )
     data = {"version": match.version, **_result_post()}
     response = host_client.post(_soccer_url("match_edit", match), data, follow=True)

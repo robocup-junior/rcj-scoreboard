@@ -5,11 +5,11 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 
 from core.league_catalog import (
+    BY_KEY,
     CATALOG,
     SOCCER_LEAGUES,
     catalog_entry_by_name,
     catalog_entry_for,
-    table_type_for,
 )
 from core.models import League
 from core.tests.factories import LeagueFactory
@@ -40,13 +40,13 @@ def test_a_bye_is_ten_to_nothing_except_for_superteam():
     ],
 )
 def test_names_and_retired_names_match(name, key):
-    assert catalog_entry_by_name(name).key == key
+    assert catalog_entry_by_name(name, BY_KEY[key].league_type).key == key
 
 
 @pytest.mark.sweep
 def test_matching_is_exact_not_fuzzy():
-    assert catalog_entry_by_name("Soccer Entry") is None
-    assert catalog_entry_by_name("Soccer Lightweight 2") is None
+    assert catalog_entry_by_name("Soccer Entry", "soccer") is None
+    assert catalog_entry_by_name("Soccer Lightweight 2", "soccer") is None
 
 
 @pytest.mark.sweep
@@ -60,11 +60,9 @@ def test_a_league_is_matched_by_its_catalog_key_or_a_retired_name(tournament):
         tournament=tournament, name="Our little league", catalog_key="soccer_entry_infrared"
     )
     assert catalog_entry_for(league).key == "soccer_entry_infrared"  # a key wins over the name
-    assert table_type_for(league) == "1v1"
     retired = LeagueFactory(tournament=tournament, name="Soccer Entry Lightweight")
     assert catalog_entry_for(retired).key == "soccer_entry_infrared"
-    assert table_type_for(retired) == "1v1"
-    assert table_type_for(LeagueFactory(tournament=tournament, name="Something else")) is None
+    assert catalog_entry_for(LeagueFactory(tournament=tournament, name="Something else")) is None
     rescue = LeagueFactory(tournament=tournament, name="Soccer Open", league_type="rescue")
     assert catalog_entry_for(rescue) is None
 

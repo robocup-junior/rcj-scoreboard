@@ -3,15 +3,16 @@ the rubric panel of the editors (``review_builder.js``)."""
 
 import json
 from decimal import Decimal
+from itertools import pairwise
 
 from django.db import transaction
 
 from core.richtext import sanitize_host_html
+from core.rule_graph.units import INT_MAX
 from documents.blocks import builder_can_load
 from documents.coverage import sync_coverage
-from documents.models import ReviewBlock, ReviewQuestion
-from documents.models.blocks import SCALE_SPAN_MAX
-from documents.scoring import level_ranges
+from documents.models.blocks import SCALE_SPAN_MAX, id_errors, title_errors, tree_errors
+from documents.scoring import level_ranges, rubric_blocks
 
 
 def points_line(maximum) -> str:
@@ -33,39 +34,16 @@ QUESTION_TITLE_MAX_LENGTH = 300
 BLOCK_WEIGHT_LIMIT = 10**4
 
 
-def validate_review_blocks_payload(blocks):
-    """Validate the shape of a posted review-block JSON tree (the
-    ``review_builder.js`` POST contract) before
-    ``sync_review_blocks`` touches the database. Returns a list of
-    human-readable error strings (empty = valid)."""
-    errors = []
-    if not isinstance(blocks, list):
-        return ["blocks must be a JSON array."]
+def validate_review_blocks_payload(blocks) -> list[str]:
+    """The shape errors (empty: valid) of a posted rubric tree (the ``review_builder.js`` POST
+    contract), before ``sync_review_blocks`` touches the database. A ``client_key`` is unique among
+    the blocks, or among the questions of one block."""
+    seen_blocks, seen_questions = set(), set()
 
-    seen_block_keys = set()
-    for i, block in enumerate(blocks):
-        prefix = f"Block {i + 1}"
-        if not isinstance(block, dict):
-            errors.append(f"{prefix}: must be a JSON object.")
-            continue
-
-        client_key = block.get("client_key")
-        if not client_key or not isinstance(client_key, str):
-            errors.append(f"{prefix}: missing or invalid 'client_key'.")
-        elif len(client_key) > CLIENT_KEY_MAX_LENGTH:
-            errors.append(
-                f"{prefix}: 'client_key' must be at most {CLIENT_KEY_MAX_LENGTH} characters."
-            )
-        elif client_key in seen_block_keys:
-            errors.append(f"{prefix}: duplicate client_key '{client_key}'.")
-        else:
-            seen_block_keys.add(client_key)
-
-        if not block.get("title") or not isinstance(block.get("title"), str):
-            errors.append(f"{prefix}: missing or invalid 'title'.")
-        elif len(block["title"]) > BLOCK_TITLE_MAX_LENGTH:
-            errors.append(f"{prefix}: 'title' must be at most {BLOCK_TITLE_MAX_LENGTH} characters.")
-
+    def block_errors(prefix, block):
+        seen_questions.clear()
+        errors = id_errors(prefix, block, "client_key", seen_blocks, limit=CLIENT_KEY_MAX_LENGTH)
+        errors += title_errors(prefix, block, BLOCK_TITLE_MAX_LENGTH)
         weight = block.get("weight")
         if weight is not None and (
             isinstance(weight, bool)
@@ -76,131 +54,86 @@ def validate_review_blocks_payload(blocks):
                 f"{prefix}: 'weight' must be a non-negative number below {BLOCK_WEIGHT_LIMIT} "
                 "if set."
             )
+        return errors
 
-        questions = block.get("questions")
-        if not isinstance(questions, list):
-            errors.append(f"{prefix}: 'questions' must be a JSON array.")
-            questions = []
+    def question_errors(prefix, question):
+        errors = id_errors(
+            prefix, question, "client_key", seen_questions, limit=CLIENT_KEY_MAX_LENGTH
+        )
+        errors += title_errors(prefix, question, QUESTION_TITLE_MAX_LENGTH)
+        problems = (_scale_problem(question), _levels_problem(question.get("levels")))
+        return errors + [f"{prefix}: {problem}" for problem in problems if problem]
 
-        seen_question_keys = set()
-        for j, question in enumerate(questions):
-            qprefix = f"{prefix}, question {j + 1}"
-            if not isinstance(question, dict):
-                errors.append(f"{qprefix}: must be a JSON object.")
-                continue
+    return tree_errors(blocks, block_errors, question_errors)
 
-            qkey = question.get("client_key")
-            if not qkey or not isinstance(qkey, str):
-                errors.append(f"{qprefix}: missing or invalid 'client_key'.")
-            elif len(qkey) > CLIENT_KEY_MAX_LENGTH:
-                errors.append(
-                    f"{qprefix}: 'client_key' must be at most {CLIENT_KEY_MAX_LENGTH} characters."
-                )
-            elif qkey in seen_question_keys:
-                errors.append(f"{qprefix}: duplicate client_key '{qkey}'.")
-            else:
-                seen_question_keys.add(qkey)
 
-            if not question.get("title") or not isinstance(question.get("title"), str):
-                errors.append(f"{qprefix}: missing or invalid 'title'.")
-            elif len(question["title"]) > QUESTION_TITLE_MAX_LENGTH:
-                errors.append(
-                    f"{qprefix}: 'title' must be at most {QUESTION_TITLE_MAX_LENGTH} characters."
-                )
+def _scale_problem(question) -> str:
+    least, most = question.get("scale_least"), question.get("scale_most")
+    if (
+        isinstance(least, bool)
+        or isinstance(most, bool)
+        or not isinstance(least, int)
+        or not isinstance(most, int)
+        or least >= most
+    ):
+        return "'scale_least'/'scale_most' must be integers with least < most."
+    if most - least > SCALE_SPAN_MAX:
+        return f"'scale_least'/'scale_most' may span at most {SCALE_SPAN_MAX} points."
+    if least < -INT_MAX or most > INT_MAX:  # what their columns hold
+        return f"'scale_least'/'scale_most' must be between -{INT_MAX} and {INT_MAX}."
+    return ""
 
-            least, most = question.get("scale_least"), question.get("scale_most")
-            if (
-                isinstance(least, bool)
-                or isinstance(most, bool)
-                or not isinstance(least, int)
-                or not isinstance(most, int)
-                or least >= most
-            ):
-                errors.append(
-                    f"{qprefix}: 'scale_least'/'scale_most' must be integers with least < most."
-                )
-            elif most - least > SCALE_SPAN_MAX:
-                errors.append(
-                    f"{qprefix}: 'scale_least'/'scale_most' may span at most "
-                    f"{SCALE_SPAN_MAX} points."
-                )
 
-            levels = question.get("levels")
-            if levels is not None:
-                if not isinstance(levels, list) or not all(
-                    isinstance(level, dict)
-                    and isinstance(level.get("label", ""), str)
-                    and isinstance(level.get("description", ""), str)
-                    and not isinstance(level.get("points"), bool)
-                    and isinstance(level.get("points"), (int, float))
-                    for level in levels
-                ):
-                    errors.append(
-                        f"{qprefix}: 'levels' must be a list of {{points, to, description}} objects."
-                    )
-                elif not all(_is_whole_number(level["points"]) for level in levels):
-                    # A reviewer's score is a whole number, so a level worth 0.5 could never
-                    # be picked.
-                    errors.append(f"{qprefix}: the points of a level must be whole numbers.")
-                elif len({level["points"] for level in levels}) != len(levels):
-                    errors.append(f"{qprefix}: two levels give the same points.")
-                elif any(
-                    level.get("to") is not None
-                    and (
-                        isinstance(level["to"], bool)
-                        or not isinstance(level["to"], (int, float))
-                        or not _is_whole_number(level["to"])
-                        or level["to"] < level["points"]
-                    )
-                    for level in levels
-                ):
-                    errors.append(
-                        f"{qprefix}: a level's range must end on a whole number at or above "
-                        "its start."
-                    )
-                elif any(
-                    last >= following[0]
-                    for (_first, last, _level), following in zip(
-                        level_ranges(levels), level_ranges(levels)[1:], strict=False
-                    )
-                ):
-                    errors.append(f"{qprefix}: two level ranges overlap.")
-                elif levels and (
-                    level_ranges(levels)[-1][1] - level_ranges(levels)[0][0] > SCALE_SPAN_MAX
-                ):
-                    errors.append(
-                        f"{qprefix}: the levels may span at most {SCALE_SPAN_MAX} points."
-                    )
-
-    return errors
+def _levels_problem(levels) -> str:
+    """What is wrong with a question's rubric levels (empty: nothing, or no levels)."""
+    if levels is None:
+        return ""
+    if not isinstance(levels, list) or not all(
+        isinstance(level, dict)
+        and isinstance(level.get("label", ""), str)
+        and isinstance(level.get("description", ""), str)
+        and not isinstance(level.get("points"), bool)
+        and isinstance(level.get("points"), (int, float))
+        for level in levels
+    ):
+        return "'levels' must be a list of {points, to, description} objects."
+    if not all(_is_whole_number(level["points"]) for level in levels):
+        # A reviewer's score is a whole number, so a level worth 0.5 could never be picked.
+        return "the points of a level must be whole numbers."
+    if len({level["points"] for level in levels}) != len(levels):
+        return "two levels give the same points."
+    if any(
+        level.get("to") is not None
+        and (
+            isinstance(level["to"], bool)
+            or not _is_whole_number(level["to"])
+            or level["to"] < level["points"]
+        )
+        for level in levels
+    ):
+        return "a level's range must end on a whole number at or above its start."
+    ranges = level_ranges(levels)
+    if any(last >= following[0] for (_first, last, _level), following in pairwise(ranges)):
+        return "two level ranges overlap."
+    if ranges and ranges[-1][1] - ranges[0][0] > SCALE_SPAN_MAX:
+        return f"the levels may span at most {SCALE_SPAN_MAX} points."
+    return ""
 
 
 @transaction.atomic
-def sync_review_blocks(config, payload):
-    """Diff-sync a posted, already-validated block/question tree onto the
-    :class:`ReviewBlock`/:class:`ReviewQuestion` rows of ``config`` (a document of one league)
-    with :func:`sync_rubric`. Cascades (``ReviewAssignment`` rows for a removed block) via the
-    FK's ``on_delete=CASCADE``, then re-derives who covers which team.
-
-    Caller MUST validate with :func:`validate_review_blocks_payload`
-    first -- this function assumes well-shaped input."""
-    sync_rubric(
-        config,
-        payload,
-        block_model=ReviewBlock,
-        question_model=ReviewQuestion,
-        owner_field="document",
-    )
-    # The deleted sections took their assignments with them: who covers which team changed.
+def sync_review_blocks(config, payload) -> None:
+    """``sync_rubric`` for a document. The reviewer assignments of a removed section go with it,
+    so who covers which team is worked out again."""
+    sync_rubric(config, payload)
     sync_coverage(config)
 
 
 @transaction.atomic
-def sync_rubric(owner, payload, *, block_model, question_model, owner_field):
-    """Diff-sync a validated rubric tree onto ``owner.review_blocks``, keyed by client-minted
-    ``client_key``: create missing, update existing, delete anything no longer present.
-    ``block_model`` points at ``owner`` through ``owner_field``; ``question_model`` at its block
-    through ``review_block``."""
+def sync_rubric(owner, payload) -> None:
+    """Make ``payload``, a rubric tree checked with ``validate_review_blocks_payload``, the rubric
+    of ``owner`` (an interview; a document through ``sync_review_blocks``), by ``client_key``: new
+    entries are created, known ones updated, and those missing from the tree deleted. The scores a
+    judge gave a removed question stay stored but no longer count."""
     existing_blocks = {b.client_key: b for b in owner.review_blocks.all()}
     seen_block_keys = set()
 
@@ -211,12 +144,8 @@ def sync_rubric(owner, payload, *, block_model, question_model, owner_field):
         weight = Decimal(str(block["weight"] if block.get("weight") is not None else 1))
         row = existing_blocks.get(key)
         if row is None:
-            row = block_model.objects.create(
-                **{owner_field: owner},
-                client_key=key,
-                title=title,
-                weight=weight,
-                order=order,
+            row = owner.review_blocks.create(
+                client_key=key, title=title, weight=weight, order=order
             )
         else:
             row.title, row.weight, row.order = title, weight, order
@@ -240,7 +169,7 @@ def sync_rubric(owner, payload, *, block_model, question_model, owner_field):
                 fields["levels"] = question["levels"] or None
             qrow = existing_questions.get(qkey)
             if qrow is None:
-                question_model.objects.create(review_block=row, client_key=qkey, **fields)
+                row.questions.create(client_key=qkey, **fields)
             else:
                 for field_name, value in fields.items():
                     setattr(qrow, field_name, value)
@@ -252,8 +181,9 @@ def sync_rubric(owner, payload, *, block_model, question_model, owner_field):
 
 class PostedRubric:
     """The rubric panel of a combined editor save: ``rubric_json`` (and ``rubric_editor``), which
-    ``review_builder.js`` writes on submit. Nothing posted (the script did not run) means ``present`` is false and the rubric is left alone -- never "remove every
-    block", which would also delete their reviewer assignments."""
+    ``review_builder.js`` writes on submit. Nothing posted (the script did not run) means
+    ``present`` is false and the rubric is left alone: emptying it would also delete its reviewer
+    assignments."""
 
     def __init__(self, post):
         self.raw = post.get("rubric_json") or ""
@@ -287,8 +217,9 @@ class PostedRubric:
         }
 
 
-def rubric_seed(blocks):
-    """The builder's seed (the JSON shape of ``sync_review_blocks``) of review ``blocks``."""
+def rubric_seed(item) -> list[dict]:
+    """The saved rubric of a document or an interview as the JSON tree ``sync_review_blocks`` and
+    the builder take."""
     return [
         {
             "client_key": block.client_key,
@@ -307,5 +238,5 @@ def rubric_seed(blocks):
                 for question in block.questions.all()
             ],
         }
-        for block in blocks.prefetch_related("questions")
+        for block in rubric_blocks(item)
     ]

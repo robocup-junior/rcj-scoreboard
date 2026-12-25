@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from itertools import groupby
 
-from core.models import Stage, StageEntry, Team
+from core.models import Stage, Team
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match
 from soccer.results.scoring import counted_goals
 
@@ -42,6 +42,7 @@ class Row:
     override_reason: str = ""
     #: An organizer marked the team qualified or not against the cut (place_overrides).
     qual_overridden: bool = False
+    qual_marked: bool = False
     qual_computed: bool = False
     qual_reason: str = ""
 
@@ -79,11 +80,7 @@ def compute_tables(stage: Stage) -> StageTables:
 
 
 def _load(stage):
-    entries = list(
-        stage.entries.filter(
-            status__in={StageEntry.Status.ACTIVE, StageEntry.Status.WITHDRAWN}
-        ).select_related("team")
-    )
+    entries = list(stage.entries.select_related("team"))
     matches = list(stage.matches.filter(status__in=Match.REPORTED_STATUSES))
     _annotate_effective_points(matches, stage.league.scoring())
     return entries, matches
@@ -99,10 +96,17 @@ def _table(stage, entries, matches) -> list[Row]:
         row.rank = i
         # The fallback marks a row that was level with the row above on every criterion.
         row.place = ranked[i - 2].place if row.resolved_by_fallback and i > 1 else i
-    counts = Counter(row.place for row in ranked)
+    held = shared_places(row.place for row in ranked)
     for row in ranked:
-        row.shared = counts[row.place] > 1
+        row.shared = row.place in held
     return ranked
+
+
+def shared_places(places) -> set[int]:
+    """The places that several rows of one finished list stand on: only there can a row show
+    "3=". Read it after the last row is placed; ``None`` (still playing) is no place."""
+    counts = Counter(place for place in places if place is not None)
+    return {place for place, count in counts.items() if count > 1}
 
 
 def _annotate_effective_points(matches, scheme):

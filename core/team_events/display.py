@@ -6,8 +6,7 @@ import copy
 
 from django.db.models import Q, prefetch_related_objects
 
-from core import audience as audience_module
-from core import audience_readers
+from core.audience import Directory, effective, people_reached, seen
 from core.models import Field
 from core.team_events.models import TeamEvent
 
@@ -19,22 +18,15 @@ _EVERYONE_Q = Q(disciplines="", leagues__isnull=True, teams__isnull=True) & (
 )
 
 
-def scope_q(*, team=None, league=None, discipline=None) -> Q:
-    """Events whose scope includes the given team, league or discipline: the whole competition,
-    its discipline, its league, and (for a team) the team itself. A league also matches events
-    for single teams of that league."""
-    q = _EVERYONE_Q
-    if team is not None:
-        league = team.league
-        q |= Q(teams=team)
-    if league is not None:
-        q |= Q(leagues=league.pk)
-        discipline = discipline or league.league_type
-        if team is None:
-            q |= Q(teams__league_id=league.pk)
-    if discipline:
-        q |= Q(disciplines__contains=discipline)
-    return q
+def _scope_q(team) -> Q:
+    """Events whose scope includes ``team``: the whole competition, its discipline, its league,
+    and the team itself."""
+    return (
+        _EVERYONE_Q
+        | Q(teams=team)
+        | Q(leagues=team.league_id)
+        | Q(disciplines__contains=team.league.league_type)
+    )
 
 
 def published_view(events) -> list[TeamEvent]:
@@ -45,7 +37,7 @@ def published_view(events) -> list[TeamEvent]:
 
     events = list(events)
     todo = [e for e in events if e.published_snapshot is not None]
-    # The live seats laid over each view (``audience.with_seats``): read once for all.
+    # The live seats laid over each view (``core.audience.seen``): read once for all.
     prefetch_related_objects(todo, "teameventuser_set", "teameventreferee_set")
     table_ids = {t for e in todo for t in e.published_snapshot.get("tables", ())}
     tables = Field.objects.in_bulk(table_ids) if table_ids else {}
@@ -81,12 +73,9 @@ def published_view(events) -> list[TeamEvent]:
         view.ends_at = parse_datetime(snap["end"]) if snap.get("end") else event.ends_at
         view.status = snap.get("status", event.status)
         view.public = bool(snap.get("public", event.public))
-        if snap.get("audience"):
-            view.audience = audience_readers.with_seats(event, snap["audience"])
-        else:
-            if event.tournament_id not in directories:
-                directories[event.tournament_id] = audience_module.Directory(event.tournament)
-            view.audience = audience_readers.seen(event, directories[event.tournament_id])
+        if not snap.get("audience") and event.tournament_id not in directories:
+            directories[event.tournament_id] = Directory(event.tournament)
+        view.audience = seen(event, directories.get(event.tournament_id)).to_json()
         view.disciplines = ",".join(
             (snap.get("scope") or {}).get("disciplines", event.discipline_list)
         )
@@ -106,52 +95,39 @@ def published_view(events) -> list[TeamEvent]:
     return out
 
 
-def events_for_team(team, *, public: bool, include_venue: bool = False):
+def events_for_team(team, *, public: bool):
     """The events a team may see: public ones for the public page, else every published one.
 
     An event is for a team when its scope includes it (the whole competition, the team's
     discipline or league, or the team itself). Internal events never. Cancelled events are
     returned (the team is told) unless ``public``. The venue-level kinds (lunch, blocked
-    period, soft block, note) are left out unless ``include_venue``.
+    period, soft block, note) are left out.
     """
     tournament = team.league.tournament
     rows = TeamEvent.objects.filter(
         tournament=tournament,
         published_at__isnull=False,
     ).prefetch_related("fields", "leagues", "teams__league", "staff_referees", "staff_users")
-    directory = audience_module.Directory(tournament)
+    directory = Directory(tournament)
     found = published_view(rows.order_by("starts_at", "pk"))
     return [
         event
         for event in found
-        if team.pk
-        in audience_module.resolve(tournament, audience_readers.effective(event), directory).teams
-        and (include_venue or not event.is_venue)
+        if team.pk in effective(event).reached(directory).teams
+        and not event.is_venue
         and (not public or (event.public and not event.is_cancelled))
     ]
 
 
-def calendar_events(tournament, *, league=None, team=None, discipline=None, start=None, end=None):
-    """The events that belong on a calendar filtered to a league, a team or a discipline.
-
-    No filter: every event. A league filter keeps the events for the whole competition, for
-    the league's discipline, for the league and for single teams of it; a team filter
-    keeps the team's own events plus every event of a higher scope it belongs to (its
-    league, its discipline, the whole competition). ``start``/``end`` (aware datetimes) clip
-    to events that overlap the window. Visibility is not applied here: the caller does.
+def calendar_events(tournament, *, team=None, start=None, end=None):
+    """The events that belong on a calendar: every event, or with ``team`` the team's own events
+    plus every event of a higher scope it belongs to (its league, its discipline, the whole
+    competition). ``start``/``end`` (aware datetimes) clip to events that overlap the window.
+    Visibility is not applied here: the caller does.
     """
     rows = TeamEvent.objects.filter(tournament=tournament)
     if team is not None:
-        rows = rows.filter(scope_q(team=team))
-    elif league is not None:
-        rows = rows.filter(scope_q(league=league))
-    elif discipline:
-        rows = rows.filter(
-            _EVERYONE_Q
-            | Q(disciplines__contains=discipline)
-            | Q(leagues__league_type=discipline)
-            | Q(teams__league__league_type=discipline)
-        )
+        rows = rows.filter(_scope_q(team))
     if start is not None:
         rows = rows.filter(ends_at__gt=start)
     if end is not None:
@@ -178,17 +154,14 @@ def events_for_staff(tournament, *, referee_ids=(), user=None, include_draft: bo
     rows = rows.order_by()
     if not wanted and user_id is None:
         return []
-    directory = audience_module.Directory(tournament)
+    directory = Directory(tournament)
     rows = list(rows) if include_draft else published_view(rows)
-    mine = [
-        event
-        for event in rows
-        if not event.is_venue
-        and (
-            wanted & audience_readers.referee_ids(event, directory)
-            or (user_id is not None and user_id in audience_readers.user_ids(event, directory))
-        )
-    ]
+
+    def reaches(event) -> bool:
+        reached = people_reached(event, directory)
+        return bool(wanted & reached.referee_ids) or user_id in reached.user_ids
+
+    mine = [event for event in rows if not event.is_venue and reaches(event)]
     # Published snapshots can replace the start times stored in the database.
     return sorted(mine, key=lambda event: (event.starts_at, event.pk))
 

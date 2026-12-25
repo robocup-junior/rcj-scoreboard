@@ -12,7 +12,7 @@ from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
-from core.activity.audit import created_changes, log_change
+from core.activity.audit import log_change, log_created
 from core.activity.page import change_rows, snapshot_rows
 from core.models import Field, League, Team, UserPreference
 from core.tests.factories import (
@@ -233,8 +233,7 @@ def _created_match_entries(team, count):
     stage = StageFactory(league=team.league)
     matches = [MatchFactory(stage=stage, home_team=team, away_team=away) for _ in range(count)]
     LogEntry.objects.all().delete()
-    for match in matches:
-        log_change(match, action=LogEntry.Action.CREATE, changes=created_changes(match))
+    log_created(matches)
 
 
 def _list_and_csv_query_counts_are_bounded(

@@ -175,8 +175,8 @@ def test_project_model_forms_use_the_shared_guard():
     from django.apps import apps
     from django.conf import settings
 
-    from core.forms.stage import StageEntryBulkForm
     from core.forms.team import TeamContactForm
+    from soccer.stages.forms import StageEntryBulkForm
 
     unguarded = {TeamContactForm: "checked as a group with the team page's own token"}
     checked_by_view = {

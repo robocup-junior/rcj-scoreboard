@@ -1,11 +1,13 @@
 """Token-authenticated referee API; shapes and status codes are a contract with the app."""
 
+from __future__ import annotations
+
 import datetime
 import hashlib
 import json
 from dataclasses import dataclass
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -17,62 +19,81 @@ from prometheus_client import Counter
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.ratelimit import client_ip
-from inspection.notices import notices_for_league
+from inspection.points import notices_for_league
 from inspection.rules import block_message
-from inspection.service import robots_per_team
-from soccer.api.auth import authenticate_capability_token
-from soccer.api.ratelimit import ADDRESS_RATE, capability_token_key
+from inspection.team_notes import confirmed_notes
+from soccer.api.auth import ADDRESS_RATE, authenticate_capability_token, capability_token_key
 from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission
 from soccer.results.scoring import result_warnings
-from soccer.results.team_notes import referee_notes
 from soccer.schedule.timing import effective_match_timing
 from soccer.services.match_writes import (
-    SCHEDULED_WITH_TEAMS,
+    InvalidResult,
     comment_marks,
-    commit_match_result_cas,
+    commit_result,
     completion_payload,
+    follow_up,
+)
+from soccer.services.result_requests import (
     current_state,
-    invalid_response,
     parse_device_time,
     parse_json_body,
     parse_score_fields,
-    resolve_downstream_placeholders_best_effort,
     result_body,
-    shadow_validate_match_payload,
 )
-from soccer.services.swiss_auto_pair import auto_pair_next_round
 
 IDEMPOTENCY_REPLAYS = Counter(
     "rcj_idempotency_replays_total", "Stored referee app results returned for matching retries."
 )
 
 
-class _TokenRefused(Exception):
-    """The token was revoked or expired after authentication; answer with the auth-failure shape."""
+class _Refused(Exception):
+    """An answer other than 200, as the app reads it: the status code, why, and its details."""
+
+    def __init__(self, status, reason, **details):
+        self.status, self.body = status, {"ok": False, "reason": reason, **details}
+        super().__init__(reason)
 
 
-class _Archived(Exception):
-    """The tournament was archived after the early check; answer 423 like that check."""
+def _unauthorized():
+    """No such token, or one that was revoked or expired since."""
+    return _Refused(401, "unauthorized")
 
 
-def _json(status_code, **body):
-    return JsonResponse(body, status=status_code)
+def _invalid(errors):
+    return _Refused(422, "invalid", errors=errors)
 
 
-def _authenticate(request):
-    """``(token, None)``, or ``(None, response)`` for a rate-limited or unauthenticated call.
+@method_decorator(csrf_exempt, name="dispatch")
+class _RefereeAPIView(View):
+    """Answers what a handler refuses.
+
+    The ``@ratelimit`` decorators stay on each handler: their default group is the function they
+    decorate, so on a shared method all endpoints would use up one allowance.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        try:
+            return super().dispatch(request, *args, **kwargs)
+        except _Refused as exc:
+            return JsonResponse(exc.body, status=exc.status)
+        except TournamentArchived:
+            return JsonResponse({"ok": False, "reason": "archived"}, status=423)
+
+
+def _authenticate(request) -> MatchCapabilityToken:
+    """The live token of the call.
 
     The rate-limit check comes first: the ``@ratelimit`` decorators on each handler have
     already set ``request.limited``, and a limited caller must not reach the token lookup.
     """
     if getattr(request, "limited", False):
-        return None, _json(429, ok=False, reason="rate_limited")
+        raise _Refused(429, "rate_limited")
     token = authenticate_capability_token(request)
     if token is None:
-        return None, _json(401, ok=False, reason="unauthorized")
-    return token, None
+        raise _unauthorized()
+    return token
 
 
 def _lock_token(token):
@@ -130,12 +151,11 @@ class _Submission:
     actual_modules: dict
     # Optional device clock; not part of the request hash, so a retry with another clock replays.
     device_submitted_at: datetime.datetime | None = None
-    # Optional ids of the teams the comment is about (#141); part of the request hash when given.
+    # Optional ids of the teams the comment is about; part of the request hash when given.
     comment_teams: tuple = ()
 
     @classmethod
-    def parse(cls, body):
-        """``(submission, errors)``; ``submission`` is None when there are errors."""
+    def parse(cls, body) -> _Submission:
         errors = {}
         home, away, version, comment = parse_score_fields(body, errors)
         idem = body.get("idempotency_key")
@@ -159,7 +179,7 @@ class _Submission:
             parse_actual_modules(body["actual_modules"]) if present else {"home": [], "away": []}
         )
         if errors:
-            return None, errors
+            raise _invalid(errors)
         return cls(
             home=home,
             away=away,
@@ -172,7 +192,7 @@ class _Submission:
             actual_modules=modules,
             device_submitted_at=parse_device_time(body.get("device_submitted_at")),
             comment_teams=tuple(teams),
-        ), errors
+        )
 
     @property
     def request_hash(self):
@@ -229,12 +249,12 @@ def _team_module_macs(team):
         return []
     by_robot = {}
     for mac, number in (
-        Module.objects.filter(robot__team=team, robot__number__lte=robots_per_team(profile))
+        Module.objects.filter(robot__team=team, robot__number__lte=profile.robots_per_team)
         .order_by("robot__number", "mac_address")
         .values_list("mac_address", "robot__number")
     ):
         by_robot.setdefault(number, mac)
-    return [by_robot.get(n, "") for n in range(1, robots_per_team(profile) + 1)]
+    return [by_robot.get(n, "") for n in range(1, profile.robots_per_team + 1)]
 
 
 def _checklist_payload(inspection):
@@ -268,7 +288,7 @@ def _match_payload(match):
     timing = effective_match_timing(match)
     clearances = KIND.clearances([match])
     payload = {"match_code": match.code, "match_number": match.number}
-    notes = list(referee_notes(match).values_list("team_id", "note"))
+    notes = list(confirmed_notes(KIND, match).values_list("team_id", "note"))
     mode = None
     # Every per-side key is always present; an unresolved placeholder side is empty/"missing".
     for side in ("home", "away"):
@@ -326,19 +346,14 @@ def _match_payload(match):
     return payload
 
 
-@method_decorator(csrf_exempt, name="dispatch")
-class MatchDetailAPIView(View):
+class MatchDetailAPIView(_RefereeAPIView):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="GET", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="GET", block=False))
     def get(self, request):
-        token, refusal = _authenticate(request)
-        if refusal is not None:
-            return refusal
-        return _json(200, ok=True, **_match_payload(token.match))
+        return JsonResponse({"ok": True, **_match_payload(_authenticate(request).match)})
 
 
-@method_decorator(csrf_exempt, name="dispatch")
-class MatchConditionsAPIView(View):
+class MatchConditionsAPIView(_RefereeAPIView):
     """Confirm open inspection conditions of this match's teams before kick-off.
 
     Body: ``{"conditions": [id, ...]}`` (ids from ``*_inspection_conditions``). Unknown ids,
@@ -349,48 +364,35 @@ class MatchConditionsAPIView(View):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="POST", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
     def post(self, request):
-        token, refusal = _authenticate(request)
-        if refusal is not None:
-            return refusal
+        token = _authenticate(request)
         body = parse_json_body(request)
         ids = body.get("conditions") if isinstance(body, dict) else None
         if not isinstance(ids, list) or not all(
             isinstance(i, int) and not isinstance(i, bool) for i in ids
         ):
-            return invalid_response({"conditions": ["must be a list of ids"]})
+            raise _invalid({"conditions": ["must be a list of ids"]})
         match = token.match
         marker = {"via_token": {"id": token.pk, "match": match.code}}
-        try:
-            with (
-                audit_context(actor=token.created_by, additional_data=marker),
-                transaction.atomic(),
-            ):
-                lock_tournament(match.stage.league.tournament_id)
-                if _lock_token(token).revoked_at is not None:
-                    return _json(401, ok=False, reason="unauthorized")
-                match.refresh_from_db()
-                if match.status != Match.Status.SCHEDULED:
-                    return _json(409, ok=False, reason="terminal")
-                confirmed = KIND.confirm_conditions(match, ids, user=token.created_by, via="app")
-        except TournamentArchived:
-            return _json(423, ok=False, reason="archived")
-        return _json(200, ok=True, confirmed=confirmed, **_block_payload(match))
+        with audit_context(actor=token.created_by, additional_data=marker), transaction.atomic():
+            lock_tournament(match.stage.league.tournament_id)
+            if _lock_token(token).revoked_at is not None:
+                raise _unauthorized()
+            match.refresh_from_db()
+            if match.status != Match.Status.SCHEDULED:
+                raise _Refused(409, "terminal")
+            confirmed = KIND.confirm_conditions(match, ids, user=token.created_by, via="app")
+        return JsonResponse({"ok": True, "confirmed": confirmed, **_block_payload(match)})
 
 
-@method_decorator(csrf_exempt, name="dispatch")
-class MatchResultAPIView(View):
+class MatchResultAPIView(_RefereeAPIView):
     @method_decorator(ratelimit(key=client_ip, rate=ADDRESS_RATE, method="POST", block=False))
     @method_decorator(ratelimit(key=capability_token_key, rate="120/h", method="POST", block=False))
     def post(self, request):
-        token, refusal = _authenticate(request)
-        if refusal is not None:
-            return refusal
+        token = _authenticate(request)
         body = parse_json_body(request)
         if body is None:
-            return invalid_response({"__all__": ["malformed body"]})
-        sub, errors = _Submission.parse(body)
-        if errors:
-            return invalid_response(errors)
+            raise _invalid({"__all__": ["malformed body"]})
+        sub = _Submission.parse(body)
         # Every write of the submission (the result, propagated bracket placeholders,
         # reconciled module MACs) names the link it came through: the actor alone is
         # ``token.created_by``, the same as a web-UI edit by the token's issuer.
@@ -401,13 +403,8 @@ class MatchResultAPIView(View):
             "context": "gameplay",
             "context_match": {"id": token.match_id, "code": token.match.code},
         }
-        try:
-            with audit_context(actor=token.created_by, additional_data=marker):
-                return self._submit(token, sub)
-        except _TokenRefused:
-            return _json(401, ok=False, reason="unauthorized")
-        except _Archived:
-            return _json(423, ok=False, reason="archived")
+        with audit_context(actor=token.created_by, additional_data=marker):
+            return self._submit(token, sub)
 
     def _submit(self, token, sub):
         replay = self._replay_response(token, sub)
@@ -417,20 +414,19 @@ class MatchResultAPIView(View):
         # Replays above still answer: they report a write that landed before the archive.
         # Fast path only; ``_commit`` re-checks under the tournament row lock.
         if token.match.stage.league.tournament.is_archived:
-            return _json(423, ok=False, reason="archived")
+            raise TournamentArchived(token.match.stage.league.tournament)
 
         # Past here is NEW work, so a spent token must be refused before the CAS:
         # otherwise a consumed token with a fresh key could overwrite a reopened match.
         # ``consumed_at`` was just re-read by the replay check above.
         if token.consumed_at is not None:
             current = Match.objects.get(pk=token.match_id)
-            return _json(409, ok=False, reason="consumed", current=current_state(current))
+            raise _Refused(409, "consumed", current=current_state(current))
 
         match = token.match
         # Decided elsewhere, whatever the payload holds; unless it is our own unrecorded write.
         if match.status != Match.Status.SCHEDULED:
-            response = self._recover_after_cas_miss(token, match, sub)
-            return response if response is not None else self._classify_failure(match)
+            return self._recover_after_cas_miss(token, match, sub) or self._refuse(match)
         # Informational only: the app may still send a score for a blocked robot's team.
         warning = block_message(KIND.block(match))
         payload = completion_payload(
@@ -444,21 +440,21 @@ class MatchResultAPIView(View):
             away_confirmed=sub.away_confirmed,
             device_submitted_at=sub.device_submitted_at,
         )
-        model_errors = shadow_validate_match_payload(match, payload)
-        if model_errors:
-            return invalid_response({k: list(v) for k, v in model_errors.items()})
-
-        if self._commit(match, payload, sub.version, token):
+        try:
+            committed = self._commit(match, payload, sub.version, token)
+        except InvalidResult as exc:
+            raise _invalid(exc.errors) from exc
+        if committed:
             response = self._finalize(token, match, sub, warning)
         else:
             response = self._recover_after_cas_miss(token, match, sub)
-        return response if response is not None else self._classify_failure(match)
+        return response or self._refuse(match)
 
     def _replay_response(self, token, sub):
         """Stored response for a same-key replay; 409 for a same-key different payload.
 
         Decided under the token row lock, which the revoke view also takes: a revocation
-        that committed first is always seen (``_TokenRefused``, stored replays included).
+        that committed first is always seen (a 401, stored replays included).
         One landing after this decision is indistinguishable from one arriving with the
         response already on the wire. Also refreshes ``token``'s liveness fields.
         """
@@ -467,12 +463,12 @@ class MatchResultAPIView(View):
             for field in ("consumed_at", "revoked_at", "expires_at"):
                 setattr(token, field, getattr(locked, field))
             if not token.is_live():
-                raise _TokenRefused
+                raise _unauthorized()
             prior = ResultSubmission.objects.filter(token=token, idempotency_key=sub.idem).first()
         if prior is None:
             return None
         if not sub.is_compatible_replay(prior):
-            return _json(409, ok=False, reason="idempotency_key_reused")
+            raise _Refused(409, "idempotency_key_reused")
         IDEMPOTENCY_REPLAYS.inc()
         return JsonResponse(prior.response_body, status=prior.response_status)
 
@@ -483,30 +479,21 @@ class MatchResultAPIView(View):
         # row lock serialises the CAS with TournamentArchiveView the same way; it is taken
         # first, as the tournament delete cascade does, so the two cannot deadlock.
         with transaction.atomic():
-            try:
-                lock_tournament(match.stage.league.tournament_id)
-            except TournamentArchived as exc:
-                raise _Archived from exc
+            lock_tournament(match.stage.league.tournament_id)
             if _lock_token(token).revoked_at is not None:
-                raise _TokenRefused
-            return commit_match_result_cas(
-                match=match,
-                payload=payload,
-                submitted_version=version,
-                actor=token.created_by,
-                extra_filters=SCHEDULED_WITH_TEAMS,
-            )
+                raise _unauthorized()
+            return commit_result(match, payload, version=version, actor=token.created_by)
 
     def _finalize(self, token, match, sub, warning=""):
         """Propagate, consume the token and record the reply; None if consumed concurrently."""
-        propagation_failed = not resolve_downstream_placeholders_best_effort(
-            match, actor=token.created_by, expected_feeder_version=match.version
-        )
-        auto_pair_next_round(match, actor=token.created_by)
-        out = result_body(match, propagation_failed, confirmations=True)
+        out = {
+            **result_body(match, follow_up(match, actor=token.created_by)),
+            "home_confirmed": match.home_confirmed,
+            "away_confirmed": match.away_confirmed,
+        }
         if warning:
             out["inspection_warning"] = warning
-        # Advisory only (#433): the result is already saved; the app may show these to the referee.
+        # Advisory only: the result is already saved; the app may show these to the referee.
         # The API takes no points, so the saved points are always the scheme's own and only
         # ``at_cap`` can fire here; ``points_mismatch`` is for hand-awarded results on the desk.
         out["warnings"] = result_warnings(
@@ -516,12 +503,12 @@ class MatchResultAPIView(View):
             match.home_points,
             match.away_points,
         )
-        recorded = self._record(token, sub.idem, sub.request_hash, 200, out)
+        recorded = self._record(token, sub.idem, sub.request_hash, out)
         if recorded is None:
             return None
         submission, replayed = recorded
         if not sub.is_compatible_replay(submission):
-            return _json(409, ok=False, reason="idempotency_key_reused")
+            raise _Refused(409, "idempotency_key_reused")
         if sub.actual_modules_present:
             try_reconcile_actual_modules(match, submission, sub.actual_modules)
         if replayed:
@@ -546,24 +533,20 @@ class MatchResultAPIView(View):
                 lock_tournament(current.stage.league.tournament_id, refuse_archived=False)
                 locked = _lock_token(token)
                 if locked.revoked_at is not None:
-                    raise _TokenRefused
+                    raise _unauthorized()
                 if locked.consumed_at is None:
                     return self._finalize(token, current, sub)
         return None
 
-    def _classify_failure(self, match):
+    def _refuse(self, match):
         current = Match.objects.get(pk=match.pk)
         state = current_state(current)
         if current.status != Match.Status.SCHEDULED:
-            return _json(
-                409,
-                ok=False,
-                reason="terminal",
-                current={**state, "reported_by": current.reported_by_id},
-            )
-        return _json(409, ok=False, reason="conflict", current=state)
+            state["reported_by"] = current.reported_by_id
+            raise _Refused(409, "terminal", current=state)
+        raise _Refused(409, "conflict", current=state)
 
-    def _record(self, token, idem, req_hash, status, out):
+    def _record(self, token, idem, req_hash, out):
         """Consume the token at most once and store the reply, under a token row lock.
 
         ``(submission, replayed)`` for a new result or same-key replay, or None
@@ -571,31 +554,21 @@ class MatchResultAPIView(View):
         callers either just won the commit against it (the accepted result is recorded, the
         revocation governs later use) or hold the token lock since checking it.
         """
-        try:
-            with transaction.atomic():
-                locked = _lock_token(token)
-                if locked.consumed_at is not None:
-                    existing = ResultSubmission.objects.filter(
-                        token=token, idempotency_key=idem
-                    ).first()
-                    if existing is None:
-                        return None
-                    return existing, True
-                locked.consumed_at = timezone.now()
-                locked.save(update_fields=["consumed_at"])
-                token.consumed_at = locked.consumed_at
-                submission = ResultSubmission.objects.create(
-                    token=token,
-                    idempotency_key=idem,
-                    request_hash=req_hash,
-                    response_status=status,
-                    response_body=out,
-                )
-            return submission, False
-        except IntegrityError:
-            # Same-key race the lock did not serialise (SQLite): return the winner's
-            # reply; any other integrity error is re-raised rather than masked.
-            winner = ResultSubmission.objects.filter(token=token, idempotency_key=idem).first()
-            if winner is not None:
-                return winner, True
-            raise
+        with transaction.atomic():
+            locked = _lock_token(token)
+            if locked.consumed_at is not None:
+                existing = ResultSubmission.objects.filter(
+                    token=token, idempotency_key=idem
+                ).first()
+                return None if existing is None else (existing, True)
+            locked.consumed_at = timezone.now()
+            locked.save(update_fields=["consumed_at"])
+            token.consumed_at = locked.consumed_at
+            submission = ResultSubmission.objects.create(
+                token=token,
+                idempotency_key=idem,
+                request_hash=req_hash,
+                response_status=200,
+                response_body=out,
+            )
+        return submission, False

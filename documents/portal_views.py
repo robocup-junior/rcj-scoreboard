@@ -112,7 +112,7 @@ class DocumentFormView(TeamPortalMixin, View):
     template_name = "portal/document.html"
 
     def _config(self):
-        return get_object_or_404(items_for_team(self.team, on=True), pk=self.kwargs["pk"])
+        return get_object_or_404(items_for_team(self.team), pk=self.kwargs["pk"])
 
     def _portal_url(self, name):
         kwargs = {

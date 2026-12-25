@@ -8,7 +8,6 @@ from soccer.catigoal.client import RawFeed
 from soccer.catigoal.dto import parse_feed
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "catigoal"
-SLUGS = ["RCJI25", "RCJE26", "RCJE2025"]
 
 
 def load_payload(slug, resource):
@@ -47,9 +46,7 @@ def raw_feed(slug, *, full=False, keep=(), edit_matches=None, edit_leagues=None)
     for edit, payload in ((edit_matches, matches), (edit_leagues, leagues)):
         if edit:
             edit(payload)
-    return RawFeed(
-        slug=slug, base_url="https://catigoal.com", matches_payload=matches, leagues_payload=leagues
-    )
+    return RawFeed(slug=slug, matches_payload=matches, leagues_payload=leagues)
 
 
 def feed(slug, **edits):

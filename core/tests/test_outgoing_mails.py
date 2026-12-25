@@ -5,6 +5,7 @@ import json
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
@@ -137,30 +138,6 @@ def test_the_page_lists_what_will_go_out_and_what_went_out_and_the_filters_narro
 
 def test_the_host_acts_on_waiting_rows_held_changes_and_scheduled_mailings(world):
     """Every row action of the page in one world; each asks first and changes nothing on the GET."""
-    from django.conf import settings
-
-    # rewrite links to this server on waiting rows (mail that went out is history)
-    old = settings.MAIL_TEST_BASE_URL
-    waiting = stored(
-        world,
-        kind="compose",
-        html_body=f'<a href="{old}/t/x/">open</a>',
-        plain_body=f"{old}/t/x/",
-        click_map={"k": f"{old}/t/x/"},
-    )
-    sent = stored(world, status="sent", html_body=f'<a href="{old}/y/">y</a>')
-    confirm = world.client.get(world.act, {"row": "all", "do": "rewrite_links"}).content.decode()
-    assert "1 waiting message" in confirm and old in confirm
-    waiting.refresh_from_db()
-    assert old in waiting.html_body  # asking changes nothing
-    world.client.post(world.act, {"row": "all", "do": "rewrite_links"})
-    waiting.refresh_from_db()
-    sent.refresh_from_db()
-    assert old not in waiting.html_body and "http://testserver/t/x/" in waiting.html_body
-    assert waiting.click_map["k"] == "http://testserver/t/x/"
-    assert old in sent.html_body
-    assert LogEntry.objects.filter(object_pk=str(waiting.pk), actor=world.host).exists()
-
     # don't send: asks first, drops with an audit entry
     row = stored(world, to_email="drop@example.test", subject="Poster reminder")
     key = f"mail-{row.pk}"
@@ -224,6 +201,23 @@ def test_the_host_acts_on_waiting_rows_held_changes_and_scheduled_mailings(world
         world.client.post(world.act, {"row": "held-h2@example.test", "do": "send_now"})
     row = OutboundEmail.objects.get(to_email="h2@example.test", kind="change")
     assert row.status == "queued" and row.send_after <= timezone.now()
+
+
+def test_send_now_on_a_scheduled_message_says_queued_only_when_it_queued_one(world):
+    for recipients, level in (
+        ([{"email": "a@example.test", "team_id": None}], "success"),
+        ([], "warning"),
+    ):
+        mailing = a_draft(
+            world,
+            status="scheduled",
+            send_at=world.now + dt.timedelta(hours=3),
+            fixed_recipients=recipients,
+        )
+        done = world.client.post(world.act, {"row": f"mailing-{mailing.pk}", "do": "send_now"})
+        *_, said = get_messages(done.wsgi_request)  # the earlier one is still unread
+        assert said.level_tag == level, said.message
+        assert mailing.emails.count() == len(recipients)
 
 
 def test_a_committee_and_a_viewer_see_and_do_less_than_the_host(client, world):

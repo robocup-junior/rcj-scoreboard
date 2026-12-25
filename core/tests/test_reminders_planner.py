@@ -76,7 +76,7 @@ def test_the_rules_the_seed_the_wildcard_and_a_shift_rule_resolve_as_decided(wor
     ReminderRule.objects.filter(tournament=world.tournament, category="lunch").update(
         reminders=[{"before": 10}], updated_at=timezone.now()
     )
-    reminders.restore_suggested(world.tournament)
+    reminders.seed(world.tournament, overwrite=True)
     rules = reminders.load_rules(world.tournament)
     assert [e["before"] for e in reminders.resolve(rules, reminders.Target(category="x"))] == [30]
     assert reminders.resolve(rules, reminders.Target(category="lunch")) == []

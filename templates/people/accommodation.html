@@ -74,17 +74,17 @@
             {% if row.by and row.at %}<div><small class="text-muted">{{ row.by.get_full_name|default:row.by.email }}, {{ row.at|date:"j M" }}</small></div>{% endif %}
           </td>
           <td class="text-end stack-actions" data-label="">
-            {% if row.can_confirm %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Confirm</a>{% endif %}
-            {% if row.can_change %}<a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Change</a>{% endif %}
-            {% if row.can_decline or row.can_undo or row.can_confirm_change %}
+            {% if "confirm" in row.moves %}<a class="btn btn-sm btn-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Confirm</a>{% endif %}
+            {% if "change" in row.moves %}<a class="btn btn-sm btn-outline-primary" href="{% url 'tournament:accommodation_confirm' slug=tournament.slug pk=bed.person.pk %}">Change</a>{% endif %}
+            {% if "decline" in row.moves or "undo" in row.moves or "confirm_change" in row.moves %}
             <form method="post" class="d-inline">
               {% csrf_token %}
               <input type="hidden" name="request" value="{{ bed.pk }}">
               <input type="hidden" name="token" value="{{ row.token }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              {% if row.can_confirm_change %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
-              {% if row.can_decline %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
-              {% if row.can_undo %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
+              {% if "confirm_change" in row.moves %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
+              {% if "decline" in row.moves %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
+              {% if "undo" in row.moves %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
             </form>
             {% endif %}
           </td>

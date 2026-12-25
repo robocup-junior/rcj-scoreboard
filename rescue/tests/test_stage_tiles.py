@@ -17,6 +17,7 @@ from rescue.league_provisioning import provision_rescue_league
 from rescue.maps.tile_library import library, stage_tiles
 from rescue.models import RescueTileDesign
 from rescue.rules.models import RescueRuleSet, RescueStageRules
+from rescue.stage_library import Plan
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import _rescue_league, _run_stage
@@ -59,7 +60,11 @@ def main_stage(tournament, abbrev="RL", kind="line"):
 
 
 def mine(stage):
-    return stage_tiles.rows(stage)
+    return library.LIBRARY.rows(stage)
+
+
+def plan(stage, label):
+    return library.LIBRARY.plan(stage, stage_tiles.with_labels(library.LIBRARY.rows(), [label]))
 
 
 def names(stage):
@@ -139,13 +144,13 @@ def test_a_rule_change_makes_links_to_missing_inputs_none_and_later_changes_add_
     assert len(entries(RescueStageRules, changes__has_key="tiles")) == len(changes)
 
     # a tile copied in under rules made from scratch arrives without links
-    found = stage_tiles.plan(stage, ["Later"], [])
-    stage_tiles.apply(stage, found, "Later")
+    found = plan(stage, "Later")
+    library.LIBRARY.apply(stage, found)
     copy = mine(stage).get(name="Late")
     assert (copy.links, copy.lost_links) == ([], GAP)
 
     before = list(mine(stage).values_list("pk", "name"))
-    for site in library.library_rows():  # the library moves on: no tile is added or removed
+    for site in library.LIBRARY.rows():  # the library moves on: no tile is added or removed
         site.name = f"Renamed {site.pk}"
         site.save()
     assert list(mine(stage).values_list("pk", "name")) == before
@@ -166,21 +171,21 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
     two.name = "Dos"
     two.save()
     new = site_tile("Four", [LINE])
-    found = stage_tiles.plan(stage, [LINE], [])
+    found = plan(stage, LINE)
     logged = entries(RescueTileDesign).count()
-    assert (found.add, [c.name for c, _ in found.refresh], found.kept) == (
+    assert (found.add, [c.name for c in found.refresh], found.kept) == (
         [new],
         ["One"],
         [two_copy],
     )
-    done = stage_tiles.apply(stage, found, LINE)
+    done = library.LIBRARY.apply(stage, found)
     assert done == "1 added, 1 updated, 1 kept with their edits."
     assert names(stage) == ["Four", "Mine", "Three", "Uno"]
     assert not mine(stage).get(name="Uno").edited and mine(stage).get(name="Three").source == three
-    assert stage_tiles.plan(stage, [LINE], []).changes == 0
+    assert not plan(stage, LINE)
     # only the labels filtered: another label
-    assert stage_tiles.plan(stage, ["Other"], []).add == [other]
-    assert stage_tiles.plan(stage, ["Nothing"], []).changes == 0
+    assert plan(stage, "Other").add == [other]
+    assert not plan(stage, "Nothing")
     assert (
         entries(RescueTileDesign).count() == logged
     )  # one summary entry for the lot, not per tile
@@ -247,7 +252,7 @@ def shown(response):
 def test_the_tab_lists_the_stages_tiles_starting_on_its_label_and_an_empty_filter_shows_none(tab):
     client, stage, _map, url = tab
     response = client.get(url)
-    assert shown(response) == ["Gap", "Straight"] and response.context["plan"].changes == 0
+    assert shown(response) == ["Gap", "Straight"] and not response.context["plan"]
     assert response.context["start_label"] == LINE
     empty = client.get(url, {"label": "Other", "kind": ""})
     assert shown(empty) == [] and [t.name for t in empty.context["plan"].add] == ["Other kind"]
@@ -330,7 +335,7 @@ def test_a_tile_name_is_unique_in_the_stage_a_relinked_tile_clears_its_note_and_
         content_type="application/json",
     )
     assert preview.json()["svg"].startswith("<svg")
-    assert not library.library_rows().filter(name="Mine").exists()
+    assert not library.LIBRARY.rows().filter(name="Mine").exists()
 
 
 def test_bulk_actions_label_copy_update_and_delete_tiles_without_touching_the_library(tab):
@@ -342,7 +347,7 @@ def test_bulk_actions_label_copy_update_and_delete_tiles_without_touching_the_li
     client.post(url, {"action": "label_remove", "tiles": ids[:1], "label": "New label"})
     labels = [("New label" in t.labels) for t in mine(stage).order_by("pk")]
     assert labels == [False, True]
-    assert not [t for t in library.library_rows() if "New label" in t.labels]
+    assert not [t for t in library.LIBRARY.rows() if "New label" in t.labels]
 
     gap = mine(stage).get(name="Gap")
     client.post(url, {"action": "copy", "tiles": [gap.pk]})
@@ -360,7 +365,7 @@ def test_bulk_actions_label_copy_update_and_delete_tiles_without_touching_the_li
     before = json.loads(json.dumps(map_.definition))
     client.post(url, {"action": "delete", "tiles": [gap.pk]})
     assert names(stage) == ["Copy of Gap", "Straight"] and "Gap" in names(other)
-    assert library.library_rows().filter(name="Gap").exists()
+    assert library.LIBRARY.rows().filter(name="Gap").exists()
     map_.refresh_from_db()
     assert map_.definition == before
     assert entries(RescueTileDesign, object_pk=str(gap.pk), action=LogEntry.Action.DELETE).exists()
@@ -398,3 +403,19 @@ def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows_and_names_its_pag
         chosen = {o["key"]: o for o in context["export_options"]}[key]["variants"][scale or "1"]
         assert response.content.decode("latin-1").count("/Type /Page ") == chosen["pages"] == pages
         assert chosen["file"] in response["Content-Disposition"] and context["export_count"] == 2
+
+
+def test_the_update_plan_text_counts_joins_and_names_what_was_changed_here():
+    rows = [RescueTileDesign(name="A"), RescueTileDesign(name="B")]
+    assert Plan("tile", add=rows, refresh=rows[:1]).text("Line") == (
+        "The site library has 2 new tiles and 1 newer version for Line."
+    )
+    assert Plan("type", kept=rows[:1]).text("every group") == (
+        "A was changed here and keeps the edits."
+    )
+    assert Plan("type", add=rows[:1], kept=rows).text("X") == (
+        "The site library has 1 new type for X. A, B were changed here and keep the edits."
+    )
+    assert Plan("tile").text("every label") == (
+        "The tiles here match the site library for every label."
+    )

@@ -1,0 +1,33 @@
+{% load ui %}
+{# The "Library" card of a tournament's list: the site library's rows, each to copy once. Needs: library ({columns, rows [{row, cells, copied, copy_url, original_url}]} of core.web.library_views.library_card), param (the posted name of a row's id), label, intro, empty, is_site_admin and archived; title, action (when it is not "copy") and site_url (the site library's page, linked for site admins). #}
+{% card title=title|default:"Library" count=library.rows|length flush=True %}
+  {% if site_url and is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{{ site_url }}">Open the site library</a>{% endcard_actions %}{% endif %}
+  <p class="card-intro">{{ intro }}</p>
+  {% if library.rows %}
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-label="{{ label }}">
+      <thead><tr><th>Name</th>{% for column in library.columns %}<th>{{ column }}</th>{% endfor %}<th></th></tr></thead>
+      <tbody>
+        {% for row in library.rows %}
+        <tr>
+          <td>{{ row.row.name }}</td>
+          {% for cell in row.cells %}<td>{{ cell }}</td>{% endfor %}
+          <td class="d-flex flex-wrap gap-2">
+            {% if row.copied %}
+              <span class="muted">Copied</span>{% if row.copy_url %} <a href="{{ row.copy_url }}">Open the copy</a>{% endif %}
+            {% elif not archived %}
+              <form method="post" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="action" value="{{ action|default:'copy' }}">
+                <input type="hidden" name="{{ param }}" value="{{ row.row.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
+              </form>
+            {% endif %}
+            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% card_empty empty %}{% endif %}
+{% endcard %}

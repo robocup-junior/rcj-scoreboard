@@ -5,18 +5,23 @@
 application is deleted, whether or not a request is pending.
 """
 
+from functools import cached_property
+
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
-from django_ratelimit.core import is_ratelimited
 
 from core.activity.audit import audit_context
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.retract import ApplicationDeleteForm, RetractRequestForm
-from core.mixins import LoginRequiredVisibleMixin, archived_response
-from core.models import ApplicationMarker, PendingToast
+from core.forms.applications import ApplicationDeleteForm, RetractRequestForm
+from core.mixins import LoginRequiredVisibleMixin
+from core.models import ApplicationMarker
+from core.people.applications import person_sports
+from core.people.managers import managers
+from core.people.onsite import onsite_delete_refusal
+from core.people.referee_loss import referee_delete_loss, referee_delete_refusal
 from core.people.retract import (
     RetractRefused,
     cancel_retraction,
@@ -24,11 +29,14 @@ from core.people.retract import (
     deletion_refusal,
     request_retraction,
     retractable,
-    retraction_recipients,
     retraction_refusal,
 )
-from core.views.people import PersonDeleteView, _PersonScopedMixin
-from core.views.volunteer_form import SUBMIT_RATE, SUBMIT_RATELIMIT_GROUP
+from core.ratelimit import submit_budget_spent
+from core.roles import Cap
+from core.views.people import _PersonScopedMixin
+from core.web.crud import ConfirmDeleteView
+from core.web.toasts import toast
+from soccer.models import Referee
 
 
 class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
@@ -37,10 +45,6 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
     Shown and accepted only while the application may go (``retractable``, nothing ``helped``)."""
 
     template_name = "people/volunteer_retract.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
 
     def _back(self):
         return redirect("tournament:volunteer_form", slug=self.tournament.slug)
@@ -60,14 +64,7 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
         cancel = "cancel" in request.POST
         # A new request counts against the application form's budget; Cancel never does, so a
         # volunteer who used it up can still take a pending request back.
-        if not cancel and is_ratelimited(
-            request,
-            group=SUBMIT_RATELIMIT_GROUP,
-            key="user",
-            rate=SUBMIT_RATE,
-            method="POST",
-            increment=True,
-        ):
+        if not cancel and submit_budget_spent(request):
             messages.error(request, "You sent too many requests. Try again in an hour.")
             return self.render_to_response(self.get_context_data(form=form), status=429)
         if not cancel and not form.is_valid():
@@ -88,8 +85,6 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
         except RetractRefused as exc:
             messages.info(request, str(exc))
             return self._back()
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
         messages.success(
             request,
             "Your request to retract your application went to the organizers. They delete it; "
@@ -105,10 +100,8 @@ def _tell(person) -> None:
         f"{person.full_name} asked to retract their application to {person.tournament.name}. "
         "See their page under Volunteer applications."
     )
-    PendingToast.objects.bulk_create(
-        PendingToast(recipient=user, level=PendingToast.Level.INFO, text=text)
-        for user in retraction_recipients(person)
-    )
+    told = managers(person.tournament, Cap.VOLUNTEERS_MANAGE, *person_sports(person))
+    toast(told.exclude(pk=person.user_id), text)
 
 
 class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, TemplateView):
@@ -151,19 +144,42 @@ class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, Templ
             messages.error(request, str(exc))
             return redirect(self.url("tournament:person_edit", pk=person.pk))
         if user is not None:
-            PendingToast.objects.create(
-                recipient=user,
-                level=PendingToast.Level.INFO,
-                text=f"The organizers deleted your application to {self.tournament.name}.",
-            )
+            toast([user], f"The organizers deleted your application to {self.tournament.name}.")
         messages.success(request, f"Deleted the application of {name}.")
         return redirect(self.url("tournament:people"))
 
 
-class PersonOrApplicationDeleteView(PersonDeleteView):
+class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
     """``people/<pk>/delete/``, Everyone's row Delete: a person the organizers added, or a
     declined one, is deleted plainly; an application goes to Delete application, the one way
     an application is deleted (marker included)."""
+
+    def get_success_url(self):
+        return self.url("tournament:people")
+
+    def get_confirm_heading(self):
+        return f"Delete {self.object.full_name}?"
+
+    @cached_property
+    def _refusal(self) -> str | None:  # once per request: the refusal page asks again
+        return referee_delete_refusal(self.object) or onsite_delete_refusal(self.object)
+
+    def check_deletable(self) -> str | None:  # a referee's seat or an on-site record keeps them
+        return self._refusal
+
+    def form_valid(self, form):
+        # Their referee has no match or calendar-item seat (``check_deletable``): it goes
+        # first, as the person may not be deleted while it exists.
+        Referee.objects.filter(person=self.object).delete()
+        return super().form_valid(form)
+
+    def get_confirm_warning(self):
+        warning = (
+            "Their roles, preferences and ticked experience go with them, and with their "
+            "roles the permissions those roles gave their sign-in account."
+        )
+        loss = None if self._refusal else referee_delete_loss(self.object)
+        return f"{warning} {loss}" if loss else warning
 
     def _application(self):
         if retractable(self.person):

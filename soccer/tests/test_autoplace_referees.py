@@ -20,7 +20,7 @@ from core.tests.factories import (
 )
 from soccer.models import LeagueScheduleOverrides, MatchReferee, SoccerStageConfig
 from soccer.schedule import autoplace as scheduling
-from soccer.schedule.timing import effective_match_duration, referees_per_match_for
+from soccer.schedule.timing import effective_match_duration, referees_needed
 from soccer.tests.calendar_moves_helpers import undone
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
@@ -34,6 +34,7 @@ from soccer.tests.scheduling_helpers import (
     open_field,
     pending_match,
     slot_25,
+    with_referees,
 )
 from tests.audit_guard import unlogged_writes
 
@@ -112,7 +113,7 @@ def test_only_a_referee_who_may_and_can_take_the_match_is_given_it(tournament, l
             match = pending_match(stage)
             disqualify(preferred, match)
 
-            report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+            report = scheduling.autoplace_stage(with_referees(stage, 1))
 
             assert report.placed_count == 1, disqualify.__name__
             assert _assigned(match) == [fallback.pk], disqualify.__name__
@@ -122,7 +123,7 @@ def test_only_a_referee_who_may_and_can_take_the_match_is_given_it(tournament, l
         _inactive(preferred, match)
         _inactive(fallback, match)
 
-        report = scheduling.autoplace_stage(stage, n_referees_per_match=1)
+        report = scheduling.autoplace_stage(with_referees(stage, 1))
 
         assert report.placed_count == 1 and report.unplaced == []
         assert [p.match for p in report.understaffed] == [match]
@@ -210,18 +211,15 @@ def test_the_number_of_referees_per_match(tournament, league, stage):
     with undone():
         template.referees_per_match = 2
         template.save()
-        assert referees_per_match_for(stage) == (2, "tournament")
+        assert referees_needed(stage) == 2
         SoccerStageConfig.objects.update_or_create(stage=stage, defaults={"rr_legs": 1})
         with unlogged_writes("test data: the stage asks for no referees"):
             SoccerStageConfig.objects.filter(stage=stage).update(referees_per_match=0)
-        assert referees_per_match_for(stage) == (0, "stage")
+        assert referees_needed(stage) == 0
         match = pending_match(stage)
         assert scheduling.predict_autoplace(stage).placed[0].assignments == []
         assert scheduling.autoplace_stage(stage).placed_count == 1  # no referees needed or booked
         assert not MatchReferee.objects.filter(match=match).exists()
-    for n in (6, -1):
-        with pytest.raises(ValueError, match="between 0 and 5"):
-            scheduling.autoplace_stage(stage, n_referees_per_match=n)
 
 
 @pytest.mark.sweep
@@ -243,7 +241,7 @@ def test_every_assignment_of_a_busy_day_respects_every_referee_rule(tournament, 
     for home, away in itertools.combinations(range(4), 2):
         pending_match(stage, home_team=teams[home], away_team=teams[away])
 
-    report = scheduling.autoplace_stage(stage, n_referees_per_match=2)
+    report = scheduling.autoplace_stage(with_referees(stage, 2))
 
     assert report.placed_count > 0
     rows = list(MatchReferee.objects.filter(match__stage=stage).select_related("match"))

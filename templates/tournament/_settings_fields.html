@@ -3,7 +3,7 @@
   Basics, Dates and hours, Start from (create only), Setup options and People. Create, edit and the
   organizer-request review all lay their form out with this, so they show the same settings.
   The Setup options card marks each option "default" or "changed" (js/setup_options.js). The Slot manager season shows only while
-  People come from is Slot manager (js/reveal_when.js; without the script it is always shown).
+  People come from is Slot manager (static/js/page_behaviours.js; without the script it is always shown).
 {% endcomment %}
 {% load static ui %}
 <link rel="stylesheet" href="{% static 'css/tournament_settings.css' %}">
@@ -62,4 +62,3 @@
 {% endfor %}
 </div>
 <script src="{% static 'js/setup_options.js' %}" defer></script>
-<script src="{% static 'js/reveal_when.js' %}" defer></script>

@@ -3,13 +3,9 @@
 import pytest
 
 from core.models import StageRound
-from soccer.fixtures import (
-    FixtureGenerationError,
-    StaleProposal,
-    commit_proposal,
-    generate_fixtures,
-    plan_fixtures,
-)
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
+from soccer.fixtures.proposal import StaleProposal
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -50,22 +46,24 @@ def test_planning_writes_nothing_the_fingerprint_guards_the_roster_and_committin
         assert not StageRound.objects.filter(stage=stage).exists()
         assert not stage.entries.filter(frozen_at__isnull=False).exists()
 
-    plan_fixtures(stage)
+    review_fixtures(stage)
     untouched()
-    fingerprint = plan_fixtures(stage).fingerprint()
-    assert fingerprint == plan_fixtures(stage).fingerprint()  # stable for unchanged input
+    fingerprint = review_fixtures(stage).proposal.fingerprint()
+    assert (
+        fingerprint == review_fixtures(stage).proposal.fingerprint()
+    )  # stable for unchanged input
 
     # A changed roster makes the fingerprint stale and writes nothing.
     entry = stage.entries.order_by("pk").first()
     entry.seed = 99
     entry.save(update_fields=["seed"])
-    assert plan_fixtures(stage).fingerprint() != fingerprint
+    assert review_fixtures(stage).proposal.fingerprint() != fingerprint
     with pytest.raises(StaleProposal):
         generate_fixtures(stage, fingerprint=fingerprint)
     untouched()
 
     # Committing the plan creates exactly what it listed.
-    proposal = plan_fixtures(stage)
+    proposal = review_fixtures(stage).proposal
     planned = [
         (
             m.sequence,
@@ -75,7 +73,7 @@ def test_planning_writes_nothing_the_fingerprint_guards_the_roster_and_committin
         )
         for m in proposal.matches
     ]
-    commit_proposal(stage, fingerprint=proposal.fingerprint())
+    generate_fixtures(stage, fingerprint=proposal.fingerprint())
     assert _stored(stage) == planned
     if stage_type != STAGE_TYPE_SINGLE_ELIM:
         assert stage.entries.filter(frozen_at__isnull=False).count() == 5
@@ -102,13 +100,13 @@ def _format_stage(knockout_format, size, teams, third):
 def test_each_knockout_format_previews_what_it_commits_and_refuses_teams_that_do_not_fit():
     for case, (knockout_format, size, teams, third, labels) in FORMATS.items():
         stage = _format_stage(knockout_format, size, teams, third)
-        proposal = plan_fixtures(stage)
+        proposal = review_fixtures(stage).proposal
         assert [m.code.rpartition(":")[2] for m in proposal.matches] == labels, case
         planned = [
             (m.code, proposal.team_at(m.home_seat), proposal.team_at(m.away_seat))
             for m in proposal.matches
         ]
-        committed = commit_proposal(stage, fingerprint=proposal.fingerprint())
+        committed = generate_fixtures(stage, fingerprint=proposal.fingerprint())
         assert planned == [(m.code, m.home_team, m.away_team) for m in committed], case
         assert [m.home_placeholder for m in proposal.matches] == [
             m.home_placeholder for m in committed
@@ -131,4 +129,4 @@ def test_each_knockout_format_previews_what_it_commits_and_refuses_teams_that_do
     ]:
         stage = _format_stage(knockout_format, size, teams, True)
         with pytest.raises(FixtureGenerationError, match=message):
-            plan_fixtures(stage)
+            review_fixtures(stage)

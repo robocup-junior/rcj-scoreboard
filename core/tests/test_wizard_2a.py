@@ -5,7 +5,7 @@ import pytest
 from django.urls import reverse
 
 from core.fields import setup as field_setup
-from core.setup import setup_templates, wizard
+from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import FieldFactory, LeagueFactory, TeamFactory
 from tests.helpers import join_settings_token
@@ -19,7 +19,7 @@ def _url(name, tournament, **kwargs):
 
 @pytest.fixture
 def started(tournament):
-    apply_template(tournament, setup_templates.load("rcj-standard"))
+    apply_template(tournament)
     wizard.enable(tournament, steps={"basics": wizard.DONE})
     return tournament
 
@@ -167,9 +167,9 @@ def test_a_series_is_checked_saved_and_edited_not_repeated(host_client, started)
     assert league.stages.count() == 3
     html = host_client.get(_url("stage_series", started)).content.decode()
     _first, places, finals = html.split("data-stage-row")[1:4]  # the page's script names it too
-    assert "data-intake>" in places and 'data-for="knockout" hidden>' in places
+    assert "data-intake>" in places and 'data-reveal-value="knockout" hidden>' in places
     assert 'name="s.SV.1.n" type="number" min="1" value="6"' in places
-    assert "data-intake hidden>" in finals and 'data-for="knockout">' in finals
+    assert "data-intake hidden>" in finals and 'data-reveal-value="knockout">' in finals
     assert 'name="s.SV.2.n" type="number" min="1" value=""' in finals
 
     # Saving creates the stages and the fixtures; saving the same page again edits, never repeats.
@@ -218,7 +218,7 @@ def test_the_follow_ups_keep_the_to_dos_and_the_cursor_coherent(host_client, sta
 
     def keys(staff=None):
         ctx = TodoContext.load(started, staff=staff)
-        grouped = tournament_todo(started, staff=staff, ctx=ctx)
+        grouped = tournament_todo(ctx)
         return {item.key for items in grouped.values() for item in items}
 
     # League to-dos covered by a wizard step show once.

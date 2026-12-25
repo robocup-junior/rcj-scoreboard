@@ -24,24 +24,28 @@ from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
 from core.forms.accommodation import VolunteerAccommodationForm
-from core.forms.volunteer import VolunteerRoleForm
+from core.forms.roles import VolunteerRoleForm
 from core.models import OutboundEmail, Tournament
 from core.people.accommodation import (
     MAX_FILES,
-    ROLE_BLOCK,
-    Ledger,
-    NeedsConfirm,
-    Refused,
-    confirm,
     confirm_side,
-    decline,
     night_label,
     offered_nights,
     prefilled_nights,
     save_request,
-    send_back,
+)
+from core.people.accommodation_beds import (
+    ROLE_BLOCK,
+    Ledger,
     set_block,
     to_confirm,
+)
+from core.people.accommodation_decisions import (
+    NeedsConfirm,
+    Refused,
+    confirm,
+    decline,
+    send_back,
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
@@ -52,7 +56,7 @@ from core.people.retention import blank_unretained_people
 from core.people.service import give_role, permission_role, referee_role, take_role
 from core.scopes import staff_snapshot
 from core.setup.copy_tournament import copy_setup
-from core.setup.todo import tournament_todo
+from core.setup.todo import TodoContext, tournament_todo
 from core.tests.factories import (
     PersonFactory,
     RoleFactory,
@@ -194,7 +198,7 @@ def test_only_confirmed_requests_hold_beds_and_one_sides_yes_is_enough(tour, eve
 
         ledger = Ledger(tour)
 
-        assert (ledger.taken[everyone.pk, night], ledger.total[night]) == (held, held), mode
+        assert (ledger.taken[everyone.pk, night], ledger.taken[None, night]) == (held, held), mode
 
 
 def _soccer(tour):
@@ -362,7 +366,7 @@ def _block_items(tour, user):
     staff = staff_snapshot(user, tour)
     return {
         item.key: item
-        for items in tournament_todo(tour, staff=staff, user=user).values()
+        for items in tournament_todo(TodoContext.load(tour, staff=staff, user=user)).values()
         for item in items
         if item.key.startswith("volunteers:blocks:")
     }
@@ -597,7 +601,6 @@ def test_a_request_holds_at_most_ten_files_and_one_removal_frees_one_slot(tour, 
 
 @pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 @pytest.mark.usefixtures("media")
 def test_two_uploads_cannot_both_take_the_last_slot(tour):
     """Two database connections need real commits and a database flush after the race."""
@@ -655,6 +658,36 @@ def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
         client.post(url, {"nights": _keys(tour)[:1]})
     assert not AccommodationRequest.objects.filter(person=owner).exists()
     assert not stored.exists()
+
+
+def test_a_request_saved_or_decided_since_the_page_was_opened_is_not_overwritten(tour, host):
+    person = _accepted(tour)
+    client, url = signed_in(person.user), _url(tour, "volunteer_accommodation")
+
+    def opened():
+        return client.get(url).context["form"]["token"].value()
+
+    data = {"need_bed": "on", "nights": _keys(tour)[:1]}
+    first = opened()
+    assert client.post(url, data | {"token": first, "note": "Late train"}).status_code == 302
+    later = opened()
+    bed = AccommodationRequest.objects.get(person=person)
+    confirm(bed, side=Side.LOCAL, by=host)
+
+    for token in (first, later):  # before the first save, and before the decision
+        for change in ({"note": "Typed here"}, {"need_bed": ""}):
+            response = client.post(url, data | {"token": token, "note": "Typed here"} | change)
+            assert response.status_code == 409
+            assert response.context["form"]["note"].value() == "Typed here"
+            assert response.context["form"]["token"].value() == token
+    bed.refresh_from_db()
+    assert (bed.state, bed.note) == (State.CONFIRMED, "Late train")
+
+    # A request withdrawn meanwhile is not asked again by an older tab.
+    kept = opened()
+    client.post(url, {"token": kept})
+    assert client.post(url, data | {"token": kept}).status_code == 409
+    assert not AccommodationRequest.objects.filter(person=person).exists()
 
 
 @pytest.mark.sweep

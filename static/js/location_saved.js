@@ -3,9 +3,8 @@
  * room. Without that answer (the tab is gone, or shows the item page loaded again since) the
  * page stays, with its link back. */
 (function () {
-  const node = document.getElementById('loc-added');
-  if (!node || !window.opener || window.opener.closed) return;
-  const added = JSON.parse(node.textContent);
+  const added = rcj.data('loc-added');
+  if (!added || !window.opener || window.opener.closed) return;
   window.addEventListener('message', (e) => {
     const d = e.data || {};
     if (e.origin === location.origin && e.source === window.opener

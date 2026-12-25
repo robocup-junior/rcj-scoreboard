@@ -5,7 +5,7 @@ import datetime
 import pytest
 
 from core.ical.export import ExportRequest
-from core.ical.team_events import export_items
+from core.ical.items import collect_items
 from core.publish import state as publish_state
 from core.team_events.display import published_view
 from core.team_events.notify import team_event_items
@@ -53,7 +53,7 @@ def test_category_only_edits_use_the_publish_and_discard_boundary(event):
     (view,) = published_view([row])
     assert view.kind == "interview" and view.categories == ["interview"]
     assert {item.scope for item in team_event_items(row.tournament)} == {("team", team.pk)}
-    (item,) = export_items(ExportRequest(row.tournament, "team", team=team))
+    (item,) = collect_items(ExportRequest(row.tournament, "team", team=team))
     assert item.categories[0] == "Interview"
     # Discard restores the category and the list.
     assert discard_changes(row.tournament, row) == ["category"]

@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.urls import reverse
 
-from core.forms.volunteer import VolunteerForm
+from core.forms.volunteer import PersonForm
 from core.models import (
     League,
     OutboundEmail,
@@ -28,8 +28,7 @@ from core.tests.factories import (
     RoleFactory,
     UserFactory,
 )
-from core.tests.volunteer_import_helpers import post_confirm
-from core.views.people_import import _session_key_for
+from core.tests.volunteer_import_helpers import _stash_key, post_confirm
 from tests.facets import run_facets
 from tests.helpers import give_permission, held_keys, permission_assignments
 
@@ -267,7 +266,7 @@ def facet_the_form_offers_no_role_the_caller_may_not_give_and_the_service_refuse
         "link_account": "on",
         "assigned_roles": [JUDGE],
     }
-    form = VolunteerForm(data, instance=volunteer, tournament=tournament, actor=soccer_chair)
+    form = PersonForm(data, instance=volunteer, tournament=tournament, actor=soccer_chair)
     assert not form.is_valid()  # the Decide picker offers a Soccer committee no Rescue role
     assert "is not one of the available choices" in str(form.errors["assigned_roles"])
 
@@ -337,9 +336,9 @@ def facet_confirm_from_an_older_preview_tab_imports_nothing_and_shows_the_newest
     }
     url = _url("people_import", tournament)
     host_client.post(url, {"csv_file": _upload(old)})
-    old_id = host_client.session[_session_key_for(tournament)]["preview_id"]
+    old_id = host_client.session[_stash_key(tournament)]["preview_id"]
     preview = host_client.post(url, {"csv_file": _upload(new)})
-    new_id = host_client.session[_session_key_for(tournament)]["preview_id"]
+    new_id = host_client.session[_stash_key(tournament)]["preview_id"]
     assert old_id != new_id
     assert f'name="preview_id" value="{new_id}"' in preview.content.decode()
 

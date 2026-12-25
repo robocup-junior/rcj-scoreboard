@@ -6,7 +6,7 @@ import re
 
 from playwright.sync_api import expect
 
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 from tests.browser.conftest import sign_in
 from tests.browser.picklist import mount
 
@@ -25,13 +25,13 @@ def _sections(page, **sections):
 
 def test_the_closed_field_opens_picks_searches_and_posts(page):
     """One bare page, five sections; each stage is a rule of the closed pick list."""
-    zone = PickList(choices=ZONES, single=True, label="Time zone")
+    zone = PickOne("Time zone", choices=ZONES)
     zone = zone.render("tz", "UTC", {"id": "tz"})  # an id: the rows' labels point at their inputs
     leagues = PickList(choices=LEAGUES, popover="Leagues").render("league", [], {"id": "lg"})
     select_all = PickList(choices=ZONES, select_all=True).render("z", ["UTC"], {"id": "z"})
-    four = PickList(choices=[("", "None"), *ZONES[:4]], single=True).render("a", "", {"id": "a"})
+    four = PickOne(choices=[("", "None"), *ZONES[:4]]).render("a", "", {"id": "a"})
     five = PickList(choices=ZONES).render("b", [], {"id": "b"})
-    pick = PickList(choices=ZONES, single=True, label="Template").render("t", "", {"id": "t"})
+    pick = PickOne("Template", choices=ZONES).render("t", "", {"id": "t"})
     drop = PickList(choices=LEAGUES).render("d", [], {"id": "d"})
     sec = _sections(
         page,

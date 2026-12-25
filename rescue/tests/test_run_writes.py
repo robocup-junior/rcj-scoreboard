@@ -1,6 +1,5 @@
 """Real row-lock ordering of Rescue run writes (judge POSTs and the edit form).
 
-SQLite ignores ``select_for_update``, so these only run on PostgreSQL (CI).
 The single-connection stale/locked behaviour is covered in ``test_views_runs.py``
 and the ``test_judging_*`` modules.
 """
@@ -16,6 +15,7 @@ from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TournamentFactory
 from rescue import run_writes
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
+from rescue.judge import views as judge_views
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRunFactory
 from rescue.tests.views_helpers import _member, _rescue_league, _run_stage, _staff
@@ -23,9 +23,6 @@ from rescue.views import runs as rescue_run_views
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(
-        connection.vendor != "postgresql", reason="SQLite ignores select_for_update."
-    ),
     pytest.mark.sweep,
 ]
 
@@ -50,7 +47,7 @@ def _signal_lock_entered(monkeypatch):
         entered.set()
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(run_writes, "lock_run", wrapper)
+    monkeypatch.setattr(judge_views, "lock_run", wrapper)
     monkeypatch.setattr(rescue_run_views, "lock_run", wrapper)
     return entered
 
@@ -112,7 +109,7 @@ def test_host_edit_waits_for_an_in_flight_judge_save_and_is_refused_as_stale(mon
     host = Client()
     host.force_login(_member(tournament, TournamentMembership.Role.HOST))
     url = _url("stage_run_edit", tournament, stage, run)
-    version = host.get(url).context["run_version"]
+    version = host.get(url).context["form"]["version"].value()
     data = {
         "field": run.field_id,
         "map": run.map_id,

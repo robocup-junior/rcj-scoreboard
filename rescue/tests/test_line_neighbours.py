@@ -7,7 +7,6 @@
 import pytest
 
 from rescue.maps import path_checks
-from rescue.rules.layout.check import MUST
 from rescue.tests import fixture_io
 from rescue.tests.line_map_helpers import line_doc
 
@@ -29,4 +28,4 @@ def test_tiles_that_do_not_meet_are_a_must_fix_naming_both():
     doc = line_doc(["h* v goal"])  # a vertical tile between two horizontal ones
     found = [p for p in path_checks.line_path_problems(doc) if p.code == "tile-mismatch"]
     assert [p.tiles for p in found] == [("0,0,0", "1,0,0"), ("1,0,0", "2,0,0")]
-    assert {p.level for p in found} == {MUST}
+    assert {p.level for p in found} == {path_checks.MUST}

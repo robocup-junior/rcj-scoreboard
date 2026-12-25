@@ -14,7 +14,8 @@ import pytest
 from django.db import connection, transaction
 
 from core.models import StageRound
-from soccer.fixtures import generate_swiss_round, proposal
+from soccer.fixtures import edits
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.factories import make_soccer_stage
@@ -23,7 +24,6 @@ from soccer.tests.swiss_fixtures_helpers import _play
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
@@ -39,12 +39,12 @@ def test_pairing_and_autoplace_on_one_stage_wait_for_each_other_without_deadlock
     slot_25(tournament)
     open_field(tournament, end=datetime.time(18))
     eligible_referee(stage.league)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     autoplace_stage(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     pairing_holds_locks = threading.Event()
     order = []
-    real_fill = proposal.write_matches
+    real_fill = edits.write_matches
 
     def slow_fill(*args, **kwargs):
         # Pairing holds the tournament, stage and round locks here; give auto-place time
@@ -56,8 +56,8 @@ def test_pairing_and_autoplace_on_one_stage_wait_for_each_other_without_deadlock
     def pairing():
         try:
             _short_lock_timeout()
-            with mock.patch.object(proposal, "write_matches", slow_fill):
-                generate_swiss_round(stage)
+            with mock.patch.object(edits, "write_matches", slow_fill):
+                generate_fixtures(stage)
             order.append("pairing")
         finally:
             connection.close()

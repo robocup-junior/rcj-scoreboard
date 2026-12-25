@@ -1,8 +1,8 @@
 """Rescue Line: the map and the judge's payload as values for the graph's binds.
 
-Port of the source CMS's ``initRunData.js`` ``initLine``: every path position of the map lists its
+Every path position of the map lists its
 scorable items, the judge marks what the robot achieved, and the checkpoints cut the path into
-sections. The payload checks that the Line judge view used to do live here, with the same errors.
+sections. A payload that does not fit the map is an ``InvalidJudgeLog``.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from rescue.maps import model as map_model
 from rescue.rules.adapters.binds import LINE_ITEMS
 from rescue.run_writes import InvalidJudgeLog
 
-#: The items of a path position in the order the old judge screen lists them.
+#: The items of a path position in the order the judge screen lists them.
 SCORABLE = ("obstacle", "speedbump", "gap", "intersection", "seesaw", "ramp", "checkpoint")
 #: Items worth one tick each when a tile holds several; a gap or speed bump counts once per type.
 WEIGHTED_ITEMS = ("intersection", "ramp", "obstacle", "seesaw")

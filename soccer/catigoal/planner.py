@@ -1,12 +1,13 @@
 """Pure planner: FeedDTO + ImportParams + ExistingSnapshot -> Plan (no DB access)."""
 
-import contextlib
 import datetime
+import functools
 import re
 from collections import defaultdict
 
+from django_countries import Countries
+
 from core.affiliation import name_key
-from soccer.catigoal.country import resolve_country
 from soccer.catigoal.plan import (
     FIELD_NOT_USABLE,
     Action,
@@ -20,7 +21,6 @@ from soccer.catigoal.plan import (
     PlannedStageEntry,
     PlannedTeam,
     PlannedTournament,
-    field_not_usable_message,
 )
 from soccer.catigoal.stages import (
     ROUND_ROBIN,
@@ -32,6 +32,58 @@ from soccer.catigoal.stages import (
     group_name_to_int,
     is_interview,
 )
+
+_ALIASES_BY_CODE = {
+    "KR": ("republic of korea", "korea", "south korea"),
+    "TW": ("chinese taipei", "taiwan"),
+    "IR": ("iran",),
+    "RU": ("russia",),
+    "GB": ("uk", "united kingdom"),
+    "US": ("usa", "united states", "united states of america"),
+    "AE": ("uae", "united arab emirates"),
+    "BR": ("brasil",),
+    "MO": ("macau", "macao"),
+    "HK": ("hong kong",),
+    "VN": ("vietnam",),
+    "CZ": ("czech republic", "czechia"),
+}
+_ALIAS = {name: code for code, names in _ALIASES_BY_CODE.items() for name in names}
+
+_SEP = re.compile(r"\s*-\s*")
+
+
+@functools.lru_cache(maxsize=1)
+def _name_map():
+    return {**{str(name).casefold(): code for code, name in Countries()}, **_ALIAS}
+
+
+@functools.lru_cache(maxsize=1)
+def _scan_pairs():
+    """Longest name first; names under 4 chars ('uk', 'usa') only match as whole segments."""
+    return sorted(
+        ((n, c) for n, c in _name_map().items() if len(n) >= 4), key=lambda kv: -len(kv[0])
+    )
+
+
+def resolve_country(affiliation):
+    """The ISO-3166 alpha-2 code of a free-text ``affiliation``, or None.
+
+    Each ``-``-separated segment is tried as an exact country name, then a longest-match
+    substring scan runs over the whole string.
+    """
+    if not affiliation or not affiliation.strip():
+        return None
+    names = _name_map()
+    for seg in _SEP.split(affiliation):
+        code = names.get(seg.strip().casefold())
+        if code:
+            return code
+    hay = re.sub(r"\s+", " ", affiliation).casefold()
+    for name, code in _scan_pairs():
+        if name in hay:
+            return code
+    return None
+
 
 _RR_ROUNDS = "rr_rounds"  # numbered "Groupphase N" run, collapsed into one RR stage
 
@@ -110,7 +162,7 @@ def plan_teams(feed, params):
                 catigoal_id=cid,
                 name=t.name,
                 league_abbrev=league_abbrev.get(t.league_name, t.league_name),
-                country=code or params.default_country,
+                country=code or params.default_country or "",
                 country_flagged=code is None,
                 affiliation_raw=t.affiliation,
             )
@@ -128,6 +180,14 @@ def _stage_index(stages):
     return idx
 
 
+def _is_bye(m, stage_type):
+    """The feed has no word for a bye: it is a match with one team. In a knockout such a match
+    without a score is one whose other team is not known yet."""
+    if m.team1_id is None or m.team2_id is not None:
+        return False
+    return stage_type != SINGLE_ELIM or m.goals1 is not None
+
+
 def _round_labels(feed):
     """``{match number: "F" or "3RD"}`` for the "Finals" of the feed: CatiGoal lists the final as
     "1. Set" and the match for third place as "2. Set"."""
@@ -140,20 +200,23 @@ def _round_labels(feed):
         teams = [cid for _, m in rows for cid in (m.team1_id, m.team2_id) if cid is not None]
         # Sets that share a team are several games of one final, not two places.
         if len(set(teams)) == len(teams) and len({number for number, _ in rows}) == len(rows):
-            played = [(number, m) for number, m in rows if m.team2_id is not None]  # not a bye
+            played = [
+                (number, m)
+                for number, m in rows
+                if not _is_bye(m, classify_stage(m.league_stage)[0])
+            ]
             labels |= {m.number: "F" if number == 1 else "3RD" for number, m in played}
     return labels
 
 
-def plan_matches(feed, stages, params):
-    """``(matches, [(warning_kind, message)])``.
+def plan_matches(plan, feed, params):
+    """Plan the matches of ``plan.stages``.
 
     Matches in skipped/unknown stages and both-null bracket placeholders are excluded.
     """
     abbrev_of = {lg.name: lg.abbrev for lg in feed.leagues}
-    idx = _stage_index(stages)
+    idx = _stage_index(plan.stages)
     round_labels = _round_labels(feed)
-    matches, warnings = [], []
 
     for m in feed.matches:
         abbrev = abbrev_of.get(m.league_name, m.league_name)
@@ -163,7 +226,7 @@ def plan_matches(feed, stages, params):
         stage, rnd = entry
         if m.team1_id is None and m.team2_id is None:
             message = f"Match {m.number} has no teams assigned (empty bracket slot); dropped."
-            warnings.append(("placeholder_dropped", message))
+            plan.warn("placeholder_dropped", message)
             continue
 
         base = dict(
@@ -182,9 +245,9 @@ def plan_matches(feed, stages, params):
             round_label=round_labels.get(m.number, ""),
             referees=m.referees,
         )
-        if m.team2_id is None:
+        if _is_bye(m, stage.stage_type):
             bye = dict(home_goals=10, away_goals=0, home_points=params.points_win, away_points=0)
-            matches.append(PlannedMatch(is_bye=True, status="completed", **bye, **base))
+            plan.matches.append(PlannedMatch(is_bye=True, status="completed", **bye, **base))
             continue
 
         scored = m.goals1 is not None and m.goals2 is not None
@@ -197,7 +260,7 @@ def plan_matches(feed, stages, params):
                     f"({m.goals1}:{m.goals2}); a knockout cannot end level, "
                     f"so it was imported as a scheduled fixture to score here."
                 )
-                warnings.append(("score_not_imported", message))
+                plan.warn("score_not_imported", message)
             else:
                 hp, ap = _points_for(m.goals1, m.goals2, params)
                 result = dict(
@@ -212,9 +275,8 @@ def plan_matches(feed, stages, params):
                 f"Match {m.number} already has a score on CatiGoal; "
                 f"imported as scheduled (this app owns the result)."
             )
-            warnings.append(("already_scored", message))
-        matches.append(PlannedMatch(is_bye=False, **base, **result))
-    return matches, warnings
+            plan.warn("already_scored", message)
+        plan.matches.append(PlannedMatch(is_bye=False, **base, **result))
 
 
 def _match_key(name):
@@ -242,8 +304,8 @@ def _real_team_resolver(teams):
     return resolve
 
 
-def plan_events(feed, snapshot, known_leagues, teams=()):
-    """``(events, [(warning_kind, message)])``: the interview entries as draft events.
+def plan_events(plan, feed, snapshot):
+    """The interview entries as draft events.
 
     One event per CatiGoal entry, keyed by its number. The league is set when it is one the
     import knows. The entry's team is attached as the REAL team (the one in its competitive
@@ -251,18 +313,15 @@ def plan_events(feed, snapshot, known_leagues, teams=()):
     league; a team that cannot be matched uniquely is reported and left off.
     An entry without a start time cannot be scheduled and is reported.
     """
-    resolve = _real_team_resolver(teams)
+    resolve = _real_team_resolver(plan.teams)
+    known_leagues = {lg.abbrev for lg in plan.leagues} | snapshot.league_pk_by_abbrev.keys()
     abbrev_of = {lg.name: lg.abbrev for lg in feed.leagues}
-    events, warnings = [], []
     for m in feed.matches:
         if not is_interview(m.league_stage):
             continue
         if not m.start:
-            warnings.append(
-                (
-                    "event_no_time",
-                    f"Entry {m.number} ({m.league_stage}) has no start time; skipped.",
-                )
+            plan.warn(
+                "event_no_time", f"Entry {m.number} ({m.league_stage}) has no start time; skipped."
             )
             continue
         abbrev = abbrev_of.get(m.league_name, m.league_name)
@@ -277,12 +336,10 @@ def plan_events(feed, snapshot, known_leagues, teams=()):
         for cid in cids:
             found = resolve(cid, feed.teams[cid].name) if cid in feed.teams else None
             if found is None:
-                warnings.append(
-                    (
-                        "event_team_unmatched",
-                        f"Entry {m.number}: no single team named {feed.teams[cid].name!r} "
-                        "in the imported leagues; the calendar item has no team attached.",
-                    )
+                plan.warn(
+                    "event_team_unmatched",
+                    f"Entry {m.number}: no single team named {feed.teams[cid].name!r} "
+                    "in the imported leagues; the calendar item has no team attached.",
                 )
             elif found not in real:
                 real.append(found)
@@ -302,52 +359,45 @@ def plan_events(feed, snapshot, known_leagues, teams=()):
         prev = snapshot.event_lastpub_by_number.get(m.number)
         if prev is not None:
             event.action = Action.SKIP if prev == m.last_published else Action.UPDATE
-        events.append(event)
-    return events, warnings
+        plan.events.append(event)
 
 
 def _date_range(feed):
-    dates = []
-    for m in feed.matches:
-        if m.start:
-            with contextlib.suppress(ValueError):
-                dates.append(datetime.date.fromisoformat(m.start[:10]))
+    dates = [m.start.date() for m in feed.matches if m.start]
     if not dates:
         today = datetime.date.today()
         return today, today
     return min(dates), max(dates)
 
 
-def _drop_unusable_fields(matches, snapshot, plan):
+def _drop_unusable_fields(plan, snapshot):
     """Unset (and report) a written match's field when its league may not use it.
 
     ``Field.usable_by``'s rule: a field listing leagues is only theirs. Fields the
     import creates list none, so only an existing local field can refuse a league.
     """
-    for m in matches:
+    for m in plan.matches:
         leagues = snapshot.field_leagues_by_name.get(m.field_name)
         if m.action == Action.SKIP or not leagues or m.league_abbrev.upper() in leagues:
             continue
         plan.warn(
-            FIELD_NOT_USABLE, field_not_usable_message(m.sequence, m.league_abbrev, m.field_name)
+            FIELD_NOT_USABLE,
+            f"Match {m.sequence} ({m.league_abbrev}) is on field {m.field_name!r}, which "
+            f"{m.league_abbrev} may not use; it is imported without a field.",
         )
         m.field_name = None
 
 
 def build_plan(feed, params, snapshot):
-    plan = Plan()
+    plan = Plan(has_local_matches=snapshot.has_non_catigoal_matches)
     tz = params.timezone or feed.meta.timezone or "UTC"
     plan.tournament = PlannedTournament(
-        action=Action.UPDATE if snapshot.tournament is not None else Action.CREATE,
+        row=snapshot.tournament,
         name=feed.meta.name,
         slug=feed.meta.slug.lower(),
         timezone=tz,
-        header_type=feed.meta.header_type,
-        source_url=feed.meta.source_url,
     )
-    start, end = _date_range(feed)
-    plan.tournament_start_date = params.start_date or start
-    plan.tournament_end_date = params.end_date or end
+    plan.tournament_start_date, plan.tournament_end_date = _date_range(feed)
     # Feed times are naive wall-clock, so surface both the UTC fallback and an override.
     if not params.timezone and not feed.meta.timezone:
         plan.warn(
@@ -389,6 +439,14 @@ def build_plan(feed, params, snapshot):
                 f"Team {t.name!r} ({t.affiliation_raw!r}) has no resolvable country; "
                 f"defaulted to {params.default_country or '(unset)'}.",
             )
+    if params.default_country is None and any(t.country_flagged for t in plan.teams):
+        plan.blockers.append(
+            ("default_country", "Some teams have no resolvable country; pick a default country.")
+        )
+    if not params.timezone and not feed.meta.timezone:
+        plan.blockers.append(
+            ("timezone", "CatiGoal published no timezone for this tournament; choose one.")
+        )
 
     pitches = {
         m.pitch for m in feed.matches if m.pitch and not m.pitch.lower().startswith("interview")
@@ -397,10 +455,8 @@ def build_plan(feed, params, snapshot):
         action = Action.SKIP if p in snapshot.field_pk_by_name else Action.CREATE
         plan.fields.append(PlannedField(action=action, name=p, short_name=p[:20]))
 
-    matches, match_warnings = plan_matches(feed, plan.stages, params)
-    for kind, message in match_warnings:
-        plan.warn(kind, message)
-    for m in matches:
+    plan_matches(plan, feed, params)
+    for m in plan.matches:
         prev = snapshot.match_lastpub_by_seq.get(m.sequence)
         if prev is None:
             continue
@@ -415,16 +471,12 @@ def build_plan(feed, params, snapshot):
             m.action = Action.UPDATE
         else:
             m.action = Action.SKIP
-    _drop_unusable_fields(matches, snapshot, plan)
-    plan.matches = matches
-    known = competitive | {a for a in snapshot.league_pk_by_abbrev}
-    plan.events, event_warnings = plan_events(feed, snapshot, known, plan.teams)
-    for kind, message in event_warnings:
-        plan.warn(kind, message)
+    _drop_unusable_fields(plan, snapshot)
+    plan_events(plan, feed, snapshot)
 
     # Entries carry the match group so multi-group RR stages get per-group standings.
     seen = set()
-    for m in matches:
+    for m in plan.matches:
         for cid in (m.home_team_cid, m.away_team_cid):
             if cid is not None and (m.stage_key, cid) not in seen:
                 seen.add((m.stage_key, cid))

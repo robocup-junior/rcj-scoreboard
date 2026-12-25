@@ -1,4 +1,4 @@
-"""A fixture proposal: what generating a stage (or a Swiss round) would create (#375).
+"""A fixture proposal: what generating a stage (or a Swiss round) would create.
 
 Planners are pure reads: they build a ``FixtureProposal`` from the stage's active roster and
 write nothing. A proposal is a set of **seats** plus matches that refer to seat keys, so a
@@ -12,12 +12,12 @@ import json
 from dataclasses import dataclass, field
 
 from django.core.exceptions import ValidationError
+from django.db.models import F
 from django.utils import timezone
 
-from core.models import StageRound
-from soccer.fixtures.errors import FixtureGenerationError
+from core.models import StageEntry, StageRound
+from soccer.fixtures.common import FixtureGenerationError
 from soccer.models import Match, MatchReferee
-from soccer.models.match import match_code
 from soccer.referees.assignments import unassign_conflicted_referees
 
 #: What the host reads when the preview they confirm is not the current one (stale or missing).
@@ -50,7 +50,7 @@ class Seat:
 
 @dataclass(frozen=True)
 class PlannedRow:
-    """A pairing-pending row planned ahead (#378) that committing fills or deletes.
+    """A pairing-pending row planned ahead that committing fills or deletes.
 
     A filled row keeps its time, table and referees; ``note`` says what they are
     (``"Sat 10:20, Table A, 1 referee"``, empty when none is set yet).
@@ -66,17 +66,22 @@ class PlannedRow:
     def described(self) -> str:
         return f"{self.label} ({self.note})" if self.note else self.label
 
-
-def describe_planned(match, tz) -> str:
-    """Time, table and referee count of a planned row, for the preview and the flash."""
-    bits = []
-    if match.scheduled_start is not None:
-        bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M %Z"))
-    if match.field_id:
-        bits.append(match.field.name)
-    if referees := MatchReferee.objects.filter(match=match).count():
-        bits.append(f"{referees} referee{'s' if referees != 1 else ''}")
-    return ", ".join(bits)
+    @classmethod
+    def of(cls, match, tz, label: str = "") -> PlannedRow:
+        bits = []
+        if match.scheduled_start is not None:
+            bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M %Z"))
+        if match.field_id:
+            bits.append(match.field.name)
+        if referees := MatchReferee.objects.filter(match=match).count():
+            bits.append(f"{referees} referee{'s' if referees != 1 else ''}")
+        return cls(
+            pk=match.pk,
+            code=match.code,
+            label=label or match.code,
+            planned_as=(match.home_placeholder, match.away_placeholder),
+            note=", ".join(bits),
+        )
 
 
 @dataclass(frozen=True)
@@ -108,7 +113,6 @@ class FixtureProposal:
     round_index: int | None = None
     # Seat key -> team, as planned. Hand edits replace entries of this mapping.
     assignment: dict[str, object] = field(default_factory=dict)
-    written_round: object = None  # the StageRound ``write_matches`` created or filled, if any
     # Planned rows the commit fills (by ``ProposedMatch.fills``), and those it deletes.
     planned: dict[int, PlannedRow] = field(default_factory=dict)
     dropped: list[PlannedRow] = field(default_factory=list)
@@ -199,9 +203,11 @@ def load_roster(stage, *, for_update=False) -> list[RosterRow]:
 
     ``for_update`` row-locks the entries only (not their teams).
     """
-    from soccer.fixtures.common import active_entries_by_seed
-
-    entries = active_entries_by_seed(stage, group_first=True).select_related("team")
+    entries = (
+        stage.entries.filter(status=StageEntry.Status.ACTIVE)
+        .order_by("group", F("seed").asc(nulls_last=True), "id")
+        .select_related("team")
+    )
     if for_update:
         entries = entries.select_for_update(of=("self",))
     return [RosterRow(team=e.team, group=e.group, seed=e.seed, entry_id=e.pk) for e in entries]
@@ -215,11 +221,8 @@ def require_fingerprint(fingerprint: str | None) -> str:
 
 
 def check_fingerprint(proposal: FixtureProposal, fingerprint: str | None) -> None:
-    """Refuse a proposal whose inputs changed since it was shown. ``None`` skips the check.
-
-    The views never pass ``None`` (``require_fingerprint``); service callers that commit
-    "whatever the stage plans now" (Advance, tests) do.
-    """
+    """Refuse a proposal whose inputs changed since it was shown. ``None`` skips the check: the
+    caller commits whatever the stage plans now."""
     if fingerprint and fingerprint != proposal.fingerprint():
         raise StaleProposal(
             f"{OUTDATED_PREVIEW} The stage changed since this preview was shown (teams, "
@@ -227,23 +230,24 @@ def check_fingerprint(proposal: FixtureProposal, fingerprint: str | None) -> Non
         )
 
 
-class GeneratedBracket(list):
-    """The matches ``write_matches`` wrote, plus what filling planned rows changed (#378).
+class Generated(list):
+    """The matches a generation wrote, plus what filling planned rows changed.
 
-    ``deleted``: planned rows the teams no longer needed, e.g. ``"QF3 (Sat 10:20, 1 referee)"``;
+    ``round``: the Swiss round they are in, else ``None``; ``deleted``: planned rows the teams
+    did not need, e.g. ``"QF3 (Sat 10:20, 1 referee)"``;
     ``changed``: rows whose pairing is not what was planned, e.g.
     ``"QF1 is now Team D vs Team E (was Seed 1 vs Seed 8)"``; ``needs_slot``: pairings that
     found no planned row left (new rows without a time); ``unassigned``: referees taken off a
     planned row for a conflict of interest with a team just placed there.
     """
 
-    def __init__(self, matches=()):
-        super().__init__(matches)
+    def __init__(self, round_=None):
+        super().__init__()
+        self.round = round_
         self.deleted: list[str] = []
         self.changed: list[str] = []
         self.needs_slot = 0
         self.unassigned = 0
-        self.kept: list[str] = []
 
     def notes(self) -> str:
         """A sentence for the host's flash; empty when the plan was kept as it was."""
@@ -261,10 +265,10 @@ def _pairing_text(match, placeholders) -> str:
     return f"{home} vs {away}"
 
 
-def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
+def write_matches(stage, proposal: FixtureProposal) -> Generated:
     """Create the proposal's matches (and the Swiss round row). Caller holds the locks.
 
-    A match that ``fills`` a planned row (#378) is written into that row, which keeps its
+    A match that ``fills`` a planned row is written into that row, which keeps its
     time, table and referees; planned rows the proposal drops are deleted one by one (one
     audit entry each). Everything else is created.
     """
@@ -279,7 +283,7 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
             stage_round = StageRound.objects.create(
                 stage=stage, index=proposal.round_index, paired_at=timezone.now()
             )
-    result = GeneratedBracket()
+    result = Generated(stage_round)
     locked = {}
     if proposal.planned or proposal.dropped or proposal.kept:
         # The tournament lock is held; take the stage's match rows in pk order, the order
@@ -302,7 +306,6 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
             kept = locked.pop(row.pk)
             kept.status = Match.Status.CANCELLED
             kept.save(update_fields=["status"])
-            result.kept.append(row.described)
     seats = {seat.key: seat for seat in proposal.seats}
     new_rows = []
     for m in proposal.matches:
@@ -357,26 +360,8 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
             new_rows.append(match)
     if new_rows:
         # A match that joins a round whose other matches are all published asks the host
-        # "Publish this one too?" (V2); it stays internal until answered.
+        # "Publish this one too?"; it stays internal until answered.
         from soccer.publish.matches import flag_added_matches
 
         flag_added_matches(stage, new_rows)
-    proposal.written_round = stage_round
     return result
-
-
-__all__ = [
-    "FixtureProposal",
-    "GeneratedBracket",
-    "PlannedRow",
-    "ProposedMatch",
-    "RosterRow",
-    "Seat",
-    "StaleProposal",
-    "check_fingerprint",
-    "describe_planned",
-    "load_roster",
-    "match_code",
-    "require_fingerprint",
-    "write_matches",
-]

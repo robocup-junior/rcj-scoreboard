@@ -63,8 +63,8 @@
 
   {% if report.event_overlaps or report.event_notes %}
     <div class="panel-subhead">Calendar items · {% with overlaps=report.event_overlaps|length notes=report.event_notes|length %}{{ overlaps|add:notes }}{% endwith %}</div>
-    <ul style="padding:0 18px 12px 34px" data-event-notes>
-      {% for line in report.event_overlaps %}<li data-event-overlap>{% include "soccer/_warning_confirm.html" with part="flag" kind="team_event_overlap" %} {{ line }}</li>{% endfor %}
+    <ul style="padding:0 18px 12px 34px">
+      {% for line in report.event_overlaps %}<li>{% include "soccer/_warning_confirm.html" with part="flag" kind="team_event_overlap" %} {{ line }}</li>{% endfor %}
       {% for line in report.event_notes %}<li>{{ line }}</li>{% endfor %}
     </ul>
   {% endif %}

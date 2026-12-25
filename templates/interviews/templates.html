@@ -37,9 +37,8 @@
           <td class="d-flex flex-wrap gap-2 align-items-center">
             <a class="btn btn-sm btn-outline-secondary" href="{{ row.url }}">Edit</a>
             {% if not tournament.is_archived %}
-            <form method="post" action="{% url 'interviews:template_delete' slug=tournament.slug pk=t.pk %}{{ sport_query }}" class="d-inline" data-confirm="Delete {{ t.name }}? Interviews made from it keep their own copy." data-confirm-label="Delete the template" data-confirm-danger>{% csrf_token %}
-              <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-            </form>
+            {% url 'interviews:template_delete' slug=tournament.slug pk=t.pk as delete_url %}
+            {% post_button "Delete" url="{{ delete_url }}{{ sport_query }}" confirm="Delete {{ t.name }}? Interviews made from it keep their own copy." confirm_label="Delete the template" danger=True %}
             {% endif %}
           </td>
         </tr>
@@ -51,36 +50,6 @@
   {% else %}{% card_empty "No templates match." %}{% endif %}
 {% endcard %}
 
-{% card title="Library" count=library|length flush=True %}
-  {% if is_site_admin %}{% card_actions %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'interviews:library' %}">Open the site library</a>{% endcard_actions %}{% endif %}
-  <p class="card-intro">Templates are starting points. Copy a library template to this tournament, edit the copy, and add interviews from it. Editing a library template never changes a copy, and editing a copy never changes an interview. "Update from library" in a copy's editor pulls the new version in.</p>
-  {% if library %}
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Interview template library">
-      <thead><tr><th>Name</th><th>For</th><th></th></tr></thead>
-      <tbody>
-        {% for row in library %}
-        {% with t=row.template %}
-        <tr>
-          <td>{{ t.name }}</td>
-          <td>{{ t.get_audience_display }}</td>
-          <td class="d-flex flex-wrap gap-2">
-            {% if row.copy %}<span class="muted">Copied</span>
-            {% elif not tournament.is_archived %}
-              <form method="post" class="d-inline">{% csrf_token %}
-                <input type="hidden" name="action" value="copy">
-                <input type="hidden" name="template" value="{{ t.pk }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
-              </form>
-            {% endif %}
-            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
-          </td>
-        </tr>
-        {% endwith %}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}{% card_empty "No library templates match." %}{% endif %}
-{% endcard %}
+{% url 'interviews:library' as site_url %}
+{% include "library/_source_card.html" with param="template" label="Interview template library" empty="No library templates match." intro='Templates are starting points. Copy a library template to this tournament, edit the copy, and add interviews from it. Editing a library template never changes a copy, and editing a copy never changes an interview. "Update from library" in a copy\'s editor pulls the new version in.' %}
 {% endblock %}

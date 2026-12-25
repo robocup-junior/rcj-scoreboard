@@ -1,16 +1,16 @@
-"""The audience tree as a form field (P-C20, AUD-5 b).
+"""The audience tree as a form field.
 
 One tree for every "Who is it for?": ``AudienceField`` renders the pick list in value mode with
 three levels (discipline, section, league), Members and Mentors on each teams section, the
 "Additionally include these people" list and the live "This will notify" list. It posts the
 value encoding of ``core.audience`` (``name`` for the rows, ``name__contacts`` for the kinds) and
-cleans to the audience dict, so a view or a service never sees the encoding.
+cleans to an ``Audience``, so a view or a service never sees the encoding.
 """
 
 from django import forms
 
-from core import audience as aud
-from core import audience_choices
+from core.audience import Audience, Directory
+from core.audience_choices import people_choices, tree_choices
 from core.web.widgets import PickList
 
 
@@ -27,8 +27,8 @@ class AudienceTree(forms.Widget):
 
     template_name = "widgets/audience_tree.html"
 
-    def __init__(self, attrs=None, *, mode="full"):
-        super().__init__(attrs)
+    def __init__(self, *, mode):
+        super().__init__()
         self.mode = mode
         self.tournament = None
         self.preview_url = ""
@@ -51,7 +51,7 @@ class AudienceTree(forms.Widget):
         d = self.directory
         base = (attrs or {}).get("id") or f"id_{name}"
         tree = PickList(
-            choices=audience_choices.tree_choices(d, mode=self.mode),
+            choices=tree_choices(d, mode=self.mode),
             group="value",
             noun="selected",
             rows=14,
@@ -65,7 +65,7 @@ class AudienceTree(forms.Widget):
         widget["live_label"] = self.live_label
         if self.mode == "full":
             widget["people"] = PickList(
-                choices=audience_choices.people_choices(d),
+                choices=people_choices(d),
                 group="all",
                 noun="people",
                 rows=6,
@@ -91,10 +91,9 @@ class AudienceTree(forms.Widget):
 
 
 class AudienceField(forms.Field):
-    """Cleans to an audience dict. ``mode="where"`` is the tree of the reminder levels
-    (Everyone, discipline, league, team: no sections, people or live list)."""
+    """Its initial and cleaned value is an ``Audience``. ``mode="where"`` is the tree of
+    the reminder levels (Everyone, discipline, league, team: no sections, people or live list)."""
 
-    widget = AudienceTree
     default_error_messages = {
         "required": "Choose who it is for: tick Everyone in the tournament, or pick a group.",
     }
@@ -110,26 +109,24 @@ class AudienceField(forms.Field):
     def bind(self, tournament, preview_url=""):
         """Give the field the tournament it offers (call it from the form's ``__init__``)."""
         self.tournament = tournament
-        self.directory = aud.Directory(tournament)
+        self.directory = Directory(tournament)
         self.widget.tournament = tournament
         self.widget.directory = self.directory
         self.widget.preview_url = preview_url
 
     def prepare_value(self, value):
-        if isinstance(value, dict):
-            return aud.to_values(value, self._disciplines())
+        if isinstance(value, Audience):
+            return self._ticked(value)
         return list(value or [])
 
-    def _disciplines(self):
-        return None if self.directory is None else set(self.directory.by_discipline)
+    def _ticked(self, audience):
+        return audience.to_values(self.directory and self.directory.by_discipline)
 
     def to_python(self, value):
         if value in self.empty_values:
-            return aud.empty()
-        if isinstance(value, dict):
-            return value
+            return Audience()
         unknown: list = []
-        found = aud.from_values(value, directory=self.directory, unknown=unknown)
+        found = Audience.from_values(value, self.directory, unknown)
         if unknown:
             raise forms.ValidationError(
                 "Choose groups and people of this tournament.", code="invalid_choice"
@@ -137,14 +134,9 @@ class AudienceField(forms.Field):
         return found
 
     def validate(self, value):
-        if self.required and not (
-            value.get("everyone")
-            or value.get("disciplines")
-            or value.get("sections")
-            or value.get("people")
-        ):
+        if self.required and value.is_empty:
             raise forms.ValidationError(self.error_messages["required"], code="required")
 
     def has_changed(self, initial, data):
-        initial = initial if isinstance(initial, dict) else {}
-        return aud.to_values(initial, self._disciplines()) != sorted(data or [])
+        initial = initial if isinstance(initial, Audience) else Audience()
+        return self._ticked(initial) != sorted(data or [])

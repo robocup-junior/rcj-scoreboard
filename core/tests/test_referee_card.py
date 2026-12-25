@@ -10,9 +10,8 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.forms.join import VolunteerForm, wish_label
+from core.forms.join import ApplicationForm, wish_label
 from core.models import VolunteerEvent
-from core.people.applications import role_wish
 from core.people.approval import make_referee
 from core.people.default_roles import in_role_order
 from core.people.models import Person, Role
@@ -25,6 +24,7 @@ from core.people.service import (
     role_options,
 )
 from core.people.updates import referee_rows, referee_updated_ids, shown_state
+from core.people.wishes import role_wish
 from core.roles import ROLES, Sport
 from core.scopes import staff_snapshot
 from core.tests.factories import (
@@ -124,7 +124,7 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert 'data-search-label="Find a team"' in html
     assert "Only the organizers and the Soccer committee see these answers." in html
 
-    form = VolunteerForm(tournament=public_tournament)
+    form = ApplicationForm(tournament=public_tournament)
     assert form.card_role_ids == [role.pk]
     assert isinstance(role, Role) and role.sport == "soccer"
 
@@ -181,7 +181,7 @@ def test_the_card_is_validated_with_the_referee_wish_only(
 
     def errors(**extra):
         data = {"first_name": "Grace", "last_name": "Hopper", **TICK, **wishes(role), **extra}
-        form = VolunteerForm(data, tournament=public_tournament)
+        form = ApplicationForm(data, tournament=public_tournament)
         form.is_valid()
         return form.errors
 
@@ -372,9 +372,10 @@ def test_the_referee_record_keeps_what_staff_entered_and_gets_a_level(
 
     # A referee without a level follows later ticks, and the person's page prefills it.
     blank = RefereeFactory(tournament=public_tournament)
-    assert fill_level_if_blank(blank) is False  # nothing ticked: not assessed
+    fill_level_if_blank(blank)
+    assert blank.experience_level is None  # nothing ticked: not assessed
     blank.person.experience.set(_events(public_tournament, 5))
-    assert fill_level_if_blank(blank) is True
+    fill_level_if_blank(blank)
     assert blank.experience_level == Decimal("4.0")
     other = RefereeFactory(tournament=public_tournament)
     other.person.experience.set(_events(public_tournament, 3))

@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import JoinLink, TodoDismissal
-from core.people.applications import SENTENCES, join_summary
+from core.people.join_links import SENTENCES, join_summary
 from core.people.models import Role
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from tests.helpers import roles
@@ -73,9 +73,10 @@ def test_the_join_summary(tournament):
     lines = join_summary(tournament, [link, referees, bare])["lines"]
     assert any("Referees lands on the wait list with" in line for line in lines)
     assert any("Bare lands on the wait list. It has no roles" in line for line in lines)
-    # No active link, and a deactivated one.
+    # No active link.
     gone = _at_once(tournament, label="Gone")
-    gone.deactivate()
+    gone.active = False
+    gone.save()
     lines = join_summary(tournament, [gone])["lines"]
     assert SENTENCES["links_none"] in lines and SENTENCES["shown_on_no_link"] in lines
     # The warning when v2v has nothing to approve or show, and the key changes with the switches.
@@ -115,8 +116,9 @@ def test_the_join_summary(tournament):
     hidden_warning = join_summary(tournament, [both])["warning"]
     assert "Both) but is not shown to members" in hidden_warning
     tournament.show_join_link_to_members = True
-    archived_warning = join_summary(tournament, [both], overrides={"is_archived": True})["warning"]
-    assert archived_warning == hidden_warning
+    tournament.is_archived = True
+    assert join_summary(tournament, [both])["warning"] == hidden_warning
+    tournament.is_archived = False
     one = JoinLink.create_for(tournament, label="One", auto_approve=True, roles=soccer)
     assert not join_summary(tournament, [both, one])["warning"]
     general = Role.objects.create(tournament=tournament, name="Desk")

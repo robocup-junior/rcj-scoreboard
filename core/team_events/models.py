@@ -1,10 +1,8 @@
 """Calendar events: one model for everything on the calendar that is not a game (#435, #388).
 
-An event has a time, locations (fields or rooms), a kind (interview, briefing, lunch, blocked period, ...) and a
-**scope**: who it is for. The scope is any combination of disciplines, leagues, single teams
-and groups of teams; nothing selected means the whole competition. It replaces the two old
-kinds of event (the day-level ``EventBlock`` and the team-bound ``TeamEvent``). The class keeps
-the name ``TeamEvent`` (and its table) so the history of the chain's migrations stays intact.
+An event has a time, locations (fields or rooms), a kind (interview, briefing, lunch, blocked
+period, ...) and a **scope**: who it is for. The scope is any combination of disciplines, leagues, single teams
+and groups of teams; nothing selected means the whole competition.
 
 Warnings follow the scope: an event warns (amber, soft) for the matches of the teams in its
 scope that overlap it, unless it is "info only". The venue-level kinds (blocked period, soft
@@ -17,8 +15,8 @@ lock; the model only holds the rules that hold for every row.
 
 import datetime
 import threading
+from dataclasses import replace
 
-from auditlog.models import LogEntry
 from auditlog.receivers import check_disable
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -26,12 +24,14 @@ from django.db import models
 from django.db.models.signals import m2m_changed, post_delete, pre_delete
 from django.dispatch import receiver
 
-from core.activity.audit import created_changes, log_bulk, not_yet_logged
-from core.audience_readers import effective as audience_effective
+from core.activity.audit import log_created
+from core.audience import Audience, Directory, effective
 from core.models import Field, League, Team, Tournament
+from core.models.guards import keep_in_tournament
+from core.roles import Sport
 
 #: Kinds about the venue's day, not about teams: they keep their league-wide behaviour in
-#: auto-place (``core.team_events.service.venue_blocks``), never invite or notify anyone, and warn
+#: auto-place (``core.team_events.service.lunch_events``), never invite or notify anyone, and warn
 #: nobody on their own.
 VENUE_KINDS = frozenset({"blocked", "lunch", "soft", "info"})
 
@@ -41,14 +41,11 @@ VENUE_KINDS = frozenset({"blocked", "lunch", "soft", "info"})
 AVOID = "avoid"
 TRY_TO_AVOID = "try"
 INFO = "info"
-#: The old Avoid / Try to avoid / Info categories are presets: a new item of one gets its value
-#: from its category's ``default_scheduling`` (these seeds when the category row is missing).
+#: What a new Avoid, Try to avoid or Info item gets when its category row, whose
+#: ``default_scheduling`` decides, is missing.
 KIND_PRESET_SCHEDULING = {"blocked": AVOID, "soft": TRY_TO_AVOID, "info": INFO}
 
 SCHEDULING_VALUES = ("info", "", "try", "avoid")
-#: The seat rows of an item (who runs it, with a role): prefetch them wherever many items'
-#: publish state or published view is read (``TeamEvent.seat_keys``).
-SEAT_ROWS = ("teameventuser_set", "teameventreferee_set")
 SCHEDULING_CHOICES = [
     ("info", "Info only"),
     ("", "Normal"),
@@ -59,8 +56,8 @@ WHO_VALUES = ("teams", "mentors", "referees", "volunteers")
 
 
 class EventCategory(models.Model):
-    """What sort of calendar item it is (P-C2; AUD-1 a, AUD-2 a, VIS-2 a). Tournament-local rows
-    seeded from the old kinds (``core.team_events.categories.ensure``). The ``key`` is what
+    """What sort of calendar item it is. Tournament-local rows
+    seeded by ``core.team_events.categories.ensure``. The ``key`` is what
     ``TeamEvent.kind`` / ``categories`` hold and what reminder rules narrow by; the rest are the
     defaults an item starts from. ``match`` and ``shift`` are built in and not offered on events."""
 
@@ -109,9 +106,22 @@ class EventCategory(models.Model):
     @property
     def who(self) -> list[str]:
         """``default_who`` as the category page's ticks (``WHO_VALUES``)."""
-        from core.audience import to_who
+        return Audience.from_json(self.default_who).to_who()
 
-        return to_who(self.default_who)
+
+class TeamEventQuerySet(models.QuerySet):
+    def for_schedule(self):
+        """Prefetch what the permission rules, the publish state and the published view of many
+        items read: their scope, locations and people, with the seat rows (who runs it)."""
+        return self.prefetch_related(
+            "leagues",
+            "teams__league",
+            "staff_referees",
+            "staff_users",
+            "fields",
+            "teameventuser_set",
+            "teameventreferee_set",
+        )
 
 
 class TeamEvent(models.Model):
@@ -124,7 +134,7 @@ class TeamEvent(models.Model):
         CEREMONY = "ceremony", "Ceremony"
         BRIEFING = "briefing", "Briefing"
         OTHER = "other", "Other"
-        # The venue-level kinds (the old event blocks).
+        # The venue-level kinds.
         BLOCKED = "blocked", "Avoid"
         LUNCH = "lunch", "Lunch (soft window)"
         SOFT = "soft", "Try to avoid"
@@ -134,12 +144,6 @@ class TeamEvent(models.Model):
         RESTART = "restart", "Restart the grid at the end of the Avoid calendar item"
         KEEP = "keep", "Keep the day's rhythm"
         CUSTOM = "custom", "Restart the grid at a time I choose"
-
-    class Discipline(models.TextChoices):
-        # Listed in this order everywhere (forms, filters, the scope picker).
-        RESCUE = "rescue", "Rescue"
-        ONSTAGE = "onstage", "OnStage"
-        SOCCER = "soccer", "Soccer"
 
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
@@ -247,6 +251,8 @@ class TeamEvent(models.Model):
     scheduling_chosen = False
     #: Likewise for ``public``.
     public_chosen = False
+
+    objects = TeamEventQuerySet.as_manager()
 
     #: Snapshot key -> words, for the "changed since" text.
     SNAPSHOT_LABELS = {
@@ -397,7 +403,6 @@ class TeamEvent(models.Model):
     def without_seats(self, snapshot: dict | None) -> dict | None:
         """``snapshot`` without today's seated people: seats are staff information, so taking or
         freeing one (also for someone named at the last Publish) is never a change for teams."""
-        from core.people.audience import without_people
         from core.people.service import split_key
 
         if not snapshot:
@@ -408,7 +413,7 @@ class TeamEvent(models.Model):
         found = [split_key(k) for k in seated]
         out = dict(snapshot)
         if out.get("audience"):
-            out["audience"] = without_people(out["audience"], seated)
+            out["audience"] = Audience.from_json(out["audience"]).without_people(seated).to_json()
         if "people" in out:
             people = out["people"] or {}
             out["people"] = {
@@ -422,7 +427,7 @@ class TeamEvent(models.Model):
         Who is seated (a person with a role, core.people.service) is staff information: it is left out,
         so seating someone neither changes what teams were told nor marks the item changed.
         Readers of the published view lay the live seats back over it
-        (``core.team_events.service.published_view``, ``core.audience.seen``)."""
+        (``core.team_events.display.published_view``, ``core.audience.seen``)."""
         scope = {
             "disciplines": self.discipline_list,
             "leagues": sorted(lg.pk for lg in self.leagues.all()) if self.pk else [],
@@ -442,7 +447,7 @@ class TeamEvent(models.Model):
                     "referees": sorted(r.pk for r in self.staff_referees.all()) if self.pk else [],
                     "users": sorted(u.pk for u in self.staff_users.all()) if self.pk else [],
                 },
-                "audience": audience_effective(self),
+                "audience": self.audience or effective(self).to_json(),
                 "public": self.public,
             }
         )
@@ -509,8 +514,7 @@ class TeamEvent(models.Model):
     def clean(self):
         super().clean()
         errors = {}
-        known = {d.value for d in self.Discipline}
-        if any(d not in known for d in self.discipline_list):
+        if any(d not in Sport.values for d in self.discipline_list):
             errors["disciplines"] = "Unknown choice of Soccer, Rescue or OnStage."
         if self.scheduling not in SCHEDULING_VALUES:
             errors["scheduling"] = "Unknown scheduling."
@@ -575,18 +579,10 @@ def _log_new_seats(sender, instance, action, reverse, pk_set, **kwargs):
     person = "referee_id" if sender is TeamEventReferee else "user_id"
     mine, theirs = (person, "teamevent_id") if reverse else ("teamevent_id", person)
     rows = sender.objects.filter(**{mine: instance.pk, f"{theirs}__in": pk_set})
-    log_bulk(not_yet_logged(rows), action=LogEntry.Action.CREATE, changes_for=created_changes)
+    log_created(rows)
 
 
-@receiver(m2m_changed, sender=TeamEvent.leagues.through)
-def _validate_event_leagues(sender, instance, action, pk_set, reverse, **kwargs):
-    if action != "pre_add" or not pk_set or reverse:
-        return
-    outside = League.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
-    if outside.exists():
-        names = ", ".join(sorted(lg.name for lg in outside))
-        raise ValueError(f"Cannot scope a calendar item to leagues of another tournament: {names}")
-
+keep_in_tournament(TeamEvent.leagues)
 
 _pending = threading.local()
 
@@ -608,7 +604,6 @@ def _sweep_emptied_events(final: bool):
     pks = getattr(_pending, "pks", None)
     if not pks:
         return
-    from core import audience as audience_module
     from core.models import User
 
     keep = set()
@@ -616,35 +611,27 @@ def _sweep_emptied_events(final: bool):
     for event in TeamEvent.objects.filter(pk__in=pks).prefetch_related("leagues", "teams"):
         if event.disciplines:
             continue
-        remaining = None
+        remaining = Audience()
         if not (event.leagues.all() or event.teams.all()):  # its scope columns went with the rows
             if event.audience:
                 if event.tournament_id not in directories:
-                    directories[event.tournament_id] = audience_module.Directory(event.tournament)
-                remaining = audience_module.from_values(
-                    audience_module.to_values(event.audience),
-                    directory=directories[event.tournament_id],
+                    directories[event.tournament_id] = Directory(event.tournament)
+                stored = Audience.from_json(event.audience)
+                remaining = Audience.from_values(
+                    stored.to_values(), directories[event.tournament_id]
                 )
                 # Existing assignments survive role revocation even when the account
                 # would no longer appear in the picker for a new assignment.
-                remaining["people"] = list(
-                    User.objects.filter(pk__in=event.audience.get("people", ())).values_list(
-                        "pk", flat=True
-                    )
-                )
-            if not remaining or not (
-                remaining["everyone"]
-                or remaining["disciplines"]
-                or remaining["sections"]
-                or remaining["people"]
-            ):
+                people = User.objects.filter(pk__in=stored.people).values_list("pk", flat=True)
+                remaining = replace(remaining, people=tuple(people))
+            if remaining.is_empty:
                 event.delete()
                 continue
         if not final and (
             event.leagues.all()
             or any(
-                sec.get("leagues") or (sec.get("all") and sec.get("discipline") is not None)
-                for sec in (remaining or {}).get("sections", ())
+                sec.leagues or (sec.all and sec.discipline is not None)
+                for sec in remaining.sections
             )
         ):
             keep.add(event.pk)

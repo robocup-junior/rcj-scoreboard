@@ -6,7 +6,6 @@ before the save or wholly after it. Synced on ``pg_locks``, not on sleeps.
 """
 
 import pytest
-from django.db import connection
 
 from core.models import TeamEvent
 from core.team_events.writes import save_team_event
@@ -14,12 +13,18 @@ from core.tests.factories import TeamFactory
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
+from soccer.tests.scheduling_helpers import (
+    at,
+    open_field,
+    pending_match,
+    scheduled_match,
+    slot_25,
+    with_referees,
+)
 from tests.helpers import race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
@@ -56,7 +61,7 @@ def test_auto_place_waits_for_an_event_being_saved_and_then_honours_it(tournamen
     match = pending_match(stage, home_team=team, away_team=TeamFactory(league=league))
     race(
         tournament,
-        lambda: autoplace_stage(stage, n_referees_per_match=0),
+        lambda: autoplace_stage(with_referees(stage, 0)),
         archive=False,
         while_blocked=_save_event(tournament, team),
     )

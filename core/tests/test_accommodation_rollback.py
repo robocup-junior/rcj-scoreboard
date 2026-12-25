@@ -50,7 +50,6 @@ def test_rollback_removes_travel_evidence_but_keeps_the_booking(tournament, sett
 
 @pytest.mark.sweep
 @pytest.mark.django_db
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
 def test_previous_app_can_delete_a_confirmer_volunteer_and_tournament(tournament):
     old = MigrationExecutor(connection).loader.project_state([("core", "0011_registration")]).apps
     staff = UserFactory()

@@ -7,7 +7,7 @@ choices. The script adds search (from 5 rows), sticky headings with "n of m", th
 Clear, and closes the list into a field that shows the pick and opens the list in a panel;
 without it the grouped checkbox list still works.
 
-Single mode (``single=True``)
+One value (:class:`PickOne`)
     radio rows: picking one replaces the previous pick and the form posts one value
     (``name=7``), as for a ``ModelChoiceField``. Headings carry no tick. A choice with value
     ``""`` (``ModelChoiceField``'s ``empty_label``, or a ``("", "None")`` the caller adds) is
@@ -64,7 +64,7 @@ def _as_path(group):
 
 
 class PickList(forms.CheckboxSelectMultiple):
-    """Searchable, grouped checkbox (or, ``single``, radio) list. See the module docstring.
+    """Searchable, grouped checkbox list. See the module docstring.
 
     ``group``        ``"all"`` (default) or ``"value"``.
     ``group_by``     optional ``callable(instance) -> PickGroup | str | (outer, inner) | None``
@@ -85,18 +85,17 @@ class PickList(forms.CheckboxSelectMultiple):
                      ``popover``, else ``"None"``).
     ``submit``       False keeps the list from ever submitting its form (a pick inside a form
                      that other buttons submit).
-    ``single``       one value: radio rows (see the module docstring).
-    ``select_all``   multi only: a "Select all" tick above the list that ticks or unticks every
+    ``select_all``   a "Select all" tick above the list that ticks or unticks every
                      row the search shows (one ``picklist:change``). Added by the script, so it
                      does not exist without it and is never posted.
-    ``label``        the accessible name of a single list's ``radiogroup`` (a fieldset legend
-                     names the fieldset, not the group, so every single list sets it) and, without
-                     ``popover``, of the field and its panel (blank: the .form-label just before the list, else the
-                     fieldset legend).
+    ``label``        the accessible name of the field and its panel without ``popover`` (blank: the
+                     .form-label just before the list, else the fieldset legend).
     """
 
     template_name = "widgets/picklist.html"
     allow_multiple_selected = True
+    single = False
+    start_empty = False
 
     class Media:  # only Django admin renders form media; the app's pages load both in base.html
         js = ("js/picklist.js",)
@@ -118,17 +117,11 @@ class PickList(forms.CheckboxSelectMultiple):
         popover="",
         empty="",
         submit=True,
-        single=False,
         label="",
         select_all=False,
-        start_empty=False,
         always_search=False,
     ):
         super().__init__(attrs, choices)
-        self.start_empty = start_empty
-        if single:
-            self.input_type = "radio"
-            self.allow_multiple_selected = False
         if group not in (GROUP_ALL, GROUP_VALUE):
             raise ValueError(f"group must be 'all' or 'value', not {group!r}")
         self.group = group
@@ -142,10 +135,9 @@ class PickList(forms.CheckboxSelectMultiple):
         self.popover = popover
         self.empty = empty or ("all" if popover else "None")
         self.submit = submit
-        self.single = single
         self.always_search = always_search
         self.label = label
-        self.select_all = select_all and not single
+        self.select_all = select_all and not self.single
 
     def __deepcopy__(self, memo):
         obj = super().__deepcopy__(memo)
@@ -285,6 +277,24 @@ class PickList(forms.CheckboxSelectMultiple):
         # render_with_error_aria puts these on the widget; the field button carries them.
         widget["describedby"] = (attrs or {}).get("aria-describedby", "")
         return context
+
+
+class PickOne(PickList):
+    """A pick list of one value: radio rows (see the module docstring).
+
+    ``label``        the accessible name of the ``radiogroup``. A fieldset legend names the
+                     fieldset, not the group, so every list of one value sets it.
+    ``start_empty``  nothing is ticked until a person picks (:meth:`tree`).
+    The other options are those of :class:`PickList`.
+    """
+
+    input_type = "radio"
+    allow_multiple_selected = False
+    single = True
+
+    def __init__(self, label="", *, start_empty=False, **options):
+        super().__init__(label=label, **options)
+        self.start_empty = start_empty
 
 
 def _has_blank(choices) -> bool:

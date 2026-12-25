@@ -10,16 +10,12 @@
 {% url 'tournament:applications_remind_drafts' slug=tournament.slug as remind_action %}
 {% if drafts %}
 {% if closed %}
-<p class="small mb-2" data-drafts-closed>Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}, so drafts get no more reminders.</p>
+<p class="small mb-2">Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}, so drafts get no more reminders.</p>
 {% else %}
 {% card title="Remind drafts" %}
   <p class="card-intro">Sends the text Draft reminder to {% if drafts|length == 1 %}the person{% else %}all {{ drafts|length }} people{% endif %} below.{% if last_reminder %} Last sent {% if last_reminder.last_reminded_by %}by {{ last_reminder.last_reminded_by.email }}{% else %}by the timer{% endif %} on {{ last_reminder.last_reminded_at|date:"j M, H:i T" }}.{% endif %} Nobody gets two reminders on one day.</p>
   {% card_actions %}
-    <form method="post" action="{{ remind_action }}">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ request.get_full_path }}">
-      <button class="btn btn-primary" type="submit">Remind drafts now</button>
-    </form>
+    {% post_button "Remind drafts now" next=request.get_full_path url=remind_action css="btn btn-primary" form_css="" %}
   {% endcard_actions %}
 {% endcard %}
 {% endif %}
@@ -43,11 +39,7 @@
           <td data-label="Reminded">{% if draft.last_reminded_at %}{{ draft.last_reminded_at|date:"j M, H:i T" }}<div><small class="text-muted">{% if draft.last_reminded_by %}by {{ draft.last_reminded_by.email }}{% else %}by the timer{% endif %}</small></div>{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="text-end stack-actions" data-label="">
             {% if not closed %}
-            <form method="post" action="{{ remind_action }}" class="d-inline">
-              {% csrf_token %}
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button class="btn btn-sm btn-outline-secondary" type="submit" name="draft" value="{{ draft.pk }}">Remind</button>
-            </form>
+            {% post_button "Remind" next=request.get_full_path url=remind_action send="draft={{ draft.pk }}" %}
             {% endif %}
           </td>
         </tr>

@@ -36,12 +36,9 @@ def _matches(stage, count, **extra):
 
 def _add(host_client, league, moment):
     """Add a point to ``league`` on the Inspection settings page."""
-    from inspection.checklists import seed_league_checklist
-    from inspection.models import ChecklistTemplate
+    from inspection.checklists import ensure_league_checklist
 
-    checklist = ChecklistTemplate.objects.filter(
-        tournament=league.tournament, name=f"{league.name} checklist"
-    ).first() or seed_league_checklist(league, "infrared")
+    checklist = ensure_league_checklist(league, "infrared")
     return host_client.post(
         reverse("inspection:setup", kwargs={"slug": league.tournament.slug}),
         {

@@ -8,14 +8,18 @@ from django.urls import reverse
 from core.tests.factories import FieldFactory
 from soccer.models import Match
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
-from soccer.schedule.changes import (
-    TEST_TABLE,
-    ScheduleChange,
-    ScheduleChangeError,
-    change_schedule,
-)
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
+from soccer.schedule.warnings import TEST_TABLE
 from soccer.tests.calendar_moves_helpers import api, post, run_variants
-from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, pending_match, slot_25
+from soccer.tests.schedule_changes_helpers import change_schedule
+from soccer.tests.scheduling_helpers import (
+    at,
+    eligible_referee,
+    open_field,
+    pending_match,
+    slot_25,
+    with_referees,
+)
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
@@ -39,7 +43,7 @@ def _autoplace_skips_a_test_table_even_when_it_is_first_and_free(tournament, sta
     real = open_field(tournament, name="Table 2", short_name="T2")
     match = pending_match(stage)
     eligible_referee(stage.league)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     match.refresh_from_db()
     assert match.field == real
     assert not Match.objects.filter(field=test_table).exists()
@@ -48,7 +52,7 @@ def _autoplace_skips_a_test_table_even_when_it_is_first_and_free(tournament, sta
 def _autoplace_with_only_a_test_table_places_nothing(tournament, stage):
     open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     match = pending_match(stage)
-    report = autoplace_stage(stage, n_referees_per_match=0)
+    report = autoplace_stage(with_referees(stage, 0))
     match.refresh_from_db()
     assert match.field is None and match.scheduled_start is None
     assert report.unplaced
@@ -58,7 +62,7 @@ def _prediction_never_uses_a_test_table(tournament, stage):
     open_field(tournament, name="Table 1", short_name="T1", is_test=True)
     real = open_field(tournament, name="Table 2", short_name="T2")
     pending_match(stage)
-    report = predict_autoplace(stage, n_referees_per_match=0)
+    report = predict_autoplace(with_referees(stage, 0))
     assert [p.field for p in report.placed] == [real]
 
 
@@ -70,7 +74,7 @@ def _a_test_table_does_not_set_the_league_grid_anchor(tournament, stage):
     )
     open_field(tournament, name="Table 2", short_name="T2", start=time(9), end=time(12))
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
 

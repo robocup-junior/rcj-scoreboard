@@ -1,11 +1,10 @@
 """The runtime audit guard (``tests/audit_guard.py``) flags exactly the unlogged bulk writes."""
 
 import pytest
-from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone
 
-from core.activity.audit import created_changes, log_bulk, seed_context, updated_changes
+from core.activity.audit import log_created, log_updated, seed_context, updated_changes
 from core.models import League, Tournament
 from core.tests.factories import LeagueFactory, TournamentFactory
 from soccer.models import Match, MatchReferee
@@ -43,20 +42,12 @@ def test_the_guard_flags_exactly_the_unlogged_updates(flagged, monkeypatch):
 
     # A logged update passes.
     League.objects.filter(pk=league.pk).update(name="Again")
-    log_bulk(
-        [league],
-        action=LogEntry.Action.UPDATE,
-        changes_for=lambda o: updated_changes(o, name="Again"),
-    )
+    log_updated([league], changes_for=lambda o: updated_changes(o, name="Again"))
     assert flagged() == []
 
     # The entry must name every changed field.
     League.objects.filter(pk=league.pk).update(name="Renamed", abbrev="RN")
-    log_bulk(
-        [league],
-        action=LogEntry.Action.UPDATE,
-        changes_for=lambda o: updated_changes(o, name="Renamed"),
-    )
+    log_updated([league], changes_for=lambda o: updated_changes(o, name="Renamed"))
     (problem,) = flagged()
     assert "entry lacks ['abbrev']" in problem
 
@@ -110,7 +101,7 @@ def test_the_guard_flags_unlogged_bulk_creates_also_with_ignore_conflicts(flagge
     assert len(problems) == 2
     assert all(p.startswith("create of MatchReferee") and "no CREATE entry" in p for p in problems)
     rows = MatchReferee.objects.bulk_create([_referee_row(MatchFactory())])
-    log_bulk(rows, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    log_created(rows)
     assert flagged() == [], "a logged bulk create passes"
 
 
@@ -136,11 +127,7 @@ def unbumped():
 
 
 def _log_rename(tournament, name):
-    log_bulk(
-        [tournament],
-        action=LogEntry.Action.UPDATE,
-        changes_for=lambda o: updated_changes(o, name=name),
-    )
+    log_updated([tournament], changes_for=lambda o: updated_changes(o, name=name))
 
 
 def test_a_bulk_write_must_bump_updated_at_unless_the_model_has_a_version(unbumped):

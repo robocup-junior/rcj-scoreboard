@@ -20,6 +20,7 @@ from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match
 from soccer.publish import matches as publishing
 from soccer.tests.factories import MatchFactory
+from soccer.tests.publish_changes_helpers import publish_changes
 
 pytestmark = pytest.mark.django_db
 
@@ -47,13 +48,13 @@ def _event(tournament, team, name, *, days=1):
 
 @pytest.fixture
 def world(tournament, league, stage):
-    """A team active in two stages, advanced out of a third, with an open and a cancelled
+    """A team active in two stages, withdrawn from a third, with an open and a cancelled
     match, an upcoming and a past calendar item, and two contacts."""
     team = TeamFactory(league=league, name="Goners")
     later = StageFactory(league=league, name="Finals", order=stage.order + 1)
     earlier = StageFactory(league=league, name="Seeding", order=stage.order + 2)
     active = [StageEntryFactory(stage=stage, team=team), StageEntryFactory(stage=later, team=team)]
-    advanced = StageEntryFactory(stage=earlier, team=team, status=StageEntry.Status.ADVANCED)
+    withdrawn = StageEntryFactory(stage=earlier, team=team, status=StageEntry.Status.WITHDRAWN)
     open_match = MatchFactory(stage=stage, home_team=team)
     cancelled = MatchFactory(stage=stage, away_team=team)
     cancelled.status = Match.Status.CANCELLED
@@ -65,7 +66,7 @@ def world(tournament, league, stage):
     return {
         "team": team,
         "active": active,
-        "advanced": advanced,
+        "withdrawn": withdrawn,
         "open_match": open_match,
         "cancelled": cancelled,
         "event": upcoming,
@@ -88,7 +89,7 @@ def test_the_withdrawal_page_lists_what_changes_and_withdraws_from_every_stage(
     assert response.status_code == 200
     page = response.content.decode()
     assert "Round 1: becomes withdrawn." in page and "Finals: becomes withdrawn." in page
-    assert "Seeding: stays advanced." in page
+    assert "Seeding: stays withdrawn." in page
     assert f"#{world['open_match'].number}" in page
     assert f"#{world['cancelled'].number}" not in page
     assert "Forfeit each match" in page and "Reschedule the rounds" in page
@@ -125,8 +126,8 @@ def test_the_withdrawal_page_lists_what_changes_and_withdraws_from_every_stage(
         assert entry.status == StageEntry.Status.WITHDRAWN
         log = LogEntry.objects.get_for_object(entry).order_by("-pk").first()
         assert log.action == LogEntry.Action.UPDATE and "status" in log.changes
-    world["advanced"].refresh_from_db()
-    assert world["advanced"].status == StageEntry.Status.ADVANCED
+    world["withdrawn"].refresh_from_db()
+    assert world["withdrawn"].status == StageEntry.Status.WITHDRAWN
     world["open_match"].refresh_from_db()
     assert world["open_match"].status == Match.Status.SCHEDULED
     world["event"].refresh_from_db()
@@ -186,7 +187,7 @@ def test_withdraw_reminders_follow_the_published_schedule_and_the_settings(host_
     found = consequences(team)
     assert found.matches == [] and found.reminder_count == 1
     assert "Reminders for 1 upcoming item still go out" in page_for(team)
-    publishing.publish_changes(league.tournament)
+    publish_changes(league.tournament)
     assert "No reminders are due" in page_for(team)
 
     # No reminders are promised when the tournament sends none.

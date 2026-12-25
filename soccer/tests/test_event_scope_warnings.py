@@ -16,7 +16,7 @@ from soccer.schedule import problems as schedule_problems
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory
-from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25
+from soccer.tests.scheduling_helpers import at, open_field, pending_match, slot_25, with_referees
 
 pytestmark = pytest.mark.django_db
 
@@ -161,14 +161,14 @@ def _auto_place_avoids_a_scoped_event_and_ignores_an_info_only_one(tournament, l
         ends_at=at(tournament, 9, 50),
     )
     league_event.leagues.set([league])
-    autoplace_stage(stage, n_referees_per_match=0)
-    autoplace_stage(other_stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
+    autoplace_stage(with_referees(other_stage, 0))
     assert Match.objects.get(pk=ours.pk).scheduled_start == at(tournament, 9, 50)
     assert Match.objects.get(pk=theirs.pk).scheduled_start == at(tournament, 9)
     league_event.scheduling = "info"
     league_event.save()
     again = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert Match.objects.get(pk=again.pk).scheduled_start == at(tournament, 9, 25)
 
 
@@ -189,18 +189,18 @@ def _a_discipline_scoped_blocked_period_blocks_only_that_disciplines_leagues(
     event.disciplines = "soccer"
     event.save()
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert Match.objects.get(pk=match.pk).scheduled_start >= at(tournament, 9, 50)
     event.disciplines = "rescue"
     event.save()
     again = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     assert Match.objects.get(pk=again.pk).scheduled_start == at(tournament, 9)
     assert rescue.pk
 
 
 def _a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournament, world):
-    from core.team_events.service import audience_team_ids
+    from core.team_events.service import audiences
 
     onstage = LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
     o1 = TeamFactory(league=onstage, name="O1")
@@ -211,9 +211,10 @@ def _a_soccer_event_warns_on_soccer_leagues_not_on_rescue_or_onstage(tournament,
         starts_at=at(tournament, 10),
         ends_at=at(tournament, 10, 15),
     )
-    assert audience_team_ids(soccer) == {world[k].pk for k in ("a1", "a2", "b1", "b2")}
-    assert world["r1"].pk not in audience_team_ids(soccer) and o1.pk not in audience_team_ids(
-        soccer
+    assert audiences([soccer])[soccer.pk] == {world[k].pk for k in ("a1", "a2", "b1", "b2")}
+    assert (
+        world["r1"].pk not in audiences([soccer])[soccer.pk]
+        and o1.pk not in audiences([soccer])[soccer.pk]
     )
 
 
@@ -230,7 +231,7 @@ def _the_autoplace_report_names_a_lunch_overlap_and_an_avoided_event(tournament,
         ends_at=datetime.time(13),
     )
     match = pending_match(world["stage"], home_team=world["a1"], away_team=world["a2"])
-    report = autoplace_stage(world["stage"], n_referees_per_match=0)
+    report = autoplace_stage(with_referees(world["stage"], 0))
     assert any(
         match.code in note and "this overlaps a calendar item: Lunch" in note
         for note in report.event_overlaps

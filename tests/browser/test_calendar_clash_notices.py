@@ -48,7 +48,6 @@ def _unplace_and_back(page, clash):
     expect(notices).to_have_count(1)
 
 
-@pytest.mark.ledger("NB-29")
 def test_the_notice_follows_a_write_without_a_reload_and_a_stale_write_says_what_happened(
     host_page, smoke, clash
 ):

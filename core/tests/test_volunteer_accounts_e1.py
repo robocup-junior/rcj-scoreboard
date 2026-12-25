@@ -144,7 +144,7 @@ def facet_role_ticks_carry_the_name_each_role_has_here(public_t):
     inspector_role = permission_role(public_t, "soccer.inspector")
     inspector_role.name = "Score desk"
     inspector_role.save(update_fields=["name"])
-    labels = {tick.key: tick.label for tick in role_ticks(public_t, None, allowed=frozenset())}
+    labels = {tick.key: tick.label for tick in role_ticks(public_t, UserFactory())}
     assert labels["soccer.inspector"] == "Score desk"
     # Not renamed: the stored name, the sport in front (VA-06).
     assert labels["soccer.committee"] == "Soccer committee"
@@ -153,12 +153,11 @@ def facet_role_ticks_carry_the_name_each_role_has_here(public_t):
 
 
 def facet_kinds_of_league_run_rescue_onstage_soccer(public_t):
-    from core import audience as aud
+    from core.audience import Directory
 
     LeagueFactory(tournament=public_t, abbrev="OS", league_type="onstage")
     LeagueFactory(tournament=public_t, abbrev="RE", league_type="rescue")
-    assert list(aud.Directory(public_t).by_discipline) == ["rescue", "onstage", "soccer"]
-    assert aud.discipline_name("onstage") == "OnStage"
+    assert list(Directory(public_t).by_discipline) == ["rescue", "onstage", "soccer"]
 
 
 # --- VA-08: several kinds of league per volunteer (F's change), checked in E1 --------------------

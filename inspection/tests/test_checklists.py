@@ -1,13 +1,20 @@
-"""Inspection checklists as data (P-S11a): copied from the site library with its keys, and a
+"""Inspection checklists as data: copied from the site library with its keys, and a
 version row only when the content changed."""
 
 import pytest
 from django.db import IntegrityError, transaction
 
-from core.tests.factories import TournamentFactory
-from inspection.checklists import copy_name, create_checklist, parse_limit, seed_checklist
+from core.tests.factories import LeagueFactory, TournamentFactory
+from inspection.checklists import (
+    copy_name,
+    create_checklist,
+    ensure_league_checklist,
+    seed_checklist,
+)
+from inspection.editor import ItemForm
+from inspection.library import LIBRARY
 from inspection.models import ChecklistTemplate, ChecklistVersion
-from inspection.templates_lib import copy_to_tournament
+from inspection.points import default_checklist
 from inspection.tests.factories import ChecklistTemplateFactory, criteria_for
 
 pytestmark = pytest.mark.django_db
@@ -42,14 +49,21 @@ def test_the_name_of_a_copy_is_cut_to_fit(tournament):
     first = create_checklist(tournament, name=copy_name(tournament, long), sport="", copy_of=long)
     assert first.name == "x" * 93 + " (copy)"
     site = ChecklistTemplateFactory(tournament=None, name=long.name)
-    [second] = copy_to_tournament([site], tournament)
+    second = LIBRARY.copy(site, tournament)
     assert second.name == "x" * 91 + " (copy 2)"
+
+
+def test_the_name_of_a_leagues_own_checklist_is_cut_to_fit(tournament):
+    league = LeagueFactory(tournament=tournament, name="x" * 100)
+    own = ensure_league_checklist(league, "vision")
+    assert own.name == "x" * 90 + " checklist"
+    assert default_checklist(tournament, league) == own.pk  # still found as the league's own
 
 
 @pytest.mark.parametrize("raw", ["heavy", "nan", "inf", "1e999"])
 def test_a_limit_is_a_finite_number(raw):
-    with pytest.raises(ValueError, match="A limit is a number"):
-        parse_limit(raw)
+    form = ItemForm({"label": "Weight", "limit": raw})
+    assert form.errors == {"limit": ["A limit is a number."]}
 
 
 @pytest.mark.sweep

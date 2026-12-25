@@ -2,15 +2,13 @@
 work on tables of numbers: the one source of the editor's info boxes (``catalogue.describe`` hands
 ``help_json`` to the palette and the node pop-up).
 
-An ``Example`` holds the node's settings, the rows it is fed and the output it gives for them.
-``run_example`` works the same rows out with the real node code (``evaluate.apply_node``), so a test
-can check that the numbers shown are the numbers the node gives.
+An ``Example`` holds the node's settings, the rows it is fed and the output it gives for them. Its test
+works the same rows out with the real node code (``evaluate.apply_node``).
 """
 
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 
-from core.rule_graph.nodes import Column, best_of
 from core.rule_graph.units import decimal_text
 
 
@@ -49,43 +47,6 @@ class NodeHelp:
     inputs: str
     output: str
     examples: tuple = ()
-
-
-# ---- running an example with the real node code -------------------------------------------------
-
-
-def _wires(value) -> list:
-    return list(value) if isinstance(value, list) else [value]
-
-
-def _number(value):
-    return F(value) if isinstance(value, int) and not isinstance(value, bool) else value
-
-
-def run_example(type: str, ex: Example):
-    """``(outputs per row, total)`` from the real node: for a table node ``outputs`` is the output
-    column (else ``None``) and ``total`` its single number (else ``None``)."""
-    from core.rule_graph.evaluate import apply_node
-
-    node = {"id": "n", "type": type, "settings": ex.settings, "label": ""}
-    if ex.together:
-        ins = {}
-        for port, how in ex.together.items():
-            if port != "run":
-                values = [_number(r.ins[port]) for r in ex.rows]
-                ins[port] = [Column("rows", values) if how == "column" else values]
-        run = [r.run for r in ex.rows] if "run" in ex.together else None
-        out = apply_node(node, ins, run, False)[ex.out]
-        return (list(out.values), None) if isinstance(out, Column) else (None, out)
-    ins_by_row = [
-        {p: [_number(v) for v in _wires(value)] for p, value in r.ins.items()} for r in ex.rows
-    ]
-    best = best_of(ins_by_row) if type == "normalize" else None
-    outs = [
-        apply_node(node, ins, best if type == "normalize" else row.run, False)[ex.out]
-        for row, ins in zip(ex.rows, ins_by_row, strict=True)
-    ]
-    return outs, None
 
 
 # ---- showing values -------------------------------------------------------------------------------
@@ -315,7 +276,7 @@ _h("avg", "Combines what several judges gave for each question: the plain averag
            (Row("Design", {"scores": {"key": "d", "ratings": [8, 9, 7], "top": 10}}, out=8),
             Row("Code", {"scores": {"key": "c", "ratings": [5, 6, 10], "top": 10}}, out=7),
             Row("Teamwork", {"scores": {"key": "t", "ratings": [4, 5], "top": 10}}, out=F("4.5"))),
-           "value", (("scores", "Judges' ratings"),), "Average", row_head="Question", together={"scores": "list"}))  # fmt: skip
+           "value", (("scores", "Judges' ratings"),), "Average", row_head="Question", together={"scores": "column"}))  # fmt: skip
 _h("trim", "Combines what several judges gave for each question, without the highest and lowest ratings when enough judges rated: it takes out one extreme at each end, so a single odd judge counts less. With fewer judges than the \"from\" number, it is the plain average.",
    "The judges' ratings from a Document or interview.", "A column: one number per question.",
    Example("Drop 1 at each end, from 5 judges. Design has 5 judges: the 3 and the 10 are dropped. Code has 5: the 5 and the 9. Teamwork has only 3, so all count.",
@@ -323,14 +284,14 @@ _h("trim", "Combines what several judges gave for each question, without the hig
             Row("Code", {"scores": {"key": "c", "ratings": [5, 6, 7, 8, 9], "top": 10}}, out=7),
             Row("Teamwork", {"scores": {"key": "t", "ratings": [4, 6, 5], "top": 10}}, out=5)),
            "value", (("scores", "Judges' ratings"),), "Trimmed average", {"drop": 1, "from": 5},
-           row_head="Question", together={"scores": "list"}))  # fmt: skip
+           row_head="Question", together={"scores": "column"}))  # fmt: skip
 _h("median", "Combines what several judges gave for each question: the middle rating. With an even number of ratings, the average of the two in the middle.",
    "The judges' ratings from a Document or interview.", "A column: one number per question.",
    Example("Ratings are put in order and the middle one is taken.",
            (Row("Design", {"scores": {"key": "d", "ratings": [7, 8, 9], "top": 10}}, out=8),
             Row("Code", {"scores": {"key": "c", "ratings": [4, 6, 10, 2], "top": 10}}, out=5),
             Row("Teamwork", {"scores": {"key": "t", "ratings": [3], "top": 10}}, out=3)),
-           "value", (("scores", "Judges' ratings"),), "Median", row_head="Question", together={"scores": "list"}))  # fmt: skip
+           "value", (("scores", "Judges' ratings"),), "Median", row_head="Question", together={"scores": "column"}))  # fmt: skip
 _h("mean", "The average of the numbers wired in; 0 when none. Wire the percentages of several documents in to give them equal weight.",
    "One or more numbers.", "Their average.",
    Example("Three documents' percentages for Team A, two for Team B (the third was not handed in and is not wired).",

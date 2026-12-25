@@ -60,20 +60,16 @@ def _standings_context(league, stage, caps, page):
     """Page context of one stage's table."""
     context = {"stage": stage, "ranking": None}
     context.update(final_ranking_context(league, caps))
-    context.update(
-        counted_note_context(
-            league.goal_diff_cap if league.league_type == "soccer" else None, league
-        )
-    )
+    context.update(counted_note_context(league))
     state = run_state.get_stage_run_state(stage, stages=page.stages, rankings=page.rankings)
     context["run_state"] = state
     context["has_results"] = any(state.by_status.get(s) for s in Match.REPORTED_STATUSES)
     matches = Match.objects.filter(stage=stage)
     context["last_updated_at"] = matches.aggregate(m=Max("updated_at"))["m"]
-    # The league's last stage, once it is played out: its table is the final ranking (W-32).
+    # The league's last stage, once it is played out: its table is the final ranking.
     last = page.stages[-1]
     context["final_ready"] = last.pk == stage.pk and final_ranking_ready(league)
-    # The wording "Final ranking" is the declaration: published by hand (D-V4-14); a points
+    # The wording "Final ranking" is the declaration: published by hand; a points
     # table itself stays public as the live standings.
     context["is_final_table"] = context["final_ready"] and context["final_visible"]
     # Organizer overrides of the shown places (computed outcomes stay as they are).
@@ -84,7 +80,9 @@ def _standings_context(league, stage, caps, page):
     context["overall_rows"] = place_overrides.apply_to_standings(state.standings_overall, shown)
     context["can_override"] = Cap.SCHEDULE_EDIT in caps and not league.tournament.is_archived
     # Read before the marks shown below: a save in between makes the token old, never too new.
-    marks = place_overrides.qualify_current(stage) if context["can_override"] and state.cut else {}
+    marks = (
+        place_overrides.QUALIFICATION.of(stage.pk) if context["can_override"] and state.cut else {}
+    )
     context["overall_rows"], context["qual_ids"] = place_overrides.apply_qualification(
         context["overall_rows"], state.cut, caps, stage
     )
@@ -96,7 +94,7 @@ def _standings_context(league, stage, caps, page):
         if state.cut is not None
         else ""
     )
-    # A knockout's ranking stays internal until the final ranking is published (S08b); the
+    # A knockout's ranking stays internal until the final ranking is published; the
     # hosts and staff who may publish it see it, marked internal (ranking_internal).
     context["ranking_hidden"] = state.final_ranking is not None and not context["final_visible"]
     context["ranking_internal"] = state.final_ranking is not None and not context["final_published"]
@@ -106,10 +104,10 @@ def _standings_context(league, stage, caps, page):
         rows = context["ranking"].rows if context["ranking"] else context["overall_rows"]
         teams = [row.team for row in rows]
         context["place_tokens"] = {
-            team.pk: place_overrides.place_token(team, shown.get(team.pk)) for team in teams
+            team.pk: place_overrides.PLACE.token(team, shown.get(team.pk)) for team in teams
         }
         context["qualify_tokens"] = {
-            team.pk: place_overrides.qualify_token(team, marks.get(team.pk)) for team in teams
+            team.pk: place_overrides.QUALIFICATION.token(team, marks.get(team.pk)) for team in teams
         }
     context["override_url"] = reverse(
         "soccer:place_override",

@@ -38,8 +38,7 @@ def test_the_constraints_keep_one_league_one_name_one_hand_in(tournament, league
     second = DocumentFactory(league=league, name="Video", requirement="off")
     assert SubmissionFactory(team=team, document=second)
 
-    assert set(items_for_team(team)) == {document, second}
-    assert set(items_for_team(team, on=True)) == {document}
+    assert set(items_for_team(team)) == {document}
 
 
 def test_reviewer_rows_follow_grants_leagues_and_accounts(tournament):

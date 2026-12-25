@@ -1,4 +1,4 @@
-{# The filters of the dashboard's to-dos, inside templates/_saved_filter_bar.html. Needs todo_filter (core.views.tournament.TournamentDashboardView._todo_panel). static/js/todo_filter.js ties "No league" to the switch. #}
+{# The filters of the dashboard's to-dos, inside templates/_saved_filter_bar.html. Needs todo_filter (core.setup.todo_panel.dashboard_todo). static/js/todo_filter.js ties "No league" to the switch. #}
 {% load picklist_tags static %}
 <div>
   {% include "_league_filter.html" with field="league" league_groups=todo_filter.league_choices selected=todo_filter.league_selected filter_id="todo-league" %}

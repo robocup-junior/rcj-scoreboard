@@ -11,7 +11,7 @@ import zoneinfo
 import pytest
 from django.urls import reverse
 
-from core import audience as aud
+from core.audience import Audience, Directory
 from core.fields.locations import room
 from core.team_events.writes import save_team_event
 
@@ -34,7 +34,7 @@ def _item(tournament, name, *, day=0, hour=10, fields=()):
             "kind": "briefing",
             "starts_at": start,
             "ends_at": start + datetime.timedelta(minutes=30),
-            "audience": aud.from_values(["everyone"], tournament),
+            "audience": Audience.from_values(["everyone"], Directory(tournament)),
             "fields": list(fields),
         },
         confirm=True,

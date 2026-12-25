@@ -1,4 +1,4 @@
-"""Re-tag old Activity entries up to the current ``TAG_VERSION`` (#399, D-ACT-2).
+"""Re-tag old Activity entries up to the current ``TAG_VERSION``.
 
 Entries are tagged when they are written (``core.activity.audit``). Entries written under an older
 version of the rules, or before there were any, are brought up to date here by the
@@ -40,6 +40,7 @@ from core.activity.tags import (
     involvement,
     merge_involves,
     read_path,
+    tags_for,
     write_context_of,
 )
 
@@ -244,8 +245,6 @@ def retag_batch(batch: list[LogEntry], report: Report, *, apply: bool) -> int:
     audit-registered (an audit entry is not itself audited), so the audit guard has nothing
     to log for it. Nothing is written without ``apply``.
     """
-    from core.activity.tags import TAGS
-
     resolver = Resolver()
     by_model: dict[type[Model], list[LogEntry]] = {}
     stamped: list[LogEntry] = []
@@ -255,7 +254,7 @@ def retag_batch(batch: list[LogEntry], report: Report, *, apply: bool) -> int:
         label = model._meta.label if model else f"{entry.content_type.app_label}.?"
         if (
             model is None
-            or label not in TAGS
+            or tags_for(label) is None
             or not isinstance(data, dict)
             or data.get("scope") == SITE_SCOPE
         ):
@@ -275,7 +274,8 @@ def retag_batch(batch: list[LogEntry], report: Report, *, apply: bool) -> int:
         resolver.preload(model, pks)
         for entry in entries:
             try:
-                entry.additional_data = retag(entry, resolver, TAGS[model._meta.label], model)
+                tags = tags_for(model._meta.label)
+                entry.additional_data = retag(entry, resolver, tags, model)
             except ValidationError, TypeError, ValueError:
                 report.skipped[model._meta.label] += 1
                 stamped.append(entry)

@@ -1,6 +1,6 @@
 from django import template
 
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 
 register = template.Library()
 
@@ -15,10 +15,10 @@ def picklist(name, choices, selected=(), **options):
     single list with no ``selected`` has nothing ticked.
     """
     attrs = {"id": options.pop("id")} if "id" in options else None
-    # A single list starts empty unless the template passes the value to tick.
-    options.setdefault("start_empty", True)
-    value = (selected or None) if options.get("single") else list(selected)
-    return PickList(choices=choices, **options).render(name, value, attrs)
+    if options.pop("single", False):
+        widget = PickOne(choices=choices, **{"start_empty": True} | options)
+        return widget.render(name, selected or None, attrs)
+    return PickList(choices=choices, **options).render(name, list(selected), attrs)
 
 
 @register.filter

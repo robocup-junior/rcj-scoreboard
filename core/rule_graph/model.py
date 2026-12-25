@@ -62,7 +62,7 @@ def non_finite(data) -> bool:
 
 def _shape_problem(graph: dict) -> str:
     """A sentence when the graph, a node or a link lacks what the editor itself always writes (or has
-    it of the wrong type), else "". the check relies on this."""
+    it of the wrong type), else "": every reader of a graph relies on this."""
     if not all(isinstance(graph.get(k, ""), str) for k in ("league", "name")):
         return "The rule graph's league or name is not text."
     if non_finite(graph["links"]):  # a node's own is named by the check
@@ -98,6 +98,9 @@ def _shape_problem(graph: dict) -> str:
 
 
 def read(definition) -> dict:
+    """``definition`` itself, or ``GraphFormatError`` when it is no rule graph of this version. Every
+    node it returns has a text ``id`` and ``type`` and dict ``settings``; every link has a text ``id``
+    and two ends with a text ``node`` and ``port``. What the settings hold is for the check."""
     if not isinstance(definition, dict):
         raise GraphFormatError("The rules are not a rule graph.")
     if definition.get("format") != FORMAT:
@@ -124,15 +127,6 @@ def read(definition) -> dict:
 
 def node(graph: dict, node_id) -> dict | None:
     return next((n for n in graph["nodes"] if n.get("id") == node_id), None)
-
-
-def _end(link: dict, side: str) -> dict:
-    end = link.get(side)
-    return end if isinstance(end, dict) else {}
-
-
-def links_from(graph: dict, node_id) -> list[dict]:
-    return [link for link in graph["links"] if _end(link, "from").get("node") == node_id]
 
 
 def canonical(graph) -> object:

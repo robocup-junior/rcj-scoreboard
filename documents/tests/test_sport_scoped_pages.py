@@ -61,7 +61,7 @@ def test_templates_in_a_sport_list_only_that_sport_and_everyone(
 
     page = client.get(url, {"sport": "soccer"})
     assert {r["type"].name for r in page.context["types"]} == {"Soc mine", "All mine"}
-    assert {r["type"].name for r in page.context["library"]} == {"Soc lib", "All lib"}
+    assert {r["row"].name for r in page.context["library"]["rows"]} == {"Soc lib", "All lib"}
     assert [label for label, _ in page.context["league_groups"]] == ["Soccer"]
 
     assert len(client.get(url).context["types"]) == 3
@@ -82,7 +82,7 @@ def test_a_new_template_in_a_sport_defaults_to_it_and_can_be_changed(
 
     html = client.get(_url("documents:hub", tournament)).content.decode()
     assert f'data-remember-key="league-{soccer.pk}"' in html, "hub cards remember their state"
-    assert "cards_remember.js" in html
+    assert "page_behaviours.js" in html
 
 
 # --- Saved filters never leak --------------------------------------------------------------------

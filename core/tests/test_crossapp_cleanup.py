@@ -7,10 +7,10 @@ from django.urls import resolve, reverse
 
 from core.mail.compose_views import _limit_reviews
 from core.models import League
+from core.setup.leagues import setup_summary
 from core.tests.factories import LeagueFactory, TournamentFactory
-from core.views.league import _setup_summary
-from core.web.context_processors import nav
 from core.web.saved_filters import leagues_cleaner
+from core.web.shell import nav
 from documents.tests.factories import DocumentFactory, ReviewerFactory
 
 pytestmark = pytest.mark.django_db
@@ -31,7 +31,7 @@ def test_the_onstage_reviewer_nav_the_setup_note_and_the_league_id_cleaner():
     # The league setup note counts documents.
     DocumentFactory(league=league, name="A")
     DocumentFactory(league=league, name="B")
-    assert any("2 documents" in part for part in _setup_summary(league))
+    assert any("2 documents" in part for part in setup_summary(league))
     # A non-ASCII digit is not a league id.
     clean = leagues_cleaner(tournament)
     assert clean("²") is None

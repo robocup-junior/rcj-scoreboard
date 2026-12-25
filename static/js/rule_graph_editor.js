@@ -21,12 +21,11 @@
   "use strict";
   var form = document.querySelector("form[data-rg-editor]");
   var field = document.getElementById("rg-graph");
-  var dataEl = document.getElementById("rg-data");
-  if (!form || !field || !dataEl) return;
+  var data = rcj.data("rg-data");
+  if (!form || !field || !data) return;
 
   var CHECK_DELAY = 200;
   var CHANGE_LINES = 12;
-  var data = JSON.parse(dataEl.textContent);
   var listeners = { change: [], problems: [], select: [], open: [] };
   var used = {};
   var timer = null;
@@ -114,24 +113,10 @@
       var value = values[key];
       body.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
     });
-    var token = form.querySelector("[name=csrfmiddlewaretoken]");
-    return fetch(form.dataset.rgEndpoint, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "X-CSRFToken": token ? token.value : "",
-        "X-Requested-With": "XMLHttpRequest",
-        Accept: "application/json, text/html",
-      },
-      body: body,
-    }).then(function (response) {
-      var json = (response.headers.get("Content-Type") || "").indexOf("json") !== -1;
-      return (json ? response.json() : response.text()).then(function (payload) {
-        if (response.ok) return payload;
-        var error = new Error((payload && payload.error) || "The editor could not do that. Try again.");
-        error.payload = payload;
-        throw error;
-      });
+    return rcj.api.html(form.dataset.rgEndpoint, body).then(function (answer) {
+      // "ok": false in a 200 is an answer too: a wire that is not allowed, values with errors.
+      if (answer.status === 200) return answer.html === undefined ? answer.body : answer.html;
+      throw new Error(answer.body.error || "The editor could not do that. Try again.");
     });
   };
 
@@ -142,9 +127,9 @@
       if (mine !== sequence) return; // a newer edit is already being checked
       RG.state.problems = result.problems || [];
       RG.state.ports = result.ports || {};
-      RG.state.rowNodes = result.row_nodes || [];
+      RG.state.rowNodes = result.rowNodes || [];
       RG.state.summaries = result.summaries || {};
-      RG.state.typeLines = result.type_lines || {};
+      RG.state.typeLines = result.typeLines || {};
       renderProblems();
       renderChanges(result.changes || []);
       emit("problems", RG.state);
@@ -178,30 +163,20 @@
     if (list) {
       list.textContent = "";
       problems.forEach(function (problem) {
-        var item = document.createElement("li");
-        item.className = "rg-problem is-" + problem.level;
-        item.dataset.level = problem.level;
+        var item = rcj.el("li", { class: "rg-problem is-" + problem.level, "data-level": problem.level });
         if (problem.nodes && problem.nodes.length) {
-          var button = document.createElement("button");
-          button.type = "button";
-          button.className = "btn btn-sm btn-link text-start";
-          button.dataset.rgProblem = "";
-          button.dataset.node = problem.nodes[0];
-          if (problem.links && problem.links.length) button.dataset.link = problem.links[0];
-          if (problem.field) button.dataset.field = problem.field;
-          button.textContent = problem.message;
-          item.appendChild(button);
+          item.appendChild(rcj.el("button", {
+            type: "button", class: "btn btn-sm btn-link text-start", "data-rg-problem": true, "data-node": problem.nodes[0],
+            "data-link": problem.links && problem.links[0], "data-field": problem.field || null,
+          }, problem.message));
         } else {
           item.textContent = problem.message;
         }
         // A missing port leaves no wire on the canvas to select and remove.
         if (problem.code === "port-missing") {
-          var remove = document.createElement("button");
-          remove.type = "button";
-          remove.className = "btn btn-sm btn-outline-danger ms-2";
-          remove.dataset.rgRemoveLink = problem.links[0];
-          remove.textContent = "Remove link";
-          item.appendChild(remove);
+          item.appendChild(rcj.el("button", {
+            type: "button", class: "btn btn-sm btn-outline-danger ms-2", "data-rg-remove-link": problem.links[0],
+          }, "Remove link"));
         }
         list.appendChild(item);
       });
@@ -215,14 +190,10 @@
     if (!banner || !bannerList) return;
     bannerList.textContent = "";
     changes.slice(0, CHANGE_LINES).forEach(function (text) {
-      var item = document.createElement("li");
-      item.textContent = text;
-      bannerList.appendChild(item);
+      bannerList.appendChild(rcj.el("li", null, text));
     });
     if (changes.length > CHANGE_LINES) {
-      var more = document.createElement("li");
-      more.textContent = "and " + (changes.length - CHANGE_LINES) + " more.";
-      bannerList.appendChild(more);
+      bannerList.appendChild(rcj.el("li", null, "and " + (changes.length - CHANGE_LINES) + " more."));
     }
     banner.hidden = !changes.length;
     // Moving a node is not a change: the guard follows what the server counts.

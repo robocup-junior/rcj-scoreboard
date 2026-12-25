@@ -65,7 +65,11 @@ def test_schedule_automatically_asks_in_the_notice_which_goes_with_a_change_or_s
                     "Placement", (), {"start": start, "field": field, "assignments": []}
                 )(),
             )
-        return change_schedule([ScheduleChange(match, version, start, field)], actor=actor)
+        return change_schedule(
+            [ScheduleChange(match, version, start, field)],
+            actor=actor,
+            confirmed_kinds={registry.OFF_GRID},
+        )
 
     monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
     page.goto(_old_url(match))
@@ -129,7 +133,11 @@ def test_schedule_opens_the_calendar_on_the_match_which_sets_its_importance_and_
     start = _at(t, 0, 10)
 
     def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
-        return change_schedule([ScheduleChange(match, version, start, field)], actor=actor)
+        return change_schedule(
+            [ScheduleChange(match, version, start, field)],
+            actor=actor,
+            confirmed_kinds={registry.OFF_GRID},
+        )
 
     monkeypatch.setattr("soccer.calendar.mover.resolve_match", resolve_match)
     page.goto(_old_url(match))

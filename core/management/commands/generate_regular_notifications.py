@@ -3,10 +3,10 @@
 - accept each Held application whose hold ran out into the approval that started it, give the
   roles picked with that approval, and queue their mail;
 - make final each change of a confirmed bed that waited its hold hours, and queue its
-  accommodation mail (``core.people.accommodation_change``);
+  accommodation mail (``core.people.accommodation_decisions``);
 - queue the pending digest to the approvers, once per day of the tournament;
 - queue the reminder for each draft that is due;
-- unassign each enquiry whose reply is overdue (``core.enquiries.overdue``).
+- unassign each enquiry whose reply is overdue (``core.enquiries.service``).
 
 It sends nothing: ``send_due_notifications`` sends what it queues, so schedule both, each as its
 own job: a failure here never holds back the sending. Each step of a tournament is saved on
@@ -25,11 +25,11 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.archive import TournamentArchived, lock_tournament
-from core.enquiries.overdue import release_overdue_assignments
+from core.enquiries.service import release_overdue_assignments
 from core.mail.volunteer_texts import acceptance_mails, queue
 from core.models import NotifierStatus, Tournament
 from core.models.hours import tournament_tz
-from core.people.accommodation_change import settle_changes
+from core.people.accommodation_decisions import settle_changes
 from core.people.approval import expire_holds
 from core.people.approvers import queue_pending_digest
 from core.people.drafts import remind_due_drafts

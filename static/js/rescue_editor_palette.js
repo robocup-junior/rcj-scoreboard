@@ -14,14 +14,9 @@
   const E = (root.RCJEditor = root.RCJEditor || {});
   const D = E.doc;
   const P = E.place;
-  const S = E.draw.svg;
+  const S = rcj.svg;
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => { if (attrs[k] !== false && attrs[k] !== undefined) node.setAttribute(k, attrs[k] === true ? "" : attrs[k]); });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = rcj.el;
 
   function store() {
     try {

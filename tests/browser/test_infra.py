@@ -11,7 +11,6 @@ def _png_size(path):
     return struct.unpack(">II", data[16:24])
 
 
-@pytest.mark.ledger("PR-01", "DW7-L13", "DW7-L59")
 def test_screenshot_fixture_writes_2x_png(page, screenshot):
     page.set_content("<h1>Screenshot fixture</h1>")
     path = screenshot("CK-INFRA-01")

@@ -53,7 +53,7 @@ class BadgeKind(models.Model):
         db_column="artwork_file",
     )
     #: The upload as the host chose it (PDF, PNG or JPEG), only ever offered as a download;
-    #: empty for artwork stored before #748.
+    #: empty for artwork whose upload was not kept.
     artwork_original = models.FileField(
         upload_to=badge_path, max_length=255, blank=True, default="", db_default=""
     )

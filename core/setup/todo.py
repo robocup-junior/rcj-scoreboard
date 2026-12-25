@@ -1,7 +1,7 @@
 """The to-do engine (#386): what is left to do in each league, from setup to winners.
 
-One list per league (and one tournament-wide group for what no league owns). Each sport
-adds its items through a provider in ``<sport>/todo.py``; this module holds the types, the
+One list per league (and one tournament-wide group for what no league owns). Each app
+adds its items in ``<app>/todo.py`` (``LeagueApp.todo``); this module holds the types, the
 shared loading (:class:`TodoContext`, a constant number of queries per tournament), the
 urgency buckets and :func:`next_step`, the one primary action.
 
@@ -11,21 +11,23 @@ Dismissals are stored per tournament (:class:`core.models.TodoDismissal`).
 
 from __future__ import annotations
 
-import importlib
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from enum import IntEnum
-from zoneinfo import ZoneInfo
 
 from django.db.models import Count
 from django.utils import timezone
 
-from core.models import League, Stage, Team, TodoDismissal, Tournament
+from core import league_apps
+from core.calendar.hours import day_label
+from core.league_apps import LeagueApp
+from core.models import League, Stage, Team, TodoDismissal, Tournament, tournament_tz
 from core.roles import Cap
+from core.text import counted
 
-#: "Now" means due within this long (decided 2026-10-29).
+#: "Now" means due within this long.
 NOW_WINDOW = timedelta(hours=4)
 
 #: Phases: setup items come first, then each stage in order (see the providers).
@@ -162,21 +164,14 @@ class TodoItem:
         return self.cap is None or self.cap in staff.caps(self.league)
 
 
-@dataclass
-class TodoSport:
-    """What a sport adds: ``load`` reads its rows once per tournament, ``items`` builds a league's."""
-
-    load: Callable[[TodoContext], object]
-    items: Callable[[League, TodoContext], list[TodoItem]]
-
-
-_SPORT_MODULES = {"soccer": "soccer.todo", "rescue": "rescue.todo"}
-
-
-def sport_for(league_type: str) -> TodoSport | None:
-    """The provider registered for a league type (imported on first use, like ``core.sports``)."""
-    module = _SPORT_MODULES.get(league_type)
-    return importlib.import_module(module).SPORT if module else None
+def _apps(league_types: set[str], *, setup: bool) -> list[LeagueApp]:
+    """The apps whose to-dos leagues of these types get: their sports, then, for the setup rows,
+    the apps that serve every sport."""
+    return [
+        app
+        for app in league_apps.apps()
+        if app.todo and (setup if app.every_sport else app.key in league_types)
+    ]
 
 
 @dataclass
@@ -241,24 +236,12 @@ class TodoContext:
             dismissed=frozenset(
                 TodoDismissal.objects.filter(tournament=tournament).values_list("key", flat=True)
             ),
-            tz=_zone(tournament),
+            tz=tournament_tz(tournament),
             setup=setup,
             user=user,
         )
-        for league_type in {league.league_type for league in leagues}:
-            sport = sport_for(league_type)
-            if sport is not None:
-                ctx.data[league_type] = sport.load(ctx)
-        if setup:
-            from documents import todo as documents_todo
-
-            ctx.data["documents"] = documents_todo.load(ctx)
-            from interviews import todo as interviews_todo
-
-            ctx.data["interviews"] = interviews_todo.load(ctx)
-            from inspection import todo as inspection_todo
-
-            ctx.data["inspection"] = inspection_todo.load(ctx)
+        for app in _apps({league.league_type for league in leagues}, setup=setup):
+            ctx.data[app.key] = app.todo.load(ctx)
         return ctx
 
     @property
@@ -273,7 +256,7 @@ class TodoContext:
         covers = kwargs.get("covers", ())
         return TodoItem(
             tz=self.tz,
-            # A setup step is never dismissed: the banner and the badge count it (V5-12).
+            # A setup step is never dismissed: the banner and the badge count it.
             dismissed=(
                 self.dismissed.issuperset(covers) if covers else kwargs["key"] in self.dismissed
             )
@@ -283,60 +266,33 @@ class TodoContext:
         )
 
 
-def _zone(tournament) -> tzinfo:
-    try:
-        return ZoneInfo(tournament.timezone)
-    except Exception:  # unknown zone name: fall back rather than break the page
-        return UTC
-
-
 def league_todo(league: League, *, ctx: TodoContext) -> list[TodoItem]:
     """The league's items in the order they come up (shared tournament items included)."""
-    sport = sport_for(league.league_type)
-    items = sport.items(league, ctx) if sport else []
-    if "documents" in ctx.data:
-        from documents import todo as documents_todo
-
-        items += documents_todo.items(league, ctx)
-    if "interviews" in ctx.data:
-        from interviews import todo as interviews_todo
-
-        items += interviews_todo.items(league, ctx)
-    if "inspection" in ctx.data:
-        from inspection import todo as inspection_todo
-
-        items += inspection_todo.items(league, ctx)
+    apps = _apps({league.league_type}, setup=ctx.setup)
+    items = [item for app in apps for item in app.todo.items(league, ctx)]
     return sorted(items, key=lambda item: item.phase)
 
 
-def tournament_todo(
-    tournament, *, staff, user=None, now=None, ctx: TodoContext | None = None
-) -> dict[League | None, list[TodoItem]]:
+def tournament_todo(ctx: TodoContext) -> dict[League | None, list[TodoItem]]:
     """``{league: items}`` for the dashboard; ``None`` holds the items no single league owns."""
-    ctx = ctx or TodoContext.load(tournament, staff=staff, now=now, user=user)
-    grouped: dict[League | None, list[TodoItem]] = {}
-    shared: dict[str, TodoItem] = {}
+    from core.people import todo as volunteer_todo
     from core.setup import wizard
 
-    # The wizard's steps are host to-dos: for anyone else the league's own item stays (V5-26).
+    grouped: dict[League | None, list[TodoItem]] = {}
+    shared: dict[str, TodoItem] = {}
+    # The wizard's steps are host to-dos: for anyone else the league's own item stays.
     host = ctx.staff is None or Cap.TOURNAMENT_SETTINGS in ctx.staff.caps()
     for league in ctx.leagues:
         own = []
         for item in league_todo(league, ctx=ctx):
             if item.league is None:
                 shared.setdefault(item.key, item)
-            elif not (host and wizard.covers_league_item(tournament, item.key)):
+            elif not (host and wizard.covers_league_item(ctx.tournament, item.key)):
                 own.append(item)
         grouped[league] = own
     if ctx.setup:
-        # The setup wizard's steps are to-dos too (S20); a skipped step's stays open.
-        from core.setup import wizard
-
-        for item in wizard.todo_items(ctx):
-            shared.setdefault(item.key, item)
-        from core.people import todo as volunteer_todo
-
-        for item in volunteer_todo.items(ctx):
+        # The setup wizard's steps are to-dos too; a skipped step's stays open.
+        for item in [*wizard.todo_items(ctx), *volunteer_todo.items(ctx)]:
             shared.setdefault(item.key, item)
     if shared:
         grouped = {None: sorted(shared.values(), key=lambda item: item.phase), **grouped}
@@ -420,13 +376,6 @@ def split_by_state(items: Iterable[TodoItem]) -> dict[str, list[TodoItem]]:
     return out
 
 
-def all_done(items: Iterable[TodoItem]) -> bool:
-    """True when every item is done. A dismissed item is not done: it keeps the list on the
-    dashboard (in its own section, so it can be undone)."""
-    items = list(items)
-    return bool(items) and all(item.state == State.DONE for item in items)
-
-
 # --- What the panels show ---------------------------------------------------------------
 
 
@@ -489,7 +438,7 @@ class TodoPanel:
         n = self.held_count
         what = [waits or "an earlier step is done" for waits, _ in self.held_back]
         until = f" until {'; '.join(what)}"
-        return f"{n} to-do{'s' if n != 1 else ''} held back{until}"
+        return f"{counted(n, 'to-do')} held back{until}"
 
     @property
     def all_done(self) -> bool:
@@ -505,14 +454,14 @@ def _due_text(item: TodoItem, now: datetime) -> str:
         return ""
     local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
     if local.date() < today:
-        return f"overdue since {local:%a} {local.day} {local:%b}"
+        return f"overdue since {day_label(local)}"
     if local.date() == today:
         if local.time() != time.min and local < now.astimezone(item.tz):
             return f"overdue since today {local:%H:%M %Z}"
         return f"due today {local:%H:%M %Z}"
     if local.time() == time.min:
-        return f"due {local:%a} {local.day} {local:%b}"
-    return f"due {local:%a} {local.day} {local:%b %H:%M %Z}"
+        return f"due {day_label(local)}"
+    return f"due {day_label(local)} {local:%H:%M %Z}"
 
 
 def _group_order(items: list[TodoItem]) -> list[TodoItem]:

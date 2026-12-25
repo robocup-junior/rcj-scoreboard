@@ -11,16 +11,16 @@ adds nothing.
 import io
 from decimal import Decimal
 
-from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import transaction
 from django.db.models import Q
 from PIL import Image, ImageDraw
 
 from core.activity.audit import audit_context
 from core.league_catalog import catalog_entry_for
-from core.models import League, Tournament
+from core.management.demo import DemoCommand
+from core.models import League
 from inspection import checklists, points
 from inspection.forms import PhotoForm
 from inspection.library import import_bundled
@@ -33,41 +33,26 @@ from inspection.models import (
     Photo,
 )
 from inspection.photo_slots import league_plan
-from inspection.service import mint_robots, sync_conditions, tournament_today
+from inspection.service import mint_robots, tournament_today
 
 DEMO_MARKER = {"seed_inspection_demo": True}
-SPORTS = (League.Type.SOCCER, League.Type.RESCUE)
 CONDITION = "Cover the exposed battery connector"
 COLOURS = ("#2b6cb0", "#2f855a", "#b7791f", "#9b2c2c")
 
 
-class Command(BaseCommand):
+class Command(DemoCommand):
     help = "Add demo robot inspections to the soccer and rescue leagues of a tournament."
 
-    def add_arguments(self, parser):
-        parser.add_argument("--slug", required=True, help="Tournament slug.")
-        parser.add_argument("--force", action="store_true", help="Allow running with DEBUG off.")
-
-    def handle(self, *args, slug, force, **options):
-        if not settings.DEBUG and not force:
-            raise CommandError(
-                "Refusing to seed demo data while DEBUG is off (production?). "
-                "Pass --force if you really mean it."
-            )
-        tournament = Tournament.objects.filter(slug=slug).first()
-        if tournament is None:
-            raise CommandError(f"No tournament with slug {slug!r}.")
-        if tournament.is_archived:
-            raise CommandError(f"Tournament {slug!r} is archived and read-only.")
+    def seed(self, tournament):
         if not ChecklistTemplate.objects.filter(tournament__isnull=True).exists():
             import_bundled()
         self.today = tournament_today(tournament)
         self.stats = {"passed": 0, "failed": 0, "conditional": 0, "photos": 0}
         with transaction.atomic(), audit_context(additional_data=DEMO_MARKER):
-            for league in tournament.leagues.filter(league_type__in=SPORTS).order_by("order", "pk"):
+            for league in self.leagues(tournament):
                 self._league(league)
         self.stdout.write(
-            f"Inspection demo for {slug}: {self.stats['passed']} passed, "
+            f"Inspection demo for {self.slug}: {self.stats['passed']} passed, "
             f"{self.stats['failed']} failed, {self.stats['conditional']} conditional, "
             f"{self.stats['photos']} photos added."
         )
@@ -76,9 +61,6 @@ class Command(BaseCommand):
 
     def _league(self, league):
         checklist = self._checklist(league)
-        if checklist is None:
-            self.stdout.write(f"  {league.abbrev}: no checklist, skipped")
-            return
         self._points(league, checklist)
         setup = LeagueInspection.objects.get(league=league)
         teams = list(league.teams.order_by("pk"))
@@ -90,19 +72,13 @@ class Command(BaseCommand):
         self._photos(league, teams)
         self.stdout.write(f"  {league.abbrev}: {len(teams)} teams, {checklist.name}")
 
-    def _checklist(self, league):
-        existing = ChecklistTemplate.objects.filter(
-            tournament=league.tournament, name=f"{league.name} checklist", archived=False
-        ).first()
-        if existing is not None:
-            return existing
+    @staticmethod
+    def _checklist(league):
         entry = catalog_entry_for(league)
         category = (entry.inspection_category if entry else "") or (
-            LeagueInspection.category_choices_for_league_type(league.league_type) or [("", "")]
-        )[0][0]
-        if not category:
-            return None
-        return checklists.seed_league_checklist(league, category)
+            LeagueInspection.category_choices_for_league_type(league.league_type)[0][0]
+        )
+        return checklists.ensure_league_checklist(league, category)
 
     def _points(self, league, checklist):
         wanted = [("Check-in", InspectionPoint.Moment.ONCE)]
@@ -130,7 +106,7 @@ class Command(BaseCommand):
     # -- records ---------------------------------------------------------------------
 
     def _inspect(self, team, league, result):
-        point = checklists.point_for_recording(league)
+        point = points.point_for_recording(league)
         version = point.checklist.current_version()
         criteria = version.criteria()
         for robot in team.robots.all():
@@ -151,7 +127,7 @@ class Command(BaseCommand):
                     **self._values(crit, ok),
                 )
             if result == "conditional":
-                sync_conditions(inspection, [CONDITION])
+                inspection.conditions.create(text=CONDITION)
         self.stats[{"pass": "passed", "fail": "failed"}.get(result, result)] += 1
 
     @staticmethod

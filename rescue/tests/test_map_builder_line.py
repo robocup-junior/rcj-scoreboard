@@ -1,7 +1,7 @@
 """The Line builder on the server side: the tile set (what the palette offers, which attributes the
 rule set can link), the embedded designs, the checks of a map document, the cards and environment the
 editor page hands the browser, the form's path summary and the PNG of a drawn design. Placing is
-tested in ``test_line_placement.py``, the document's own rules in ``test_map_format.py``."""
+tested in ``tests/browser/test_rescue_editor_parity.py``, the document's own rules in ``test_map_format.py``."""
 
 import io
 import json
@@ -15,10 +15,10 @@ from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue import map_render
 from rescue.maps import format as map_format
-from rescue.maps import line_placement, line_route
+from rescue.maps import line_route
 from rescue.maps import model as map_model
 from rescue.maps.checks import check_line
-from rescue.maps.tile_library import palette, sets, stage_tiles
+from rescue.maps.tile_library import library, palette, sets, stage_tiles
 from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import (
@@ -122,8 +122,8 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
             "size": {"width": 2, "length": 1},
         }
     )
-    line_placement.place_tile(doc, {shown["id"]: shown}, shown["id"], [0, 0, 0])
-    line_placement.place_tile(doc, {shown["id"]: shown}, shown["id"], [1, 0, 0])
+    doc["tile_set"]["designs"][shown["id"]] = shown
+    doc["tiles"] = [{"x": x, "y": 0, "z": 0, "design": shown["id"]} for x in (0, 1)]
     doc["start"] = {"x": 0, "y": 0, "z": 0}
     read = map_format.read(json.loads(json.dumps(doc)))
     embedded = read["tile_set"]["designs"][shown["id"]]
@@ -186,7 +186,7 @@ def test_the_label_filter_lists_the_stages_label_when_none_of_its_tiles_carry_it
     host_client, tournament, stage
 ):
     label = stage_tiles.stage_label(stage)
-    stage_tiles.rows(stage).update(labels=["Other"])
+    library.LIBRARY.rows(stage).update(labels=["Other"])
     resp = line_page(host_client, tournament, stage=stage)[3]
     assert resp.context["tile_labels"] == [label]
     assert (label, label) in resp.context["tile_label_choices"]
@@ -243,8 +243,8 @@ def test_the_checks_name_the_tiles_of_a_design_with_an_attribute_the_rules_lack(
 # --- the checks ---------------------------------------------------------------------------------
 
 
-def codes(doc, layout=None, graph=None):
-    return {p.code: p for p in check_line(doc, layout, graph)}
+def codes(doc, graph=None):
+    return {p.code: p for p in check_line(doc, graph)}
 
 
 @pytest.mark.sweep

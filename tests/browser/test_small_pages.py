@@ -24,7 +24,7 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _judge_url, _run_stage
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
@@ -163,7 +163,7 @@ def test_the_dashboard_the_match_edit_form_and_the_stage_fixtures_work_in_a_brow
     _draw(page.locator("[data-pl-popover]").filter(has=page.locator('input[name="stage"]')))
 
     # Clear on a single pick list fires a native change for scripts that save on it (bare page).
-    html = PickList(choices=STATUS, single=True, label="Status").render("status", "a", {"id": "st"})
+    html = PickOne("Status", choices=STATUS).render("status", "a", {"id": "st"})
     mount(page, f'<form method="post">{html}</form>')
     page.evaluate(
         "window.changes = []; document.addEventListener('change', (e) =>"

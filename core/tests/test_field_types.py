@@ -7,6 +7,7 @@ from django.urls import reverse
 from core.fields import types as field_types
 from core.league_catalog import CATALOG
 from core.models import Field, FieldType, League
+from core.seeded import ListError
 from core.setup.leagues import create_catalog_leagues
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
 from rescue.models import RescueLeagueConfig
@@ -55,14 +56,14 @@ def test_the_type_rows_and_their_rules(tournament):
     row.refresh_from_db()
     assert (row.code, row.name) == ("rescue-line-arena", "Line arena")  # the code is stable
     for bad in ("", "  ", "line arena", "Other"):
-        with pytest.raises(field_types.FieldTypeError):
+        with pytest.raises(ListError):
             field_types.add_type(tournament, bad)
     # A type in use is not deleted without a place to move them.
     row = field_types.add_type(tournament, "Arena")
     in_use = FieldFactory(tournament=tournament, table_type=row.code)
     league = LeagueFactory(tournament=tournament, table_type=row.code)
     assert field_types.use_of(row).sentence() == "1 field and 1 league"
-    with pytest.raises(field_types.FieldTypeError, match="use this type"):
+    with pytest.raises(ListError, match="use this type"):
         field_types.delete_type(row)
     assert FieldType.objects.filter(pk=row.pk).exists()
     assert field_types.delete_type(row, move_to="2v2") == 2
@@ -85,7 +86,7 @@ def test_the_type_rows_and_their_rules(tournament):
     line = FieldType.objects.get(tournament=tournament, code="line")
     FieldFactory(tournament=tournament, group=Field.Group.RESCUE, table_type="line")
     assert field_types.move_targets(line) == [("maze", "Maze")]
-    with pytest.raises(field_types.FieldTypeError):
+    with pytest.raises(ListError):
         field_types.delete_type(line, move_to="1v1")
     added = field_types.add_type(tournament, "Rescue arena", "rescue")
     assert added.group == "rescue"

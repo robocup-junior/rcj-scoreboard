@@ -73,7 +73,7 @@
 {% endif %}
 
 {% if mailbox.address %}
-  <p class="form-text" data-mailbox-run>
+  <p class="form-text">
     {% if mailbox.last_error %}Mailbox {{ mailbox.address }} could not be read{% if mailbox.last_checked_at %} {{ mailbox.last_checked_at|timesince }} ago{% endif %}: {{ mailbox.last_error }} The next run tries again.
     {% elif mailbox.last_checked_at %}Mailbox {{ mailbox.address }} was read {{ mailbox.last_checked_at|timesince }} ago.
     {% else %}Mailbox {{ mailbox.address }} has not been read yet.{% endif %}

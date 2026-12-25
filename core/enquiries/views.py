@@ -11,6 +11,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import redirect
+from django.template.defaultfilters import pluralize
 from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
@@ -258,6 +259,6 @@ class EnquiryMailboxView(CapabilityRequiredMixin, TemplateView):
                 messages.success(
                     request,
                     f"The mailbox {mailbox.address} answers. It holds {unread} unread "
-                    f"e-mail{'' if unread == 1 else 's'}.",
+                    f"e-mail{pluralize(unread)}.",
                 )
         return redirect(self.url("tournament:mail_enquiry_mailbox"))

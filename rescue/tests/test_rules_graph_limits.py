@@ -8,7 +8,7 @@ import pytest
 from core.rule_graph import dryrun
 from core.rule_graph.check import check, errors
 from core.rule_graph.dryrun import graph_problems
-from core.rule_graph.evaluate import NodeError, evaluate
+from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores
 from core.rule_graph.units import MAX_DIGITS, parse_decimal
 from core.tests.factories import UserFactory
 from rescue.models import RescueRun
@@ -44,7 +44,7 @@ def test_three_chained_powers_are_refused_quickly_naming_a_node_everywhere():
     assert problem.nodes == ["p0"] and "“Power 0”" in problem.message
     for strict in (True, False):
         with pytest.raises(NodeError, match="“Power 0” is too large") as caught:
-            evaluate(graph, {}, strict=strict)
+            evaluate_scores(graph, {"run": {}}, strict=strict)
         assert caught.value.node_id == "p0"
     assert [p.nodes for p in dryrun.problems(graph)] == [["p0"]]
 
@@ -102,9 +102,9 @@ def test_numbers_and_lookup_lists_have_a_size_limit():
     b.add("n", "number", "Huge", value="1" * 60)
     b.add("l", "lookup", "Long", values=list(range(1001)))
     found = {(p.code, tuple(p.nodes)) for p in check(b.graph)}
-    assert ("number-value", ("n",)) in found and ("setting-type", ("l",)) in found
+    assert ("setting", ("n",)) in found and ("setting", ("l",)) in found
     b.add("ok", "lookup", "Fine", values=list(range(1000)))
-    assert ("setting-type", ("ok",)) not in {(p.code, tuple(p.nodes)) for p in check(b.graph)}
+    assert ("setting", ("ok",)) not in {(p.code, tuple(p.nodes)) for p in check(b.graph)}
 
 
 def _negative_time():

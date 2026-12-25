@@ -10,7 +10,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from core.storage import delete_storage_file_on_commit
+from core.storage import delete_files_with, delete_storage_file_on_commit
 from documents.models.blocks import UPLOAD_PATH_QUESTION_ID_CHARS
 from documents.models.document import Document
 
@@ -69,11 +69,11 @@ class Submission(models.Model):
         deadline = self.effective_deadline(config)
         return bool(deadline) and deadline < (at or timezone.now())
 
-    def is_editable(self, config, *, at=None):
+    def is_editable(self, config):
         """Whether the team may save: access is on and the deadline has not passed, or the
         document accepts late hand-ins (marked late); a host's hard close refuses."""
         return self.enabled and (
-            not self.is_late(config, at=at) or config.late_policy == Document.LatePolicy.ACCEPT_LATE
+            not self.is_late(config) or config.late_policy == Document.LatePolicy.ACCEPT_LATE
         )
 
     def record_version(self, *, saved_by=None, late=False, at=None):
@@ -242,6 +242,4 @@ class SubmissionImage(models.Model):
         return self.file.name
 
 
-@receiver(post_delete, sender=SubmissionImage)
-def _delete_submission_image(sender, instance, **kwargs):
-    delete_storage_file_on_commit(instance.file, "submission image")
+delete_files_with(SubmissionImage, "file", label="submission image")

@@ -1,9 +1,7 @@
 {% load picklist_tags %}
-{# One field of a rule graph pop-up (editor_forms._field_view). [data-field] wraps the value; the script reads it by data-kind: int, decimal and text from the input, tick from the checkbox, select from the ticked radio, rows from each [data-row] (see _graph_rows.html). #}
+{# One field of a rule graph pop-up (editor_forms._field_view). [data-field] wraps the value; the script reads it by data-kind: int, decimal and text from the input, select from the ticked radio, rows from each [data-row] (see _graph_rows.html). #}
 <div class="mb-3{% if f.error %} rg-invalid{% endif %}" data-field="{{ f.key }}" data-kind="{{ f.kind }}">
-{% if f.kind == "tick" %}
-  <div class="form-check"><input type="checkbox" class="form-check-input" id="{{ f.id }}" name="{{ f.key }}" value="1"{% if f.value %} checked{% endif %}{% if f.error %} aria-describedby="{{ f.id }}-error"{% endif %}><label class="form-check-label" for="{{ f.id }}">{{ f.label }}</label></div>
-{% elif f.kind == "select" %}
+{% if f.kind == "select" %}
   <span class="form-label d-block">{{ f.label }}</span>
   {% picklist f.key f.choices selected=f.value single=True label=f.label submit=False empty="Choose" id=f.id %}
 {% elif f.kind == "rows" %}

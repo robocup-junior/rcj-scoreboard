@@ -7,8 +7,7 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import JoinLink, Role
-from core.people.applications import SENTENCES
-from core.people.join_links import ensure_default_join_links
+from core.people.join_links import SENTENCES, ensure_default_join_links
 from core.people.models import Person
 from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import (
@@ -47,7 +46,6 @@ def _confirm_dialog(page):
     page.locator('.rcj-dialog [data-rcj="action"]').click()
 
 
-@pytest.mark.ledger("VA-02", "WORD-1", "FU2-Q1", "FU2-Q2")
 def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles(
     page, context, live_server, smoke
 ):
@@ -161,7 +159,8 @@ def test_the_live_warning_distinguishes_limited_and_hidden_join_links(host_page,
     tournament.save()
     ensure_default_join_links(tournament)
     for link in tournament.join_links.all():  # only the link below is live
-        link.deactivate()
+        link.active = False
+        link.save()
     JoinLink.create_for(
         tournament,
         label="Both sports",

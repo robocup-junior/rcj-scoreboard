@@ -12,7 +12,6 @@ from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory,
 from rescue.tests.factories import RescueRunFactory
 from soccer.models import Match
 from soccer.publish import matches as publishing
-from soccer.stages import fixtures_page as stage_fixtures_page
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 from tests.audit_guard import unlogged_writes
@@ -306,9 +305,7 @@ def facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage(host_
     assert f'id="fx-continue-btn" href="{page}"' in last
 
 
-def facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks(
-    host_client, placed, tournament
-):
+def facet_continue_lists_what_is_unfinished_and_open_clashes(host_client, placed, tournament):
     # One match is unplaced, one has an empty slot.
     MatchFactory(stage=placed, home_team=placed.teams[0], away_team=None, scheduled_start=None)
     r = host_client.get(checks_url(placed))
@@ -328,15 +325,6 @@ def facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks(
     )
     checks = host_client.get(checks_url(placed)).json()["checks"]
     assert any("scheduling clash" in c and "still open" in c for c in checks)
-    # A later step can add its own checks.
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(
-            stage_fixtures_page,
-            "EXTRA_CHECKS",
-            [lambda stage, matches: [f"{len(matches)} matches are still internal."]],
-        )
-        extra = host_client.get(checks_url(placed)).json()["checks"]
-    assert any(c.endswith("matches are still internal.") for c in extra)
     # Other sports have nothing to check here: an empty answer, no soccer data.
     rescue = StageFactory(league=placed.league, league_app="rescue", stage_type="line", order=5)
     assert host_client.get(checks_url(rescue)).json()["checks"] == []
@@ -403,5 +391,5 @@ def test_the_stage_fixtures_page_of_a_placed_stage(client, host, host_client, pl
     run_facets(
         locals(),
         facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage,
-        facet_continue_lists_what_is_unfinished_and_open_clashes_and_extra_checks,
+        facet_continue_lists_what_is_unfinished_and_open_clashes,
     )

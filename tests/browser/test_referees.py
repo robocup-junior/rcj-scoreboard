@@ -2,13 +2,11 @@
 for no times. #588: a referee's one page is their person's page, with the Referee card (the card
 of the volunteer form is in test_volunteer_application.py)."""
 
-import pytest
 from playwright.sync_api import expect
 
 from soccer.tests.factories import RefereeFactory
 
 
-@pytest.mark.ledger("RF-01")
 def test_ck_ref1_03_04_05_the_referee_card_asks_no_times_use_this_fills_it_and_it_saves(
     host_page, smoke
 ):

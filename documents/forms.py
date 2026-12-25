@@ -5,11 +5,10 @@ import json
 from django import forms
 
 from core.concurrency import ModelForm
-from core.forms import PICTURE_EXTENSIONS
 from core.forms.datetime import localize_datetime_fields
 from core.models import League, Team, tournament_tz
 from core.richtext import sanitize_host_html
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 from documents.deadlines import (
     AOE_CHOICE,
     AOE_VALUE,
@@ -26,6 +25,10 @@ from documents.models import (
     Submission,
     validate_blocks_shape,
 )
+from documents.rubric import rubric_seed
+
+#: The image file types a picture upload accepts.
+PICTURE_EXTENSIONS = (".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp")
 
 
 class ReviewAssignmentForm(forms.Form):
@@ -58,13 +61,7 @@ class ReviewAssignmentForm(forms.Form):
 
 
 class CabinetFileUploadForm(forms.Form):
-    """Upload one file into a Cabinet folder (league- or team-scoped).
-
-    A plain Form, not a ModelForm: the target folder (league vs team) is
-    resolved by the view from the URL, not from form data -- there is
-    nothing here to bind directly to a ``CabinetFile`` instance. See
-    ``documents/cabinet.py``.
-    """
+    """One file for a Cabinet folder; the view says which (``documents.cabinet.Folder``)."""
 
     #: Cabinet is a general file drop (contracts, forms, media handouts), so
     #: it has no per-type limits. 100MB is a deliberate cap: generous enough
@@ -136,8 +133,8 @@ class _SettingsForm(ModelForm):
             "max_length",
         )
         widgets = {
-            "requirement": PickList(single=True, label="Requirement"),
-            "late_policy": PickList(single=True, label="Late policy"),
+            "requirement": PickOne("Requirement"),
+            "late_policy": PickOne("Late policy"),
         }
 
     name = forms.CharField(
@@ -156,7 +153,7 @@ class _SettingsForm(ModelForm):
         required=False,
         choices=[AOE_CHOICE],
         initial=AOE_VALUE,
-        widget=PickList(single=True, rows=8, label="Deadline zone"),
+        widget=PickOne("Deadline zone", rows=8),
         help_text=(
             "The deadline is read in this zone. Anywhere on Earth is the last place where the "
             "day ends: 23:59 there is met by every team while it is still that day somewhere."
@@ -282,9 +279,7 @@ class DocumentForm(_SettingsForm):
             self.fields["default_deadline"].help_text = f"Time zone: {label}."
 
     def token_values(self, obj):
-        from documents.rubric import rubric_seed
-
-        return {**super().token_values(obj), "rubric": rubric_seed(obj.review_blocks.all())}
+        return {**super().token_values(obj), "rubric": rubric_seed(obj)}
 
     def _store_unscored(self, unscored):
         scoring = dict(self.instance.scoring or {})
@@ -301,14 +296,9 @@ class DocumentForm(_SettingsForm):
         return name
 
     def save(self, commit=True):
-        instance = self.instance
-        zone = self.cleaned_data.get("deadline_zone")
-        if zone:
-            instance.deadline_zone = stored_zone(zone, self._tournament)
-        saved = super().save(commit=False)
-        if commit:
-            saved.save()
-        return saved
+        if zone := self.cleaned_data.get("deadline_zone"):
+            self.instance.deadline_zone = stored_zone(zone, self._tournament)
+        return super().save(commit=commit)
 
 
 class TeamDocumentForm(ModelForm):
@@ -374,9 +364,9 @@ class AnswerImageUploadForm(forms.Form):
                 f"Image is too large (max {self.MAX_IMAGE_BYTES // (1024 * 1024)} MB)."
             )
         name = (upload.name or "").lower()
-        if not any(name.endswith(ext) for ext in PICTURE_EXTENSIONS):
+        if not name.endswith(PICTURE_EXTENSIONS):
             raise forms.ValidationError(
-                f"Invalid image extension (expected one of {sorted(PICTURE_EXTENSIONS)})."
+                f"Invalid image extension (expected one of {list(PICTURE_EXTENSIONS)})."
             )
         return upload
 
@@ -392,7 +382,7 @@ class DocumentTypeForm(_SettingsForm):
     class Meta(_SettingsForm.Meta):
         model = DocumentType
         fields = (*_SettingsForm.Meta.fields, "deadline_zone", "audience", "year")
-        widgets = {**_SettingsForm.Meta.widgets, "audience": PickList(single=True, label="For")}
+        widgets = {**_SettingsForm.Meta.widgets, "audience": PickOne("For")}
 
     def __init__(self, *args, sports=None, **kwargs):
         """``sports``: the league types the caller may file a template under (None = every one,

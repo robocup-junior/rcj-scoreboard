@@ -10,8 +10,8 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageRound
-from soccer.fixtures import commit_proposal, generate_fixtures, plan_fixtures, review_fixtures
 from soccer.fixtures.edits import FixtureEdits
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.schedule import autoplace as scheduling
@@ -63,7 +63,9 @@ def _a_swap_in_a_planned_bracket_fills_the_same_rows_with_the_swapped_teams():
     filled = {m.code for m in proposal.matches if m.fills is not None}
     assert filled and not result.errors
     # The swap does not change which rows are filled or dropped.
-    assert filled == {m.code for m in plan_fixtures(stage).matches if m.fills is not None}
+    assert filled == {
+        m.code for m in review_fixtures(stage).proposal.matches if m.fills is not None
+    }
 
     generate_fixtures(stage, edits=edits, fingerprint=proposal.fingerprint())
 
@@ -94,7 +96,7 @@ def _benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
     stage, entries = _bracket(entries=6)
     teams = _by_seed(entries)
     before = _planned_bracket(stage)
-    unedited = plan_fixtures(stage)
+    unedited = review_fixtures(stage).proposal
     edits = FixtureEdits(bench=frozenset({teams[6].pk}))
 
     result = review_fixtures(stage, edits)
@@ -110,11 +112,11 @@ def _benching_a_team_replans_the_planned_bracket_and_drops_the_extra_rows():
 def _a_swap_in_the_next_swiss_round_fills_the_planned_rows():
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=3)
     _setup(stage)
-    commit_proposal(stage, fingerprint=plan_fixtures(stage).fingerprint())
+    generate_fixtures(stage, fingerprint=review_fixtures(stage).proposal.fingerprint())
     scheduling.autoplace_stage(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     planned = {m.pk: _kept(m) for m in Match.objects.filter(stage=stage, stage_round__index=2)}
-    base = plan_fixtures(stage)
+    base = review_fixtures(stage).proposal
     home_of_first, away_of_second = base.matches[0].away_seat, base.matches[1].home_seat
     edits = FixtureEdits(
         assignment={
@@ -127,7 +129,7 @@ def _a_swap_in_the_next_swiss_round_fills_the_planned_rows():
     proposal = result.proposal
     assert not result.errors and proposal.fills_count == 2
 
-    round_ = generate_fixtures(stage, edits=edits, fingerprint=proposal.fingerprint())
+    round_ = generate_fixtures(stage, edits=edits, fingerprint=proposal.fingerprint()).round
 
     assert round_.index == 2 and round_.paired_at is not None
     after = list(Match.objects.filter(stage=stage, stage_round__index=2))

@@ -1,8 +1,7 @@
-"""Build an iCal feed from export items (#411). No database access here besides the providers.
+"""Build an iCal feed from export items (#411). No database access here.
 
-Providers (``core.ical.providers``) turn the schedule into ``ExportItem`` rows; this module only
-serialises them with the ``icalendar`` library, so escaping, line folding and UTF-8 are never
-hand-written. Times are written in UTC (``...Z``): no hand-built VTIMEZONE blocks, no DST mistakes;
+``core.ical.items`` turns the schedule into ``ExportItem`` rows; this module only serialises
+them with the ``icalendar`` library, so escaping, line folding and UTF-8 are never hand-written. Times are written in UTC (``...Z``): no hand-built VTIMEZONE blocks, no DST mistakes;
 the calendar app renders them locally.
 """
 
@@ -33,23 +32,33 @@ class ExportItem:
     categories: tuple[str, ...] = ()
     url: str = ""
 
+    @classmethod
+    def of(cls, entry, summary: str, label: str) -> ExportItem:
+        """A match or run with a time (``core.calendar.entries.ScheduleEntry``)."""
+        return cls(
+            key=entry.key,
+            summary=summary,
+            starts_at=entry.start,
+            ends_at=entry.end,
+            location=entry.location,
+            categories=(entry.stage.league.abbrev, label),
+        )
+
 
 @dataclass(frozen=True)
 class ExportRequest:
-    """What a feed is about. Providers read only what they need, and must honour ``public``:
-    a team or referee feed is shared more widely than a staff one."""
+    """What a feed is about: ``scope`` is a ``CalendarExportLink.Scope``, and a team or referee
+    feed names its ``team`` or ``referee``."""
 
     tournament: object
     scope: str
     leagues: list = field(default_factory=list)
     team: object | None = None
     referee: object | None = None
-    now: dt.datetime | None = None
 
 
-def uid_host(fallback: str = "rcj-scoreboard") -> str:
-    base = getattr(settings, "PUBLIC_BASE_URL", "") or ""
-    return urlsplit(base).hostname or fallback
+def uid_host() -> str:
+    return urlsplit(settings.PUBLIC_BASE_URL).hostname or "rcj-scoreboard"
 
 
 def build_calendar(

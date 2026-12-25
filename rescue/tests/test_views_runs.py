@@ -158,7 +158,7 @@ def test_the_run_edit_page_saves_refuses_a_stale_form_and_lets_each_role_do_its_
     run.refresh_from_db()
     assert (run.status, run.score) == (RescueRun.Status.SCORED, 120)
     # Keep the draft and the original token. Retrying cannot overwrite the judge.
-    assert resp.context["run_version"] == stale_version
+    assert resp.context["form"]["version"].value() == stale_version
     assert str(resp.context["form"]["score"].value()) == "0"
     assert b"data-stale-reload" in resp.content
 

@@ -18,7 +18,6 @@ from core.setup.todo import (
     TodoItem,
     Urgency,
     _due_text,
-    all_done,
     build_panel,
     group_by_urgency,
     league_todo,
@@ -37,7 +36,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from rescue.tests import factories as rescue_factories
-from soccer.fixtures import generate_single_elim, generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match
 from soccer.results import place_overrides
 from soccer.results.stage_ranking import stage_ranking
@@ -105,7 +104,7 @@ def _swiss(league, rounds=3, teams=4):
     SoccerStageConfigFactory(stage=stage, swiss_rounds=rounds)
     for _ in range(teams):
         StageEntryFactory(stage=stage)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     return _last_round(stage)
 
 
@@ -133,7 +132,7 @@ def test_setup_items_dismissal_and_the_held_back_line(soccer):
     and the line that counts the to-dos waiting on a stage."""
     tournament = soccer.tournament
     one = LeagueFactory(tournament=tournament, abbrev="S1", league_type="soccer")
-    grouped = tournament_todo(tournament, staff=HOST)
+    grouped = tournament_todo(TodoContext.load(tournament, staff=HOST))
     assert next(iter(grouped)) is None and set(grouped) == {None, soccer, one}
     assert grouped[None] and all(i.league is None for i in grouped[None])
     assert all(i.league is not None for i in grouped[soccer] + grouped[one])
@@ -152,10 +151,6 @@ def test_setup_items_dismissal_and_the_held_back_line(soccer):
     now = datetime.datetime.now(UTC)
     groups = group_by_urgency(items, now)
     assert [u for u, _ in groups] == [Urgency.BEFORE_EVENT] and all(rows for _, rows in groups)
-    assert not all_done(items)
-    done = [i for i in items if i.done]
-    assert not all_done(done + [i for i in items if not i.done][:1])
-    assert not all_done([])
 
     # Dismissed: its own state, never the next step; another tournament's dismissal is not ours.
     TodoDismissal.objects.create(tournament=tournament, key=first.key)
@@ -293,7 +288,7 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
     assert not any(item.step == "advance" for item in items)
 
     # Round 2 in progress: waits for results, and Advance is not offered while matches are left.
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     _schedule(stage)
     items = _items(soccer)
     assert not _by_step(items, "swiss_round").ready
@@ -301,14 +296,14 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
     assert not any(item.step == "advance" for item in items)
 
     _report_all(stage)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     _schedule(stage)
     _report_all(stage)
     items = _items(soccer)
     step = next_step(items, HOST)
     assert (step.step, step.title) == ("advance", "Advance to Finals")
     assert _by_step(items, "swiss_round").done
-    grouped = tournament_todo(soccer.tournament, staff=HOST, now=now)
+    grouped = tournament_todo(TodoContext.load(soccer.tournament, staff=HOST, now=now))
     advance = [i for items in grouped.values() for i in items if i.step == "advance"]
     assert advance and all(i.ready and i.due == now for i in advance)
     # Fewer qualifiers than places never blocks Advance (the Advance page's own rule):
@@ -322,7 +317,7 @@ def test_a_swiss_stage_is_followed_from_its_fixtures_to_advance(soccer):
     finals.soccer_config.save()
     for entry in stage.entries.all():
         StageEntryFactory(stage=finals, team=entry.team)
-    generate_single_elim(finals)
+    generate_fixtures(finals)
     assert _by_step(_items(soccer), "advance").done
 
 
@@ -387,7 +382,7 @@ def _finished_knockout(soccer):
     SoccerStageConfigFactory(stage=stage, se_bracket_size=4)
     for _ in range(4):
         StageEntryFactory(stage=stage)
-    generate_single_elim(stage)
+    generate_fixtures(stage)
     _schedule(stage)
     return stage
 
@@ -413,7 +408,6 @@ def test_publishing_the_final_ranking_after_a_knockout(soccer):
     # Only the manual publishing of the overall results is left (D-V4-14).
     assert next_step(items, HOST).step == "publish_final_ranking"
     assert {i.step for i in items if not i.done and i.required} == {"publish_final_ranking"}
-    assert all_done(items) is False  # optional inspection setup is still open
 
 
 def _semis(league, *, seeded):
@@ -426,7 +420,7 @@ def _semis(league, *, seeded):
     )
     for seed in range(1, 5):
         StageEntryFactory(stage=stage, seed=seed if seeded else None)
-    generate_single_elim(stage)
+    generate_fixtures(stage)
     _report_all(stage)
     return stage
 
@@ -443,10 +437,10 @@ def test_a_single_round_stage_asks_for_the_places_by_hand_only_with_level_losers
     # Setting the places by hand closes them; one place of two is not enough.
     rows = stage_ranking(stage)
     for row, place, left in zip(rows, (1, 2, 3, 4), (["1", "3"], ["3"], ["3"], []), strict=True):
-        place_overrides.set_override(stage, row.team, place, "Drawn lots", UserFactory())
+        place_overrides.PLACE.set(stage, row.team, place, "Drawn lots", UserFactory())
         steps = [i.step for i in _items(soccer) if i.step.startswith("shared_place_")]
         assert steps == [f"shared_place_{number}" for number in left]
-    place_overrides.reset_override(stage, rows[1].team)
+    place_overrides.PLACE.reset(stage, rows[1].team)
     assert [i.step for i in _items(soccer) if i.step == "shared_place_1"]
     seeded = LeagueFactory(tournament=soccer.tournament, abbrev="SD", league_type="soccer")
     _semis(seeded, seeded=True)

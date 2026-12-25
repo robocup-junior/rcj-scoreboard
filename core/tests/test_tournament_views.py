@@ -398,11 +398,22 @@ def test_the_host_edits_the_tournament_settings(host_client, host, tournament, m
     assert tournament.slug != "new-slug"
 
 
+_CONFLICT_RULES = (
+    "conflict_rule_recorded",
+    "conflict_rule_organization",
+    "conflict_rule_region",
+)
+
+
 def _schedule_payload(match=40, period=10, half_time=5, **extra):
     return {
         "default_match_duration_minutes": match,
         "default_period_duration_minutes": period,
         "default_half_time_duration_minutes": half_time,
+        "referees_per_match": 1,
+        "rest_threshold_minutes": 30,
+        "transition_minutes": 15,
+        **dict.fromkeys(_CONFLICT_RULES, "on"),
         **extra,
     }
 
@@ -454,23 +465,13 @@ def test_the_schedule_settings_page(host_client, tournament):
         template.short_notice_minutes,
     ) == (25, 12, 25)
 
-    # The host switches the conflict rules per tournament; a stale form without the checkboxes
-    # keeps them.
-    rules = (
-        "conflict_rule_recorded",
-        "conflict_rule_organization",
-        "conflict_rule_region",
-    )
-    assert [getattr(template, rule) for rule in rules] == [True, True, True]
-    payload = _schedule_payload(
-        conflict_rules_shown="1", conflict_rule_recorded="on", conflict_rule_organization="on"
-    )
+    # The host switches the conflict rules per tournament.
+    assert [getattr(template, rule) for rule in _CONFLICT_RULES] == [True, True, True]
+    payload = _schedule_payload()
+    del payload["conflict_rule_region"]
     assert host_client.post(url, payload).status_code == 302  # a regional event
     template.refresh_from_db()
-    assert [getattr(template, rule) for rule in rules] == [True, True, False]
-    assert host_client.post(url, _schedule_payload()).status_code == 302  # no marker
-    template.refresh_from_db()
-    assert [getattr(template, rule) for rule in rules] == [True, True, False]
+    assert [getattr(template, rule) for rule in _CONFLICT_RULES] == [True, True, False]
 
     # Untouched sub-minute durations survive a save: the form shows whole minutes.
     with unlogged_writes("test data: durations the form cannot write"):

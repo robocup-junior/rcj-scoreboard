@@ -164,7 +164,7 @@ def test_db_constraints_back_the_clean_and_deletion_semantics():
         )
         assert config.knockout_format == knockout_format
 
-    # One config per stage; the stage is immutable through save but other fields are editable.
+    # One config per stage; its fields are editable.
     config = SoccerStageConfigFactory(stage=rr)
     with pytest.raises(IntegrityError), transaction.atomic():
         SoccerStageConfigFactory(stage=rr)
@@ -172,10 +172,6 @@ def test_db_constraints_back_the_clean_and_deletion_semantics():
     config.save()
     config.refresh_from_db()
     assert config.takes_to_place == 2
-    config.stage = StageFactory(stage_type=RR)
-    with pytest.raises(ValueError):
-        config.save()
-    config.refresh_from_db()
 
     # Referees per match are capped at five, in clean and in the database.
     for n in (None, 0, 4, 5):

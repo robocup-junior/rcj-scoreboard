@@ -9,7 +9,6 @@ data. Roles are given through ``core.people.service`` (``assign_roles``, gated b
 """
 
 import logging
-from collections import Counter
 from functools import cached_property
 
 from django.contrib import messages
@@ -17,7 +16,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Q, Value, When
-from django.http import Http404, HttpResponseBadRequest, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
 from django.views import View
@@ -25,28 +24,24 @@ from django.views.generic import ListView
 from django.views.generic.edit import CreateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.forms.volunteer import VolunteerForm
-from core.ids import parse_pk, parse_pks
+from core.forms.volunteer import PersonForm
+from core.ids import parse_pks
 from core.mail.volunteer_texts import address, notify_grant
 from core.mixins import CapabilityRequiredMixin
 from core.models import (
     League,
     Person,
     RegionAdmin,
-    RoleAssignment,
     TournamentMembership,
 )
-from core.people.accommodation import astray_pks, astray_warnings
+from core.people.accommodation_beds import astray_pks, astray_warnings
 from core.people.applications import wishes_changed
-from core.people.assign_warnings import gained_warnings
-from core.people.grid import attach_role_summaries, grid_groups
+from core.people.grid import assignment_stats, attach_cells, attach_role_summaries, grid_groups
 from core.people.models import in_discipline, in_leagues
-from core.people.onsite import onsite_delete_refusal
 from core.people.referee_loss import (
-    referee_delete_loss,
-    referee_delete_refusal,
     refuse_referee_loss,
 )
+from core.people.role_rules import gained_warnings
 from core.people.service import (
     assign_roles,
     assigned_tokens,
@@ -57,15 +52,13 @@ from core.people.service import (
     permission_role,
     refused_message,
     role_options,
-    sport_options,
     without_roles,
 )
 from core.people.updates import note_unread, referee_updated_ids
-from core.roles import REVIEWER_ROLES, Cap, Sport
-from core.views.auth import _get_or_create_user
+from core.roles import Cap, Sport
 from core.views.badges import people_badge_context
 from core.views.onsite import PeopleLayoutMixin, onsite_context
-from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.crud import FormPageMixin
 from core.web.nav import NextUrlMixin, append_next, safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -113,15 +106,6 @@ SPORT_LIST_URLS = {
 }
 
 
-def managed_sports(staff) -> list[str]:
-    """The sports whose people the caller of ``staff`` manages (``volunteers.manage`` there)."""
-    return [
-        value
-        for value, _label in League.Type.ordered_choices()
-        if Cap.VOLUNTEERS_MANAGE in staff.caps(None, value)
-    ]
-
-
 class _PeopleAccessMixin(CapabilityRequiredMixin):
     """Everyone and what it posts: ``volunteers.manage`` in some sport. An organizer sees the
     whole tournament, or one sport with ``?sport=``; anyone else (a sport's committee) sees the
@@ -143,8 +127,10 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
         asked = self.request.GET.get("sport", "")
         if self.is_host:
             return asked if asked in League.Type.values else ""
-        sports = managed_sports(self.staff)
-        return asked if asked in sports else (sports[0] if sports else "")
+        managed = self.staff.managed_sports
+        if asked in managed:
+            return asked
+        return next((value for value, _ in League.Type.ordered_choices() if value in managed), "")
 
     @cached_property
     def options(self):
@@ -166,30 +152,14 @@ class _PeopleAccessMixin(CapabilityRequiredMixin):
         return f"{url}?sport={self.sport}" if self.sport else url
 
 
-def _reviewer_drop_warnings(people, tournament) -> dict[int, dict[str, str]]:
-    """``{person pk: {reviewer role key: warning}}``: unticking a reviewer role drops every review
-    the person submitted in its sport, so the box says how many first."""
-    from documents.coverage import counting_reviews, no_longer_count
-
-    warnings = {}
-    for person in people:
-        for sport, key in REVIEWER_ROLES.items():
-            if key in person.assigned_tokens and person.user_id is not None:
-                text = no_longer_count(counting_reviews(person.user, tournament, sport))
-                if text:
-                    warnings.setdefault(person.pk, {})[key] = text
-    return warnings
-
-
 NOT_SET = "none"
 
 
 class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
     """Everyone: the organizers, then every approved person with their roles (table or grid,
     saved as they are ticked); organizers also get the On site layout, check-ins and food
-    vouchers (``core.views.onsite``). Its POST adds and removes organizers (organizers only)."""
+    vouchers (``core.views.onsite``)."""
 
-    required_caps = {"GET": Cap.VOLUNTEERS_MANAGE, "POST": Cap.TOURNAMENT_HOSTS_MANAGE}
     template_name = "people/list.html"
     context_object_name = "people"
 
@@ -375,11 +345,6 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             # The permission roles this row is rendered with: posted back so a save only
             # changes what the page showed (see PeopleInlineAssignView).
             person.shown_staff = sorted(person.assigned_tokens & self.guarded_tokens)
-        warnings = _reviewer_drop_warnings(people, self.tournament)
-        given_by = _given_by(people)
-        for person in people:
-            person.given_by = given_by.get(person.pk, {})
-            person.role_cells = role_cells(person, self.options, warnings.get(person.pk, {}))
         if self.layout == "grid":
             ctx["grid_groups"] = grid_groups(
                 self.tournament.leagues.all(),
@@ -387,157 +352,23 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
                 league_type=self.filters["league_type"],
                 people=people,
             )
-            for person in people:
-                person.grid_cells = grid_cells(
-                    person, ctx["grid_groups"], warnings.get(person.pk, {})
-                )
+        attach_cells(self.tournament, people, self.options, ctx.get("grid_groups", ()))
         return ctx
 
-    # -- organizers -------------------------------------------------------------------
 
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
-        if action == "add_organizer":
-            return self._add_organizer(request)
-        if action == "remove_organizer":
-            return self._remove_organizer(request)
-        return HttpResponseBadRequest("Unknown action.")
-
-    def _add_organizer(self, request):
-        email = (request.POST.get("email") or "").strip().lower()
-        back = redirect(self.url("tournament:people"))
-        with transaction.atomic():
-            user = _get_or_create_user(email) if email else None
-            if user is None:
-                messages.error(request, "Enter a valid email address.")
-                return back
-            # Inactive accounts hold no rights (core.scopes): it would only wake on reactivation.
-            if not user.is_active:
-                messages.error(request, f"{user.email} is deactivated. Pick an active account.")
-                return back
-            _, created = TournamentMembership.objects.update_or_create(
-                user=user,
-                tournament=self.tournament,
-                defaults={"role": TournamentMembership.Role.HOST},
-            )
-        if created:
-            messages.success(request, f"{user.email} is now an organizer.")
-            notify_grant(user, self.tournament, [])
-        else:
-            messages.info(request, f"{user.email} already is an organizer.")
-        return back
-
-    def _remove_organizer(self, request):
-        pk = parse_pk(request.POST.get("pk"))
-        if pk is None:
-            raise Http404
-        membership = get_object_or_404(TournamentMembership, pk=pk, tournament=self.tournament)
-        if membership.user_id == request.user.pk:
-            messages.error(request, "You cannot remove your own organizer permissions.")
-        else:
-            membership.delete()
-            messages.success(request, f"{membership.user.email} is no longer an organizer.")
-        return redirect(self.url("tournament:people"))
-
-
-class _SportPeopleListView(PeopleListView):
+class RescuePeopleListView(PeopleListView):
     """A sport's People tool: ``volunteers.manage`` in that sport, declared on the class so the
-    route's gate is visible without a request. Organizers are added on Everyone."""
+    route's gate is visible without a request."""
 
-    required_caps = Cap.VOLUNTEERS_MANAGE
-    http_method_names = ["get", "head", "options"]
-
-
-class RescuePeopleListView(_SportPeopleListView):
     fixed_sport = capability_sport = League.Type.RESCUE
 
 
-class SoccerPeopleListView(_SportPeopleListView):
+class SoccerPeopleListView(PeopleListView):
     fixed_sport = capability_sport = League.Type.SOCCER
 
 
-class OnStagePeopleListView(_SportPeopleListView):
+class OnStagePeopleListView(PeopleListView):
     fixed_sport = capability_sport = League.Type.ONSTAGE
-
-
-def _given_by(people) -> dict[int, dict[str, str]]:
-    """``{person pk: {role token: e-mail of who gave it}}``: a ticked box says who gave it."""
-    given = {}
-    rows = RoleAssignment.objects.filter(person__in=people, granted_by__isnull=False).values_list(
-        "person_id", "role_id", "role__permission", "granted_by__email"
-    )
-    for person_id, role_id, permission, email in rows:
-        given.setdefault(person_id, {})[permission or str(role_id)] = email
-    return given
-
-
-def _cell(person, token, warnings) -> dict:
-    checked = token in person.assigned_tokens
-    given_by = getattr(person, "given_by", {}).get(token, "")
-    return {
-        "checked": checked,
-        "drop_warning": warnings.get(token, ""),
-        # The hover text of a ticked box.
-        "title": (f"Given by {given_by}" if given_by else "Given by: unknown") if checked else "",
-    }
-
-
-def grid_cells(person, groups, warnings=None) -> list[dict]:
-    """One cell per role column, in column order; ``warnings`` (role token: text) is what
-    unticking costs (``_reviewer_drop_warnings``)."""
-    warnings = warnings or {}
-    return [
-        {
-            "token": role.token,
-            "label": role.label,
-            "referee": role.referee,
-            "group_start": index == 0,
-            **_cell(person, role.token, warnings),
-        }
-        for group in groups
-        for index, role in enumerate(group.options)
-    ]
-
-
-def role_cells(person, options, warnings) -> list[dict]:
-    """The table layout's role picker for ``person``: every role the page offers."""
-    return [{"option": option, **_cell(person, option.token, warnings)} for option in options]
-
-
-def assignment_stats(tournament, sport="") -> dict:
-    """Staffing counts over the whole tournament (on a sport's page, the whole sport), never
-    the filtered page, so a filter cannot hide what is left to do. Built-in roles count too.
-    """
-    people = tournament.people.filter(status=Person.Status.APPROVED).only(
-        "pk", "user_id", "tournament_id"
-    )
-    leagues = tournament.leagues.all()
-    options = sport_options(tournament, sport)
-    if sport:
-        people = in_discipline(people, sport)
-        leagues = leagues.filter(league_type=sport)
-    held = assigned_tokens(people)
-    per_person = [len(tokens) for tokens in held.values()]
-    counts = Counter(token for tokens in held.values() for token in tokens)
-    groups = [
-        {
-            "label": group.label,
-            "roles": [
-                {"name": option.name, "volunteer_count": counts[option.token]}
-                for option in group.options
-            ],
-        }
-        for group in group_options(options, leagues)
-    ]
-    return {
-        "stats_totals": {
-            "volunteers": len(per_person),
-            "assignments": sum(per_person),
-            "without_role": sum(1 for count in per_person if count == 0),
-            "several_roles": sum(1 for count in per_person if count >= 2),
-        },
-        "stats_groups": groups,
-    }
 
 
 class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View):
@@ -673,7 +504,7 @@ class PeopleInlineAssignView(TournamentLockedPostMixin, _PeopleAccessMixin, View
 
 
 class _PersonFormMixin(FormPageMixin, NextUrlMixin):
-    form_class = VolunteerForm
+    form_class = PersonForm
     template_name = "people/form.html"
     #: The discipline a committee's new person gets ("" for organizers: they pick it).
     form_sport = ""
@@ -710,7 +541,7 @@ class _PersonFormMixin(FormPageMixin, NextUrlMixin):
 
     def get_success_url(self):
         # Saving returns to whatever page sent the host here (the filtered list); there is no
-        # separate detail page (DET-1): the edit page is the one page of a person.
+        # separate detail page: the edit page is the one page of a person.
         return safe_next_url(self.request) or self.back_url()
 
     def get_cancel_url(self):
@@ -781,34 +612,3 @@ def known_accounts(tournament) -> list:
         .order_by("email")
         .only("email", "first_name", "last_name")
     )
-
-
-class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
-    def get_success_url(self):
-        return self.url("tournament:people")
-
-    def get_confirm_heading(self):
-        return f"Delete {self.object.full_name}?"
-
-    @cached_property
-    def _refusal(self) -> str | None:  # once per request: the refusal page asks again
-        return referee_delete_refusal(self.object) or onsite_delete_refusal(self.object)
-
-    def check_deletable(self) -> str | None:  # a referee's seat or an on-site record keeps them
-        return self._refusal
-
-    def form_valid(self, form):
-        # Their referee has no match or calendar-item seat (``check_deletable``): it goes
-        # first, as the person may not be deleted while it exists.
-        from soccer.models import Referee
-
-        Referee.objects.filter(person=self.object).delete()
-        return super().form_valid(form)
-
-    def get_confirm_warning(self):
-        warning = (
-            "Their roles, preferences and ticked experience go with them, and with their "
-            "roles the permissions those roles gave their sign-in account."
-        )
-        loss = None if self._refusal else referee_delete_loss(self.object)
-        return f"{warning} {loss}" if loss else warning

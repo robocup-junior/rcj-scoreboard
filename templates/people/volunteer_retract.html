@@ -14,7 +14,7 @@
     {% csrf_token %}
     {% include "_error_summary.html" %}
     {% include "tournament/_form_field.html" with field=form.reason %}
-    <p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>
+    <p class="form-text">{% include "people/_marker_notice.txt" %}</p>
     <div class="d-flex gap-2">
       <button type="submit" class="btn btn-danger">Retract application</button>
       <a class="btn btn-outline-secondary" href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">Cancel</a>

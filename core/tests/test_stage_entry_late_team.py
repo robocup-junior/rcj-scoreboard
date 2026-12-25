@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core.models import StageEntry
 from core.tests.factories import TeamFactory
-from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import make_soccer_stage, report_match
 from tests.facets import run_facets
@@ -26,7 +26,7 @@ def _url(name, stage, **extra):
 def locked_swiss(league):
     """A Swiss stage of four teams whose round 1 is generated (team list locked) and drawn."""
     stage, _entries = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
-    for match in generate_swiss_round(stage).matches.filter(is_bye=False):
+    for match in generate_fixtures(stage).round.matches.filter(is_bye=False):
         report_match(match, 1, 1)
     assert stage.entries.filter(frozen_at__isnull=False).count() == 4
     return stage
@@ -55,7 +55,7 @@ def facet_a_late_team_may_get_the_bye(host_client, locked_swiss):
     late = TeamFactory(league=locked_swiss.league, name="Late Team")
     host_client.post(_url("entry_create", locked_swiss), {"team": late.pk})
 
-    round_2 = generate_swiss_round(locked_swiss)
+    round_2 = generate_fixtures(locked_swiss).round
 
     bye = round_2.matches.get(is_bye=True)
     assert bye.home_team_id == late.pk

@@ -14,12 +14,7 @@
   const GROUP = "My types";
   const KINDS = [["text", "Text"], ["number", "Number"], ["tick", "Yes / no"], ["choice", "Choice"]];
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => node.setAttribute(k, attrs[k]));
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = rcj.el;
 
   // `text` as an id nobody in `taken` has: "my cone" -> "my-cone", "my-cone-2", ...
   function slug(text, taken) {

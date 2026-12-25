@@ -83,19 +83,15 @@
   {% if not notice_own %}
     <p class="form-label mt-3 mb-1">Shown now: the site's notice</p>
     {% if notice_shown %}
-      <div class="border rounded p-2" data-site-notice>{{ notice_shown.body|linebreaksbr }}</div>
+      <div class="border rounded p-2">{{ notice_shown.body|linebreaksbr }}</div>
     {% else %}
-      <p class="text-muted mb-0" data-site-notice>The site has no notice text, so volunteers are shown none and confirm none.</p>
+      <p class="text-muted mb-0">The site has no notice text, so volunteers are shown none and confirm none.</p>
     {% endif %}
   {% endif %}
-  <div class="border-top mt-3 pt-3" data-notice-mail>
+  <div class="border-top mt-3 pt-3">
     {% if notice_mail_count %}
       <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an e-mail about this one. The e-mail is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
-      <form method="post" action="{% url 'tournament:applications_notice_mail' slug=tournament.slug %}">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button class="btn btn-sm btn-outline-primary" type="submit">E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
-      </form>
+      {% post_button "E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}" "tournament:applications_notice_mail" tournament.slug next=request.get_full_path css="btn btn-sm btn-outline-primary" form_css="" %}
     {% else %}
       <p class="text-muted mb-0">No volunteer needs an e-mail about the notice: none confirmed an older text, or each has had one about this text.</p>
     {% endif %}
@@ -105,28 +101,16 @@
 {% card title="Approvers and junior execs" id="applications-groups" %}
   <p class="card-intro">Approver groups: people who approve applications for one side. Junior execs: people who approve applications for the international side and edit the description of every role, only while the approval mode is International. Only someone already in the tournament can join a group.</p>
   {% for group in approval_groups %}
-    <div class="mb-3" data-approval-group>
+    <div class="mb-3">
       <div class="d-flex justify-content-between align-items-center mb-1">
         <strong>{{ group.name }} <span class="text-muted small fw-normal">· {% if group.kind == "junior_execs" %}Junior execs{% if tournament.approval_mode != "international" %}, no effect in Regular mode{% endif %}{% else %}{{ group.get_side_display }}{% endif %}</span></strong>
-        <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="delete">
-          <input type="hidden" name="group" value="{{ group.pk }}">
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <button class="btn btn-sm btn-outline-danger" type="submit">Delete group</button>
-        </form>
+        {% post_button "Delete group" "tournament:applications_groups" tournament.slug action="delete" group=group.pk next=request.get_full_path form_css="" danger=True %}
       </div>
       <ul class="list-unstyled small mb-2">
         {% for member in group.members.all %}
           <li class="d-flex justify-content-between align-items-center">
             <span>{{ member.user.email }}</span>
-            <form method="post" action="{% url 'tournament:applications_groups' slug=tournament.slug %}">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="remove">
-              <input type="hidden" name="member" value="{{ member.pk }}">
-              <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              <button class="btn btn-sm btn-link text-danger p-0" type="submit">Remove</button>
-            </form>
+            {% post_button "Remove" "tournament:applications_groups" tournament.slug action="remove" member=member.pk next=request.get_full_path css="btn btn-sm btn-link text-danger p-0" form_css="" %}
           </li>
         {% empty %}
           <li class="text-muted">No members yet.</li>

@@ -124,7 +124,7 @@ class TestOneRound:
         assert "Round 1 only (1 match)" in body and "Round 2 only (1 match)" in body
         plan = build_plan(stage, 1)
         assert plan.pending_match_count == 1
-        assert [p.match_pk for p in plan.proposed_placed] == [first]
+        assert [p.match_code for p in plan.proposed_placed] == [Match.objects.get(pk=first).code]
         assert build_plan(stage).pending_match_count == 2
         host_client.post(_url(stage) + "?round=1")
         assert Match.objects.get(pk=first).scheduled_start is not None

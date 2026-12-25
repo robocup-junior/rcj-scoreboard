@@ -6,13 +6,13 @@ from decimal import Decimal
 
 from documents.graphs import overall
 from documents.graphs.rubric import scores_for_interview
-from documents.ranking_page import RankingPageMixin
+from documents.ranking_page import RankingPage
 from documents.scoring import document_max_points
 from interviews.models import Interview
 from interviews.scoring import assignments_qs, counting_scores_qs
 
 
-class InterviewsTabMixin(RankingPageMixin):
+class InterviewsRankingView(RankingPage):
     template_name = "ranking/interviews.html"
     active_tab = "interviews"
 

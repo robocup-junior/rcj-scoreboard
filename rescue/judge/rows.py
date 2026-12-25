@@ -1,8 +1,7 @@
 """The rows a map gives a judge: Line stretches, Maze victims, the placements of element types.
 Pure functions of a map document (:mod:`rescue.maps.format`); the element types are the ones the
-document embeds (``doc["types"]``), never a library or a layout.
+document embeds (``doc["types"]``), never a library.
 
-These replace the league adapters' row building (the adapters go with the old judge screens).
 Row ids are stable: a stretch is ``cp:<n>`` (the n-th checkpoint) or ``last``; a Line item is
 ``<type or input>@x,y,z#<n>`` (the tile's n-th direction the route drives over it: a hazard scores
 once per direction); a Maze placement is the element's own id (``<type>@x,y,z#<wall>``). Nothing here
@@ -14,7 +13,7 @@ from __future__ import annotations
 
 from functools import cached_property
 
-from rescue.maps import line_zone, maze_linear
+from rescue.maps import grid, line_zone, maze_linear
 from rescue.maps import model as map_model
 from rescue.maps.rings import rings_state
 
@@ -41,7 +40,7 @@ def line_stretches(doc: dict, *, entry: bool = False) -> list[dict]:
 
 
 def _tile_key(element: dict) -> str:
-    return map_model.tile_key(element["tile"])
+    return grid.tile_key(element["tile"])
 
 
 def element_facts(element_type: dict, element: dict | None) -> dict:
@@ -64,7 +63,7 @@ class Placed:
     """The placements that feed each input of one map document, as rows ``{"id", "tile", "weight",
     "type", "values", "facts"}``: the placements of the types whose ``link`` names the input, plus
     (Line) the links of the tile designs on the route. ``values``: what the type's link fixes;
-    ``facts``: :func:`element_facts`. ``inputs``: the layout's ``inputs`` (an input with
+    ``facts``: :func:`element_facts`. ``inputs``: how the graph's inputs are entered (one with
     ``weights`` gives a placement that counts n n rows)."""
 
     def __init__(self, league: str, doc: dict | None, inputs: dict, *, entry: bool = False):
@@ -93,7 +92,7 @@ class Placed:
     @cached_property
     def _zone(self) -> set[str]:
         """The Line tiles of the evacuation zone: what lies there never scores (rules 5.6.5)."""
-        return {map_model.tile_key(spot) for spot in line_zone.tiles(self.doc)}
+        return {grid.tile_key(spot) for spot in line_zone.tiles(self.doc)}
 
     @cached_property
     def _driven(self) -> set[str]:

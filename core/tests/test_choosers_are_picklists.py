@@ -88,7 +88,7 @@ ALLOWED_HIDDEN_SELECT: dict[str, str] = {
     "form:CalendarPaintForm.fields": "an id list posted by the calendar's script; no widget is rendered",
     "form:CalendarPaintForm.dates": "an id list posted by the calendar's script; no widget is rendered",
     "form:CalendarPaintForm.mode": "posted by the calendar's script; no widget is rendered",
-    "form:VolunteerForm.wish_roles": "the Roles pick-and-rank widget (RankedPicker, ranked_picker.js): two lists, not a drop-down",
+    "form:ApplicationForm.wish_roles": "the Roles pick-and-rank widget (RankedPicker, ranked_picker.js): two lists, not a drop-down",
 }
 
 ALLOWED_TEXT: dict[str, str] = {
@@ -127,7 +127,7 @@ ALLOWED_TEXT: dict[str, str] = {
     "route:documents:submissions.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:submissions.r_q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
     "route:documents:teams.q": "documents port: a team-name search over a table of teams (spec 2026-11-12 Ranking filter bar: League pick list, Team search), like team_access_filter.js",
-    "tpl:templates/_library_name_filter.html:q": "shared free-text name search in library filter bars (Templates, user OK 2026-11-13; Checklists, user OK 2026-11-14)",
+    "tpl:templates/library/_name_filter.html:q": "shared free-text name search in library filter bars (Templates, user OK 2026-11-13; Checklists, user OK 2026-11-14)",
     "route:documents:tournament_types.q": "template-name search in the Templates filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
     "route:inspection:checklists.q": "checklist-name search in the Checklists filter bar (user OK 2026-11-14), like the Templates filter bar",
     "tpl:templates/documents/_answers_controls.html:q": "question-text search in the Answers filter bar (user OK 2026-11-13), like the other filter bars' search boxes",
@@ -748,7 +748,7 @@ def test_every_chooser_is_the_pick_list(settings, tmp_path):
 def test_the_script_builds_the_search_box_and_the_footer_count():
     source = (STATIC_JS / WIDGET_JS).read_text()
     assert "pl-search" in source and "pl-count" in source
-    assert 'document.createElement("input")' in source
+    assert 'rcj.el("input"' in source
 
 
 def test_the_widget_template_carries_what_the_script_and_the_rule_need():

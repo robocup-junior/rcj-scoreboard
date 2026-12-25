@@ -1,17 +1,16 @@
-"""Where the calendar's items come from (#553): one provider per kind of item.
+"""Where the calendar's items come from: each sport gives its ``LeagueApp`` a ``calendar``
+(``Provider``: soccer's matches, rescue's runs) and a ``mover`` (``Mover``).
 
-``core.calendar.page`` builds the page from whatever is registered here and names no sport.
-Each app registers its provider in ``AppConfig.ready()``: soccer's matches (``"match"``),
-rescue's runs (``"run"``), the calendar items (``"event"``, ``core.team_events.feed``).
-
-A provider has a ``key`` and ``items(ctx)``: a list of plain dicts the page's script reads (the
-keys: ``Provider``). Matches and runs go in the page's ``matches`` (one without a ``day`` waits
-in the tray, ``unplaced``); calendar items go in ``events``. ``people`` comes from
-``ctx.people``: empty for a caller who does not see the schedule.
+``core.calendar.page`` builds the page from them and names no sport. ``items(ctx)`` is a list of
+plain dicts the page's script reads (the keys: ``Provider``). Matches and runs go in the page's
+``matches`` (one without a ``day`` waits in the tray, ``unplaced``); the calendar items
+(``core.team_events.feed``) go in ``events``. ``people`` comes from ``ctx.people``: empty for a
+caller who does not see the schedule.
 
 Optional hooks give each league's grid (``league_grid``, one owner per league type) and the
-stages a caller may shift (``stages``). ``register_mover`` adds the calendar writes (move,
-unplace, shift) of a kind of placed item.
+stages a caller may shift (``stages``). A mover has the calendar writes (move, unplace, shift) of
+a kind of placed item; the endpoints find and check the item, so a mover only says what a move
+means for its sport and writes it.
 """
 
 from __future__ import annotations
@@ -23,8 +22,14 @@ from functools import cached_property
 from typing import Any, Protocol
 
 from django.core.exceptions import ImproperlyConfigured
+from django.shortcuts import get_object_or_404
 from django.urls import reverse
 
+from core import league_apps
+from core.calendar.api_replies import BadRequest
+from core.calendar.entries import ScheduleEntry
+from core.ids import parse_pk
+from core.models import tournament_tz
 from core.people import service as people
 from core.people.role_shortfalls import RoleShortfalls
 from core.roles import Cap
@@ -56,7 +61,7 @@ class FeedContext:
 
     @cached_property
     def tz(self) -> zoneinfo.ZoneInfo:
-        return zoneinfo.ZoneInfo(self.tournament.timezone)
+        return tournament_tz(self.tournament)
 
     def local(self, moment: datetime.datetime) -> datetime.datetime:
         """``moment`` in the tournament's zone."""
@@ -89,9 +94,9 @@ class Provider(Protocol):
     """A source of calendar items.
 
     ``items(ctx)``: plain dicts. Every item has ``id``, ``kind``, ``table`` (location id or
-    ``None``), ``people``, ``edit`` and ``token``. A match or a run (any key but ``"event"``) also
-    has ``day`` (ISO date, or ``None`` while it waits in the tray), ``start`` (minutes after local
-    midnight, ``None`` in the tray), ``dur`` (minutes), ``league``, ``stage``, ``code``,
+    ``None``), ``people``, ``edit`` and ``token``. A match or a run also has ``day`` (ISO date, or
+    ``None`` while it waits in the tray), ``start`` (minutes after local midnight, ``None`` in the
+    tray), ``dur`` (minutes), ``league``, ``stage``, ``code``,
     ``home``/``away``, ``homeTeam``/``awayTeam``, ``group``/``groupKey``, ``url``, ``version``,
     ``pending``, ``done``. A calendar item has ``segments`` (``[{"day", "start", "end"}]``),
     ``held`` and ``locations`` (location ids), ``scope``, ``drawnFor`` (the league ids whose
@@ -100,64 +105,72 @@ class Provider(Protocol):
     Optional hooks:
 
     - ``grid_league_types`` and ``grid(league, opens)``: the slot and grid anchors of the leagues
-      of those types (``league_grid``). One provider per league type; ``register`` refuses a
-      second.
+      of those types (``league_grid``). One provider per league type.
     - ``stages(ctx)``: ``[{"id", "name", "league"}]``, the stages whose matches the caller may
       shift together.
+    - ``published(leagues, team)``: the matches or runs (``core.calendar.entries.ScheduleEntry``)
+      teams and the public see, as published: of ``leagues``, or of ``team``. Cancelled ones and
+      ones without a time are among them.
+    - ``planned(team, public)``: rows of the team's schedule that are no match or run yet
+      (``core.teams.schedule.TeamAppointment``).
+    - ``seats(referee)``: the calendar feed items of the referee's own matches or runs
+      (``core.ical.export.ExportItem``).
     """
-
-    key: str
 
     def items(self, ctx: FeedContext) -> list[dict]: ...
 
 
-_providers: dict[str, Provider] = {}
-#: League type -> the provider that keeps that league type's grid.
-_grids: dict[str, Provider] = {}
-
-
-def register(provider: Provider) -> None:
-    """Add ``provider``; registering its key again replaces the earlier one. Raises
-    ``ImproperlyConfigured`` when another provider keeps the grid of one of its league types."""
-    owned = tuple(getattr(provider, "grid_league_types", ()))
-    for league_type in owned:
-        owner = _grids.get(league_type)
-        if owner is not None and owner.key != provider.key:
-            raise ImproperlyConfigured(
-                f"The {owner.key!r} calendar provider keeps the grid of {league_type} leagues; "
-                f"{provider.key!r} cannot keep it too."
-            )
-    for league_type in [t for t, p in _grids.items() if p.key == provider.key]:
-        del _grids[league_type]
-    _providers[provider.key] = provider
-    for league_type in owned:
-        _grids[league_type] = provider
-
-
 def providers() -> list[Provider]:
-    """The registered providers, by key (the page lists matches before runs)."""
-    return [_providers[key] for key in sorted(_providers)]
+    """The sports' providers (the page lists matches before runs)."""
+    return [app.calendar for app in league_apps.apps() if app.calendar is not None]
+
+
+def from_hook(name: str, *args) -> list:
+    """The rows every provider with the optional hook ``name`` answers (``Provider``)."""
+    return [
+        row
+        for provider in providers()
+        if hasattr(provider, name)
+        for row in getattr(provider, name)(*args)
+    ]
+
+
+def published(*, leagues=None, team=None) -> list[ScheduleEntry]:
+    """What teams and the public see of the matches and runs of ``leagues``, or of ``team``."""
+    return from_hook("published", leagues, team)
 
 
 @dataclass(frozen=True)
 class Mover:
-    """The calendar writes of one kind of placed item (``"match"``, ``"run"``): each takes the
-    ``core.views.calendar_api`` view, the request and the JSON body (``shift`` also the minutes)
-    and answers its ``JsonResponse``. The move, unplace and shift endpoints pick one by ``kind``.
+    """One kind of placed item (``noun``: ``"match"``, ``"run"``) and its calendar writes. The
+    endpoints (``core.views.calendar_api``) pick one by ``kind``, find the item, check that the
+    caller may move it and that it is current, and call the write, which answers a
+    ``JsonResponse``. ``api`` is the endpoint's view and ``body`` its JSON.
+
+    - ``rows(tournament)``: the items that can be named, with what the writes read;
+    - ``name(row)``: how a sentence calls one ("SO-12");
+    - ``movable(row)``: whether its schedule can change at all;
+    - ``move(api, body, row)``, ``unplace(api, body, row)`` and ``shift(api, body, rows, minutes)``.
 
     Optional hooks (``None``: the kind does not offer it):
 
-    - ``marks(api, request, days, minutes_from, minutes_to)``: the drag marks of one item;
-    - ``swap(api, request, body)``: swap two items' slots;
-    - ``move_column(api, request, body)``: move items to another location (a location is out);
-    - ``publish_rows(api, ids)``: the rows of ``ids`` the caller may publish (their tokens are
-      checked), ``publish(api, rows, verb, actor)`` -> ``(changed, skipped, changed_ids)`` and
-      ``placeholders(api, rows, hide, actor)`` -> number changed;
-    - ``importance(api, request, body)`` and ``resolve(api, request, body)``: the match panel's
+    - ``marks(api, row, days, minutes_from, minutes_to)``: the drag marks of one item;
+    - ``swap(api, body)``: swap two items' slots;
+    - ``move_column(api, body)``: move items to another location (a location is out);
+    - ``publish_rows(staff, tournament, ids)``: the rows of ``ids`` the caller may publish,
+      ``publish(tournament, rows, verb, actor)`` -> ``(changed, skipped, changed_ids)`` and
+      ``placeholders(tournament, rows, hide, actor)`` -> number changed;
+    - ``importance(api, body, row)`` and ``resolve(api, body, row)``: the match panel's
       Important value and Schedule automatically of one item; ``importance_choices`` are the
       ``(value, label)`` pairs of that Important pick list.
     """
 
+    noun: str
+    plural: str  # also the name of the list in a shift's body
+    id_key: str  # the name of the item's id in the body of a write
+    rows: Any
+    name: Any
+    movable: Any
     move: Any
     unplace: Any
     shift: Any
@@ -171,23 +184,33 @@ class Mover:
     importance_choices: tuple = ()
     resolve: Any = None
 
+    def row(self, tournament, raw):
+        """The item of ``tournament`` with the posted id ``raw``."""
+        pk = parse_pk(raw)
+        if pk is None:
+            raise BadRequest(f"Name a {self.noun}.")
+        return get_object_or_404(self.rows(tournament), pk=pk)
 
-_movers: dict[str, Mover] = {}
+    def may_move(self, staff, row) -> bool:
+        return Cap.SCHEDULE_EDIT in staff.caps(row.stage.league) and self.movable(row)
+
+    def count(self, number: int) -> str:
+        """ "1 match", "2 matches"."""
+        return f"{number} {self.noun if number == 1 else self.plural}"
 
 
-def register_mover(kind: str, mover: Mover) -> None:
-    """Add the writes of ``kind``; registering it again replaces the earlier one."""
-    _movers[kind] = mover
+def _movers() -> list[Mover]:
+    return [app.mover for app in league_apps.apps() if app.mover is not None]
 
 
 def mover(kind) -> Mover | None:
     """The writes of ``kind``, or ``None`` when no app moves that kind."""
-    return _movers.get(kind) if isinstance(kind, str) else None
+    return next((found for found in _movers() if found.noun == kind), None)
 
 
 def importance_choices() -> list:
     """The match panel's Important pick list, from the mover that sets Important (none: ``[]``)."""
-    for found in _movers.values():
+    for found in _movers():
         if found.importance is not None:
             return list(found.importance_choices)
     return []
@@ -196,17 +219,13 @@ def importance_choices() -> list:
 def league_grid(league, opens: dict[str, list[datetime.time]]) -> dict:
     """``{"slot": minutes, "anchors": {day: minutes}}`` of ``league``, from the provider that
     keeps its league type's grid; ``opens`` are the starts of its locations' hours per ISO day."""
-    owner = _grids.get(league.league_type)
-    if owner is None:
-        raise LookupError(f"No calendar provider keeps the grid of {league.league_type} leagues.")
-    return owner.grid(league, opens)
-
-
-def stages(ctx: FeedContext) -> list[dict]:
-    """The stages every provider with a ``stages`` hook offers (``Provider``)."""
-    return [
-        stage
+    owners = [
+        provider
         for provider in providers()
-        if hasattr(provider, "stages")
-        for stage in provider.stages(ctx)
+        if league.league_type in getattr(provider, "grid_league_types", ())
     ]
+    if len(owners) != 1:
+        raise ImproperlyConfigured(
+            f"One calendar provider keeps the grid of {league.league_type} leagues, not {len(owners)}."
+        )
+    return owners[0].grid(league, opens)

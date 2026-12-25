@@ -13,7 +13,7 @@ from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
 from core.models import PendingToast, RoleAssignment
 from core.models.hours import tournament_tz
-from core.people.applications import GROUP, add_role_picks, record_application
+from core.people.applications import add_role_picks, record_application
 from core.people.approval import Refused, Rejected, held_by, plan, record
 from core.people.approval_models import (
     ApplicationDecision,
@@ -22,10 +22,9 @@ from core.people.approval_models import (
     ApprovalMode,
     Side,
 )
-from core.people.approvers import approver_sides
+from core.people.approvers import Approver
 from core.people.models import Person
 from core.people.service import set_status
-from core.scopes import staff_snapshot
 from core.tests.factories import (
     PersonFactory,
     RoleFactory,
@@ -270,7 +269,7 @@ def test_who_holds_which_side_of_an_application(tournament, host):
     member = group_member(tournament, INTL)
 
     def sides(user):
-        return approver_sides(user, tournament, staff_snapshot(user, tournament), applicant)
+        return Approver(user, tournament).sides(applicant)
 
     assert sides(host) == {LOCAL}
     assert sides(soccer) == {INTL}
@@ -280,18 +279,15 @@ def test_who_holds_which_side_of_an_application(tournament, host):
 
     # A junior exec approves for the international side in international mode only.
     junior = make_caller("junior_exec", tournament)
-    staff = staff_snapshot(junior, tournament)
     for mode, expected in ((REGULAR, frozenset()), (INTERNATIONAL, {INTL})):
         tournament.approval_mode = mode
         tournament.save(update_fields=["approval_mode"])
-        assert approver_sides(junior, tournament, staff, applicant) == expected, mode
+        assert Approver(junior, tournament).sides(applicant) == expected, mode
 
     # Nobody holds a side on their own application.
     member = group_member(tournament, LOCAL)
     own = make_applicant(tournament=TournamentlessUser.tournament(tournament), user=member)
-    assert approver_sides(member, own.tournament, staff_snapshot(member, tournament), own) == (
-        frozenset()
-    )
+    assert Approver(member, own.tournament).sides(own) == frozenset()
 
 
 class TournamentlessUser:
@@ -442,9 +438,9 @@ def test_a_confirmation_keeps_the_roles_of_the_hold_and_gives_none_outside_its_o
     assert person.status == S.HELD
     assert not RoleAssignment.objects.filter(person=person).exists()
 
-    [row] = add_role_picks(mia, tournament, [person], {person.pk: GROUP})
+    add_role_picks(Approver(mia, tournament), [person])
     # The hold's role is ticked; her group is offered the applicant's wishes too, unticked.
-    assert [tick.key for tick in row.role_picks if tick.checked] == [str(helper.pk)]
+    assert [tick.key for tick in person.role_picks if tick.checked] == [str(helper.pk)]
     _decide(_client(mia), tournament, person, "confirm", roles_shown="1", roles=[helper.pk])
     person.refresh_from_db()
     assert person.status == S.APPROVED

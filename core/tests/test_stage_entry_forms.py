@@ -4,9 +4,9 @@ import re
 
 import pytest
 
-from core.forms.stage import StageEntryForm
 from core.models import StageEntry
 from core.tests.factories import StageEntryFactory, TeamFactory
+from soccer.stages.forms import StageEntryForm
 from tests.facets import run_facets
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]

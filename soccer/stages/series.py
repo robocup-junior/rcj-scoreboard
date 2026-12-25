@@ -1,33 +1,33 @@
-"""A league's stages as a series (setup wizard step "Stages", S13 and S28).
+"""A league's stages as a series (setup wizard step "Stages").
 
 The host picks the first stage's type (Swiss, round robin, group phase, finals/knockout), then
 adds more stages, each with its type. A stage that is not a knockout also says how it takes its
 teams from the stage before it ("best N of the previous stage" or "top K of each group"); a
 knockout has no such choice: it takes as many teams as its size needs, tier by tier (the groups'
-winners, then the runners-up, then the best of the next place; S04). Usually the non-knockout
+winners, then the runners-up, then the best of the next place). Usually the non-knockout
 stages come first and the knockouts after, but any order is accepted.
 
 Nothing here is a new kind of stage. The services that already exist do the work:
 
-* a stage and its ``SoccerStageConfig`` are made as ``soccer.stages.plan.create_stage_plan`` makes
-  them (``seed_source_stage`` is the stage before, ``takes_to_place`` is how many it takes);
+* a stage's ``SoccerStageConfig`` links it to the stage before (``seed_source_stage``) and says how
+  many teams it takes from there (``takes_to_place``);
 * **a group phase is one round-robin stage whose entries carry a ``group`` number.** The
   round-robin generator already plays its legs (single, double, triple, ...) inside each group. The
   group count is remembered in the wizard state (``core.setup.wizard.series_meta``) until teams exist;
 * "top K of each group" is carried by ``takes_to_place = K x groups`` and receiving intake
   metadata; auto-seeding uses group-first order for it and for every knockout, and overall
   standings for best N;
-* fixtures: round-robin and Swiss round 1 come from ``soccer.fixtures.generate_fixtures`` for the
+* fixtures: round-robin and Swiss round 1 come from ``generate_fixtures`` for the
   league's first stage when it has teams; a knockout gets its bracket slots from
   ``plan_single_elim``. Later non-knockout stages are filled from their source once it is played.
 
 Saving again edits: a row that names an existing stage renames it and, while it has no fixtures,
 changes its setup; only new rows create stages.
 
-The last stage carries the tick "This is the last round" (F04): the host says the plan is
+The last stage carries the tick "This is the last round": the host says the plan is
 complete. It starts ticked only for a grand final (a knockout that plays the final); any other
 last stage, a lone Swiss or round robin too, is ticked by hand, so nobody forgets to add the
-stages after it (P05a). Saved, it is remembered in the series memory like the group count.
+stages after it. Saved, it is remembered in the series memory like the group count.
 """
 
 from __future__ import annotations
@@ -36,18 +36,17 @@ import dataclasses
 import re
 from dataclasses import dataclass, field
 
-from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef
 
-from core.activity.audit import created_changes, log_bulk
+from core.activity.audit import log_created
 from core.concurrency import snapshot_token
 from core.ids import parse_pk
 from core.models import Stage, StageEntry
 from core.setup import wizard
-from soccer.fixtures import generate_fixtures
-from soccer.fixtures.errors import FixtureGenerationError
-from soccer.fixtures.single_elim import is_planned_row, plan_single_elim
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
+from soccer.fixtures.single_elim import drawn_matches, plan_single_elim
 from soccer.models import (
     MAX_RR_LEGS,
     SOCCER_LEAGUE_APP,
@@ -64,6 +63,7 @@ from soccer.models import (
 )
 from soccer.stages.format_suggestions import swiss_rounds_for
 from soccer.stages.intake import capacity as intake_capacity
+from soccer.stages.intake import snake_groups
 
 SWISS = "swiss"
 ROUND_ROBIN = "round_robin"
@@ -82,7 +82,6 @@ INTAKES = [
     (GROUP_TOP, "The top K of each group"),
 ]
 MAX_GROUPS = 8
-DEFAULT_SWISS_ROUNDS = 5
 #: The name a new row starts with for its type, until the host types one.
 DEFAULT_NAMES = {
     SWISS: "Swiss",
@@ -90,7 +89,7 @@ DEFAULT_NAMES = {
     GROUPS: "Group stage",
     KNOCKOUT: "Knockout",
 }
-#: The series memory's key for the last stage's "This is the last round" tick (F04).
+#: The series memory's key for the last stage's "This is the last round" tick.
 LAST = "last"
 
 
@@ -324,10 +323,10 @@ def _swiss_problems(rows: list[Row], team_count: int) -> list[str]:
     return problems
 
 
-def shows_third(row: Row) -> bool:
-    """Whether the knockout row has the third-place tick: only a stage that plays a final (the
-    Final, the page playoff, a bracket that plays through). A stage that plays one round
-    (Semi-finals, Quarter-finals, Round of 16) never has it."""
+def plays_final(row: Row) -> bool:
+    """Whether the row is a knockout that plays the final: the Final, the page playoff, a bracket
+    that plays through. Only such a row has the third-place tick, and nothing follows it. A stage
+    that plays one round (Semi-finals, Quarter-finals, Round of 16) does not."""
     return row.kind == KNOCKOUT and not row.size.startswith("round:")
 
 
@@ -335,12 +334,12 @@ def third_for(row: Row) -> bool:
     """Whether the knockout row plays a third-place match: its tick, else the default (on, but a
     plain Final has none: with the tick it is a final and a small final). A row that plays no
     final has none, whatever was posted."""
-    if row.kind == KNOCKOUT and not shows_third(row):
+    if row.kind == KNOCKOUT and not plays_final(row):
         return False
     return row.third if row.third is not None else row.size != "2"
 
 
-def _knockout_teams(size: str, third: bool = True) -> int:
+def _knockout_teams(size: str, third: bool) -> int:
     """How many teams a knockout of this ``knockout_choices`` value takes. The Final with the
     third-place tick takes four: the 2 winners and the 2 losers of the semi-finals before it."""
     return parse_knockout_choice(size, third_place_match=third)[1]
@@ -375,7 +374,7 @@ class Result:
     last: bool = False
 
 
-def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True) -> Result:
+def apply_series(league, rows: list[Row], *, actor=None) -> Result:
     """Create the new stages, edit the existing ones, and generate what can be generated.
 
     The caller holds the tournament lock inside its transaction. Raises ``SeriesError`` before
@@ -397,7 +396,7 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
     for row, n in zip(rows, team_counts(rows, teams_count), strict=True):
         if row.kind == SWISS and row.rounds is None:
             # Enough rounds for the teams this stage plays with: never a forced rematch.
-            row.rounds = suggested_rounds(n or 0)
+            row.rounds = swiss_rounds_for(n)
     meta = dict(wizard.series_meta(league.tournament))
     result = Result()
     stages: list[Stage] = []
@@ -408,7 +407,15 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
         stage = existing.get(row.stage_id) if row.stage_id else None
         if stage is None:
             order += 1
-            stage = _create(league, row, order, source, takes(row, previous))
+            stage = _create(
+                league,
+                order,
+                source,
+                takes(row, previous),
+                name=row.name,
+                stage_type=_stage_type(row),
+                **_config_values(row),
+            )
             result.created.append(stage)
         else:
             _edit(stage, row, source, takes(row, previous), result)
@@ -419,7 +426,7 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
             and stage.stage_type != STAGE_TYPE_SINGLE_ELIM
         ):
             # A stage with fixtures keeps its intake and group count: the page must not show
-            # a value the stage does not use (V5-5). A knockout has neither: it always takes
+            # a value the stage does not use. A knockout has neither: it always takes
             # its size tier by tier, whatever an older save stored.
             stored = meta.get(str(stage.pk))
             kept = new_meta if stored is None else {k: v for k, v in stored.items() if k != LAST}
@@ -439,7 +446,7 @@ def apply_series(league, rows: list[Row], *, actor=None, with_teams: bool = True
     for stage, row in zip(stages, rows, strict=True):
         if stage in result.created and row.kind == KNOCKOUT:
             _plan_bracket(stage, result, actor)
-    if with_teams and stages:
+    if stages:
         _enter_and_generate(league, stages[0], rows[0], result, actor)
     return result
 
@@ -457,7 +464,7 @@ def _meta(row: Row, previous: Row | None) -> dict:
 
 def _config_values(row: Row) -> dict:
     if row.kind == SWISS:
-        return {"swiss_rounds": row.rounds or DEFAULT_SWISS_ROUNDS}
+        return {"swiss_rounds": row.rounds}
     if row.kind == KNOCKOUT:
         fmt, size = parse_knockout_choice(row.size, third_place_match=third_for(row))
         return {
@@ -485,22 +492,39 @@ def _stage_type(row: Row) -> str:
     }.get(row.kind, STAGE_TYPE_ROUND_ROBIN)
 
 
-def _create(league, row: Row, order: int, source, taken) -> Stage:
+def _create(league, order: int, source, taken, *, name, stage_type, **config) -> Stage:
     stage = Stage.objects.create(
-        league=league,
-        name=row.name,
-        order=order,
-        league_app=SOCCER_LEAGUE_APP,
-        stage_type=_stage_type(row),
+        league=league, name=name, order=order, league_app=SOCCER_LEAGUE_APP, stage_type=stage_type
     )
     SoccerStageConfig.objects.create(
-        stage=stage,
-        takes_from_place=1,
-        takes_to_place=taken,
-        seed_source_stage=source,
-        **_config_values(row),
+        stage=stage, takes_from_place=1, takes_to_place=taken, seed_source_stage=source, **config
     )
     return stage
+
+
+def create_suggested(league, suggestion) -> list[Stage]:
+    """The stages of a suggested format (``format_suggestions``), each seeded from the one before.
+
+    The caller holds the tournament lock inside its transaction and has checked that the league
+    has no stages yet.
+    """
+    stages, taken = [], None
+    for order, stage in enumerate(suggestion.stages, start=1):
+        stages.append(
+            _create(
+                league,
+                order,
+                stages[-1] if stages else None,
+                taken,
+                name=stage.name,
+                stage_type=stage.stage_type,
+                rr_legs=stage.rr_legs,
+                swiss_rounds=stage.swiss_rounds,
+                se_bracket_size=stage.se_bracket_size,
+            )
+        )
+        taken = stage.num_qualifiers
+    return stages
 
 
 def _edit(stage: Stage, row: Row, source, taken, result: Result) -> None:
@@ -548,12 +572,7 @@ def _plan_bracket(stage: Stage, result: Result, actor) -> None:
         with transaction.atomic():
             plan_single_elim(stage, actor=actor)
     except FixtureGenerationError as exc:
-        result.notes.append(f"{stage.name}: bracket slots not planned ({_first(exc)}).")
-
-
-def _first(exc) -> str:
-    messages = getattr(exc, "messages", None) or [str(exc)]
-    return messages[0]
+        result.notes.append(f"{stage.name}: bracket slots not planned ({exc.messages[0]}).")
 
 
 def team_order(league):
@@ -571,23 +590,12 @@ def team_order(league):
     )
 
 
-def snake_groups(teams: list, count: int) -> list[tuple[object, int]]:
-    """``[(team, group number)]``: seeds dealt to groups 1..count and back, so the groups are
-    level (seed 1 and seed ``2 * count`` share a group)."""
-    out = []
-    for i, team in enumerate(teams):
-        lap, pos = divmod(i, count)
-        out.append((team, pos + 1 if lap % 2 == 0 else count - pos))
-    return out
-
-
 def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -> None:
     """The league's teams into the first stage (in groups for a group phase), then its fixtures,
     unless the stage already has entries or populated fixtures."""
     if first.entries.exists():
         return
-    matches = list(first.matches.all())
-    if matches and (row.kind != KNOCKOUT or not all(is_planned_row(m) for m in matches)):
+    if (drawn_matches(first) if row.kind == KNOCKOUT else first.matches).exists():
         return
     teams = team_order(league)
     if not teams:
@@ -596,27 +604,22 @@ def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -
             "calendar of the first stage to generate them."
         )
         return
-    if row.kind == KNOCKOUT:
-        # A knockout as the first stage takes every team; its bracket is generated from
-        # the Fixtures page once the teams are seeded.
-        pairs = [(t, None) for t in teams]
-    elif row.kind == GROUPS:
-        pairs = snake_groups(teams, row.groups)
-    else:
-        pairs = [(t, None) for t in teams]
+    pairs = snake_groups(teams, row.groups) if row.kind == GROUPS else [(t, None) for t in teams]
     entries = StageEntry.objects.bulk_create(
         StageEntry(stage=first, team=team, group=group, seed=i)
         for i, (team, group) in enumerate(pairs, start=1)
     )
-    log_bulk(entries, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+    log_created(entries, actor=actor)
     result.entered = len(entries)
     if row.kind == KNOCKOUT:
+        # A knockout as the first stage takes every team; its bracket is generated from
+        # the Fixtures page once the teams are seeded.
         return
     try:
         with transaction.atomic():
             generate_fixtures(first, actor=actor)
     except FixtureGenerationError as exc:
-        result.notes.append(f"{first.name}: fixtures not generated ({_first(exc)}).")
+        result.notes.append(f"{first.name}: fixtures not generated ({exc.messages[0]}).")
         return
     result.generated.append(first.name)
 
@@ -723,24 +726,12 @@ def copy_series(source, target, *, actor=None) -> Result:
     return apply_series(target, rows, actor=actor)
 
 
-def plays_final(row: Row) -> bool:
-    """Whether a knockout row plays the final: the Final itself, the page playoff (its final is
-    inside it) and a bracket that plays through. Nothing follows a final."""
-    return shows_third(row)
-
-
-def last_round_default(rows: list[Row]) -> bool:
-    """Whether "This is the last round" starts ticked on the last of ``rows`` (F04, P05a): only
-    for a grand final (a knockout that plays the final). Any other plan (a lone Swiss or round
-    robin, Semi-finals last, a Swiss after a group phase, ...) is ticked by the host."""
-    return bool(rows) and rows[-1].kind == KNOCKOUT and plays_final(rows[-1])
-
-
 def last_round(rows: list[Row]) -> bool:
-    """The last row's "This is the last round" tick: as posted or saved, else the default."""
+    """The last row's "This is the last round" tick: as posted or saved, else on only for a grand
+    final (a knockout that plays the final); any other plan is ticked by the host."""
     if not rows:
         return False
-    return rows[-1].last if rows[-1].last is not None else last_round_default(rows)
+    return rows[-1].last if rows[-1].last is not None else plays_final(rows[-1])
 
 
 def plan_complete(stages, meta: dict, entered_groups: dict[int, int]) -> bool:
@@ -796,50 +787,3 @@ def finals_for(team_count: int | None) -> tuple[str, bool]:
 def new_row(kind: str, **values) -> Row:
     """A new row of this type, named after the type."""
     return Row(name=DEFAULT_NAMES.get(kind, ""), kind=kind, **values)
-
-
-def suggested_rounds(team_count: int) -> int:
-    """Swiss rounds for ``team_count`` teams: enough to separate them, never a forced rematch."""
-    if team_count < 2:
-        return DEFAULT_SWISS_ROUNDS
-    return swiss_rounds_for(team_count)
-
-
-__all__ = [
-    "BEST_N",
-    "DEFAULT_NAMES",
-    "GROUPS",
-    "GROUP_TOP",
-    "INTAKES",
-    "KINDS",
-    "KNOCKOUT",
-    "LAST",
-    "ROUND_ROBIN",
-    "SWISS",
-    "CopyPreview",
-    "Result",
-    "Row",
-    "SeriesError",
-    "apply_series",
-    "check",
-    "copy_preview",
-    "copy_series",
-    "copy_sources",
-    "count_entries",
-    "edit_token",
-    "edited",
-    "finals_for",
-    "knockout_choices",
-    "last_round",
-    "last_round_default",
-    "new_row",
-    "next_row",
-    "parse_rows",
-    "plan_complete",
-    "plays_final",
-    "rows_for",
-    "shows_third",
-    "suggested_rounds",
-    "takes",
-    "team_counts",
-]

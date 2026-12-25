@@ -6,12 +6,12 @@ from functools import cached_property
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.views.generic.edit import UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
-from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
+from core.people.applications import person_in_scope, scope_sports, wishes_changed
+from core.people.approvers import Approver
 from core.people.consent import consent_record
 from core.people.models import Person, Role
 from core.people.referee_answers import keep_decided, may_see_answers
@@ -25,32 +25,29 @@ from core.people.updates import (
     settle_application,
     shown_state,
 )
+from core.people.wishes import shown_wishes
 from core.roles import Cap
 from core.views.application_panels import person_panels
-from core.views.people import SPORT_LIST_URLS, _notify, _PersonFormMixin
+from core.views.people import SPORT_LIST_URLS, _notify, _PersonFormMixin, _PersonScopedMixin
 from core.views.person_referee import PersonRefereeCardMixin
 from soccer.models import Referee
 
 
-class _PersonPageMixin(CapabilityRequiredMixin):
-    """A person's page: organizers open anyone's, a sport's committee the people of its sport
-    (``core.people.applications.person_in_scope``): anyone who manages the people of some sport
-    gets past the gate, the person decides the rest."""
+class PersonUpdateView(
+    TournamentLockedPostMixin,
+    PersonRefereeCardMixin,
+    _PersonFormMixin,
+    _PersonScopedMixin,
+    UpdateView,
+):
+    """The one page of a person: their fields, and for a referee the Referee card. Anyone who
+    manages the people of some sport gets past the capability gate, the person decides the rest
+    (``core.people.applications.person_in_scope``)."""
 
     required_caps = Cap.VOLUNTEERS_MANAGE
 
-    @cached_property
-    def person(self) -> Person:
-        # Scoped to the URL tournament so a foreign person pk 404s.
-        return get_object_or_404(self.tournament.people, pk=self.kwargs["pk"])
-
-    def get_object(self, queryset=None):
-        return self.person
-
-    def has_required_role(self, user, tournament) -> bool:
-        return super().has_required_role(user, tournament) and person_in_scope(
-            self.staff, self.person
-        )
+    def has_required_role(self) -> bool:
+        return super().has_required_role() and person_in_scope(self.staff, self.person)
 
     @cached_property
     def is_organizer(self) -> bool:
@@ -61,16 +58,6 @@ class _PersonPageMixin(CapabilityRequiredMixin):
         """The sport a committee edits the person in (the first of theirs the person belongs to);
         "" for organizers, who see everything."""
         return "" if self.is_organizer else scope_sports(self.staff, self.person)[0]
-
-
-class PersonUpdateView(
-    TournamentLockedPostMixin,
-    PersonRefereeCardMixin,
-    _PersonFormMixin,
-    _PersonPageMixin,
-    UpdateView,
-):
-    """The one page of a person: their fields, and for a referee the Referee card."""
 
     @property
     def form_sport(self) -> str:
@@ -194,7 +181,8 @@ class PersonUpdateView(
         )
         # The approvers' decisions and comments: their forms decide the application as stored,
         # not the fields a failed save posted.
-        ctx.update(person_panels(self, stored_person), stored_person=stored_person)
+        approver = Approver(self.request.user, self.tournament, self.staff)
+        ctx.update(person_panels(approver, stored_person), stored_person=stored_person)
         # The organizers' own: the retraction reason, deleting an application and the markers
         # of earlier ones.
         ctx["is_organizer"] = self.is_organizer

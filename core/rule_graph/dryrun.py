@@ -1,4 +1,5 @@
-"""Sample runs built from a graph's input nodes alone, and the Save-time dry run on them.
+"""The check of a graph as Save makes it: ``check.analyse``, then a dry run on sample runs built from
+the graph's input nodes alone.
 
 ``problems`` never raises: a graph the evaluator cannot run comes back as ``dry-run`` problems,
 naming the node when the evaluator knows it.
@@ -10,8 +11,8 @@ from itertools import islice, product
 
 from core.rule_graph import catalogue, model
 from core.rule_graph.catalogue import NODE_TYPES
-from core.rule_graph.check import Problem, analyse, errors
-from core.rule_graph.evaluate import NodeError, evaluate, evaluate_scores
+from core.rule_graph.check import Analysis, Problem, analyse, errors
+from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.nodes import RuleError
 from core.rule_graph.units import parse_decimal, whole
 
@@ -19,27 +20,8 @@ logger = logging.getLogger(__name__)
 
 #: How every dry-run problem starts; scoring strips it, as its own refusal already says so.
 CANNOT_SCORE = "The rules cannot be scored: "
-MAX_ROWS = 12
+_LIST_ROWS = 12
 _FALLBACK_MAX = 3
-
-
-def _inputs(graph) -> list[dict]:
-    try:
-        nodes = model.read(graph)["nodes"]
-    except model.GraphFormatError:
-        return []
-    return [
-        n
-        for n in nodes
-        if isinstance(n.get("id"), str)
-        and isinstance(n.get("type"), str)
-        and n["type"] in NODE_TYPES
-        and NODE_TYPES[n["type"]].kind == "input"
-    ]
-
-
-def _settings(node) -> dict:
-    return node["settings"] if isinstance(node.get("settings"), dict) else {}
 
 
 def _choice_keys(field) -> list:
@@ -51,11 +33,11 @@ def _choice_keys(field) -> list:
 
 
 def _rows(node, *, full: bool) -> list[dict]:
-    fields = _settings(node).get("fields")
+    fields = node["settings"].get("fields")
     fields = [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
     choices = [f for f in fields if f.get("kind") == "choice"]
     rows = []
-    for combo in islice(product(*(_choice_keys(f) for f in choices)), MAX_ROWS):
+    for combo in islice(product(*(_choice_keys(f) for f in choices)), _LIST_ROWS):
         row = {f.get("key"): key for f, key in zip(choices, combo, strict=True)}
         for f in fields:
             kind = f.get("kind")
@@ -71,7 +53,7 @@ def _rows(node, *, full: bool) -> list[dict]:
 
 def _fill(node, *, full: bool, index: int):
     """The value one input holds in a filled run; ``full`` records everything, else every other input."""
-    kind, settings = node["type"], _settings(node)
+    kind, settings = node["type"], node["settings"]
     if kind == "tick":
         return full or index % 2 == 0
     if kind == "ticks":
@@ -83,15 +65,15 @@ def _fill(node, *, full: bool, index: int):
     return 1  # time
 
 
-def sample_runs(graph) -> list[dict]:
+def _judged_runs(inputs) -> list[dict]:
     """Everything recorded; nothing recorded; a mixed run (zeros, half the ticks, no time on odd inputs)."""
-    inputs = _inputs(graph)
+    full = {n["id"]: _fill(n, full=True, index=i) for i, n in enumerate(inputs)}
     mixed = {
         n["id"]: _fill(n, full=False, index=i)
         for i, n in enumerate(inputs)
         if n["type"] != "time" or i % 2 == 0
     }
-    return [{n["id"]: _fill(n, full=True, index=i) for i, n in enumerate(inputs)}, {}, mixed]
+    return [{"run": full}, {"run": {}}, {"run": mixed}]
 
 
 _SYNTHETIC_QUESTIONS = 3
@@ -137,32 +119,26 @@ def _synthetic_value(node, team: int):
     return Fraction(team + 1)
 
 
-def scoring_runs(graph) -> list[dict]:
+def _scoring_runs(inputs) -> list[dict]:
     """Three teams with a filled item (3 judges, 5 judges, none) and values; then every input unrecorded."""
-    inputs = _inputs(graph)
     filled = {team: {n["id"]: _synthetic_value(n, team) for n in inputs} for team in range(3)}
     return [filled, {team: {} for team in range(3)}]
 
 
-def _scoring_problems(graph) -> dict:
-    found: dict = {}
-    for runs in scoring_runs(graph):
-        try:
-            evaluate_scores(graph, runs, strict=True)
-        except NodeError as error:
-            found.setdefault(error.node_id, f"{CANNOT_SCORE}{error}")
-    return found
+def sample_runs(graph) -> list[dict]:
+    """The ``runs`` to try ``graph`` with, one ``evaluate_scores`` each."""
+    kinds = {t for t, spec in NODE_TYPES.items() if spec.kind == "input"}
+    inputs = [n for n in graph["nodes"] if n["type"] in kinds]
+    scoring = graph.get("league") in model.SCORING_SCOPES
+    return _scoring_runs(inputs) if scoring else _judged_runs(inputs)
 
 
 def problems(graph) -> list[Problem]:
-    try:
-        scoring = model.read(graph).get("league") in model.SCORING_SCOPES
-    except model.GraphFormatError as error:
-        return [Problem("error", "dry-run", str(error))]
+    """What the dry run of ``graph`` (one ``model.read`` accepts) finds, the first problem of each node."""
     found: dict = {}
-    for run in [] if scoring else sample_runs(graph):
+    for runs in sample_runs(graph):
         try:
-            evaluate(graph, run, strict=True)
+            evaluate_scores(graph, runs, strict=True)
         except NodeError as error:
             if not isinstance(error.__cause__, (RuleError, type(None))):
                 logger.exception("Dry run of a rule graph failed in a node")  # an engine fault
@@ -170,23 +146,21 @@ def problems(graph) -> list[Problem]:
         except Exception as error:  # a garbled graph must come back as a problem, whatever broke
             logger.exception("Dry run of a rule graph failed")
             found.setdefault(None, f"{CANNOT_SCORE}{type(error).__name__}: {error}")
-    if scoring:
-        try:
-            found = _scoring_problems(graph)
-        except Exception as error:  # a garbled graph must come back as a problem, whatever broke
-            logger.exception("Dry run of a scoring graph failed")
-            found = {None: f"{CANNOT_SCORE}{type(error).__name__}: {error}"}
     return [
         Problem("error", "dry-run", message, [] if node_id is None else [node_id])
         for node_id, message in found.items()
     ]
 
 
-def graph_analysis(graph: dict) -> tuple[list[Problem], list[str]]:
+def graph_analysis(graph: object) -> Analysis:
     """The graph check, then the dry run when the check found no error; with the check's row nodes."""
-    found, rows = analyse(graph)
-    return (found if errors(found) else [*found, *problems(graph)]), rows
+    found = analyse(graph)
+    return (
+        found
+        if errors(found.problems)
+        else found._replace(problems=[*found.problems, *problems(graph)])
+    )
 
 
-def graph_problems(graph: dict) -> list[Problem]:
-    return graph_analysis(graph)[0]
+def graph_problems(graph: object) -> list[Problem]:
+    return graph_analysis(graph).problems

@@ -9,16 +9,16 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core import audience as audience_module
-from core import audience_readers
-from core.models import Field, Person, TeamEvent, tournament_tz
+from core.audience import Directory, people_reached
+from core.models import Field, Person, TeamEvent, User, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
 from interviews.models import InterviewAssignment
-from interviews.tests.factories import InterviewFactory, interviewer_user
+from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
 
 UTC = datetime.UTC
+ADA = User(pk=5, first_name="Ada")
 
 
 def at(hour, minute=0):
@@ -30,7 +30,8 @@ def minutes(n):
 
 
 def group(*teams, length=15, before=0, after=0, users=()):
-    return sch.Group((1,), teams, users, minutes(length), minutes(before), minutes(after))
+    pairs = tuple((1, team) for team in teams)
+    return sch.Group(pairs, users, minutes(length), minutes(before), minutes(after))
 
 
 # --- Pure planner ---------------------------------------------------------------------
@@ -104,24 +105,23 @@ def test_one_interviewer_cannot_sit_in_two_groups_at_once():
         ),
         (
             {7: [(at(9), at(10))]},
-            sch.Busy(users={5: [(at(8), at(11))]}, user_names={5: "Ada"}),
+            sch.Busy(users={ADA: [(at(8), at(11))]}),
             "interviewer Ada is busy",
         ),
         (  # the room is taken most of the hour; the interviewer is what blocks the rest
             {7: [(at(9), at(10))]},
             sch.Busy(
                 rooms={7: [(at(9), at(9, 40))]},
-                users={5: [(at(9, 40), at(11))]},
-                user_names={5: "Ada"},
+                users={ADA: [(at(9, 40), at(11))]},
             ),
             "interviewer Ada is busy",
         ),
     ],
 )
 def test_what_blocked_a_group_is_named(windows, busy, expected):
-    placed, failed = sch.place_groups([group(1, users=(5,))], windows, busy)
+    placed, failed = sch.place_groups([group(1, users=(ADA,))], windows, busy)
     assert placed == []
-    assert expected in failed[0].reason
+    assert expected in failed[0][1]
 
 
 # --- Planning a tournament ------------------------------------------------------------
@@ -194,6 +194,15 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     assert [name for name, _ in plan.unplaced] == ["Team 3"]
     assert "no free time in the chosen window" in plan.unplaced[0][1]
     assert [r for _, r in run(w, save=False, rooms=[]).unplaced] == ["no room chosen"] * 3
+
+    # An interviewer who declared a conflict with a team is not seated with it, only with others.
+    first, second = w["interviewers"]
+    declared = score_by_title(
+        w["interview"], w["teams"][0], first, {}, conflict_declared_at=timezone.now()
+    )
+    seated = {s.teams[0].name: set(s.interviewers) for s in run(w, save=False).slots}
+    assert seated == {"Team 1": {second}, "Team 2": {first, second}, "Team 3": {first, second}}
+    declared.delete()
 
     # Slots go around a team's match with its buffers.
     w["interview"].buffer_before_minutes = 20
@@ -295,8 +304,8 @@ def test_saving_and_replacing_scheduled_interviews(world):
         (u.pk, "interviewer") for u in w["interviewers"]
     }
     # The seated interviewers are in the item's audience, so it is on their own calendar.
-    directory = audience_module.Directory(event.tournament)
-    assert {u.pk for u in w["interviewers"]} <= audience_readers.user_ids(event, directory)
+    directory = Directory(event.tournament)
+    assert {u.pk for u in w["interviewers"]} <= people_reached(event, directory).user_ids
 
     # Scheduled interviews are left alone unless replaced.
     published = TeamEvent.objects.get(name="Interview: Team 2")

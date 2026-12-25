@@ -1,24 +1,20 @@
-"""The document type library: site types (superuser), a tournament's own copies, and the
-documents made from them.
+"""The documents made from a tournament's templates.
 
-A type is a starting point. Nothing flows by itself: a copy copies its library template once,
-a document copies its template once, and editing a template never touches either. The ways back
-are "Update from library" (a copy) and "Update from template" (a document). Nothing is copied
-into a tournament, and no document is added to a league, by itself.
+A template is a starting point: a document copies it once, and editing the template never touches the
+document. "Update from template" is the way back. No document is added to a league by itself. (The
+templates themselves, and their copies in a tournament: ``documents.library``.)
 """
 
 import json
 from copy import deepcopy
 from decimal import Decimal
-from operator import attrgetter
 
 from django.db import transaction
 
+from core.names import free_name_in
 from core.richtext import sanitize_host_html
-from core.web.library_copy import library_copy_name
-from documents.library import FIELDS as TEMPLATE_FIELDS
 from documents.models import Document, DocumentType, ReviewAssignment
-from documents.rubric import sync_review_blocks
+from documents.rubric import rubric_seed, sync_review_blocks
 
 
 def team_options(league) -> list[dict]:
@@ -38,51 +34,6 @@ def fill_team_options(blocks, league) -> list[dict]:
             if question.get("type") == "choice" and question.get("teams_as_options"):
                 question["options"] = team_options(league)
     return blocks
-
-
-@transaction.atomic
-def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
-    """Editable copies of ``site_types`` for ``tournament``, linked to their source and carrying
-    its ``uid`` (so a document made from a copy still traces to the template)."""
-    copies = []
-    done = set(
-        DocumentType.objects.filter(tournament=tournament, source__isnull=False).values_list(
-            "source_id", flat=True
-        )
-    )
-    for site in site_types:
-        if site.pk in done:
-            continue
-        copy = DocumentType(tournament=tournament, source=site, uid=site.uid)
-        _take_from(copy, site)
-        copy.save()
-        copies.append(copy)
-    return copies
-
-
-def _take_from(copy: DocumentType, site: DocumentType) -> None:
-    for field in TEMPLATE_FIELDS:
-        setattr(copy, field, deepcopy(getattr(site, field)))
-
-
-@transaction.atomic
-def copy_in_library(site: DocumentType) -> DocumentType:
-    """A new site library template ``Copy of <name>`` with every setting, hand-in form and rubric
-    of ``site``. Linked to nothing: no tournament copy is a copy of it."""
-    taken = DocumentType.objects.filter(tournament__isnull=True).values_list("name", flat=True)
-    copy = DocumentType()
-    _take_from(copy, site)
-    copy.name = library_copy_name(taken, site.name, DocumentType._meta.get_field("name").max_length)
-    copy.save()
-    return copy
-
-
-@transaction.atomic
-def update_from_library(copy: DocumentType) -> None:
-    """Replace every setting of the tournament copy with its library template's current state.
-    Documents made from the copy are not touched."""
-    _take_from(copy, copy.source)
-    copy.save()
 
 
 def _fields_of(type: DocumentType, league=None) -> dict:
@@ -114,38 +65,24 @@ def _blank_fields(name: str) -> dict:
     return {**fields, "scoring": {"unscored": unscored}}
 
 
-def free_name(league, name: str, *, exclude_pk=None) -> str:
-    """``name``, or ``name (2)``, ``name (3)`` and so on: the first that no document of ``league``
-    has (any case), not counting the document ``exclude_pk``."""
-    rows = Document.objects.filter(league=league).exclude(pk=exclude_pk)
-    taken = {n.lower() for n in rows.values_list("name", flat=True)}
-    candidate, n = name, 1
-    while candidate.lower() in taken:
-        n += 1
-        suffix = f" ({n})"
-        candidate = name[: Document._meta.get_field("name").max_length - len(suffix)] + suffix
-    return candidate
-
-
-def new_document(league, type=None, name=None, *, deadline=None) -> Document:
+def new_document(league, type=None, name=None) -> Document:
     """An unsaved new document of ``league``: a copy of ``type``'s settings, or an empty one
     called ``name`` when there is no type. Unless ``name`` is given, a document from a type is
-    named after it (``free_name`` when the league already has one of that name); the caller
-    checks a given name is free (``documents.forms.name_taken``). ``deadline`` starts the
-    hand-in deadline. The type's rubric is stored on Save (``DocumentAddView.after_form``) or
+    named after it (numbered when the league already has one of that name); the caller
+    checks a given name is free (``documents.forms.name_taken``). The type's rubric is stored on Save (``DocumentAddView.after_form``) or
     by the tests' ``add_document``."""
     if type is None:
         fields = _blank_fields(name)
     else:
-        fields = {**_fields_of(type, league), "name": name or free_name(league, type.name)}
-    if deadline is None and league.document_deadline:
-        deadline = league.document_deadline
+        name = name or free_name_in(Document.objects.filter(league=league), type.name)
+        fields = {**_fields_of(type, league), "name": name}
+    if league.document_deadline:
         fields["deadline_zone"] = league.document_deadline_zone
     return Document(
         league=league,
         tournament=league.tournament,
         order=1000 + Document.objects.filter(league=league).count(),
-        default_deadline=deadline,
+        default_deadline=league.document_deadline,
         **fields,
     )
 
@@ -238,33 +175,11 @@ def _type_values(type: DocumentType) -> dict:
 
 
 def _document_values(document: Document) -> dict:
-    # Sorted here so a prefetch of ``review_blocks__questions`` answers it in no queries.
-    by_order = attrgetter("order", "id")
-    rubric = [
-        {
-            "client_key": block.client_key,
-            "title": block.title,
-            "weight": block.weight,
-            "questions": [
-                {
-                    "client_key": q.client_key,
-                    "title": q.title,
-                    "description": q.description,
-                    "scale_least": q.scale_least,
-                    "scale_most": q.scale_most,
-                    "required": q.required,
-                    "levels": q.levels,
-                }
-                for q in sorted(block.questions.all(), key=by_order)
-            ],
-        }
-        for block in sorted(document.review_blocks.all(), key=by_order)
-    ]
     return {
         **{key: getattr(document, key) for key in TYPE_FIELDS if key != "rubric"},
         "blocks": _comparable_blocks(document.blocks),
         "scoring": _scoring_of(document.scoring),
-        "rubric": rubric_signature(rubric),
+        "rubric": rubric_signature(rubric_seed(document)),
         "description": document.description or "",
     }
 
@@ -297,7 +212,7 @@ PARTS = ("general", "blocks", "rubric")
 def update_from_template(document: Document, parts=PARTS) -> int:
     """Make ``document`` its template again, whatever was edited, for ``parts`` (all by
     default). ``general``: every template-governed setting, including the description and
-    scoring, and the name (``free_name`` when the league already has a document of
+    scoring, and the name (numbered when the league already has another document of
     that name). ``blocks``: the team-facing blocks. ``rubric``: the whole rubric with its
     descriptions, required flags and levels. The deadline, the teams' hand-ins and the reviewer assignments of rubric blocks that still
     exist stay; those of blocks that go are removed. Returns how many reviewer assignments that
@@ -309,7 +224,8 @@ def update_from_template(document: Document, parts=PARTS) -> int:
             # The deadline and the zone it is read in stay together: both are the document's.
             if field not in ("blocks", "deadline_zone"):
                 setattr(document, field, value)
-        document.name = free_name(document.league, type.name, exclude_pk=document.pk)
+        others = Document.objects.filter(league=document.league).exclude(pk=document.pk)
+        document.name = free_name_in(others, type.name)
     if "blocks" in parts:
         document.blocks = fields["blocks"]
     document.save()

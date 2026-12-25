@@ -1,13 +1,13 @@
 {% extends "tournament/_base_tournament.html" %}
 {% comment %}
-  The Breaks step found overlaps (core.views.setup_breaks): nothing is written until the host presses
+  The Breaks step found overlaps (core.views.setup): nothing is written until the host presses
   "Add them anyway". The ticked lines, their start times and lengths are posted back as they were.
 {% endcomment %}
 {% block page_title %}Add the Usual Calendar Items · {% endblock %}
 {% block tournament_heading %}Add the usual calendar items{% endblock %}
 {% block tournament_content %}
 {% include "soccer/_warning_confirm.html" with part="banner" errors=warnings needs_confirm=True level="amber" verb_phrase="add them" change_phrase="Go back and change the times" %}
-<form method="post" action="{% url 'tournament:setup_breaks_add' slug=tournament.slug %}" data-breaks-confirm>
+<form method="post" action="{% url 'tournament:setup_breaks_add' slug=tournament.slug %}">
   {% csrf_token %}
   <input type="hidden" name="next" value="{{ cancel_url }}">
   {% for key in chosen %}

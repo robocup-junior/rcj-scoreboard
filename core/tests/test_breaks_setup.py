@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from core.models import TeamEvent
 from core.setup import breaks as breaks_setup
-from core.setup import setup_templates, wizard
+from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, TournamentFactory
 from tests.world import module_world
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.django_db
 
 def build_started():
     tournament = TournamentFactory(is_public=False)
-    apply_template(tournament, setup_templates.load("rcj-standard"))
+    apply_template(tournament)
     tournament.day_starts_at = datetime.time(8, 30)
     tournament.day_ends_at = datetime.time(17, 0)
     tournament.end_date = tournament.start_date + datetime.timedelta(days=2)
@@ -102,8 +102,8 @@ def test_the_award_ceremony_line_defaults_and_creating_it_makes_one_event_on_the
 def test_the_ceremonies_cut_the_hours_of_their_day_once_and_later_moves_leave_them(started):
     from auditlog.models import LogEntry
 
-    from core.calendar.hours import effective_windows
     from core.tests.factories import FieldFactory
+    from core.tests.hours_helpers import effective_windows
     from soccer.models import FieldAvailability, FieldHoursDay
 
     LeagueFactory(tournament=started, abbrev="SV", league_type="soccer")

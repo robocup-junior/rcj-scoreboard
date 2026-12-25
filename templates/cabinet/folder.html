@@ -3,29 +3,27 @@
 
 {% block topbar_crumbs_extra %}
   {# the folder below the tool: a league's, a team's, a sport's teams, everyone's #}
-  {% if league or team or sport or everyone %}
   <span class="sep">/</span>
-  <span class="cur">{% if league %}{{ league.abbrev }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}</span>
-  {% endif %}
+  <span class="cur">{{ folder.label }}</span>
 {% endblock %}
 
 {% block page_title %}Cabinet · {% endblock %}
 {% block tournament_heading %}
-  Cabinet &middot; {% if league %}{{ league.abbrev }} &middot; {{ league.name }}{% elif team %}{{ team.name }}{% elif sport %}All {{ sport_label }} teams{% else %}Everyone{% endif %}
+  Cabinet &middot; {{ folder.label }}{% if folder.league %} &middot; {{ folder.league.name }}{% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% include "_error_summary.html" %}
-{% if team %}<p>{% team_portal_actions team %}</p>{% endif %}
+{% if folder.team %}<p>{% team_portal_actions folder.team %}</p>{% endif %}
 {% if folder_teams %}
-{% card title=league|yesno:"Teams in this league,Teams" count=folder_teams|length flush=True %}
+{% card title=folder.league|yesno:"Teams in this league,Teams" count=folder_teams|length flush=True %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Teams">
       <thead><tr><th>Team</th><th class="text-end">Actions</th></tr></thead>
       <tbody>
         {% for folder_team in folder_teams %}
         <tr>
-          <td class="stack-title">{{ folder_team.name }}{% if everyone %} <span class="muted">&middot; {{ folder_team.league.abbrev }}</span>{% endif %}</td>
+          <td class="stack-title">{{ folder_team.name }}{% if not folder.league %} <span class="muted">&middot; {{ folder_team.league.abbrev }}</span>{% endif %}</td>
           <td class="stack-actions text-end">{% team_portal_actions folder_team %}</td>
         </tr>
         {% endfor %}
@@ -69,11 +67,7 @@
               <td>{{ file.uploaded_by|default:"—" }}</td>
               <td>{{ file.created_at|date:"j M Y H:i T" }}</td>
               <td class="stack-actions text-end">
-                <form method="post" data-confirm="Delete {{ file.original_name }}? This cannot be undone." data-confirm-label="Delete the file">
-                  {% csrf_token %}
-                  <input type="hidden" name="delete" value="{{ file.pk }}">
-                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                </form>
+                {% post_button "Delete" delete=file.pk css="btn btn-sm btn-outline-danger" form_css="" confirm="Delete {{ file.original_name }}? This cannot be undone." confirm_label="Delete the file" %}
               </td>
             </tr>
           {% endfor %}

@@ -1,9 +1,9 @@
-"""Moving a Rescue run on the calendar (#553): what a new start and field clash with, the write,
+"""Moving a Rescue run on the calendar: what a new start and field clash with, the write,
 and the ``"run"`` mover the calendar's move, unplace and shift endpoints dispatch to
-(``core.calendar.feed.register_mover``).
+(``core.calendar.feed.Mover``).
 
-Runs are movable (user decision 2026-11-18, replacing D-RES-03-1). ``evaluate_run_move`` says
-what a move would mean, like ``soccer.calendar.moves.evaluate`` does for a match:
+``evaluate_run_move`` says what a move would mean, like ``soccer.calendar.moves.evaluate`` does for
+a match:
 
 * refused (red, never written): the field is not a rescue field the run's league may use;
 * amber (confirmable, by kind): the run falls outside the tournament's dates or the field's
@@ -29,20 +29,25 @@ from dataclasses import dataclass, field
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import Http404
 
 from core.archive import TournamentArchived, lock_tournament
-from core.calendar.api_replies import BadRequest, ask_confirm, json_reply, read_confirm, refuse
+from core.calendar.api_replies import (
+    BadRequest,
+    ask_confirm,
+    ask_shift,
+    json_reply,
+    read_confirm,
+    refuse,
+)
 from core.calendar.busy import holds
-from core.calendar.feed import Mover, register_mover
-from core.calendar.hours import TournamentHours, move_text, tournament_days
+from core.calendar.feed import Mover
+from core.calendar.hours import TournamentHours, tournament_span
 from core.concurrency import check_token
 from core.ids import parse_pk
 from core.mixins import archived_response
 from core.models import Field
 from core.people import service as people
-from core.roles import Cap
-from core.team_events.service import events_overlapping, field_event_spans, seats_overlapping
+from core.team_events.service import event_spans, events_overlapping, seats_overlapping
 from core.team_events.writes import band_warnings
 from rescue.models import RescueRun, RunPerson
 
@@ -81,17 +86,6 @@ def _hhmm(moment, tz) -> str:
     return f"{moment.astimezone(tz):%H:%M}"
 
 
-def tournament_span(days, tz):
-    """``(first moment, moment after the last)`` of the tournament's ``days``, aware in ``tz``: the
-    bound the generator and the move check share."""
-    return (
-        datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz),
-        datetime.datetime.combine(
-            days[-1] + datetime.timedelta(days=1), datetime.time(), tzinfo=tz
-        ),
-    )
-
-
 #: A run of a field without hours is "in the night" before or after these local hours.
 NIGHT_FROM, NIGHT_TO = datetime.time(22), datetime.time(6)
 
@@ -102,40 +96,21 @@ def is_night(start, end, tz) -> bool:
     return start.date() != end.date() or start.time() < NIGHT_TO or end.time() > NIGHT_FROM
 
 
-def open_windows(hours, field, league, days, tz):
-    """The sorted aware ``(start, end)`` windows ``field`` is open for ``league`` on ``days``, or
-    ``None`` when it is not limited: a field nobody gave hours to (no painted day, no league or
-    tournament hours) is left alone, as auto-place does. The one rule of the schedule generator
-    (``rescue.schedule_fit``) and the run move check, which must agree."""
-    if not any(hours.decided(field, day) or hours.windows(field, day) for day in days):
-        return None
-    return sorted(
-        (
-            datetime.datetime.combine(day, a, tzinfo=tz),
-            datetime.datetime.combine(day, b, tzinfo=tz),
-        )
-        for day in days
-        for a, b in hours.placement(field, league, day)
-    )
-
-
 def _place_checks(run, start, end, location, tz, when, amber):
-    """The checks a match move makes on its table (``soccer.schedule.changes``
-    ``placement_problems``): the tournament's days, the location's hours for the run's league,
+    """The checks a match move makes on its table (``soccer.schedule.slot_checks``
+    ``check``): the tournament's days, the location's hours for the run's league,
     and a test field the run is not already on. Each asks through ``amber``."""
     tournament = run.stage.league.tournament
     league = run.stage.league
-    days = tournament_days(tournament)
-    first, last = tournament_span(days, tz)
+    first, last = tournament_span(tournament)
     if start < first or end > last:
         amber(
             OUTSIDE_DATES,
             f"The run at {when} on {start.astimezone(tz):%a %-d %b} would not fit inside the "
-            f"tournament's dates ({days[0]:%a %-d %b}-{days[-1]:%a %-d %b}).",
+            f"tournament's dates ({tournament.start_date:%a %-d %b}-{tournament.end_date:%a %-d %b}).",
         )
     hours = TournamentHours(tournament, [location])
-    windows = open_windows(hours, location, league, days, tz)
-    if windows is None:
+    if not hours.limits(location):
         # No hours set: nothing limits the run, but one in the night is most likely a plan that
         # ran past the end of the day, so it asks (the generator does not clip it).
         if is_night(start, end, tz):
@@ -144,7 +119,7 @@ def _place_checks(run, start, end, location, tz, when, amber):
                 f"{location.name} has no opening hours set and {when} is in the night: set "
                 f"its hours on Fields & rooms, or move the run.",
             )
-    elif not any(ws <= start and end <= we for ws, we in windows):
+    elif not any(ws <= start and end <= we for ws, we in hours.spans(location, league)):
         amber(OUTSIDE_HOURS, f"{location.name} is not open for {league.abbrev} at {when}.")
     if location.is_test and location.pk != run.field_id:
         amber(
@@ -200,9 +175,7 @@ def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=F
     for hold in held:
         if hold.location_id == location.pk:
             amber(LOCATION, f"{location.name} already has {hold.label} at {when}.")
-    for _s, _e, name in field_event_spans(tournament, [location.pk], start=start, end=end).get(
-        location.pk, []
-    ):
+    for _s, _e, name in event_spans(tournament, "field", start=start, end=end).get(location.pk, []):
         amber(LOCATION, f"{location.name} is held by the calendar item {name} at {when}.")
     # Avoid and Try to avoid periods of the run's league ask first, as they do for a match.
     span = {"key": run.pk, "starts_at": start, "ends_at": end}
@@ -311,28 +284,16 @@ def check_run_change(run, start, location, confirmed_kinds, *, judges=None, resi
 # --- The "run" mover: the calendar endpoints' writes for runs ------------------------------
 
 
-def _run(api, raw) -> RescueRun:
-    pk = parse_pk(raw)
-    if pk is None:
-        raise BadRequest("Name a run.")
-    run = (
-        RescueRun.objects.filter(pk=pk, stage__league__tournament=api.tournament)
-        .select_related("stage__league__tournament", "team", "field", "map", "round")
-        .first()
+def _runs(tournament):
+    return RescueRun.objects.filter(stage__league__tournament=tournament).select_related(
+        "stage__league__tournament", "team", "field", "map", "round"
     )
-    if run is None:
-        raise Http404
-    return run
 
 
-def _may_move(api, run) -> bool:
-    return Cap.SCHEDULE_EDIT in api.staff.caps(run.stage.league)
-
-
-def _write(request, run, version, start, location, confirm):
+def _write(api, body, run, start, location):
     """Evaluate and write one run's move (or, ``start=None``, its unplace): refused 400, asked
     409 (amber kinds; a played run red), else saved."""
-    verdict, ask = check_run_change(run, start, location, confirm["kinds"])
+    verdict, ask = check_run_change(run, start, location, read_confirm(body)["kinds"])
     if verdict.refused:
         return refuse(verdict.refused)
     if ask:
@@ -342,9 +303,9 @@ def _write(request, run, version, start, location, confirm):
             kinds=ask["kinds"],
         )
     try:
-        commit_run_move(run, version, start, location)
+        commit_run_move(run, run.version, start, location)
     except TournamentArchived as exc:
-        return archived_response(request, exc.tournament)
+        return archived_response(api.request, exc.tournament)
     except ValidationError as exc:
         return refuse(exc.messages)
     if start is None:
@@ -352,113 +313,75 @@ def _write(request, run, version, start, location, confirm):
     return json_reply({"ok": True, "message": f"Moved run {run.reference}."})
 
 
-def move(api, request, body):
+def move(api, body, run):
     """One run to a field (``table``) and ``start``."""
-    run = _run(api, body.get("id"))
-    if not _may_move(api, run):
-        return json_reply({"error": "You may not move this run."}, 403)
     start = api.local_time(body.get("start"))
     location = Field.objects.filter(
         pk=parse_pk(body.get("table")), tournament=api.tournament
     ).first()
-    version = body.get("version")
-    if location is None or type(version) is not int:
+    if location is None:
         raise BadRequest("Name a field and the run's version.")
-    check_token(run, version)
-    return _write(request, run, version, start, location, read_confirm(body))
+    return _write(api, body, run, start, location)
 
 
-def unplace(api, request, body):
+def unplace(api, body, run):
     """A run loses its start, as its form allows, and keeps its field; a played run asks the
     red confirmation first."""
-    run = _run(api, body.get("id"))
-    if not _may_move(api, run):
-        return json_reply({"error": "You may not move this run."}, 403)
-    version = body.get("version")
-    if type(version) is not int:
-        raise BadRequest("Name the run's version.")
-    check_token(run, version)
-    return _write(request, run, version, None, run.field, read_confirm(body))
+    return _write(api, body, run, None, run.field)
 
 
-def shift(api, request, body, minutes):
-    """The selected runs (``runs``), each by ``minutes`` on its own field: ``preview`` answers
-    per run for the drag, the first real call asks (amber clashes; a played run red), the call
-    confirmed with the ``token`` of what was shown writes them all or none."""
-    rows = body.get("runs")
-    if not isinstance(rows, list) or not rows:
-        raise BadRequest("Select one or more runs.")
-    runs, versions = [], {}
-    for row in rows:
-        if not isinstance(row, dict) or type(row.get("version")) is not int:
-            raise BadRequest("Send each run with its version.")
-        run = _run(api, row.get("id"))
-        if run.pk in versions:
-            raise BadRequest("Each run only once.")
-        if not _may_move(api, run):
-            return json_reply({"error": "You may not move this run."}, 403)
+def shift(api, body, runs, minutes):
+    """The selected runs, each by ``minutes`` on its own field: ``preview`` answers per run for
+    the drag, the first real call asks (amber clashes; a played run red), the call confirmed with
+    the ``token`` of what was shown writes them all or none."""
+    for run in runs:
         if run.start_time is None:
             raise BadRequest(f"Run {run.reference} has no start to shift.")
-        versions[run.pk] = row["version"]
-        runs.append(run)
-    # Every changed run is named at once (``run:<id>`` tokens), nothing is written.
-    api.check_items({"tokens": {f"run:{pk}": v for pk, v in versions.items()}}, run=runs)
     delta = datetime.timedelta(minutes=minutes)
+    moving = {run.pk for run in runs}
     verdicts = {
-        run.pk: evaluate_run_move(run, run.start_time + delta, run.field, moving=versions)
+        run: evaluate_run_move(run, run.start_time + delta, run.field, moving=moving)
         for run in runs
     }
-    refused = [f"Run {run.reference}: {line}" for run in runs for line in verdicts[run.pk].refused]
+    refused = [f"Run {run.reference}: {line}" for run, v in verdicts.items() for line in v.refused]
     if refused:
         return refuse(refused)
     if body.get("preview"):
         levels = {
-            str(pk): "red" if v.played else "amber" if v.soft else "ok"
-            for pk, v in verdicts.items()
+            str(run.pk): "red" if v.played else "amber" if v.soft else "ok"
+            for run, v in verdicts.items()
         }
         return json_reply({"ok": True, "levels": levels})
-    warnings = [f"Run {run.reference}: {line}" for run in runs for line in verdicts[run.pk].lines]
+    warnings = [f"Run {run.reference}: {line}" for run, v in verdicts.items() for line in v.lines]
     strong = any(v.played for v in verdicts.values())
-    token = hashlib.sha256(
-        json.dumps([minutes, sorted(versions.items()), warnings]).encode()
-    ).hexdigest()
-    raw = body.get("confirm")
-    raw = raw if isinstance(raw, dict) else {}
-    if not raw.get("shift") or raw.get("token") != token or (strong and not raw.get("strong")):
+    shown = [minutes, sorted((run.pk, run.version) for run in runs), warnings]
+    token = hashlib.sha256(json.dumps(shown).encode()).hexdigest()
+    confirm = read_confirm(body)
+    if not confirm["shift"] or confirm["token"] != token or (strong and not confirm["strong"]):
+        moves = [(run.start_time, run.start_time + delta) for run in runs]
         tz = zoneinfo.ZoneInfo(api.tournament.timezone)
-        first = min(runs, key=lambda r: r.start_time)
-        old, new = first.start_time.astimezone(tz), (first.start_time + delta).astimezone(tz)
-        count = len(runs)
-        head = f"Move {count} run{'s' if count != 1 else ''}: {move_text(old, new)}"
-        if warnings:
-            head += f" · {len(warnings)} warning{'s' if len(warnings) != 1 else ''}"
-        return json_reply(
-            {
-                "needs_confirm": True,
-                "shift": True,
-                "strong": strong,
-                "head": head,
-                "warnings": warnings,
-                "published": 0,
-                "token": token,
-            },
-            409,
-        )
+        return ask_shift(MOVER, moves, tz, warnings, strong=strong, token=token)
     try:
         with transaction.atomic():
             for run in runs:
-                commit_run_move(run, versions[run.pk], run.start_time + delta, run.field)
+                commit_run_move(run, run.version, run.start_time + delta, run.field)
     except TournamentArchived as exc:
-        return archived_response(request, exc.tournament)
+        return archived_response(api.request, exc.tournament)
     except ValidationError as exc:
         return refuse(exc.messages)
-    count = len(runs)
     return json_reply(
-        {
-            "ok": True,
-            "message": f"Moved {count} run{'s' if count != 1 else ''} by {minutes} minutes.",
-        }
+        {"ok": True, "message": f"Moved {MOVER.count(len(runs))} by {minutes} minutes."}
     )
 
 
-register_mover("run", Mover(move=move, unplace=unplace, shift=shift))
+MOVER = Mover(
+    noun="run",
+    plural="runs",
+    id_key="id",
+    rows=_runs,
+    name=lambda run: f"run {run.reference}",
+    movable=lambda run: True,
+    move=move,
+    unplace=unplace,
+    shift=shift,
+)

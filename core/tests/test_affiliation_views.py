@@ -9,12 +9,12 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.models import Team
-from core.referees.csv_import import COLUMNS as REFEREE_COLUMNS
 from core.teams.csv_import import COLUMNS as TEAM_COLUMNS
 from core.tests.factories import TeamFactory
 from core.tests.person_page_helpers import post_person_page
 from core.tests.team_import_views_helpers import _confirm_preview
 from soccer.models import Referee
+from soccer.referees.csv_import import COLUMNS as REFEREE_COLUMNS
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import team_edit_token
 

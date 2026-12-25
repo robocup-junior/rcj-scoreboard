@@ -1,115 +1,77 @@
-"""Reviewing a document: the side-by-side scoring form of one team, the file download that goes
-with it, and the "My reviews" to-do page.
+"""Reviewing a document: the "My reviews" to-do page, the side-by-side scoring form of one team
+with its writes (``documents.sheet_views``), and the download of a handed-in file.
 
 Who may review what is set on the Reviewers tab (``documents.reviewers``): a ``ReviewAssignment``
 gives a reviewer rubric sections, for all teams or some. A reviewer is never shown a team they
 have a conflict of interest with (``documents.conflicts``), unless a host confirmed them for it."""
 
-import json
-from decimal import Decimal
-
-from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
-from django.db import models, transaction
-from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.db import models
+from django.http import Http404
+from django.shortcuts import get_object_or_404
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView, View
 
-from core.archive import locks_tournament
-from core.concurrency import FORM_STALE, field_tokens, token_matches
-from core.mixins import (
-    CapabilityRequiredMixin,
-    LeagueScopedMixin,
-    RoleRequiredMixin,
-    TournamentScopedMixin,
-)
-from core.models import Team, User
+from core.mixins import LeagueScopedMixin, RoleRequiredMixin, TournamentScopedMixin
+from core.models import Team
+from core.people.managers import managers
 from core.roles import Cap
-from core.web.nav import safe_next_url
 from documents.blocks import render_blocks
 from documents.conflicts import is_conflicted
-from documents.file_serving import serve_file
-from documents.graphs.rubric import breakdowns
+from documents.file_serving import open_or_404, serve_file
 from documents.models import (
     Document,
     Review,
     ReviewAssignment,
-    ReviewBlock,
     Reviewer,
     Submission,
     SubmissionFile,
 )
-from documents.review_changes import REOPEN_FIELDS, changed_block_ids, reopen, reopen_returned
-from documents.review_mail import notify_reopen_request, send_reopened
-from documents.review_todo import (
-    neighbours,
-    next_unfinished,
-    review_cards,
-    review_path,
-    review_state,
-    rows_for,
+from documents.review_changes import changed_block_ids
+from documents.review_todo import review_cards, review_path, rows_for
+from documents.scoring import rubric_blocks
+from documents.sheet_views import (
+    CONFLICT_DECLARED_MESSAGE,
+    SheetAskReopenView,
+    SheetConflictView,
+    SheetFormView,
+    SheetMixin,
+    SheetSaveView,
+    SheetSubmitView,
 )
-from documents.scoring import allowed_scores, is_scored, question_top
-from documents.submissions import ReviewerProgress
+
+NEWER_VERSION_MESSAGE = (
+    "The team handed in a newer version. Reload the page to see what changed, then continue."
+)
+OUTDATED_PAGE_MESSAGE = "This page is out of date. Reload it, then submit again."
 
 
-class _LeagueDocumentMixin(LeagueScopedMixin):
-    """``self.config``: the document of the ``pk`` URL kwarg, one of this league's (404 for any
-    other)."""
+class _ReviewerRequiredMixin(RoleRequiredMixin, LeagueScopedMixin):
+    """Users who review in this league (a ``Reviewer`` row), on ``self.config``, the document of
+    the URL. Organizers who do not review get 403: they read reviews on the Open view."""
+
+    required_role = "document reviewers"
+
+    def has_required_role(self) -> bool:
+        return Reviewer.objects.filter(user=self.request.user, league=self.league).exists()
 
     @cached_property
     def config(self):
         return get_object_or_404(Document, league=self.league, pk=self.kwargs["pk"])
 
 
-class _ReviewerRequiredMixin(RoleRequiredMixin, _LeagueDocumentMixin):
-    """Users who review in this league (a ``Reviewer`` row). Organizers who do not review get
-    403: they read reviews on the Open view."""
-
-    required_role = "document reviewers"
-
-    def review_page(self, page, **extra):
-        return review_path(page, self.tournament, self.league, pk=self.config.pk, **extra)
-
-    def has_required_role(self, user, tournament) -> bool:
-        return Reviewer.objects.filter(user=user, league=self.league).exists()
-
-
-class _ReviewerOrHostRequiredMixin(_ReviewerRequiredMixin):
-    """Organizers who configure this league's documents (``Cap.DOCS_CONFIGURE``) as well as its
-    reviewers: for the file download only, which the Open view shows too."""
-
-    required_role = "hosts and document reviewers"
-
-    def can_configure_docs(self) -> bool:
-        return Cap.DOCS_CONFIGURE in self.staff.caps(self.league)
-
-    def has_required_role(self, user, tournament) -> bool:
-        return bool(self.staff.caps(self.league) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
-
-
-def _assigned_block_ids(user, config, team=None):
-    """The ids of the rubric sections of ``config`` that ``user`` is assigned to review.
-
-    Only assigned reviewers cover a document: with no assignment the set is empty. With
-    ``team=None`` it is every section the reviewer has any assignment for; with a team, those
-    assigned for that team or for all teams."""
-    if not user.is_authenticated:
-        return set()
-    assignments = ReviewAssignment.objects.filter(
-        review_block__document=config, reviewer__user=user
+def _assigned_block_ids(user, config, team) -> set[int]:
+    """The ids of the rubric sections of ``config`` that ``user`` is assigned to review for
+    ``team`` or for all teams. Only assigned reviewers cover a document."""
+    return set(
+        ReviewAssignment.objects.filter(
+            models.Q(team=team) | models.Q(team__isnull=True),
+            review_block__document=config,
+            reviewer__user=user,
+        ).values_list("review_block_id", flat=True)
     )
-    if team is not None:
-        assignments = assignments.filter(models.Q(team=team) | models.Q(team__isnull=True))
-    return set(assignments.values_list("review_block_id", flat=True))
-
-
-NOT_ASSIGNED_MESSAGE = "You are not assigned to review this team."
-CONFLICT_DECLARED_MESSAGE = "You declared a conflict with this team."
 
 
 def _refuse_if_conflicted(user, config, team):
@@ -124,19 +86,6 @@ def _refuse_if_conflicted(user, config, team):
         raise PermissionDenied(
             "You have a conflict of interest with this team: " + "; ".join(reasons)
         )
-
-
-def _review_questions(config, allowed_block_ids):
-    """Every rubric question of ``config`` in the sections ``allowed_block_ids``, each with its
-    section."""
-    blocks = ReviewBlock.objects.filter(document=config, id__in=allowed_block_ids).prefetch_related(
-        "questions"
-    )
-    return [
-        {"question": question, "block": block}
-        for block in blocks
-        for question in block.questions.all()
-    ]
 
 
 class MyReviewsView(TournamentScopedMixin, TemplateView):
@@ -157,7 +106,7 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
             ).exists()
         )
         if not has_grant:
-            self.ensure_visible(request)
+            self.ensure_visible()
             if not request.user.is_authenticated:
                 return redirect_to_login(request.get_full_path())
             raise Http404("You are not a document reviewer in this tournament.")
@@ -169,181 +118,85 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
         return ctx
 
 
-class ReviewRejected(Exception):
-    """A review save the server refuses; the message is shown to the reviewer."""
+class _ReviewSheetMixin(_ReviewerRequiredMixin, SheetMixin):
+    """The caller's review of the URL's team, which must have handed in a version. A reviewer
+    scores the rubric sections their assignments cover."""
 
+    sheet_model = Review
+    noun = "review"
 
-COMMENT_MAX_LENGTH = 5000
-SUBMITTED_MESSAGE = "This review was submitted. Ask an organizer to reopen it."
-NEWER_VERSION_MESSAGE = (
-    "The team handed in a newer version. Reload the page to see what changed, then continue."
-)
-OUTDATED_PAGE_MESSAGE = "This page is out of date. Reload it, then submit again."
+    @cached_property
+    def team(self):
+        return get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
 
-
-def review_revisions(review):
-    """The review and interview score forms autosave each field independently."""
-    return field_tokens(
-        review,
-        {
-            **{f"q:{key}": value for key, value in review.scores.items()},
-            **{f"c:{key}": value for key, value in review.comments.items()},
-        },
-    )
-
-
-def draft_changed():
-    transaction.set_rollback(True)  # discard a review created by this request
-    return JsonResponse({"error": FORM_STALE}, status=409)
-
-
-def save_draft_item(request, body, review, rows, allowed_block_ids):
-    """Compare just the edited field under the caller's row lock. On first save a
-    review is new and has no saved values, so every field starts with an empty token."""
-    kind, key = body.get("kind"), str(body.get("key", ""))
-    field = ("q:" if kind == "score" else "c:") + key
-    before = review_revisions(review).get(field, "")
-    save_review_item(review, rows, allowed_block_ids, kind, key, body.get("value"))
-    after = review_revisions(review).get(field, "")
-    # Accept a retry whose response was lost when the saved value already matches.
-    if (
-        ("revision" in body or "X-CSRFToken" in request.headers)
-        and before != after
-        and not token_matches(before, body.get("revision"))
-    ):
-        return draft_changed()
-    review.save()
-    scored = sum(1 for row in rows if str(row["question"].id) in review.scores)
-    return JsonResponse({"saved": True, "scored": scored, "total": len(rows), "revision": after})
-
-
-def draft_is_current(request, review, body):
-    """Submit only the scores and comments this page saw, including its own saves."""
-    if "revisions" not in body and "X-CSRFToken" not in request.headers:
-        return True  # direct callers without a rendered page
-    return body.get("revisions") == review_revisions(review)
-
-
-def save_review_item(review, rows, allowed_block_ids, kind, key, value) -> None:
-    """Apply one change to ``review`` in memory (the caller saves): ``kind="score"`` sets or, for
-    an empty ``value``, removes the score of question ``key``; ``kind="comment"`` does the same
-    for the comment of rubric section ``key`` (or ``"overall"``). Only sections the reviewer is
-    assigned to (``allowed_block_ids``; ``rows``: ``_review_questions`` of them) can be touched;
-    anything else raises ``ReviewRejected``."""
-    if kind == "score":
-        question = next(
-            (row["question"] for row in rows if str(row["question"].id) == str(key)),
-            None,
-        )
-        if question is None:
-            raise ReviewRejected("This is not a question you review.")
-        if value is None or (isinstance(value, str) and not value.strip()):
-            review.scores.pop(str(question.id), None)
-            return
-        if isinstance(value, bool) or not (
-            isinstance(value, int)
-            or (isinstance(value, str) and value.strip().isdecimal() and len(value.strip()) < 10)
-        ):
-            raise ReviewRejected("Score must be a whole number.")
-        points = int(value)
-        allowed = allowed_scores(question)
-        if points not in allowed:
-            raise ReviewRejected(f"Score must be between {allowed[0]} and {allowed[-1]}.")
-        review.scores[str(question.id)] = points
-    elif kind == "comment":
-        if key != "overall" and not (str(key).isdecimal() and int(key) in allowed_block_ids):
-            raise ReviewRejected("This is not a section you review.")
-        if value is None:
-            value = ""
-        if not isinstance(value, str):
-            raise ReviewRejected("A comment is text.")
-        if len(value) > COMMENT_MAX_LENGTH:
-            raise ReviewRejected(f"A comment can be at most {COMMENT_MAX_LENGTH} characters.")
-        if value.strip():
-            review.comments[str(key)] = value
-        else:
-            review.comments.pop(str(key), None)
-    else:
-        raise ReviewRejected("Unknown kind of change.")
-
-
-def missing_required(review, rows) -> list[dict]:
-    """The required questions of ``rows`` that ``review`` has no score for."""
-    return [
-        {
-            "question_id": str(row["question"].id),
-            "title": row["question"].title,
-            "block_title": row["block"].title,
-        }
-        for row in rows
-        if row["question"].required and str(row["question"].id) not in review.scores
-    ]
-
-
-def submit_review(review, rows) -> list[dict]:
-    """Submit ``review`` (the caller saves) unless a required question of ``rows`` has no score:
-    then nothing is set and the missing ones are returned."""
-    missing = missing_required(review, rows)
-    if not missing:
-        review.submitted_at = timezone.now()
-        review.reviewed_version = review.submission.submitted_version()
-    return missing
-
-
-class _ReviewTeamMixin(_ReviewerRequiredMixin):
-    """The team of a review URL, only when it handed in a version; a reviewer sees what their
-    assignments cover."""
-
-    def my_reviews_url(self) -> str:
-        return reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug})
-
-    def submitted_team(self):
-        """``(team, submission)`` of the URL: 404 unless the team handed in a version."""
-        team = self._team()
-        return team, self.submission_of(team)
-
-    def submission_of(self, team):
-        submission = Submission.objects.filter(document=self.config, team=team).first()
+    @cached_property
+    def submission(self):
+        submission = Submission.objects.filter(document=self.config, team=self.team).first()
         if submission is None or submission.submitted_version() is None:
             raise Http404("This team has not submitted this document.")
         return submission
 
-    def _team(self):
-        return get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
+    @cached_property
+    def assigned_ids(self) -> set[int]:
+        return _assigned_block_ids(self.request.user, self.config, self.team)
 
-    def load_team(self, request):
-        """``(team, submission, allowed_block_ids)``: the sections the caller is assigned to for
-        this team (403 with none). Writes nothing."""
-        team = self._team()
-        _refuse_if_conflicted(request.user, self.config, team)
-        submission = self.submission_of(team)
-        allowed_block_ids = _assigned_block_ids(request.user, self.config, team=team)
-        if not allowed_block_ids:
-            raise PermissionDenied(NOT_ASSIGNED_MESSAGE)
-        return team, submission, allowed_block_ids
+    def check_assigned(self, *, declared_ok=False):
+        if not declared_ok:
+            _refuse_if_conflicted(self.request.user, self.config, self.team)
+        # ``self.submission`` first: 404 when the team handed nothing in.
+        if self.submission and not self.assigned_ids:
+            raise PermissionDenied("You are not assigned to review this team.")
+
+    def sheet_key(self):
+        return {"submission": self.submission, "reviewer": self.request.user}
+
+    def blocks(self):
+        return [block for block in rubric_blocks(self.config) if block.pk in self.assigned_ids]
+
+    def todo(self):
+        return rows_for(self.request.user, self.config)
+
+    def list_url(self):
+        return reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug})
+
+    def sheet_url(self, page="team"):
+        return review_path(
+            page, self.tournament, self.league, pk=self.config.pk, team_pk=self.team.pk
+        )
+
+    def reopen_request(self):
+        text = (
+            f"{self.request.user.email} asks to reopen their review of {self.team.name} "
+            f"({self.config.name})."
+        )
+        league = self.league
+        return managers(league.tournament, Cap.DOCS_CONFIGURE, league.league_type), text
+
+    def stamp(self, review, body, *, submitting):
+        """A review records the version it was made on, so a page that shows another than the
+        newest may not set it: that would mark changes the reviewer never saw as seen. A submit
+        always sets it and must say what it shows (``version``); a save sets it once, and is
+        welcome from an older page after that (a reopened review is meant to be worked on)."""
+        shown = body.get("version")
+        if submitting and shown in (None, ""):
+            return OUTDATED_PAGE_MESSAGE
+        if submitting or review.reviewed_version_id is None:
+            newest = self.submission.submitted_version()
+            if shown not in (None, "") and str(shown) != str(newest.pk):
+                return NEWER_VERSION_MESSAGE
+            review.reviewed_version = newest
+        return ""
 
 
-class ReviewFormView(_ReviewTeamMixin, View):
-    """One team's scoring page, for the assigned reviewer only: the team's hand-in beside one
-    clickable score bar per rubric question of the sections they are assigned to. Organizers who
-    do not review get 403 and use the Open view. Opening it writes nothing and only a team with
-    a submitted version has a page; the first save (``ReviewSaveView``) creates the review. Only
-    submitted reviews count in the scores."""
+class ReviewFormView(_ReviewSheetMixin, SheetFormView):
+    """The scoring page: the team's newest submitted version (never its draft) beside the score
+    form."""
 
     template_name = "documents/review_form.html"
 
-    def get(self, request, *args, **kwargs):
-        team, submission, allowed_block_ids = self.load_team(request)
-        review = Review.objects.filter(
-            submission=submission, reviewer=request.user
-        ).first() or Review(submission=submission, reviewer=request.user)
-        return self._render(request, team, submission, review, allowed_block_ids=allowed_block_ids)
-
-    def _render(self, request, team, submission, review, *, allowed_block_ids):
-        rows = _review_questions(self.config, allowed_block_ids)
-        # The team's submitted hand-in, read-only. The team's draft is never shown.
-        newest = submission.submitted_version()
-        answer_blocks = render_blocks(self.config, submission, newest)
+    def page_context(self, review):
+        newest = self.submission.submitted_version()
+        answer_blocks = render_blocks(self.config, self.submission, newest)
         # A review made on an older version: the sections whose answers changed since are marked.
         newer = review.reviewed_version_id not in (None, newest.pk)
         changed = (
@@ -351,486 +204,52 @@ class ReviewFormView(_ReviewTeamMixin, View):
         )
         for block in answer_blocks:
             block["changed"] = block["block_id"] in changed
-        tournament_archived = self.tournament.is_archived
-        back_url, back_label = self.my_reviews_url(), "My reviews"
-        todo = rows_for(request.user, self.config)
-        before, after = neighbours(todo, team.pk)
-        unfinished = next_unfinished(todo, after_team_id=team.pk)
-        rendered = [
-            {
-                "question": row["question"],
-                "block": row["block"],
-                "value": review.scores.get(str(row["question"].id), ""),
-            }
-            for row in rows
-        ]
-        return render(
-            request,
-            self.template_name,
-            {
-                "tournament": self.tournament,
-                "league": self.league,
-                "document": self.config,
-                "team": team,
-                "submission": submission,
-                "review": review,
-                "back_url": back_url,
-                "back_label": back_label,
-                "prev_url": before.url if before else None,
-                "next_url": after.url if after else None,
-                "next_unfinished_url": unfinished.url if unfinished else None,
-                "questions": rendered,
-                "scored": sum(1 for row in rendered if row["value"] != ""),
-                "total_questions": len(rendered),
-                "outline": [
-                    {
-                        "id": block["block_id"],
-                        "title": block.get("title") or "",
-                        "changed": block["changed"],
-                    }
-                    for block in answer_blocks
-                ],
-                "changed": newer,
-                "changed_count": len(changed),
-                "newest_late": newest.late,
-                "review_revisions": review_revisions(review),
-                "version_id": newest.pk,
-                "answer_blocks": answer_blocks,
-                "is_reviewer": not tournament_archived,
-                "ask_reopen_url": self.review_page("ask_reopen", team_pk=team.pk),
-                "conflict_url": self.review_page("conflict", team_pk=team.pk),
-            },
-        )
-
-
-class _ReviewWriteView(_ReviewTeamMixin, View):
-    """A JSON write on one team's review: refused for the unassigned (403), committed under the
-    tournament lock (an archived tournament answers 423), the review row created only here."""
-
-    @staticmethod
-    def _body(request) -> dict | None:
-        """The JSON object posted, ``None`` when the body is not one."""
-        try:
-            body = json.loads(request.body)
-        except ValueError:
-            return None
-        return body if isinstance(body, dict) else None
-
-    def _json(self, request) -> dict:
-        body = self._body(request)
-        if body is None:
-            raise ReviewRejected("Could not read the request.")
-        return body
-
-    @staticmethod
-    def _shown_version(body) -> str | None:
-        """The ``version`` (pk of the newest version the page showed) of a JSON object body;
-        ``None`` when the caller does not say (no body, not a JSON object, no ``version``)."""
-        shown = body.get("version") if body else None
-        return None if shown in (None, "") else str(shown)
-
-    def _write(self, request, apply):
-        """Lock or create the caller's review, run ``apply(review, rows_or_None)``, save."""
-        _team, submission, allowed_block_ids = self.load_team(request)
-        try:
-            with transaction.atomic():
-                review, _created = Review.objects.select_for_update().get_or_create(
-                    submission=submission, reviewer=request.user
-                )
-                if review.submitted_at:
-                    return JsonResponse({"error": SUBMITTED_MESSAGE}, status=409)
-                return apply(review, allowed_block_ids)
-        except ReviewRejected as exc:
-            return JsonResponse({"error": str(exc)}, status=400)
-
-
-class ReviewSaveView(_ReviewWriteView):
-    """One score or comment of a draft review, saved as the reviewer works. A save into a review
-    that already has its ``reviewed_version`` is always welcome, also from a page that shows an
-    older version than the newest (a reopened review is meant to be worked on). The save that
-    gives a review its ``reviewed_version`` is refused when the page shows another version than
-    the newest: it would record changes the reviewer never saw as seen."""
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        def apply(review, allowed_block_ids):
-            body = self._json(request)
-            newest = review.submission.submitted_version()
-            if review.reviewed_version_id is None:
-                shown = self._shown_version(body)
-                if shown is not None and shown != str(newest.pk):
-                    transaction.set_rollback(True)  # a review created by this call is not kept
-                    return JsonResponse({"error": NEWER_VERSION_MESSAGE}, status=409)
-            rows = _review_questions(self.config, allowed_block_ids)
-            if review.reviewed_version_id is None:
-                review.reviewed_version = newest
-            return save_draft_item(request, body, review, rows, allowed_block_ids)
-
-        return self._write(request, apply)
-
-
-class ReviewSubmitView(_ReviewWriteView):
-    """Submit the review: every required question must be scored; from then on it is final
-    until an organizer reopens it, or the team hands in a newer version. The page says which
-    version it shows (``{"version": <pk>}`` in the body) and the submit is refused when that is
-    not the newest, or when it says nothing (an old cached script): submitting would mark
-    changes the reviewer never saw as reviewed."""
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        def apply(review, allowed_block_ids):
-            body = self._body(request)
-            shown = self._shown_version(body)
-            if shown is None or shown != str(review.submission.submitted_version().pk):
-                transaction.set_rollback(True)  # a review created by this call is not kept
-                message = NEWER_VERSION_MESSAGE if shown else OUTDATED_PAGE_MESSAGE
-                return JsonResponse({"error": message}, status=409)
-            rows = _review_questions(self.config, allowed_block_ids)
-            if not draft_is_current(request, review, body):
-                return draft_changed()
-            missing = submit_review(review, rows)
-            if missing:
-                transaction.set_rollback(True)  # a review created by this call is not kept
-                return JsonResponse({"missing": missing}, status=400)
-            review.save()
-            following = next_unfinished(
-                rows_for(request.user, self.config), after_team_id=int(self.kwargs["team_pk"])
-            )
-            return JsonResponse(
+        return {
+            "league": self.league,
+            "document": self.config,
+            "submission": self.submission,
+            "outline": [
                 {
-                    "submitted_at": review.submitted_at.isoformat(),
-                    "next_url": following.url if following else self.my_reviews_url(),
+                    "id": block["block_id"],
+                    "title": block.get("title") or "",
+                    "changed": block["changed"],
                 }
-            )
-
-        return self._write(request, apply)
-
-
-def _status_url(view) -> str:
-    return reverse("documents:submissions", kwargs={"slug": view.tournament.slug})
-
-
-class _OrganizerReviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
-    """A POST by those who set up this league's documents on one reviewer's review of a team:
-    ``reviewer`` (a user pk) of the URL's team and document."""
-
-    required_caps = Cap.DOCS_CONFIGURE
-    http_method_names = ["post"]
-
-    def review(self):
-        raw = self.request.POST.get("reviewer", "")
-        if not raw.isdecimal():
-            raise Http404
-        return get_object_or_404(
-            Review.objects.select_for_update(of=("self",)).select_related(
-                "reviewer", "submission__team", "submission__document"
-            ),
-            submission__document=self.config,
-            submission__team_id=self.kwargs["team_pk"],
-            submission__team__league=self.league,
-            reviewer_id=raw,
-        )
-
-    def back(self):
-        return redirect(safe_next_url(self.request) or _status_url(self))
+                for block in answer_blocks
+            ],
+            "changed": newer,
+            "changed_count": len(changed),
+            "newest_late": newest.late,
+            "version_id": newest.pk,
+            "answer_blocks": answer_blocks,
+        }
 
 
-class ReviewReopenView(_OrganizerReviewView):
-    """Reopen a submitted review: scores and comments stay, the reviewer can change it and
-    submit again, and is told by email."""
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        review = self.review()
-        if not review.submitted_at or review.conflict_declared_at or review.unassigned_at:
-            return HttpResponse("That review is not submitted.", status=409)
-        now = timezone.now()
-        reopen(review, now)
-        review.save(update_fields=[*REOPEN_FIELDS, "updated_at"])
-        team = review.submission.team
-        url = review_path("team", self.tournament, self.league, pk=self.config.pk, team_pk=team.pk)
-        # After the tournament lock is released: a slow mail server must not hold it, and a
-        # rolled-back reopen must not tell the reviewer.
-        transaction.on_commit(lambda: send_reopened(request, review, team, self.config, url))
-        messages.success(request, f"Review reopened. {review.reviewer.email} will be told.")
-        return self.back()
+class ReviewSaveView(_ReviewSheetMixin, SheetSaveView):
+    pass
 
 
-class ReviewClearConflictView(_OrganizerReviewView):
-    """Clear a conflict a reviewer declared: the team returns to their list with their earlier
-    scores (reopened when the team handed in a newer version meanwhile)."""
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        review = self.review()
-        if not review.conflict_declared_at:
-            return HttpResponse("No conflict is declared there.", status=409)
-        review.conflict_declared_at = None
-        review.conflict_reason = ""
-        review.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
-        reopen_returned([review])
-        messages.success(
-            request,
-            f"Conflict cleared. {review.submission.team.name} is back on "
-            f"{review.reviewer.email}'s list.",
-        )
-        return self.back()
+class ReviewSubmitView(_ReviewSheetMixin, SheetSubmitView):
+    pass
 
 
-class ReviewAskReopenView(_ReviewTeamMixin, View):
-    """A reviewer asks the organizers to reopen their own submitted review: in-app notice only,
-    no email, once until it is reopened."""
-
-    http_method_names = ["post"]
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        team, submission, _allowed = self.load_team(request)
-        back = redirect(self.review_page("team", team_pk=team.pk))
-        review = (
-            Review.objects.select_for_update()
-            .filter(submission=submission, reviewer=request.user)
-            .first()
-        )
-        if review is None or not review.submitted_at:
-            messages.info(request, "Only a submitted review can be reopened.")
-            return back
-        if review.reopen_requested_at is None:
-            review.reopen_requested_at = timezone.now()
-            review.save(update_fields=["reopen_requested_at", "updated_at"])
-            notify_reopen_request(review, team, self.config)
-        messages.success(request, "Organizers were told.")
-        return back
+class ReviewConflictView(_ReviewSheetMixin, SheetConflictView):
+    pass
 
 
-class ReviewConflictView(_ReviewTeamMixin, View):
-    """A reviewer declares a conflict with a team: the team leaves their list, their scores stop
-    counting and only an organizer can clear it. The review row is made if there is none."""
-
-    http_method_names = ["post"]
-    REASON_MAX_LENGTH = 300
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        team, submission = self.submitted_team()
-        if not _assigned_block_ids(request.user, self.config, team=team):
-            raise PermissionDenied(NOT_ASSIGNED_MESSAGE)
-        reason = request.POST.get("reason", "").strip()
-        if not reason or len(reason) > self.REASON_MAX_LENGTH:
-            messages.error(
-                request,
-                f"Say why in at most {self.REASON_MAX_LENGTH} characters.",
-            )
-            return redirect(self.review_page("team", team_pk=team.pk))
-        review, _created = Review.objects.select_for_update().get_or_create(
-            submission=submission, reviewer=request.user
-        )
-        if not review.conflict_declared_at:
-            review.conflict_declared_at = timezone.now()
-            review.conflict_reason = reason
-            review.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
-        messages.success(request, f"Conflict declared. {team.name} is off your list.")
-        return redirect(reverse("documents:my_reviews", kwargs={"slug": self.tournament.slug}))
+class ReviewAskReopenView(_ReviewSheetMixin, SheetAskReopenView):
+    pass
 
 
-class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
-    """The organizers' read-only "Open" page of one team's hand-in: the newest submitted version
-    beside a table of every reviewer's scores (one column each, and the document's score from its
-    scoring graph) and comments. Reviews that do not count (a declared conflict, an unassigned or
-    removed reviewer) stay visible, greyed with the reason. Writes nothing; only for a team that
-    handed in."""
-
-    required_caps = Cap.DOCS_CONFIGURE
-    template_name = "documents/review_overview.html"
-
-    def get(self, request, *args, **kwargs):
-        team = get_object_or_404(Team, pk=self.kwargs["team_pk"], league=self.league)
-        submission = Submission.objects.filter(document=self.config, team=team).first()
-        newest = submission.submitted_version() if submission else None
-        if newest is None:
-            raise Http404("This team has not submitted this document.")
-        blocks = list(
-            ReviewBlock.objects.filter(document=self.config).prefetch_related("questions")
-        )
-        columns = self._columns(team, submission, blocks)
-        counted = any(column["counts"] for column in columns)
-        result = breakdowns(self.config)[team.pk] if counted else None
-        score_blocks, overall = _score_table(blocks, columns, result and result["averages"])
-        outline = []
-        answer_blocks = render_blocks(self.config, submission, newest)
-        for block in answer_blocks:
-            block["changed"] = False
-            outline.append({"id": block["block_id"], "title": block.get("title") or ""})
-        return render(
-            request,
-            self.template_name,
-            {
-                "tournament": self.tournament,
-                "league": self.league,
-                "document": self.config,
-                "team": team,
-                "submission": submission,
-                "newest_late": newest.late,
-                "answer_blocks": answer_blocks,
-                "outline": outline,
-                "columns": columns,
-                "score_blocks": score_blocks,
-                "overall": overall,
-                "totals": _totals_row(columns, blocks, result, submission),
-                "status_url": _status_url(self),
-            },
-        )
-
-    def _columns(self, team, submission, blocks) -> list[dict]:
-        """One column per reviewer who is assigned to this team or has a review of it, by email."""
-        assigned: dict[int, set] = {}
-        for user_id, block_id in ReviewAssignment.objects.filter(
-            models.Q(team=team) | models.Q(team__isnull=True),
-            review_block__document=self.config,
-        ).values_list("reviewer__user_id", "review_block_id"):
-            assigned.setdefault(user_id, set()).add(block_id)
-        reviews = {r.reviewer_id: r for r in Review.objects.filter(submission=submission)}
-        user_ids = set(assigned) | set(reviews)
-        holders = set(
-            Reviewer.objects.filter(league=self.league, user_id__in=user_ids).values_list(
-                "user_id", flat=True
-            )
-        )
-        newest = submission.submitted_version()
-        questions_of = {b.pk: [str(q.pk) for q in b.questions.all()] for b in blocks}
-        all_questions = [q for ids in questions_of.values() for q in ids]
-        columns = []
-        for user in User.objects.filter(pk__in=user_ids).order_by("email"):
-            review = reviews.get(user.pk)
-            reason, unassigned = "", False
-            if review and review.conflict_declared_at:
-                reason = "Declared a conflict" + (
-                    f": {review.conflict_reason}" if review.conflict_reason else ""
-                )
-            elif review and (
-                review.unassigned_at or user.pk not in assigned or user.pk not in holders
-            ):
-                unassigned = True
-                reason = (
-                    "No longer assigned to this team"
-                    if user.pk in holders
-                    else "No longer a reviewer"
-                )
-            scores = (review.scores if review else None) or {}
-            answered = sum(1 for q in all_questions if is_scored(scores.get(q)))
-            if review and review.conflict_declared_at:
-                state = "conflict_declared"
-            else:
-                state = review_state(review, newest.pk, answered)
-            mine = [
-                q for block_id in assigned.get(user.pk, ()) for q in questions_of.get(block_id, ())
-            ]
-            progress = ReviewerProgress(
-                reviewer=user,
-                state=state,
-                answered=answered,
-                total=len(mine) or len(all_questions),
-                submitted_at=review.submitted_at if review else None,
-                conflict_reason=review.conflict_reason if review else "",
-                reopen_requested=bool(
-                    review and review.reopen_requested_at and review.submitted_at
-                ),
-            )
-            columns.append(
-                {
-                    "user": user,
-                    "name": user.get_full_name() or user.email,
-                    "review": review,
-                    "progress": progress,
-                    "scores": scores,
-                    "comments": (review.comments if review else None) or {},
-                    "reason": reason,
-                    "counts": bool(review and review.submitted_at and not reason),
-                    "can_reopen_or_clear": not unassigned,
-                }
-            )
-        return columns
-
-
-def _decimal(raw):
-    return None if raw in (None, "") else Decimal(str(raw))
-
-
-def _score_table(blocks, columns, averages):
-    """``(blocks, overall)`` for the scores table: per block its questions (a cell per column
-    and the question's combined score from the document's graph, ``averages`` in rubric order or
-    ``None``) and the comments on it, in column order; ``overall`` is the overall comments."""
-    score_blocks = []
-    asked = 0
-    for block in blocks:
-        questions = []
-        for question in block.questions.all():
-            cells = []
-            for column in columns:
-                value = _decimal(column["scores"].get(str(question.pk)))
-                cells.append(
-                    {
-                        "value": None if value is None else value.normalize(),
-                        "uncounted": bool(column["reason"]),
-                    }
-                )
-            questions.append(
-                {
-                    "question": question,
-                    "cells": cells,
-                    "average": averages[asked] if averages else None,
-                    "top": question_top(question),
-                }
-            )
-            asked += 1
-        comments = [
-            (column["name"], text, bool(column["reason"]))
-            for column in columns
-            if (text := column["comments"].get(str(block.pk), "")).strip()
-        ]
-        score_blocks.append({"block": block, "questions": questions, "comments": comments})
-    overall = [
-        (column["name"], text, bool(column["reason"]))
-        for column in columns
-        if (text := column["comments"].get("overall", "")).strip()
-    ]
-    return score_blocks, overall
-
-
-def _totals_row(columns, blocks, result, submission) -> dict:
-    """Each column's total (the sum of its scores to this document's questions; ``None`` with no
-    score) and the team's points as Status shows them: what the document's scoring graph gives
-    (``result``: its ``breakdowns`` row; ``None`` when no review counts), with the score before the
-    late penalty when the graph has a penalty."""
-    questions = [q for block in blocks for q in block.questions.all()]
-    cells = []
-    for column in columns:
-        values = [
-            v for q in questions if (v := _decimal(column["scores"].get(str(q.pk)))) is not None
-        ]
-        cells.append(
-            {
-                "value": sum(values, Decimal(0)).normalize() if values else None,
-                "uncounted": bool(column["reason"]),
-            }
-        )
-    if result is None:
-        return {"cells": cells, "average": None}
-    return {
-        "cells": cells,
-        "average": result["score"],
-        "raw": result["before_penalty"],
-        "penalty": submission.penalty_percent
-        if result["before_penalty"] not in (None, result["score"])
-        else 0,
-    }
-
-
-class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
+class ReviewFileServeView(_ReviewerRequiredMixin, View):
     """Stream one team's submitted file for a file question to a host or to a reviewer whose
     assignments cover that team (the rule that shows the answers on ``ReviewFormView``): the
     file of the newest version, never an older one or the team's draft. A team without that
     file, or a reviewer not covering the team, is a 404; a conflicted reviewer gets a 403."""
+
+    required_role = "hosts and document reviewers"
+
+    def has_required_role(self) -> bool:
+        return bool(self.staff.caps(self.league) & {Cap.DOCS_CONFIGURE, Cap.DOCS_REVIEW})
 
     def get(self, request, *args, **kwargs):
         submission = get_object_or_404(
@@ -840,8 +259,8 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             document=self.config,
         )
         team = submission.team
-        if not self.can_configure_docs():
-            if not _assigned_block_ids(request.user, self.config, team=team):
+        if Cap.DOCS_CONFIGURE not in self.staff.caps(self.league):
+            if not _assigned_block_ids(request.user, self.config, team):
                 raise Http404
             # Organizers are not bound by the reviewer conflict rule (as on the Open view).
             _refuse_if_conflicted(request.user, self.config, team)
@@ -852,8 +271,5 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
             raise Http404
         kept = kept_files[int(index)]
         # Kept in storage while a version has it, whatever the team's draft does.
-        try:
-            file = SubmissionFile(file=kept["name"]).file.open("rb")
-        except FileNotFoundError as exc:
-            raise Http404("Document file is missing from storage.") from exc
+        file = open_or_404(SubmissionFile(file=kept["name"]).file)
         return serve_file(request, file, kept["name"], kept["original_name"])

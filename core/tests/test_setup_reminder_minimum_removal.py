@@ -3,7 +3,8 @@
 import pytest
 
 from core.models import ReminderRule
-from core.notifications import reminders, reminders_describe
+from core.notifications import reminders
+from core.notifications.reminders_describe import Level, ReminderPanel, Sel
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.notification_settings_helpers import post_reminders
 
@@ -60,16 +61,14 @@ def test_removing_item_rule_clears_only_its_own_minimum(tournament):
         reminders=reminders.as_entries([20]),
         minimum=reminders.as_entries([5]),
     )
-    selected = reminders_describe.Sel(
-        "match:1", "soccer.match:1", "match", "soccer", league.pk, "Match"
-    )
+    selected = Sel("match:1", "soccer.match:1", "match", "soccer", league.pk, "Match")
     item = ReminderRule.objects.create(
         tournament=tournament,
         item_key=selected.rule_key,
         reminders=reminders.as_entries([15]),
         minimum=reminders.as_entries([2]),
     )
-    reminders_describe.apply(tournament, {"type": "items"}, [selected], "remove", [])
+    ReminderPanel(tournament).apply(Level("items"), [selected], "remove", [], None)
     item.refresh_from_db()
     upper.refresh_from_db()
     assert item.reminders == item.minimum == []
@@ -97,12 +96,8 @@ def test_removing_discipline_floor_keeps_inherited_and_lower_league_floor(tourna
         reminders=reminders.as_entries([25]),
         minimum=reminders.as_entries([9]),
     )
-    reminders_describe.apply(
-        tournament,
-        {"type": "discipline", "discipline": "soccer"},
-        reminders_describe.category_sel("match"),
-        "remove",
-        [],
+    ReminderPanel(tournament).apply(
+        Level("discipline", discipline="soccer"), [Sel(category="match")], "remove", [], None
     )
     own.refresh_from_db()
     lower.refresh_from_db()
@@ -124,8 +119,12 @@ def test_other_editor_verbs_keep_the_selected_rules_minimum(tournament):
                 "minimum": reminders.as_entries([3]),
             },
         )
-        reminders_describe.apply(
-            tournament, {"type": "tournament"}, reminders_describe.category_sel("match"), verb, [40]
+        ReminderPanel(tournament).apply(
+            Level("tournament"),
+            [Sel(category="match")],
+            verb,
+            reminders.as_entries([40]),
+            None,
         )
         own.refresh_from_db()
         assert own.minimum == reminders.as_entries([3]), verb

@@ -1,8 +1,7 @@
 """Edge points: where a tile design's line meets the tile's edges, and what joins inside the tile.
 
-A **design** is the dict (or the :class:`~rescue.models.RescueTileDesign` row) of Round 8 (D67, D68):
-a drawing with ``shapes`` (see :mod:`rescue.maps.tile_library.drawing`), plus ``role`` (normal,
-start, end; D89).
+A **design** is a dict or a :class:`~rescue.models.RescueTileDesign` row: a drawing with ``shapes``
+(see :mod:`rescue.maps.tile_library.drawing`), plus ``role`` (normal, start, end).
 
 An **edge point** is ``{"side": "north" | "east" | "south" | "west", "at": mm}``: ``at`` runs along
 the side from the left (north, south) or the top (east, west), 0 to 300: the points where a track (a
@@ -24,7 +23,7 @@ What is joined inside the tile (rules 3.6):
   one on each side is a dead end, so it turns round.
 
 Tiles are placed turned clockwise in 90 degree steps and optionally mirrored (**left to right
-first**, then turned): :func:`turned` and :func:`turned_connections` give the points after that, and
+first**, then turned): :func:`turned` and :func:`turned_routes` give the points after that, and
 :func:`neighbours_match` tells whether two placed tiles meet at the same points.
 
 Pure: no database, so the route walk, the map checks and the editor's live read-out share it.
@@ -35,18 +34,14 @@ from __future__ import annotations
 import math
 from itertools import combinations, pairwise
 
+from rescue.maps.grid import OPPOSITE, SIDES, STEP
 from rescue.maps.tile_library import drawing
 
 SIZE = drawing.SIZE_MM
-NORTH, EAST, SOUTH, WEST = SIDES = ("north", "east", "south", "west")
-OPPOSITE = {NORTH: SOUTH, EAST: WEST, SOUTH: NORTH, WEST: EAST}
-#: The way out of the tile through a side (y grows downwards).
-OUT = {NORTH: (0, -1), EAST: (1, 0), SOUTH: (0, 1), WEST: (-1, 0)}
-SIDE_OF_OUT = {v: k for k, v in OUT.items()}
-#: The words of the editor, and the sides of the older ``paths`` shape.
+NORTH, EAST, SOUTH, WEST = SIDES
+SIDE_OF_STEP = {v: k for k, v in STEP.items()}
+#: The words of the editor.
 WORD = {NORTH: "top", EAST: "right", SOUTH: "bottom", WEST: "left"}
-LEGACY = {NORTH: "top", EAST: "right", SOUTH: "bottom", WEST: "left"}
-FROM_LEGACY = {v: k for k, v in LEGACY.items()}
 READING = (WEST, NORTH, EAST, SOUTH)  # the order the editor names sides in
 ROTATIONS = (0, 90, 180, 270)
 ROLES = ("normal", "start", "end")
@@ -261,7 +256,7 @@ def _marker_turn(marker, track):
     # the hand is told from the exact heading.
     axis = HEADING[round(angle / 90) % 4 * 90]
     heading = HEADING.get(angle) or (math.cos(math.radians(angle)), math.sin(math.radians(angle)))
-    entry = SIDE_OF_OUT[(-axis[0], -axis[1])]
+    entry = SIDE_OF_STEP[(-axis[0], -axis[1])]
     reach, near = min((_nearest(p, g) for g in track.geoms), key=lambda r: r[0])
     if entry not in track.sides or reach > MARKER_REACH_MM:
         return None
@@ -275,13 +270,13 @@ def _exit_side(entry: str, turns: set) -> str:
     (a set of "left" and "right") on that branch."""
     if len(turns) == 2:
         return entry
-    facing = (-OUT[entry][0], -OUT[entry][1])
+    facing = STEP[OPPOSITE[entry]]
     way = (
         {"left": (facing[1], -facing[0]), "right": (-facing[1], facing[0])}[next(iter(turns))]
         if turns
         else facing
     )
-    return SIDE_OF_OUT[way]
+    return SIDE_OF_STEP[way]
 
 
 def _junction_routes(track: _Track, markers: list[dict]) -> list[dict]:
@@ -361,14 +356,6 @@ def design_edges(design) -> list[dict]:
     return _sorted(p for t in _tracks(_shapes(design)) for p in t.points)
 
 
-def design_connections(design) -> list[list[dict]]:
-    """Which edge points are joined inside the tile: a list of pairs ``[a, b]`` (an intersection
-    gives every pair of its 3 or 4 points), sorted."""
-    groups = _read(design)[0]
-    pairs = {(_key(a), _key(b)): [a, b] for g in groups for a, b in combinations(_sorted(g), 2)}
-    return [pairs[k] for k in sorted(pairs)]
-
-
 def design_routes(design) -> list[dict]:
     """The way a robot goes through the tile: ``[{"enter": point, "exit": point}]``, one per edge
     point it can come in by (an intersection's exit is decided by its markers; a dead end leaves by
@@ -377,12 +364,11 @@ def design_routes(design) -> list[dict]:
 
 
 def design_paths(design) -> dict:
-    """The older ``{entry side: exit side}`` (sides ``left``, ``top``, ``right``, ``bottom``) read
-    off :func:`design_routes`."""
+    """``{entry side: exit side}`` read off :func:`design_routes` (the first route of a side)."""
     paths = {}
     for r in design_routes(design):
-        paths.setdefault(LEGACY[r["enter"]["side"]], LEGACY[r["exit"]["side"]])
-    return {s: paths[s] for s in ("left", "top", "right", "bottom") if s in paths}
+        paths.setdefault(r["enter"]["side"], r["exit"]["side"])
+    return {s: paths[s] for s in READING if s in paths}
 
 
 def describe(design) -> str:
@@ -426,14 +412,6 @@ def turn_point(p: dict, rotation: int = 0, mirror: bool = False) -> dict:
 def turned(design, rotation: int = 0, mirror: bool = False) -> list[dict]:
     """The edge points of ``design`` placed with ``rotation`` and ``mirror``, sorted."""
     return _sorted(turn_point(p, rotation, mirror) for p in design_edges(design))
-
-
-def turned_connections(design, rotation: int = 0, mirror: bool = False) -> list[list[dict]]:
-    """:func:`design_connections` after rotation and mirror."""
-    return [
-        sorted((turn_point(p, rotation, mirror) for p in pair), key=_key)
-        for pair in design_connections(design)
-    ]
 
 
 def turned_routes(design, rotation: int = 0, mirror: bool = False) -> list[dict]:

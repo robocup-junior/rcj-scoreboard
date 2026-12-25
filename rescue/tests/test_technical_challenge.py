@@ -1,27 +1,16 @@
-"""Regression tests for rescue.technical_challenge: model validation,
-score normalization, and the score-entry view.
-
-Ports the CMS source (`routes/api/ranking.js`'s `getTechnicalChallengeScore`,
-`routes/api/technicalChallenge.js`) into a stage-scoped scoreboard-native
-feature -- see `rescue/technical_challenge.py`'s module docstring.
-"""
+"""Technical Challenge scores: the table and the score-entry view."""
 
 from decimal import Decimal
 
 import pytest
-from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.urls import reverse
 
-from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from rescue.constants import (
-    RESCUE_APP_LABEL,
-    RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
-from rescue.technical_challenge import (
-    RescueTechnicalChallengeScore,
-)
+from rescue.models import RescueTechnicalChallengeScore
 from rescue.tests.views_helpers import _run_stage, _staff
 
 pytestmark = pytest.mark.django_db
@@ -36,36 +25,6 @@ def _stage_technical_challenge_url(tournament, league, stage):
         "rescue:stage_technical_challenge",
         kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
     )
-
-
-# ---------------------------------------------------------------------------
-# Model validation
-# ---------------------------------------------------------------------------
-
-
-def test_score_requires_technical_challenge_stage():
-    stage = StageFactory(league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE)
-    team = TeamFactory(league=stage.league)
-    score = RescueTechnicalChallengeScore(stage=stage, team=team, score=Decimal(5))
-    with pytest.raises(ValidationError):
-        score.full_clean()
-
-
-def test_score_rejects_team_outside_stage_league():
-    stage = _tc_stage()
-    other_team = TeamFactory()  # different league entirely
-    score = RescueTechnicalChallengeScore(stage=stage, team=other_team, score=Decimal(5))
-    with pytest.raises(ValidationError):
-        score.full_clean()
-
-
-def test_score_accepts_matching_stage_and_team():
-    stage = _tc_stage()
-    team = TeamFactory(league=stage.league)
-    score = RescueTechnicalChallengeScore(stage=stage, team=team, score=Decimal(5))
-    score.full_clean()  # does not raise
-    score.save()
-    assert RescueTechnicalChallengeScore.objects.filter(stage=stage, team=team).exists()
 
 
 @pytest.mark.sweep

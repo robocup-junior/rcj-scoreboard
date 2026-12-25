@@ -16,7 +16,7 @@
   {% card title=entry.title %}
     {% card_pills %}{% if inspection.inspection_date == today %}<span class="pill mute" data-today>today</span> {% endif %}{% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>{% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>{% elif inspection.cleared_at %}<span class="pill ok" data-record-result="cleared">✓ Cleared</span>{% else %}<span class="pill warn">Conditional (open)</span>{% endif %}{% endcard_pills %}
     {% if inspection.point %}<div class="muted mb-3">{{ inspection.point.name }}</div>{% endif %}
-    <div class="muted mb-3" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i T" }}{% endtimezone %})</div>
+    <div class="muted mb-3">Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i T" }}{% endtimezone %})</div>
     <div class="mb-3">
       <a role="button" class="btn btn-sm btn-outline-secondary" href="{% if entry.compare_open %}{{ record_url }}{% else %}{{ record_url }}&amp;compare={{ inspection.pk }}{% endif %}" data-compare-toggle aria-expanded="{% if entry.compare_open %}true{% else %}false{% endif %}" data-compare-label="Compare with checklist">{% if entry.compare_open %}Hide the comparison{% else %}Compare with checklist{% endif %}</a>
       <form method="get" class="d-inline-block" data-auto-submit data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>
@@ -67,7 +67,7 @@
     {% if inspection.result == "conditional" %}
       <div class="mb-3">
         <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by {% if inspection.cleared_by %}{{ inspection.cleared_by.get_full_name|default:inspection.cleared_by.email }}{% else %}the committee{% endif %}{% else %}(all met){% endif %}{% if inspection.cleared_how == "committee" %}, {% timezone tournament.timezone %}{{ inspection.cleared_at|date:"j M H:i T" }}{% endtimezone %}{% endif %}{% endif %}</div>
-        {% if inspection.cleared_how == "committee" and inspection.clear_note %}<p class="muted mb-2" data-clear-note>{{ inspection.clear_note }}</p>{% endif %}
+        {% if inspection.cleared_how == "committee" and inspection.clear_note %}<p class="muted mb-2">{{ inspection.clear_note }}</p>{% endif %}
         <ul class="mb-0">
           {% for condition in inspection.current_conditions %}
             <li>{{ condition.text }}

@@ -46,6 +46,6 @@
     canvas.style.width = "";
     localStorage.removeItem(KEY);
     last = canvas.style.height;
-    if (window.rcjToast) window.rcjToast("Editor size reset to the default", { level: "success" });
+    rcj.toast("Editor size reset to the default", { level: "success" });
   });
 })();

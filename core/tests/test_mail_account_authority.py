@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core import audience
+from core.audience import Audience, Directory
 from core.mail.models import Mailing, OutboundEmail
 from core.mail.recipients import evaluate
 from core.notifications.outbox import expand_due_mailings
@@ -63,6 +63,6 @@ def test_live_named_mail_stops_after_the_accounts_last_tournament_role_is_remove
     )
     grant.person.delete()  # removed from the tournament: the person and their roles go
     # Explicit event audience retention remains global policy; mail adds its own current gate.
-    assert audience.resolve(tournament, rule["audience"]).users == {user.pk}
-    assert expand_due_mailings(mailing.send_at) == 0
+    assert Audience.from_json(rule["audience"]).reached(Directory(tournament)).users == {user.pk}
+    assert expand_due_mailings(mailing.send_at) == []
     assert not OutboundEmail.objects.filter(mailing=mailing).exists()

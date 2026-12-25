@@ -13,9 +13,11 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
-from core.forms.join import VolunteerForm
+from core.forms.join import ApplicationForm
 from core.models import JoinLink, PendingToast, TournamentMembership
+from core.people import submit
 from core.people.availability import day_picks
 from core.people.models import Person
 from core.people.service import permission_role, referee_role
@@ -333,35 +335,24 @@ class TestJoinLinkActions:
         host.post(url, {"action": "save", "label": "Newer"})  # no tick list: roles stay
         link.refresh_from_db()
         assert (link.label, list(link.roles.all())) == ("Newer", [referee_role(tournament)])
-        host.post(url, {"action": "disable"})
-        link.refresh_from_db()
-        other.refresh_from_db()
-        assert link.active is False and other.active  # the other link is untouched
-        host.post(url, {"action": "enable"})
-        link.refresh_from_db()
-        assert link.active
-        host.post(url, {"action": "explode"})
-        link.refresh_from_db()
-        assert link.active and link.code, "an unknown action changes nothing"
         first = link.code
-        host.post(url, {"action": "rotate"})
-        link.refresh_from_db()
-        assert link.code == first and link.revoked_at is None  # no such action any more
+        assert host.post(url, {"action": "explode"}).status_code == 400
         host.post(url, {"action": "recreate"})
         link.refresh_from_db()
         assert link.active and link.code != first  # New code works on an active link too
         first = link.code
-        host.post(url, {"action": "deactivate"})
+        # A link ended for good: saving does not turn it on, a new code does.
+        JoinLink.objects.filter(pk=link.pk).update(active=False, revoked_at=timezone.now())
+        host.post(url, {"action": "save", "label": "Newer", "active_shown": "1", "active": "on"})
         link.refresh_from_db()
-        assert link.active is False and link.revoked_at is not None and link.code == first
-        host.post(url, {"action": "enable"})
-        link.refresh_from_db()
-        assert link.active is False  # Turn on does not undo a deactivation
+        assert link.active is False and link.code == first
         host.post(url, {"action": "recreate"})
         link.refresh_from_db()
         assert link.active and link.revoked_at is None and link.code != first
+        other.refresh_from_db()
+        assert other.active and other.code not in (first, link.code)  # it is untouched
         foreign = JoinLink.create_for(TournamentFactory())
-        response = host.post(self._url(tournament, foreign), {"action": "disable"})
+        response = host.post(self._url(tournament, foreign), {"action": "delete"})
         assert response.status_code == 404
         foreign.refresh_from_db()
         assert foreign.active
@@ -397,7 +388,9 @@ class TestJoinThroughALink:
         assert response.status_code == 302
         assert response["Location"] == _join_url(request_code)
         assert Person.objects.filter(user=joiner).count() == 1, "a racing double submit"
-        tournament.join_links.get().deactivate()
+        link = tournament.join_links.get()
+        link.active = False
+        link.save()
         assert client.get(_join_url(request_code)).status_code == 404
 
     @pytest.mark.sweep
@@ -482,7 +475,7 @@ class TestTheLinkOpensTheVolunteerForm:
         roleless = JoinLink.create_for(tournament, auto_approve=True)
         response = client.get(_join_url(at_once.code))
         form = response.context["form"]
-        assert isinstance(form, VolunteerForm)
+        assert isinstance(form, ApplicationForm)
         assert "wish_roles" not in form.fields
         html = response.content.decode()
         assert 'name="available_days"' in html and 'name="tshirt_size"' in html
@@ -614,7 +607,7 @@ class TestAutoApproveLink:
     ):
         """The page checked before the application was sent or held: under the lock the link
         still leaves it to its deciders."""
-        lock = join_views.lock_tournament
+        lock = submit.lock_tournament
         for status in (Person.Status.APPLIED, Person.Status.HELD):
             user = UserFactory(first_name="Grace", last_name="Hopper")
             client.force_login(user)
@@ -623,7 +616,7 @@ class TestAutoApproveLink:
                 make_applicant(tournament=tournament, user=user, status=status)
                 return lock(pk)
 
-            monkeypatch.setattr(join_views, "lock_tournament", sent_meanwhile)
+            monkeypatch.setattr(submit, "lock_tournament", sent_meanwhile)
             response = client.post(_join_url(code), GRACE)
             assert response["Location"] == _join_url(code), status
             assert Person.objects.get(user=user).status == status

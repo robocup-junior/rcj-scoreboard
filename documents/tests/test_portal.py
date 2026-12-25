@@ -145,12 +145,17 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     docs = client.get(pages["documents"]).content.decode()
     assert Document.objects.get(league=team.league).name in docs
     own = CabinetFileFactory(tournament=tournament, team=team, original_name="own.pdf")
+    tournament.timezone = "Asia/Tokyo"
+    tournament.save()
+    own.created_at = datetime.datetime(2026, 3, 1, 23, tzinfo=datetime.UTC)
+    own.save()
     other = CabinetFileFactory(
         tournament=tournament, team=TeamFactory(league=team.league), original_name="other.pdf"
     )
     base = {"slug": tournament.slug, "team_pk": team.pk}
     html = client.get(reverse("portal:files", kwargs=base)).content.decode()
     assert "own.pdf" in html and "other.pdf" not in html
+    assert "2 Mar 2026" in html, "the day it was uploaded in the tournament's time zone"
     ok = client.get(reverse("portal:cabinet_file", kwargs={**base, "file_pk": own.pk}))
     assert ok.status_code == 200
     b"".join(ok.streaming_content)

@@ -41,7 +41,7 @@
             </li>
           {% endfor %}
           {% for line in interview_todo %}
-            <li data-interview-todo>
+            <li>
               <span class="home-task-icon" aria-hidden="true">✎</span>
               <a href="{{ line.url }}">You have {{ line.count }} team{{ line.count|pluralize }} to interview</a>
               <span class="muted">{{ line.tournament.name }}</span>
@@ -49,7 +49,7 @@
           {% endfor %}
           {% if next_match %}
             {% with a=next_match t=next_match.referee.tournament %}
-              <li data-next-match>
+              <li>
                 <span class="home-task-icon" aria-hidden="true">⚑</span>
                 <a href="{% url 'soccer:match_edit' slug=t.slug number=a.match.number %}">Your next match: {{ a.match.home_label }} vs {{ a.match.away_label }}</a>
                 <span class="mono">{% timezone t.timezone %}{{ a.match.scheduled_start|date:"D j M H:i T" }}{% endtimezone %}{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}</span>
@@ -61,7 +61,7 @@
             {% endwith %}
           {% endif %}
           {% for pending in pending_requests %}
-            <li data-pending-request>
+            <li>
               <span class="pill warn">Waiting for approval</span>
               <span>Your request to join <strong>{{ pending.tournament.name }}</strong> is waiting for an organizer; you get an email when it is decided.</span>
             </li>

@@ -17,12 +17,12 @@ from django.urls import reverse
 from core.models import RegionAdmin, Team, Tournament
 from core.tests.archive_lock_helpers import Snapshot
 from core.tests.factories import TeamFactory, UserFactory
-from core.views.catigoal_import import SESSION_KEY, CatigoalRefreshView
 from soccer.api import views as api_views
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch
 from soccer.tests.factories import MatchFactory
 from soccer.tests.referee_api_helpers import mint_scorer_token
+from soccer.views.catigoal_import import SESSION_KEY, CatigoalRefreshView
 from tests.helpers import assert_access
 
 pytestmark = pytest.mark.django_db
@@ -164,7 +164,7 @@ def test_the_archive_switch_is_an_audited_event_with_a_banner_and_a_stale_tab_gu
     assert _logged_time(unarchived.changes_dict["archived_at"][0]) == stamp
 
     activity = pytest.importorskip(
-        "core.activity.page", reason="the tournament Activity page comes with #344"
+        "core.activity.filters", reason="the tournament Activity page comes with #344"
     )
     shown = activity.tournament_entries(tournament).filter(
         content_type=ContentType.objects.get_for_model(Tournament),
@@ -215,13 +215,13 @@ class TestRefereeApi:
         tournament.save()
         other = MatchFactory(stage=stage)
         other_token = mint_scorer_token(other)[1]
-        real_validate = api_views.shadow_validate_match_payload
+        real_payload = api_views.completion_payload
 
-        def archive_then_validate(m, payload):
+        def archive_then_build(*args, **kwargs):
             _archive(Tournament.objects.get(pk=tournament.pk))
-            return real_validate(m, payload)
+            return real_payload(*args, **kwargs)
 
-        monkeypatch.setattr(api_views, "shadow_validate_match_payload", archive_then_validate)
+        monkeypatch.setattr(api_views, "completion_payload", archive_then_build)
         snapshot = Snapshot(tmp_path)
         assert _submit_result(client, other, other_token).status_code == 423
         # Only the archive itself (and its audit entry) landed.
@@ -231,17 +231,15 @@ class TestRefereeApi:
         assert other.status == Match.Status.SCHEDULED
 
 
-CATIGOAL_CLI_FETCH = "soccer.management.commands.import_catigoal.fetch_feed"
-CATIGOAL_WEB_FETCH = "core.views.catigoal_import.fetch_feed"
+CATIGOAL_FETCH = "soccer.catigoal.service.fetch_feed"
 
 
 class TestCatigoal:
-    """``commit_plan`` refuses an archived tournament for all three entry points."""
+    """The import refuses an archived tournament for all three entry points."""
 
     @pytest.fixture(autouse=True)
     def feed(self, monkeypatch):
-        monkeypatch.setattr(CATIGOAL_CLI_FETCH, fake_fetch)
-        monkeypatch.setattr(CATIGOAL_WEB_FETCH, fake_fetch)
+        monkeypatch.setattr(CATIGOAL_FETCH, fake_fetch)
 
     @pytest.fixture
     def region_admin(self, client):
@@ -310,7 +308,7 @@ COMMANDS = {
         "allowed: only reads stored file names and checks storage, no rows change "
         "(core/tests/test_artwork_files.py)"
     ),
-    "import_catigoal": "refused: commit_plan raises ImportConflict (TestCatigoal)",
+    "import_catigoal": "refused: the import raises ImportConflict (TestCatigoal)",
     "seed_demo": "refused: CommandError (soccer/tests/test_seed_demo_command.py)",
     "seed_inspection_demo": (
         "refused: CommandError on an archived tournament (inspection/tests/test_seed_demo.py)"
@@ -321,11 +319,6 @@ COMMANDS = {
     "seed_onboarding_demo": (
         "refused: DEBUG-only command rejects archived demo tournaments before rebuilding them "
         "(core/management/commands/seed_onboarding_demo.py)"
-    ),
-    "catigoal_replay_export": "allowed: writes a JSON file, no database rows",
-    "replay_catigoal": (
-        "refused: only creates a new tournament; --reset of an archived replay raises "
-        "CommandError (soccer/tests/test_replay_catigoal.py)"
     ),
     "send_due_notifications": (
         "allowed: reads archive state itself: it plans nothing for an archived tournament and "
@@ -349,7 +342,7 @@ COMMANDS = {
     ),
     "fetch_enquiry_mail": (
         "allowed: reads archive state itself: it reads no mailbox for an archived tournament "
-        "(core/enquiries/tests/test_imap.py)"
+        "(core/tests/test_enquiry_imap.py)"
     ),
     "prepare_accommodation_rollback": (
         "allowed: a rollback step run with writes paused; it removes the travel proofs of "
@@ -402,7 +395,6 @@ def test_the_django_admin_and_mail_tracking_are_not_locked(
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 class TestRefereeApiArchiveLock:
     """Real row locks: a submission racing an uncommitted archive waits for it, then is refused."""
 

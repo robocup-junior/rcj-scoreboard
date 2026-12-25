@@ -9,7 +9,7 @@ from django.urls import reverse
 from core.models import League, TournamentMembership
 from core.people.service import grantable_keys, take_role
 from core.roles import ROLES, TOURNAMENT_CAPS, Cap
-from core.scopes import can, leagues_for
+from core.scopes import can, leagues_for, staff_snapshot
 from core.tests.factories import (
     LeagueFactory,
     StageFactory,
@@ -64,7 +64,7 @@ def facet_grant_covers_the_whole_sport_including_later_leagues(tournament, rl, s
     assert can(keeper, tournament, Cap.RESULTS_ENTER, league=so)
     assert can(keeper, tournament, Cap.RESULTS_ENTER, league=later)
     assert not can(keeper, tournament, Cap.RESULTS_ENTER, league=rl)
-    assert not can(keeper, tournament, Cap.RESULTS_ENTER, sport="rescue")
+    assert Cap.RESULTS_ENTER not in staff_snapshot(keeper, tournament).caps(sport="rescue")
     assert set(leagues_for(keeper, tournament, Cap.RESULTS_ENTER)) == {so, later}
 
 

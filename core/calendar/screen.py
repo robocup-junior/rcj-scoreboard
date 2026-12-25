@@ -14,7 +14,6 @@ from core.calendar.public import public_items
 from core.calendar.screen_setting import COMBINED, INTERVIEWS, NEXT, RESULTS, STANDINGS, Setting
 from core.models import League, TeamEvent, tournament_tz
 from core.team_events.display import public_events
-from core.teams.schedule import published_runs
 
 LIST, SOCCER, RANKING, RESCUE = "list", "soccer", "ranking", "rescue"
 
@@ -170,7 +169,7 @@ def _run_results(leagues, tz) -> dict:
     counting run of a team's round, normalized when the league shows it so). A run of an
     unpublished round never shows."""
     from rescue.models import RescuePublishedRound, RescuePublishing, RescueRun
-    from rescue.publishing import publishing_of
+    from rescue.publishing import published_runs, publishing_of
     from rescue.ranking import counting_runs, effective_score, normalized_scores
 
     out = {}

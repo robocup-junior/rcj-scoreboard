@@ -7,9 +7,8 @@ kind an other badge uses can't be deleted either.
 
 from django.contrib import messages
 from django.http import HttpResponse, HttpResponseBadRequest
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
-from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.badges import kinds as badge_kinds
@@ -19,17 +18,12 @@ from core.mixins import CapabilityRequiredMixin
 from core.models import BadgeKind, CustomBadge
 from core.roles import Cap
 from core.views.badges import Badge, layout_of
-from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.crud import RowDeleteView, RowEditView
 
 
 class _SetupMixin(CapabilityRequiredMixin):
     required_caps = Cap.TOURNAMENT_SETTINGS
-
-    def get_success_url(self):
-        return self.url("tournament:badge_setup")
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
+    back = "tournament:badge_setup"
 
 
 class BadgeSetupView(_SetupMixin, TournamentLockedPostMixin, TemplateView):
@@ -63,7 +57,7 @@ class BadgeSetupView(_SetupMixin, TournamentLockedPostMixin, TemplateView):
             )
         form.save()
         messages.success(request, "Saved the badge size.")
-        return redirect(self.get_success_url())
+        return redirect(self.url(self.back))
 
 
 class BadgeSampleView(_SetupMixin, View):
@@ -86,54 +80,28 @@ class BadgeSampleView(_SetupMixin, View):
         return response
 
 
-class _FormMixin(FormPageMixin, TournamentLockedPostMixin, _SetupMixin):
-    noun = ""
-
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
-
-    def get_form_title(self):
-        return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
-
-    def form_valid(self, form):
+class _BadgeEditView(_SetupMixin, RowEditView):
+    def save_row(self, form):
         # A write: a tournament without stored kinds gets the seed before a kind is added or used.
         badge_kinds.ensure(self.tournament)
-        response = super().form_valid(form)
-        messages.success(self.request, f"Saved {self.object}.")
-        return response
+        super().save_row(form)
 
 
-class BadgeKindCreateView(_FormMixin, CreateView):
-    model = BadgeKind
-    form_class = BadgeKindForm
-    noun = "badge kind"
-    submit_label = "Create"
-
-
-class BadgeKindUpdateView(_FormMixin, UpdateView):
+class BadgeKindEditView(_BadgeEditView):
     model = BadgeKind
     form_class = BadgeKindForm
     noun = "badge kind"
 
 
-class CustomBadgeCreateView(_FormMixin, CreateView):
-    model = CustomBadge
-    form_class = CustomBadgeForm
-    noun = "other badge"
-    submit_label = "Create"
-
-
-class CustomBadgeUpdateView(_FormMixin, UpdateView):
+class CustomBadgeEditView(_BadgeEditView):
     model = CustomBadge
     form_class = CustomBadgeForm
     noun = "other badge"
 
 
-class BadgeKindDeleteView(_SetupMixin, ConfirmDeleteView):
+class BadgeKindDeleteView(_SetupMixin, RowDeleteView):
     model = BadgeKind
-
-    def get_confirm_heading(self):
-        return f"Delete the badge kind {self.object}?"
+    noun = "the badge kind"
 
     def check_deletable(self):
         if self.object.built_in:
@@ -147,8 +115,6 @@ class BadgeKindDeleteView(_SetupMixin, ConfirmDeleteView):
         return None
 
 
-class CustomBadgeDeleteView(_SetupMixin, ConfirmDeleteView):
+class CustomBadgeDeleteView(_SetupMixin, RowDeleteView):
     model = CustomBadge
-
-    def get_confirm_heading(self):
-        return f"Delete the badge for {self.object}?"
+    noun = "the badge for"

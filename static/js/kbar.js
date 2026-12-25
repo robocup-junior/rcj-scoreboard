@@ -26,11 +26,8 @@
 
   function showMiss(form, code) {
     clearMiss(form);
-    const note = document.createElement("div");
-    note.className = "jump-miss";
-    note.setAttribute("role", "alert");
-    const kind = form.dataset.jumpTarget || "match";
-    note.textContent = "No " + kind + " with code \u201c" + code + "\u201d in this tournament.";
+    const note = rcj.el("div", { class: "jump-miss", role: "alert" },
+      "No " + (form.dataset.jumpTarget || "match") + " with code \u201c" + code + "\u201d in this tournament.");
     const rect = form.getBoundingClientRect();
     const fixed = !!form.closest(".topbar");
     note.style.position = fixed ? "fixed" : "absolute";
@@ -62,20 +59,12 @@
       return;
     }
     const url = form.dataset.popupUrl.replace("__CODE__", encodeURIComponent(code));
-    fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" } })
-      .then(function (res) {
-        if (res.status === 404) return { miss: true };
-        const type = res.headers.get("Content-Type") || "";
-        if (res.ok && type.startsWith("application/json")) return res.json();
-        if (!res.ok || type.indexOf("text/html") !== 0) throw new Error("status " + res.status);
-        return res.text().then(function (html) { return { html: html }; });
-      })
-      .then(function (result) {
-        if (result.run) window.location.assign(result.run);
-        else if (result.miss) showMiss(form, code);
-        else openPopup(form, input, result.html);
-      })
-      .catch(function () { form.submit(); });
+    rcj.api.html(url).then(function (answer) {
+      if (answer.status === 404) showMiss(form, code);
+      else if (!answer.ok) form.submit();
+      else if (answer.body.run) window.location.assign(answer.body.run);
+      else openPopup(form, input, answer.html);
+    });
   }
 
   if (dialog && popupBody && popupTitle && typeof dialog.showModal === "function") {

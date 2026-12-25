@@ -83,7 +83,6 @@ def test_moving_matches_to_another_column(
         source=broken.pk,
         target=spare.pk,
         since=local(tournament, 10),
-        availability="none",
     ).json()
     assert [r["id"] for r in data["moved"]] == [late.pk]
     assert Match.objects.get(pk=early.pk).field == broken
@@ -131,7 +130,6 @@ def test_moving_matches_to_another_column(
                 "source": broken.pk,
                 "target": spare.pk,
                 "since": local(tournament, 10),
-                "availability": "none",
                 "tokens": tokens,
             }
         ),

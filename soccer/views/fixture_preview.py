@@ -3,9 +3,10 @@
 from dataclasses import dataclass, field
 
 from core.models import Team
-from core.web.actions import manage_teams_fix
-from soccer.fixtures import FixtureEdits, FixtureGenerationError, first_message_of, review_fixtures
-from soccer.fixtures.edits import EditReview, build_roster, warnings_for
+from core.web.actions import ActionPlan, manage_teams_fix
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.edits import EditReview, FixtureEdits, build_roster, warnings_for
+from soccer.fixtures.generate import review_fixtures
 from soccer.fixtures.proposal import load_roster
 from soccer.schedule import warnings as registry
 
@@ -14,9 +15,7 @@ from soccer.schedule import warnings as registry
 class PreviewData:
     review: EditReview
     warnings: list[tuple[str | None, str]] = field(default_factory=list)
-    base_roster: list = field(default_factory=list)
     bring_candidates: list = field(default_factory=list)
-    edits: FixtureEdits = field(default_factory=FixtureEdits)
 
     @property
     def proposal(self):
@@ -34,7 +33,7 @@ class PreviewData:
     def bench_rows(self):
         """Every team that played the base roster, with whether it is benched now."""
         benched = {t.pk for t in self.review.benched}
-        return [(row.team, row.team.pk in benched) for row in self.base_roster]
+        return [(row.team, row.team.pk in benched) for row in self.review.base_roster]
 
     def rows(self):
         by_code = {}
@@ -52,9 +51,15 @@ class PreviewData:
         return [text for code, text in self.warnings if not code]
 
 
-def confirmed_kinds(post):
-    """The kinds the host confirmed on a generate page (empty: none, so checks are on)."""
-    return registry.confirmed_from_post(post)
+@dataclass(kw_only=True)
+class PreviewedPlan(ActionPlan):
+    """A confirm page with the matches it would write; no preview while a precondition fails."""
+
+    preview: PreviewData | None = None
+
+    @property
+    def fingerprint(self) -> str:
+        return self.preview.fingerprint if self.preview else ""
 
 
 def fill_confirm_context(exc) -> dict:
@@ -67,21 +72,15 @@ def fill_confirm_context(exc) -> dict:
     }
 
 
-def parse_edits(params):
-    """``(FixtureEdits, error message or "")`` from request parameters."""
-    try:
-        return FixtureEdits.from_params(params), ""
-    except FixtureGenerationError as exc:
-        return FixtureEdits(), first_message_of(exc)
-
-
 def build_preview(stage, edits, checks) -> PreviewData | None:
-    """Plan ``stage`` with ``edits``; failures and warnings land on ``checks``."""
-    base_roster = load_roster(stage)
+    """Plan ``stage`` with ``edits`` when every check passes so far; failures and warnings land
+    on ``checks``."""
+    if not checks.passes:
+        return None
     try:
         result = review_fixtures(stage, edits)
     except FixtureGenerationError as exc:
-        checks.fail("Pairings", first_message_of(exc), **manage_teams_fix(stage))
+        checks.fail("Pairings", exc.messages[0], **manage_teams_fix(stage))
         return None
     for error in result.errors:
         checks.fail("Seat changes", error)
@@ -90,21 +89,18 @@ def build_preview(stage, edits, checks) -> PreviewData | None:
     warnings = warnings_for(stage, result)
     for _code, text in warnings:
         checks.warn("Check this", text)
-    playing = {row.team.pk for row in base_roster}
-    brought = {t.pk for t in result.brought}
-    candidates = [
-        team
-        for team in Team.objects.filter(league=stage.league).order_by("name")
-        if team.pk not in playing or team.pk in brought
-    ]
-    return PreviewData(result, warnings, base_roster, candidates, edits)
+    playing = [row.team.pk for row in result.base_roster]
+    candidates = Team.objects.filter(league=stage.league).exclude(pk__in=playing).order_by("name")
+    return PreviewData(result, warnings, list(candidates))
 
 
-def roster_for_checks(stage, edits):
-    """``(roster rows, error message)`` for the preconditions: the DB roster with edits applied."""
+def edits_and_roster(stage, params, checks) -> tuple[FixtureEdits, list]:
+    """The hand edits in the request parameters ``params``, and the stage's teams with them
+    applied. Edits that do not fit fail ``checks`` and are left out."""
     base = load_roster(stage)
     try:
-        roster, _benched, _brought = build_roster(stage, base, edits)
+        edits = FixtureEdits.from_params(params) if params else FixtureEdits()
+        return edits, build_roster(stage, base, edits)[0]
     except FixtureGenerationError as exc:
-        return base, first_message_of(exc)
-    return roster, ""
+        checks.fail("Edits", exc.messages[0])
+        return FixtureEdits(), base

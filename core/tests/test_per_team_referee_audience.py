@@ -5,7 +5,7 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import audience
+from core.audience import Audience, Directory
 from core.models import TeamEvent
 from core.team_events.notify import team_event_items
 from core.team_events.writes import publish_events
@@ -44,7 +44,7 @@ def test_referee_only_audience_does_not_add_custom_contacts(host_client, tournam
     )
     assert response.status_code == 302
     event = TeamEvent.objects.get(name__startswith="Referee briefing")
-    reached = audience.resolve(tournament, event.audience)
+    reached = Audience.from_json(event.audience).reached(Directory(tournament))
     assert reached.contacts["member"] == {(team.pk, "member@example.test")}
     assert not reached.contacts["coach"]
     publish_events(tournament, [event])

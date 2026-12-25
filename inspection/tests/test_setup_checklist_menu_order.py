@@ -62,7 +62,7 @@ def test_the_leagues_own_kind_comes_first_then_its_sport_then_the_other_sports(
     seed_checklist(tournament, "rescue_line", "Line rules")
     seed_checklist(tournament, "rescue_maze", "Maze rules")
     # A copy made in the tournament keeps the kind of the checklist it was copied from. Its name
-    # sorts first under both SQLite and Postgres collations (no punctuation tie-break).
+    # sorts first in every collation (no punctuation tie-break).
     copy = create_checklist(
         tournament, name="Copy of Soccer Infrared", sport="soccer", copy_of=infrared
     )

@@ -3,23 +3,39 @@
 from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
+from django.db.models import Count, Q
 from django.urls import reverse
 
-from core.models import OrganizerRequest, TournamentMembership
+from core.models import (
+    League,
+    OrganizerRequest,
+    TeamContact,
+    Tournament,
+    TournamentMembership,
+    tournament_tz,
+)
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS
-from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
+from core.scopes import (
+    TEAM_CONTACT_ROLE,
+    can_create_tournaments,
+    linked_tournaments,
+    own_tournament_roles,
+    tournaments_visible_to,
+)
 from core.teams.contacts import linked_teams
+from core.teams.schedule import team_schedule
+from documents import review_todo
+from documents.models import Reviewer
+from documents.portal import portal_url
+from interviews import interviewer
+from interviews.models import InterviewAssignment
 
 
 def member_portal_url(user) -> str | None:
     """The team portal when the user's only link is one ``member`` contact row and they hold no
     other role or link (``own_tournament_roles``: host, reviewer, staff, referee, volunteer,
     pending volunteer or organizer request; nor admin) and the tournament is not archived or past; else None. A removed row lands on Home."""
-    from core.models import TeamContact, tournament_tz
-    from core.scopes import own_tournament_roles
-    from documents.portal import portal_url
-
     if not user.is_authenticated or not user.is_active or not user.email:
         return None
     rows = list(
@@ -41,11 +57,7 @@ def member_portal_url(user) -> str | None:
         return None
     team = rows[0].team
     tournament = team.league.tournament
-    if (
-        tournament.is_archived
-        or tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())[0]
-        == "past"
-    ):
+    if tournament.is_archived or tournament_status(tournament)[0] == "past":
         return None
     return portal_url(team, tournament)
 
@@ -55,11 +67,6 @@ def live_tournaments(user, request=None) -> list:
     archived; public ones, plus private ones the user is linked to (``linked_tournaments``;
     admin rights alone don't count). Ordered by start date, then name. ``request``: see
     ``core.scopes._own_q``."""
-    from django.db.models import Q
-
-    from core.models import Tournament, tournament_tz
-    from core.scopes import linked_tournaments
-
     utc_today = datetime.now(UTC).date()
     # Every zone's today lies within a day of UTC's; the exact check is per tournament below.
     nearby = Tournament.objects.filter(
@@ -68,19 +75,13 @@ def live_tournaments(user, request=None) -> list:
         start_date__lte=utc_today + timedelta(days=1),
         end_date__gte=utc_today - timedelta(days=1),
     ).order_by("start_date", "name")
-    return [
-        t
-        for t in nearby
-        if tournament_status(t, datetime.now(tournament_tz(t)).date())[0] == "live"
-    ]
+    return [t for t in nearby if tournament_status(t)[0] == "live"]
 
 
 def hosted_tournament(user):
     """The tournament a host lands in: among the non-archived ones ``user`` hosts, the active
     one (several: the earliest to start), else the nearest upcoming one, else the most recent
     past one. None when they host none."""
-    from core.models import Tournament, tournament_tz
-
     if not user.is_authenticated:
         return None
     hosted = Tournament.objects.filter(
@@ -90,8 +91,7 @@ def hosted_tournament(user):
     ).order_by("start_date", "name")
     by_status = {"live": [], "upcoming": [], "past": []}
     for tournament in hosted:
-        today = datetime.now(tournament_tz(tournament)).date()
-        by_status[tournament_status(tournament, today)[0]].append(tournament)
+        by_status[tournament_status(tournament)[0]].append(tournament)
     if by_status["live"] or by_status["upcoming"]:
         return (by_status["live"] or by_status["upcoming"])[0]
     return max(by_status["past"], key=lambda t: t.end_date, default=None)
@@ -105,8 +105,6 @@ def landing_tournament(user):
        rights alone are no link), active or not: it is their home screen;
     3. else the active one (``live_tournaments``): with several, the user's own; still not
        exactly one: None."""
-    from core.scopes import linked_tournaments
-
     if hosted := hosted_tournament(user):
         return hosted
     own = list(linked_tournaments(user).filter(is_archived=False))
@@ -135,8 +133,6 @@ def post_login_url(user) -> str:
     there; else (a user who is also staff, team contact, referee or admin, or both reviewer and
     interviewer, too) the dashboard of ``landing_tournament``; else
     ``settings.LOGIN_REDIRECT_URL``."""
-    from documents.models import Reviewer
-
     if hosted := hosted_tournament(user):
         return _dashboard_url(hosted)
     if url := member_portal_url(user):
@@ -166,56 +162,50 @@ def post_login_url(user) -> str:
     return reverse(page, kwargs={"slug": next(iter(tournaments))})
 
 
-def review_todo_lines(user) -> list[dict]:
-    """The home page's "You have N reviews to do" lines: one per tournament where the user holds
-    a ``Reviewer`` row and has reviews left. ``[{"tournament", "count", "changed", "url"}]``."""
-    from core.models import Tournament
-    from documents.models import Reviewer
-    from documents.review_todo import todo_count
-
-    if not user.is_authenticated:
-        return []
-    tournaments = Tournament.objects.filter(
-        pk__in=Reviewer.objects.filter(user=user).values("league__tournament_id"),
-        is_archived=False,
-    ).order_by("-start_date")
+def _todo_lines(user, tournament_ids, todo_count, route) -> list[dict]:
+    """``{"tournament", "count", "changed", "url"}`` per non-archived tournament of
+    ``tournament_ids`` where ``todo_count(user, tournament)`` (``(count, changed)``) counts any,
+    newest first; ``route`` is the page that lists them."""
     lines = []
-    for tournament in tournaments:
+    for tournament in Tournament.objects.filter(pk__in=tournament_ids, is_archived=False).order_by(
+        "-start_date"
+    ):
         count, changed = todo_count(user, tournament)
         if count:
-            url = reverse("documents:my_reviews", kwargs={"slug": tournament.slug})
+            url = reverse(route, kwargs={"slug": tournament.slug})
             lines.append({"tournament": tournament, "count": count, "changed": changed, "url": url})
     return lines
 
 
-def interview_todo_lines(user) -> list[dict]:
-    """The home page's "You have N teams to interview" lines: one per tournament where the user
-    is assigned teams they have not submitted a score for. ``[{"tournament", "count", "url"}]``."""
-    from core.models import Tournament
-    from interviews.interviewer import todo_count
-    from interviews.models import InterviewAssignment
+def review_todo_lines(user) -> list[dict]:
+    """The home page's "You have N reviews to do" lines, for a signed-in reviewer."""
+    return _todo_lines(
+        user,
+        Reviewer.objects.filter(user=user).values("league__tournament_id"),
+        review_todo.todo_count,
+        "documents:my_reviews",
+    )
 
-    if not user.is_authenticated:
-        return []
-    tournaments = Tournament.objects.filter(
-        pk__in=InterviewAssignment.objects.filter(interviewer=user).values(
+
+def interview_todo_lines(user) -> list[dict]:
+    """The home page's "You have N teams to interview" lines: the teams a signed-in user is
+    assigned and has not submitted a score for."""
+    return _todo_lines(
+        user,
+        InterviewAssignment.objects.filter(interviewer=user).values(
             "interview__league__tournament_id"
         ),
-        is_archived=False,
-    ).order_by("-start_date")
-    lines = []
-    for tournament in tournaments:
-        if count := todo_count(user, tournament):
-            url = reverse("interviews:my_interviews", kwargs={"slug": tournament.slug})
-            lines.append({"tournament": tournament, "count": count, "url": url})
-    return lines
+        lambda user, tournament: (interviewer.todo_count(user, tournament), 0),
+        "interviews:my_interviews",
+    )
 
 
 PAST_SHOWN = 6
 
 
-def tournament_status(tournament, today) -> tuple[str, int]:
+def tournament_status(tournament) -> tuple[str, int]:
     """``("live" | "upcoming" | "past", days until start)`` on the tournament's own calendar."""
+    today = datetime.now(tournament_tz(tournament)).date()
     if tournament.start_date <= today <= tournament.end_date:
         return "live", 0
     if tournament.start_date > today:
@@ -247,11 +237,6 @@ def tournament_cards(user) -> dict:
     "Yours" holds the tournaments the caller is linked to, plus the private ones they see as
     an admin; "others" the rest of the visible (public) ones.
     """
-    from django.db.models import Count
-
-    from core.models import League, tournament_tz
-    from core.scopes import own_tournament_roles, tournaments_visible_to
-
     roles = own_tournament_roles(user)
     tournaments = list(
         tournaments_visible_to(user).annotate(team_count=Count("leagues__teams", distinct=True))
@@ -266,7 +251,7 @@ def tournament_cards(user) -> dict:
     order = [value for value, _label in League.Type.ordered_choices()]
     yours, others = [], []
     for tournament in tournaments:
-        status, days = tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())
+        status, days = tournament_status(tournament)
         counts = sports.get(tournament.pk, {})
         card = {
             "tournament": tournament,
@@ -290,15 +275,11 @@ def team_cards(user) -> dict:
     ``tournament_cards`` (``{"shown", "more_past", "count"}``). Each card is ``{"team",
     "tournament", "league", "status", "days", "next_item", "url"}``; ``next_item`` is the team's
     first upcoming schedule entry or None, ``url`` its portal."""
-    from core.models import tournament_tz
-    from core.teams.schedule import team_schedule
-    from documents.portal import portal_url
-
     teams = linked_teams(user).order_by("league__tournament__start_date", "league__order", "name")
     cards = []
     for team in teams:
         tournament = team.league.tournament
-        status, days = tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())
+        status, days = tournament_status(tournament)
         upcoming = [] if status == "past" else team_schedule(team)["upcoming"]
         cards.append(
             {

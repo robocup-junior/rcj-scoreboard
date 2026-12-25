@@ -11,9 +11,9 @@ other writers, which take the same lock the same way.
 import json
 
 import pytest
-from django.db import connection
 from django.urls import reverse
 
+from core.concurrency import token_for
 from core.models import Field, League, StageEntry
 from core.tests.factories import (
     FieldFactory,
@@ -24,23 +24,22 @@ from core.tests.factories import (
 )
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueRun
-from rescue.run_writes import run_version
 from rescue.tests.factories import RescueRunFactory
-from soccer.fixtures import FixtureGenerationError, generate_fixtures, generate_single_elim
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
     Match,
 )
-from soccer.services import AutoSeedError, auto_seed_from_source
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source
+from soccer.services.match_writes import propagate_result
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
 from tests.helpers import race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
@@ -186,15 +185,10 @@ def test_match_reopen_refuses_an_archive_that_commits_while_it_waits(host_client
 
 def test_result_propagation_skips_an_archive_that_commits_while_it_waits():
     stage, _ = make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=4, se_bracket_size=4)
-    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_single_elim(stage)}
+    bracket = {m.code.rsplit(":", 1)[1]: m for m in generate_fixtures(stage)}
     final, sf1 = bracket["F"], report_match(bracket["SF1"], 3, 1)
-    propagated = race(
-        stage.league.tournament,
-        lambda: resolve_downstream_placeholders_best_effort(
-            sf1, actor=None, expected_feeder_version=sf1.version
-        ),
-    )
-    assert propagated is False
+    propagated = race(stage.league.tournament, lambda: propagate_result(sf1, actor=None))
+    assert not propagated.complete
     final.refresh_from_db()
     assert final.home_team_id is None
 
@@ -210,7 +204,7 @@ def test_rescue_run_edit_refuses_an_archive_that_commits_while_it_waits(host_cli
         "rescue:stage_run_edit",
         kwargs={"slug": tournament.slug, "abbrev": "RSC", "pk": stage.pk, "run_pk": run.pk},
     )
-    data = {"action": "reset", "version": run_version(run)}
+    data = {"action": "reset", "version": token_for(run)}
     response = race(tournament, lambda: host_client.post(url, data))
     assert response.status_code == 423
     run.refresh_from_db()

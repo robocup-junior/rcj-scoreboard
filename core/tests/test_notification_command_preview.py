@@ -153,19 +153,16 @@ def test_preview_reports_every_planner_and_keeps_the_healthy_ones(due, monkeypat
         output, error = preview()
     assert "Would send 1 notification(s)." in output and "planning failed for:" in error
 
-    def plan_broken(now):
-        return 0
-
-    def preview_broken(now):
+    def broken_planner(tournament, now):
         raise RuntimeError("preview broke")
 
-    register_planner(plan_broken, preview=preview_broken)
+    register_planner("extra", broken_planner)
     try:
         output, error = preview()
     finally:
-        PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_broken]
+        del PLANNERS["extra"]
     assert "Would send 1 notification(s)." in output
-    assert "plan_broken: preview broke" in error
+    assert "extra failed for: " in error
 
     # The queue is checked against current consent.
     planner.plan_tournament(due.tournament, at(13, 55))
@@ -177,22 +174,23 @@ def test_preview_reports_every_planner_and_keeps_the_healthy_ones(due, monkeypat
     optin.opted_out_at = None
     optin.save()
 
-    def row():
-        return OutboundEmail(
-            tournament=due.tournament,
-            to_email="reviewer@example.test",
-            subject="Digest",
-            send_after=at(13, 55),
-            dedupe_key="extra:1",
-        )
+    def digest(tournament, now):
+        if tournament != due.tournament:
+            return []
+        return [
+            OutboundEmail(
+                tournament=tournament,
+                to_email="reviewer@example.test",
+                subject="Digest",
+                send_after=now,
+                dedupe_key="extra:1",
+            )
+        ]
 
-    def plan_extra(now):
-        row().save()
-
-    register_planner(plan_extra, preview=lambda now: ([row()], ""))
+    register_planner("extra", digest)
     try:
         output, _ = preview()
         assert "Would send 2 notification(s)." in output, "every registered planner is forecast"
         assert run_pass(at(13, 55)).drain.sent == 2
     finally:
-        PLANNERS[:] = [p for p in PLANNERS if p.plan is not plan_extra]
+        del PLANNERS["extra"]

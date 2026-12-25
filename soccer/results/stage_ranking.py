@@ -1,25 +1,32 @@
-"""Final ranking of a stage (#373), derived from its matches like standings; nothing is stored.
+"""Final ranking of a stage, derived from its matches like standings; nothing is stored.
 
 A knockout decides only the places it plays for: the final gives 1st and 2nd, the
 third-place match 3rd and 4th, and the losers of one round share a block of places. Inside a
 block the order is the previous stage's ranking, so a full ranking exists below the knockout.
 A match whose code names no round (an imported or hand-made one) ranks its winner above its
 loser; when it is the only one, it is the final.
-Teams that cannot be separated on sporting criteria share a place (#432);
+Teams that cannot be separated on sporting criteria share a place;
 ``standings.forced_tiebreak_key`` only decides how such teams are listed.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from decimal import Decimal, InvalidOperation
 from itertools import groupby
 
-from core.models import Stage, Team
+from core.models import League, Stage, Team
 from soccer.fixtures.resolve import winner_loser
-from soccer.fixtures.single_elim import round_bucket
-from soccer.models import KNOCKOUT_SINGLE_ROUND, STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.fixtures.rounds import FINAL, THIRD_PLACE, round_of
+from soccer.models import (
+    KNOCKOUT_SINGLE_ROUND,
+    SOCCER_LEAGUE_APP,
+    STAGE_TYPE_SINGLE_ELIM,
+    Match,
+)
 from soccer.results import standings
+from soccer.stages.summary import fixture_summaries
 
 # Where a team's prior rank came from; a lower tier outranks a higher one.
 _FROM_SOURCE, _FROM_SEED, _UNKNOWN = 0, 1, 2
@@ -31,16 +38,12 @@ _FINAL_ORDER, _THIRD_ORDER, _LOSERS_ORDER, _UNNAMED_ORDER = 0, 1, 2, 3
 class PlaceRow:
     """One team's place; ``place`` is ``None`` while the team is still playing.
 
-    ``shared`` marks a place several teams hold (#432). ``decided_by_match`` is ``False``
-    when the team's match produced no winner (cancelled), so only the previous ranking
-    ordered it.
+    ``shared`` marks a place several teams hold.
     """
 
     place: int | None
     team: Team
     how: str
-    prior_rank: int | None = None
-    decided_by_match: bool = True
     shared: bool = False
     #: An organizer set ``place`` by hand (place_overrides); ``computed_place`` is what it was.
     overridden: bool = False
@@ -87,10 +90,47 @@ def stage_ranking(stage: Stage) -> list[PlaceRow]:
     ]
 
 
+def gameplay_places(league: League) -> dict[int, int]:
+    """``{team_id: place}`` of the league's gameplay, from its last stage.
+
+    The :func:`stage_ranking` of the last finished stage. Teams without a place (nothing
+    finished yet) are left out and score no gameplay points."""
+    # Completion is derived from the results (no stored status): every round generated and
+    # every non-bye match closed (``soccer.stages.summary``).
+    candidates = list(
+        Stage.objects.filter(league=league, league_app=SOCCER_LEAGUE_APP).order_by("-order")
+    )
+    summaries = fixture_summaries(candidates, with_changes=False)
+    for stage in candidates:
+        if stage.pk in summaries and summaries[stage.pk].is_complete:
+            return {row.team.pk: row.place for row in stage_ranking(stage) if row.place is not None}
+    return {}
+
+
+def overrides_for(tournament, key: str, value_key: str) -> dict[int, dict]:
+    """``{team id: {value_key: Decimal, "reason": str}}`` of one kind of hand override
+    of the award ranking."""
+    out = {}
+    for team_id, value in ((tournament.award_scoring or {}).get(key) or {}).items():
+        try:
+            out[int(team_id)] = {
+                value_key: Decimal(str(value[value_key])),
+                "reason": value["reason"],
+            }
+        except KeyError, ValueError, InvalidOperation, TypeError:
+            continue
+    return out
+
+
+def gameplay_overrides_for(tournament) -> dict[int, dict]:
+    """``{team id: {"points": Decimal, "reason": str}}``: gameplay points set by hand."""
+    return overrides_for(tournament, "gameplay_overrides", "points")
+
+
 def final_ranking(
     stage: Stage, rankings: Rankings | None = None, *, _seen: frozenset[int] = frozenset()
 ) -> FinalRanking:
-    """The D-KO-2 ranking of a single-elimination stage."""
+    """The ranking of a single-elimination stage."""
     matches = list(
         stage.matches.filter(is_bye=False)
         .select_related("home_team", "away_team")
@@ -117,18 +157,16 @@ def final_ranking(
         order, how = _block(match, rounds[match.pk], outcome, one_round)
         blocks.setdefault(order, []).append((team, how, outcome))
 
-    rows = [
-        PlaceRow(None, team, "Still playing", prior.display(team))
-        for team in sorted(playing, key=prior.sort_key)
-    ]
+    rows = [PlaceRow(None, team, "Still playing") for team in sorted(playing, key=prior.sort_key)]
     counter = len(rows)
     for order in sorted(blocks):
         counter = _number_block(rows, blocks[order], counter, prior)
     unplayed = [(e.team, "Did not play", "decided") for e in entries if e.team_id not in terminal]
     counter = _number_block(rows, unplayed, counter, prior)
     rows.extend(_non_qualifiers(source, before, {e.team_id for e in entries}, counter))
+    held = standings.shared_places(row.place for row in rows)
     return FinalRanking(
-        rows=rows,
+        rows=[replace(row, shared=row.place in held) for row in rows],
         complete=not any(m.status == Match.Status.SCHEDULED for m in matches),
         has_results=any(m.status in Match.REPORTED_STATUSES for m in matches),
     )
@@ -159,7 +197,7 @@ def _source_places(source, stage, rankings, seen) -> list[PlaceRow]:
     tables = rankings.tables(source)
     rows = source_ranking(source, stage, rankings)
     if rows is tables.overall:
-        return [PlaceRow(r.place, r.team, "", shared=r.shared) for r in rows]
+        return [PlaceRow(r.place, r.team, "") for r in rows]
     group_of = {r.team.id: group for group, table in tables.by_group.items() for r in table}
     ungrouped = [r for r in tables.overall if r.team.id not in group_of]
     places: list[int] = []
@@ -172,8 +210,7 @@ def _source_places(source, stage, rankings, seen) -> list[PlaceRow]:
         above = row.team.id
     places += range(len(rows) + 1, len(rows) + len(ungrouped) + 1)
     return [
-        PlaceRow(place, row.team, "", shared=places.count(place) > 1)
-        for place, row in zip(places, rows + ungrouped, strict=True)
+        PlaceRow(place, row.team, "") for place, row in zip(places, rows + ungrouped, strict=True)
     ]
 
 
@@ -197,10 +234,6 @@ class _PriorRanking:
         """Equal keys cannot be told apart, so those teams share a place."""
         return self._key.get(team.id, (_UNKNOWN, 0))
 
-    def display(self, team):
-        tier, value = self.key(team)
-        return None if tier == _UNKNOWN else value
-
     def sort_key(self, team):
         return (self.key(team), standings.forced_tiebreak_key(team))
 
@@ -214,14 +247,14 @@ class _PriorRanking:
 
 
 def _rounds(matches, one_round):
-    """``{match id: round}`` (``round_bucket``); ``None`` where the code names no round.
+    """``{match id: round}`` (``round_of``); ``None`` where the code names no round.
 
     The only such match is the final, unless the stage has other rounds or stops before one.
     """
-    rounds = {m.pk: round_bucket(m.code.partition(":")[2]) for m in matches}
+    rounds = {m.pk: round_of(m.code.partition(":")[2]) for m in matches}
     unnamed = [m for m in matches if rounds[m.pk] is None and m.status != Match.Status.CANCELLED]
-    if len(unnamed) == 1 and not one_round and set(rounds.values()) <= {None, "3RD"}:
-        rounds[unnamed[0].pk] = "F"
+    if len(unnamed) == 1 and not one_round and set(rounds.values()) <= {None, THIRD_PLACE}:
+        rounds[unnamed[0].pk] = FINAL
     return rounds
 
 
@@ -229,7 +262,9 @@ def _terminal_matches(matches, rounds, one_round):
     """``{team_id: (match, outcome)}`` for each team's last match, furthest into the bracket."""
     last: dict[int, tuple[tuple, Match]] = {}
     for match in matches:
-        depth = (-_round_size(rounds[match.pk]), match.sequence)
+        # A match of no known round comes before every known one.
+        played = rounds[match.pk]
+        depth = (-(played.teams if played else math.inf), match.sequence)
         for team_id in (match.home_team_id, match.away_team_id):
             if team_id is not None and (team_id not in last or depth > last[team_id][0]):
                 last[team_id] = (depth, match)
@@ -239,7 +274,7 @@ def _terminal_matches(matches, rounds, one_round):
     }
 
 
-def _outcome(match, bucket, team_id, one_round):
+def _outcome(match, played, team_id, one_round):
     """``pending``, ``won``, ``lost`` or ``undecided`` (no winner: cancelled, or a tie).
 
     A stage that plays one round carries nobody on, so its winners are "won", not "undecided".
@@ -249,41 +284,25 @@ def _outcome(match, bucket, team_id, one_round):
     winner, _loser = winner_loser(match)
     if winner is None:
         return "undecided"
-    if winner.id == team_id and not one_round and bucket not in ("F", "3RD", None):
+    if winner.id == team_id and not one_round and played not in (FINAL, THIRD_PLACE, None):
         # Won a round but the bracket never carried the team on.
         return "undecided"
     return "won" if winner.id == team_id else "lost"
 
 
-def _round_size(bucket):
-    """Teams a round starts with (``F`` 2, ``SF`` 4, ``R16`` 16); the play-off counts as 3. A
-    match of no known round comes before every known one."""
-    if bucket is None:
-        return math.inf
-    return {"F": 2, "3RD": 2, "PO": 3, "SF": 4, "QF": 8}.get(bucket) or int(bucket[1:])
-
-
-def _round_name(match, bucket):
-    if bucket is None:
-        return f"match {match.number}"
-    names = {"F": "the final", "3RD": "the third-place match", "PO": "the play-off"}
-    names |= {"SF": "the semi-finals", "QF": "the quarter-finals"}
-    return names.get(bucket, f"the round of {bucket[1:]}")
-
-
-def _block(match, bucket, outcome, one_round):
+def _block(match, played, outcome, one_round):
     """``(sort order, how)`` of the block of places a team's last match decides."""
-    name = _round_name(match, bucket)
+    name = played.in_words if played else f"match {match.number}"
     if one_round and outcome == "won":
         # A one-round stage: the winners are the first block, above every loser.
         return (_FINAL_ORDER, 0), f"Won {name}"
-    if bucket in ("F", "3RD", None):
-        base = {"F": _FINAL_ORDER, "3RD": _THIRD_ORDER, None: _UNNAMED_ORDER}[bucket]
+    if played in (FINAL, THIRD_PLACE, None):
+        base = {FINAL: _FINAL_ORDER, THIRD_PLACE: _THIRD_ORDER, None: _UNNAMED_ORDER}[played]
         verb = {"won": "Won", "lost": "Lost"}.get(outcome)
         return (base, 0 if outcome == "won" else 1 if outcome == "lost" else 2), (
             f"{verb} {name}" if verb else f"Played {name}"
         )
-    return (_LOSERS_ORDER, _round_size(bucket)), (
+    return (_LOSERS_ORDER, played.teams), (
         f"Lost in {name}" if outcome == "lost" else f"Played in {name}"
     )
 
@@ -302,9 +321,6 @@ def _number_block(rows, members, counter, prior):
                     counter + 1,
                     team,
                     f"{how} · {reason}" if reason else how,
-                    prior.display(team),
-                    decided_by_match=outcome != "undecided",
-                    shared=len(tied) > 1,
                 )
             )
         counter += len(tied)
@@ -319,7 +335,7 @@ def _non_qualifiers(source, before, entry_ids, counter):
     for row in before:
         if row.team.id in entry_ids:
             continue
-        if row.place != previous:
+        if not rows or row.place != previous:
             place = counter + len(rows) + 1
         previous = row.place
         rows.append(
@@ -327,8 +343,6 @@ def _non_qualifiers(source, before, entry_ids, counter):
                 place,
                 row.team,
                 f"Did not qualify · {source.name} position {row.place}",
-                row.place,
-                shared=row.shared,
             )
         )
     return rows

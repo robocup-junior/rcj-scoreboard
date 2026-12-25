@@ -4,7 +4,6 @@ import csv
 from functools import cached_property
 from itertools import batched
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 from auditlog.models import LogEntry
 from django.http import StreamingHttpResponse
@@ -13,27 +12,28 @@ from django.utils.http import content_disposition_header
 from django.utils.text import capfirst
 from django.views.generic import ListView, View
 
-from core.activity.page import (
-    ACTIONS,
+from core.activity.filters import (
     CATEGORY_LABELS,
-    DIGEST_LABEL,
     MULTI_FIELDS,
     SOURCE_LABELS,
-    SUMMARY_FIELDS,
     ActivityFilter,
-    activity_queryset,
-    change_rows,
     filter_choices,
+    unindexed_entries_exist,
+)
+from core.activity.page import (
+    ACTIONS,
+    DIGEST_LABEL,
+    SUMMARY_FIELDS,
+    change_rows,
     is_digest_entry,
     removed_with_label,
     snapshot_rows,
-    unindexed_entries_exist,
     who_label,
 )
 from core.activity.record_states import record_states
 from core.csv_safe import csv_safe
 from core.mixins import CapabilityRequiredMixin
-from core.models import League, Team
+from core.models import League, Team, tournament_tz
 from core.roles import Cap
 from core.web.picklists import league_options, team_groups
 from core.web.saved_filters import FilterSpec, filter_chips, resolve_filters
@@ -77,7 +77,7 @@ class _ActivityMixin(CapabilityRequiredMixin):
         return ActivityFilter.from_query(self.request.GET, self.tournament)
 
     def get_queryset(self):
-        return activity_queryset(self.tournament, self.activity_filter)
+        return self.activity_filter.entries(self.tournament)
 
 
 class ActivityListView(_ActivityMixin, ListView):
@@ -95,7 +95,7 @@ class ActivityListView(_ActivityMixin, ListView):
     @cached_property
     def filter_state(self):
         """The filters of this request, or the user's remembered ones for a bare request
-        (``core.web.saved_filters``, like the other lists, #263)."""
+        (``core.web.saved_filters``)."""
         return resolve_filters(self.request, self.tournament, self.filter_spec)
 
     @cached_property
@@ -106,7 +106,7 @@ class ActivityListView(_ActivityMixin, ListView):
         ctx = super().get_context_data(**kwargs)
         flt = self.activity_filter
         fk_names = {}
-        tz = ZoneInfo(self.tournament.timezone)
+        tz = tournament_tz(self.tournament)
         # Before the Change column: it prefetches the foreign-key names both columns show.
         states = record_states(ctx["page_obj"], fk_names, tz=tz)
         rows = []
@@ -148,26 +148,18 @@ class ActivityListView(_ActivityMixin, ListView):
             "who": [("", "Anyone"), *((a.pk, a.email) for a in choices["actors"])],
             "what": [("", "Everything"), *((pk, capfirst(name)) for pk, name in choices["kinds"])],
         }
-        live = {
-            "leagues": {x.pk for x in choices["leagues"]},
-            "teams": {t.pk for _, teams in choices["teams"] for t in teams},
-            "referees": {x.pk for x in choices["referees"]},
-            "fields": {x.pk for x in choices["fields"]},
+        # The names of the objects that still exist, by the id lists of the filter.
+        names = {
+            "league": {x.pk: x.abbrev for x in choices["leagues"]},
+            "team": {t.pk: t.name for _, teams in choices["teams"] for t in teams},
+            "referee": dict(pick["referees"]),
+            "field": dict(pick["fields"]),
         }
-        for name, selected in (
-            ("leagues", flt.leagues),
-            ("teams", flt.teams),
-            ("referees", flt.referees),
-            ("fields", flt.fields),
-        ):
-            deleted = [
-                (pk, f"Deleted {name[:-1]} ({pk})") for pk in selected if pk not in live[name]
-            ]
-            if deleted:
-                if name == "teams":
-                    pick[name].append(("Deleted teams", deleted))
-                else:
-                    pick[name].extend(deleted)
+        for kind, known in names.items():
+            picked = getattr(flt, f"{kind}s")
+            if deleted := [(pk, f"Deleted {kind} ({pk})") for pk in picked if pk not in known]:
+                # The teams are listed under headings, one per league.
+                pick[f"{kind}s"] += [("Deleted teams", deleted)] if kind == "team" else deleted
         ctx.update(
             pick=pick,
             rows=_fold_digests(rows),
@@ -176,7 +168,7 @@ class ActivityListView(_ActivityMixin, ListView):
             choices=choices,
             query=urlencode(flt.query_params()),
             state=self.filter_state,
-            chips=filter_chips(self.filter_spec, self._active_chips(flt, choices)),
+            chips=filter_chips(self.filter_spec, self._active_chips(flt, choices, names)),
             count_label=self._count_label(ctx["paginator"].count, flt),
             unindexed=unindexed_entries_exist(self.tournament),
             gameplay_only=flt.categories == ("gameplay",),
@@ -191,59 +183,40 @@ class ActivityListView(_ActivityMixin, ListView):
         """ "311 entries", or "9 of 311 entries" when filtered (one more query then)."""
         if not flt.query_params():
             return f"{shown} {'entry' if shown == 1 else 'entries'}"
-        total = activity_queryset(self.tournament, ActivityFilter()).count()
+        total = ActivityFilter().entries(self.tournament).count()
         return f"{shown} of {total} {'entry' if total == 1 else 'entries'}"
 
-    def _active_chips(self, flt: ActivityFilter, choices: dict) -> dict:
+    def _active_chips(self, flt: ActivityFilter, choices: dict, names: dict) -> dict:
         """field -> (label, text, raw) for ``filter_chips``; texts come from the choices."""
         raw = flt.query_params()
-        names = {
-            "who": ("Who", {a.pk: a.email for a in choices["actors"]}, flt.actor_id),
-            "what": ("What", {pk: name.capitalize() for pk, name in choices["kinds"]}, flt.kind),
-        }
-        multi = {
-            "league": ("League", {x.pk: x.abbrev for x in choices["leagues"]}, flt.leagues),
-            "team": (
-                "Team",
-                {t.pk: t.name for _, teams in choices["teams"] for t in teams},
-                flt.teams,
-            ),
-            "referee": ("Referee", {r.pk: str(r) for r in choices["referees"]}, flt.referees),
-            "field": ("Field", {f.pk: f.name for f in choices["fields"]}, flt.fields),
-        }
-        active = {}
-        for name, (label, texts, value) in names.items():
-            if value is not None:
-                active[name] = (label, texts.get(value, str(value)), raw[name])
-        for name, (label, texts, values) in multi.items():
-            if values:
-                active[name] = (
-                    label,
-                    [(str(v), texts.get(v, f"Deleted {label.lower()} ({v})")) for v in values],
-                    raw[name],
+        who = {a.pk: a.email for a in choices["actors"]}
+        what = {pk: name.capitalize() for pk, name in choices["kinds"]}
+        chips = {
+            "who": ("Who", who.get(flt.actor_id, raw.get("who"))),
+            "what": ("What", what.get(flt.kind, raw.get("what"))),
+            **{
+                kind: (
+                    kind.capitalize(),
+                    [
+                        (str(pk), known.get(pk, f"Deleted {kind} ({pk})"))
+                        for pk in getattr(flt, f"{kind}s")
+                    ],
                 )
-        if flt.date_from:
-            active["from"] = ("From", str(flt.date_from), raw["from"])
-        if flt.date_to:
-            active["to"] = ("To", str(flt.date_to), raw["to"])
-        if flt.match:
-            active["match"] = ("Match", flt.match, flt.match)
-        if flt.source:
-            active["source"] = ("Source", SOURCE_LABELS[flt.source], flt.source)
-        if flt.event:
-            active["event"] = ("Event", flt.event.replace("_", " ").capitalize(), flt.event)
-        if flt.categories:
-            active["cat"] = (
-                "Category",
-                [(c, CATEGORY_LABELS[c]) for c in flt.categories],
-                raw["cat"],
-            )
-        return active
+                for kind, known in names.items()
+            },
+            "from": ("From", raw.get("from")),
+            "to": ("To", raw.get("to")),
+            "match": ("Match", flt.match),
+            "source": ("Source", SOURCE_LABELS.get(flt.source)),
+            "event": ("Event", (flt.event or "").replace("_", " ").capitalize()),
+            "cat": ("Category", [(c, CATEGORY_LABELS[c]) for c in flt.categories]),
+        }
+        return {name: (*chip, raw[name]) for name, chip in chips.items() if name in raw}
 
 
 class ActivityCsvView(_ActivityMixin, View):
     def get(self, request, *args, **kwargs):
-        tz = ZoneInfo(self.tournament.timezone)
+        tz = tournament_tz(self.tournament)
 
         def lines():
             fk_names = {}

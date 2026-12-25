@@ -1,7 +1,7 @@
 """What a team's newer version does to the reviews on it.
 
 ``changed_block_ids`` says which document sections differ between the version a reviewer worked
-on and the newest one (shown as "Changed" on the review page; there is no diff of the answers).
+on and the newest one (shown as "Changed" on the review page).
 ``reopen_reviews`` is called by ``documents.submit.submit`` when a new version was recorded:
 every review of the hand-in goes back to the reviewer with its scores and comments, and says
 when (``changed_at``, which the daily digest reads)."""
@@ -48,18 +48,6 @@ def changed_block_ids(config, old_version, new_version) -> set[str]:
     return changed
 
 
-#: The fields ``reopen`` sets (the caller saves them).
-REOPEN_FIELDS = ("submitted_at", "reopened_at", "reopen_requested_at")
-
-
-def reopen(review, now) -> None:
-    """Hand a submitted ``review`` back in memory: not submitted, ``reopened_at`` set and a
-    pending ask to reopen answered. The caller saves ``REOPEN_FIELDS``."""
-    review.submitted_at = None
-    review.reopened_at = now
-    review.reopen_requested_at = None
-
-
 def reopen_reviews(submission, version, *, now=None, reviewer_ids=None) -> int:
     """Hand the reviews of ``submission`` back after ``version`` was recorded: every review of a
     reviewer who still holds a ``Reviewer`` row of the league, covers the team and has not
@@ -87,20 +75,19 @@ def reopen_reviews(submission, version, *, now=None, reviewer_ids=None) -> int:
         for review in reviews:
             review.changed_at = now
             if review.submitted_at:
-                reopen(review, now)
-            review.save(update_fields=["changed_at", *REOPEN_FIELDS, "updated_at"])
+                review.reopen("changed_at", now=now)
+            else:
+                review.save(update_fields=["changed_at", "updated_at"])
             touched += 1
     return touched
 
 
-def reopen_returned(reviews) -> int:
+def reopen_returned(reviews) -> None:
     """Reviews that just came back to their reviewer (a conflict cleared, the reviewer assigned
     to the team again, the reviewer role granted again): one made on an older version than the
     team's newest is reopened as a resubmission would have, so the to-do never says Changed
     while the form is locked. Call it after the review counts again."""
-    touched = 0
     for review in reviews:
         newest = review.submission.submitted_version()
         if newest is not None and review.reviewed_version_id not in (None, newest.pk):
-            touched += reopen_reviews(review.submission, newest, reviewer_ids=[review.reviewer_id])
-    return touched
+            reopen_reviews(review.submission, newest, reviewer_ids=[review.reviewer_id])

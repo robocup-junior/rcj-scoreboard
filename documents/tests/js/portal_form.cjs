@@ -1,7 +1,7 @@
 // Runs the shipped static/js/portal_form.js against fakes: the autosave delay, flush on blur and
 // the "Changed by someone else" note on the one question that conflicted.
 const path = require('node:path');
-const {createAutosave, postJson} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
+const {createAutosave} = require(path.resolve(__dirname, '../../../static/js/autosave.js'));
 const {createNotes} = require(path.resolve(__dirname, '../../../static/js/portal_form.js'));
 
 function fakeEl() {
@@ -17,7 +17,7 @@ const doc = {createElement: fakeEl};
 const timers = [];
 const sent = [];
 let delay = 3;
-let reply = () => ({status: 200, data: {revision: 'r1', saved_at: '2026-11-13T10:44:00Z', conflict: false, current: null}});
+let reply = () => ({status: 200, body: {revision: 'r1', saved_at: '2026-11-13T10:44:00Z', conflict: false, current: null}});
 const notes1 = fakeEl(), notes2 = fakeEl();
 const notes = createNotes({doc, noteFor: qid => ({q1: notes1, q2: notes2}[qid]), useTheirs() {}, formatTime: () => '10:44'});
 let refused = '';
@@ -59,7 +59,7 @@ const saver = createAutosave({
   out.unchanged = sent.length;
 
   // A conflict marks that question only.
-  reply = qid => ({status: 200, data: {revision: 'r2', saved_at: '2026-11-13T10:44:00Z', conflict: qid === 'q1', current: '<p>theirs</p>'}});
+  reply = qid => ({status: 200, body: {revision: 'r2', saved_at: '2026-11-13T10:44:00Z', conflict: qid === 'q1', current: '<p>theirs</p>'}});
   saver.change('q1', '<p>mine</p>', true);
   saver.change('q2', 'again', true);
   await saver.flushAll();
@@ -68,7 +68,7 @@ const saver = createAutosave({
   out.note1Text = notes1.textContent;
 
   // The deadline passed: 409 stops autosave.
-  reply = () => ({status: 409, data: {error: 'closed'}});
+  reply = () => ({status: 409, body: {error: 'closed'}});
   saver.change('q1', '<p>late</p>', true);
   await saver.flushAll();
   out.refused = refused;
@@ -79,7 +79,7 @@ const saver = createAutosave({
   // An archived tournament answers 423: the same stop, with its own wording.
   const archivedSent = [];
   const archivedSaver = createAutosave({
-    send: (qid, value, base) => { archivedSent.push(qid); return Promise.resolve({status: 423, data: {}}); },
+    send: (qid, value, base) => { archivedSent.push(qid); return Promise.resolve({status: 423, body: {}}); },
     getDelay: () => 1, setTimer: () => 0, clearTimer() {},
     on: {refused: m => { out.archivedMessage = m; }},
   });
@@ -93,7 +93,7 @@ const saver = createAutosave({
   const t2 = [];
   const sent2 = [];
   const states = [];
-  let next = () => ({status: 500, data: {}});
+  let next = () => ({status: 500, body: {}});
   const s2 = createAutosave({
     send: (qid, value, base) => { sent2.push([qid, value, base]); return Promise.resolve(next()); },
     getDelay: () => 2,
@@ -108,17 +108,17 @@ const saver = createAutosave({
   await new Promise(r => setTimeout(r, 0));
   out.retryWait2 = t2[t2.length - 1].ms; // 4 s
   out.sent500 = sent2.length;
-  next = () => ({status: 403, data: {}});
+  next = () => ({status: 403, body: {}});
   t2[t2.length - 1].fn();
   await new Promise(r => setTimeout(r, 0));
   out.finalState = states[states.length - 1]; // "auth"
-  next = () => ({status: 200, data: {revision: 'r9', saved_at: 'x', conflict: false}});
+  next = () => ({status: 200, body: {revision: 'r9', saved_at: 'x', conflict: false}});
   t2[t2.length - 1].fn();
   await new Promise(r => setTimeout(r, 0));
   out.recovered = states[states.length - 1];
   out.revisionAfterRetry = sent2[sent2.length - 1][2];
 
-  next = () => ({status: 400, data: {error: 'bad'}});
+  next = () => ({status: 400, body: {error: 'bad'}});
   sent2.length = 0;
   await s2.change('a', 'bad value', true);
   await s2.flush('a');
@@ -132,8 +132,8 @@ const saver = createAutosave({
     send: (qid, value, base) => {
       s3sent.push([value, base]);
       return s3sent.length === 1
-        ? new Promise(res => { release = () => res({status: 200, data: {revision: 'rev-1', saved_at: 'x', conflict: false}}); })
-        : Promise.resolve({status: 200, data: {revision: 'rev-2', saved_at: 'x', conflict: false}});
+        ? new Promise(res => { release = () => res({status: 200, body: {revision: 'rev-1', saved_at: 'x', conflict: false}}); })
+        : Promise.resolve({status: 200, body: {revision: 'rev-2', saved_at: 'x', conflict: false}});
     },
     getDelay: () => 1, setTimer: () => 0, clearTimer() {},
   });
@@ -146,15 +146,15 @@ const saver = createAutosave({
   await new Promise(r => setTimeout(r, 0));
   out.chained = s3sent;
 
-  // An expired session: fetch followed the redirect to the login page (200 HTML). The helper
+  // An expired session: fetch followed the redirect to the login page (200 HTML). rcj.api
   // answers 401, so the autosave reports "auth" and never records a save.
   const lastStates = [];
   const sent3 = [];
+  globalThis.document = {querySelector: () => ({getAttribute: () => 'tok'})};
+  const rcj = require(path.resolve(__dirname, '../../../static/js/rcj.js'));
+  globalThis.fetch = (url, init) => { sent3.push(init.headers['X-CSRFToken']); return Promise.resolve({status: 200, redirected: true, json: () => Promise.reject(new Error('html'))}); };
   const s4 = createAutosave({
-    send: (qid, value, base) => postJson('/answer/', {question_id: qid, value, base_revision: base}, {
-      csrf: () => 'tok',
-      fetch: (url, init) => { sent3.push(init.headers['X-CSRFToken']); return Promise.resolve({status: 200, redirected: true, json: () => Promise.reject(new Error('html'))}); },
-    }),
+    send: (qid, value, base) => rcj.api.post('/answer/', {question_id: qid, value, base_revision: base}),
     getDelay: () => 1, setTimer: () => 0, clearTimer() {},
     on: {state: st => lastStates.push(st), saved: () => { out.savedOnExpiry = true; }},
   });

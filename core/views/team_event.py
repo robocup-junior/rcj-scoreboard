@@ -1,12 +1,13 @@
-"""Calendar events: the old list URL, the Add events screen and its edit mode, and Discard the
-change (#435).
+"""Calendar items: the page that adds and edits them, "Reset to published version", and the list
+address, which opens the calendar's list.
 
-Who may change an event (C-CAL-1): a host any event; anyone else who may edit the schedule of
+Who may change an event: a host any event; anyone else who may edit the schedule of
 some league any event except one for the whole competition (nothing selected in the scope),
 which is host-only. Saving an event that touches leagues the caller may not schedule asks for
 a confirmation first. The writes are services in ``core.team_events.writes``; this module reads,
 validates the form and shows the warnings. Cancel and delete are in
-``core.views.team_event_confirm``, the publish fallback in ``core.views.team_event_publish``.
+``core.views.team_event_confirm``, publishing without the pop-up in
+``core.views.team_event_publish``.
 """
 
 import datetime
@@ -16,29 +17,31 @@ from functools import cached_property
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.dateparse import parse_datetime
 from django.views import View
 from django.views.generic import TemplateView
 
-from core import audience as audience_module
-from core import audience_readers
-from core.archive import TournamentArchived
 from core.archive_views import TournamentLockedPostMixin
+from core.audience import Audience, effective
 from core.concurrency import FORM_STALE, posted_token_matches, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
 from core.ids import parse_pk, parse_pks
-from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
+from core.mixins import CapabilityRequiredMixin, role_denied_message
+from core.publish.selection import may_publish
 from core.roles import Cap
 from core.team_events import categories as cats
-from core.team_events.models import SEAT_ROWS, TeamEvent
+from core.team_events.models import TeamEvent
 from core.team_events.overlaps import summarise
 from core.team_events.service import (
     TeamEventError,
     TeamEventNeedsConfirmation,
     can_edit_event,
+    editable_leagues,
     event_league_ids,
+    is_host,
     scope_league_ids_of_data,
     unschedulable_leagues,
 )
@@ -61,42 +64,21 @@ class _EventAccessMixin(CapabilityRequiredMixin):
 
     @cached_property
     def editable_leagues(self):
-        return [
-            league
-            for league in self.tournament.leagues.order_by("order", "abbrev")
-            if Cap.SCHEDULE_EDIT in self.staff.caps(league)
-        ]
+        return editable_leagues(self.staff, self.tournament)
 
     @cached_property
     def is_host(self) -> bool:
-        return Cap.TOURNAMENT_SETTINGS in self.staff.caps()
+        return is_host(self.staff)
 
     def can_edit(self, event) -> bool:
         return can_edit_event(self.staff, event, editable=self.editable_leagues)
-
-    def may_publish(self, event) -> bool:
-        """Publishing and taking back stay with the caller's own leagues, even though one event
-        at a time may be edited across leagues (with a confirmation): a host may any event,
-        anyone else the events that touch a league they schedule."""
-        mine = {league.pk for league in self.editable_leagues}
-        return self.is_host or bool(event_league_ids(event) & mine)
-
-    def event_queryset(self):
-        return self.tournament.team_events.prefetch_related(
-            "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
-        )
-
-
-def _archived(request, exc):
-    return archived_response(request, exc.tournament)
 
 
 # --- The list --------------------------------------------------------------------------
 
 
 class TeamEventListView(_EventAccessMixin, TemplateView):
-    """The old events page is the calendar's list view now: this URL redirects there (the
-    league, day and team filters carry over)."""
+    """Redirects to the calendar's list view; the league, day and team filters carry over."""
 
     def get(self, request, *args, **kwargs):
         params = {"view": "list"}
@@ -125,7 +107,7 @@ def _category_info(tournament) -> dict:
             "scheduling": c.default_scheduling,
             "schedulingLabel": labels.get(c.default_scheduling, "Normal"),
             "public": c.default_public,
-            "who": audience_module.to_values(c.default_who),
+            "who": Audience.from_json(c.default_who).to_values(),
         }
         for c in cats.categories_of(tournament, for_events=True)
     }
@@ -134,14 +116,46 @@ def _category_info(tournament) -> dict:
 class _ScreenMixin:
     """The calendar item page, adding (several items at once) and editing (one): one template of
     cards, the small calendar beside them (``calendar/_mini.html``) with the items drawn as the
-    proposed layer, the same write path."""
+    proposed layer, the same write path. A subclass has ``initial()``, ``mini()`` (where the
+    small calendar opens), ``form_context(form)``, ``touched(form)`` (the ids of the leagues a
+    save touches) and ``write(form, confirm)``, which saves and returns the message."""
 
     template_name = "team_events/add_events.html"
-    edit = False
+    required_caps = Cap.SCHEDULE_EDIT
+    form_class = AddEventsForm
+    event = None  # the item being edited
 
-    def screen_context(
-        self, form, *, warnings=(), errors=(), foreign=(), leagues_ok=False, mini=None, **extra
-    ):
+    def get_form(self):
+        kwargs = {"tournament": self.tournament, "can_global": self.is_host, "event": self.event}
+        if self.request.method == "POST":
+            return self.form_class(self.request.POST, **kwargs)
+        return self.form_class(initial=self.initial(), **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        return self.render(self.get_form())
+
+    def save(self, form):
+        """Write a valid form, or show the page again with what must be confirmed first (leagues
+        the caller may not schedule, overlaps) or what the service refused."""
+        foreign = unschedulable_leagues(
+            self.staff, self.tournament, self.touched(form), editable=self.editable_leagues
+        )
+        leagues_ok = self.request.POST.get("confirm_leagues") == "1"
+        if foreign and not leagues_ok:
+            return self.render(form, status=400, foreign=foreign)
+        leagues_ok = bool(foreign)
+        try:
+            message = self.write(form, self.request.POST.get("confirm_overlaps") == "1")
+        except TeamEventNeedsConfirmation as exc:
+            return self.render(form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok)
+        except TeamEventError as exc:
+            return self.render(form, status=400, errors=exc.errors, leagues_ok=leagues_ok)
+        except TeamEvent.DoesNotExist:
+            raise Http404 from None
+        messages.success(self.request, message)
+        return redirect(safe_next_url(self.request) or self.url("tournament:calendar"))
+
+    def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
         from core.calendar.component import mini_context
         from core.fields.locations import SHARED_HEADING
         from core.views.locations import may_add_rooms
@@ -150,10 +164,9 @@ class _ScreenMixin:
         setup = ""
         if may_add_rooms(self.staff) and not self.tournament.is_archived:
             setup = self.url("tournament:locations_add") + "?sport=rooms&from=item"
-        return self.get_context_data(
+        ctx = self.get_context_data(
             form=form,
             warnings=summarise(list(warnings)),
-            warning_count=len(warnings),
             service_errors=list(errors),
             foreign_leagues=list(foreign),
             leagues_confirmed=leagues_ok,
@@ -161,30 +174,21 @@ class _ScreenMixin:
             next_url=safe_next_url(self.request) or "",
             plan_url=self.url("tournament:event_plan"),
             probe_url=self.url("tournament:event_probe"),
-            edit=self.edit,
+            edit=self.event is not None,
             category_info=_category_info(self.tournament),
             room_setup_url=setup,
             shared_heading=SHARED_HEADING,
-            **extra,
-            **mini_context(self.tournament, self.staff, **(mini or {})),
+            **self.form_context(form),
+            **mini_context(self.tournament, self.staff, **self.mini()),
         )
+        return self.render_to_response(ctx, status=status)
 
 
 class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
-    """The Add calendar items page (P-C16, EVT-3): the cards, and the small calendar beside them
+    """The Add calendar items page: the cards, and the small calendar beside them
     with the items it will create drawn as proposed items. A drag on a table, the Add event
     button, a series and the Breaks step all arrive here (prefilled) and write through
     ``save_team_events``; everything is created as drafts."""
-
-    template_name = "team_events/add_events.html"
-    required_caps = Cap.SCHEDULE_EDIT
-
-    def get_form(self):
-        offered = list(self.tournament.leagues.order_by("order", "abbrev"))
-        kwargs = {"tournament": self.tournament, "leagues": offered, "can_global": self.is_host}
-        if self.request.method == "POST":
-            return AddEventsForm(self.request.POST, **kwargs)
-        return AddEventsForm(initial=self.initial(), **kwargs)
 
     def initial(self):
         """From the calendar (a drag: ``date``, ``start``, ``end``, ``tables``, ``leagues``) or a
@@ -253,28 +257,14 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             "held": [int(t) for t in initial.get("tables", [])],
         }
 
-    def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
-        ctx = self.screen_context(
-            form,
-            warnings=warnings,
-            errors=errors,
-            foreign=foreign,
-            leagues_ok=leagues_ok,
-            mini=self.mini(),
-            prefill=self.prefill(),
-        )
-        response = self.render_to_response(ctx)
-        response.status_code = status
-        return response
-
-    def get(self, request, *args, **kwargs):
-        return self.render(self.get_form())
+    def form_context(self, form) -> dict:
+        return {"prefill": self.prefill()}
 
     def post(self, request, *args, **kwargs):
         form = self.get_form()
-        if not form.is_valid():
-            return self.render(form, status=400)
-        confirm = request.POST.get("confirm_overlaps") == "1"
+        return self.save(form) if form.is_valid() else self.render(form, status=400)
+
+    def touched(self, form) -> set[int]:
         data = form.batch_data()
         touched = set()
         for item in form.items:
@@ -283,43 +273,19 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
                 one = {
                     **data,
                     "teams": [item["team"]],
-                    "audience": audience_readers.for_team(
-                        data["audience"], item["team"].pk, item["team"].league.league_type
-                    ),
+                    "audience": data["audience"].narrowed_to(item["team"]),
                 }
             touched |= scope_league_ids_of_data(self.tournament, one)
-        foreign = unschedulable_leagues(
-            self.staff, self.tournament, touched, editable=self.editable_leagues
-        )
-        leagues_ok = request.POST.get("confirm_leagues") == "1"
-        if foreign and not leagues_ok:
-            return self.render(form, status=400, foreign=foreign)
-        items = [
-            {
-                **item,
-                "name": item["name"],
-                "tables": item["tables"] or list(form.cleaned_data.get("tables") or []),
-            }
-            for item in form.items
-        ]
-        try:
-            created = save_team_events(self.tournament, data, items, confirm=confirm)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEventNeedsConfirmation as exc:
-            return self.render(
-                form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok and bool(foreign)
-            )
-        except TeamEventError as exc:
-            return self.render(
-                form, status=400, errors=exc.errors, leagues_ok=leagues_ok and bool(foreign)
-            )
-        messages.success(
-            request,
+        return touched
+
+    def write(self, form, confirm) -> str:
+        tables = list(form.cleaned_data.get("tables") or [])
+        items = [{**item, "tables": item["tables"] or tables} for item in form.items]
+        created = save_team_events(self.tournament, form.batch_data(), items, confirm=confirm)
+        return (
             f"Added {len(created)} calendar item{'s' if len(created) != 1 else ''}, not published "
-            "yet. Publish them when they are final.",
+            "yet. Publish them when they are final."
         )
-        return redirect(safe_next_url(request) or self.url("tournament:calendar"))
 
 
 class _EventObjectMixin:
@@ -329,10 +295,10 @@ class _EventObjectMixin:
 
     @cached_property
     def event(self):
-        return get_object_or_404(self.event_queryset(), pk=self.kwargs["pk"])
+        return get_object_or_404(self.tournament.team_events.for_schedule(), pk=self.kwargs["pk"])
 
-    def has_required_role(self, user, tournament) -> bool:
-        return self.can_edit(self.event) and super().has_required_role(user, tournament)
+    def has_required_role(self) -> bool:
+        return self.can_edit(self.event) and super().has_required_role()
 
     def permission_denied_message(self) -> str:
         if self.event.is_competition_wide:
@@ -351,7 +317,7 @@ class _EventObjectMixin:
             "tone": publish_state.STATE_TONES[state],
             "publish_url": self.url("tournament:team_event_publish") + f"?event={event.pk}",
             "take_back_url": self.url("tournament:team_event_take_back", pk=event.pk),
-            "may_publish": self.may_publish(event),
+            "may_publish": may_publish(self.staff, event, self.editable_leagues),
             "discard_url": self.url("tournament:team_event_discard", pk=event.pk),
         }
         if state == publish_state.CHANGED:
@@ -376,30 +342,13 @@ class _EventObjectMixin:
 class TeamEventUpdateView(
     TournamentLockedPostMixin, _EventObjectMixin, _ScreenMixin, _EventAccessMixin, TemplateView
 ):
-    """The calendar item page in edit mode (P-C16', AUD-4, AUD-5 b): the same template and the
+    """The calendar item page in edit mode: the same template and the
     same write path with one item, the event at its time, drawn in the small calendar where it is
     dragged and resized (its Day and From-to follow). The title's pill says what people see; the
     status line offers "Reset to published version", the action row Publish ("Publish the change") and
     Unpublish."""
 
-    edit = True
-    required_caps = Cap.SCHEDULE_EDIT
-
-    @property
-    def form_title(self):
-        return f"Edit calendar item: {self.event.name}"
-
-    def get_form(self):
-        offered = list(self.tournament.leagues.order_by("order", "abbrev"))
-        kwargs = {
-            "tournament": self.tournament,
-            "leagues": offered,
-            "can_global": self.is_host,
-            "event": self.event,
-        }
-        if self.request.method == "POST":
-            return EditEventForm(self.request.POST, **kwargs)
-        return EditEventForm(initial=self.initial(), **kwargs)
+    form_class = EditEventForm
 
     def initial(self):
         event = self.event
@@ -416,7 +365,7 @@ class TeamEventUpdateView(
             "name": event.name,
             "categories": list(event.categories or [event.kind]),
             "tables": list(event.fields.all()),
-            "audience": audience_readers.effective(event),
+            "audience": effective(event),
             "scheduling": event.scheduling,
             "grid_after": event.grid_after,
             "custom_start": event.custom_start,
@@ -429,9 +378,9 @@ class TeamEventUpdateView(
         """What is in effect for this event (with where it comes from) and the rows to edit."""
         from core.notifications import reminders, reminders_describe
 
-        tz = zoneinfo.ZoneInfo(self.tournament.timezone)
+        panel = reminders_describe.ReminderPanel(self.tournament)
         sel = reminders_describe.selection(self.tournament, [f"event:{self.event.pk}"])
-        rules = reminders.load_rules(self.tournament)
+        rules = panel.rules
         eff = reminders.effective_with_source(rules, sel[0].target) if sel else None
         token = reminders.edit_token(
             self.tournament, (r for r in rules if sel and reminders.matches(r, sel[0].target))
@@ -440,16 +389,15 @@ class TeamEventUpdateView(
             return {"text": "none", "rows": [], "at": [], "token": token}
         return {
             "token": token,
-            "text": f"{reminders_describe._words(eff.befores, eff.fixed_times, tz)} · from "
-            f"{reminders_describe._source(eff)}",
+            "text": f"{panel.words(eff.reminders)} · from {eff.source}",
             "rows": reminders.rows(eff.befores),
-            "at": [reminders_describe.local_iso(m, tz) for m in eff.fixed_times],
+            "at": panel.at_rows(eff.reminders),
             "befores": eff.befores,
             "own": eff.rule is not None and eff.level == "item",
         }
 
     def item_box(self) -> dict:
-        """The box under the form (W3-A17): Cancel or Reinstate, and Delete, each a command whose
+        """The box under the form: Cancel or Reinstate, and Delete, each a command whose
         dialog texts are the views' own. "foreign": leagues whose schedule the caller may not edit
         (today's tick, now in the dialog)."""
         event = self.event
@@ -478,37 +426,29 @@ class TeamEventUpdateView(
             "delete_warning": DELETE_WARNING,
         }
 
-    def render(self, form, *, status=200, warnings=(), errors=(), foreign=(), leagues_ok=False):
+    def form_context(self, form) -> dict:
         from core.notifications import reminders, reminders_describe
 
         now = self.reminders_now()
         rows = now["rows"]
         at = now["at"]
         if form.is_bound and form.reminder_rows is not None:
-            rows = reminders.rows(form.reminder_rows[0])
-            at = [reminders_describe.local_iso(m, form.tz) for m in form.reminder_rows[1]]
-        ctx = self.screen_context(
-            form,
-            warnings=warnings,
-            errors=errors,
-            foreign=foreign,
-            leagues_ok=leagues_ok,
-            prefill={},
-            event=self.event,
-            form_title=self.form_title,
-            status_line=self.status_line(),
-            item_box=self.item_box(),
-            reminder_now=now["text"],
-            reminder_token=form.data.get("reminder_token", "") if form.is_bound else now["token"],
-            reminder_own=now.get("own", False),
-            reminder_rows=rows,
-            reminder_at=at,
-            reminder_units=[name for name, _ in reminders.UNITS],
-            mini=self.mini(),
-        )
-        response = self.render_to_response(ctx)
-        response.status_code = status
-        return response
+            rows = reminders.rows(reminders.befores(form.reminder_rows))
+            at = reminders_describe.ReminderPanel(self.tournament).at_rows(form.reminder_rows)
+        return {
+            "prefill": {},
+            "event": self.event,
+            "status_line": self.status_line(),
+            "item_box": self.item_box(),
+            "reminder_now": now["text"],
+            "reminder_token": form.data.get("reminder_token", "")
+            if form.is_bound
+            else now["token"],
+            "reminder_own": now.get("own", False),
+            "reminder_rows": rows,
+            "reminder_at": at,
+            "reminder_units": [name for name, _ in reminders.UNITS],
+        }
 
     def mini(self) -> dict:
         """The small calendar opens around the event as it is saved; the event's own card is
@@ -524,9 +464,6 @@ class TeamEventUpdateView(
             "hide": f"event:{self.event.pk}",
         }
 
-    def get(self, request, *args, **kwargs):
-        return self.render(self.get_form())
-
     def locked_post(self, request, *args, **kwargs):
         form = self.get_form()
         if not form.is_valid():
@@ -534,41 +471,25 @@ class TeamEventUpdateView(
         if form.reminder_rows is not None and not posted_token_matches(
             self.reminders_now()["token"], request.POST, "reminder_token"
         ):
-            from django.core.exceptions import ValidationError
-
             form.add_error(None, ValidationError(FORM_STALE, code="stale"))
             return self.render(form, status=409)
-        confirm = request.POST.get("confirm_overlaps") == "1"
-        data = form.service_data()
-        # C-CAL-1: touching leagues the caller may not schedule asks for a confirmation first,
-        # for the leagues the event had as well as those it gets.
-        touched = scope_league_ids_of_data(self.tournament, data) | event_league_ids(self.event)
-        foreign = unschedulable_leagues(
-            self.staff, self.tournament, touched, editable=self.editable_leagues
-        )
-        leagues_ok = request.POST.get("confirm_leagues") == "1"
-        if foreign and not leagues_ok:
-            return self.render(form, status=400, foreign=foreign)
-        try:
-            event = save_team_event(self.tournament, data, event=self.event, confirm=confirm)
-            if form.reminder_rows is not None:
-                self.save_reminders(event, *form.reminder_rows)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEventNeedsConfirmation as exc:
-            return self.render(
-                form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok and bool(foreign)
-            )
-        except TeamEventError as exc:
-            return self.render(
-                form, status=400, errors=exc.errors, leagues_ok=leagues_ok and bool(foreign)
-            )
-        except TeamEvent.DoesNotExist:
-            raise Http404 from None
-        messages.success(request, f"Saved {event.name}.")
-        return redirect(safe_next_url(request) or self.url("tournament:calendar"))
+        return self.save(form)
 
-    def save_reminders(self, event, befores, at):
+    def touched(self, form) -> set[int]:
+        """The leagues the event had as well as those it gets."""
+        return scope_league_ids_of_data(self.tournament, form.service_data()) | event_league_ids(
+            self.event
+        )
+
+    def write(self, form, confirm) -> str:
+        event = save_team_event(
+            self.tournament, form.service_data(), event=self.event, confirm=confirm
+        )
+        if form.reminder_rows is not None:
+            self.save_reminders(event, form.reminder_rows)
+        return f"Saved {event.name}."
+
+    def save_reminders(self, event, entries):
         """The event's own reminders (an item rule), only when the rows differ from what is in
         effect: an untouched list does not become a rule of its own."""
         from core.notifications import reminders, reminders_describe
@@ -576,19 +497,14 @@ class TeamEventUpdateView(
         sel = reminders_describe.selection(self.tournament, [f"event:{event.pk}"])
         if not sel:
             return
-        eff = reminders.effective_with_source(reminders.load_rules(self.tournament), sel[0].target)
-        if list(eff.befores) == list(befores) and list(eff.fixed_times) == list(at):
+        panel = reminders_describe.ReminderPanel(self.tournament)
+        eff = reminders.effective_with_source(panel.rules, sel[0].target)
+        new = reminders.Effective(entries, None, [])
+        if (eff.befores, eff.fixed_times) == (new.befores, new.fixed_times):
             return
-        verb = reminders_describe.REPLACE if (befores or at) else reminders_describe.REMOVE
-        reminders_describe.apply(
-            self.tournament,
-            {"type": "items"},
-            sel,
-            verb,
-            list(befores),
-            user=self.request.user,
-            at=list(at),
-        )
+        verb = reminders_describe.REPLACE if entries else reminders_describe.REMOVE
+        level = reminders_describe.Level("items")
+        panel.apply(level, sel, verb, entries, self.request.user)
 
 
 class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
@@ -601,8 +517,6 @@ class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
     def post(self, request, *args, **kwargs):
         try:
             words = discard_changes(self.tournament, self.event)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
         except TeamEvent.DoesNotExist:
             raise Http404 from None
         if words:

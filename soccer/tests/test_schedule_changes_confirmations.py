@@ -7,14 +7,10 @@ from auditlog.models import LogEntry
 
 from core.tests.factories import StageFactory
 from soccer.models import Match, MatchReferee
-from soccer.schedule.changes import (
-    ScheduleChange,
-    ScheduleChangeError,
-    change_schedule,
-)
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.problems import TEAM_REST
 from soccer.tests.calendar_moves_helpers import run_variants
-from soccer.tests.schedule_changes_helpers import MIN, change, stage_url
+from soccer.tests.schedule_changes_helpers import MIN, change, change_schedule, stage_url
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -140,7 +136,7 @@ def _moving_a_played_match_asks_red_and_writes_nothing_until_confirmed(stage):
 
     # The preview (dry run) asks the same and still writes nothing.
     with pytest.raises(ScheduleChangeError) as exc:
-        change_schedule([change(match, field, at(tournament, 11))], persist=False)
+        change_schedule([change(match, field, at(tournament, 11))])
     assert exc.value.needs_confirm
 
     change_schedule([change(match, field, at(tournament, 11))], confirmed_kinds={"played_match"})

@@ -1,59 +1,27 @@
-{% comment %}
-"Save As" modal: deep-copies the current map into a new name / target
-stage. Follows the existing map-editor-modal-* CSS convention (see
-rcj-map-editors.css) and the same create-on-open / .remove()-on-close pattern
-the other modals use, but the markup itself is server-rendered (it needs the caller's real
-tournament/league/stage options) rather than built from scratch in JS.
-Included by _map_builder.html when the caller holds ``tournament.maps.copy``.
-{% endcomment %}
+{# "Save As" on a map's page: a copy of the map with a new name, on a stage of the viewer's choice. Shown to a caller with ``tournament.maps.copy``. #}
 {% load picklist_tags %}
-<template id="mapSaveAsTemplate">
-  <div class="map-editor-modal-backdrop">
-    <div class="map-editor-modal" role="dialog" aria-modal="true">
-      <form method="post" action="{% url 'rescue:stage_map_save_as' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">
-        {% csrf_token %}
-        <div class="map-editor-modal-head">
-          <strong>Save As</strong>
-          <button type="button" data-close>&times;</button>
-        </div>
-        <div class="map-editor-modal-body" style="grid-template-columns: 1fr;">
-          <label style="flex-direction: column; align-items: flex-start;">
-            New name
-            <input type="text" name="name" value="{{ map.name }} copy" required class="form-control form-control-sm" style="width:100%;">
-          </label>
-          {% if save_as_stages %}
-            <div style="width:100%;">
-              <div>Target tournament / league / stage</div>
-              {% picklist "target_stage" save_as_choices selected=stage.pk single=True rows=8 label="Target tournament / league / stage" id="save-as-target" %}
-            </div>
-          {% else %}
-            <p class="map-editor-hint" id="save-as-help">
-              No eligible target stage: you need edit rights on a tournament with a
-              same-type Rescue stage that has no runs yet.
-            </p>
-          {% endif %}
-        </div>
-        <div class="map-editor-modal-foot">
-          <button type="button" class="btn" data-cancel>Cancel</button>
-          <button type="submit" class="btn btn-primary"{% if not save_as_stages %} disabled aria-disabled="true" aria-describedby="save-as-help"{% endif %}>Save As</button>
-        </div>
-      </form>
+<dialog class="wizard-dialog" id="map-save-as" aria-labelledby="map-save-as-title">
+  <h2 class="h5" id="map-save-as-title">Save As</h2>
+  <form method="post" action="{% url 'rescue:stage_map_save_as' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">
+    {% csrf_token %}
+    <div class="mb-3">
+      <label class="form-label" for="map-save-as-name">New name</label>
+      <input type="text" name="name" id="map-save-as-name" value="{{ map.name }} copy" required class="form-control form-control-sm">
     </div>
-  </div>
-</template>
-<script>
-(function () {
-  var tpl = document.getElementById("mapSaveAsTemplate");
-  var openBtn = document.querySelector("[data-open-save-as]");
-  if (!tpl || !openBtn) return;
-  openBtn.addEventListener("click", function () {
-    var node = tpl.content.firstElementChild.cloneNode(true);
-    document.body.appendChild(node);
-    if (window.RCJPickList) window.RCJPickList.init(node); // the target stage pick list
-    function close() { node.remove(); }
-    node.querySelector("[data-close]").addEventListener("click", close);
-    node.querySelector("[data-cancel]").addEventListener("click", close);
-    node.addEventListener("click", function (event) { if (event.target === node) close(); });
-  });
-})();
-</script>
+    {% if save_as_stages %}
+      <div class="mb-3">
+        <div class="form-label">Target tournament / league / stage</div>
+        {% picklist "target_stage" save_as_choices selected=stage.pk single=True rows=8 label="Target tournament / league / stage" id="save-as-target" %}
+      </div>
+    {% else %}
+      <p class="form-text" id="save-as-help">
+        No eligible target stage: you need edit rights on a tournament with a
+        same-type Rescue stage that has no runs yet.
+      </p>
+    {% endif %}
+    <div class="wizard-dialog-actions">
+      <button type="submit" class="btn btn-primary"{% if not save_as_stages %} disabled aria-disabled="true" aria-describedby="save-as-help"{% endif %}>Save As</button>
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+    </div>
+  </form>
+</dialog>

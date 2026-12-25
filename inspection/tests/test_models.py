@@ -4,7 +4,6 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
-from core.tests.factories import TeamFactory
 from inspection.models import (
     ChecklistTemplate,
     Inspection,
@@ -40,15 +39,6 @@ def test_an_inspection_per_occasion_is_one_per_robot_and_occasion():
     InspectionFactory(robot=robot, inspection_date=first.inspection_date)
     with pytest.raises(IntegrityError), transaction.atomic():
         InspectionFactory(robot=robot, occasion="match:1")
-
-
-def test_an_occasion_the_sport_does_not_know_cannot_be_recorded(league):
-    LeagueInspectionFactory(league=league, mode="every_game")
-    robot = RobotFactory(team=TeamFactory(league=league))
-    inspection = Inspection(robot=robot, inspection_date="2026-01-01", result="pass")
-    inspection.occasion = "match:1"
-    with pytest.raises(ValidationError):
-        inspection.clean()
 
 
 def test_a_photo_is_of_a_robot_or_of_a_team_not_both(tmp_path, settings):

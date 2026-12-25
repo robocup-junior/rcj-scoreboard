@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import audience
+from core.audience import Audience, Directory
 from core.team_events import planner
 from core.team_events.service import TEAM_GAME, TEAM_TRANSITION
 from core.team_events.writes import probe_items, transition_of
@@ -44,15 +44,11 @@ def _set_transition(tournament, value):
 @pytest.mark.parametrize(
     ("tournament", "expected"),
     [
-        (SimpleNamespace(), 15),  # no template
-        (SimpleNamespace(schedule_template=SimpleNamespace(transition_minutes=None)), 15),  # unset
-        *[
-            (SimpleNamespace(schedule_template=SimpleNamespace(transition_minutes=m)), m)
-            for m in TRANSITIONS
-        ],
+        (SimpleNamespace(schedule_template=SimpleNamespace(transition_minutes=m)), m)
+        for m in TRANSITIONS
     ],
 )
-def test_transition_of_is_the_configured_value_and_15_only_when_absent(tournament, expected):
+def test_transition_of_is_the_configured_value(tournament, expected):
     assert transition_of(tournament) == minutes(expected)
 
 
@@ -63,7 +59,7 @@ def _probe(tournament, team, start, length=10):
     data = {
         "name": "Interview",
         "kind": "interview",
-        "audience": audience.from_values([f"t:{team.pk}"], tournament),
+        "audience": Audience.from_values([f"t:{team.pk}"], Directory(tournament)),
     }
     item = {"start": start, "end": start + minutes(length), "tables": []}
     return probe_items(tournament, data, [item])[0]
@@ -138,7 +134,7 @@ def test_the_planner_and_the_interviews_leave_the_configured_gap_after_a_busy_te
             items={1: [(at(tournament, 9), at(tournament, 9, 30))]},
             transition=transition_of(tournament),
         )
-        group = sch.Group(interviews=(1,), teams=(1,), interviewers=(), length=minutes(10))
+        group = sch.Group(pairs=((1, 1),), interviewers=(), length=minutes(10))
         window = {7: [(at(tournament, 9), at(tournament, 12))]}
         placed, failed = sch.place_groups([group], window, interviews_busy)
         assert failed == []

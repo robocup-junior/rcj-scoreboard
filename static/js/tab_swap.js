@@ -19,10 +19,7 @@
 //    page in another layout and swaps only the [data-swap-part] around it; the URL is pushed, so
 //    Back/Forward and a reload show the same layout. The scroll position is left alone.
 //
-// The new region's <script>s are re-created so they run; `content:swapped` is dispatched on
-// `document` afterwards (detail.root = the new region) for the global scripts that set
-// themselves up on load (pick lists, saved filters, auto-submit, deadlines, scroll hints).
-// The editors' tabs (data-tabs="panels") are not handled here; editor_tabs.js switches panels.
+// rcj.swap does the replacement itself. The editors' tabs (data-tabs="panels") are not handled here; editor_tabs.js switches panels.
 (function () {
   "use strict";
 
@@ -40,81 +37,12 @@
     return doc.querySelector("[data-swap-root]") || doc.querySelector("main.main");
   }
 
-  function runScripts(root) {
-    root.querySelectorAll("script").forEach(function (old) {
-      var script = document.createElement("script");
-      for (var i = 0; i < old.attributes.length; i++) {
-        script.setAttribute(old.attributes[i].name, old.attributes[i].value);
-      }
-      script.async = false; // keep the order of the page's own scripts
-      script.textContent = old.textContent;
-      old.replaceWith(script);
-    });
-  }
-
-  // What the user is on in the region about to go: the focused field with its caret, and the
-  // pick list popovers that are open (by their position, which a swap of the same page keeps).
-  function snapshot(current) {
-    var snap = { field: null, open: [] };
-    var el = document.activeElement;
-    if (el && el !== document.body && current.contains(el) && el.matches("input, select, textarea, button")) {
-      snap.field = { el: el, id: el.id, name: el.name, type: el.type, value: el.value };
-      try {
-        snap.field.start = el.selectionStart;
-        snap.field.end = el.selectionEnd;
-      } catch (e) { /* not a text field */ }
-    }
-    current.querySelectorAll("[data-pl-popover]").forEach(function (pop, i) {
-      var panel = pop.querySelector("[data-pl-pop-panel]");
-      if (panel && !panel.hidden) snap.open.push(i);
-    });
-    return snap;
-  }
-
-  function find(node, field) {
-    if (field.id) {
-      var byId = node.querySelector("#" + CSS.escape(field.id));
-      if (byId) return byId;
-    }
-    if (!field.name) return null;
-    var matches = node.querySelectorAll('[name="' + CSS.escape(field.name) + '"]');
-    var valued = field.type === "checkbox" || field.type === "radio";
-    for (var i = 0; i < matches.length; i++) {
-      if (matches[i].type === field.type && (!valued || matches[i].value === field.value)) return matches[i];
-    }
-    return null;
-  }
-
-  function restore(node, snap, sent) {
-    node.querySelectorAll("[data-pl-popover]").forEach(function (pop, i) {
-      if (snap.open.indexOf(i) !== -1 && typeof pop.plOpen === "function") pop.plOpen();
-    });
-    var field = snap.field;
-    if (!field) return;
-    var next = find(node, field);
-    if (!next) return;
-    var textual = /^(text|search|email|tel|url)$/.test(field.type);
-    // Keys typed while the request was out are not in the answer: keep them and send them next.
-    var typedSince = textual && sent && sent.el === field.el && field.value !== sent.value;
-    if (typedSince) next.value = field.value;
-    next.focus({ preventScroll: true });
-    if (field.start != null && typeof next.setSelectionRange === "function") {
-      try {
-        var end = Math.min(field.end, next.value.length);
-        next.setSelectionRange(Math.min(field.start, end), end);
-      } catch (e) { /* a type without a caret */ }
-    }
-    if (typedSince) next.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
-  function apply(doc, nextRegion, snap, sent, part) {
-    var current = region(document, part);
-    var node = document.importNode(nextRegion, true);
-    current.replaceWith(node);
+  function apply(doc, next, options, sent) {
     document.title = doc.title;
     var crumbs = document.querySelector("[data-swap-crumbs]");
     var newCrumbs = doc.querySelector("[data-swap-crumbs]");
     if (crumbs && newCrumbs) crumbs.innerHTML = newCrumbs.innerHTML;
+    var node = rcj.swap(region(document, options.part), next, sent);
     if (node.hasAttribute("data-swap-root")) {
       // Flash messages the fetched page consumed belong on screen, and old ones are gone.
       var wrap = document.querySelector(".messages-wrap");
@@ -122,16 +50,11 @@
       if (wrap) wrap.remove();
       if (newWrap) node.before(document.importNode(newWrap, true));
     }
-    runScripts(node);
-    document.dispatchEvent(new CustomEvent("content:swapped", { detail: { root: node } }));
-    if (snap) {
-      restore(node, snap, sent);
-    } else {
-      var active = node.querySelector(
-        part ? "a[data-view-swap][aria-current]" : 'nav.page-tabs[data-tabs="pages"] a[aria-current]'
-      );
-      if (active) active.focus({ preventScroll: true });
-    }
+    if (options.filter) return;
+    var active = node.querySelector(
+      options.part ? "a[data-view-swap][aria-current]" : 'nav.page-tabs[data-tabs="pages"] a[aria-current]'
+    );
+    if (active) active.focus({ preventScroll: true });
   }
 
   // options.push: a new history entry at the top of the page (a tab); options.filter: replace
@@ -172,7 +95,7 @@
         // The URL changes first: scripts that run on the swap (content:swapped) read it.
         if (options.push) history.pushState({ tabSwap: true }, "", page.url);
         else if (options.filter) history.replaceState(history.state, "", page.url);
-        apply(doc, next, options.filter ? snapshot(now) : null, sent, options.part);
+        apply(doc, next, options, sent);
         if (options.push && !options.part) window.scrollTo(0, 0);
       })
       .catch(function (error) {
@@ -180,7 +103,7 @@
         if (ticket !== latest) return;
         if (options.canReplace) {
           current.removeAttribute("aria-busy");
-          window.rcj.toast("Saved, but the page could not refresh.", { level: "warning" });
+          rcj.toast("Saved, but the page could not refresh.", { level: "warning" });
         } else {
           location.assign(href);
         }
@@ -189,7 +112,7 @@
 
   // Background refresh after a save, never a navigation. A draft might appear
   // while the GET is in flight, so ask the editor again just before swapping.
-  window.rcj.refresh = function (canReplace) {
+  rcj.refresh = function (canReplace) {
     go(location.href, { filter: true, canReplace: canReplace });
   };
 

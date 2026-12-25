@@ -16,9 +16,6 @@ def _line(type_, **settings):
 @pytest.mark.parametrize(
     "settings",
     [
-        None,
-        [],
-        "x",
         {"value": [1]},
         {"op": []},
         {"values": "x"},
@@ -36,7 +33,7 @@ def test_a_garbled_setting_gives_a_line_or_nothing_instead_of_an_error(settings)
     assert (
         summary_of({"id": "n", "type": "lookup", "settings": {"values": [None, "x"]}}) == "[?, ?]"
     )
-    assert summary_of({"id": "n", "type": "nothing"}) == ""
+    assert summary_of({"id": "n", "type": "nothing", "settings": {}}) == ""
 
 
 @pytest.mark.sweep

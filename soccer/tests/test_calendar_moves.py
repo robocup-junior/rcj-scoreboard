@@ -11,7 +11,12 @@ from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.models import Match
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, swap_match_slots
+from soccer.schedule.changes import (
+    ScheduleChange,
+    ScheduleChangeError,
+    change_schedule,
+    swap_changes,
+)
 from soccer.tests.calendar_moves_helpers import (
     MIN25,
     api,
@@ -269,20 +274,18 @@ def _a_swap_that_cannot_go_ahead_changes_nothing_and_a_faded_one_explains_why(ho
     assert w.m.scheduled_start == at(w.t, 9) and w.m.field_id == w.f2.pk
 
 
-def _swap_match_slots_service_swaps_and_refuses_unplaced(w):
-    swap_match_slots(w.m, w.o, confirmed_kinds={"off_grid", "team_rest"})
+def _swap_changes_swap_the_slots_and_refuse_an_unplaced_match(w):
+    change_schedule(swap_changes(w.m, w.o), confirmed_kinds={"off_grid", "team_rest"})
     w.m.refresh_from_db()
     assert w.m.field_id == w.f1.pk
     unplaced = MatchFactory(stage=w.stage, scheduled_start=None, field=None, duration=MIN25)
     with pytest.raises(ScheduleChangeError):
-        swap_match_slots(w.m, unplaced)
+        swap_changes(w.m, unplaced)
     with pytest.raises(ScheduleChangeError):
-        swap_match_slots(w.m, w.m)
+        swap_changes(w.m, w.m)
 
 
 def _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again(w, tournament):
-    from soccer.schedule.changes import change_schedule
-
     TeamEvent.objects.create(
         tournament=tournament,
         name="Interview",
@@ -301,7 +304,8 @@ def _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_agai
     assert soft.pk
     w.m.refresh_from_db()
     stay = [ScheduleChange(w.m, w.m.version, w.m.scheduled_start, w.f2)]
-    change_schedule(stay, persist=False)  # no ScheduleChangeError: it already sat on the event
+    change_schedule(stay)  # no ScheduleChangeError: it already sat on the event
+    w.m.refresh_from_db()
     # Moving it (even within the event) or to another table asks.
     other_table = [
         ScheduleChange(
@@ -309,11 +313,11 @@ def _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_agai
         )
     ]
     with pytest.raises(ScheduleChangeError) as asked:
-        change_schedule(other_table, persist=False)
+        change_schedule(other_table)
     assert asked.value.needs_confirm and "team_event_overlap" in asked.value.confirm_kinds
     later = [ScheduleChange(w.m, w.m.version, at(tournament, 9, 10), w.f2)]
     with pytest.raises(ScheduleChangeError) as asked:
-        change_schedule(later, persist=False, check_grid=False)
+        change_schedule(later, confirmed_kinds={registry.OFF_GRID})
     assert asked.value.needs_confirm
 
 
@@ -380,7 +384,7 @@ def test_calendar_moves_part_1(host_client, w, tournament, client_for, host):
             _q3_two_matches_on_one_table_at_one_time_stay_refused_as_a_swap,
             _an_unplaced_match_can_be_dropped_on_the_grid,
             _a_swap_that_cannot_go_ahead_changes_nothing_and_a_faded_one_explains_why,
-            _swap_match_slots_service_swaps_and_refuses_unplaced,
+            _swap_changes_swap_the_slots_and_refuse_an_unplaced_match,
         ],
         host_client=host_client,
         host=host,

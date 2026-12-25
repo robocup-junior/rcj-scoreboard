@@ -181,14 +181,12 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(world):
     )
 
     (row,) = [
-        r
-        for r in submission_rows(tournament, [league], with_reviewers=True)
-        if r.team == team and r.config == document
+        r for r in submission_rows(tournament, [league]) if r.team == team and r.config == document
     ]
 
     assert (row.reviewers_done, row.reviewers_expected, row.reviewers_missing) == (1, 3, True)
     done, halfway, untouched = row.reviewers
-    assert (done.state, done.submitted_at) == ("submitted", done_at)
+    assert (done.state, done.review.submitted_at) == ("submitted", done_at)
     assert (halfway.state, halfway.answered, halfway.total) == ("in_progress", 1, 4)
     assert (untouched.state, untouched.answered) == ("not_started", 0)
 

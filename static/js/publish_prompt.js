@@ -3,11 +3,11 @@
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   var prompt = document.getElementById("publish-prompt");
-  if (!prompt || !window.rcj || !window.rcj.dialog) return;
+  if (!prompt) return;
   var form = prompt.querySelector("form");
   var yes = form.querySelector('[value="prompt_yes"]');
   var no = form.querySelector('[value="prompt_no"]');
-  var asked = window.rcj.dialog.confirm({
+  var asked = rcj.dialog.confirm({
     title: prompt.querySelector("h2").textContent,
     body: prompt.querySelector("p").textContent,
     lines: Array.from(prompt.querySelectorAll("li"), function (li) { return li.textContent; }),

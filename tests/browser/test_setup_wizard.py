@@ -4,7 +4,6 @@ and the setup checklist that are not there (WZ-08, VA-05, SETUP-6, WZ-05), the d
 dates fading (WZ-06), the tie-break layout (LF-04), the add-league form that asks what it plays,
 and the breaks panel (WZ-01, WZ-02, TP-13): one stage each, on shared pages."""
 
-import pytest
 from playwright.sync_api import expect
 
 from core.league_catalog import BY_KEY
@@ -19,20 +18,6 @@ def _at_step(tournament, key):
     wizard.go(tournament, wizard.Position(key))
 
 
-@pytest.mark.ledger(
-    "WZ-06",
-    "SW3-1",
-    "WZ-08",
-    "VA-05",
-    "SETUP-6",
-    "WZ-05",
-    "LF-04",
-    "DW7-L36",
-    "WZ-01",
-    "WZ-02",
-    "TP-13",
-    "DW7-L40",
-)
 def test_ck_setup3_16_17_45_63_65_68_90_setup_pages_markers_checklist_dates_breaks_and_leagues(
     host_page, smoke, screenshot
 ):

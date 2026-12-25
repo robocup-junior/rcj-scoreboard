@@ -7,18 +7,38 @@ server until Save. A save changes only what changed, so the checklist's version
 already recorded keep the version they were made against.
 """
 
+import math
+
 from django import forms
 from django.db import transaction
 from django.forms import formset_factory
+from django.utils.text import slugify
 
 from core.concurrency import posted_token_matches, snapshot_token
 from core.ids import parse_pk
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 from inspection import photo_slots as slots_lib
-from inspection.checklists import ADDABLE_KINDS, _free_name, add_item, parse_limit, update_item
+from inspection.checklists import _free_name
 from inspection.models import ChecklistItem
 
 CONTROL = {"class": "form-control form-control-sm"}
+
+#: The kinds a new item can have; the others come only from the library.
+ADDABLE_KINDS = (
+    (ChecklistItem.Kind.BOOL, "Yes / no"),
+    (ChecklistItem.Kind.NUMBER, "Number"),
+    (ChecklistItem.Kind.NOTICE, "Notice for the team"),
+)
+
+
+def _item_key(checklist, label: str) -> str:
+    """The key of a new item: the label as a slug, numbered when the checklist has it."""
+    base = (slugify(label).replace("-", "_") or "item")[:50]
+    taken = set(checklist.items.values_list("key", flat=True))
+    key, n = base, 2
+    while key in taken:
+        key, n = f"{base}_{n}", n + 1
+    return key
 
 
 class ItemForm(forms.Form):
@@ -35,7 +55,7 @@ class ItemForm(forms.Form):
         choices=ADDABLE_KINDS,
         initial=ChecklistItem.Kind.BOOL,
         required=False,
-        widget=PickList(single=True, label="Kind", submit=False),
+        widget=PickOne("Kind", submit=False),
     )
     rule = forms.CharField(
         max_length=200,
@@ -72,10 +92,28 @@ class ItemForm(forms.Form):
         return label
 
     def clean_limit(self):
+        raw = self.cleaned_data["limit"]
+        if not raw:
+            return None
         try:
-            return parse_limit(self.cleaned_data.get("limit"))
-        except ValueError as exc:
-            raise forms.ValidationError(str(exc)) from None
+            limit = float(raw)
+        except ValueError:
+            limit = math.nan
+        # "nan" and "1e999" are floats, but no JSON a version can store.
+        if not math.isfinite(limit):
+            raise forms.ValidationError("A limit is a number.")
+        return limit
+
+    def save_to(self, item) -> None:
+        """Write the row to ``item``, only what its kind has."""
+        data = self.cleaned_data
+        item.label = data["label"]
+        item.active = data["active"]
+        if item.kind != ChecklistItem.Kind.NOTICE:
+            item.rule = data["rule"]
+        if item.kind in (ChecklistItem.Kind.NUMBER, ChecklistItem.Kind.BATTERY):
+            item.unit, item.limit = data["unit"], data["limit"]
+        item.save()
 
 
 ItemFormSet = formset_factory(ItemForm, extra=0, can_delete=True, can_delete_extra=True)
@@ -208,48 +246,33 @@ class ChecklistEditor:
         if changed:
             checklist.save(update_fields=changed)
         order = []
-        forms = sorted(
-            enumerate(self.formset.forms),
-            key=lambda pair: (self._position(pair[1]), pair[0]),
-        )
-        for _, form in forms:
-            pk = self._pk(form)
-            deleted = self.formset.can_delete and self.formset._should_delete_form(form)
-            if deleted:
-                if pk in self.by_pk:
-                    self.by_pk[pk].delete()
+        for form in self._in_order(self.formset):
+            item = self.by_pk.get(self._pk(form))
+            if self._removed(form):
+                if item is not None:
+                    item.delete()
                 continue
-            if not form.has_changed() and pk is None:
-                continue
-            data = form.cleaned_data
-            if pk is not None:
-                item = self.by_pk[pk]
-                if form.has_changed():
-                    update_item(
-                        item,
-                        label=data["label"],
-                        rule=data["rule"],
-                        unit=data["unit"],
-                        limit=data["limit"],
-                        active=data["active"],
+            if form.has_changed():
+                if item is None:
+                    item = ChecklistItem(
+                        checklist=checklist,
+                        key=_item_key(checklist, form.cleaned_data["label"]),
+                        kind=form.cleaned_data["kind"] or ChecklistItem.Kind.BOOL,
+                        position=len(order),
                     )
-            else:
-                item = add_item(
-                    checklist,
-                    label=data["label"],
-                    kind=data["kind"] or ChecklistItem.Kind.BOOL,
-                    unit=data["unit"],
-                    limit=data["limit"],
-                    rule=data["rule"],
-                )
-                if not data["active"]:
-                    item.active = False
-                    item.save(update_fields=["active"])
+                form.save_to(item)
+            elif item is None:  # an added row nobody typed in
+                continue
             order.append(item)
         for position, item in enumerate(order):
             if item.position != position:
                 item.position = position
                 item.save(update_fields=["position"])
+
+    @classmethod
+    def _in_order(cls, formset) -> list:
+        """The rows by the position posted; those without one last, as sent."""
+        return sorted(formset.forms, key=cls._position)
 
     @staticmethod
     def _position(form) -> int:
@@ -262,12 +285,8 @@ class ChecklistEditor:
     def _kept_slot_rows(self):
         """The slot rows that stay, in the order wanted: ``(posted key, cleaned data)``. A key
         the checklist does not have (a stale page, a tampered post) makes a new slot."""
-        forms = sorted(
-            enumerate(self.slot_formset.forms),
-            key=lambda pair: (self._position(pair[1]), pair[0]),
-        )
         rows, used = [], set()
-        for _, form in forms:
+        for form in self._in_order(self.slot_formset):
             data = getattr(form, "cleaned_data", None)
             if not data or "label" not in data or self._removed(form):
                 continue

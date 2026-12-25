@@ -8,9 +8,9 @@ from django.urls import reverse
 from core.models import TodoDismissal
 from core.people.todo import ALL
 from core.scopes import StaffSnapshot
+from core.setup import todo_panel
 from core.setup.todo import TodoContext
 from core.tests.factories import LeagueFactory
-from core.views.tournament import NO_LEAGUE
 
 pytestmark = pytest.mark.django_db
 
@@ -226,12 +226,10 @@ def test_the_dashboard_lists_every_league_in_one_card_and_folds_what_is_done(
     assert "Open league" not in body and "data-todo-league" not in body
     assert 'name="league"' in body and 'name="wide"' in body
 
-    import core.views.tournament as views
-
     ctx = TodoContext.load(public_tournament, staff=StaffSnapshot(everything=True))
 
     def dashboard(groups):
-        monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
+        monkeypatch.setattr(todo_panel, "tournament_todo", lambda *a, **k: groups)
         return host_client.get(_dashboard(public_tournament)).content.decode()
 
     # The list leaves the dashboard when nothing is open anywhere.
@@ -279,9 +277,7 @@ def filtered(host_client, public_tournament, monkeypatch):
         None: [*_items(ctx, None, False, 1, "wide"), volunteer],
         s1: _items(ctx, s1, False, 1, "own"),
     }
-    import core.views.tournament as views
-
-    monkeypatch.setattr(views, "tournament_todo", lambda *a, **k: groups)
+    monkeypatch.setattr(todo_panel, "tournament_todo", lambda *a, **k: groups)
 
     def get(**query):
         response = host_client.get(_dashboard(public_tournament), query)
@@ -316,10 +312,10 @@ def test_the_league_filter_keeps_the_leagues_ticked_and_the_switch_the_shared_to
         for choice in todo_filter["league_choices"]
         for value, _ in (choice[1] if isinstance(choice[1], list) else [choice])
     }
-    assert {s1, str(filtered.rl.pk), NO_LEAGUE} <= offered
+    assert {s1, str(filtered.rl.pk), todo_panel.NO_LEAGUE} <= offered
     assert str(filtered.onstage.pk) not in offered
     # No league turns the switch back on.
-    keys, todo_filter, body = filtered.get(league=NO_LEAGUE, wide="off")
+    keys, todo_filter, body = filtered.get(league=todo_panel.NO_LEAGUE, wide="off")
     assert keys == ["wide0"]
     assert todo_filter["wide_on"]
     assert 'name="wide" value="on" id="todo-wide" checked' in body

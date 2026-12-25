@@ -3,6 +3,7 @@
 import pytest
 
 from core.models import PendingToast
+from core.people.managers import managers
 from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
 from core.tests.factories import (
@@ -13,7 +14,7 @@ from core.tests.factories import (
 )
 from soccer.models import RefereeTeamConflict
 from soccer.referees import assignments
-from soccer.referees.conflict_alerts import notify_new_conflicts, referee_managers
+from soccer.referees.conflict_alerts import notify_new_conflicts
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.scheduling_helpers import eligible_referee, scheduled_match
 from tests.helpers import give_permission, permission_assignments
@@ -27,7 +28,7 @@ def _recipients_follow_soccer_management_permission(tournament, roles, active, e
         give_permission(user, tournament, role)
     permitted = Cap.REFEREES_MANAGE in staff_snapshot(user, tournament).caps(sport=Sport.SOCCER)
     assert permitted == expected
-    assert (user in referee_managers(tournament)) == expected
+    assert (user in managers(tournament, Cap.REFEREES_MANAGE, Sport.SOCCER)) == expected
 
 
 def _real_conflict_toast_excludes_rescue_only_and_foreign_managers(stage):
@@ -42,18 +43,20 @@ def _real_conflict_toast_excludes_rescue_only_and_foreign_managers(stage):
     match = scheduled_match(stage)
     referee = eligible_referee(stage.league)
     assignments.assign_referee(match, referee)
-    assert notify_new_conflicts(tournament) == 0
+    toasts = PendingToast.objects.filter(text__startswith="Referee conflict:")
+    notify_new_conflicts(tournament)
+    assert not toasts.exists()
     RefereeTeamConflict.objects.create(referee=referee, team=match.home_team)
 
-    assert notify_new_conflicts(tournament) == 2
-
-    toasts = PendingToast.objects.filter(text__startswith="Referee conflict:")
+    notify_new_conflicts(tournament)
+    assert toasts.count() == 2
     assert set(toasts.values_list("recipient_id", flat=True)) == {host.pk, soccer.pk}
     assert not toasts.filter(recipient__in=[rescue, foreign, inactive_host]).exists()
     assert all(match.home_team.name in toast.text and match.code in toast.text for toast in toasts)
-    assert notify_new_conflicts(tournament) == 0
+    notify_new_conflicts(tournament)
+    assert toasts.count() == 2
     permission_assignments(tournament, soccer).delete()
-    assert soccer not in referee_managers(tournament)
+    assert soccer not in managers(tournament, Cap.REFEREES_MANAGE, Sport.SOCCER)
 
 
 def test_conflict_alert_recipient_scope(tournament, stage):

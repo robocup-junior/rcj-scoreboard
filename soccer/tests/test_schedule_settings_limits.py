@@ -16,7 +16,9 @@ def _post(client, tournament, **extra):
         "default_match_duration_minutes": 40,
         "default_period_duration_minutes": 10,
         "default_half_time_duration_minutes": 5,
-        "conflict_rules_shown": "1",
+        "referees_per_match": 1,
+        "rest_threshold_minutes": 30,
+        "transition_minutes": 15,
         **extra,
     }
     url = reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug})

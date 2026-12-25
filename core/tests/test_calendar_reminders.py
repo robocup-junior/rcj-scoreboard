@@ -186,18 +186,20 @@ def test_the_reminders_panel_reads_previews_and_writes_each_level(
     rule = ReminderRule.objects.get(
         tournament=tournament, item_key=f"soccer.match:{world['matches'][0].pk}"
     )
-    assert reminders._before(rule.reminders) == [15]
-    assert len(reminders._at(rule.reminders)) == 1
+    assert reminders.befores(rule.reminders) == [15]
+    assert len(reminders.fixed_times(rule.reminders)) == 1
     league_rule = ReminderRule.objects.get(
         tournament=tournament, league=world["league"], category="match", item_key=""
     )
-    assert len(reminders._at(league_rule.reminders)) == 1
+    assert len(reminders.fixed_times(league_rule.reminders)) == 1
     # The panel reads them back as the rows' own datetime-local values.
     assert get(host_client, tournament, sel)["levels"][0]["at"] == [f"{day}T07:30"]
     # Add keeps the fixed times, and remove clears them.
     post(host_client, tournament, items=first, level={"type": "items"}, verb="add", rows=[10])
     rule.refresh_from_db()
-    assert 10 in reminders._before(rule.reminders) and len(reminders._at(rule.reminders)) == 1
+    assert (
+        10 in reminders.befores(rule.reminders) and len(reminders.fixed_times(rule.reminders)) == 1
+    )
     post(host_client, tournament, items=first, level={"type": "items"}, verb="remove", rows=[])
     rule.refresh_from_db()
     assert rule.reminders == []

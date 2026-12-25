@@ -1,10 +1,5 @@
 """View-layer tests for the Rescue Simulation judge scoring page
-(rescue/judging_simulation.py). These tests only exercise the view's HTTP contract.
-
-Simulation has no shared RUN_STAGE_TYPES wiring (see
-judging_simulation.py's module docstring) -- stages/maps/runs are built
-directly via factories rather than the Line/Maze-only `_run_stage`
-helper.
+(rescue/judge/simulation.py). These tests only exercise the view's HTTP contract.
 """
 
 import pytest

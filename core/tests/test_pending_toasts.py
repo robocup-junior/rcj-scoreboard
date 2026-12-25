@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.models import PendingToast
 from core.tests.factories import UserFactory
-from core.web.context_processors import _claim_pending_toasts, pending_toasts
+from core.web.toasts import _claim_pending_toasts, pending_toasts
 
 pytestmark = pytest.mark.django_db
 
@@ -61,15 +61,8 @@ def test_drain_renders_undelivered_once_in_order():
 
 def _force_bogus_level(row):
     """Simulate a legacy row written before the level CheckConstraint existed."""
-    if connection.vendor == "sqlite":
-        with connection.cursor() as cursor:
-            cursor.execute("PRAGMA ignore_check_constraints=1;")
-            cursor.execute("UPDATE core_pendingtoast SET level=%s WHERE id=%s", ["bogus", row.pk])
-            cursor.execute("PRAGMA ignore_check_constraints=0;")
-        return
-    # Postgres has no toggle, so drop the constraint; the DDL is rolled back
-    # with the test transaction. Deferred FK triggers queued by the INSERT
-    # would block ALTER TABLE, so fire them first.
+    # Drop the constraint; the DDL is rolled back with the test transaction. Deferred FK
+    # triggers queued by the INSERT would block ALTER TABLE, so fire them first.
     constraint = next(
         c for c in PendingToast._meta.constraints if c.name == "core_pendingtoast_level_in_choices"
     )
@@ -84,7 +77,7 @@ def test_unknown_level_renders_as_info_and_logs(caplog):
     user = UserFactory()
     row = toast(user, "fallback", level="warning")
     _force_bogus_level(row)
-    with caplog.at_level(logging.ERROR, logger="core.web.context_processors"):
+    with caplog.at_level(logging.ERROR, logger="core.web.toasts"):
         [message] = drain(user)
     assert message.level == message_constants.INFO
     assert str(message) == "fallback"

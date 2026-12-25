@@ -167,7 +167,11 @@ class Route:
             return (SOCCER, RESCUE)  # a team's own pages, in either sport
         if self.name == "cabinet:file":
             return (RESCUE,)  # the world's one cabinet file is a rescue team's
-        module = self.view.__module__ if self.view else ""
+        if self.view and (sport := self.callback.view_initkwargs.get("sport")) in (SOCCER, RESCUE):
+            return (sport,)  # a view the sports share, given its sport in the URLconf
+        # A ``tournament:`` page is every sport's, also when its view lives in ``soccer/``.
+        own = self.view and not self.name.startswith("tournament:")
+        module = self.view.__module__ if own else ""
         if module.startswith("soccer."):
             return (SOCCER,)
         if module.startswith("rescue."):
@@ -697,20 +701,21 @@ def url_for(route: Route, kwargs: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _declared_cap(view, method: str) -> Cap:
-    caps = view.required_caps
+def _declared_cap(route: Route, method: str) -> Cap:
+    caps = route.callback.view_initkwargs.get("required_caps", route.view.required_caps)
     if not isinstance(caps, dict):
         return caps
     return caps.get(method) or caps["GET" if method == "GET" else "POST"]
 
 
-def _declared_scope(view) -> str | None:
+def _declared_scope(route: Route) -> str | None:
     """Describe the scope the implementation resolves, solely to compare it with the pin."""
+    view = route.view
     resolves_league = (
         issubclass(view, LeagueScopedMixin)
         or view.capability_league is not CapabilityRequiredMixin.capability_league
     )
-    return "league" if resolves_league else view.capability_sport
+    return "league" if resolves_league else view(**route.callback.view_initkwargs).capability_sport
 
 
 def _scope_sport(route: Route, league_sport: str | None) -> str | None:
@@ -739,13 +744,13 @@ def route_class(route: Route) -> str:
         policy = CAPABILITIES[route.name]
         assert view.required_caps is not None, f"{route.label}: missing required_caps"
         for method in ("GET", "POST"):
-            declared = _declared_cap(view, method)
+            declared = _declared_cap(route, method)
             assert declared == policy.cap(method), (
                 f"{route.label}: {method} requires {declared!r}; "
                 f"CAPABILITIES pins {policy.cap(method)!r}"
             )
-        assert _declared_scope(view) == policy.scope, (
-            f"{route.label}: capability scope {_declared_scope(view)!r}; "
+        assert _declared_scope(route) == policy.scope, (
+            f"{route.label}: capability scope {_declared_scope(route)!r}; "
             f"CAPABILITIES pins {policy.scope!r}"
         )
         return "capability"

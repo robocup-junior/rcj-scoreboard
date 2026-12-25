@@ -13,7 +13,6 @@
   var RG = window.RuleGraph;
   if (!RG) return;
 
-  var SVG_NS = "http://www.w3.org/2000/svg";
   var W = 11; // the dot's width in px; a slot is SLOT_H tall
   var DOT_H = 11;
   var SLOT_H = 20;
@@ -38,16 +37,11 @@
     return kinds.map(function (kind) { return info(kind).label.toLowerCase(); }).join(join || " or ");
   }
 
-  function el(name, attrs) {
-    var e = document.createElementNS(SVG_NS, name);
-    Object.keys(attrs).forEach(function (key) { e.setAttribute(key, attrs[key]); });
-    return e;
-  }
 
   // The ring or the solid shape, whole; each band shows its part of it.
   function shape(height, color, solid) {
     var half = RING / 2;
-    var path = el("rect", {
+    var path = rcj.svg("rect", {
       x: half, y: half, width: W - RING, height: height - RING, rx: height === DOT_H ? (W - RING) / 2 : 4.75,
       "stroke-width": RING, stroke: color,
     });
@@ -57,17 +51,14 @@
 
   function dot(kinds, many, solid) {
     var height = many ? SLOT_H : DOT_H;
-    var box = document.createElement("span");
-    box.className = "rg-dot";
-    var svg = el("svg", { width: W, height: height, viewBox: "0 0 " + W + " " + height, "aria-hidden": "true" });
+    var box = rcj.el("span", { class: "rg-dot" });
+    var svg = rcj.svg("svg", { width: W, height: height, viewBox: "0 0 " + W + " " + height, "aria-hidden": "true" }, box);
     var band = height / kinds.length;
     kinds.forEach(function (kind, i) {
       // A nested <svg> clips to its own box: one band of the shape.
-      var part = el("svg", { x: 0, y: i * band, width: W, height: band, viewBox: "0 " + i * band + " " + W + " " + band });
-      part.appendChild(shape(height, info(kind).color, solid));
-      svg.appendChild(part);
+      rcj.svg("svg", { x: 0, y: i * band, width: W, height: band, viewBox: "0 " + i * band + " " + W + " " + band }, svg)
+        .appendChild(shape(height, info(kind).color, solid));
     });
-    box.appendChild(svg);
     return box;
   }
 

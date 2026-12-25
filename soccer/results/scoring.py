@@ -1,4 +1,4 @@
-"""Actual vs counted score (#433).
+"""Actual vs counted score.
 
 Results store the actual goals. The league's goal-difference cap only decides what a game
 counts for in the standings: the winner's tally is cut back so the margin is at most the
@@ -31,18 +31,21 @@ def tiebreak_phrase(league) -> str:
     return ", ".join(names[:-1]) + f", then {names[-1]}"
 
 
-def counted_note_context(cap: int | None, league=None) -> dict:
-    """Template context for the standings footnotes (``_cap_note.html``).
+def counted_note_context(league) -> dict:
+    """Template context for the standings footnotes (``_cap_note.html``); empty for a league
+    of another sport.
 
-    The counted-goals note is empty without a cap; the tiebreak note follows ``league``'s own
-    configured order (W-33), so the footnote and the "tie" chip name the rules that were used.
+    The counted-goals note is empty without a cap; the tiebreak note follows the league's own
+    configured order, so the footnote and the "tie" chip name the rules that were used.
     """
-    ctx = {"goal_diff_cap": None, "cap_example": "", "tie_phrase": ""}
-    if cap is not None:
-        ctx.update(goal_diff_cap=cap, cap_example=f"{cap + 5}:3 counts as {cap + 3}:3")
-    if league is not None and league.league_type == "soccer":
-        ctx["tie_phrase"] = tiebreak_phrase(league)
-    return ctx
+    if league.league_type != "soccer":
+        return {}
+    cap = league.goal_diff_cap
+    return {
+        "goal_diff_cap": cap,
+        "cap_example": "" if cap is None else f"{cap + 5}:3 counts as {cap + 3}:3",
+        "tie_phrase": tiebreak_phrase(league),
+    }
 
 
 def at_cap(home: int, away: int, cap: int | None) -> bool:
@@ -68,7 +71,7 @@ def capped_goals(match, cap: int | None):
 
 
 def cap_rule_text(cap: int) -> str:
-    """The cap rule in words: the tooltip of a "counts as" score (#433)."""
+    """The cap rule in words: the tooltip of a "counts as" score."""
     return (
         f"The league counts at most {cap} goals of difference per match in the standings, "
         "so a bigger win counts as a smaller one there. The actual score is kept."

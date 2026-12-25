@@ -8,8 +8,9 @@ import pytest
 from django.urls import reverse
 
 from core.calendar import availability
-from core.calendar.hours import TournamentHours, effective_windows, league_window, move_text
+from core.calendar.hours import TournamentHours, league_window, move_text
 from core.tests.factories import FieldFactory, LeagueFactory
+from core.tests.hours_helpers import effective_windows
 from soccer.models import FieldAvailability, FieldHoursDay
 from soccer.schedule import autoplace as scheduling
 from soccer.schedule.occupancy import _build_preload
@@ -47,7 +48,7 @@ def test_the_hours_of_a_table(tournament, day):
     other_day = day + datetime.timedelta(days=1)
     nothing = LeagueFactory(tournament=tournament)
     table = FieldFactory(tournament=tournament)
-    assert league_window(nothing, day) is None
+    assert league_window(nothing) is None
     assert effective_windows(table, day) == [], "no hours anywhere means no default"
 
     # A league without hours takes the tournament's; so does a table with no league.

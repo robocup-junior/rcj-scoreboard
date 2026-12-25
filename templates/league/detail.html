@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 
 {% block page_title %}{{ league.abbrev }} {{ league.name }} · {% endblock %}
 {% block tournament_heading %}
@@ -54,12 +55,7 @@
           <summary>+ New Rescue stage</summary>
           <div class="row-disclosure-body">
             {% for stage_type, name in rescue_stage_picks %}
-              <form method="post" action="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">
-                {% csrf_token %}
-                <input type="hidden" name="stage_type" value="{{ stage_type }}">
-                <input type="hidden" name="name" value="{{ name }}">
-                <button type="submit" class="btn btn-sm">{{ name }}</button>
-              </form>
+              {% post_button name "rescue:stage_create" tournament.slug league.abbrev stage_type=stage_type name=name css="btn btn-sm" form_css="" %}
             {% endfor %}
             <a class="btn btn-sm" href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Other stage…</a>
           </div>
@@ -165,7 +161,7 @@
                   {% endif %}
                   {% if "schedule.edit" in caps and stage.advance_state and stage.advance_state.is_eligible and stage.next_step.step != "advance" and stage.next_step.step != "swiss_round" %}
                     {# Eligible, but the to-do engine holds Advance back (too few teams): the action stays in sight, not in More. #}
-                    <a class="btn btn-sm btn-primary" data-advance-visible
+                    <a class="btn btn-sm btn-primary"
                        href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.advance_target_pk %}">Advance to {{ stage.advance_target_name }}</a>
                   {% endif %}
                   {% if stage.advance_state and stage.advance_state.reason == "source_no_results" %}
@@ -275,11 +271,7 @@
               {% endif %}
             </td>
             <td class="stack-actions" data-label="" style="text-align:right">
-              <form method="post" action="{% url 'tournament:stage_apply_suggestion' slug=tournament.slug abbrev=league.abbrev %}">
-                {% csrf_token %}
-                <input type="hidden" name="key" value="{{ suggestion.key }}">
-                <button type="submit" class="btn btn-sm{% if forloop.first %} btn-primary{% endif %}">Apply</button>
-              </form>
+              {% post_button "Apply" "tournament:stage_apply_suggestion" tournament.slug league.abbrev key=suggestion.key css="btn btn-sm{{ forloop.first|yesno:' btn-primary,' }}" form_css="" %}
             </td>
           </tr>
         {% endfor %}

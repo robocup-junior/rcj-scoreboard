@@ -34,7 +34,7 @@ def test_results_task_url_names_the_league_and_unscored_filter_and_the_page_foll
     response = host_client.get(item.url)
     assert response.status_code == 200
     assert [row.pk for row in response.context["rows"]] == [pending.pk]
-    assert response.context["filter_league"] == league.abbrev
+    assert response.context["filter_leagues"] == [league.abbrev]
     assert response.context["filter_unscored"]
     html = response.content.decode()
     assert f'data-code="{pending.code}"' in html

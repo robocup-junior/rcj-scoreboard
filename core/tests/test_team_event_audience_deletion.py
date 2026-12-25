@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from django.urls import reverse
 
-from core import audience as aud
+from core.audience import Audience, Directory
 from core.models import TeamEvent
 from core.team_events.writes import publish_events, save_team_event
 from core.tests.factories import (
@@ -59,7 +59,7 @@ def new_team(world, league=None):
 def event_for(world, values):
     event = save_team_event(
         world.tournament,
-        {**world.data, "audience": aud.from_values(values, world.tournament)},
+        {**world.data, "audience": Audience.from_values(values, Directory(world.tournament))},
         confirm=True,
     )
     publish_events(world.tournament, [event])
@@ -102,7 +102,7 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
         assert TeamEvent.objects.filter(pk=event.pk).values().get() == before, remaining
         saved = TeamEvent.objects.get(pk=event.pk)
         assert not saved.teams.exists() and not saved.leagues.exists(), remaining
-        reached = aud.resolve(world.tournament, saved.audience)
+        reached = Audience.from_json(saved.audience).reached(Directory(world.tournament))
         assert not reached.teams, remaining
         if remaining == "volunteers":
             assert reached.volunteers == {survivor.pk}
@@ -111,7 +111,10 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
         elif remaining == "person":
             assert reached.users == {survivor.pk}
         else:
-            assert f"l:volunteers:{world.surviving.pk}" in aud.to_values(saved.audience)
+            assert (
+                f"l:volunteers:{world.surviving.pk}"
+                in Audience.from_json(saved.audience).to_values()
+            )
 
 
 @pytest.mark.sweep
@@ -163,7 +166,9 @@ def test_what_survives_a_team_delete_and_what_does_not(world):
     assert event.staff_users.filter(pk=person.pk).exists()
     delete_team(world, team)
     assert TeamEvent.objects.filter(pk=event.pk).values().get() == before
-    assert aud.resolve(world.tournament, event.audience).users == {person.pk}
+    assert Audience.from_json(event.audience).reached(Directory(world.tournament)).users == {
+        person.pk
+    }
 
     # A league cascade removes the event when its team and volunteer group are both gone.
     gone = LeagueFactory(tournament=world.tournament)

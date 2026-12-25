@@ -14,10 +14,7 @@
   {% if writable %}
   <div class="d-flex flex-wrap gap-4 align-items-end">
     {% if source %}
-    <form method="post" action="{{ request.get_full_path }}" data-confirm="Replace the whole graph of {{ graph_league.abbrev }} with {{ source.name }} as the library has it now? Changes you made here are lost. Scores follow the new graph straight away." data-confirm-label="Update from library">{% csrf_token %}
-      <input type="hidden" name="action" value="update_library">
-      <button type="submit" class="btn btn-sm btn-outline-secondary">Update from library</button>
-    </form>
+    {% post_button "Update from library" action="update_library" url=request.get_full_path form_css="" confirm="Replace the whole graph of {{ graph_league.abbrev }} with {{ source.name }} as the library has it now? Changes you made here are lost. Scores follow the new graph straight away." %}
     {% endif %}
     {% if other_rows %}
     <form method="post" action="{{ request.get_full_path }}" class="d-flex flex-wrap gap-2 align-items-end" data-confirm="Replace the whole graph of {{ graph_league.abbrev }} with the chosen library graph? Changes you made here are lost. Scores follow the new graph straight away." data-confirm-label="Start from it">{% csrf_token %}

@@ -8,7 +8,7 @@ from django import forms
 from core.calendar.hours import day_label, tournament_days
 from core.concurrency import ModelForm
 from core.people.onsite_models import CheckinPoint
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 
 
 class CheckinPointForm(ModelForm):
@@ -18,7 +18,7 @@ class CheckinPointForm(ModelForm):
         empty_value=None,
         label="Day",
         help_text="For a point checked in once: the day it is on. Any day: empty.",
-        widget=PickList(single=True, label="Day"),
+        widget=PickOne("Day"),
     )
 
     class Meta:
@@ -38,8 +38,6 @@ class CheckinPointForm(ModelForm):
             ]
             if self.instance.day:
                 self.initial["day"] = self.instance.day.isoformat()
-        self.fields["daily"].widget.attrs["class"] = "form-check-input"
-        self.fields["name"].widget.attrs["class"] = "form-control"
 
     def clean_name(self):
         name = self.cleaned_data["name"].strip()

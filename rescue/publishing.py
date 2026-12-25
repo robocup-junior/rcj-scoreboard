@@ -11,10 +11,9 @@ publishing them is built.
 
 from dataclasses import dataclass
 
-from auditlog.models import LogEntry
 from django.utils import timezone
 
-from core.activity.audit import created_changes, log_bulk
+from core.activity.audit import log_created
 from core.ids import parse_pk
 from core.models import Stage
 from core.numbering import natural_name_key
@@ -51,7 +50,7 @@ def save_published_rounds(stage, round_ids) -> None:
         RescuePublishedRound(stage=stage, round_id=pk) for pk in wanted - held
     )
     # bulk_create skips auditlog: one CREATE entry per published round.
-    log_bulk(created, action=LogEntry.Action.CREATE, changes_for=created_changes)
+    log_created(created)
 
 
 def published_stages(leagues) -> dict[int, list]:
@@ -114,3 +113,9 @@ def set_overall_published(league, published: bool) -> None:
 def public_overall(league):
     """The Overall ranking rows (``rescue.ranking_overall``) while published, else ``None``."""
     return compute_overall(league).rows if overall_published(league) else None
+
+
+def published_runs(rows):
+    """The runs teams and the public may see: the runs of a draft stage are hidden (Soccer reads no
+    stage status)."""
+    return rows.exclude(stage__status=Stage.Status.DRAFT)

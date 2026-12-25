@@ -1,4 +1,4 @@
-"""Where the events of the Add events screen go (P-C16; E section 3). Pure functions over busy
+"""Where the events of the Add events screen go. Pure functions over busy
 spans: no database, no browser, so they are unit-tested directly.
 
 Three ways to place events, one per "When" choice:

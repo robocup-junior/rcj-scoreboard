@@ -14,15 +14,14 @@ from core.affiliation import (
     organization_keys,
     parse_region,
     parse_regions,
-    regions_overlap,
     regions_text,
     split_organizations,
     validate_organizations,
     validate_regions,
 )
-from core.forms.referee import RefereeCardForm
 from core.forms.team import TeamForm
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
+from soccer.referees.forms import RefereeCardForm
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -44,6 +43,7 @@ def test_organizations_are_stripped_collapsed_and_deduplicated():
 def test_matching_ignores_case_spaces_and_unicode_form_but_keeps_accents():
     decomposed = "München  Gymnasium"
     assert name_key(decomposed) == name_key("München gymnasium")
+    assert name_key("  Jonas   WEBER ") == "jonas weber"
     assert name_key("Wéber") != name_key("Weber")
     assert organization_keys(["A  b", "", "  "]) == frozenset({"a b"})
     assert normalize_organizations(["x", "X", "  "]) == ["x"]
@@ -115,14 +115,6 @@ def test_home_region_is_the_first_listed():
 
 
 @pytest.mark.sweep
-def test_regions_overlap_on_any_shared_region():
-    assert regions_overlap(["germany", "austria"], ["japan", "austria"])
-    assert not regions_overlap(["germany"], ["japan"])
-    assert not regions_overlap([], [])
-    assert not regions_overlap(["germany"], [])
-
-
-@pytest.mark.sweep
 def test_regions_text_lists_names_home_first():
     assert regions_text(["new-zealand", "germany"]) == "New Zealand, Germany"
     assert regions_text([]) == ""
@@ -172,7 +164,7 @@ def _team_form_saves_several_organizations_and_regions_home_first(league):
     team.refresh_from_db()
     assert team.organizations == ["Gymnasium Nord", "Robo Club"]
     assert team.regions == ["usa", "germany", "canada"]
-    assert team.home_region == "usa"
+    assert home_region(team.regions) == "usa"
 
 
 def _team_form_shows_stored_organizations_as_text(league):
@@ -287,7 +279,7 @@ def _referee_card_saves_several_organizations_and_regions():
     referee.refresh_from_db()
     assert referee.organizations == ["Gymnasium Nord", "Robo Club"]
     assert referee.regions == ["slovakia", "germany"]
-    assert referee.home_region == "slovakia"
+    assert home_region(referee.regions) == "slovakia"
 
 
 def _referee_card_rejects_an_unknown_region():

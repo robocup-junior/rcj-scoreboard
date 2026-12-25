@@ -1,4 +1,4 @@
-"""Apply a saved plan under the tournament lock (#382 S4).
+"""Apply a saved plan under the tournament lock.
 
 One transaction: lock the tournament (``TournamentArchived`` when it is archived, shown as a
 423), re-read each accepted match and compare its fingerprint with the draft's, re-check
@@ -11,18 +11,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F
 
-from core.activity.audit import created_changes, log_bulk
+from core.activity.audit import log_created
 from core.archive import lock_tournament
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee, Referee
 from soccer.refplan.snapshot import match_fingerprint
 from soccer.schedule import warnings as registry
-from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot, _span
-from soccer.schedule.timing import effective_match_duration
+from soccer.schedule.occupancy import _build_preload, _ref_eligible_for_slot
+from soccer.schedule.timing import effective_match_duration, match_span
 
 
 class MovesNeedConfirmation(Exception):
@@ -58,9 +57,7 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
             m.pk: m
             for m in Match.objects.select_for_update(of=("self",))
             .filter(pk__in=wanted, stage__league__tournament_id=draft.tournament_id)
-            .select_related(
-                "stage__league__tournament__schedule_template", "stage__league__schedule_overrides"
-            )
+            .with_timing()
             .order_by("pk")
         }
         rows = {}
@@ -99,7 +96,7 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
                 gone = set(plan[str(match.pk)]["remove"])
                 for row in rows.get(match.pk, []):
                     if row.referee_id not in gone:
-                        state.ref_occupancy.setdefault(row.referee_id, []).append(_span(match))
+                        state.ref_occupancy.setdefault(row.referee_id, []).append(match_span(match))
 
             accepted = []
             for match in fresh:
@@ -127,7 +124,7 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
                     continue
                 # Reserve additions only after the whole match passes its checks.
                 for add in entry["add"]:
-                    state.ref_occupancy.setdefault(add["referee"], []).append(_span(match))
+                    state.ref_occupancy.setdefault(add["referee"], []).append(match_span(match))
                 accepted.append(match)
             if len(accepted) == len(fresh):
                 break
@@ -147,7 +144,7 @@ def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> Appl
         for row in to_delete:  # one at a time: the delete signal writes the audit entry
             row.delete()
         created = MatchReferee.objects.bulk_create(to_create)
-        log_bulk(created, action=LogEntry.Action.CREATE, actor=actor, changes_for=created_changes)
+        log_created(created, actor=actor)
         changed = {r.match_id for r in to_delete} | {r.match_id for r in created}
         # ``version`` is an optimistic-lock counter, excluded from the audit trail.
         Match.objects.filter(pk__in=changed).update(version=F("version") + 1)

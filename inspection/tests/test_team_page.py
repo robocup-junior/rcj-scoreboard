@@ -10,7 +10,7 @@ from unittest import mock
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection, connections
+from django.db import connections
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -318,7 +318,8 @@ def test_conditions_are_kept_replaced_and_cleared_by_the_committee(
     assert soccer_inspector.post(clear, {"robot": 1, "clear_note": "ok"}).status_code == 403
     staff_client(client, tournament, "soccer.committee")
     assert "Clear conditions" in client.get(page_url(team)).content.decode()
-    assert client.post(clear, {"robot": 1, "clear_note": "Taped"}).status_code == 302
+    cleared = client.post(clear, {"robot": 1, "inspection": inspection.pk, "clear_note": "Taped"})
+    assert cleared.status_code == 302
     inspection.refresh_from_db()
     assert not inspection.is_open_conditional and inspection.clear_note == "Taped"
     # IN-088: the history and the saved record say Cleared, not Pass.
@@ -356,7 +357,6 @@ def test_a_league_without_points_has_no_team_page(client, tournament):
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="needs two real connections")
 def test_two_saves_of_the_same_robot_and_day_at_once_make_one_inspection(tournament, soccer):
     team = TeamFactory(league=soccer)
     RobotFactory(team=team, number=1)

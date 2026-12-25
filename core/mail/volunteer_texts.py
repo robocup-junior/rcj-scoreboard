@@ -1,4 +1,4 @@
-"""The volunteer application mail (issue #686, shape 7).
+"""The volunteer application mail.
 
 Each purpose has one saved text per tournament, created from ``VOLUNTEER_DEFAULTS`` when it is
 first needed and edited on the mail templates page. A mail is an ``OutboundEmail`` of kind
@@ -14,7 +14,6 @@ transaction commits, for a mail caused under a lock; :func:`queue` leaves it to 
 This module sits below the people code and imports none of it.
 """
 
-import logging
 from collections.abc import Callable
 
 from django.db import transaction
@@ -24,20 +23,17 @@ from django.utils import timezone
 from django.utils.text import get_text_list
 
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.texts import VOLUNTEER_DEFAULTS
-from core.mail.views import render_template, send_outbound_email
+from core.mail.sending import render_template, send_outbound_email
+from core.mail.texts import VOLUNTEER_DEFAULTS, ensure_texts
 from core.notifications.render import BaseUrlMissing, absolute_url
 from core.richtext import sanitize_host_html
 from core.site_address import answering
 
-logger = logging.getLogger(__name__)
-
 Purpose = MailTemplate.Purpose
 
-#: The purposes the volunteer flow sends.
-PURPOSES = tuple(VOLUNTEER_DEFAULTS)
-#: Those of them whose mail goes to a volunteer (an applicant, someone with a draft, someone given
-#: a role), not to approvers: the ones :func:`volunteer_mail_log` lists.
+#: The purposes of ``VOLUNTEER_DEFAULTS`` whose mail goes to a volunteer (an applicant, someone
+#: with a draft, someone given a role), not to approvers: the ones :func:`volunteer_mail_log`
+#: lists.
 VOLUNTEER_LOG_PURPOSES = (
     Purpose.APPLICATION_RECEIVED,
     Purpose.ACCEPTED,
@@ -52,27 +48,6 @@ VOLUNTEER_LOG_PURPOSES = (
 #: digest.
 VOLUNTEER_PAGE = "tournament:volunteer_form"
 DASHBOARD_PAGE = "tournament:dashboard"
-
-
-def ensure_volunteer_texts(tournament) -> dict[str, MailTemplate]:
-    """``{purpose: saved text}`` for the volunteer purposes, creating the rows the tournament
-    does not have yet. An archived tournament is read-only: there a missing text is the default,
-    unsaved."""
-    existing = {
-        t.purpose: t
-        for t in MailTemplate.objects.filter(tournament=tournament, purpose__in=PURPOSES)
-    }
-    for purpose, (name, subject, html) in VOLUNTEER_DEFAULTS.items():
-        if purpose in existing:
-            continue
-        defaults = {"name": name, "subject": subject, "html_body": html}
-        if tournament.is_archived:
-            existing[purpose] = MailTemplate(tournament=tournament, purpose=purpose, **defaults)
-        else:
-            existing[purpose], _ = MailTemplate.objects.get_or_create(
-                tournament=tournament, purpose=purpose, defaults=defaults
-            )
-    return {purpose: existing[purpose] for purpose in PURPOSES}
 
 
 def address(who) -> str:
@@ -150,7 +125,7 @@ def volunteer_mail(
 ):
     """An unsaved mail of the tournament's saved text for ``purpose``, greeting ``applicant``;
     ``${my_page_url}`` links ``page`` (``fill``: the other values :func:`compose` fills in)."""
-    text = ensure_volunteer_texts(tournament)[purpose]
+    text = ensure_texts(tournament, VOLUNTEER_DEFAULTS)[purpose]
     return compose(
         tournament,
         purpose,
@@ -242,7 +217,7 @@ def grant_mails(recipient, tournament, roles) -> list[OutboundEmail]:
             own.setdefault(role.acceptance_template_id, []).append(role)
     texts = [(group[0].acceptance_template, group) for group in own.values()]
     if plain or not roles:
-        texts.append((ensure_volunteer_texts(tournament)[Purpose.ROLE_ASSIGNED], plain))
+        texts.append((ensure_texts(tournament, VOLUNTEER_DEFAULTS)[Purpose.ROLE_ASSIGNED], plain))
     return [
         compose(
             tournament,
@@ -282,7 +257,7 @@ def acceptance_mails(person, roles) -> list[OutboundEmail]:
 
 def rejection_text(tournament) -> MailTemplate:
     """The saved ``rejected`` text, which the organizer edits before it is sent."""
-    return ensure_volunteer_texts(tournament)[Purpose.REJECTED]
+    return ensure_texts(tournament, VOLUNTEER_DEFAULTS)[Purpose.REJECTED]
 
 
 def link_draft_reminders(person) -> None:
@@ -298,7 +273,7 @@ def link_draft_reminders(person) -> None:
 def volunteer_mail_log(tournament):
     """The mail ``tournament`` sent to volunteers, newest first, whether it went out or failed:
     the application e-mails and the role e-mails, :data:`VOLUNTEER_LOG_PURPOSES`. Those who
-    manage volunteers read it; the mail to the approvers is not in it (shape 8, must-have 2), only
+    manage volunteers read it; the mail to the approvers is not in it; it is only
     in the organizers' outbox."""
     to_volunteers = Q()
     for purpose in VOLUNTEER_LOG_PURPOSES:

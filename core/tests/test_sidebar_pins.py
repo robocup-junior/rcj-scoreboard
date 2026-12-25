@@ -1,7 +1,6 @@
 """Personal tournament shortcuts use the existing preferences store."""
 
 import pytest
-from django.db import connection
 from django.urls import reverse
 
 from core.models import UserPreference
@@ -41,7 +40,6 @@ def test_bad_shortcut_not_saved(host_client, tournament):
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 @pytest.mark.parametrize("existing", [[], ["stage-9"]])
 def test_two_tabs_keep_both_shortcuts(host_client, host, tournament, existing):
     """Keep the first insert or update open until the other tab waits on its lock."""

@@ -174,32 +174,14 @@
     var box = block.querySelector("[data-photo-older-box]");
     var previous = newest.querySelector("a");
     if (previous && older) {
-      var item = doc.createElement("li");
-      item.className = "photo-item";
-      item.appendChild(previous);
-      older.insertBefore(item, older.firstChild);
+      older.prepend(rcj.el("li", { class: "photo-item" }, previous));
       box.hidden = false;
     }
     if (previous) previous.classList.remove("just-saved");
-    newest.textContent = "";
-    var link = doc.createElement("a");
-    link.href = data.url;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.className = "photo-link just-saved"; // a short highlight of the photo just saved
-    var img = doc.createElement("img");
-    img.src = data.thumb;
-    img.alt = label;
-    img.className = "photo-thumb";
-    link.appendChild(img);
-    if (data.number) {
-      var badge = doc.createElement("span");
-      badge.className = "photo-num";
-      badge.setAttribute("data-photo-number", "");
-      badge.textContent = String(data.number);
-      link.appendChild(badge);
-    }
-    newest.appendChild(link);
+    // just-saved: a short highlight of the photo just saved
+    newest.replaceChildren(rcj.el("a", { class: "photo-link just-saved", href: data.url, target: "_blank", rel: "noopener" },
+      rcj.el("img", { class: "photo-thumb", src: data.thumb, alt: label }),
+      data.number ? rcj.el("span", { class: "photo-num", "data-photo-number": true }, data.number) : null));
   }
 
   async function upload(photoForm, file, input) {
@@ -223,16 +205,9 @@
       body.delete("image");
       body.append("image", file, file.name);
       if (reduced) body.append("reduced", "1");
-      var response = await root.fetch(photoForm.action, {
-        method: "POST",
-        body: body,
-        credentials: "same-origin",
-        headers: {"X-Requested-With": "fetch", Accept: "application/json"},
-      });
-      var data = await response.json().catch(function () { return null; });
-      if (!response.ok || !data || !data.ok) {
-        throw new Error((data && data.error) || "Could not upload the photo. If your session ended, sign in again.");
-      }
+      var answer = await rcj.api.post(photoForm.action, body);
+      var data = answer.body;
+      if (!answer.ok) throw new Error(data.error || "Could not upload the photo. If your session ended, sign in again.");
       addPhoto(block, data, block.getAttribute("data-label") || "");
       changes.photoAdded();
       status.textContent = data.message;

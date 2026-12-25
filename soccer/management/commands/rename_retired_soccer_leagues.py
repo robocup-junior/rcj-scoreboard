@@ -20,8 +20,8 @@ from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.league_catalog import catalog_entry_for, is_retired_name
 from core.models import League
-from inspection.checklists import seed_checklist
-from inspection.models import ChecklistTemplate, Inspection, LeagueInspection
+from inspection.checklists import ensure_league_checklist
+from inspection.models import Inspection, LeagueInspection
 
 
 def plan_for(league):
@@ -103,12 +103,7 @@ class Command(BaseCommand):
                 league.save(update_fields=fields)
                 if any(field == "inspection checklist" for field, _old, _new in changes):
                     # Nothing was recorded, so the points can use the new league's checklist.
-                    checklist_name = f"{entry.name} checklist"
-                    checklist = ChecklistTemplate.objects.filter(
-                        tournament_id=league.tournament_id, name=checklist_name, archived=False
-                    ).first() or seed_checklist(
-                        league.tournament, entry.inspection_category, checklist_name
-                    )
+                    checklist = ensure_league_checklist(league, entry.inspection_category)
                     for point in league.inspection_points.filter(active=True):
                         point.checklist = checklist
                         point.save(update_fields=["checklist"])

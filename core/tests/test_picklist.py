@@ -12,11 +12,11 @@ from django.http import QueryDict
 from django.template.loader import render_to_string
 
 from core.forms.mail import MailComposeForm
-from core.forms.referee import RefereeCardForm
 from core.forms.team import TeamForm
 from core.models import Team
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
-from core.web.widgets import PickGroup, PickList
+from core.web.widgets import PickGroup, PickList, PickOne
+from soccer.referees.forms import RefereeCardForm
 from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
@@ -82,7 +82,7 @@ def _team_form(*, required):
             required=required,
             blank=not required,  # Django drops empty_label for a radio widget otherwise
             empty_label="None",
-            widget=PickList(single=True, group_by=lambda t: t.league.name),
+            widget=PickOne(group_by=lambda t: t.league.name),
         )
 
     return F
@@ -99,13 +99,13 @@ def _checked(widget, value):
 @pytest.mark.sweep
 def test_a_plain_single_list_without_an_empty_choice_ticks_its_first_row_like_a_select():
     choices = [("a", "A"), ("b", "B")]
-    required = PickList(single=True, choices=choices)
+    required = PickOne(choices=choices)
     required.is_required = True
     assert _checked(required, None) == ["a"]
     assert _checked(required, "b") == ["b"]  # a current value wins
-    optional = PickList(single=True, choices=choices)  # a select without a blank option, too
+    optional = PickOne(choices=choices)  # a select without a blank option, too
     assert _checked(optional, None) == ["a"]
-    empty = PickList(single=True, choices=choices, start_empty=True)
+    empty = PickOne(choices=choices, start_empty=True)
     empty.is_required = True
     assert _checked(empty, None) == [] and _checked(empty, "b") == ["b"]
 
@@ -117,7 +117,7 @@ def test_a_single_list_with_a_placeholder_choice_starts_with_nothing_ticked():
     class F(forms.Form):
         region = forms.ChoiceField(
             choices=[("", "Choose a region"), ("de", "Germany")],
-            widget=PickList(single=True, label="Region"),
+            widget=PickOne("Region"),
         )
 
     form = F()
@@ -133,7 +133,7 @@ def test_a_single_list_with_a_placeholder_choice_starts_with_nothing_ticked():
 
 @pytest.mark.sweep
 def test_a_single_list_with_a_none_row_starts_on_none_and_a_multi_list_on_nothing():
-    with_none = PickList(single=True, choices=[("", "None"), ("a", "A")])
+    with_none = PickOne(choices=[("", "None"), ("a", "A")])
     assert _checked(with_none, None) == [] or _checked(with_none, None) == [""]
     assert "a" not in _checked(with_none, None)
     assert _checked(with_none, "a") == ["a"]
@@ -181,8 +181,8 @@ def render_to_string_tag():
     )
 
 
-def test_mail_recipients_are_grouped_by_league():
-    form = MailComposeForm(teams=Team.objects.none())
+def test_mail_recipients_are_grouped_by_league(tour):
+    form = MailComposeForm(teams=Team.objects.none(), tournament=tour, scope={})
     assert isinstance(form.fields["teams"].widget, PickList)
     assert "data-picklist" in str(form["teams"])
 
@@ -259,7 +259,7 @@ def test_single_mode_is_radios_with_one_pk_and_an_optional_none_row(tour):
 
 @pytest.mark.sweep
 def test_the_forms_that_use_a_pick_list(tour):
-    from core.forms.join import VolunteerForm
+    from core.forms.join import ApplicationForm
     from core.forms.team_event import AddEventsForm, EditEventForm
     from core.models import JoinLink
     from core.tests.factories import FieldFactory
@@ -272,7 +272,8 @@ def test_the_forms_that_use_a_pick_list(tour):
 
     league = LeagueFactory(tournament=tour, name="Soccer Entry", abbrev="SE")
     TeamFactory(league=league, name="RoboRats")
-    html = str(MailComposeForm(teams=Team.objects.filter(league__tournament=tour))["teams"])
+    teams = Team.objects.filter(league__tournament=tour)
+    html = str(MailComposeForm(teams=teams, tournament=tour, scope={})["teams"])
     assert "Soccer Entry (SE)" in html and "RoboRats" in html
     html = str(TeamForm(league=league)["other_regions"])
     assert "data-picklist" in html and "<select" not in html
@@ -289,8 +290,8 @@ def test_the_forms_that_use_a_pick_list(tour):
     pitch = FieldFactory(tournament=tour, name="Field 1")
     pitch.leagues.set([league])
     FieldFactory(tournament=tour, group="room", name="Room A", short_name="Room A")
-    edit = EditEventForm(tournament=tour, leagues=[league], can_global=True, event=None)
-    add = AddEventsForm(tournament=tour, leagues=[league], can_global=True)
+    edit = EditEventForm(tournament=tour, can_global=True, event=None)
+    add = AddEventsForm(tournament=tour, can_global=True)
     for form in (edit, add):
         assert isinstance(form.fields["tables"].widget, PickList)
         html = str(form["audience"])
@@ -305,5 +306,5 @@ def test_the_forms_that_use_a_pick_list(tour):
 
     # The join link's leagues are a pick list.
     link = JoinLink.create_for(tour)
-    html = str(VolunteerForm(tournament=tour, join_link=link)["leagues"])
+    html = str(ApplicationForm(tournament=tour, join_link=link)["leagues"])
     assert "data-picklist" in html and "Soccer Entry" in html

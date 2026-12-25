@@ -9,10 +9,9 @@ import zoneinfo
 import pytest
 from auditlog.models import LogEntry
 
-from core.forms.referee import RefereeImportUploadForm
+from core.forms.csv_import import RefereeImportUploadForm
 from core.models import PersonAvailability
 from core.people.availability import save_days
-from core.referees.csv_import import COLUMNS, parse_referee_file
 from core.tests.factories import LeagueFactory, PersonFactory, TeamFactory, UserFactory
 from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import (
@@ -29,6 +28,7 @@ from core.tests.referee_import_views_helpers import (
 from core.tests.referee_import_views_helpers import vis as vis
 from soccer.models import Match, Referee
 from soccer.referees.assignments import CONFLICT_UNASSIGN_EVENT, assign_referee
+from soccer.referees.csv_import import COLUMNS, parse_referee_file
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -36,6 +36,7 @@ from soccer.tests.factories import (
     RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
+from tests.helpers import file_errors
 
 pytestmark = pytest.mark.django_db
 
@@ -56,20 +57,25 @@ def _at(tournament, hour):
 
 def test_a_refused_file_never_reaches_the_confirm(host_client, tournament, league):
     # The upload form's refusals (the view shows them like a file error); the parser's refusals
-    # are in test_referee_import_parser.
+    # are in test_referee_import_parser. A refused upload also drops the preview before it: its
+    # Import button in an older tab would import the old file.
     for kwargs, expected in (
         ({"body": b"x" * (1024 * 1024 + 1)}, "File too large"),
         ({"name": "refs.txt", "body": b"first_name,last_name\n"}, "CSV or JSON"),
     ):
         form = RefereeImportUploadForm(data={}, files={"file": _file(**kwargs)})
         assert expected in str(form.errors), expected
-    header_only = parse_referee_file(io.BytesIO(_file().read()), "refs.csv", tournament)
-    assert header_only.file_errors == ["The file has no referee rows."]
+    assert file_errors(parse_referee_file, _file(), "refs.csv", tournament) == [
+        "The file has no referee rows."
+    ]
 
+    _upload(host_client, tournament, "Old,File,,,IR,,")
+    assert _stash_key(tournament) in host_client.session
     response = _upload(host_client, tournament, body=b"first_name\nMia\n")
     assert response.status_code == 400 and b"Missing columns" in response.content
     assert _stash_key(tournament) not in host_client.session
 
+    _upload(host_client, tournament, "Old,File,,,IR,,")
     response = _upload(host_client, tournament, "Mia,Schulz,,,NOPE,,", "Tim,Roth,,,IR,,")
     assert b"1 error" in response.content
     assert b"unknown league" in response.content

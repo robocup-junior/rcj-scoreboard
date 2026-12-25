@@ -69,6 +69,8 @@ def _v1_17_grouping_finds_the_same_problems_as_comparing_every_pair(
     from itertools import combinations
 
     from core.tests.factories import StageFactory
+    from soccer.schedule.occupancy import team_clash
+    from soccer.schedule.timing import match_span, rest_gap
     from soccer.tests.factories import MatchRefereeFactory
     from soccer.tests.scheduling_helpers import eligible_referee
 
@@ -88,10 +90,17 @@ def _v1_17_grouping_finds_the_same_problems_as_comparing_every_pair(
     def summary(found):
         return [(p.kind, p.match.pk, p.other.pk if p.other else None) for p in found]
 
+    def every_pair(matches, keys_of):
+        gap = rest_gap(league)
+        return [
+            (a, b, clash)
+            for a, b in combinations(matches, 2)
+            if set(keys_of(a)) & set(keys_of(b))
+            and (clash := team_clash(match_span(a), match_span(b), gap))
+        ]
+
     grouped = summary(problems.detect(tournament))
-    monkeypatch.setattr(
-        problems, "_candidate_pairs", lambda ms: list(combinations(range(len(ms)), 2))
-    )
+    monkeypatch.setattr(problems, "_close_pairs", every_pair)
 
     assert grouped == summary(problems.detect(tournament))
     assert len(grouped) >= 3

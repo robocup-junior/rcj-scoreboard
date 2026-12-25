@@ -7,10 +7,11 @@ from django.urls import reverse
 
 from core.models import League
 from core.tests.factories import LeagueFactory, UserFactory
+from documents.library import LIBRARY
 from documents.models import Document, DocumentType
 from documents.scoring import document_max_points
 from documents.tests.factories import add_document, ensure_site_library, login_host
-from documents.types import blank_type_fields, copy_to_tournament, update_from_template
+from documents.types import blank_type_fields, update_from_template
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -132,7 +133,7 @@ def test_a_host_copies_edits_and_adds_from_library_types_and_documents_keep_thei
     assert {c.source_id for c in copies} == {poster.pk, video.pk}
     copy = copies.get(source=poster)
     assert copy.rubric == poster.rubric and copy.blocks == poster.blocks and copy.year == 2026
-    assert copy_to_tournament([poster], tournament) == [], "copying twice creates no duplicate"
+    assert LIBRARY.copy_once(poster, tournament) is None, "copying twice creates no duplicate"
     assert DocumentType.objects.filter(tournament=tournament, name=POSTER).count() == 1
 
     document = add_document(league, copy)
@@ -191,7 +192,7 @@ def test_a_committee_sees_and_files_only_types_of_its_own_sport(client, tourname
     user = UserFactory()
     give_permission(user, tournament, "rescue.committee")
     client.force_login(user)
-    (soccer_copy,) = copy_to_tournament([_site(POSTER)], tournament)
+    soccer_copy = LIBRARY.copy(_site(POSTER), tournament)
     url = reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
     html = client.get(url).content.decode()
     assert f"<td>{POSTER}</td>" not in html and f"copy of {POSTER}" not in html

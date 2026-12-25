@@ -6,8 +6,8 @@
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
     {% if person.applied_late %}<div data-late><span class="pill mute">late</span> <small class="text-muted">Sent {{ person.applied_at|date:"j M" }}.{% if tournament.volunteer_applications_close_on %} Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M" }}.{% endif %}</small></div>{% endif %}
     {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">until {{ person.hold_until|date:"j M, H:i T" }}</small></div>{% endif %}
-    {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
-    {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
+    {% if person.retraction_requested_at %}<div><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
+    {% for marker in person.application_markers %}<div><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
   </td>
   <td data-label="Wishes"><div class="stack-cell">
     {% if person.ranked_wishes %}
@@ -33,7 +33,7 @@
   </div></td>
   <td data-label="Comments">
     {% if person.comment_list or person.comment_choices %}
-      <details data-application-comments>
+      <details>
         <summary><small>{% if person.comment_list %}{{ person.comment_list|length }} comment{{ person.comment_list|length|pluralize }}{% else %}Add comment{% endif %}</small></summary>
         {% include "people/_application_comments.html" with comments=person.comment_list choices=person.comment_choices idp=person.pk %}
       </details>
@@ -52,7 +52,7 @@
       {% endif %}
     {% endif %}
     {% if person.rejection_notice %}
-      <div data-rejection-notice>
+      <div>
         <span class="pill {% if person.rejection_notice.notice_state == 'skipped' %}mute{% else %}warn{% endif %}">E-mail {% if person.rejection_notice.notice_state == "skipped" %}skipped{% else %}not sent{% endif %}</span>
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
       </div>

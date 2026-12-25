@@ -20,8 +20,7 @@ from core.models import (
 )
 from core.notifications import optin
 from core.teams import contact_kinds
-from core.teams.csv_import import MAX_ROWS
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 
 
 class PinnedParentUniqueMixin:
@@ -132,7 +131,7 @@ class TeamContactForm(forms.ModelForm):
             label="Role",
             choices=self._kind_choices(tournament),
             initial=TeamContact.Kind.MEMBER,
-            widget=PickList(single=True, label="Role", submit=False),
+            widget=PickOne("Role", submit=False),
         )
         self.needs_clear_confirmation = False
         self.fields["consent"].initial = bool(self.instance.consent_at)
@@ -365,7 +364,7 @@ class TeamEditForm(TeamForm):
         from auditlog.models import LogEntry
         from django.contrib.contenttypes.models import ContentType
 
-        from core.activity.page import involves_q
+        from core.activity.filters import involves_q
 
         return (
             LogEntry.objects.filter(
@@ -375,27 +374,6 @@ class TeamEditForm(TeamForm):
             .select_related("actor")
             .first()
         )
-
-
-class CsvUploadForm(forms.Form):
-    """Validates the upload only; the row cap is enforced by ``core.teams.csv_import.read_csv``."""
-
-    csv_file = forms.FileField(
-        label="CSV file",
-        help_text=(
-            f"UTF-8 CSV with a header row. Max 1 MB, {MAX_ROWS} lines "
-            "(a team with several contacts takes one line per contact)."
-        ),
-    )
-
-    def clean_csv_file(self):
-        f = self.cleaned_data["csv_file"]
-        if f.size > 1024 * 1024:
-            raise forms.ValidationError(
-                "File too large (max 1 MB). Got %(size)s bytes.",
-                params={"size": f.size},
-            )
-        return f
 
 
 class TeamWithdrawForm(forms.Form):

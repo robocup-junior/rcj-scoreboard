@@ -18,6 +18,7 @@ from core.tests.factories import (
     volunteer_csv,
 )
 from tests.facets import facet, run_facets
+from tests.helpers import file_errors
 
 pytestmark = pytest.mark.django_db
 
@@ -47,6 +48,11 @@ def facet_a_row_updates_the_volunteer_it_matches(tournament):
             "name when the email cell is empty",
             {"first_name": "Ada", "last_name": "Lovelace", "email": ""},
             {"first_name": "ada", "last_name": "LOVELACE"},
+        ),
+        (
+            "name whose umlauts the file writes as two code points",
+            {"first_name": "Jürgen", "last_name": "Müller", "email": ""},
+            {"first_name": "Ju\u0308rgen", "last_name": "Mu\u0308ller"},
         ),
         (
             "id, whatever the name and email now are",
@@ -314,7 +320,6 @@ def facet_the_downloadable_template_parses_against_its_own_tournament(request, t
             assert template.splitlines()[0] == ",".join(COLUMN_ORDER)
 
             parsed = parse_volunteers_csv(io.BytesIO(template.encode("utf-8")), tournament)
-            assert parsed.file_errors == []
             assert parsed.rows[0].errors == {}
             assert parsed.rows[0].action == "create"
             # The example names this tournament's league and role when it has them; without any
@@ -349,9 +354,8 @@ def vocabulary(tournament):
 
 
 def facet_nul_byte_is_a_whole_file_error(tournament):
-    parsed = parse_volunteers_csv(_csv({"first_name": "Ada\x00", "last_name": "L"}), tournament)
-    assert parsed.rows == []
-    assert "NUL" in parsed.file_errors[0]
+    upload = _csv({"first_name": "Ada\x00", "last_name": "L"})
+    assert "NUL" in file_errors(parse_volunteers_csv, upload, tournament)[0]
 
 
 def facet_name_key_keeps_first_and_last_name_apart():
@@ -360,32 +364,31 @@ def facet_name_key_keeps_first_and_last_name_apart():
 
 
 def facet_missing_columns_are_a_file_error(tournament):
-    parsed = parse_volunteers_csv(_csv(header="first_name,last_name"), tournament)
-    assert parsed.rows == []
-    assert "Missing columns" in parsed.file_errors[0]
-    assert "country" in parsed.file_errors[0]
+    upload = _csv(header="first_name,last_name")
+    (error,) = file_errors(parse_volunteers_csv, upload, tournament)
+    assert "Missing columns" in error and "country" in error
 
 
 def facet_unexpected_and_duplicate_columns_are_file_errors(tournament):
-    parsed = parse_volunteers_csv(_csv(header=f"{HEADER},shoe_size"), tournament)
-    assert parsed.file_errors == ["Unexpected columns: shoe_size"]
-
-    parsed = parse_volunteers_csv(_csv(header=f"{HEADER},country"), tournament)
-    assert parsed.file_errors == ["Duplicate column(s): country"]
+    for column, error in (
+        ("shoe_size", "Unexpected columns: shoe_size"),
+        ("country", "Duplicate column(s): country"),
+    ):
+        upload = _csv(header=f"{HEADER},{column}")
+        assert file_errors(parse_volunteers_csv, upload, tournament) == [error]
 
 
 def facet_non_utf8_file_is_rejected(tournament):
-    parsed = parse_volunteers_csv(io.BytesIO(b"\xff\xfe first_name"), tournament)
-    assert parsed.file_errors == ["File is not valid UTF-8."]
+    upload = io.BytesIO(b"\xff\xfe first_name")
+    assert file_errors(parse_volunteers_csv, upload, tournament) == ["File is not valid UTF-8."]
 
 
 def facet_row_cap_is_enforced(tournament, monkeypatch):
     rows = [{"first_name": f"A{i}", "last_name": "B"} for i in range(3)]
     with monkeypatch.context() as patch:
-        patch.setattr("core.teams.csv_import.MAX_ROWS", 2)
-        parsed = parse_volunteers_csv(_csv(*rows), tournament)
-    assert parsed.rows == []
-    assert "Too many rows (3)" in parsed.file_errors[0]
+        patch.setattr("core.importing.MAX_ROWS", 2)
+        (error,) = file_errors(parse_volunteers_csv, _csv(*rows), tournament)
+    assert "Too many rows (3)" in error
 
 
 def facet_unknown_event_points_at_the_setup_page(tournament, vocabulary):
@@ -420,14 +423,16 @@ def facet_the_template_with_formula_like_names_parses_back_to_the_same_league_an
     league = LeagueFactory(tournament=tournament, name="-Line", abbrev="LN", order=1)
     role = RoleFactory(tournament=tournament, league=league, name="Maze Judge")
     event = VolunteerEventFactory(tournament=tournament, name="@Cup", year=2024)
-    template = csv_template(tournament)
-    assert "'-Line" in template  # still guarded for spreadsheets
+    for name in ("-Line", "'-Line"):  # the second has an apostrophe of its own
+        league.name = name
+        league.save()
+        template = csv_template(tournament)
+        assert f"'{name}" in template  # still guarded for spreadsheets
 
-    parsed = parse_volunteers_csv(io.BytesIO(template.encode("utf-8")), tournament)
-    assert parsed.file_errors == []
-    assert parsed.rows[0].errors == {}
-    assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [role.pk]
-    assert parsed.rows[0].data["experience_pks"] == [event.pk]
+        parsed = parse_volunteers_csv(io.BytesIO(template.encode("utf-8")), tournament)
+        assert parsed.rows[0].errors == {}
+        assert [spec["pk"] for spec in parsed.rows[0].data["assigned_role_specs"]] == [role.pk]
+        assert parsed.rows[0].data["experience_pks"] == [event.pk]
 
 
 def facet_a_league_qualified_referee_name_is_a_row_error(tournament, vocabulary):

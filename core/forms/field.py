@@ -2,92 +2,34 @@ from django import forms
 
 from core.concurrency import ModelForm, field_tokens
 from core.fields import types as field_types
-from core.forms.team import PinnedParentUniqueMixin
-from core.models import Field, League, tournament_tz
-from core.web.widgets import PickGroup, PickList, league_label
+from core.models import Field, tournament_tz
+from core.web.widgets import PickList
+from rescue.models import RescueRun
 from soccer.models import Match
 
-ANY_LEAGUE = "any"
-LISTED_LEAGUES = "listed"
-
-# Blocking matches named in the refusal before "and N more".
-BLOCKING_MATCHES_SHOWN = 10
+# Blocking matches or runs named in the refusal before "and N more".
+BLOCKING_SHOWN = 10
 
 
-class FieldLeaguePicker(PickList):
-    """League pick list for the field form, grouped by discipline.
+class FieldForm(ModelForm):
+    """The edit card of the Fields & rooms page (``core.views.locations``), for one location.
 
-    ``first_group`` (the opening league's discipline) is listed first. Every league stays a valid
-    choice. Each checkbox carries ``data-table-type``, the league's field type.
+    ``writable_leagues`` are the leagues of the location's group the caller may pick; ``None``
+    is all of them. No league ticked means any league (``Field.usable_by``), which only a caller
+    of every league may choose. Taking a league away from a field that still has that league's
+    unplayed matches or runs is refused: those would sit on a field their own league can no
+    longer pick or see.
     """
-
-    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
-        option = super().create_option(name, value, label, selected, index, subindex, attrs)
-        table_type = getattr(getattr(value, "instance", None), "table_type", "")
-        option["attrs"]["data-table-type"] = table_type
-        return option
-
-
-def _discipline_group(league) -> PickGroup:
-    return PickGroup(League.Type(league.league_type).label)
-
-
-class FieldForm(PinnedParentUniqueMixin, ModelForm):
-    """Name, short name, table type and the leagues that play on the field.
-
-    ``scope`` picks "any league" (stored as an empty ``leagues`` set, see
-    ``Field.usable_by``) or the ticked ``leagues``. On create from a league's
-    page that league is pre-ticked. Taking a league away from a field that
-    still has that league's unplayed matches on it is refused: those matches
-    would sit on a field their own league can no longer pick or see.
-
-    ``tournament`` is the field's tournament; ``league`` the league a new field is made for, if
-    any. On create the form pre-ticks that league and every league whose ``table_type`` equals
-    the field's; an edit never changes the ticks it shows. The Fields & rooms page
-    (``core.views.locations``) saves an existing location through it.
-    """
-
-    pinned_field = "tournament"
-
-    scope = forms.ChoiceField(
-        label="Leagues that play here",
-        choices=[
-            (ANY_LEAGUE, "Any league, including leagues added later"),
-            (LISTED_LEAGUES, "Only the leagues ticked below"),
-        ],
-        widget=forms.RadioSelect,
-    )
-    leagues = forms.ModelMultipleChoiceField(
-        label="Leagues",
-        queryset=League.objects.none(),
-        widget=FieldLeaguePicker(group_by=_discipline_group, noun="leagues selected"),
-        required=False,
-    )
 
     class Meta:
         model = Field
-        fields = ["name", "short_name", "table_type", "feature_table", "is_test"]
-        widgets = {"table_type": forms.RadioSelect}
-        labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
-        }
-        help_texts = {
-            "feature_table": (
-                "The feature field: when a Swiss round is paired, its top match is "
-                "scheduled here (if it has a slot), before the other matches."
-            ),
-            "is_test": (
-                "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
-                "organizer can still put a match on it by hand, after a warning."
-            ),
-        }
+        fields = ["name", "short_name", "table_type", "feature_table", "is_test", "leagues"]
+        widgets = {"leagues": PickList}
 
     @classmethod
     def token_values(cls, obj):
         return {
-            **{name: getattr(obj, name) for name in cls.Meta.fields},
+            **{name: getattr(obj, name) for name in cls.Meta.fields if name != "leagues"},
             "leagues": sorted(league.pk for league in obj.leagues.all()),
         }
 
@@ -97,161 +39,67 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
         # whole FieldForm (and loading its choices) for each row in the calendar.
         return "|".join(field_tokens(obj, cls.token_values(obj)).values())
 
-    def __init__(self, *args, tournament=None, league=None, writable_leagues=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.writable_leagues = writable_leagues
-        if tournament is None:
-            tournament = league.tournament
-        self.tournament = tournament
-        # A new location joins the group of the league it is made for (soccer without one);
-        # only leagues playing in that group are offered.
-        if self.instance.pk is None:
-            self.instance.group = Field.group_for(league) if league else Field.Group.SOCCER
-        group = self.instance.group
-        # The choices are the tournament's field types of the group (LF-01), then Other for
-        # soccer. A POST without a type keeps the stored one. Rooms and other locations have
-        # no type.
+    def __init__(self, data, *, instance, writable_leagues):
+        super().__init__(data, instance=instance)
+        group = instance.group
         if group in Field.TYPED_GROUPS:
-            types = field_types.choices(tournament, group)
-            table_type = self.fields["table_type"] = forms.ChoiceField(
-                label=self.fields["table_type"].label,
-                initial=self.fields["table_type"].initial,
+            types = field_types.choices(instance.tournament, group)
+            names = ", ".join(name for _code, name in types)
+            # An old code with no row stays a choice, so an edit never drops it silently.
+            if instance.table_type not in dict(types):
+                types = [*types, (instance.table_type, instance.table_type)]
+            self.fields["table_type"] = forms.ChoiceField(
                 choices=types,
                 required=False,
-                widget=forms.RadioSelect,
                 error_messages={
-                    "invalid_choice": (
-                        f"Choose one of the {group} field types: "
-                        f"{', '.join(name for _code, name in types)}."
-                    )
+                    "invalid_choice": f"Choose one of the {group} field types: {names}."
                 },
             )
-            # Only a soccer league names a field type, so only soccer types tick leagues.
-            table_type.help_text = (
-                "Choosing a type on a new field ticks the leagues set to that type. "
-                "Types are edited under Field types."
-                if group == Field.Group.SOCCER
-                else "Types are edited under Field types."
-            )
-            # An old code with no row stays a choice, so an edit never drops it silently.
-            if self.instance.pk and self.instance.table_type not in dict(types):
-                table_type.choices = [
-                    *types,
-                    (self.instance.table_type, self.instance.table_type),
-                ]
         else:
             del self.fields["table_type"]
-        leagues = [
+        self.group_leagues = [
             lg
-            for lg in League.objects.filter(tournament_id=tournament.pk).order_by("order", "name")
+            for lg in instance.tournament.leagues.order_by("order", "name")
             if Field.group_for(lg) == group
         ]
-        if group == Field.Group.SOCCER:
-            self.fields["name"].help_text = "Must contain a number, e.g. 'Field 1'."
-            self.fields["short_name"].help_text = "Must contain a number, e.g. 'F1'."
-        if self.instance.pk is None:
-            self.instance.tournament = tournament
-            # A new field starts as its opening league's type (a rescue league's discipline).
-            if (
-                league is not None
-                and group in Field.TYPED_GROUPS
-                and "table_type" not in self.initial
-            ):
-                code = field_types.default_for(league)
-                if code not in dict(types) and group == Field.Group.RESCUE and types:
-                    code = types[0][0]  # the discipline's type was deleted: the first one
-                if code in dict(types):
-                    self.instance.table_type = code
-                    self.initial["table_type"] = code
-            current = self.initial_league_pks(leagues, league)
-        else:
-            current = list(self.instance.leagues.values_list("pk", flat=True))
-        # A caller who controls only some leagues can neither add a field to the others nor
-        # take it out of them: they are not offered (and a tampered POST gets "invalid choice").
-        offered = (
-            leagues
-            if writable_leagues is None
-            else [lg for lg in writable_leagues if Field.group_for(lg) == group]
-        )
-        if writable_leagues is not None:
-            self.writable_leagues = offered
-        self.all_league_pks = {lg.pk for lg in leagues}
-        self.fields["leagues"].queryset = League.objects.filter(
+        # A league the caller may not write is not offered (a tampered POST is an invalid choice).
+        offered = self.group_leagues if writable_leagues is None else writable_leagues
+        self.all_offered = len(offered) == len(self.group_leagues)
+        self.fields["leagues"].queryset = instance.tournament.leagues.filter(
             pk__in=[lg.pk for lg in offered]
         ).order_by("order", "name")
-        self.fields["leagues"].label_from_instance = league_label
-        # Without an opening league, the sport of the first league the caller may use goes
-        # first (the tournament's first league when there is none).
-        sport_leagues = list(offered) or leagues
-        sport = (
-            league.league_type
-            if league
-            else sport_leagues[0].league_type
-            if sport_leagues
-            else League.Type.SOCCER
-        )
-        self.fields["leagues"].widget.first_group = League.Type(sport).label
-        self.fields["scope"].initial = LISTED_LEAGUES if current else ANY_LEAGUE
-        self.fields["leagues"].initial = current
+
+    def clean_name(self):
+        """Names differ by more than case (a room "Stage" and a "stage" would be one place)."""
+        name = self.cleaned_data["name"]
+        same = Field.objects.filter(tournament=self.instance.tournament_id, name__iexact=name)
+        if same.exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(f"{name!r} is already in use; pick another name.")
+        return name
 
     def clean_table_type(self):
+        """A POST without a type keeps the stored one."""
         return self.cleaned_data["table_type"] or self.instance.table_type
-
-    def initial_league_pks(self, leagues, league) -> list[int]:
-        """The leagues ticked on a new field: the opening league and the ones of its type."""
-        table_type = self.instance.table_type
-        # "Other" is the non-matching catch-all: it ticks no league.
-        ticked = (
-            set()
-            if table_type == "other"
-            else {lg.pk for lg in leagues if lg.table_type and lg.table_type == table_type}
-        )
-        if league is not None:
-            ticked.add(league.pk)
-        return [lg.pk for lg in leagues if lg.pk in ticked]
 
     def clean(self):
         cleaned = super().clean()
-        scope = cleaned.get("scope")
-        leagues = cleaned.get("leagues")
-        if scope is None or leagues is None:
+        if "leagues" not in cleaned:
             return cleaned
-        # Under Any league, ticked boxes are ignored (``chosen_leagues`` stores an empty set).
-        restricted = (
-            self.writable_leagues is not None
-            and {lg.pk for lg in self.writable_leagues} != self.all_league_pks
-        )
-        if scope == ANY_LEAGUE and restricted:
-            self.add_error("scope", "A field for any league needs the fields role in every league.")
+        if not cleaned["leagues"] and not self.all_offered:
+            self.add_error(
+                "leagues", "A field for any league needs the fields role in every league."
+            )
             return cleaned
-        if scope == LISTED_LEAGUES and not leagues:
-            self.add_error("leagues", "Tick at least one league, or choose Any league.")
-        elif self.instance.pk is not None:
-            self._refuse_removal_with_pending_matches()
-            if "leagues" in self.cleaned_data:  # add_error drops it: one refusal is enough
-                self._refuse_removal_with_pending_runs()
+        before = list(self.instance.leagues.all()) or self.group_leagues
+        after = list(cleaned["leagues"]) or self.group_leagues
+        removed = [lg for lg in before if lg not in after]
+        if removed and (refusal := self._pending_matches(removed) or self._pending_runs(removed)):
+            self.add_error("leagues", refusal)
         return cleaned
 
-    def chosen_leagues(self) -> list[League]:
-        """The leagues to store: empty for Any league."""
-        if self.cleaned_data["scope"] == ANY_LEAGUE:
-            return []
-        return list(self.cleaned_data["leagues"])
-
-    def removed_leagues(self) -> list[League]:
-        """Leagues that could use the field before and can't after this edit."""
-        # No league means any league of the tournament, not only the ones the caller may pick.
-        tournament_leagues = list(League.objects.filter(pk__in=self.all_league_pks))
-        before = list(self.instance.leagues.all()) or tournament_leagues
-        after = self.chosen_leagues() or tournament_leagues
-        return [lg for lg in before if lg not in after]
-
-    def blocking_matches(self):
-        """Unplayed matches on this field whose league this edit removes."""
-        removed = self.removed_leagues()
-        if not removed:
-            return Match.objects.none()
-        return (
+    def _pending_matches(self, removed) -> str:
+        """Why the ``removed`` leagues must stay: their unplayed matches here, or ""."""
+        matches = (
             Match.objects.filter(
                 field=self.instance,
                 stage__league__in=removed,
@@ -261,34 +109,16 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
             .select_related("stage__league")
             .order_by("scheduled_start", "code")
         )
+        rows = [
+            (m.stage.league, f"{m.code} ({self._when(m.scheduled_start, 'no kickoff yet')})")
+            for m in matches
+        ]
+        return _refusal(rows, "match", "matches", "schedule")
 
-    def _refuse_removal_with_pending_matches(self):
-        matches = list(self.blocking_matches())
-        if not matches:
-            return
-        tz = tournament_tz(self.instance.tournament)
-        labels = [_match_label(m, tz) for m in matches[:BLOCKING_MATCHES_SHOWN]]
-        if len(matches) > len(labels):
-            labels.append(f"and {len(matches) - len(labels)} more")
-        abbrevs = sorted({m.stage.league.abbrev for m in matches})
-        leagues = ", ".join(abbrevs)
-        self.add_error(
-            "leagues",
-            f"{leagues} still {'has' if len(abbrevs) == 1 else 'have'} {len(matches)} "
-            f"unplayed match{'' if len(matches) == 1 else 'es'} on this field: "
-            f"{', '.join(labels)}. Move {'it' if len(matches) == 1 else 'them'} to another "
-            f"field in the schedule first, or keep {leagues} ticked.",
-        )
-
-    def blocking_runs(self):
-        """Unplayed Rescue runs on this field whose league this edit removes: the run mover
-        refuses a run on a field its league may not use (``Field.usable_by``)."""
-        from rescue.models import RescueRun
-
-        removed = self.removed_leagues()
-        if not removed:
-            return RescueRun.objects.none()
-        return (
+    def _pending_runs(self, removed) -> str:
+        """The same for unplayed Rescue runs: the run mover refuses a run on a field its league
+        may not use."""
+        runs = (
             RescueRun.objects.filter(
                 field=self.instance,
                 stage__league__in=removed,
@@ -297,42 +127,35 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
             .select_related("stage__league", "team")
             .order_by("start_time", "pk")
         )
+        rows = [
+            (
+                run.stage.league,
+                f"run {run.reference} ({run.team.name if run.team_id else 'no team'}, "
+                f"{self._when(run.start_time, 'no time yet')})",
+            )
+            for run in runs
+        ]
+        return _refusal(rows, "run", "runs", "calendar")
 
-    def _refuse_removal_with_pending_runs(self):
-        runs = list(self.blocking_runs())
-        if not runs:
-            return
-        tz = tournament_tz(self.instance.tournament)
-        labels = [_run_label(run, tz) for run in runs[:BLOCKING_MATCHES_SHOWN]]
-        if len(runs) > len(labels):
-            labels.append(f"and {len(runs) - len(labels)} more")
-        abbrevs = sorted({run.stage.league.abbrev for run in runs})
-        leagues = ", ".join(abbrevs)
-        self.add_error(
-            "leagues",
-            f"{leagues} still {'has' if len(abbrevs) == 1 else 'have'} {len(runs)} "
-            f"unplayed run{'' if len(runs) == 1 else 's'} on this field: "
-            f"{', '.join(labels)}. Move {'it' if len(runs) == 1 else 'them'} to another "
-            f"field in the calendar first, or keep {leagues} ticked.",
-        )
-
-    def save(self, commit=True):
-        field = super().save(commit=commit)
-        if commit:
-            field.leagues.set(self.chosen_leagues())
-        else:
-            self.save_m2m = lambda: field.leagues.set(self.chosen_leagues())
-        return field
+    def _when(self, start, none: str) -> str:
+        if start is None:
+            return none
+        return f"{start.astimezone(tournament_tz(self.instance.tournament)):%a %-d %b %H:%M %Z}"
 
 
-def _run_label(run, tz) -> str:
-    team = run.team.name if run.team_id else "no team"
-    if run.start_time is None:
-        return f"run {run.reference} ({team}, no time yet)"
-    return f"run {run.reference} ({team}, {run.start_time.astimezone(tz):%a %-d %b %H:%M %Z})"
-
-
-def _match_label(match, tz) -> str:
-    if match.scheduled_start is None:
-        return f"{match.code} (no kickoff yet)"
-    return f"{match.code} ({match.scheduled_start.astimezone(tz):%a %-d %b %H:%M %Z})"
+def _refusal(rows, one: str, many: str, page: str) -> str:
+    """The error for ``rows`` (league, label) of matches or runs that a removed league still has
+    on the field; "" without any."""
+    if not rows:
+        return ""
+    labels = [label for _league, label in rows[:BLOCKING_SHOWN]]
+    if len(rows) > len(labels):
+        labels.append(f"and {len(rows) - len(labels)} more")
+    abbrevs = sorted({league.abbrev for league, _label in rows})
+    leagues = ", ".join(abbrevs)
+    return (
+        f"{leagues} still {'has' if len(abbrevs) == 1 else 'have'} {len(rows)} unplayed "
+        f"{one if len(rows) == 1 else many} on this field: {', '.join(labels)}. "
+        f"Move {'it' if len(rows) == 1 else 'them'} to another field in the {page} first, "
+        f"or keep {leagues} ticked."
+    )

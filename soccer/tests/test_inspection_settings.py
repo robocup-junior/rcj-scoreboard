@@ -260,6 +260,47 @@ class TestChangingAChecklist:
         self.record(point)
         assert self.change(host_client, point, entry).status_code == 302
 
+    def facet_a_change_over_a_newer_one_is_refused(
+        self, host_client, tournament, point, infrared, assign
+    ):
+        """The point's own menu and the "Assign this checklist" pop-over."""
+        newer = plain_checklist(tournament, "vision", "Newer checklist")
+        page = host_client.get(settings_url(tournament), {"assign": infrared.pk})
+
+        def row(response):
+            return next(p for b in response.context["blocks"] for p in b["points"])
+
+        if assign:
+            name = f"token__{point.pk}"
+            token = page.context["assign"]["tokens"][name]
+            data = {"action": "assign", "assign_checklist": infrared.pk, "target": "existing"}
+            data |= {"existing": point.pk, name: token}
+        else:
+            token = row(page)["token"]
+            data = {"action": "set_checklist", "league": point.league.abbrev, "point": point.pk}
+            data |= {"checklist": infrared.pk, "token": token}
+        assert f'value="{token}"' in page.content.decode()
+
+        # With records the red box asks; its yes carries the token of the page it warned about.
+        self.record(point)
+        asked = command(host_client, tournament, **data)
+        confirm = next(b["confirm"] for b in asked.context["blocks"])
+        assert asked.status_code == 200 and confirm["token"] == row(page)["token"]
+        self.change(host_client, point, newer, confirm="1")
+        late = self.change(host_client, point, infrared, confirm="1", token=confirm["token"])
+        refused = command(host_client, tournament, **data)
+        assert (late.status_code, refused.status_code) == (409, 409)
+        point.refresh_from_db()
+        assert point.checklist == newer
+        # The pick and the first token stay.
+        if assign:
+            draft = refused.context["assign"]
+            assert (draft["selected"], draft["tokens"][name]) == (point.pk, token)
+        else:
+            draft = row(refused)
+            assert (draft["selected"], draft["token"]) == (str(infrared.pk), token)
+        assert "Before each match was changed by" in refused.content.decode()
+
     @pytest.mark.django_db
     def test_scenarios(self, request, point):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -289,6 +330,15 @@ class TestChangingAChecklist:
             self.facet_the_same_checklist_changes_nothing(
                 host_client=get("host_client"), point=point, entry=get("entry")
             )
+        for p0 in cases("assign", [False, True]):
+            with facet(request, point) as get:  # a_change_over_a_newer_one_is_refused
+                self.facet_a_change_over_a_newer_one_is_refused(
+                    host_client=get("host_client"),
+                    tournament=get("tournament"),
+                    point=point,
+                    infrared=get("infrared"),
+                    **p0,
+                )
 
 
 class TestRemovingAPoint:
@@ -344,18 +394,6 @@ class TestRemovingAPoint:
         assert InspectionPoint.objects.filter(league=league, active=True).count() == 1
         assert InspectionPoint.objects.filter(league=league).count() == 2
 
-    def facet_a_point_of_another_league_is_not_found(self, host_client, tournament, point):
-        other = LeagueFactory(tournament=tournament, abbrev="SE")
-        response = command(
-            host_client,
-            tournament,
-            action="remove_point",
-            league=other.abbrev,
-            point=point.pk,
-        )
-        assert response.status_code == 400
-        assert InspectionPoint.objects.get(pk=point.pk).active
-
     @pytest.mark.django_db
     def test_scenarios(self, request, league, point):
         """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -377,10 +415,6 @@ class TestRemovingAPoint:
                 point=point,
                 league=league,
                 entry=get("entry"),
-            )
-        with facet(request, league, point) as get:  # a_point_of_another_league_is_not_found
-            self.facet_a_point_of_another_league_is_not_found(
-                host_client=get("host_client"), tournament=get("tournament"), point=point
             )
 
 

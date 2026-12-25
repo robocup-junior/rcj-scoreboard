@@ -1,6 +1,6 @@
-"""People running events: a host records an account's consent to schedule emails (#435, #184).
+"""People running events: a host records an account's consent to schedule emails.
 
-Volunteer and staff accounts are a #184 audience. They can switch their own emails on from
+Volunteers and staff with an account can switch their own emails on from
 the tournament page; here a host records that one agreed (who, when, how are on the audited
 opt-in) and the person gets the one welcome mail with the unsubscribe link.
 """

@@ -14,7 +14,7 @@ from core.tests.autoplace_views_helpers import ready_stage as ready_stage
 from core.tests.factories import StageFactory, UserFactory
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.schedule.report import UnplacedReason
-from soccer.views.autoplace import _UNPLACED_REASON_LABELS, _unplaced_detail_text, build_plan
+from soccer.views.autoplace import _UNPLACED_REASON_LABELS, build_plan
 from tests.audit_guard import unlogged_writes
 from tests.helpers import give_permission
 
@@ -26,7 +26,6 @@ LABELS = [
     "Stage has matches",
     "Schedule template configured",
     "Automatic scheduling enabled",
-    "Timezone valid",
     "Field hours present",
     "Referee availability present",
 ]
@@ -78,11 +77,11 @@ class TestConfirmPage:
         assert "Add field hours" in body
         assert "disabled" in body
 
-        _break_timezone(frozen_stage)
+        _disable_autoplace(frozen_stage)
         tournament = frozen_stage.league.tournament
         committee = UserFactory()
         give_permission(committee, tournament, "soccer.committee")
-        edit_url = reverse("tournament:edit", kwargs={"slug": tournament.slug})
+        settings_url = reverse("tournament:schedule_settings", kwargs={"slug": tournament.slug})
         fields_url = reverse("tournament:locations", kwargs={"slug": tournament.slug})
         fields_url += "?sport=soccer"
 
@@ -92,10 +91,10 @@ class TestConfirmPage:
         body = response.content.decode()
 
         assert response.status_code == 200
-        assert edit_url in host_body and fields_url in host_body
+        assert settings_url in host_body and fields_url in host_body
         # The fix link is a hint for the committee (its sidebar still links Fields & rooms).
-        assert edit_url not in body and f'href="{fields_url}">Add field hours' not in body
-        assert "Ask an organizer to edit tournament settings." in body
+        assert settings_url not in body and f'href="{fields_url}">Add field hours' not in body
+        assert "Ask an organizer to edit schedule settings." in body
         assert "Ask an organizer to add field hours." in body
         # The committee manages referees itself, so that fix stays a link.
         assert "Add referees</a>" in body
@@ -110,11 +109,6 @@ def _disable_autoplace(stage):
     template = stage.league.tournament.schedule_template
     template.autoplace_enabled = False
     template.save()
-
-
-def _break_timezone(stage):
-    stage.league.tournament.timezone = "Not/A/Real/Zone"
-    stage.league.tournament.save()
 
 
 def _drop_referees(stage):
@@ -137,13 +131,6 @@ _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "p
             _disable_autoplace,
             ("tournament:schedule_settings", ("slug",)),
             True,
-        ),
-        pytest.param(
-            "Timezone valid",
-            _break_timezone,
-            ("tournament:edit", ("slug",)),
-            False,
-            marks=pytest.mark.sweep,
         ),
         (
             "Field hours present",
@@ -258,18 +245,6 @@ class TestRefereeRule:
         match = Match.objects.get(stage=ready_stage)
         assert match.scheduled_start is not None
         assert match.match_referees.count() == 0
-
-
-def test_insufficient_referee_detail_names_field_and_slot():
-    detail = {
-        "available": 0,
-        "required": 1,
-        "attempted_start_iso": "2026-04-25T14:00:00+02:00",
-        "attempted_field_name": "Field 1",
-    }
-    reason = UnplacedReason.INSUFFICIENT_REFEREES.value
-    assert _unplaced_detail_text(reason, detail) == "0 of 1 needed at Field 1 · 2026-04-25 14:00"
-    assert _unplaced_detail_text(UnplacedReason.NO_VALID_SLOT.value, detail) == ""
 
 
 @pytest.mark.sweep

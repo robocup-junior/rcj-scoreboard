@@ -58,7 +58,7 @@
     {% endif %}
 
     {% if s.past_conditions %}
-      <details class="row-disclosure mb-3" data-past-conditions>
+      <details class="row-disclosure mb-3">
         <summary>Past conditions ({{ s.past_conditions|length }})</summary>
         <ul class="mb-0">
           {% for condition in s.past_conditions %}
@@ -73,7 +73,7 @@
       <div class="insp-occasions" role="group" aria-label="{{ s.occasion_title }}">
         <strong>{{ s.occasion_title }}</strong>
         {% for occasion in s.occasions %}
-          <span data-occasion="{{ occasion.key }}">{{ occasion.label }}</span>
+          <span>{{ occasion.label }}</span>
           <a class="btn btn-sm {% if forloop.first %}btn-primary{% else %}btn-outline-primary{% endif %}" aria-label="{{ s.occasion_action }}: {{ occasion.label }}" href="{{ s.occasion_url }}&amp;occasion={{ occasion.key|urlencode }}">{{ s.occasion_action }}</a>
         {% endfor %}
         <span class="muted small">All times in {{ tournament.timezone }}.</span>

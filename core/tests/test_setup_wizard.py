@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core.models import League
 from core.roles import ROLES
-from core.setup import setup_templates, wizard
+from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
 from tests.helpers import unchanged_post
@@ -31,7 +31,7 @@ def _fresh(tournament):
 @pytest.fixture
 def started(tournament):
     """A tournament with a wizard, at the Leagues step, as the create page leaves it."""
-    apply_template(tournament, setup_templates.load("rcj-standard"))
+    apply_template(tournament)
     wizard.enable(tournament, steps={"basics": wizard.DONE})
     wizard.go(tournament, wizard.Position("leagues"))
     return tournament
@@ -178,7 +178,9 @@ def test_back_skip_and_continue_move_the_cursor_and_skipping_never_blocks(host_c
         response = _move(host_client, started, "skip", step=_fresh(started).setup_wizard["current"])
         assert response.status_code == 302
     assert wizard.position(_fresh(started)).step == wizard.LAST
-    assert len(wizard.pending(_fresh(started))) == 1  # the last step itself
+    assert set(_fresh(started).setup_wizard["steps"]) - {"review"} == {
+        step.key for step in wizard.STEPS if step.key != wizard.LAST
+    }
     # The last step finishes setup and lands on the dashboard to-dos.
     html = host_client.get(_url("setup_modules", started)).content.decode()
     assert "Finish setup" in html

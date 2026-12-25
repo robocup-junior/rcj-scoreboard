@@ -1,4 +1,4 @@
-"""The setup wizard (#310, redesigned 2026-11-04): a guide that runs inside the normal app.
+"""The setup wizard: a guide that runs inside the normal app.
 
 The wizard is not a set of pages of its own. Each step names an ordinary app page (the tournament
 edit page, the league picker, a league's settings, ...); a bar at the top of those pages carries
@@ -7,7 +7,7 @@ the progress and Back, Skip and Continue. What the wizard remembers lives on the
 
     {"enabled": true, "closed": false, "current": "leagues", "league": "", "steps": {"basics": "done"}}
 
-* ``enabled``: the tournament has a wizard (set when it is created; older ones have none).
+* ``enabled``: the tournament has a wizard (set when it is created).
 * ``closed``: the bar was closed; the dashboard banner and the sidebar badge stay until every
   step is done or skipped.
 * ``current`` and ``league``: the cursor. The league-settings step walks the league pages one
@@ -36,7 +36,7 @@ class Step:
     #: Names of the app pages this step opens (url names without the namespace) that count as
     #: "on the step" for the bar; the first is where the step goes.
     pages: tuple[str, ...] = ()
-    #: Steps this one makes no sense without (S25).
+    #: Steps this one makes no sense without.
     needs: tuple[str, ...] = ()
     #: The sidebar item whose page the step is, for the pill's tooltip.
     side: str = ""
@@ -171,16 +171,8 @@ def status(tournament, key: str) -> str:
     return state(tournament).get("steps", {}).get(key, "")
 
 
-def pending(tournament) -> list[Step]:
-    """The steps neither done nor skipped: what the banner and the sidebar badge count."""
-    if not enabled(tournament):
-        return []
-    done = state(tournament).get("steps", {})
-    return [step for step in STEPS if step.key not in done]
-
-
 def open_count(tournament) -> int:
-    """The setup steps still open: not done, a skipped one included (S25). Every step counts.
+    """The setup steps still open: not done, a skipped one included. Every step counts.
     The one count the dashboard banner, the sidebar badge and the to-do list share
     (``todo_items`` lists exactly these steps)."""
     if not enabled(tournament):
@@ -258,8 +250,7 @@ def label(pos: Position) -> str:
 
 
 def page_url(tournament, pos: Position) -> str:
-    """Where a position goes: the step's normal page, or the wizard's own page for a step
-    that has none yet."""
+    """Where a position goes: the step's page (the dashboard for the walk of no league)."""
     slug = tournament.slug
     step = BY_KEY[pos.step]
     if step.key == WALK:
@@ -294,7 +285,7 @@ def _save(tournament, data: dict) -> None:
 def _fresh_state(tournament) -> dict:
     """The stored wizard state, read again under a row lock: the in-memory tournament may be
     older than the row (another tab saved since the page loaded), and a change must build on
-    what is stored (V5-15)."""
+    what is stored."""
     from django.db import transaction
 
     from core.models import Tournament
@@ -311,7 +302,7 @@ def _fresh_state(tournament) -> dict:
     return stored if isinstance(stored, dict) else {}
 
 
-def _update(tournament, **changes) -> dict:
+def _update(tournament, **changes) -> None:
     data = dict(_fresh_state(tournament))
     steps = dict(data.get("steps", {}))
     for key, value in changes.pop("steps", {}).items():
@@ -322,7 +313,6 @@ def _update(tournament, **changes) -> dict:
     data["steps"] = steps
     data.update(changes)
     _save(tournament, data)
-    return data
 
 
 def enable(tournament, *, steps: dict | None = None) -> None:
@@ -334,7 +324,7 @@ def enable(tournament, *, steps: dict | None = None) -> None:
         "league": "",
         "steps": dict(steps or {}),
     }
-    series = series_meta(tournament)  # a copied setup brings its group-phase counts (V5-18)
+    series = series_meta(tournament)  # a copied setup brings its group-phase counts
     if series:
         data["series"] = series
     _save(tournament, data)
@@ -355,15 +345,14 @@ def close(tournament) -> None:
     _update(tournament, closed=True)
 
 
-def advance(tournament, *, mark_done: bool = True) -> Position:
+def advance(tournament) -> Position:
     """Continue: on to the next league of the walk, else mark the step done and go to the next
     step. At the last step, stays there."""
     here = normalized(tournament, position(tournament))
     _, nxt = neighbours(tournament, here)
     if nxt is not None and nxt.step == here.step:
         return go(tournament, nxt)
-    if mark_done:
-        mark(tournament, here.step, DONE)
+    mark(tournament, here.step, DONE)
     nxt = next_step_position(tournament, here.step)
     return go(tournament, nxt or here)
 
@@ -410,7 +399,7 @@ def _is_host_request(request, tournament) -> bool:
     return cache[tournament.pk]
 
 
-def step_for_page(view_name: str | None, kwargs: dict | None = None) -> str | None:
+def step_for_page(view_name: str | None) -> str | None:
     """The step whose page ``view_name`` is, if any."""
     full = view_name or ""
     name = full.removeprefix("tournament:")
@@ -425,7 +414,7 @@ def finish(tournament) -> None:
     _update(tournament, steps={LAST: DONE}, closed=True)
 
 
-# Per-league setup to-dos a wizard step covers (S20): the league item's last key part, and the
+# Per-league setup to-dos a wizard step covers: the league item's last key part, and the
 # step that does the same job for every league at once.
 COVERED_LEAGUE_TODOS = {"teams": "teams", "plan": "stages"}
 
@@ -445,8 +434,8 @@ def covers_league_item(tournament, key: str) -> bool:
 
 
 def todo_items(ctx):
-    """The wizard's steps as tournament-wide to-do items (S20): open until the step is done,
-    so a skipped step's to-do stays open (S25).
+    """The wizard's steps as tournament-wide to-do items: open until the step is done,
+    so a skipped step's to-do stays open.
 
     Reads only the tournament row, so it costs no query. ``ctx`` is a ``core.setup.todo.TodoContext``.
     """

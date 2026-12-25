@@ -8,8 +8,8 @@ import pytest
 
 from core.models import TeamEvent
 from core.tests.factories import TeamFactory, TournamentFactory
-from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
+from rescue.schedule_plan import calendar_fit
 from rescue.tests.factories import RescueFieldFactory
 from rescue.tests.views_helpers import _run_stage
 from soccer.models import FieldAvailability
@@ -42,9 +42,9 @@ class Setup:
 
     def generate(self, *, fit=True, slot=SLOT):
         return generate_schedule(
-            teams=[t.name for t in self.teams],
+            teams=self.teams,
             rounds=["R1", "R2"],
-            fields=[f.name for f in self.fields],
+            fields=self.fields,
             maps=["M1", "M2"],
             slot_minutes=[slot, slot],
             break_minutes=BREAK,
@@ -58,7 +58,7 @@ world = module_world(Setup)  # the tournament, stage, teams and fields, built on
 
 
 def _overlaps(run, start, end):
-    return run.start_time < end and start < run.start_time + timedelta(minutes=SLOT)
+    return run.start < end and start < run.start + timedelta(minutes=SLOT)
 
 
 @pytest.mark.sweep
@@ -67,7 +67,7 @@ def test_runs_skip_a_league_wide_avoid_item_and_continue_after_it(world):
     s.item(s.at(9, 20), s.at(10), scheduling="avoid")
     runs = s.generate()
     assert not any(_overlaps(r, s.at(9, 20), s.at(10)) for r in runs)
-    assert any(r.start_time >= s.at(10) for r in runs)
+    assert any(r.start >= s.at(10) for r in runs)
 
 
 def test_runs_stay_inside_the_hours_of_their_field(world):
@@ -77,16 +77,16 @@ def test_runs_stay_inside_the_hours_of_their_field(world):
             field=field, date=s.tournament.start_date, starts_at=time(10), ends_at=time(14)
         )
     runs = s.generate()
-    assert min(r.start_time for r in runs) == s.at(10)
-    assert all(r.start_time + timedelta(minutes=SLOT) <= s.at(14) for r in runs)
+    assert min(r.start for r in runs) == s.at(10)
+    assert all(r.start + timedelta(minutes=SLOT) <= s.at(14) for r in runs)
 
 
 def test_a_team_in_a_timed_item_gets_no_run_during_it(world):
     s = world
     s.item(s.at(9), s.at(9, 40), kind="interview").teams.set([s.teams[0]])
     runs = s.generate()
-    assert not any(r.team_name == "A" and _overlaps(r, s.at(9), s.at(9, 40)) for r in runs)
-    assert any(r.team_name == "A" and r.start_time >= s.at(9, 40) for r in runs)
+    assert not any(r.team == s.teams[0] and _overlaps(r, s.at(9), s.at(9, 40)) for r in runs)
+    assert any(r.team == s.teams[0] and r.start >= s.at(9, 40) for r in runs)
 
 
 @pytest.mark.sweep
@@ -98,14 +98,14 @@ def test_with_nothing_on_the_calendar_the_times_are_the_plain_grid(world):
 @pytest.mark.sweep
 def test_a_round_of_twelve_minute_runs_stays_back_to_back_off_the_five_minute_grid(world):
     runs = world.generate(slot=12)
-    r1 = sorted({r.start_time for r in runs if r.round_name == "R1"})
+    r1 = sorted({r.start for r in runs if r.round == "R1"})
     assert [t.strftime("%H:%M") for t in r1] == ["09:00", "09:12"]
     # R1 ends 09:24; + 15 = 09:39, rounded up to 09:40.
     assert _round_two_start(runs).strftime("%H:%M") == "09:40"
 
 
 def _round_two_start(runs):
-    return min(r.start_time for r in runs if r.round_name == "R2")
+    return min(r.start for r in runs if r.round == "R2")
 
 
 @pytest.mark.sweep

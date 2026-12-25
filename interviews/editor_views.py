@@ -18,9 +18,11 @@ from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
+from core.web.library_views import copy_to_tournament, library_card, posted_row
 from core.web.nav import append_next, safe_next_url
+from core.web.post_actions import PostActions
 from core.web.ui import tab_list
-from documents.rubric import PostedRubric, points_line
+from documents.rubric import PostedRubric, points_line, rubric_seed, sync_rubric
 from documents.scoring import payload_max_points
 from documents.tabs import TOURNAMENT_BASE, editor_tab, save_editor
 from interviews.forms import InterviewForm, TemplateForm, audience_choices, name_taken
@@ -32,12 +34,9 @@ from interviews.hub import (
 )
 from interviews.models import InterviewTemplate
 from interviews.nav import TEMPLATES_LIST
-from interviews.rubric import sync_interview_rubric
 from interviews.templates_lib import (
-    copy_to_tournament,
+    LIBRARY,
     new_interview,
-    rubric_payload,
-    update_from_library,
 )
 
 
@@ -100,7 +99,7 @@ class EditorMixin:
     def after_form(self, saved) -> None:
         """Runs once the settings are saved, before a posted rubric is stored."""
 
-    def save(self, request):
+    def post(self, request, *args, **kwargs):
         obj = self.target()
         form = self.make_form(obj, request.POST)
         rubric = PostedRubric(request.POST)
@@ -124,16 +123,13 @@ class InterviewEditView(TournamentLockedPostMixin, EditorMixin, InterviewsScopeM
         return InterviewForm(data, instance=obj)
 
     def saved_rubric(self, obj):
-        return rubric_payload(obj)
+        return rubric_seed(obj)
 
     def store_rubric(self, saved, payload):
-        sync_interview_rubric(saved, payload)
+        sync_rubric(saved, payload)
 
     def list_url(self):
         return self.url("interviews:hub")
-
-    def locked_post(self, request, *args, **kwargs):
-        return self.save(request)
 
 
 class InterviewAddView(InterviewEditView):
@@ -195,7 +191,7 @@ class InterviewAddView(InterviewEditView):
     def after_form(self, saved):
         # The template's rubric even when the page posted none (without the builder's script).
         if saved.template and saved.template.rubric:
-            sync_interview_rubric(saved, deepcopy(saved.template.rubric))
+            sync_rubric(saved, deepcopy(saved.template.rubric))
 
     def list_url(self):
         return self.url("interviews:hub") + f"#league-{self.choice[0].pk}"
@@ -226,10 +222,10 @@ class _TournamentTemplates:
         return qs if sports is None else qs.filter(audience__in=sports)
 
     def own_templates(self):
-        return self._for_caller(InterviewTemplate.objects.filter(tournament=self.tournament))
+        return self._for_caller(LIBRARY.rows(self.tournament))
 
     def library(self):
-        return self._for_caller(InterviewTemplate.objects.filter(tournament__isnull=True))
+        return self._for_caller(LIBRARY.rows())
 
     def template(self, pk):
         found = self.own_templates().filter(pk=pk).first()
@@ -245,6 +241,7 @@ class TemplatesView(
     _TournamentTemplates,
     LeagueFilterMixin,
     TournamentLockedPostMixin,
+    PostActions,
     InterviewsTabMixin,
     TemplateView,
 ):
@@ -257,9 +254,9 @@ class TemplatesView(
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        leagues, shown_leagues, spec, state = self.filtered()
-        everything, library = self.own_templates(), self.library()
-        copies = {t.source_id: t for t in everything if t.source_id}
+        shown_leagues, spec, state = self.filtered()
+        own, library = self.own_templates(), self.library()
+        everything = own
         if self.sport:
             everything = everything.filter(audience__in=["", self.sport])
             library = library.filter(audience__in=["", self.sport])
@@ -286,32 +283,25 @@ class TemplatesView(
         values = [value for value, _ in offered]
         ctx.update(
             rows=rows,
-            library=[
-                {
-                    "template": site,
-                    "copy": copies.get(site.pk),
-                    "original_url": reverse("interviews:library_edit", kwargs={"pk": site.pk}),
-                }
-                for site in library
-            ],
+            library=library_card(
+                library,
+                own,
+                {"For": InterviewTemplate.get_audience_display},
+                copy_url=lambda copy: "",
+                original_url=lambda t: reverse("interviews:library_edit", kwargs={"pk": t.pk}),
+            ),
+            archived=self.tournament.is_archived,
             new_url=self.url("interviews:template_new"),
             new_for_choices=offered,
             new_for=self.sport if self.sport in values else values[0],
             is_site_admin=self.request.user.is_superuser,
-            **self.filter_context(leagues, spec, state, shown=len(rows), total=everything.count()),
+            **self.filter_context(spec, state, shown=len(rows), total=everything.count()),
         )
         return ctx
 
-    def locked_post(self, request, *args, **kwargs):
-        if request.POST.get("action") != "copy":
-            raise Http404
-        site = self.library().filter(pk=parse_pk(request.POST.get("template", "")) or 0).first()
-        if site is None:
-            messages.error(request, "That template is not in the library.")
-        elif copy_to_tournament(self.tournament, [site]):
-            messages.success(request, f"Copied {site.name} to this tournament.")
-        else:
-            messages.info(request, f"{site.name} is already copied to this tournament.")
+    def do_copy(self, request):
+        site = posted_row(request, "template", self.library())
+        copy_to_tournament(request, LIBRARY, site, self.tournament, "template")
         return redirect(self.list_url())
 
 
@@ -347,11 +337,11 @@ class TemplateEditView(
 
     def locked_post(self, request, *args, **kwargs):
         if request.POST.get("action") != "update_from_library":
-            return self.save(request)
+            return EditorMixin.post(self, request)
         template = self.target()
         if template.source_id is None:
             raise Http404
-        update_from_library(template)
+        LIBRARY.update(template)
         messages.success(request, f"{template.name} now matches the library version.")
         return redirect(append_next(request.path + self.sport_query(), safe_next_url(request)))
 

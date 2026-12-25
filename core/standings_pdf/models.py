@@ -19,7 +19,7 @@ class StandingsTemplate(models.Model):
         db_column="background_file",
     )
     # The uploaded PDF, only ever offered as a download, never rendered again; empty for sheets
-    # stored before #748.
+    # whose upload was not kept.
     original = models.FileField(
         upload_to=standings_path, max_length=255, blank=True, default="", db_default=""
     )

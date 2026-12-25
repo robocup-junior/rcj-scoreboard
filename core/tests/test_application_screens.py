@@ -21,11 +21,11 @@ from core.mail.volunteer_texts import acceptance_mails, rejection_text
 from core.models import RoleAssignment, RoleRequirement
 from core.people.applications import record_application
 from core.people.approval_models import ApprovalMode, PersonComment
+from core.people.approvers import Approver
 from core.people.comments import add_comment
 from core.people.drafts import save_draft
 from core.people.models import Person
 from core.people.service import permission_role
-from core.scopes import staff_snapshot
 from core.tests.factories import (
     OutboundEmailFactory,
     PersonFactory,
@@ -376,13 +376,11 @@ def _a_tab_reads_as_much_for_three_rows_as_for_one(tournament, host, host_client
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
     tournament.save(update_fields=["approval_mode"])
     decider = client_for("soccer.committee") if decision == "hold" else host_client
-    staff = staff_snapshot(host, tournament)
+    approver = Approver(host, tournament)
 
     def add_row():
         person = make_applicant(tournament=tournament)
-        add_comment(
-            person, host, staff, "Met them at the regional", PersonComment.Visibility.SHARED
-        )
+        add_comment(approver, person, "Met them at the regional", PersonComment.Visibility.SHARED)
         _decide(decider, person, decision=decision)
 
     def cost():

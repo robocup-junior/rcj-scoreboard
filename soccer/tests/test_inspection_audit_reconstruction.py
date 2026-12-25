@@ -20,7 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core.activity.page import tournament_entries
+from core.activity.filters import tournament_entries
 from core.tests.factories import TeamFactory, UserFactory
 from inspection.models import (
     ChecklistVersion,

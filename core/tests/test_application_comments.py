@@ -8,9 +8,8 @@ from django.urls import reverse
 from core.mail.models import OutboundEmail
 from core.mail.volunteer_texts import Purpose
 from core.people.approval_models import ApprovalMode, PersonComment, Side
-from core.people.approvers import viewer_rights
+from core.people.approvers import Approver
 from core.people.comments import add_comment, comment_choices, visible_comments
-from core.scopes import staff_snapshot
 from core.tests.factories import group_member, make_applicant
 from tests.helpers import make_caller
 
@@ -18,19 +17,12 @@ SHARED = PersonComment.Visibility.SHARED.value
 LOCAL, INTL = Side.LOCAL.value, Side.INTERNATIONAL.value
 
 
-def _viewer(user, applicant):
-    tournament = applicant.tournament
-    return viewer_rights(user, tournament, staff_snapshot(user, tournament), applicant)
-
-
 def _comment(applicant, author, body, visibility=SHARED):
-    return add_comment(
-        applicant, author, staff_snapshot(author, applicant.tournament), body, visibility
-    )
+    return add_comment(Approver(author, applicant.tournament), applicant, body, visibility)
 
 
 def _read(applicant, user):
-    return list(visible_comments(applicant, _viewer(user, applicant)))
+    return visible_comments(Approver(user, applicant.tournament), applicant)
 
 
 def _told(tournament, user):
@@ -70,7 +62,7 @@ class TestRegularMode:
 
     def test_there_are_no_side_comments(self, tournament, host):
         applicant = make_applicant(tournament=tournament)
-        assert comment_choices(_viewer(host, applicant), tournament) == [(SHARED, "All approvers")]
+        assert comment_choices(Approver(host, tournament), applicant) == [(SHARED, "All approvers")]
         with pytest.raises(PermissionDenied, match="shared with all"):
             _comment(applicant, host, "For us only", LOCAL)
         assert not PersonComment.objects.exists()
@@ -110,9 +102,8 @@ class TestInternationalMode:
     def test_nobody_writes_for_a_side_they_do_not_approve(self, international, host):
         applicant = make_applicant(tournament=international)
         committee = make_caller("soccer.committee", international)
-        choices = [
-            value for value, _ in comment_choices(_viewer(committee, applicant), international)
-        ]
+        approver = Approver(committee, international)
+        choices = [value for value, _ in comment_choices(approver, applicant)]
         assert choices == [SHARED, INTL]
         with pytest.raises(PermissionDenied, match="that side"):
             _comment(applicant, committee, "Not mine to write", LOCAL)

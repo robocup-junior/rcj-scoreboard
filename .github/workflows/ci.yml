@@ -62,9 +62,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       # Run the suite against Postgres (matching production, see
-      # docker-compose.portainer.yml) instead of the SQLite fallback:
-      # the select_for_update concurrency tests skip themselves on
-      # SQLite, where row locking is a documented no-op.
+      # docker-compose.portainer.yml): the migrations do not run on SQLite.
       #
       # The runner has no Docker, so `services:` and `container:` do not work. ci-postgres is part
       # of the runner image (robocup-junior/portainer-github-runner, docs/sandbox.md): it starts

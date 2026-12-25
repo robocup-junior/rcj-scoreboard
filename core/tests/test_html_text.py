@@ -41,7 +41,7 @@ def test_html_to_text_empty():
 
 @pytest.mark.sweep
 def test_send_outbound_email_derives_text_when_row_has_no_plain_body(tournament):
-    from core.mail.views import send_outbound_email
+    from core.mail.sending import send_outbound_email
 
     row = OutboundEmail.objects.create(
         tournament=tournament,

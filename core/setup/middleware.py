@@ -1,4 +1,4 @@
-"""Answers the setup wizard's background save with a verdict instead of a redirect (V5-7).
+"""Answers the setup wizard's background save with a verdict instead of a redirect.
 
 "Save and continue" posts the page's form with ``X-Requested-With: wizard``. A view that
 refuses the save redirects with an error message, and so does a session timeout (to the

@@ -233,7 +233,7 @@ def test_reconfirmation_and_a_deleted_team_leave_no_visitor_address_behind(clien
         before[kind] = LogEntry.objects.values().get(pk=entry.pk)
         assert email in before[kind]["object_repr"] and before[kind]["actor_id"] == actor.pk
         if kind == "inactive_contact":
-            assert optins.opt_out(optins_by_kind[kind])
+            optins.opt_out(optins_by_kind[kind])
         subscription = TeamFollow.objects.get(team=world.team, email=email)
         stop = reverse("core:notify_follow", args=[subscription.token])
         assert client.post(stop).status_code == 200

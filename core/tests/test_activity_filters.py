@@ -16,7 +16,7 @@ from django.urls import reverse
 
 from core.activity.audit import audit_context, import_context, log_change
 from core.activity.backfill import pending
-from core.activity.page import ActivityFilter, activity_queryset, involves_q
+from core.activity.filters import ActivityFilter, involves_q
 from core.management.commands.backfill_activity_tags import Command  # noqa: F401
 from core.models import UserPreference
 from core.tests import factories
@@ -90,7 +90,7 @@ def entry_pks(world, client, **params):
     """The lines a filter keeps (the query the page runs, without the page around it) and the
     filter itself; the page-level facets below load the page."""
     flt = ActivityFilter.from_query({k: str(v) for k, v in params.items()}, world["tournament"])
-    return {e.pk for e in activity_queryset(world["tournament"], flt)}, flt
+    return {e.pk for e in flt.entries(world["tournament"])}, flt
 
 
 def for_obj(obj):

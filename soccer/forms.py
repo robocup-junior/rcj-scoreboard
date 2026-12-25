@@ -1,9 +1,10 @@
 from django import forms
 
-from core.concurrency import TokenFormMixin
+from core.concurrency import ModelForm, TokenFormMixin
 from core.models import Team
-from core.web.widgets import PickList
-from soccer.models import Match
+from core.web.widgets import PickOne, team_league_group
+from soccer.models import Match, Module
+from soccer.models.module import normalize_mac
 
 
 class _NumericStepperWidget(forms.NumberInput):
@@ -24,12 +25,12 @@ class MatchTeamsForm(forms.Form):
     home_team = forms.ModelChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(single=True, label="Home team"),
+        widget=PickOne("Home team"),
     )
     away_team = forms.ModelChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(single=True, label="Away team"),
+        widget=PickOne("Away team"),
     )
     version = forms.IntegerField(min_value=0)
 
@@ -46,7 +47,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
     The shared edit token is the match version (``version``): a stale page is refused in
     ``clean`` and again by the conditional update, which holds no row lock. ``_post_clean`` is
     skipped so the instance stays unmutated; model invariants run against the full CAS payload
-    (``shadow_validate_match_payload``) instead.
+    (``match_writes.commit_result``) instead.
     """
 
     token_field = "version"
@@ -59,14 +60,14 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         required=False,
         widget=forms.RadioSelect,
     )
-    # Only for a result awarded by hand; empty means "from the score" (#433).
+    # Only for a result awarded by hand; empty means "from the score".
     home_points = forms.IntegerField(
         required=False, min_value=0, widget=_NumericStepperWidget(), label="Home points"
     )
     away_points = forms.IntegerField(
         required=False, min_value=0, widget=_NumericStepperWidget(), label="Away points"
     )
-    # The teams the comment is about: the committee starts a note from it only for these (#141).
+    # The teams the comment is about: the committee starts a note from it only for these.
     comment_teams = forms.TypedMultipleChoiceField(
         coerce=int,
         required=False,
@@ -81,7 +82,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             "home_goals": _NumericStepperWidget(),
             "away_goals": _NumericStepperWidget(),
             "comment": forms.Textarea(attrs={"rows": 3, "maxlength": 2000}),
-            "status": PickList(single=True, label="Status"),
+            "status": PickOne("Status"),
         }
 
     def __init__(self, *args, strict_choices=True, **kwargs):
@@ -104,7 +105,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         self._seed_awarded_points(instance)
 
     def _seed_awarded_points(self, instance):
-        """Show points that were awarded by hand, so a later edit does not reset them (#433)."""
+        """Show points that were awarded by hand, so a later edit does not reset them."""
         if (
             instance.status != Match.Status.COMPLETED
             or instance.home_goals is None
@@ -147,3 +148,44 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         if cleaned.get("comment") is not None:
             cleaned["comment"] = cleaned["comment"].strip()
         return cleaned
+
+
+class ModuleForm(ModelForm):
+    DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
+
+    class Meta:
+        model = Module
+        fields = ["mac_address", "team", "label"]
+        widgets = {
+            "team": PickOne("Team", group_by=team_league_group),
+        }
+
+    def __init__(self, *args, tournament=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tournament = tournament or (
+            self.instance.tournament if self.instance.tournament_id else None
+        )
+        # Hook for static/js/mac_scanner.js; inert on pages that do not load it.
+        self.fields["mac_address"].widget.attrs["data-mac-scan"] = True
+        team = self.fields["team"]
+        team.required = False
+        team.empty_label = "No team"
+        team.label = "Team"
+        self.fields["label"].label = "Label or robot number"
+        self.fields["mac_address"].label = "MAC address"
+        teams = Team.objects.select_related("league").order_by("league__name", "name")
+        team.queryset = (
+            teams.filter(league__tournament=self.tournament) if self.tournament else teams.none()
+        )
+
+    def clean_mac_address(self):
+        # The Upper("mac_address") functional unique constraint is invisible to
+        # ModelForm.validate_unique, so check duplicates here.
+        mac = normalize_mac(self.cleaned_data["mac_address"])
+        if self.tournament is not None:
+            duplicates = Module.objects.filter(tournament=self.tournament, mac_address=mac)
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise forms.ValidationError(self.DUPLICATE_MAC_ERROR)
+        return mac

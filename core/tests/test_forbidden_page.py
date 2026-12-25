@@ -42,7 +42,7 @@ def test_the_403_page_and_the_top_bar_name_the_account_the_missing_role_and_the_
     response = client.get(reverse("core:shortlink_list"))
     assert response.status_code == 403
     body = response.content.decode()
-    assert "Only site admins can manage short links." in body
+    assert "Only site admins can open this page." in body
     assert "To get access, ask a site admin." in body
     assert TOURNAMENT_ADVICE not in body
     assert REGION_ADVICE not in body

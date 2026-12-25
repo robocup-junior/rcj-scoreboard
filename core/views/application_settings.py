@@ -5,18 +5,16 @@ volunteers). Each change runs under the tournament lock and an archived tourname
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import linebreaksbr
 from django.views.generic import View
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, posted_token_matches
-from core.forms.application_rules import ApplicationRulesForm
-from core.forms.response_times import ResponseTimesForm
+from core.forms.applications import ApplicationRulesForm, ResponseTimesForm
 from core.ids import parse_pk
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
 from core.people.consent import (
@@ -46,22 +44,16 @@ def group_purposes() -> list[tuple[str, str]]:
     ]
 
 
-class _SettingsWrite(CapabilityRequiredMixin, View):
+class _SettingsWrite(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
     """A change posted from the Settings tab: POST only, under the tournament lock."""
 
     http_method_names = ["post"]
     done = "tournament:applications_settings"
 
-    def post(self, request, *args, **kwargs):
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                response = self._apply(request, tournament)
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
-        if response is not None:
-            return response
-        return redirect(safe_next_url(request) or self.url(self.done))
+    def locked_post(self, request, *args, **kwargs):
+        return self._apply(request, self.tournament) or redirect(
+            safe_next_url(request) or self.url(self.done)
+        )
 
 
 class ApplicationRulesView(_SettingsWrite):

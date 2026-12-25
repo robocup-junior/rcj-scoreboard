@@ -6,7 +6,7 @@ import json
 import pytest
 from django.urls import reverse
 
-from core import audience
+from core.audience import Audience, Directory
 from core.fields.locations import room
 from core.models import NotificationSettings, OutboundEmail, ReminderRule, TeamEvent
 from core.notifications import outbox
@@ -52,9 +52,9 @@ def test_private_provider_and_real_planner_match_selected_contact_count(selected
         starts_at=at(14),
         ends_at=at(14, 15),
         public=False,
-        audience=audience.from_values(
-            ["s:teams:soccer", *(f"c:soccer:{kind}" for kind in selected)], tournament
-        ),
+        audience=Audience.from_values(
+            ["s:teams:soccer", *(f"c:soccer:{kind}" for kind in selected)], Directory(tournament)
+        ).to_json(),
     )
     event.fields.set([room(tournament, "Private room")])
     event.teams.set([team])
@@ -123,7 +123,7 @@ def test_per_team_add_events_form_keeps_custom_coach_audience(host_client, tourn
         [section] = event.audience["sections"]
         assert section["teams"] == [team.pk]
         assert section["contacts"] == ["coach"]
-        reached = audience.resolve(tournament, event.audience)
+        reached = Audience.from_json(event.audience).reached(Directory(tournament))
         assert reached.contacts["coach"] == {(team.pk, f"coach{teams.index(team)}@example.test")}
         assert not reached.contacts["member"]
     publish_events(tournament, events)

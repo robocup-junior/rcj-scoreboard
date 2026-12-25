@@ -52,6 +52,5 @@
     Array.prototype.forEach.call(inputs, attach);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  init();
 })();

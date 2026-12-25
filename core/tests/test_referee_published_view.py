@@ -8,14 +8,13 @@ from django.test import Client
 from django.urls import reverse
 
 from core.ical import links
-from core.notifications.items import soccer_referee_items
 from core.tests.factories import UserFactory
 from soccer.models import MatchReferee, RefereeTeamConflict
-from soccer.publish import matches as publishing
+from soccer.publish.notices import referee_items
 from soccer.referees.conflict_alerts import NOTICE
 from soccer.tests.factories import MatchRefereeFactory, RefereeFactory
 from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
-from soccer.tests.publish_changes_helpers import publish, resave
+from soccer.tests.publish_changes_helpers import publish, publish_changes, resave
 from soccer.tests.publish_changes_helpers import world as world
 from tests.helpers import give_permission
 
@@ -77,12 +76,12 @@ def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(
     unassign(m, first)
     assert listed(my_matches(first)) == [(m.pk, "main")]
     assert listed(my_matches(second)) == []
-    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", first.pk)]
-    publishing.publish_changes(world.t)
+    assert [i.scope for i in referee_items(world.t)] == [("referee", first.pk)]
+    publish_changes(world.t)
     assert listed(my_matches(first)) == []
     assert listed(my_matches(second)) == [(m.pk, "assistant")]
     assert home_count(second) == 1
-    assert [i.scope for i in soccer_referee_items(world.t)] == [("referee", second.pk)]
+    assert [i.scope for i in referee_items(world.t)] == [("referee", second.pk)]
 
     # (A changed role shows when published: the swap above and the feed below.)
     # A conflict notice waits for the assignment to be published.
@@ -93,7 +92,7 @@ def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(
     RefereeTeamConflict.objects.create(referee=ref, team=world.mine)
     notice = NOTICE.format(code=m.code)
     assert my_matches(ref).context["conflict_notices"] == []
-    publishing.publish_changes(world.t)
+    publish_changes(world.t)
     assert my_matches(ref).context["conflict_notices"] == [notice]
 
     # The calendar feed lists the published assignments as last published.
@@ -114,7 +113,7 @@ def test_a_referee_follows_the_published_schedule_and_an_editor_the_working_one(
     row.save()
     resave(slot, hide_placeholders=True)
     assert feed(ref) == before
-    publishing.publish_changes(world.t)
+    publish_changes(world.t)
     assert feed(ref) == [
         "Referee (Assistant): Mine v Opponent to be decided (SO)",
         "Referee (Main): Mine v Rival (SO)",

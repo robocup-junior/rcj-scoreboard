@@ -8,25 +8,23 @@ from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
-from core.archive import locks_tournament
+from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.roles import Cap
 from core.scopes import can
-from core.web.picklists import league_filter_groups
-from core.web.saved_filters import (
-    FilterSpec,
-    filter_bar_context,
-    leagues_cleaner,
-    resolve_filters,
-    sport_key,
-)
+from core.web.post_actions import PostActions
 from documents.auto_assign import TARGET, apply_proposal, build_proposal
-from documents.conflicts import RULES, conflicts_of_users, save_rules, switched_off
+from documents.conflicts import (
+    RULES,
+    conflict_sentences,
+    conflicts_of_users,
+    save_rules,
+    switched_off,
+)
 from documents.coverage import (
     RemovalPreview,
     no_longer_count,
@@ -36,14 +34,6 @@ from documents.forms import ReviewAssignmentForm
 from documents.hub import DocumentsTabMixin
 from documents.models import Document, ReviewAssignment, ReviewBlock, Reviewer, ReviewOffer
 from documents.nav import REVIEWERS_LIST
-
-
-def reviewers_path(tournament, *, document=None, sport="") -> str:
-    """URL of the Reviewers tab, narrowed to ``document`` (a pk or a ``Document``)."""
-    query = {"sport": sport, "document": getattr(document, "pk", document) or ""}
-    query = {key: value for key, value in query.items() if value}
-    url = reverse("documents:reviewers", kwargs={"slug": tournament.slug})
-    return f"{url}?{urlencode(query)}" if query else url
 
 
 def assignable_documents(leagues) -> list:
@@ -56,7 +46,7 @@ def assignable_documents(leagues) -> list:
     )
 
 
-class AssignmentActions:
+class AssignmentActions(PostActions):
     """Assigning reviewers on the Reviewers tab (``ReviewersView``) by document:
     the add row (reviewers + optional teams, a conflict confirmation), remove, and the
     auto-assign preview-then-apply two-step. Saving writes one ``ReviewAssignment`` per rubric
@@ -65,7 +55,11 @@ class AssignmentActions:
     is mixed into a ``TemplateView`` (the preview renders the page)."""
 
     def _back(self, document=None):
-        return redirect(reviewers_path(self.tournament, document=document, sport=self.sport))
+        """The tab again, narrowed to ``document``."""
+        query = {"sport": self.sport, "document": document.pk if document else ""}
+        query = {key: value for key, value in query.items() if value}
+        url = self.url("documents:reviewers")
+        return redirect(f"{url}?{urlencode(query)}" if query else url)
 
     def _document(self, raw) -> Document:
         """The posted document: 404 for none, 403 for one of a league the caller does not
@@ -81,18 +75,7 @@ class AssignmentActions:
             raise PermissionDenied
         return config
 
-    def assignment_action(self, request, action):
-        """The response for a posted assignment ``action``, ``None`` for any other."""
-        handlers = {
-            "add": self._add,
-            "remove": self._remove,
-            "auto_preview": self._auto_preview,
-            "auto_apply": self._auto_apply,
-        }
-        handler = handlers.get(action)
-        return handler(request) if handler else None
-
-    def _add(self, request):
+    def do_add(self, request):
         config = self._document(request.POST.get("document"))
         form = ReviewAssignmentForm(request.POST, config=config)
         if not form.is_valid():
@@ -105,33 +88,20 @@ class AssignmentActions:
         reviewers = list(form.cleaned_data["reviewer"])
         teams = list(form.cleaned_data["team"]) or [None]
         # Conflicts of interest first, for the whole batch: one unconfirmed pair stops it.
-        confirmed_pairs = set()
-        unconfirmed = []
-        real_teams = [t for t in teams if t is not None]
-        found = conflicts_of_users([r.user for r in reviewers], self.tournament, real_teams)
-        for reviewer in reviewers:
-            for team in real_teams:
-                reasons = found[reviewer.user_id].get(team.pk, [])
-                if not reasons:
-                    continue
-                if request.POST.get("confirm_conflict") == "1":
-                    confirmed_pairs.add((reviewer.pk, team.pk))
-                else:
-                    unconfirmed.append(
-                        f"{reviewer.user.email} has a conflict of interest with {team.name} "
-                        f"({'; '.join(reasons)})"
-                    )
-        if unconfirmed:
+        users = [r.user for r in reviewers]
+        named = [team for team in teams if team is not None]
+        found = conflicts_of_users(users, self.tournament, named)
+        warnings = conflict_sentences(found, users, named, lambda user: user.email)
+        if warnings and request.POST.get("confirm_conflict") != "1":
             messages.warning(
-                request,
-                "; ".join(unconfirmed) + ". Tick the confirmation to assign them anyway.",
+                request, "; ".join(warnings) + ". Tick the confirmation to assign them anyway."
             )
             return self._back(config)
         created_count = existing = 0
         with transaction.atomic():
             for reviewer in reviewers:
                 for team in teams:
-                    confirmed = team is not None and (reviewer.pk, team.pk) in confirmed_pairs
+                    confirmed = team is not None and team.pk in found[reviewer.user_id]
                     # The confirmation is in the activity log with the assignment it allowed.
                     with audit_context(
                         additional_data={"conflict_confirmed": {"reviewer": reviewer.user.email}}
@@ -164,9 +134,7 @@ class AssignmentActions:
         elif created_count:
             messages.success(request, f"Added {created_count} assignment(s).")
         if created_count and teams == [None]:
-            found = conflicts_of_users(
-                [r.user for r in reviewers], self.tournament, config.league.teams.all()
-            )
+            found = conflicts_of_users(users, self.tournament, config.league.teams.all())
             for reviewer in reviewers:
                 skipped = len(found[reviewer.user_id])
                 if skipped:
@@ -182,7 +150,7 @@ class AssignmentActions:
             messages.info(request, f"{existing} assignment(s) already existed.")
         return self._back(config)
 
-    def _remove(self, request):
+    def do_remove(self, request):
         """Remove a reviewer from a document: the posted ``team`` (a pk, or ``all`` for the
         all-teams assignment) only, or every team when none is posted."""
         config = self._document(request.POST.get("document"))
@@ -209,12 +177,12 @@ class AssignmentActions:
             messages.info(request, "That assignment no longer exists.")
         return self._back(config)
 
-    def _auto_preview(self, request):
+    def do_auto_preview(self, request):
         """Render the page with the proposal; nothing is saved."""
         config = self._document(request.POST.get("document"))
         return self.render_to_response(self.get_context_data(proposal=build_proposal(config)))
 
-    def _auto_apply(self, request):
+    def do_auto_apply(self, request):
         """Save the auto-assignment, recomputed now: the posted page proves nothing."""
         config = self._document(request.POST.get("document"))
         if not ReviewBlock.objects.filter(document=config).exists():
@@ -240,22 +208,16 @@ class AssignmentActions:
         """The assignment half of the tab: the league and document filters, the add row for the
         chosen document, and who reviews which team in the filtered scope."""
         leagues = self.leagues()
-        mine = {league.pk for league in leagues}
-        spec = FilterSpec(
-            key=sport_key(REVIEWERS_LIST, self.sport),
-            fields={
-                "league": leagues_cleaner(self.tournament, within=mine),
-                "document": lambda raw: (
-                    raw
-                    if parse_pk(raw) is not None
-                    and Document.objects.filter(pk=parse_pk(raw), league__in=mine).exists()
-                    else None
-                ),
-            },
-            multi=frozenset({"league"}),
-            carry=("sport",),
+        spec, state = self.saved_filter(
+            REVIEWERS_LIST,
+            league=self.clean_leagues,
+            document=lambda raw: (
+                raw
+                if parse_pk(raw) is not None
+                and Document.objects.filter(pk=parse_pk(raw), league__in=leagues).exists()
+                else None
+            ),
         )
-        state = resolve_filters(self.request, self.tournament, spec)
         league_ids = {league.pk for league in state.values.get("league", [])}
         documents = assignable_documents(
             [league for league in leagues if not league_ids or league.pk in league_ids]
@@ -297,7 +259,7 @@ class AssignmentActions:
                 entry["conflict_confirmed"] |= assignment.conflict_confirmed
         rows = []
         previews = {}
-        # How many of each document the reviewers said they can review (Ruling AX).
+        # How many of each document the reviewers said they can review.
         offered = {
             (user_id, doc_id): count
             for user_id, doc_id, count in ReviewOffer.objects.filter(
@@ -318,7 +280,7 @@ class AssignmentActions:
         total = everything.values("review_block__document_id", "reviewer_id").distinct().count()
         document_labels = {str(d.pk): f"{d.league.abbrev} · {d.name}" for d in documents}
         return {
-            **filter_bar_context(
+            **self.filter_bar(
                 spec,
                 state,
                 shown=len(rows),
@@ -326,8 +288,6 @@ class AssignmentActions:
                 noun="assignment",
                 choices=(("document", "Document", document_labels),),
             ),
-            "league_groups": league_filter_groups(leagues),
-            "selected_leagues": sorted(league_ids),
             "document_choices": [("", "All documents"), *document_labels.items()],
             "documents": documents,
             "document": chosen,
@@ -340,7 +300,7 @@ class AssignmentActions:
         }
 
 
-class ReviewersView(AssignmentActions, DocumentsTabMixin, TemplateView):
+class ReviewersView(TournamentLockedPostMixin, AssignmentActions, DocumentsTabMixin, TemplateView):
     """The Reviewers tab: assignments of the document chosen with ``?league=`` and
     ``?document=``, the add row, auto-assign and the reviewer conflict rules."""
 
@@ -360,14 +320,7 @@ class ReviewersView(AssignmentActions, DocumentsTabMixin, TemplateView):
         ctx["conflict_rules"] = [(key, text, key not in off) for key, text in RULES.items()]
         return ctx
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        action = request.POST.get("action")
-        response = self.assignment_action(request, action)
-        if response is not None:
-            return response
-        if action != "rules":
-            raise Http404
+    def do_rules(self, request):
         if not self.can_set_rules:
             raise PermissionDenied
         save_rules(self.tournament, set(request.POST.getlist("rules")) & set(RULES))

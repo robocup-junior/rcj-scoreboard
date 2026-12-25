@@ -19,7 +19,7 @@ from core.models.hours import tournament_tz
 from core.people.applications import record_application
 from core.people.availability import day_picks, save_days
 from core.people.models import Person, RoleAssignment
-from core.people.service import permission_role, referee_role
+from core.people.service import permission_role, referee_role, set_status
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
@@ -30,7 +30,6 @@ from core.tests.factories import (
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
-from core.views import volunteer_form as volunteer_views
 from core.views.auth import SESSION_CHALLENGE_KEY, SESSION_NEXT_KEY
 from core.views.volunteer_form import VolunteerFormView
 from soccer.tests.factories import RefereeFactory
@@ -633,7 +632,7 @@ def facet_everyone_without_a_role_sees_it_after_the_leagues_on_a_public_tourname
     assert f'href="{link}"' in html
     assert 'class="join-qr-svg"' in html
     assert 'data-copy-target="volunteer-url"' in html
-    assert html.count("js/copy_link.js") == 1
+    assert html.count("js/page_behaviours.js") == 1
     # Signed-out spectators have no sidebar; the league cards are their way to standings.
     league_url = reverse(
         "soccer:league_standings", kwargs={"slug": public_tournament.slug, "abbrev": "IR"}
@@ -666,7 +665,7 @@ def facet_hidden_from_people_with_a_role(client_for, public_tournament):
     html = _html_TestTournamentPage(client_for("referee"), public_tournament)
     assert "Invite people" in html and 'id="volunteer-title"' not in html
     assert html.count('class="join-qr-svg"') == 1
-    assert html.count("js/copy_link.js") == 1
+    assert html.count("js/page_behaviours.js") == 1
 
 
 def facet_an_existing_volunteer_is_reused(client, volunteer, public_tournament):
@@ -712,7 +711,7 @@ def facet_an_approved_person_keeps_decision_wishes_and_referee_offer(
             leagues=[vis, ir],
             referee=False,
         )
-        volunteer_views.approve(person, decided_by=UserFactory())
+        set_status(person, "approved", by=UserFactory())
     person.refresh_from_db()
     assert (person.status, person.decided_by, person.decided_at) == (
         "approved",
@@ -772,7 +771,7 @@ def facet_the_sidebar_links_a_person_to_their_application(public_tournament, vol
             from django.test import RequestFactory
             from django.urls import resolve
 
-            from core.web.context_processors import nav
+            from core.web.shell import nav
 
             path = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
             request = RequestFactory().get(path)

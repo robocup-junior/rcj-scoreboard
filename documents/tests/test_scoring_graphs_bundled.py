@@ -185,12 +185,3 @@ def test_soccer_typed_interview_score_replaces_the_computed_one():
     typed = evaluate_scores(graph, {1: soccer_runs(2, typed_interview=F(3))})[1]
     # 27 + 10.4 + (4 computed | 3 typed) + 2 + 4
     assert (computed, typed) == (F(4740, 100), F(4640, 100))
-
-
-@pytest.mark.sweep
-def test_a_league_without_documents_or_interviews_is_just_its_parts():
-    parts = [Part("gameplay", "Gameplay", "gameplay")]
-    graph = bundled.soccer_graph(parts)
-    assert check.errors(check.check(model.read(graph))) == []
-    run = {"gameplay": {"score": F(1), "max": None}, "hand_sportsmanship": F(3)}
-    assert evaluate_scores(graph, {1: run})[1] == 33  # 30 + 3

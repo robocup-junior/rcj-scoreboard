@@ -1,7 +1,7 @@
-"""How important a match is, 0 to 1: the ONE importance value (#382, #388).
+"""How important a match is, 0 to 1: the one importance value.
 
-Everything that cares about important matches reads this: the referee planner and its solver
-(#382), the auto-place confirm page and Progress, and the referee workload tie-break (#388).
+Everything that cares about important matches reads this: the referee planner and its solver,
+the auto-place confirm page and Progress, and the referee workload tie-break.
 
 A match is *important* when its value is at least ``IMPORTANT_AT``. The default value:
 
@@ -31,17 +31,15 @@ The host can set a value by hand (``Match.importance_override``); it wins over a
 
 Cost: one ``ImportanceContext`` loads each stage (or group) once, two queries plus the standings;
 every match of it then costs a loop over the teams. Pass the same context for many matches, and
-load ``stage`` and ``stage_round`` with the matches (``match_importances`` does this).
+load ``stage`` and ``stage_round`` with the matches.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from django.db.models import prefetch_related_objects
-
 from core.models import StageEntry
-from soccer.fixtures.single_elim import round_bucket
+from soccer.fixtures.rounds import round_of
 from soccer.models import (
     STAGE_TYPE_SINGLE_ELIM,
     STAGE_TYPE_SWISS,
@@ -52,15 +50,8 @@ from soccer.models import (
 #: A value at or above this is "important".
 IMPORTANT_AT = 0.5
 
-KNOCKOUT_SCORES = {"F": 1.0, "3RD": 0.8, "SF": 0.8, "QF": 0.6, "R16": 0.5}
+#: A knockout match whose code names no round.
 KNOCKOUT_OTHER = 0.5
-KNOCKOUT_NAMES = {
-    "F": "Final",
-    "3RD": "Third place",
-    "SF": "Semi-final",
-    "QF": "Quarter-final",
-    "R16": "Round of 16",
-}
 SWISS_BASE, SWISS_SPAN = 0.3, 0.1
 GROUP_SCORE = 0.2
 DECISIVE_SCORE = 0.6
@@ -261,11 +252,10 @@ def match_importance(match, ctx: ImportanceContext | None = None) -> Importance:
     stage_type, swiss_total, _ = ctx.stage_facts(stage)
     if stage_type == STAGE_TYPE_SINGLE_ELIM:
         # The code is "<league>#<stage order>:<label>", and the label can hold a colon (R16:3).
-        label = match.code.split(":", 1)[-1]
-        bucket = round_bucket(label)
-        value = KNOCKOUT_SCORES.get(bucket, KNOCKOUT_OTHER)
-        why = f"Knockout round {bucket}" if bucket else "Knockout match"
-        return Importance(value, KNOCKOUT_NAMES.get(bucket, why))
+        played = round_of(match.code.split(":", 1)[-1])
+        if played is None:
+            return Importance(KNOCKOUT_OTHER, "Knockout match")
+        return Importance(played.importance, played.match_name or f"Knockout round {played.code}")
     index = None
     if stage_type == STAGE_TYPE_SWISS:
         index = match.stage_round.index if match.stage_round_id else 1
@@ -295,11 +285,3 @@ def _is_decisive(match, ctx, stage, round_index, swiss_total) -> bool:
     return (home is not None and outlook.can_flip(home, away)) or (
         away is not None and outlook.can_flip(away, home)
     )
-
-
-def match_importances(matches, ctx: ImportanceContext | None = None) -> dict[int, Importance]:
-    """Match id -> importance for many matches, without a query per match."""
-    matches = list(matches)
-    prefetch_related_objects(matches, "stage__league", "stage_round")
-    ctx = ctx or ImportanceContext()
-    return {match.pk: match_importance(match, ctx) for match in matches}

@@ -1,4 +1,4 @@
-"""Accommodation (Shape 4): the beds a tournament offers its volunteers, and each volunteer's
+"""Accommodation: the beds a tournament offers its volunteers, and each volunteer's
 request for one.
 
 The beds come in blocks (``AccommodationBlock``), which nest: a block inside another counts
@@ -20,10 +20,8 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.db.models.signals import post_delete
-from django.dispatch import receiver
 
-from core.storage import delete_storage_file_on_commit
+from core.storage import delete_files_with
 
 
 class AccommodationBlock(models.Model):
@@ -71,7 +69,8 @@ class AccommodationRequest(models.Model):
     A change the LOC makes to a ``CONFIRMED`` bed that needs both sides waits for the
     international side in ``change_*`` (``changed_at`` set): it holds the beds at once, while the
     volunteer still sees ``confirmed_nights`` and ``block``. It is final once the international
-    side confirms it or the tournament's hold hours pass (``core.people.accommodation_change``)."""
+    side confirms it or the tournament's hold hours pass
+    (``core.people.accommodation_decisions``)."""
 
     class State(models.TextChoices):
         ASKED = "asked", "Asked"
@@ -171,8 +170,4 @@ class ProofFile(models.Model):
         return "Proof of travel"
 
 
-@receiver(post_delete, sender=ProofFile)
-def _delete_proof_file(sender, instance, **kwargs):
-    """Remove the stored file with its row: on withdrawal, a retracted application, the
-    archive, or the volunteer deleting it."""
-    delete_storage_file_on_commit(instance.file, "proof of travel")
+delete_files_with(ProofFile, "file", label="proof of travel")

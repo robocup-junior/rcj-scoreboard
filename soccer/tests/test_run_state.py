@@ -1,4 +1,5 @@
 import datetime
+import re
 
 import pytest
 from django.utils import timezone
@@ -20,9 +21,13 @@ from soccer.models import (
 )
 from soccer.results import place_overrides, standings
 from soccer.services.advance import advance_state
-from soccer.services.auto_seed import AutoSeedError, auto_seed_from_source, selection_plan
+from soccer.services.auto_seed import (
+    AutoSeedError,
+    Reason,
+    auto_seed_from_source,
+    selection_plan,
+)
 from soccer.stages import run_state
-from soccer.stages.run_state import IneligibilityReason as Reason
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
 from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet
@@ -69,12 +74,11 @@ def facet_current_stage_for_league(stages, expected):
     assert got == (None if expected is None else created[expected])
 
 
-def facet_match_counts(stage, kinds, total, byes, blocking):
+def facet_match_counts(stage, kinds, total, blocking):
     for kind in kinds:
         _match(stage, kind)
     rs = run_state.get_stage_run_state(stage)
-    assert (rs.total, rs.bye_count, rs.blocking_count) == (total, byes, blocking)
-    assert rs.is_complete is (blocking == 0)
+    assert (rs.total, rs.blocking_count) == (total, blocking)
     expected_by_status = {}
     for kind in kinds:
         if kind != "bye":
@@ -157,12 +161,6 @@ def _gate_target_has_matches(source):
     return target
 
 
-def _gate_pipeline_entries(source):
-    target = _ready_target(source)
-    StageEntryFactory(stage=target, status=StageEntry.Status.ADVANCED)
-    return target
-
-
 def _gate_frozen(source):
     target = _ready_target(source)
     entry = StageEntryFactory(stage=target)
@@ -183,7 +181,7 @@ def facet_ineligible_reason_matches_auto_seed_refusal(gate, reason):
     target = gate(source)
     state = advance_state(target)
     assert (state.is_eligible, state.reason) == (False, reason)
-    with pytest.raises(AutoSeedError):
+    with pytest.raises(AutoSeedError, match=re.escape(state.reason_copy)):
         auto_seed_from_source(target)
 
 
@@ -214,8 +212,8 @@ def test_the_standings_page_marks_the_teams_that_advance_seeds():
     ids, cut = marked()
     assert ids == {first[0].pk, first[1].pk, second[0].pk, second[1].pk}
     assert (cut.line_after, cut.second_after, cut.decided_by) == (None, None, "")
-    place_overrides.set_qualify(source, first[2], True, "Jury", UserFactory())
-    place_overrides.set_qualify(source, second[1], True, "Jury", UserFactory())
+    place_overrides.QUALIFICATION.set(source, first[2], True, "Jury", UserFactory())
+    place_overrides.QUALIFICATION.set(source, second[1], True, "Jury", UserFactory())
     entry = source.entries.get(team=second[1])
     entry.status = StageEntry.Status.WITHDRAWN
     entry.save()
@@ -260,9 +258,9 @@ def facet_swiss_and_round_robin_targets_take_every_source_team(stage_type, confi
     target = StageFactory(league=source.league, order=1, stage_type=stage_type)
     SoccerStageConfigFactory(stage=target, seed_source_stage=source, **config)
     rs = run_state.get_stage_run_state(source)
-    assert rs.cut.capacity == 4 and not rs.cut.nonqualifying_team_ids
+    assert len(rs.cut.qualifying_team_ids) == 4
     assert rs.cut.line_after is None
-    assert [e.seed for e in auto_seed_from_source(target).entries] == [1, 2, 3, 4]
+    assert [e.seed for e in auto_seed_from_source(target)] == [1, 2, 3, 4]
 
 
 def facet_single_elim_source_keeps_parity():
@@ -276,27 +274,22 @@ def facet_single_elim_source_keeps_parity():
     _played(source, teams[2], teams[3], 1, 0)
     target = _se_target(source)
     if advance_state(target).is_eligible:
-        assert len(auto_seed_from_source(target).entries) == 4
+        assert len(auto_seed_from_source(target)) == 4
     else:
         with pytest.raises(AutoSeedError):
             auto_seed_from_source(target)
 
 
-def facet_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying, nonqualifying):
+def facet_cut_splits_standings_at_bracket_size(n_teams, bracket_size, qualifying):
     source = StageFactory(league=LeagueFactory(), order=0, stage_type=STAGE_TYPE_ROUND_ROBIN)
     _complete_rr_source(source, n_teams)
     _se_target(source, bracket_size=bracket_size)
     rs = run_state.get_stage_run_state(source)
     ranked = tuple(r.team.id for r in rs.standings_overall)
     assert rs.cut == run_state.CutInfo(
-        capacity=bracket_size,
         qualifying_team_ids=ranked[:qualifying],
-        nonqualifying_team_ids=ranked[qualifying:],
-        tied_team_ids=(),
-        tie_at_cut=False,
         line_after=bracket_size,
     )
-    assert len(rs.cut.nonqualifying_team_ids) == nonqualifying
 
 
 def facet_cut_is_none_without_a_seed_linked_se_target(gate):
@@ -317,13 +310,12 @@ def facet_tie_at_cut_reported_when_fallback_separates_teams():
         (t1, t2, 1, 1),
     ]:
         _played(source, home, away, hg, ag)
-    _se_target(source, bracket_size=2)
+    target = _se_target(source, bracket_size=2)
     rs = run_state.get_stage_run_state(source)
     assert (
         rs.standings_overall[1].resolved_by_fallback or rs.standings_overall[2].resolved_by_fallback
     )
-    assert rs.cut.tie_at_cut is True
-    assert set(rs.cut.tied_team_ids) == {t1.id, t2.id}
+    assert {team.pk for team in selection_plan(target).tied_run} == {t1.id, t2.id}
 
 
 def facet_only_single_elim_stages_carry_a_final_ranking():
@@ -346,7 +338,6 @@ def test_scenarios_part_1(request):
             (_gate_no_seed_source, Reason.TARGET_NO_SEED_SOURCE),
             (_gate_other_seed_source, Reason.SOURCE_NO_RESULTS),
             (_gate_target_has_matches, Reason.TARGET_HAS_MATCHES),
-            (_gate_pipeline_entries, Reason.TARGET_HAS_PIPELINE_ENTRIES),
             (_gate_frozen, Reason.TARGET_FROZEN),
             (_gate_source_incomplete, Reason.SOURCE_INCOMPLETE),
         ],
@@ -360,7 +351,7 @@ def test_scenarios_part_1(request):
 def test_scenarios_part_2(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 3.)"""
     with facet(request) as get:  # match_counts
-        facet_match_counts(stage=get("stage"), kinds=["bye"], total=0, byes=1, blocking=0)
+        facet_match_counts(stage=get("stage"), kinds=["bye"], total=0, blocking=0)
     for p0 in cases(
         ("stage_type", "config"), [("swiss", {"swiss_rounds": 2}), ("round_robin", {"rr_legs": 1})]
     ):
@@ -368,9 +359,7 @@ def test_scenarios_part_2(request):
             facet_swiss_and_round_robin_targets_take_every_source_team(**p0)
     with facet(request) as get:  # single_elim_source_keeps_parity
         facet_single_elim_source_keeps_parity()
-    for p0 in cases(
-        "n_teams, bracket_size, qualifying, nonqualifying", [(4, 4, 4, 0), (3, 8, 3, 0)]
-    ):
+    for p0 in cases("n_teams, bracket_size, qualifying", [(4, 4, 4), (3, 8, 3)]):
         with facet(request) as get:  # cut_splits_standings_at_bracket_size
             facet_cut_splits_standings_at_bracket_size(**p0)
     with facet(request) as get:  # tie_at_cut_reported_when_fallback_separates_teams

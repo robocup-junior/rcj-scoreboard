@@ -7,11 +7,11 @@ class Element {
   constructor(attrs = {}) { this.attrs = attrs; this.dataset = {}; this.handlers = {}; this.children = []; this.hidden = false; this.value = ''; this.textContent = ''; }
   getAttribute(k) { return this.attrs[k] ?? null; }
   hasAttribute(k) { return k in this.attrs; }
-  setAttribute(k, v) { this.attrs[k] = v; }
+  setAttribute(k, v) { this.attrs[k] = v; if (k === 'type' || k === 'hidden') this[k] = v; if (k === 'class') this.className = v; }
   addEventListener(k, f) { (this.handlers[k] ||= []).push(f); }
   emit(k, more = {}) { (this.handlers[k] || []).forEach(f => f({target: this, preventDefault() {}, ...more})); }
   dispatchEvent(e) { this.emit(e.type, e); }
-  appendChild(el) { this.children.push(el); }
+  append(...els) { this.children.push(...els); }
   querySelector(k) { return this.nodes?.[k] ?? null; }
   querySelectorAll(k) { return this.lists?.[k] ?? []; }
   closest() { return null; }
@@ -25,6 +25,7 @@ document.createElement = () => { const el = new Element(); made.push(el); return
 document.createTextNode = text => ({textContent: text});
 global.document = document; global.window = {addEventListener() {}};
 global.CustomEvent = class { constructor(type, detail) { this.type = type; Object.assign(this, detail); } };
+vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/rcj.js'), 'utf8')); global.rcj = window.rcj;
 vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/picklist.js'), 'utf8'));
 
 // A list of five teams in two leagues: it gets a search box.

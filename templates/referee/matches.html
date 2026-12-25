@@ -4,7 +4,7 @@
 <h2 class="h4 mb-3">Schedule · {{ schedule_title }}</h2>
 
 {% for notice in conflict_notices %}
-  <div class="alert alert-danger" role="alert" data-conflict-notice>{{ notice }}</div>
+  <div class="alert alert-danger" role="alert">{{ notice }}</div>
 {% endfor %}
 
 {% include "notifications/_toggle.html" %}
@@ -13,7 +13,7 @@
 {% if upcoming %}
   {% include "referee/_match_rows.html" with assignments=upcoming %}
 {% else %}
-  <p class="text-muted" data-empty-reason>
+  <p class="text-muted">
     {% if past and unscheduled %}
       Nothing is scheduled for you right now: {{ past|length }} of your matches {{ past|length|pluralize:"is,are" }} played, and {{ unscheduled|length }} still {{ unscheduled|length|pluralize:"has,have" }} no time yet.
     {% elif past %}

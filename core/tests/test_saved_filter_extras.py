@@ -3,7 +3,7 @@ import zoneinfo
 
 import pytest
 
-from core.templatetags.saved_filter_extras import saved_when
+from core.templatetags.form_extras import saved_when
 
 LONDON = "Europe/London"
 NOW = datetime.datetime(2026, 10, 20, 12, 0, tzinfo=zoneinfo.ZoneInfo("UTC"))  # 13:00 BST

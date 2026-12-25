@@ -19,6 +19,7 @@ from soccer.tests.calendar_moves_helpers import (
 from soccer.tests.calendar_moves_helpers import w as w
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at
+from tests.helpers import publish_items
 
 pytestmark = pytest.mark.django_db
 
@@ -135,15 +136,14 @@ def _make_internal():
 
 def _the_calendar_publishes_and_unpublishes_the_selection(host_client, w):
     _make_internal()
-    url = api("calendar_publish", w.t)
-    r = post(host_client, url, {"verb": "publish", "matches": [w.m.pk, w.o.pk]})
+    r = publish_items(host_client, w.t, [("match", w.m.pk), ("match", w.o.pk)])
     assert r.status_code == 200 and "Published 2 match" in r.json()["message"]
     w.m.refresh_from_db()
     assert w.m.is_published
     data = host_client.get(api("calendar_data", w.t)).json()
     assert {m["id"]: m["pub"] for m in data["matches"]}[w.m.pk] == "published"
     assert {m["id"]: m["pub"] for m in data["matches"]}[w.x.pk] == "internal"
-    r = post(host_client, url, {"verb": "unpublish", "matches": [w.m.pk]})
+    r = publish_items(host_client, w.t, [("match", w.m.pk)], "unpublish")
     assert r.status_code == 200
     w.m.refresh_from_db()
     assert not w.m.is_published
@@ -151,9 +151,8 @@ def _the_calendar_publishes_and_unpublishes_the_selection(host_client, w):
 
 def _the_calendar_publish_refuses_a_bad_verb_and_other_leagues(host_client, w):
     _make_internal()
-    url = api("calendar_publish", w.t)
-    assert post(host_client, url, {"verb": "nope", "matches": [w.m.pk]}).status_code == 400
-    assert post(host_client, url, {"verb": "publish", "matches": []}).status_code == 400
+    assert publish_items(host_client, w.t, [("match", w.m.pk)], "nope").status_code == 400
+    assert publish_items(host_client, w.t, []).status_code == 400
 
 
 def _v3_14_the_archive_lock_answers_423_with_a_reason_the_page_can_read(host_client, w):

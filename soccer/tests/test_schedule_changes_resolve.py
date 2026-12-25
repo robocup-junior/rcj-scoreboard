@@ -9,15 +9,11 @@ from auditlog.models import LogEntry
 from core.tests.factories import StageFactory
 from soccer.models import MatchReferee
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import (
-    ScheduleChange,
-    ScheduleChangeError,
-    change_schedule,
-)
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.calendar_moves_helpers import Group, api, post, resolve, run_variants
 from soccer.tests.factories import MatchRefereeFactory
-from soccer.tests.schedule_changes_helpers import MIN, _seven_oclock_now, change
+from soccer.tests.schedule_changes_helpers import MIN, _seven_oclock_now, change, change_schedule
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,

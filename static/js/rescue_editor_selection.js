@@ -129,5 +129,5 @@
     clearBlock(doc, r, true);
   }
 
-  E.selection = { rectOf, within, collect, put, move, wipe, clearBlock, reid };
+  E.selection = { rectOf, within, collect, put, move, wipe };
 })(this);

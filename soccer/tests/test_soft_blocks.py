@@ -7,14 +7,22 @@ from auditlog.models import LogEntry
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
+from core.models import tournament_tz
 from core.tests.factories import make_event_block
 from soccer.models import Match
 from soccer.schedule import problems
 from soccer.schedule.autoplace import autoplace_stage, predict_autoplace
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError
 from soccer.schedule.report import UnplacedReason
 from soccer.tests.calendar_moves_helpers import run_variants
-from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
+from soccer.tests.schedule_changes_helpers import change_schedule
+from soccer.tests.scheduling_helpers import (
+    at,
+    open_field,
+    pending_match,
+    scheduled_match,
+    with_referees,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -46,7 +54,7 @@ def starts(*matches):
 
 def place(stage, n):
     matches = [pending_match(stage, duration=None) for _ in range(n)]
-    report = autoplace_stage(stage, n_referees_per_match=0)
+    report = autoplace_stage(with_referees(stage, 0))
     return matches, report
 
 
@@ -130,7 +138,7 @@ def _a_dry_run_reports_the_same_warning(tournament, league, stage):
     soft(tournament, T(9, 40), T(10, 30))
     for _ in range(2):
         pending_match(stage, duration=None)
-    report = predict_autoplace(stage, n_referees_per_match=0)
+    report = predict_autoplace(with_referees(stage, 0))
     assert any(p.warnings for p in report.placed)
 
 
@@ -144,11 +152,10 @@ def _the_report_panel_lists_matches_in_a_soft_block(tournament, league, stage):
     soft(tournament, T(9, 40), T(10, 30))
     for _ in range(2):
         pending_match(stage, duration=None)
-    result = predict_autoplace(stage, n_referees_per_match=0)
+    result = predict_autoplace(with_referees(stage, 0))
     report = _AutoplaceReport(
-        placed_count=result.placed_count,
         placed=[
-            _proposed_row(p, tournament.timezone, ImportanceContext())._asdict()
+            _proposed_row(p, tournament_tz(tournament), ImportanceContext())._asdict()
             for p in result.placed
         ],
     )
@@ -173,7 +180,7 @@ def _manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host):
     soft(tournament, T(9), T(9, 45))
 
     with pytest.raises(ScheduleChangeError) as error:
-        change_schedule([_move(match, field, 9, 30)], persist=False)
+        change_schedule([_move(match, field, 9, 30)])
     assert error.value.needs_confirm
     assert (
         "Try to avoid calendar item" in error.value.errors[0]

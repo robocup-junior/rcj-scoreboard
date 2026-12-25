@@ -23,14 +23,14 @@ function run({zone, regions, timezones, checkedZone = '', aliases, regionTimezon
   const all = [...region.inputs, ...tz.inputs];
   const document = {
     querySelector: () => null,
-    getElementById: id => (json[id] === undefined ? null : {textContent: JSON.stringify(json[id])}),
     querySelectorAll: sel => {
       const m = /name="(\w+)"/.exec(sel);
       return sel.startsWith('input[type=radio]') && m ? all.filter(i => i.name === m[1]) : [];
     },
   };
   const Intl = {DateTimeFormat: () => ({resolvedOptions: () => ({timeZone: zone})})};
-  vm.runInNewContext(src, {document, Intl, JSON});
+  const rcj = {data: id => json[id] ?? null};
+  vm.runInNewContext(src, {document, Intl, rcj});
   return {
     checkedZone: tz.inputs.filter(i => i.checked).map(i => i.value),
     regionOrder: region.container.rows.map(r => r.input.value),

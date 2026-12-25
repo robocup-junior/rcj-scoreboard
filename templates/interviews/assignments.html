@@ -40,12 +40,7 @@
                   {% if a.conflict_declared %}<span class="pill danger" title="They declared a conflict with this team, so they do not count as its interviewer">conflict declared</span>{% endif %}
                   {% if a.conflict_confirmed %}<span class="pill warn" title="An organizer assigned them despite a conflict of interest">conflict confirmed</span>{% endif %}
                   {% if not tournament.is_archived %}
-                  <form method="post" class="d-inline" data-confirm="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}? A score they gave stays stored but no longer counts." data-confirm-label="Remove">{% csrf_token %}
-                    <input type="hidden" name="action" value="remove">
-                    <input type="hidden" name="interview" value="{{ i.pk }}">
-                    <input type="hidden" name="assignment" value="{{ a.pk }}">
-                    <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}">Remove</button>
-                  </form>
+                  {% post_button "Remove" action="remove" interview=i.pk assignment=a.pk css="btn btn-sm btn-outline-danger" confirm="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}? A score they gave stays stored but no longer counts." aria_label="Remove {{ a.interviewer.get_full_name|default:a.interviewer.email }} from {{ row.team.name }}" %}
                   {% endif %}
                 </div>
               {% empty %}<span class="muted">None</span>{% endfor %}

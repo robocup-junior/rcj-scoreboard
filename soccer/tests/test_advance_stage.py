@@ -8,14 +8,14 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import StageEntry, Team
+from core.models import StageEntry
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
     StageFactory,
     TeamFactory,
 )
-from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.common import FixtureGenerationError
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -24,6 +24,7 @@ from soccer.models import (
 )
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.services.advance import advance_state
+from soccer.tests.advance_wizard_helpers import _advance, _team, _url
 from soccer.tests.factories import (
     FieldAvailabilityFactory,
     MatchFactory,
@@ -31,33 +32,19 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
-from soccer.views.seeding import _serialize_cut_snapshot
 from tests.facets import run_facets
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
-
-
-def _url(stage, name):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
 
 
 def _preview(client, target):
     return client.get(_url(target, "soccer:advance_preview")).content.decode()
 
 
-def _advance(client, target, **data):
-    return client.post(_url(target, "soccer:advance_confirm"), data)
-
-
 def _report(client, resp):
     assert resp.status_code == 302
     assert "advance/report/" in resp.url
     return client.get(resp.url).content.decode()
-
-
-def _team(target, name):
-    return Team.objects.get(league=target.league, name=name)
 
 
 def _withdraw(target, name):
@@ -74,7 +61,7 @@ def _ticked(html):
 
 def _pick(client, target, *names):
     ids = [_team(target, n).pk for n in names]
-    return _advance(client, target, selection="1", advance=ids)
+    return _advance(client, target, advance=ids)
 
 
 def _seeded(target):
@@ -99,7 +86,7 @@ def facet_the_preview_cta_selection_and_withdrawals_of_one_source(
         assert f"Team{i}" in html
     assert 'data-qualifies="true"' in html and 'data-qualifies="false"' in html
     assert 'data-cut="true"' in html and 'id="advance-form"' in html
-    assert 'name="confirmed_cut_token"' not in html and 'name="advance"' in html
+    assert 'name="tie_ok"' not in html and 'name="advance"' in html
     assert html.count("checked") == 4  # the qualifiers are pre-ticked, nothing else
 
     league_page = reverse(
@@ -119,9 +106,7 @@ def facet_the_preview_cta_selection_and_withdrawals_of_one_source(
         assert message in report, names
         assert not target.entries.exists() and not Match.objects.filter(stage=target).exists()
     stranger = TeamFactory(league=LeagueFactory(tournament=league.tournament, abbrev="ZZ"))
-    resp = _advance(
-        host_client, target, selection="1", advance=[stranger.pk, _team(target, "Team1").pk]
-    )
+    resp = _advance(host_client, target, advance=[stranger.pk, _team(target, "Team1").pk])
     assert "are not in" in _report(host_client, resp)
     assert not target.entries.exists()
 
@@ -179,17 +164,14 @@ def facet_every_target_type_pre_ticks_the_qualifiers_and_follows_the_host(
     assert recorded["withdrawn_picked"] == []
 
 
-def facet_a_tie_at_the_cut_warns_and_only_a_valid_token_advances(host_client, advanceable):
+def facet_a_tie_at_the_cut_warns_and_only_keeping_the_order_advances(host_client, advanceable):
     target = advanceable(size=2, draws=True)
-    assert advance_state(target).tie_at_cut
     html = _preview(host_client, target)
-    assert "decided by start number" in html and 'name="confirmed_cut_token"' in html
-    for data in ({}, {"confirmed_cut_token": "not-a-valid-signed-token"}):
-        resp = _advance(host_client, target, **data)
-        assert resp.url == _url(target, "soccer:advance_preview")
-        assert not target.entries.exists()
-    token = _serialize_cut_snapshot(advance_state(target).cut_snapshot)
-    _report(host_client, _advance(host_client, target, confirmed_cut_token=token))
+    assert "decided by start number" in html and 'name="tie_ok"' in html
+    resp = _advance(host_client, target)
+    assert resp.url == _url(target, "soccer:advance_preview")
+    assert not target.entries.exists()
+    _report(host_client, _advance(host_client, target, tie_ok="1"))
     assert target.entries.count() == 2
 
 
@@ -443,6 +425,6 @@ def test_the_advance_stage_preview_and_confirm_part_3(
             pre_ticked=4,
             withdrawn_leaves_ok=False,
         ),
-        facet_a_tie_at_the_cut_warns_and_only_a_valid_token_advances,
+        facet_a_tie_at_the_cut_warns_and_only_keeping_the_order_advances,
         facet_an_incomplete_source_links_its_progress_and_hides_the_form,
     )

@@ -5,8 +5,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
+from documents.rubric import sync_rubric
 from interviews.models import InterviewAssignment, InterviewScore
-from interviews.rubric import sync_interview_rubric
 from interviews.status import team_rows
 from interviews.tests.factories import RUBRIC, InterviewFactory, interviewer_user
 from tests.helpers import give_permission
@@ -32,7 +32,7 @@ def test_the_todo_asks_for_a_rubric_interviewers_and_assignments_until_done(
     assert "The SO interview has no rubric" in body
     assert "No interviewers for soccer" in body  # the committee is not who "Assign" spreads
 
-    sync_interview_rubric(interview, RUBRIC)
+    sync_rubric(interview, RUBRIC)
     user = interviewer_user(tournament)
     body = _dashboard(host_client, tournament)
     assert "has no rubric" not in body and "No interviewers" not in body

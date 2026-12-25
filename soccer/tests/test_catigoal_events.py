@@ -7,11 +7,8 @@ import pytest
 from core.fields.locations import room
 from core.models import Field, League, Team, TeamEvent
 from core.tests.factories import FieldFactory, UserFactory
-from soccer.catigoal.committer import commit_plan
-from soccer.catigoal.params import ImportParams
-from soccer.catigoal.plan import Action
-from soccer.catigoal.planner import build_plan
-from soccer.catigoal.snapshot import load_snapshot
+from soccer.catigoal import service
+from soccer.catigoal.plan import Action, ImportParams
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import feed
 from tests.world import module_world
@@ -24,14 +21,15 @@ SLUG = "RCJI25"
 KEEP = (216, 217, 218, 222, 230, 250, 182, 183, 263, 111, 154)
 
 
+PARAMS = ImportParams(region_slug="germany", default_country="BR", replace_imported=True)
+
+
 def plan_for(**edits):
-    params = ImportParams(region_slug="germany", slug=SLUG, default_country="BR")
-    return build_plan(feed(SLUG, keep=KEEP, **edits), params, load_snapshot(SLUG)), params
+    return service.preview(feed(SLUG, keep=KEEP, **edits), PARAMS)
 
 
 def run(**edits):
-    plan, params = plan_for(**edits)
-    return commit_plan(plan, params, actor=UserFactory())
+    return service.run(feed(SLUG, keep=KEEP, **edits), PARAMS, actor=UserFactory())
 
 
 def republish(number, stamp="2099-01-01T10:00:00", **fields):
@@ -54,7 +52,7 @@ def interview_numbers():
 
 @pytest.mark.sweep
 def test_the_planner_lists_interview_entries_as_events_and_no_matches():
-    plan, _ = plan_for()
+    plan = plan_for()
     numbers = interview_numbers()
     assert numbers and sorted(e.number for e in plan.events) == numbers
     assert all(e.action == Action.CREATE for e in plan.events)
@@ -75,7 +73,7 @@ def test_the_planner_lists_interview_entries_as_events_and_no_matches():
 
 @pytest.mark.sweep
 def test_an_entry_without_a_start_is_reported_not_imported():
-    plan, _ = plan_for(edit_matches=republish(216, start=None))
+    plan = plan_for(edit_matches=republish(216, start=None))
     assert 216 not in {e.number for e in plan.events}
     assert any(w.kind == "event_no_time" for w in plan.warnings)
 
@@ -122,7 +120,7 @@ def test_import_creates_team_less_or_linked_drafts_in_a_room_and_a_reimport_chan
     assert TeamEvent.objects.count() == count
     assert result.created["events"] == 0 and result.updated["events"] == 0
     assert set(Field.objects.filter(group=Field.Group.ROOM).values_list("pk", flat=True)) == rooms
-    plan, _ = plan_for()
+    plan = plan_for()
     assert {e.action for e in plan.events} == {Action.SKIP}
 
 
@@ -171,7 +169,7 @@ def test_an_interview_whose_team_is_not_found_is_listed_and_left_without_one():
             if row["number"] == 216:
                 row["team1"] = {**row["team1"], "name": "Nobody Known"}
 
-    plan, _ = plan_for(edit_matches=rename)
+    plan = plan_for(edit_matches=rename)
     # Other interviews are unmatched too (the trimmed feed lacks their teams); ours is reported.
     [warning] = [
         w for w in plan.warnings if w.kind == "event_team_unmatched" and "Entry 216" in w.message

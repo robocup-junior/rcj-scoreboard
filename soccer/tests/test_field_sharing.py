@@ -153,11 +153,10 @@ def _the_refusal_survives_a_corrupt_stored_timezone(tournament, league, vis, sto
         {
             "name": table.name,
             "short_name": table.short_name,
-            "scope": "listed",
             "leagues": [league.pk],
         },
         instance=table,
-        tournament=table.tournament,
+        writable_leagues=None,
     )
 
     assert not form.is_valid()

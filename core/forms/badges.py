@@ -7,7 +7,7 @@ from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, artwork_png
 from core.concurrency import ModelForm
 from core.models import BadgeKind, BadgeLayout, CustomBadge
-from core.web.widgets import PickList
+from core.web.widgets import PickOne
 
 
 class BadgeLayoutForm(ModelForm):
@@ -128,8 +128,7 @@ class BadgeKindForm(ModelForm):
         kind = self.instance
         if kind.pk is None:
             kind.tournament = self.tournament
-            kind.key = badge_kinds.new_key(self.tournament, kind.name)
-            kind.order = badge_kinds.next_order(self.tournament)
+            badge_kinds.KINDS.place(kind)
         artwork = self.cleaned_data.get("artwork_file")
         if artwork:
             png, data = artwork
@@ -153,7 +152,7 @@ class BadgeKindForm(ModelForm):
 class CustomBadgeForm(ModelForm):
     """An other badge: for someone with no role in the tournament."""
 
-    kind = forms.ChoiceField(label="Kind", widget=PickList(single=True, label="Kind"))
+    kind = forms.ChoiceField(label="Kind", widget=PickOne("Kind"))
 
     class Meta:
         model = CustomBadge

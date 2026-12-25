@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.forms.consent import ConsentForm
+from core.forms.person_fields import ConsentForm
 from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
 from core.tests.archive_lock_helpers import set_archived
 from core.tests.factories import make_applicant

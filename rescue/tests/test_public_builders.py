@@ -19,7 +19,6 @@ from core.models import TournamentMembership
 from rescue.elements import library
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
-from rescue.maps.checks import RULES_TODO
 from rescue.models import RescueElementType, RescueMap, RescueTileDesign
 from rescue.public import views
 from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
@@ -91,7 +90,6 @@ def test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules():
         assert env["draftKey"] == f"public-{kind}"
         cards = page["cards"]
         assert (cards["public"], cards["taps"], cards["maximum"]) == (True, None, None)
-        assert RULES_TODO not in {p.code for p in cards["problems"]}
     palette = env["palette"]  # the line page: the bundled tiles when the site library is empty
     assert "bundled-rcj-line-001" in palette and len(palette) >= 80
     assert not RescueTileDesign.objects.exists()  # read from the bundled file, nothing written
@@ -99,8 +97,11 @@ def test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules():
 
 @pytest.mark.django_db
 def test_the_site_library_is_offered_as_it_is_and_never_a_tournaments_copy():
-    library.load_bundled()
-    site = {r.document["id"]: library.embed.embedded(r) for r in library.site_rows("maze")}
+    library.LIBRARY.load_bundled()
+    site = {
+        r.document["id"]: library.embed.embedded(r)
+        for r in library.LIBRARY.rows().filter(league="maze")
+    }
     page = public_builder_context("maze")
     assert {t["id"]: t for t in page["builder_environment"]["types"]} == site
     assert all(t["source"].startswith("library:") for t in site.values())
@@ -215,7 +216,6 @@ def test_a_picture_is_of_a_floor_the_map_has_and_of_a_size_that_can_be_drawn(cli
 def test_the_checks_without_rules_still_find_what_needs_no_rules(client):
     body = post(client, "cards", maze_document(size=(3, 1, 1), start=None)).content.decode()
     assert 'data-code="no-start"' in body
-    assert f'data-code="{RULES_TODO}"' not in body
 
 
 @pytest.mark.sweep

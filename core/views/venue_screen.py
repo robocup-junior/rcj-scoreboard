@@ -120,8 +120,8 @@ class ScreenVisibleMixin(PublicOrMemberMixin):
         private too. Still public data only."""
         return self.request.GET.get("preview") == "1" and Cap.SCREENS_MANAGE in self.staff.caps()
 
-    def ensure_visible(self, request):
-        super().ensure_visible(request)
+    def ensure_visible(self):
+        super().ensure_visible()
         # A TV may still be signed in as the host when the tournament goes private.
         if not self.tournament.is_public and not self.previewing:
             raise Http404

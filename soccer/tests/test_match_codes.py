@@ -10,12 +10,12 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.activity.page import ActivityFilter, activity_queryset
+from core.activity.filters import ActivityFilter
 from core.forms.league import LeagueForm
 from core.models import League
 from core.tests.factories import LeagueFactory, StageEntryFactory, StageFactory
 from rescue.tests.factories import RescueRunFactory
-from soccer.fixtures import generate_single_elim
+from soccer.fixtures.generate import generate_fixtures
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.match_codes import rename_league
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match
@@ -72,7 +72,7 @@ def facet_a_renamed_league_keeps_its_planned_bracket(host_client, league):
 
     for seed in range(1, 5):
         StageEntryFactory(stage=stage, seed=seed)
-    generate_single_elim(stage)
+    generate_fixtures(stage)
 
     # Generate fills the same rows, which keep their times: none dropped, none added.
     after = _rows(stage)
@@ -126,7 +126,7 @@ def facet_activity_finds_a_rename_by_the_new_code(league):
     rename_league(league, "IR")
 
     final.refresh_from_db()
-    entry = activity_queryset(league.tournament, ActivityFilter(match=final.code)).first()
+    entry = ActivityFilter(match=final.code).entries(league.tournament).first()
     assert entry.object_pk == str(final.pk)
     assert entry.object_repr == final.code
     assert entry.changes["code"] == [f"IR#{stage.order}:F", final.code]

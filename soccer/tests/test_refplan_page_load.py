@@ -48,7 +48,6 @@ def _fill(tournament, league, stage, *, teams, matches, referees):
     for _ in range(RefereePlanDraft.KEEP):
         RefereePlanDraft.objects.create(
             tournament=tournament,
-            input_fingerprint="x",
             result={"matches": {str(i): {"why": "y" * 300} for i in range(matches)}},
         )
 

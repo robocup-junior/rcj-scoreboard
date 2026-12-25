@@ -19,7 +19,6 @@ from core.models import (
     TeamContact,
 )
 from core.notifications import optin as optins
-from core.notifications.items import soccer_team_items
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
 from core.teams.schedule import team_schedule
@@ -29,10 +28,12 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.fixtures import generate_swiss_round
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.publish import matches as publishing
+from soccer.publish.notices import team_items
 from soccer.tests.factories import MatchFactory, make_soccer_stage, report_match
+from soccer.tests.publish_changes_helpers import publish_changes
 from soccer.views.display import upcoming_matches
 from tests.facets import run_facets
 
@@ -176,18 +177,18 @@ def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeh
     # W-27: 10:30 UTC on 14 March 2030 is 11:30 in Berlin; the table must not show UTC.
     assert "Thu 11:30" in html and "Thu 10:30" not in html and "(Europe/Berlin)" in html
 
-    assert host_client.post(page, {"action": "publish", "matches": [a.pk]}).status_code == 302
+    assert host_client.post(page, {"action": "publish", "match_ids": [a.pk]}).status_code == 302
     a.refresh_from_db()
     b.refresh_from_db()
     assert a.is_published and not b.is_published
-    host_client.post(page, {"action": "publish", "matches": [a.pk, b.pk]})
-    host_client.post(page, {"action": "unpublish", "matches": [b.pk]})
-    host_client.post(page, {"action": "republish", "matches": [a.pk]})
+    host_client.post(page, {"action": "publish", "match_ids": [a.pk, b.pk]})
+    host_client.post(page, {"action": "unpublish", "match_ids": [b.pk]})
+    host_client.post(page, {"action": "republish", "match_ids": [a.pk]})
     # The split button: the dropdown's verb is applied to the ticked rows.
-    host_client.post(page, {"action": "selected", "verb": "unpublish", "matches": [a.pk]})
+    host_client.post(page, {"action": "selected", "verb": "unpublish", "match_ids": [a.pk]})
     a.refresh_from_db()
     assert not a.is_published
-    host_client.post(page, {"action": "selected", "verb": "publish", "matches": [a.pk]})
+    host_client.post(page, {"action": "selected", "verb": "publish", "match_ids": [a.pk]})
     a.refresh_from_db()
     b.refresh_from_db()
     assert a.is_published and not b.is_published
@@ -209,20 +210,24 @@ def facet_the_host_table_publishes_the_selection_and_shows_local_time_and_placeh
     publishing.set_visibility(world.t, [row.pk], publishing.PUBLISH)
     assert "Not published yet" not in host_client.get(edit).content.decode()
     assert title() == ["Soccer vs Winner SF1"]
-    host_client.post(page, {"action": "selected", "verb": "hide_placeholders", "matches": [row.pk]})
+    host_client.post(
+        page, {"action": "selected", "verb": "hide_placeholders", "match_ids": [row.pk]}
+    )
     row.refresh_from_db()
     assert row.hide_placeholders
     # A working change: teams keep seeing the published text until it is published.
     assert title() == ["Soccer vs Winner SF1"]
-    publishing.publish_changes(world.t)
+    publish_changes(world.t)
     assert title() == ["Soccer vs Opponent to be decided"]
     # Once the slot is filled, the team shows whatever the flag says.
     row.refresh_from_db()
     row.away_team = world.rival
     row.save()
-    publishing.publish_changes(world.t)
+    publish_changes(world.t)
     assert title() == ["Soccer vs Rival"]
-    host_client.post(page, {"action": "selected", "verb": "show_placeholders", "matches": [row.pk]})
+    host_client.post(
+        page, {"action": "selected", "verb": "show_placeholders", "match_ids": [row.pk]}
+    )
     row.refresh_from_db()
     assert not row.hide_placeholders
 
@@ -258,7 +263,7 @@ def facet_teams_and_the_public_do_not_see_internal_matches_but_staff_do(world, c
     home = reverse("portal:home", kwargs={"slug": world.t.slug, "team_pk": world.mine.pk})
     portal = _contact_client(world.mine).get(home).content.decode()
     assert "Soccer vs Rival" in portal and "Hidden Rival" not in portal
-    keys = {i.key for i in soccer_team_items(world.t)}
+    keys = {i.key for i in team_items(world.t)}
     assert keys == {
         f"soccer.match:{published.pk}:{world.mine.pk}",
         f"soccer.match:{published.pk}:{world.rival.pk}",
@@ -348,7 +353,7 @@ def facet_a_match_added_to_a_fully_published_round_asks_and_the_answer_is_kept(w
 def facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round(world):
     """A pairing that finds no planned row left is a new match in a published round."""
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, swiss_rounds=2)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     planned = list(Match.objects.filter(stage=stage, stage_round__index=2).order_by("sequence"))
     assert len(planned) == 2
     publishing.publish_quietly(Match.objects.filter(pk__in=[m.pk for m in planned]))
@@ -356,7 +361,7 @@ def facet_the_fixture_writer_flags_a_new_row_of_a_published_planned_round(world)
     for match in Match.objects.filter(stage=stage, stage_round__index=1):
         report_match(match, 1, 0)
 
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
 
     round2 = Match.objects.filter(stage=stage, stage_round__index=2)
     assert round2.count() == 2

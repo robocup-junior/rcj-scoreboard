@@ -5,7 +5,6 @@ from django.urls import resolve, reverse
 
 from core.models import League, UserPreference
 from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
-from core.web.context_processors import nav
 from core.web.saved_filters import (
     FilterSpec,
     count_label,
@@ -13,6 +12,7 @@ from core.web.saved_filters import (
     resolve_filters,
     sport_key,
 )
+from core.web.shell import nav
 from tests.helpers import give_permission
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -208,7 +208,6 @@ def test_the_nav_and_sidebar_mark_the_lists_that_have_a_saved_filter(client, tou
 def test_sport_key_appends_sport():
     assert sport_key("documents_status", "rescue") == "documents_status:rescue"
     assert sport_key("documents_status", None) == "documents_status"
-    assert sport_key("documents_status") == "documents_status"
 
 
 def test_count_label_shows_filtered_share():

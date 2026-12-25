@@ -6,13 +6,14 @@ import re
 import pytest
 from django.urls import reverse
 
+from core.forms.join import JoinLinkForm
 from core.models import JoinLink, Tournament
 from core.people.applications import wishes_changed
 from core.people.models import Person, Role
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK
-from core.views.join import link_role_groups, link_role_labels
+from core.views.join import link_role_labels
 from soccer.models import Referee
 from tests.helpers import decide_data, link_keys, roles
 
@@ -120,7 +121,7 @@ def test_the_list_and_edit_pages_and_their_actions(
     assert client_for("soccer.committee").post(action, forged).status_code == 403
     assert not tournament.join_links.get(pk=link.pk).gives_referee
     monkeypatch.setattr(
-        "core.views.join.assignable_roles", lambda user, tournament: Role.objects.none()
+        "core.forms.join.assignable_roles", lambda user, tournament: Role.objects.none()
     )
     host_client.post(action, forged)
     assert not tournament.join_links.get(pk=link.pk).gives_referee
@@ -166,7 +167,7 @@ def test_the_link_role_labels(host, tournament):
     labels = link_role_labels(link)
     assert len(labels) == 1 and "ommittee" not in labels[0]
     # The Soccer columns of the link form drop the sport prefix.
-    soccer = dict(link_role_groups(tournament, host))["Soccer"]
+    soccer = dict(JoinLinkForm(tournament=tournament, actor=host).role_groups)["Soccer"]
     labels = [label for label, _tick in soccer]
     assert labels[-1] == "Referee"
     assert not any(label.startswith("Soccer") for label in labels)

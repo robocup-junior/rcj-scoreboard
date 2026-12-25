@@ -2,7 +2,7 @@
 
 Built only from what the public or the team may see, never from the staff calendar's data:
 published matches as published (``soccer.publish.snapshot``), runs of Rescue stages that are not drafts,
-and published calendar items as published (``core.team_events.service``; for the public only the
+and published calendar items as published (``core.team_events.display``; for the public only the
 ``public`` ones that are not cancelled). No people, links, hours, conflicts or staff text: an item
 carries what its pop-up shows (what, when, where, teams or league, cancelled, a result). The dict
 has the keys of ``core.calendar.page`` that ``static/js/calendar_app.js`` reads, so the same
@@ -11,33 +11,26 @@ script draws it in its read-only mode (``templates/calendar/_readonly.html``).
 
 from __future__ import annotations
 
-from django.core.exceptions import ObjectDoesNotExist
 from django.template.loader import render_to_string
 
-from core.calendar.feed import FeedContext, minutes
+from core.calendar.feed import FeedContext, published
+from core.calendar.hours import tournament_days
 from core.calendar.page import (
     DEFAULT_FROM,
     DEFAULT_TO,
-    DISCIPLINES,
+    column,
     day_list,
     default_day,
-    event_days,
     league_hue,
     list_days,
 )
 from core.models import Field, Team
 from core.numbering import natural_name_key
+from core.roles import Sport
 from core.team_events.categories import categories_of
 from core.team_events.display import events_for_team, public_events
 from core.team_events.feed import scope_of, segments
 from core.team_events.service import event_league_ids
-from core.teams.schedule import published_runs, team_matches
-from rescue.models import RescueRun
-from rescue.rules.service import time_limits
-from soccer.calendar.feed import group_label
-from soccer.models import Match
-from soccer.publish.snapshot import published_view
-from soccer.schedule.timing import effective_match_duration
 
 
 def public_data(tournament, *, league=None) -> dict:
@@ -50,12 +43,7 @@ def public_items(tournament, *, leagues=None) -> dict:
     calendar item also lists the ids of the chosen leagues it touches (``touches``)."""
     chosen = leagues
     leagues = list(tournament.leagues.all()) if chosen is None else chosen
-    matches = [
-        m
-        for m in _published_matches(Match.objects.filter(stage__league__in=leagues))
-        if m.status != Match.Status.CANCELLED
-    ]
-    runs = _runs(RescueRun.objects.filter(stage__league__in=leagues))
+    entries = [e for e in published(leagues=leagues) if not e.cancelled]
     events = public_events(tournament)
     touches = {}
     if chosen is not None:
@@ -68,7 +56,7 @@ def public_items(tournament, *, leagues=None) -> dict:
             ):
                 touches[e.pk] = hit
         events = [e for e in events if e.pk in touches]
-    data = _build(tournament, matches, runs, events)
+    data = _build(tournament, entries, events)
     for item in data["events"]:
         if item["id"] in touches:
             item["touches"] = sorted(touches[item["id"]])
@@ -79,83 +67,17 @@ def team_data(team) -> dict:
     """What ``team`` sees of its own schedule: its matches, runs and calendar items, cancelled
     ones included (the team is told), never another team's."""
     tournament = team.league.tournament
-    matches = team_matches(team, *_MATCH_RELATED)
-    runs = _runs(RescueRun.objects.filter(team=team, stage__league=team.league))
-    return _with_list(_build(tournament, matches, runs, events_for_team(team, public=False)))
+    events = events_for_team(team, public=False)
+    return _with_list(_build(tournament, published(team=team), events))
 
 
-_MATCH_RELATED = (
-    "stage__league__tournament__schedule_template",
-    "stage__league__schedule_overrides",
-    "stage_round",
-    "home_team",
-    "away_team",
-)
-
-
-def _published_matches(rows) -> list:
-    return published_view(rows.published().filter(is_bye=False).select_related(*_MATCH_RELATED))
-
-
-def _runs(rows):
-    return published_runs(rows.filter(start_time__isnull=False)).select_related(
-        "stage__league", "team", "round", "map"
-    )
-
-
-def _match_item(match, ctx) -> dict | None:
-    if match.scheduled_start is None or match.field_id is None:
-        return None
-    try:
-        dur = int(effective_match_duration(match).total_seconds() // 60)
-    except ObjectDoesNotExist:
-        return None
-    group_key, group = group_label(match)
-    start = ctx.local(match.scheduled_start)
-    # published_view shows no result a published pairing did not play.
-    reported = match.status in Match.REPORTED_STATUSES and match.home_goals is not None
+def _entry_item(entry, ctx) -> dict:
     return {
-        "id": match.pk,
-        "kind": "match",
-        "code": match.code or f"Match {match.sequence}",
-        "league": match.stage.league_id,
-        "stage": match.stage_id,
-        "group": group,
-        "groupKey": group_key,
-        "home": match.public_home_label,
-        "away": match.public_away_label,
-        "homeTeam": match.home_team_id,
-        "awayTeam": match.away_team_id,
-        "day": start.date().isoformat(),
-        "start": minutes(start),
-        "dur": dur,
-        "table": match.field_id,
-        "cancelled": match.status == Match.Status.CANCELLED,
-        "result": f"{match.home_goals} : {match.away_goals}" if reported else "",
-        **_READ_ONLY,
-    }
-
-
-def _run_item(run, ctx, limits) -> dict:
-    start = ctx.local(run.start_time)
-    return {
-        "id": run.pk,
-        "kind": "run",
-        "code": f"#{run.reference}" + (f" · {run.round.name}" if run.round_id else ""),
-        "league": run.stage.league_id,
-        "stage": run.stage_id,
-        "group": f"{run.stage.league.abbrev} {run.stage.name}",
-        "groupKey": f"run-s{run.stage_id}",
-        "home": run.team.name if run.team_id else "No team",
-        "away": "",
-        "homeTeam": run.team_id,
-        "awayTeam": None,
-        "day": start.date().isoformat(),
-        "start": minutes(start),
-        "dur": int(run.length_with(limits[run.stage_id]).total_seconds() // 60),
-        "table": run.field_id,
-        # Never the score: Rescue shows it only for rounds the committee published.
-        "result": "",
+        **entry.card(),
+        **entry.slot(ctx),
+        "dur": entry.minutes,
+        "cancelled": entry.cancelled,
+        "result": entry.result,
         **_READ_ONLY,
     }
 
@@ -188,14 +110,11 @@ def _event_item(event, ctx, cats, known) -> dict:
 _READ_ONLY = {"edit": False, "url": None, "people": [], "pending": False, "pub": "published"}
 
 
-def _build(tournament, matches, runs, events) -> dict:
-    days = event_days(tournament)
+def _build(tournament, entries, events) -> dict:
+    days = tournament_days(tournament)
     ctx = FeedContext(tournament=tournament, staff=None, visible_leagues=[], days=days)
     cats = {c.key: c for c in categories_of(tournament)}
-    items = [i for i in (_match_item(m, ctx) for m in matches) if i is not None]
-    runs = list(runs)
-    limits = time_limits({r.stage_id for r in runs})
-    items += [_run_item(r, ctx, limits) for r in runs]
+    items = [_entry_item(e, ctx) for e in entries if e.start and e.field]
     known = {d.isoformat() for d in days}
     shown = [_event_item(e, ctx, cats, known) for e in events]
     shown = [e for e in shown if e["segments"]]
@@ -213,14 +132,13 @@ def _build(tournament, matches, runs, events) -> dict:
     last = max((b for _, b in spans), default=DEFAULT_TO)
     first = (first // 60) * 60
     present = {lg.league_type for lg in all_leagues}
-    return {
-        "tz": tournament.timezone,
-        "archived": tournament.is_archived,
-        "days": day_list(days, tournament.timezone),
-        "from": first,
-        "to": min(1440, max(-(-last // 60) * 60, first + 60)),
-        "disciplines": [{"key": k, "label": label} for k, label in DISCIPLINES if k in present],
-        "leagues": [
+    return _payload(
+        tournament,
+        archived=tournament.is_archived,
+        disciplines=[
+            {"key": k, "label": label} for k, label in Sport.ordered_choices() if k in present
+        ],
+        leagues=[
             {
                 "id": lg.pk,
                 "abbrev": lg.abbrev,
@@ -233,20 +151,33 @@ def _build(tournament, matches, runs, events) -> dict:
             }
             for index, lg in enumerate(all_leagues)
         ],
-        "teams": [
+        teams=[
             {"id": pk, "name": name, "league": league_id}
             for pk, name, league_id in Team.objects.filter(pk__in=team_ids)
             .order_by("name")
             .values_list("pk", "name", "league_id")
         ],
-        "tables": _tables(table_ids),
-        "matches": items,
-        "unplaced": [],
-        "events": shown,
-        "stages": [],
+        tables=_tables(table_ids),
+        matches=items,
+        events=shown,
+        **{"from": first, "to": min(1440, max(-(-last // 60) * 60, first + 60))},
+    )
+
+
+def _payload(tournament, **parts) -> dict:
+    """The calendar's dict as ``static/js/calendar_app.js`` reads it, empty and read-only but
+    for ``parts``."""
+    lists = ("leagues", "teams", "tables", "matches", "unplaced", "events", "disciplines", "stages")
+    return {
+        **{key: [] for key in lists},
+        "days": day_list(tournament, tournament_days(tournament)),
+        "tz": tournament.timezone,
+        "from": DEFAULT_FROM,
+        "to": DEFAULT_TO,
         "canAdd": False,
         "canPaint": False,
         "by": "location",
+        **parts,
     }
 
 
@@ -261,18 +192,7 @@ def _tables(ids) -> list[dict]:
         Field.objects.filter(pk__in=ids), key=lambda f: (order[f.group], natural_name_key(f))
     )
     return [
-        {
-            "id": f.pk,
-            "name": f.name,
-            "short": f.short_name,
-            "group": f.group,
-            "groupLabel": f.get_group_display(),
-            "badge": "",
-            "test": False,
-            "leagues": [],
-            "windows": {},
-            "paintable": False,
-        }
+        {**column(f.pk, f.name, f.group, f.get_group_display()), "short": f.short_name}
         for f in fields
     ]
 
@@ -281,20 +201,13 @@ def page_context(tournament, data_url: str) -> dict:
     """The page's part of the read-only calendar (``calendar/_readonly.html``): the days and the
     first state. The items come from ``data_url`` (a view answering ``public_data`` or
     ``team_data``), so building the page reads no item."""
-    days = day_list(event_days(tournament), tournament.timezone)
-    day = default_day(tournament, [d["date"] for d in days])
+    data = _payload(tournament, urls={"data": data_url})
     return {
-        "data": {
-            **{k: [] for k in ("leagues", "teams", "tables", "matches", "unplaced", "events")},
-            **{"disciplines": [], "stages": [], "days": days, "tz": tournament.timezone},
-            **{"from": DEFAULT_FROM, "to": DEFAULT_TO, "canAdd": False, "canPaint": False},
-            "by": "location",
-            "urls": {"data": data_url},
-        },
+        "data": data,
         "state": {
             "view": "calendar",
             "level": "every",
-            "day": day,
+            "day": default_day(tournament, [d["date"] for d in data["days"]]),
             "chips": {},
             "teams": [],
             "hideOthers": False,

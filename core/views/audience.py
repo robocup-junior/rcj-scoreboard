@@ -1,9 +1,10 @@
-"""The live list of the audience tree (P-C20): GET with the ticked values, JSON back."""
+"""The live list of the audience tree: GET with the ticked values, JSON back."""
 
 from django.http import JsonResponse
 from django.views import View
 
-from core import audience_choices
+from core.audience import Directory
+from core.audience_choices import preview
 from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 
@@ -18,4 +19,4 @@ class AudiencePreviewView(CapabilityRequiredMixin, View):
 
     def get(self, request, *args, **kwargs):
         values = request.GET.getlist("audience")[:2000]
-        return JsonResponse(audience_choices.preview(self.tournament, values))
+        return JsonResponse(preview(Directory(self.tournament), values))

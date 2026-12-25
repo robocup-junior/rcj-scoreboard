@@ -8,9 +8,10 @@ from fractions import Fraction as F
 import pytest
 
 from core.rule_graph import catalogue, changes, dryrun, fields, model, summary, upgrade
-from core.rule_graph.check import analyse, check, errors, port_kinds
-from core.rule_graph.evaluate import evaluate_scores
+from core.rule_graph.check import analyse, check, errors
+from core.rule_graph.evaluate import NodeError, evaluate_scores
 from core.rule_graph.model import FORMAT, VERSION
+from core.rule_graph.port_kinds import port_kinds
 from core.web.widgets import PickGroup
 
 
@@ -361,10 +362,9 @@ def test_questions_of_a_form_must_have_clean_keys_and_numbers():
     questions = [{"key": "a", "top": "x"}, {"key": "a", "top": "1"}]
     g = make("ranking", [("n", "assessed", {"questions": questions}), ("r", "result", None)])
     found = [p for p in check(g) if p.level == "error" and p.field == "questions"]
-    assert sorted(p.code for p in found) == [
-        "number-value",
-        "setting-type",
-    ]  # top "x"; key "a" twice
+    assert ["Row 1" in p.message for p in found] == [True]  # top "x"
+    questions[0]["top"] = "1"
+    assert any("“a” appears twice" in p.message for p in check(g))
 
 
 @pytest.mark.sweep
@@ -382,7 +382,7 @@ def test_link_to_a_question_port_that_is_gone_is_port_missing():
 @pytest.mark.sweep
 def test_judges_scores_keep_one_kind_and_combine_gives_numbers_per_row():
     g = judged("avg")
-    kinds = port_kinds(g, analyse(g)[1])
+    kinds = port_kinds(g, analyse(g).rows, catalogue.link_kinds("ranking"))
     assert kinds["f"]["scores"] == ["scores"]
     assert kinds["c"] == {"scores": ["scores"], "value": ["number_rows"]}
     assert kinds["s"]["in"] == ["number_rows"] and kinds["r"]["score"] == ["number"]
@@ -393,10 +393,10 @@ def test_a_port_shows_only_kinds_the_scoring_legend_has():
         "ranking",
         [("h", "hand", None), ("i", "if", None), ("a", "number", None), ("b", "number", None)],
     )
-    allowed = catalogue.link_kinds("ranking")
-    kinds = port_kinds(g, analyse(g)[1], allowed)
+    allowed, every_kind = catalogue.link_kinds("ranking"), tuple(catalogue.LINK_TYPES)
+    kinds = port_kinds(g, analyse(g).rows, allowed)
     assert kinds["i"]["condition"] == ["yesno"]  # without the filter it also says yesno_rows
-    assert "yesno_rows" in port_kinds(g, analyse(g)[1])["i"]["condition"]
+    assert "yesno_rows" in port_kinds(g, analyse(g).rows, every_kind)["i"]["condition"]
     assert kinds["i"]["out"] == [
         "number",
         "number_rows",
@@ -407,8 +407,8 @@ def test_a_port_shows_only_kinds_the_scoring_legend_has():
         "a.value > i.then", "b.value > i.else",
     )  # fmt: skip
     # The condition is left unwired: that it takes no column comes from the legend, not from a link.
-    assert port_kinds(g, analyse(g)[1], allowed)["i"]["out"] == ["number"]
-    assert port_kinds(g, analyse(g)[1])["i"]["out"] == ["number", "number_rows"]
+    assert port_kinds(g, analyse(g).rows, allowed)["i"]["out"] == ["number"]
+    assert port_kinds(g, analyse(g).rows, every_kind)["i"]["out"] == ["number", "number_rows"]
 
 
 @pytest.mark.sweep
@@ -441,6 +441,47 @@ def test_per_question_column_into_a_one_number_node_is_refused(node, port, out):
     found = [p for p in check(g) if p.code == "needs-scalar"]
     assert [p.nodes for p in found] == [["x", "c"]]
     assert "add a Sum" in found[0].message
+
+
+def _two_columns(first, second):
+    """Two per-question columns added row by row, then summed; ``a`` and ``b`` are two documents."""
+    keys = {"questions": [{"key": k, "top": "10"} for k in ("q1", "q2")]}
+    return make(
+        "ranking",
+        [("a", "assessed", keys), ("b", "assessed", keys), ("x", "avg", None),
+         ("y", "median", None), ("add", "add", None), ("s", "sum", None), ("r", "result", None)],
+        f"{first} > x.scores", f"{second} > y.scores", "x.value > add.terms",
+        "y.value > add.terms", "add.out > s.in", "s.out > r.score",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "total"),
+    [
+        ("a.scores", "b.scores", None),  # 1 question and 3: was 6 one way, an IndexError the other
+        ("b.scores", "b.q.q1", None),  # all questions and one of them: was 2 or an IndexError
+        ("b.scores", "b.scores", 12),  # the same questions twice: (1+2+3) * 2
+        ("a.q.q1", "b.q.q2", 7),  # one question each: 5 + 2
+    ],
+)
+def test_a_graph_the_check_accepts_scores_the_same_in_any_link_order(first, second, total):
+    g = _two_columns(first, second)
+    run = {"t": {"a": form([5]), "b": form([1], [2], [3])}}
+    for graph in (g, {**g, "links": g["links"][::-1]}):
+        if total is None:
+            assert codes(graph, "error") == {"column-mismatch"}
+            with pytest.raises(NodeError, match="different lists"):
+                evaluate_scores(graph, run)
+        else:
+            assert codes(graph, "error") == set()
+            assert evaluate_scores(graph, run) == {"t": total}
+
+
+def test_an_average_without_scores_yet_is_per_question_but_no_other_list():
+    g = _two_columns("a.scores", "b.scores")
+    g["links"] = g["links"][1:]
+    assert codes(g, "error") == {"needs-input"}
+    assert set(analyse(g)[1]) == {"x", "y", "add"}
 
 
 @pytest.mark.sweep
@@ -496,24 +537,25 @@ def test_weighted_notes(weights, mode, wired, notes):
 
 
 @pytest.mark.parametrize(
-    ("node", "settings", "code"),
+    ("node", "settings"),
     [
-        ("trim", {"drop": 0, "from": 5}, "setting-type"),
-        ("normalize", {"mode": "weird"}, "setting-type"),
-        ("round", {"decimals": 7}, "setting-type"),
-        ("round", {"mode": "down"}, "setting-type"),
-        ("normalize", {"mode": "max", "to": "abc"}, "number-value"),
-        ("places", {"top": "30, x", "base": "28"}, "number-value"),
-        ("weighted", {"mode": "percent", "entries": [{"key": "a", "weight": "1"}, {"key": "a", "weight": "1"}]}, "setting-type"),
-        ("weighted", {"mode": "percent", "entries": [{"key": "a", "weight": "many"}]}, "number-value"),
-        ("allstages", {"combine": "median"}, "setting-type"),
-        ("hand", {"key": "sport", "max": "100000"}, "setting-type"),
-        ("hand", {"key": "sport", "max": "0"}, "setting-type"),
+        ("trim", {"drop": 0, "from": 5}),
+        ("normalize", {"mode": "weird"}),
+        ("round", {"decimals": 7}),
+        ("round", {"mode": "down"}),
+        ("normalize", {"mode": "max", "to": "abc"}),
+        ("places", {"top": "30, x", "base": "28"}),
+        ("weighted", {"mode": "percent", "entries": [{"key": "a", "weight": "1"}, {"key": "a", "weight": "1"}]}),
+        ("weighted", {"mode": "percent", "entries": [{"key": "a", "weight": "many"}]}),
+        ("allstages", {"combine": "median"}),
+        ("hand", {"key": "sport", "max": "100000"}),
+        ("hand", {"key": "sport", "max": "0"}),
     ],
 )  # fmt: skip
-def test_scoring_settings_are_validated(node, settings, code):
+def test_scoring_settings_are_validated(node, settings):
     g = make("ranking", [("n", node, settings), ("r", "result", None)])
-    assert code in codes(g, "error")
+    assert "setting" in codes(g, "error")
+    assert _read(node, settings)[1], "the pop-up refuses what Save refuses"
 
 
 # --- palette, fields, summaries, dry run -----------------------------------------------------------
@@ -590,7 +632,9 @@ def test_round_pop_up():
     out, errs = _read("round", {"decimals": "2", "mode": "even"})
     assert (out["settings"], errs) == ({"decimals": 2, "mode": "even"}, {})
     assert "decimals" in _read("round", {"decimals": "7"})[1]
-    assert fields.current_values({"type": "round"})["decimals"] == 0  # stored without settings
+    assert (
+        fields.current_values({"type": "round", "settings": {}})["decimals"] == 0
+    )  # stored without settings
 
 
 def test_pop_up_shows_stored_weights_as_text():

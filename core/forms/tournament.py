@@ -1,16 +1,82 @@
+import zoneinfo
+
 from django import forms
 from django.conf import settings
+from django.db.models import BLANK_CHOICE_DASH
 
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
-from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
 from core.models import OrganizerRequest, Tournament
 from core.people.service import permission_role, role_names
-from core.regions import timezone_aliases
-from core.roles import ROLES, SPORTS_ORDERED
-from core.scopes import tournaments_editable_by
-from core.setup import setup_templates
-from core.web.widgets import PickList
+from core.regions import canonical_timezone, region_choices, timezone_aliases, timezone_regions
+from core.roles import ROLES, Sport
+from core.scopes import can_create_tournament_in_region, tournaments_editable_by
+from core.setup.apply_template import STANDARD_KEY, STANDARD_LABEL
+from core.web.widgets import PickList, PickOne
+
+
+def _zones_by_area():
+    """Zone choices grouped by their area ("Europe/Berlin" is in "Europe"); "UTC" is in "Other"."""
+    areas: dict[str, list] = {}
+    for tz in sorted(zoneinfo.available_timezones()):
+        areas.setdefault(tz.partition("/")[0] if "/" in tz else "Other", []).append((tz, tz))
+    return list(areas.items())
+
+
+TIMEZONE_CHOICES = _zones_by_area()
+
+
+class TimezoneField(forms.ChoiceField):
+    """A time-zone choice that also accepts a legacy IANA name and stores its canonical one."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("choices", TIMEZONE_CHOICES)
+        kwargs.setdefault("widget", PickOne("Time zone", rows=8))
+        super().__init__(**kwargs)
+
+    def to_python(self, value):
+        value = super().to_python(value)
+        if value and not self.valid_value(value):
+            canonical = canonical_timezone(value)
+            if self.valid_value(canonical):
+                return canonical
+        return value
+
+
+def admin_region_choices(user):
+    """Choices for the regions ``user`` administers (all of them for a superuser)."""
+    if user is None or not user.is_authenticated:
+        return BLANK_CHOICE_DASH
+    choices = region_choices()
+    if not user.is_superuser:
+        from core.models import RegionAdmin
+
+        mine = set(RegionAdmin.objects.filter(user=user).values_list("region", flat=True))
+        choices = [choice for choice in choices if choice[0] in mine]
+    return BLANK_CHOICE_DASH + choices
+
+
+def suggested_region_timezones(region_field):
+    """Browser-zone suggestions for a region field (js/tournament_create.js, via json_script)."""
+    return timezone_regions(slug for slug, _ in region_field.choices if slug)
+
+
+class RegionPickerMixin:
+    """Scope the ``region`` field to regions ``user`` administers; ``clean_region`` re-checks."""
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._user = user
+        region = self.fields["region"]
+        region.choices = admin_region_choices(user)
+        self.region_timezones = suggested_region_timezones(region)
+
+    def clean_region(self):
+        region = self.cleaned_data["region"]
+        if not can_create_tournament_in_region(self._user, region):
+            raise forms.ValidationError("You are not a region admin of the selected region.")
+        return region
+
 
 _DAY_WINDOW_WIDGETS = {
     "day_starts_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
@@ -61,7 +127,7 @@ _SETTINGS_FIELDS = [
     "slot_manager_season",
 ]
 # The setup options are the choices people make when setting up a tournament; each shows
-# whether it is still at the state it starts in (WZ-06, SW3-1 variant 1). The four volunteer
+# whether it is still at the state it starts in. The four volunteer
 # switches are not here: they live only under People (FU2-Q1 a).
 SETUP_OPTION_NAMES = ("is_public", "default_roles_for_self_added")
 
@@ -73,10 +139,10 @@ _DEFAULTABLE = [key for key, role in ROLES.items() if not role.committee]
 
 def _default_role_choices(names: dict[str, str]) -> list:
     """The default-roles pick list: each built-in role that may be a default
-    (:data:`_DEFAULTABLE`) by ``names``, grouped Rescue, OnStage, Soccer (VA-05)."""
+    (:data:`_DEFAULTABLE`) by ``names``, grouped Rescue, OnStage, Soccer."""
     return [
         (sport.label, [(key, names[key]) for key in _DEFAULTABLE if ROLES[key].sport == sport])
-        for sport in SPORTS_ORDERED
+        for sport in Sport.ordered()
         if any(ROLES[key].sport == sport for key in _DEFAULTABLE)
     ]
 
@@ -97,7 +163,7 @@ class TournamentSettingsForm(ModelForm):
             "goes_live_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
-            "people_source": PickList(single=True, label="People come from"),
+            "people_source": PickOne("People come from"),
         }
         labels = {
             **_DAY_WINDOW_LABELS,
@@ -129,7 +195,7 @@ class TournamentSettingsForm(ModelForm):
 
     timezone = TimezoneField()
     # Only read when people come from the slot manager (``clean``); the settings page shows it
-    # only then (static/js/reveal_when.js).
+    # only then (static/js/page_behaviours.js).
     slot_manager_season = forms.IntegerField(
         label="Slot manager season",
         required=False,
@@ -247,7 +313,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         fields = ["region", *_SETTINGS_FIELDS]
         widgets = {
             **TournamentSettingsForm.Meta.widgets,
-            "region": PickList(single=True, label="Region"),
+            "region": PickOne("Region"),
         }
 
     start_from = forms.ChoiceField(
@@ -257,7 +323,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
             "A template fills in the hours, the slot length and the other defaults you "
             "would otherwise set by hand; you can change everything afterwards."
         ),
-        widget=PickList(single=True, label="Start from"),
+        widget=PickOne("Start from"),
     )
 
     copy_from = forms.ChoiceField(
@@ -268,7 +334,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
             "copied. This replaces the template above."
         ),
-        widget=PickList(single=True, label="Copy the setup of"),
+        widget=PickOne("Copy the setup of"),
     )
 
     def __init__(self, *args, **kwargs):
@@ -278,15 +344,14 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
             ("", "No, start fresh"),
             *[(t.slug, f"{t.name} ({t.start_date.day} {t.start_date:%b %Y})") for t in sources],
         ]
-        templates = setup_templates.available()
         self.fields["start_from"].choices = [
             ("", "Nothing (an empty tournament)"),
-            *[(t.key, t.label) for t in templates],
+            (STANDARD_KEY, STANDARD_LABEL),
         ]
         if not self.is_bound:
-            self.fields["start_from"].initial = setup_templates.DEFAULT_KEY
+            self.fields["start_from"].initial = STANDARD_KEY
             # The one default playing time is shown filled in: a suggestion that applies when
-            # the host leaves it alone (LF-03), and one the host types over wins.
+            # the host leaves it alone, and one the host types over wins.
             self.initial.setdefault("day_starts_at", DEFAULT_DAY_START)
             self.initial.setdefault("day_ends_at", DEFAULT_DAY_END)
         # Hooks for js/tournament_create.js. The browser-timezone default is
@@ -323,7 +388,7 @@ class OrganizerRequestForm(ModelForm):
         labels = {"name": "Tournament name", "message": "Message to the region admins"}
         help_texts = {"slug": "Short web address for the tournament, e.g. german-open-2026."}
         widgets = {
-            "region": PickList(single=True, label="Region"),
+            "region": PickOne("Region"),
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),

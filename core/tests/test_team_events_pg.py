@@ -7,7 +7,6 @@ behind it, then refuse an archive that committed meanwhile. Synced on ``pg_locks
 import json
 
 import pytest
-from django.db import connection
 from django.urls import reverse
 
 from core.models import TeamEvent
@@ -16,7 +15,6 @@ from tests.helpers import legacy_audience, race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 

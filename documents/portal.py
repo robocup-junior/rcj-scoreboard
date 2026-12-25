@@ -31,8 +31,8 @@ from core.teams.contacts import linked_teams
 from core.web.nav import safe_next_url
 from core.web.ui import tab_items
 from documents.file_serving import file_kind
-from documents.models import Document, Submission, items_for_team, newest_version_prefetch
-from documents.submit import status_of
+from documents.models import Document
+from documents.submit import hand_ins, status_of
 
 _VIEW_AS_TEAM_CAPS = (Cap.TEAM_RESOURCES, Cap.DOCS_CONFIGURE)
 
@@ -76,13 +76,13 @@ def files_for_visitor(team, user):
     """The Cabinet files ``team`` can see, newest first, each with ``is_new``: added since
     ``user`` last opened this team's Handouts (None = never: all new). Per person and per team, so
     a second contact, or the same contact's other team, keeps its own mark."""
-    from documents.cabinet import team_cabinet_files
+    from documents.cabinet import visible_files
 
     row = UserPreference.objects.filter(
         user=user, tournament=team.league.tournament, key=_seen_key(team)
     ).first()
     seen = datetime.fromisoformat(row.value["seen_at"]) if row else None
-    files = list(team_cabinet_files(team).order_by("-created_at", "-pk"))
+    files = list(visible_files(team.league, team).order_by("-created_at", "-pk"))
     for cabinet_file in files:
         cabinet_file.is_new = seen is None or cabinet_file.created_at > seen
     return files
@@ -129,20 +129,12 @@ def answer_file_info(tournament, team, config, stored) -> dict:
 
 def document_rows(team):
     """One row per document that is on for ``team``: the config, the draft's ``status_of``, the
-    deadline and where it leads. Nothing is created: a document never opened has no Submission
-    yet, and reads as missing."""
-    configs = list(items_for_team(team, on=True))
-    drafts = {
-        s.document_id: s
-        for s in Submission.objects.filter(team=team, document__in=configs).prefetch_related(
-            "files", newest_version_prefetch()
-        )
-    }
+    deadline and where it leads."""
     tournament = team.league.tournament
     now = timezone.now()
     rows = []
-    for config in configs:
-        submission = drafts.get(config.pk) or Submission(team=team, document=config)
+    for submission in hand_ins([team])[team]:
+        config = submission.document
         status = status_of(submission)
         label, pill, action = _STATUS_ROWS[status["key"]]
         deadline = submission.effective_deadline(config)
@@ -183,7 +175,7 @@ def can_view_as_team(user, team, tournament=None) -> bool:
     return any(can(user, tournament, cap, league=team.league) for cap in _VIEW_AS_TEAM_CAPS)
 
 
-def can_view_as_team_cached(request, team, tournament=None) -> bool:
+def can_view_as_team_cached(request, team, tournament) -> bool:
     """``can_view_as_team``, worked out once per league and request: a page that asks for the
     view's Actions column and for every row's View as team shares the answer."""
     cache = request.__dict__.setdefault("_view_as_team_cache", {})

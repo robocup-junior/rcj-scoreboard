@@ -112,7 +112,7 @@ def test_scoring_stores_the_breakdown_by_node_json_safe_with_exact_fractions_as_
 
 @pytest.mark.sweep
 def test_a_rule_set_row_inserted_without_a_layout_gets_an_empty_one():
-    """The release before this one creates rule sets with no ``layout`` column: the database fills it."""
+    """Nothing writes the ``layout`` columns: the database fills them."""
     from django.db import connection
 
     from rescue.rules.models import RescueRuleSet, RescueRuleSetVersion

@@ -1,4 +1,4 @@
-"""How many of each document a Document reviewer can review (Ruling AX): the volunteer form asks
+"""How many of each document a Document reviewer can review: the volunteer form asks
 it when a Document reviewer role is wished, the applications page and the person form show it,
 and organizers edit it on the person form."""
 

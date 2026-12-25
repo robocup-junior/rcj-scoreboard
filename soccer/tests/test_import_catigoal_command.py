@@ -13,7 +13,7 @@ from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
-FETCH = "soccer.management.commands.import_catigoal.fetch_feed"
+FETCH = "soccer.catigoal.service.fetch_feed"
 
 
 @pytest.fixture(autouse=True)

@@ -6,7 +6,7 @@ person, and moves no account it could not give every role of."""
 import pytest
 from django.contrib.auth import get_user_model
 
-from core.forms.volunteer import VolunteerForm
+from core.forms.volunteer import PersonForm
 from core.models import OutboundEmail
 from core.people.models import RoleAssignment
 from core.people.service import give_role, permission_role, referee_role
@@ -165,7 +165,7 @@ def facet_a_rescue_committee_cannot_move_the_account_of_a_soccer_referee(client_
     data = {"first_name": person.first_name, "last_name": person.last_name}
 
     # The form itself (the view builds it for the committee): no account tick, no new e-mail.
-    form = VolunteerForm(
+    form = PersonForm(
         {**data, "email": "mine@example.org"}, instance=person, tournament=tour, actor=chair
     )
     assert "link_account" not in form.fields

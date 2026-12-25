@@ -1,4 +1,4 @@
-"""Who holds a role without meeting what it asks for, as one viewer may see it (#696).
+"""Who holds a role without meeting what it asks for, as one viewer may see it.
 
 :class:`RoleShortfalls` is the one source of the volunteer to-do (``core.people.todo``), the "!"
 next to a volunteer's name (``{% role_mark %}``) and the calendar's marks, so they always agree.
@@ -19,7 +19,6 @@ from functools import cached_property
 from django.db.models import Prefetch
 
 from core.people.models import Person, Role, RoleAssignment
-from core.people.role_edit import committee_sports
 from core.people.role_rules import requirements_prefetch, warnings_for
 from core.roles import Cap
 
@@ -27,8 +26,7 @@ from core.roles import Cap
 def decides_on(staff):
     """``role -> bool``: whether the holder of ``staff`` may see a warning of the role."""
     organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in staff.caps()
-    sports = committee_sports(staff)
-    return lambda role: organizer or role.decided_by_sport in sports
+    return lambda role: organizer or role.decided_by_sport in staff.managed_sports
 
 
 @dataclass

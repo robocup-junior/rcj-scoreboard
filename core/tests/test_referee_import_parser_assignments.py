@@ -5,11 +5,11 @@ import datetime
 import pytest
 
 from core.calendar.hours import day_label
-from core.referees.csv_import import assignment_problems, normalize_name
 from core.tests.factories import TeamFactory
 from core.tests.referee_import_parser_helpers import _day, _parse, _tz
 from soccer.models import Match, MatchReferee
 from soccer.referees.assignments import assign_referee
+from soccer.referees.eligibility import assignment_problems
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
@@ -80,20 +80,14 @@ def test_assignment_problems_the_file_introduces_block_the_overwrite(tournament,
     )
 
     # The function itself.
-    ok = {
-        "active": True,
+    hour = datetime.timedelta(hours=1)
+    kept = {
         "league_ids": [league.pk],
-        "windows": [
-            [
-                (match.scheduled_start - datetime.timedelta(hours=1)).isoformat(),
-                (match.scheduled_start + datetime.timedelta(hours=1)).isoformat(),
-            ]
-        ],
-        "conflict_team_ids": [],
+        "windows": [(match.scheduled_start - hour, match.scheduled_start + hour)],
     }
-    assert assignment_problems(ref, ok) == []
-    bad = {**ok, "active": False, "league_ids": []}
-    assert assignment_problems(ref, bad) == [
+    assert assignment_problems({ref: kept}) == {ref: {}}
+    (messages,) = assignment_problems({ref: {"active": False, "league_ids": []}})[ref].values()
+    assert messages == [
         "Mia Schulz is assigned to IR#1:3 but would no longer be active",
         "Mia Schulz is assigned to IR#1:3 but would no longer be eligible for IR",
     ]
@@ -122,23 +116,10 @@ def test_the_check_uses_the_template_duration_when_a_match_has_none(tournament, 
     RefereeLeagueEligibilityFactory(referee=ref, league=league)
     MatchReferee.objects.create(match=match, referee=ref)
     duration = tournament.schedule_template.default_match_duration
-    data = {
-        "active": True,
-        "league_ids": [league.pk],
-        "windows": [
-            [start.isoformat(), (start + duration - datetime.timedelta(minutes=1)).isoformat()]
-        ],
-        "conflict_team_ids": [],
-    }
-    assert len(assignment_problems(ref, data)) == 1
-    data["windows"][0][1] = (start + duration).isoformat()
-    assert assignment_problems(ref, data) == []
-
-
-@pytest.mark.sweep
-def test_normalize_name():
-    assert normalize_name("  Jonas   WEBER ") == "jonas weber"
-    assert normalize_name("Wéber") == "wéber"
+    end = start + duration
+    minute = datetime.timedelta(minutes=1)
+    assert assignment_problems({ref: {"windows": [(start, end - minute)]}})[ref]
+    assert not assignment_problems({ref: {"windows": [(start, end)]}})[ref]
 
 
 def test_cannot_host_reads_commas_semicolons_and_comma_names(tournament, league):

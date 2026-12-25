@@ -1,10 +1,10 @@
 """The Scoring graph tab of a Ranking page: the editor of one league's graph.
 
 ``ScoringEditorMixin`` is the rule graph editor for scoring graphs (``scope_of`` is ``ranking``);
-the site library's editor uses it as is. ``ScoringGraphTabMixin`` adds what only a league's graph
+the site library's editor uses it as is. ``ScoringGraphEditView`` adds what only a league's graph
 has: the league switcher, the Add the missing parts button, "Try these changes" on the league's teams and the
-library card (Based on, Update from library, Start from another library graph). A sport's Ranking
-page mixes it into its page class (``rescue.ranking_page``, ``soccer.results.ranking_page``).
+library card (Based on, Update from library, Start from another library graph);
+``ScoringGraphListView`` is the tab's list of leagues.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from core.rule_graph.check import Problem, check, errors
 from core.rule_graph.editor_views import EditorMixin
 from documents.graphs import adopt, choices, library, overall, templates
 from documents.models import ScoringGraph
-from documents.ranking_page import RankingPageMixin
+from documents.ranking_page import RankingPage
 
 SCOPE = "ranking"
 #: Posted actions that write the league's graph (they take the tournament lock).
@@ -53,12 +53,12 @@ class ScoringEditorMixin(EditorMixin):
         league = self.league_of_item(item)
         if league is None:
             if node["type"] == "assessed":
-                return {"part": templates.library_choices(item, node, graph)}
+                return {"part": choices.library_choices(item, node, graph)}
             return None
         if node["type"] == "assessed":
             return {"part": choices.assessed_choices(league, node, graph, self.league_parts)}
         if node["type"] == "competition":
-            return {"part": choices.competition_choices(league, node, graph, self.league_parts)}
+            return {"part": choices.competition_choices(node, graph, self.league_parts)}
         return None
 
     def stored_graph(self, rule_set):
@@ -72,22 +72,24 @@ class ScoringEditorMixin(EditorMixin):
         if node["type"] != "assessed":
             return []
         if league is None:
-            return templates.apply_library_pick(node, graph, before)
+            choices.apply_library_pick(node, before)
+            return []
         return choices.apply_pick(league, node, graph, before)
 
-    def problems_of(self, item, graph):
-        found = super().problems_of(item, graph)
+    def analysis_of(self, item, graph):
+        analysis = super().analysis_of(item, graph)
+        found = [*analysis.problems]
         if item.pk is not None and (raw := super().stored_graph(item)) is not None:
             found += [
                 Problem("note", "typed-in-upgraded", sentence + " Save to keep this.")
                 for sentence in upgrade.typed_in_links(raw)[1]
             ]
         if league := self.league_of_item(item):
-            found = [*found, *overall.part_problems(graph, self.league_parts)]
+            found += overall.part_problems(graph, self.league_parts)
             found += templates.unlinked_problems(graph, league, self.league_parts)
         else:
-            found = [*found, *templates.library_problems(graph)]
-        return found
+            found += templates.library_problems(graph)
+        return analysis._replace(problems=found)
 
     def do_sync_parts(self, request, item, graph):
         """Add a node for every part of the league the graph lacks; shown unsaved."""
@@ -98,35 +100,22 @@ class ScoringEditorMixin(EditorMixin):
         return self.page(item, graph=graph, base_hash=request.POST.get("base_hash", ""))
 
     def do_try(self, request, item, graph):
+        if self.league_of_item(item) is None:  # a library graph has no teams to try it on
+            return self.cannot_try(request, item, graph)
+        return super().do_try(request, item, graph)
+
+    def try_it(self, item, graph, run):
         """The league's teams scored with the draft graph beside the saved one."""
-        league = self.league_of_item(item)
-        graph_model.normalize_binds(graph)
-        found = self.problems_of(item, graph)
-        opened_with = request.POST.get("base_hash", "")
-        if errors(found) or league is None:
-            return self.page(
-                item,
-                graph=graph,
-                found=found,
-                status=400,
-                summary="These changes cannot be tried yet",
-                base_hash=opened_with,
-            )
         rows = [
-            {**row, "changed": row["now"] != row["saved"]} for row in overall.preview(league, graph)
+            {**row, "changed": row["now"] != row["saved"]}
+            for row in overall.preview(self.league_of_item(item), graph)
         ]
-        return self.page(
-            item,
-            graph=graph,
-            found=found,
-            tried={"rows": rows} if rows else {"error": "This league has no teams to try it on."},
-            base_hash=opened_with,
-        )
+        return {"rows": rows} if rows else {"error": "This league has no teams to try it on."}
 
 
-class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
+class ScoringGraphEditView(ScoringEditorMixin, RankingPage):
     """The editor of one league's graph (``<league pk>`` in the URL; a league the caller does not
-    configure is a 404). A sport's page sets ``sport``, ``tabs`` and ``capability_sport``."""
+    configure is a 404)."""
 
     active_tab = "graph"
     template_name = "documents/scoring_graph_tab.html"
@@ -209,18 +198,14 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         if item is None:
             return ctx
         league = self.graph_league
-        missing = [
-            label
-            for label, _status, node in overall.part_status(
-                league, json.loads(kwargs["graph_text"]), self.league_parts
-            )
-            if not node
-        ]
+        graph = json.loads(kwargs["graph_text"])
         ctx.update(
             base_template="tournament/_base_tournament.html",
             start_full=True,
             graph_league=league,
-            missing_parts=missing,
+            missing_parts=[
+                part.label for part in self.league_parts if not adopt.stage_carriers_of(graph, part)
+            ],
             can_preview=not self.tournament.is_archived,
             source=item.source,
             other_rows=[
@@ -261,7 +246,7 @@ def _problem_count(league, own) -> int:
     return len(found) + len(notes) + len(templates.unlinked_problems(graph, league, parts))
 
 
-class ScoringGraphListMixin(RankingPageMixin):
+class ScoringGraphListView(RankingPage):
     """The Scoring graph tab: one row per league the caller configures, with where its graph comes
     from, whether it checks out, and Edit."""
 

@@ -13,7 +13,7 @@
   const page = document.querySelector('[data-loc-page]');
   const app = document.getElementById('cal-app');
   if (!page || !app) return;
-  const DATA = JSON.parse(document.getElementById('loc-data').textContent);
+  const DATA = rcj.data('loc-data');
   const LOC = Object.fromEntries(DATA.locations.map((l) => [l.id, l]));
   const card = page.querySelector('[data-loc-panel]');
   const form = card.querySelector('[data-loc-form]');
@@ -72,8 +72,7 @@
     $$('[data-loc-soccer-only]').forEach((n) => off(n, group !== 'soccer'));
   }
 
-  /* Reset: the leagues set to the chosen soccer type ("Other" ticks none), as the old field form
-     did (LF-05). */
+  /* Reset: the leagues set to the chosen soccer type ("Other" ticks none). */
   function tickTypeLeagues() {
     if ((LOC[el.pk.value] || {}).group !== 'soccer') return;
     const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);

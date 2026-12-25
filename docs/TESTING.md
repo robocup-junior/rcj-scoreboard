@@ -44,7 +44,6 @@ uv run python scripts/test_cost.py measure          # per-test time and coverage
 uv run python scripts/test_cost.py rank > test-results/cost/picks.tsv
 # read picks.tsv and delete the lines whose test should stay
 uv run python scripts/test_cost.py mark test-results/cost/picks.tsv
-uv run python scripts/test_cost.py merge FILE       # one shared world for a file's plain tests
 ```
 
 `rank` covers the pytest suite only and stops at the 1-point limit. It also lists tests that save

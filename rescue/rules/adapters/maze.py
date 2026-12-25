@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from rescue.maps.legacy_editor import EDGES, editor_definition
 from rescue.rules.adapters.binds import MAZE_ITEMS
-from rescue.rules.adapters.common import map_count
 from rescue.run_writes import InvalidJudgeLog
 
 
@@ -23,6 +22,14 @@ def ordered_scoring_tiles(definition):
     ]
     entries.sort(key=lambda entry: entry[0])
     return entries
+
+
+def map_count(value) -> int:
+    """Any value as a count of at least 0; junk is 0."""
+    try:
+        return max(int(value or 0), 0)
+    except TypeError, ValueError, OverflowError:
+        return 0
 
 
 def _as_dict(value):

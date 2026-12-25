@@ -84,9 +84,7 @@ def _document_post_data(document, **overrides):
 
 def use_rule_set(stage, name):
     """Link the bundled rule set ``name`` to ``stage``; returns it."""
-    library.load_bundled()
-    copy = library.copy_to_tournament(
-        [library.library_rows().get(name=name)], stage.league.tournament
-    )[0]
+    library.LIBRARY.load_bundled()
+    copy = library.LIBRARY.copy(library.LIBRARY.rows().get(name=name), stage.league.tournament)
     RescueStageRules.objects.update_or_create(stage=stage, defaults={"rule_set": copy})
     return copy

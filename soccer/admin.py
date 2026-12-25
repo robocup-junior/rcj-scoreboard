@@ -6,7 +6,7 @@ from django.http import QueryDict
 from core.admin import FrozenOneToOneMixin, PickListAdminMixin
 from core.archive import lock_tournament
 from core.models import Stage, TournamentMembership
-from core.web.widgets import PickList, league_group
+from core.web.widgets import PickOne, league_group
 from soccer.models import (
     AwardScore,
     FieldAvailability,
@@ -21,44 +21,6 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.referees.assignments import scheduled_assignments_against
-
-
-class HostOnlyFieldMixin:
-    """Show `host_only_field` only to superusers and hosts of the row's tournament.
-
-    The add form has no tournament yet, so any host membership shows the field and
-    `save_model` re-checks the resolved tournament. On change the field is absent
-    from the form, so the stored value survives untouched.
-    """
-
-    host_only_field = ""
-
-    def tournament_id_of(self, obj):
-        return obj.tournament_id
-
-    def _user_can_see(self, request, obj):
-        user = request.user
-        if user.is_superuser:
-            return True
-        qs = TournamentMembership.objects.filter(user=user, role=TournamentMembership.Role.HOST)
-        if obj is not None:
-            tournament_id = self.tournament_id_of(obj)
-            if tournament_id is None:
-                return False
-            qs = qs.filter(tournament_id=tournament_id)
-        return qs.exists()
-
-    def get_fields(self, request, obj=None):
-        fields = list(super().get_fields(request, obj))
-        if self._user_can_see(request, obj):
-            return fields
-        return [f for f in fields if f != self.host_only_field]
-
-    def save_model(self, request, obj, form, change):
-        if not change and not self._user_can_see(request, obj):
-            setattr(obj, self.host_only_field, "")
-        super().save_model(request, obj, form, change)
-
 
 UNDERSTOOD = "understood"
 
@@ -239,17 +201,15 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
         model = RefereeTeamConflict
         fields = ("referee", "team", "reason")
         widgets = {
-            "referee": PickList(
-                single=True,
+            "referee": PickOne(
+                "Referee",
                 group_by=lambda referee: referee.tournament.name,
                 search_label="Search referees",
-                label="Referee",
             ),
-            "team": PickList(
-                single=True,
+            "team": PickOne(
+                "Team",
                 group_by=lambda team: (team.league.tournament.name, league_group(team.league)),
                 search_label="Search teams",
-                label="Team",
             ),
         }
 
@@ -282,17 +242,43 @@ class RefereeTeamConflictAdminForm(forms.ModelForm):
 
 
 @admin.register(RefereeTeamConflict)
-class RefereeTeamConflictAdmin(PickListAdminMixin, HostOnlyFieldMixin, admin.ModelAdmin):
+class RefereeTeamConflictAdmin(PickListAdminMixin, admin.ModelAdmin):
+    """``reason`` may carry relationship PII: it is never listed or searched, and shows only to
+    superusers and hosts of the row's tournament.
+
+    The add form has no tournament yet, so any host membership shows the field and
+    ``save_model`` re-checks the resolved tournament. On change the field is absent
+    from the form, so the stored value survives untouched.
+    """
+
     form = RefereeTeamConflictAdminForm
-    host_only_field = "reason"  # may carry relationship PII: never listed/searched
     list_display = ("referee", "team")
     list_filter = ("team__league__tournament",)
     list_select_related = ("referee", "team__league__tournament")
     search_fields = ("referee__person__last_name", "referee__person__first_name", "team__name")
     readonly_fields = ("created_at",)
 
-    def tournament_id_of(self, obj):
-        return None if obj.team_id is None else obj.team.league.tournament_id
+    def _sees_reason(self, request, obj):
+        user = request.user
+        if user.is_superuser:
+            return True
+        hosts = TournamentMembership.objects.filter(user=user, role=TournamentMembership.Role.HOST)
+        if obj is not None:
+            if obj.team_id is None:
+                return False
+            hosts = hosts.filter(tournament_id=obj.team.league.tournament_id)
+        return hosts.exists()
+
+    def get_fields(self, request, obj=None):
+        fields = list(super().get_fields(request, obj))
+        if self._sees_reason(request, obj):
+            return fields
+        return [f for f in fields if f != "reason"]
+
+    def save_model(self, request, obj, form, change):
+        if not change and not self._sees_reason(request, obj):
+            obj.reason = ""
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(MatchReferee)

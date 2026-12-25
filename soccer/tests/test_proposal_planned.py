@@ -11,13 +11,9 @@ import pytest
 from django.urls import reverse
 
 from core.models import StageRound, Team
-from soccer.fixtures import (
-    FixtureGenerationError,
-    StaleProposal,
-    commit_proposal,
-    generate_swiss_round,
-    plan_fixtures,
-)
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
+from soccer.fixtures.proposal import StaleProposal
 from soccer.fixtures.single_elim import plan_single_elim
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.referees.assignments import assign_referee
@@ -65,10 +61,10 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
     stage = _knockout_stage(league)
     before = _scheduled_plan(stage)
     referees = {m.code: MatchReferee.objects.filter(match=m).count() for m in before.values()}
-    fingerprint = plan_fixtures(stage).fingerprint()
+    fingerprint = review_fixtures(stage).proposal.fingerprint()
 
     with undone():
-        proposal = plan_fixtures(stage)
+        proposal = review_fixtures(stage).proposal
 
         filled = {m.code for m in proposal.matches if m.fills is not None}
         dropped = {row.code for row in proposal.dropped}
@@ -83,7 +79,7 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
             code: _kept(m) for code, m in before.items()
         }
 
-        matches = commit_proposal(stage, fingerprint=proposal.fingerprint())
+        matches = generate_fixtures(stage, fingerprint=proposal.fingerprint())
 
         after = {m.code: m for m in Match.objects.filter(stage=stage)}
         assert set(after) == {m.code for m in proposal.matches}
@@ -126,7 +122,7 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
         count = Match.objects.filter(stage=stage).count()
 
         with pytest.raises(StaleProposal):
-            commit_proposal(stage, fingerprint=fingerprint)
+            generate_fixtures(stage, fingerprint=fingerprint)
 
         assert Match.objects.filter(stage=stage).count() == count
         assert not stage.entries.filter(frozen_at__isnull=False).exists()
@@ -138,7 +134,7 @@ def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_refer
         with unlogged_writes("test data: an organizer moved the final"):
             row.save()
 
-        commit_proposal(stage, fingerprint=fingerprint)
+        generate_fixtures(stage, fingerprint=fingerprint)
 
         assert Match.objects.get(pk=row.pk).scheduled_start == row.scheduled_start
 
@@ -160,9 +156,9 @@ def test_page_playoff_and_final_third_fill_their_planned_rows():
             before = _scheduled_plan(stage)
             assert [c.rpartition(":")[2] for c in before] == codes
 
-            proposal = plan_fixtures(stage)
+            proposal = review_fixtures(stage).proposal
             assert proposal.fills_count == len(codes) and not proposal.dropped
-            commit_proposal(stage, fingerprint=proposal.fingerprint())
+            generate_fixtures(stage, fingerprint=proposal.fingerprint())
 
             after = {m.code: m for m in Match.objects.filter(stage=stage)}
             assert {code: _kept(m) for code, m in after.items()} == {
@@ -182,7 +178,7 @@ def test_page_playoff_and_final_third_fill_their_planned_rows():
         before = _scheduled_plan(stage)
 
         with pytest.raises(FixtureGenerationError, match="exactly 4 teams"):
-            plan_fixtures(stage)
+            review_fixtures(stage)
 
         assert {m.code: _kept(m) for m in Match.objects.filter(stage=stage)} == {
             code: _kept(m) for code, m in before.items()
@@ -195,10 +191,10 @@ def _paired_round_one(n=4, rounds=3):
     slot_25(tournament)
     open_field(tournament, end=datetime.time(18))
     eligible_referee(stage.league)
-    proposal = plan_fixtures(stage)
+    proposal = review_fixtures(stage).proposal
     # Round 1 from scratch: the proposal says it will plan the later rounds ahead.
     assert proposal.later_rounds == rounds - 1 and not proposal.planned
-    commit_proposal(stage, fingerprint=proposal.fingerprint())
+    generate_fixtures(stage, fingerprint=proposal.fingerprint())
     scheduling.autoplace_stage(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     return stage
@@ -219,7 +215,7 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         planned = {m.pk: _kept(m) for m in planned_rows}
         assert all(start for _pk, start, _field in planned.values())
         total = Match.objects.filter(stage=stage).count()
-        proposal = plan_fixtures(stage)
+        proposal = review_fixtures(stage).proposal
         assert proposal.round_index == 2 and proposal.later_rounds == 0
         assert proposal.fills_count == 3 and not proposal.dropped
         assert {m.fills for m in proposal.matches} == {m.pk for m in planned_rows}
@@ -227,7 +223,7 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         assert all(row["keeps"] for row in proposal.rows())
 
         # Committing pairs into those rows and keeps their slots.
-        round_ = commit_proposal(stage, fingerprint=proposal.fingerprint())
+        round_ = generate_fixtures(stage, fingerprint=proposal.fingerprint()).round
 
         assert round_.index == 2 and round_.paired_at is not None
         assert Match.objects.filter(stage=stage).count() == total
@@ -249,11 +245,11 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
             entry.status = "withdrawn"
             entry.save()
 
-        proposal = plan_fixtures(stage)
+        proposal = review_fixtures(stage).proposal
 
         assert [row.pk for row in proposal.dropped] == [surplus.pk]
         assert any(m.is_bye for m in proposal.matches)
-        commit_proposal(stage, fingerprint=proposal.fingerprint())
+        generate_fixtures(stage, fingerprint=proposal.fingerprint())
         assert not Match.objects.filter(pk=surplus.pk).exists()
 
     with undone():
@@ -271,13 +267,12 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
             entry.status = "withdrawn"
             entry.save()
 
-        round_ = generate_swiss_round(stage, keep_planned=True)
+        written = generate_fixtures(stage, keep_planned=True)
 
         surplus.refresh_from_db()  # not deleted: cancelled, with its time, table and referee
         assert surplus.status == Match.Status.CANCELLED
         assert _kept(surplus) == kept_slots[surplus.pk]
-        assert round_._kept_row_count == 1 and round_._deleted_row_count == 0
-        assert round_._unassigned_referee_count == 0
+        assert written.deleted == [] and written.unassigned == 0
         assert MatchReferee.objects.filter(match__in=rows, referee=referee).count() == len(rows)
         assert {m.pk: _kept(m) for m in _rows(stage, 2) if m.pk in kept_slots} == kept_slots
 
@@ -294,8 +289,8 @@ def test_the_proposal_path_and_the_direct_path_pair_the_same():
             tuple(sorted((seeds[m.home_team_id], seeds[m.away_team_id]))) for m in committed
         )
 
-    proposal = plan_fixtures(via_proposal)
-    commit_proposal(via_proposal, fingerprint=proposal.fingerprint())
-    generate_swiss_round(direct)
+    proposal = review_fixtures(via_proposal).proposal
+    generate_fixtures(via_proposal, fingerprint=proposal.fingerprint())
+    generate_fixtures(direct)
 
     assert pairing(via_proposal, _rows(via_proposal, 2)) == pairing(direct, _rows(direct, 2))

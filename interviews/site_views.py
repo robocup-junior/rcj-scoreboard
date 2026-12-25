@@ -4,24 +4,20 @@ tournament copies a template on its Templates tab; editing one here never touche
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
+from core.mixins import SiteAdminRequiredMixin
+from core.web.library_views import LibraryCopyView, LibraryRowDeleteView
 from documents.rubric import points_line
 from documents.scoring import payload_max_points
 from documents.tabs import SITE_BASE
 from interviews.editor_views import EditorMixin
 from interviews.forms import TemplateForm, audience_choices
 from interviews.models import InterviewTemplate
-from interviews.templates_lib import copy_in_library
-
-
-def _library():
-    return InterviewTemplate.objects.filter(tournament__isnull=True)
+from interviews.templates_lib import LIBRARY
 
 
 class LibraryView(SiteAdminRequiredMixin, TemplateView):
@@ -32,12 +28,13 @@ class LibraryView(SiteAdminRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         ctx["rows"] = [
             {
-                "template": t,
+                "row": t,
                 "url": reverse("interviews:library_edit", kwargs={"pk": t.pk}),
                 "points": points_line(payload_max_points(t.rubric)),
             }
-            for t in _library().annotate(copy_count=Count("copies"))
+            for t in LIBRARY.rows().annotate(copy_count=Count("copies"))
         ]
+        ctx["copy_route"] = "interviews:library_copy"
         return ctx
 
 
@@ -55,22 +52,15 @@ class LibraryNewView(SiteAdminRequiredMixin, View):
 
 
 class LibraryCopyRowView(LibraryCopyView):
-    """ "Copy" on the site library: a new library template, opened in its editor."""
-
+    library = LIBRARY
     edit_route = "interviews:library_edit"
-
-    def rows(self):
-        return _library()
-
-    def copy(self, row):
-        return copy_in_library(row)
 
 
 class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
     base_template = SITE_BASE
 
     def target(self):
-        found = _library().filter(pk=self.kwargs["pk"]).first()
+        found = LIBRARY.rows().filter(pk=self.kwargs["pk"]).first()
         if found is None:
             raise Http404
         return found
@@ -81,16 +71,7 @@ class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
     def list_url(self):
         return reverse("interviews:library")
 
-    def post(self, request, *args, **kwargs):
-        return self.save(request)
 
-
-class LibraryDeleteView(SiteAdminRequiredMixin, View):
-    """Delete a library template. Tournament copies stay; they only lose "Update from
-    library"."""
-
-    def post(self, request, *args, **kwargs):
-        template = get_object_or_404(_library(), pk=self.kwargs["pk"])
-        template.delete()
-        messages.success(request, f"Deleted {template.name}.")
-        return redirect("interviews:library")
+class LibraryDeleteView(LibraryRowDeleteView):
+    library = LIBRARY
+    list_route = "interviews:library"

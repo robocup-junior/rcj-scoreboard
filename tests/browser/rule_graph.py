@@ -282,4 +282,4 @@ def loose_number(page):
             node.settings = {};
         })"""
     )
-    expect(page.get_by_role("list", name="Problems").get_by_text("needs a number")).to_be_visible()
+    expect(page.get_by_role("list", name="Problems").get_by_text("Enter a number")).to_be_visible()

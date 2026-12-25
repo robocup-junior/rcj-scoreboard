@@ -2,7 +2,8 @@ import re
 
 import pytest
 
-from core.forms.volunteer import VolunteerForm, VolunteerRoleCreateForm, VolunteerRoleForm
+from core.forms.roles import VolunteerRoleCreateForm, VolunteerRoleForm
+from core.forms.volunteer import PersonForm
 from core.models import TournamentMembership, User
 from core.roles import ROLES
 from core.tests.factories import (
@@ -46,7 +47,7 @@ def _save(form):
 
 def facet_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament, vocabulary):
     foreign = RoleFactory(league=None, name="Foreign")
-    choices = VolunteerForm(tournament=tournament).fields["assigned_roles"].choices
+    choices = PersonForm(tournament=tournament).fields["assigned_roles"].choices
     tokens = [token for _, group in choices for token, _ in group]
     assert tokens[: len(ROLES)] == list(ROLES), "built-in roles first"
     from core.people.service import referee_role
@@ -59,7 +60,7 @@ def facet_only_this_tournaments_custom_roles_are_offered_and_accepted(tournament
     ]
 
     for token in (str(foreign.pk), "rescue.nobody"):
-        form = VolunteerForm(_payload(assigned_roles=[token]), tournament=tournament)
+        form = PersonForm(_payload(assigned_roles=[token]), tournament=tournament)
         assert not form.is_valid()
         assert form.errors["assigned_roles"]
 
@@ -72,7 +73,7 @@ def facet_an_email_less_referee_saves_unchanged(tournament):
 
     person = referee_by_name(tournament, "Ada", "Lovelace").person
     token = str(referee_role(tournament).pk)
-    form = VolunteerForm(
+    form = PersonForm(
         _payload(email="", assigned_roles=[token]),
         tournament=tournament,
         instance=person,
@@ -82,7 +83,7 @@ def facet_an_email_less_referee_saves_unchanged(tournament):
     assert person.assignments.get().role.is_referee
     assert volunteer.user_id is None
     # A staff role newly ticked still needs the account.
-    form = VolunteerForm(
+    form = PersonForm(
         _payload(email="", assigned_roles=[token, "soccer.inspector"]),
         tournament=tournament,
         instance=person,
@@ -95,7 +96,7 @@ def facet_stored_values_preselect_the_form(tournament, vocabulary):
     RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
     volunteer.experience.add(vocabulary["event"])
 
-    form = VolunteerForm(tournament=tournament, instance=volunteer)
+    form = PersonForm(tournament=tournament, instance=volunteer)
     assert form.fields["assigned_roles"].initial == [str(vocabulary["timekeeper"].pk)]
     assert form.fields["experience"].initial == [vocabulary["event"].pk]
     assert form["preferences"].value() == "Maze judge please"
@@ -107,7 +108,7 @@ def facet_preferences_are_free_text_and_assignments_are_saved(tournament, vocabu
         experience=[vocabulary["event"].pk],
         assigned_roles=[str(vocabulary["maze"].pk)],
     )
-    form = VolunteerForm(data, tournament=tournament)
+    form = PersonForm(data, tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = _save(form)
     volunteer.refresh_from_db()
@@ -116,7 +117,7 @@ def facet_preferences_are_free_text_and_assignments_are_saved(tournament, vocabu
     assert list(volunteer.experience.all()) == [vocabulary["event"]]
 
     swapped = _payload(assigned_roles=[str(vocabulary["timekeeper"].pk)])
-    form = VolunteerForm(swapped, tournament=tournament, instance=volunteer)
+    form = PersonForm(swapped, tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
     _save(form)
     assert [a.role for a in volunteer.assignments.all()] == [vocabulary["timekeeper"]]
@@ -124,28 +125,26 @@ def facet_preferences_are_free_text_and_assignments_are_saved(tournament, vocabu
 
 
 def facet_league_type_can_be_left_unset_but_not_made_up(tournament):
-    form = VolunteerForm(_payload(disciplines=["onstage"]), tournament=tournament)
+    form = PersonForm(_payload(disciplines=["onstage"]), tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = _save(form)
     assert volunteer.league_type == "onstage"
 
-    form = VolunteerForm(_payload(disciplines=[]), tournament=tournament, instance=volunteer)
+    form = PersonForm(_payload(disciplines=[]), tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
     assert _save(form).league_type == ""
 
-    form = VolunteerForm(
-        _payload(disciplines=["curling"]), tournament=tournament, instance=volunteer
-    )
+    form = PersonForm(_payload(disciplines=["curling"]), tournament=tournament, instance=volunteer)
     assert not form.is_valid()
     assert form.errors["disciplines"]
 
 
 def facet_a_staff_role_needs_a_login_account(tournament):
-    form = VolunteerForm(_payload(assigned_roles=["rescue.judge"]), tournament=tournament)
+    form = PersonForm(_payload(assigned_roles=["rescue.judge"]), tournament=tournament)
     assert not form.is_valid()
     assert "link_account" in form.errors
 
-    form = VolunteerForm(
+    form = PersonForm(
         _payload(assigned_roles=["rescue.judge"], link_account="on"), tournament=tournament
     )
     assert form.is_valid(), form.errors
@@ -154,7 +153,7 @@ def facet_a_staff_role_needs_a_login_account(tournament):
 
 
 def facet_link_account_without_an_email_is_an_error(tournament):
-    form = VolunteerForm(_payload(email="", link_account="on"), tournament=tournament)
+    form = PersonForm(_payload(email="", link_account="on"), tournament=tournament)
     assert not form.is_valid()
     assert "link_account" in form.errors
 
@@ -163,7 +162,7 @@ def facet_link_account_reuses_or_creates_the_account_case_insensitively(tourname
     for exists in [True, False]:
         with facet((exists,)):
             existing = UserFactory(email="ada@example.org") if exists else None
-            form = VolunteerForm(
+            form = PersonForm(
                 _payload(email="ADA@example.ORG", link_account="on"), tournament=tournament
             )
             assert form.is_valid(), form.errors
@@ -178,7 +177,7 @@ def facet_unlinking_revokes_the_staff_roles_the_form_showed(tournament):
     )
     account = volunteer.user
 
-    form = VolunteerForm(_payload(assigned_roles=[]), tournament=tournament, instance=volunteer)
+    form = PersonForm(_payload(assigned_roles=[]), tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
     saved = _save(form)
 
@@ -189,7 +188,7 @@ def facet_unlinking_revokes_the_staff_roles_the_form_showed(tournament):
 
 def facet_an_email_or_id_differing_only_in_case_from_an_existing_volunteer_is_rejected(tournament):
     PersonFactory(tournament=tournament, email="Ada@Example.org", external_id="AB")
-    form = VolunteerForm(_payload(email="ada@example.org", external_id="ab"), tournament=tournament)
+    form = PersonForm(_payload(email="ada@example.org", external_id="ab"), tournament=tournament)
     assert not form.is_valid()
     assert form.errors["email"]
     assert form.errors["external_id"]
@@ -201,7 +200,7 @@ def facet_editing_a_linked_volunteers_email_keeps_their_account_and_grants(tourn
     )
     account = volunteer.user
 
-    form = VolunteerForm(
+    form = PersonForm(
         _payload(
             email="ada.lovelace@example.org", link_account="on", assigned_roles=["rescue.judge"]
         ),
@@ -221,14 +220,14 @@ def facet_one_account_cannot_back_two_volunteers_in_one_tournament(tournament):
     account = UserFactory(email="ada@example.org")
     PersonFactory(tournament=tournament, email="other@example.org", user=account)
 
-    form = VolunteerForm(_payload(link_account="on"), tournament=tournament)
+    form = PersonForm(_payload(link_account="on"), tournament=tournament)
     assert not form.is_valid()
     assert "link_account" in form.errors
 
 
 def facet_the_same_email_in_another_tournament_is_allowed_and_stored_lowercased(tournament):
     PersonFactory(tournament=TournamentFactory(), email="ada@example.org")
-    form = VolunteerForm(_payload(email="Ada@Example.ORG"), tournament=tournament)
+    form = PersonForm(_payload(email="Ada@Example.ORG"), tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = form.save()
     volunteer.refresh_from_db()
@@ -304,7 +303,7 @@ def facet_role_create_rejects_bad_input(tournament, vocabulary):
 
 
 def facet_two_disciplines_save_and_warn(tournament):
-    form = VolunteerForm(_payload(disciplines=["soccer", "rescue"]), tournament=tournament)
+    form = PersonForm(_payload(disciplines=["soccer", "rescue"]), tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = _save(form)
     assert volunteer.discipline_list == ["soccer", "rescue"]
@@ -313,7 +312,7 @@ def facet_two_disciplines_save_and_warn(tournament):
 
 
 def facet_one_discipline_has_no_warning_and_no_list(tournament):
-    form = VolunteerForm(_payload(disciplines=["rescue"]), tournament=tournament)
+    form = PersonForm(_payload(disciplines=["rescue"]), tournament=tournament)
     assert form.is_valid(), form.errors
     volunteer = _save(form)
     assert volunteer.disciplines == "" and volunteer.discipline_list == ["rescue"]

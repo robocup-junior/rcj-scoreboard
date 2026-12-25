@@ -4,7 +4,6 @@ import re
 import secrets
 
 from django.db import IntegrityError, models, transaction
-from django.utils.timezone import now
 
 from core.models.league import League
 from core.models.tournament import Tournament
@@ -27,8 +26,13 @@ def normalize_join_code(raw) -> str | None:
     return code if _JOIN_CODE_RE.fullmatch(code) else None
 
 
+def discipline_label(league_type: str) -> str:
+    """The label of a discipline's default join link."""
+    return f"{League.Type(league_type).label} volunteers"
+
+
 class JoinLink(models.Model):
-    """One of a tournament's join links (R16): a code for ``/join/<code>/``, a label, preset roles.
+    """One of a tournament's join links: a code for ``/join/<code>/``, a label, preset roles.
 
     Joining through a link makes a volunteer request that people who may decide requests approve
     (the approver's grant cap applies, Q11a). ``roles`` only pre-ticks the roles on that
@@ -88,14 +92,12 @@ class JoinLink(models.Model):
     @property
     def gives_referee(self) -> bool:
         """The organizer ticked the Referee role on this link: approving at
-        once makes the joiner a referee (Ruling AT). Without it they are approved without it."""
+        once makes the joiner a referee. Without it they are approved without it."""
         return any(role.is_referee for role in self.roles.all())
 
     @property
     def join_disciplines(self) -> list[str]:
         """Disciplines represented by preset roles or a roleless default link."""
-        from core.people.join_links import discipline_label
-
         roles = self.roles.all()
         sports = {role.sport for role in roles if role.sport}
         if not roles:
@@ -111,12 +113,10 @@ class JoinLink(models.Model):
 
     @property
     def enlists_referee(self) -> bool:
-        """Whether joining through this link makes a Referee row (VA-04). Referees are a Soccer
+        """Whether joining through this link makes a Referee row. Referees are a Soccer
         model, so a link for another kind of league does not: one whose roles are all Rescue or
         OnStage roles, or a roleless Rescue or OnStage default link. Roles take precedence;
         otherwise use the saved default discipline, then the legacy label fallback."""
-        from core.people.join_links import discipline_label
-
         roles = self.roles.all()
         if roles:
             return any(role.sport == League.Type.SOCCER for role in roles)
@@ -142,15 +142,8 @@ class JoinLink(models.Model):
             return link
         raise IntegrityError("Could not draw an unused join code.")
 
-    def deactivate(self) -> None:
-        """Stop the link and its QR code for good (the code is kept for the audit). Only
-        :meth:`recreate` makes a link of this label work again, under a fresh code."""
-        self.active = False
-        self.revoked_at = now()
-        self.save(update_fields=["active", "revoked_at"])
-
     def recreate(self) -> str:
-        """A fresh code on a deactivated link; the link is on again."""
+        """A fresh code; the link is on again."""
         for _ in range(_JOIN_CODE_ATTEMPTS):
             self.code = generate_join_code()
             self.active = True

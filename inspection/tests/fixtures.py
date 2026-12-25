@@ -31,10 +31,3 @@ def inspector_client(client, tournament):
     from inspection.tests.factories import staff_client
 
     return staff_client(client, tournament, "soccer.inspector")
-
-
-@pytest.fixture
-def committee_client(client, tournament):
-    from inspection.tests.factories import staff_client
-
-    return staff_client(client, tournament, "soccer.committee")

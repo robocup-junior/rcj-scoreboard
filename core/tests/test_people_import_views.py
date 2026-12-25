@@ -28,17 +28,17 @@ def facet_the_import_never_creates_a_role_named_like_a_built_in(tournament, voca
     league or not."""
     from django.core.exceptions import ValidationError
 
-    from core.views.people_import import PeopleImportConfirmView
+    from core.importing import ParsedRow
+    from core.people.csv_apply import PersonWriter
 
     keeper = permission_role(tournament, "soccer.inspector")
     keeper.name = "Score desk"
     keeper.save(update_fields=["name"])
-    view = PeopleImportConfirmView()
-    view.kwargs = {"slug": tournament.slug}
+    writer = PersonWriter(None, tournament)
     for league_pk in (None, vocabulary["soccer"].pk):
         spec = {"pk": None, "builtin": "", "league_pk": league_pk, "name": "score DESK"}
         with pytest.raises(ValidationError, match="built-in role"):
-            view.ensure_roles([{"data": {"assigned_role_specs": [spec]}}])
+            writer.ensure_roles([ParsedRow(2, "create", {"assigned_role_specs": [spec]})])
     assert not Role.objects.filter(tournament=tournament, name__iexact="score desk", permission="")
 
 
@@ -166,17 +166,17 @@ def facet_import_rolls_back_everything_when_a_row_dies(host_client, tournament, 
         {"first_name": "Alan", "last_name": "Turing", "email": "alan@example.org"},
     )
 
-    from core.views import people_import
+    from core.people.csv_apply import PersonWriter
 
-    original = people_import.PeopleImportConfirmView.apply_row
+    original = PersonWriter.write_row
 
     def explode(self, row):
-        if row["data"]["email"] == "alan@example.org":
+        if row.data["email"] == "alan@example.org":
             raise Person.DoesNotExist
         return original(self, row)
 
     with monkeypatch.context() as patch:
-        patch.setattr(people_import.PeopleImportConfirmView, "apply_row", explode)
+        patch.setattr(PersonWriter, "write_row", explode)
         _confirm(host_client, tournament)
 
     assert Person.objects.count() == 0

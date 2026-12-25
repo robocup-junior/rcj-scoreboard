@@ -1,7 +1,6 @@
 """W3-E1: staff navigation is absent for applicants and team contacts; below committee the
 sidebar keeps only the Dashboard (own entries)."""
 
-import pytest
 from django.urls import reverse
 from django.utils import timezone
 from playwright.sync_api import expect
@@ -12,7 +11,6 @@ from core.web.saved_filters import PINS
 from tests.browser.conftest import sign_in
 
 
-@pytest.mark.ledger("VA-01", "DW7-L28")
 def test_ck_vol_51_sidebar_for_each_role_live_setup_folds_and_pinned_links(
     host_page, live_server, smoke
 ):

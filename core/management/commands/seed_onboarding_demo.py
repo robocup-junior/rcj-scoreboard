@@ -1,4 +1,4 @@
-"""Seed a local database with demo data for trying the onboarding flow (#221) by hand.
+"""Seed a local database with demo data for trying the onboarding flow by hand.
 
 Development only: every demo account gets the same known password, so the command
 refuses to run unless DEBUG is on. Safe to re-run; it rebuilds its own rows.
@@ -24,7 +24,7 @@ from core.models import (
     User,
 )
 from core.people.availability import save_days
-from core.people.models import Person
+from core.people.models import Person, league_picks
 from core.people.service import grant_permission, referee_by_name, set_account
 from core.regions import region_for_country
 from soccer.models import RefereeLeagueEligibility
@@ -134,7 +134,6 @@ class Command(BaseCommand):
         )
         Role = TournamentMembership.Role
         TournamentMembership.objects.create(user=host, tournament=a, role=Role.HOST)
-        # What a former editor became: the soccer results desk, which is the Soccer committee.
         grant_permission(users["editor@example.com"], a, "soccer.committee")
 
         # Catalog leagues, created the way the league picker does it.
@@ -202,7 +201,7 @@ class Command(BaseCommand):
                 decided_by=host if decided else None,
                 decided_at=timezone.now() if decided else None,
             )
-            person.set_referee_wishes(chosen)
+            person.set_wishes(league_picks(chosen))
             person.save()
 
         volunteer("vol1@example.com", [open_], "Refereed Soccer Open at the 2025 Portuguese Open.")

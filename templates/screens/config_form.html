@@ -2,7 +2,7 @@
 {% load static ui picklist_tags %}
 {% comment %}
   A display's form (core.forms.screens.ScreenConfigForm), three cards: what it shows, its pages and
-  options, and visitors; and beside them a live preview card (core.views.screens._ConfigPreviewMixin):
+  options, and visitors; and beside them a live preview card (core.views.screens.ScreenConfigEditView):
   a frame of the ad hoc screen link with the form's values, at the shape's real size and scaled
   down (static/js/screen_preview.js). Wide screens: the preview sticks at the top while the fields
   scroll; narrow ones: one column, the preview after the fields. Context: FormPageMixin's, plus

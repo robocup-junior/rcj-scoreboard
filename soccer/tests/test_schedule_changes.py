@@ -16,15 +16,11 @@ from core.tests.factories import (
 from soccer.models import LeagueScheduleOverrides, MatchReferee
 from soccer.referees.assignments import assign_referee
 from soccer.schedule.autoplace import autoplace_stage
-from soccer.schedule.changes import (
-    ScheduleChangeError,
-    change_schedule,
-    resolve_match,
-)
+from soccer.schedule.changes import ScheduleChangeError, resolve_match
 from soccer.schedule.timing import effective_match_duration, effective_match_timing
 from soccer.tests.calendar_moves_helpers import run_variants
 from soccer.tests.factories import MatchRefereeFactory, RefereeTeamConflictFactory
-from soccer.tests.schedule_changes_helpers import MIN, change
+from soccer.tests.schedule_changes_helpers import MIN, change, change_schedule
 from soccer.tests.scheduling_helpers import (
     at,
     eligible_referee,
@@ -32,6 +28,7 @@ from soccer.tests.scheduling_helpers import (
     pending_match,
     scheduled_match,
     slot_25,
+    with_referees,
 )
 from soccer.views.autoplace import build_plan
 from tests.audit_guard import unlogged_writes
@@ -61,7 +58,7 @@ def _shared_field_allows_back_to_back_slots_of_different_leagues(tournament, lea
     field = open_field(tournament)
     scheduled_match(other_stage, field=field, duration=None)
     match = pending_match(stage, duration=None)
-    report = autoplace_stage(stage, n_referees_per_match=0)
+    report = autoplace_stage(with_referees(stage, 0))
     assert report.placed_count == 1
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 20)
@@ -71,7 +68,7 @@ def _slot_ending_exactly_at_the_next_start_does_not_collide(tournament, league, 
     field = open_field(tournament, start=datetime.time(10))
     scheduled_match(StageFactory(league=league), field=field, start=at(tournament, 9, 35))
     match = pending_match(stage)
-    autoplace_stage(stage, n_referees_per_match=0)
+    autoplace_stage(with_referees(stage, 0))
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 10)
 
@@ -193,10 +190,11 @@ def _schedule_change_audit_entry_is_displayable(stage, host):
     tournament = stage.league.tournament
     field = open_field(tournament)
     match = scheduled_match(stage, field=field)
+    on_grid = match.scheduled_start + 40 * MIN
     replaced = MatchRefereeFactory(match=match, referee=eligible_referee(stage.league))
     match.refresh_from_db()
     refs = [eligible_referee(stage.league), eligible_referee(stage.league)]
-    change_schedule([change(match, field, at(tournament, 10), refs=refs)], actor=host)
+    change_schedule([change(match, field, on_grid, refs=refs)], actor=host)
     entries = LogEntry.objects.filter(actor=host)
     entry = entries.get(content_type__model="match", object_pk=str(match.pk))
     assert set(entry.changes) == {"scheduled_start", "field"}

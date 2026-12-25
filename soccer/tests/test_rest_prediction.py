@@ -89,7 +89,7 @@ def _the_to_do_links_to_the_rest_clashes_and_goes_once_the_match_has_a_time(tour
     assert _items(stage) == []
 
 
-def _without_auto_place_the_to_do_links_to_the_match_schedule(tournament, league):
+def _without_auto_place_the_to_do_links_to_the_match_on_the_calendar(tournament, league):
     stage, semi, _final = _bracket(tournament, league, final_at=at(tournament, 10))
     template = tournament.schedule_template
     template.autoplace_enabled = False
@@ -97,9 +97,8 @@ def _without_auto_place_the_to_do_links_to_the_match_schedule(tournament, league
 
     (item,) = _items(stage)
 
-    assert item.url == reverse(
-        "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": semi.number}
-    )
+    calendar = reverse("tournament:calendar", kwargs={"slug": tournament.slug})
+    assert item.url == f"{calendar}?select=match:{semi.pk}"
 
 
 def _league_page_and_dashboard_show_it_without_running_auto_place(
@@ -155,7 +154,7 @@ def test_rest_prediction(tournament, league, host_client, monkeypatch, host):
                 {"final_minute": 50, "predicted": False},
             ),
             _the_to_do_links_to_the_rest_clashes_and_goes_once_the_match_has_a_time,
-            _without_auto_place_the_to_do_links_to_the_match_schedule,
+            _without_auto_place_the_to_do_links_to_the_match_on_the_calendar,
             _league_page_and_dashboard_show_it_without_running_auto_place,
             _no_rest_rule_or_a_round_robin_predicts_nothing,
         ],

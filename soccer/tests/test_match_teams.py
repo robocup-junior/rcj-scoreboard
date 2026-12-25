@@ -13,12 +13,11 @@ from core.tests.factories import StageEntryFactory, StageFactory, StageRoundFact
 from soccer.fixtures.resolve import resolve_downstream_placeholders
 from soccer.fixtures.single_elim import WINNER_PREFIX
 from soccer.models import Match, MatchReferee
-from soccer.publish import matches as publishing
 from soccer.publish.snapshot import published_view
 from soccer.services.match_teams import TeamChangeError, TeamChangeNeedsConfirmation, change_teams
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.tests.publish_changes_helpers import _fresh_cache as _fresh_cache
-from soccer.tests.publish_changes_helpers import at, publish
+from soccer.tests.publish_changes_helpers import at, publish, publish_changes
 from soccer.tests.publish_changes_helpers import world as world
 from tests.facets import cases, facet
 
@@ -221,12 +220,12 @@ def facet_teams_see_and_hear_of_a_change_only_on_publish(world, before, after, l
     assert _listed(world.mine) is had_it
     assert not OutboundEmail.objects.filter(kind="change").exists()
 
-    publishing.publish_changes(world.t)
+    publish_changes(world.t)
     assert _listed(world.mine) is not had_it
     plan_tournament(world.t, at(9, 5))
     plan_tournament(world.t, at(9, 30))
     notice = OutboundEmail.objects.get(kind="change")
-    assert notice.payload["lines"][0].startswith(line)
+    assert notice.lines[0].startswith(line)
 
 
 def facet_a_result_before_publish_waits_for_publish_with_the_teams(world):

@@ -26,38 +26,40 @@ class MatchTiming:
         return self.period_duration * 2
 
 
-def effective_match_duration(match: Match) -> datetime.timedelta:
-    """Resolve the match override, league override, then tournament default.
-    ``match_finish_expression`` is its SQL copy for queries; change both together."""
-    if match.duration is not None:
-        return match.duration
-    league = match.stage.league
+def league_slot(league) -> datetime.timedelta:
+    """The league's slot length, else the tournament's: the grid step, and how long a match
+    without its own length takes."""
     override = getattr(league, "schedule_overrides", None)
     if override is not None and override.match_duration is not None:
         return override.match_duration
     return league.tournament.schedule_template.default_match_duration
 
 
-def match_finish_expression() -> ExpressionWrapper:
-    """When a ``Match`` row finishes, as a query expression: its start plus
-    ``effective_match_duration``, so a query can find a match of any length by its end."""
-    return ExpressionWrapper(
-        F("scheduled_start")
-        + Coalesce(
-            "duration",
-            "stage__league__schedule_overrides__match_duration",
-            "stage__league__tournament__schedule_template__default_match_duration",
-        ),
-        output_field=DateTimeField(),
+def effective_match_duration(match: Match) -> datetime.timedelta:
+    """The match's own length, else its league's slot. ``match_duration_expression`` is the
+    SQL copy; change both together."""
+    return match.duration if match.duration is not None else league_slot(match.stage.league)
+
+
+def match_duration_expression() -> Coalesce:
+    """``effective_match_duration`` of a ``Match`` row, for queries."""
+    return Coalesce(
+        "duration",
+        "stage__league__schedule_overrides__match_duration",
+        "stage__league__tournament__schedule_template__default_match_duration",
     )
 
 
-def league_slot(league) -> datetime.timedelta:
-    """The league's own slot length: the grid step. A per-match slot never changes it."""
-    override = getattr(league, "schedule_overrides", None)
-    if override is not None and override.match_duration is not None:
-        return override.match_duration
-    return league.tournament.schedule_template.default_match_duration
+def match_finish_expression() -> ExpressionWrapper:
+    """When a ``Match`` row finishes, for queries: a match of any length, found by its end."""
+    return ExpressionWrapper(
+        F("scheduled_start") + match_duration_expression(), output_field=DateTimeField()
+    )
+
+
+def match_span(match: Match) -> tuple[datetime.datetime, datetime.datetime]:
+    """``(start, end)`` of a match that has a time."""
+    return match.scheduled_start, match.scheduled_start + effective_match_duration(match)
 
 
 def league_grid_anchor(league, window_starts: list[datetime.time]) -> datetime.time | None:
@@ -92,21 +94,31 @@ def effective_match_timing(match: Match) -> MatchTiming:
     return MatchTiming(slot, period, half_time)
 
 
-def referees_per_match_for(stage: Stage) -> tuple[int, str]:
-    """``(count, source)`` auto-place uses for ``stage``; source is ``"stage"`` or ``"tournament"``.
+def referees_needed_by_stage(stages) -> dict[int, int]:
+    """``{stage pk: referees each of its matches should have}``: the stage's own count (0 needs
+    none), else the tournament's."""
+    stages = list(stages)
+    own = dict(
+        SoccerStageConfig.objects.filter(
+            stage__in=stages, referees_per_match__isnull=False
+        ).values_list("stage_id", "referees_per_match")
+    )
+    return {
+        stage.pk: own[stage.pk] if stage.pk in own else _tournament_referees(stage)
+        for stage in stages
+    }
 
-    A stage's own ``SoccerStageConfig.referees_per_match`` wins over the tournament's schedule
-    setting.
-    """
-    config = SoccerStageConfig.objects.filter(stage=stage).only("referees_per_match").first()
-    if config is not None and config.referees_per_match is not None:
-        return config.referees_per_match, "stage"
+
+def referees_needed(stage: Stage) -> int:
+    """:func:`referees_needed_by_stage` of one stage."""
+    return referees_needed_by_stage([stage])[stage.pk]
+
+
+def _tournament_referees(stage) -> int:
     try:
-        return stage.league.tournament.schedule_template.referees_per_match, "tournament"
-    except ScheduleTemplate.DoesNotExist as exc:
-        raise ValueError(
-            "Tournament has no ScheduleTemplate; cannot schedule automatically."
-        ) from exc
+        return stage.league.tournament.schedule_template.referees_per_match
+    except ScheduleTemplate.DoesNotExist:
+        return 1
 
 
 MAX_REFEREES_PER_MATCH = 5
@@ -115,10 +127,10 @@ MAX_REFEREES_PER_MATCH = 5
 def referee_staffing_for(stage: Stage) -> tuple[int, int]:
     """``(minimum, maximum)`` referees per match of ``stage`` for the referee planner.
 
-    The minimum is :func:`referees_per_match_for`. The maximum is the stage's own, else the
+    The minimum is :func:`referees_needed`. The maximum is the stage's own, else the
     tournament's, else one more than the minimum; never above 5 and never below the minimum.
     """
-    least = referees_per_match_for(stage)[0]
+    least = referees_needed(stage)
     config = SoccerStageConfig.objects.filter(stage=stage).only("referees_per_match_max").first()
     most = config.referees_per_match_max if config is not None else None
     if most is None:

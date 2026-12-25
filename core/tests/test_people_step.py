@@ -7,7 +7,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.models import JoinLink
-from core.people.default_roles import assignable_keys, chosen_roles, role_ticks, roles_for_keys
+from core.people.default_roles import assignable_keys, chosen_roles, role_ticks
 from core.people.service import give_role, link_people, permission_role, referee_role
 from core.roles import ROLES
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
@@ -66,7 +66,7 @@ def facet_default_ticks_are_every_default_role_for_a_host(tournament, host):
 
 
 def facet_default_ticks_follow_the_tournaments_default_roles(tournament, host):
-    tournament.default_roles.remove(*roles_for_keys(tournament, ["soccer.committee"]))
+    tournament.default_roles.remove(permission_role(tournament, "soccer.committee"))
     ticks = {t.key: t for t in role_ticks(tournament, host)}
     assert not ticks["soccer.committee"].checked
     assert not ticks["soccer.committee"].disabled  # a host may still tick it

@@ -1,7 +1,7 @@
-"""Comments on an application (issue #686, shape 9): who reads one, who writes one, and the
+"""Comments on an application: who reads one, who writes one, and the
 mail to the earlier commenters.
 
-Only the application's approvers read and write (``core.people.approvers.viewer_rights``): a
+Only the application's approvers read and write (``core.people.approvers.Approver.sides``): a
 volunteer who decides as a peer does neither. A shared comment is for every approver; a
 comment for one side is for that side's approvers and the organizers, and exists only in
 international mode.
@@ -12,18 +12,15 @@ from django.db.models import Prefetch, prefetch_related_objects
 
 from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
 from core.people.approval_models import ApprovalMode, PersonComment
-from core.people.approvers import Viewer, viewer_rights
-from core.scopes import staff_snapshot
+from core.people.approvers import Approver
 
 Visibility = PersonComment.Visibility
 
 
-def can_see(comment, viewer: Viewer) -> bool:
-    """Whether ``viewer`` may read ``comment``."""
-    return bool(viewer.sides) and (
-        comment.visibility == Visibility.SHARED
-        or viewer.organizer
-        or comment.visibility in viewer.sides
+def _can_see(comment, approver, sides) -> bool:
+    """Whether ``approver``, who approves the application for ``sides``, may read ``comment``."""
+    return bool(sides) and (
+        comment.visibility == Visibility.SHARED or approver.organizer or comment.visibility in sides
     )
 
 
@@ -39,40 +36,40 @@ def load_comments(people) -> None:
     )
 
 
-def visible_comments(person, viewer: Viewer) -> list[PersonComment]:
-    """The comments on ``person``'s application that ``viewer`` may read, oldest first."""
-    if not viewer.sides:
+def visible_comments(approver, person) -> list[PersonComment]:
+    """The comments on ``person``'s application that ``approver`` may read, oldest first."""
+    sides = approver.sides(person)
+    if not sides:
         return []
     load_comments([person])  # nothing to do when a list loaded them already
-    return [comment for comment in person.comments.all() if can_see(comment, viewer)]
+    return [comment for comment in person.comments.all() if _can_see(comment, approver, sides)]
 
 
-def comment_choices(viewer: Viewer, tournament) -> list[tuple[str, str]]:
-    """What ``viewer`` may post a comment as: nothing for someone who is no approver; else
-    shared, and in international mode each side they approve."""
-    if not viewer.sides:
+def comment_choices(approver, person) -> list[tuple[str, str]]:
+    """What ``approver`` may post a comment on ``person``'s application as: nothing for someone
+    who is no approver of it; else shared, and in international mode each side they approve."""
+    sides = approver.sides(person)
+    if not sides:
         return []
     values = [Visibility.SHARED.value]
-    if tournament.approval_mode == ApprovalMode.INTERNATIONAL:
-        values += sorted(viewer.sides)
+    if approver.tournament.approval_mode == ApprovalMode.INTERNATIONAL:
+        values += sorted(sides)
     return [(value, Visibility(value).label) for value in values]
 
 
-def add_comment(person, author, staff, body: str, visibility: str) -> PersonComment:
-    """Post ``body`` on ``person``'s application as ``author`` (``staff``: their snapshot), for
-    ``visibility`` to read. ``PermissionDenied`` for someone who does not approve this
-    application, and for a side they do not approve or a side at all in regular mode. Each
-    earlier commenter who may read it gets ``new_comment``, queued."""
-    tournament = person.tournament
-    viewer = viewer_rights(author, tournament, staff, person)
-    if visibility not in dict(comment_choices(viewer, tournament)):
-        if not viewer.sides:
+def add_comment(approver, person, body: str, visibility: str) -> PersonComment:
+    """Post ``body`` on ``person``'s application as ``approver``, for ``visibility`` to read.
+    ``PermissionDenied`` for someone who does not approve this application, and for a side they
+    do not approve or a side at all in regular mode. Each earlier commenter who may read it gets
+    ``new_comment``, queued."""
+    if visibility not in dict(comment_choices(approver, person)):
+        if not approver.sides(person):
             raise PermissionDenied("Only the approvers of an application may comment on it.")
-        if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
+        if approver.tournament.approval_mode != ApprovalMode.INTERNATIONAL:
             raise PermissionDenied("Comments are shared with all approvers here.")
         raise PermissionDenied("You do not approve for that side.")
     comment = PersonComment.objects.create(
-        person=person, author=author, body=body, visibility=visibility
+        person=person, author=approver.user, body=body, visibility=visibility
     )
     _notify_earlier(comment)
     return comment
@@ -92,8 +89,8 @@ def _notify_earlier(comment) -> None:
         .select_related("author")
     }
     for user in commenters.values():
-        viewer = viewer_rights(user, tournament, staff_snapshot(user, tournament), person)
-        if can_see(comment, viewer):
+        reader = Approver(user, tournament)
+        if _can_see(comment, reader, reader.sides(person)):
             queue(
                 volunteer_mail(
                     tournament,

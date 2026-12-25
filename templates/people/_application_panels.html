@@ -1,6 +1,6 @@
 {% load static ui %}{# The approver's panels on a person's page (core.views.application_panels.person_panels): the hold and its steps, the decision log and the comments. Needs approval, person (with the steps of core.views.application_panels.mark_steps), tournament. Forms post to their own views, so this sits outside the page's form. The steps are people/_approval_actions.html. #}
 {% if person.hold or person.can_approve or person.can_veto or person.can_lift or approval.open_notice %}
-  <div class="alert alert-info py-2" data-application-steps>
+  <div class="alert alert-info py-2">
     {% if person.hold %}Held until {{ person.hold.until|date:"j M, H:i T" }}. {% if person.hold.side %}{{ person.hold.side }} approved. {% endif %}{% if person.can_approve %}You can confirm now or veto.{% else %}It waits for {{ person.hold.waits_for }}.{% endif %}
     {% elif person.can_approve %}This application waits for approval.
     {% elif approval.open_notice %}Vetoed. The rejection e-mail is not sent yet.
@@ -10,7 +10,7 @@
       <a class="btn btn-sm btn-outline-secondary ms-2" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
     {% endif %}
   </div>
-  {% if person.can_approve %}<script src="{% static 'js/dialogs.js' %}"></script>{% endif %}
+
 {% endif %}
 {% card title="Decisions" id="decisions" flush=True %}
   <p class="card-intro">Every approval and veto, with who made it and when.</p>

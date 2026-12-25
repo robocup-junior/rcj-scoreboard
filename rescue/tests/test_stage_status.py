@@ -6,9 +6,9 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import League, Stage, TournamentMembership
-from core.teams.schedule import published_runs
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from rescue.models import RescueRun
+from rescue.publishing import published_runs
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import (
     _error_messages,

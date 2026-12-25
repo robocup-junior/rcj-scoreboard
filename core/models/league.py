@@ -14,6 +14,7 @@ from core.models.hours import (
     _time_window,
 )
 from core.models.tournament import Tournament
+from core.roles import Sport
 
 
 @dataclass(frozen=True)
@@ -75,18 +76,7 @@ class League(models.Model):
     )
     order = models.PositiveIntegerField()
 
-    class Type(models.TextChoices):
-        SOCCER = "soccer", "Soccer"
-        RESCUE = "rescue", "Rescue"
-        ONSTAGE = "onstage", "OnStage"
-
-        @classmethod
-        def ordered_choices(cls):
-            """The types as pickers and filters list them: Rescue, OnStage, Soccer.
-
-            ``choices`` keeps declaration order (it is frozen into migrations).
-            """
-            return [(t.value, t.label) for t in (cls.RESCUE, cls.ONSTAGE, cls.SOCCER)]
+    Type = Sport
 
     league_type = models.CharField(
         max_length=16,

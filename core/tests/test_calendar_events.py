@@ -9,9 +9,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TeamEvent
-from core.team_events.display import calendar_events, events_for_team, scope_q
+from core.team_events.display import calendar_events, events_for_team
 from core.team_events.service import (
-    audience_team_ids,
     audiences,
     event_league_ids,
     scope_league_ids,
@@ -262,12 +261,19 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     tournament, soccer_league, rescue_league, world, django_assert_max_num_queries
 ):
     everyone = {t.pk for t in world.values()}
+
+    def audience_team_ids(event):
+        return audiences([event])[event.pk]
+
     assert audience_team_ids(make(tournament)) == everyone
     assert make(tournament).is_competition_wide
     assert audience_team_ids(make(tournament, disciplines="rescue")) == {world["rescue_a"].pk}
     assert audience_team_ids(make(tournament, disciplines="soccer,rescue")) == everyone
     league_event = make(tournament, leagues=[soccer_league])
-    assert audience_team_ids(league_event) == {world["soccer_a"].pk, world["soccer_b"].pk}
+    assert audiences([league_event])[league_event.pk] == {
+        world["soccer_a"].pk,
+        world["soccer_b"].pk,
+    }
     assert not league_event.is_competition_wide
     team_event = make(tournament, teams=[world["soccer_a"]])
     assert audience_team_ids(team_event) == {world["soccer_a"].pk}
@@ -282,7 +288,7 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
         found = audiences(TeamEvent.objects.prefetch_related("teams", "leagues"))
     late = TeamFactory(league=soccer_league)
     assert late.pk not in found[league_event.pk]
-    assert late.pk in audience_team_ids(league_event)
+    assert late.pk in audiences([league_event])[league_event.pk]
     _reset()
 
     # League ids follow the scope.
@@ -307,18 +313,14 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
 
     all_names = {"whole", "soccer", "rescue", "league", "team", "other"}
     assert names(calendar_events(tournament)) == all_names
-    assert names(calendar_events(tournament, league=soccer_league)) == all_names - {"rescue"}
-    assert names(calendar_events(tournament, league=rescue_league)) == {"whole", "rescue"}
     assert names(calendar_events(tournament, team=world["soccer_a"])) == {
         "whole",
         "soccer",
         "league",
         "team",
     }
-    assert names(calendar_events(tournament, discipline="rescue")) == {"whole", "rescue"}
     window = calendar_events(tournament, start=stamp(tournament, 11), end=stamp(tournament, 12))
     assert not window.exists()
-    assert scope_q(team=world["rescue_a"])
     _reset()
 
     make(tournament, name="whole")
@@ -327,8 +329,6 @@ def test_the_scope_reaches_the_right_teams_leagues_and_calendars(
     make(tournament, name="draft", published_at=None)
     make(tournament, name="lunch", kind="lunch", published_at=timezone.now())
     assert names(events_for_team(world["soccer_a"], public=False)) == {"whole", "mine"}
-    with_venue = names(events_for_team(world["soccer_a"], public=False, include_venue=True))
-    assert with_venue == {"whole", "mine", "lunch"}
     assert names(events_for_team(world["rescue_a"], public=False)) == {"whole", "rescue only"}
 
     # An event cannot name a league of another tournament.

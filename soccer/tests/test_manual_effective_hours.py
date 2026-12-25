@@ -8,9 +8,10 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.calendar import moves as calendar_moves
 from soccer.models import FieldHoursDay
 from soccer.schedule import problems as schedule_problems
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, swap_changes
 from soccer.schedule.warnings import OUTSIDE_WINDOW
 from soccer.tests.calendar_moves_helpers import run_variants
+from soccer.tests.schedule_changes_helpers import change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, scheduled_match
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
@@ -33,7 +34,7 @@ def _mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
         field=open_field(tournament, end=dt.time(18)),
         start=at(tournament, 14),
     )
-    changes = calendar_moves.swap_changes(b, a) if reverse else calendar_moves.swap_changes(a, b)
+    changes = swap_changes(b, a) if reverse else swap_changes(a, b)
     if surface == "preview":
         assert {
             pk for pk, kind in calendar_moves.evaluate(changes).accepted if kind == OUTSIDE_WINDOW
@@ -42,7 +43,7 @@ def _mixed_league_swap_checks_each_leagues_hours(tournament, reverse, surface):
         # Accepting the first match's warning cannot waive the second match's own hours.
         accepted = {(changes[0].match.pk, OUTSIDE_WINDOW)}
         with pytest.raises(ScheduleChangeError):
-            change_schedule(changes, persist=False, accepted_problems=accepted)
+            change_schedule(changes, accepted_problems=accepted)
         change_schedule(changes, accepted_problems={(a.pk, OUTSIDE_WINDOW), (b.pk, OUTSIDE_WINDOW)})
         a.refresh_from_db()
         b.refresh_from_db()

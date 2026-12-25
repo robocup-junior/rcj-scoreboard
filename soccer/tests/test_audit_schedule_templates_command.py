@@ -85,7 +85,6 @@ def test_repair_tolerates_concurrent_insert_race():
     assert creates.count() == 1  # the racing save logged it; the repair must not again
 
 
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="needs PostgreSQL row locks")
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("force", [False, True])
 def test_repair_rechecks_archive_after_waiting_for_the_tournament_lock(force):

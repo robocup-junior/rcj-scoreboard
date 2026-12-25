@@ -8,7 +8,7 @@ from django.core import mail
 from django.urls import reverse
 from django.utils import timezone
 
-from core.audience import to_values
+from core.audience import Audience
 from core.mail.models import Mailing, MailTemplate, OutboundEmail
 from core.models import TeamContact, TournamentMembership
 from core.notifications import outbox
@@ -82,7 +82,7 @@ def _form(w, **extra):
     data = {
         "subject": "Poster, please",
         "html_body": "<p>Hi ${team_name}</p>",
-        "audience": to_values(audience),
+        "audience": Audience.from_json(audience).to_values(),
         "handin": "missing",
         "items": ["Poster"],
         "teams_shown": "1",
@@ -144,7 +144,9 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
     assert "1 team matches" in html and "Missing items" in html and "Poster" in html
     assert "Done" not in html
     other = {"sections": [{"kind": "referees", "discipline": "soccer", "all": True}], "people": []}
-    referees = world.c.post(url, {"audience": to_values(other), "handin": "any"})
+    referees = world.c.post(
+        url, {"audience": Audience.from_json(other).to_values(), "handin": "any"}
+    )
     assert "Referees (1)" in referees.content.decode()
     # The hand-in filter only narrows teams; the tree posts members and mentors.
     html = world.c.post(
@@ -206,7 +208,7 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
     before = evaluate({"audience": old}, tournament=world.t)
     after = evaluate({"audience": again}, tournament=world.t)
     assert {h.team.pk for h in before.teams} == {h.team.pk for h in after.teams}
-    assert before.counts == after.counts
+    assert before.addresses() == after.addresses()
 
     # A committee without referee rights cannot reach referees or people, and the tree offers
     # it only what it may mail.
@@ -217,9 +219,9 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
         },
         "scope": {"leagues": [world.se.pk], "referees": False, "people": False},
     }
-    assert len(evaluate(rule, tournament=world.t)) == 0
+    assert not evaluate(rule, tournament=world.t).addresses()
     rule["scope"]["referees"] = True
-    assert len(evaluate(rule, tournament=world.t)) == 1
+    assert len(evaluate(rule, tournament=world.t).addresses()) == 1
     from core.forms.mail import MailDirectory
 
     narrowed = MailDirectory(
@@ -239,7 +241,10 @@ def test_sending_now_scheduling_and_refused_posts(world):
     audience = _audience(world)
     audience["sections"].append({"kind": "referees", "discipline": "soccer", "all": True})
     data = _form(
-        world, audience=to_values(audience), handin="any", teams=[world.done.pk, world.gap.pk]
+        world,
+        audience=Audience.from_json(audience).to_values(),
+        handin="any",
+        teams=[world.done.pk, world.gap.pk],
     )
     confirm = world.c.post(_url(world), data)
     assert "Send now" in confirm.content.decode() and "other address" in confirm.content.decode()
@@ -324,7 +329,8 @@ def test_sending_now_scheduling_and_refused_posts(world):
     SubmissionFactory(team=world.gap, document=world.poster, submitted_at=timezone.now())
     mailing.send_at = timezone.now() - dt.timedelta(minutes=1)
     mailing.save()
-    assert outbox.expand_due_mailings(timezone.now()) == 0
+    assert outbox.expand_due_mailings(timezone.now()) == []
+    assert not mailing.emails.exists()
     mailing.refresh_from_db()
     assert mailing.status == "sent"
 
@@ -386,9 +392,9 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     assert _latest_mailing().status == "draft" and Mailing.objects.count() == count + 1
     # Sending asks again; another localhost link than the confirmed one asks once more.
     send = _form(world, html_body=body, handin="any", teams=[world.gap.pk])
-    send["audience"] = to_values(
+    send["audience"] = Audience.from_json(
         {"sections": [{"kind": "teams", "discipline": "soccer", "teams": [world.gap.pk]}]}
-    )
+    ).to_values()
     asked = world.c.post(_url(world), send)
     assert "Send with the localhost link" in asked.content.decode() and not mail.outbox
     send["confirm_localhost"] = "http://localhost:9999/"

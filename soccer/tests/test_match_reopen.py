@@ -12,7 +12,7 @@ from core.models import PendingToast
 from core.tests.factories import UserFactory
 from soccer.models import Match
 from soccer.services.match_reopen import reopen_match
-from soccer.services.match_writes import resolve_downstream_placeholders_best_effort
+from soccer.services.match_writes import propagate_result
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
 from tests.facets import cases, facet, patched
@@ -144,14 +144,12 @@ def facet_reopen_audit_entry_is_tagged(match, actor):
 
 def facet_stale_feeder_skips_propagation(match, actor, caplog):
     # A newer writer owns downstream state; propagating from our snapshot would undo it.
-    Match.objects.filter(pk=match.pk).update(version=match.version + 2)
+    Match.objects.filter(pk=match.pk).update(version=match.version + 1)
 
     with caplog.at_level(logging.INFO, logger="soccer.services.match_writes"):
-        ok = resolve_downstream_placeholders_best_effort(
-            match, actor=actor, expected_feeder_version=match.version + 1
-        )
+        propagated = propagate_result(match, actor=actor)
 
-    assert ok is True
+    assert propagated == (True, [])
     assert any("skipping propagation" in rec.getMessage() for rec in caplog.records)
 
 

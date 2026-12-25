@@ -1,4 +1,4 @@
-"""Hand edits to a fixture proposal: swap teams between seats, bench or bring in teams (#375).
+"""Hand edits to a fixture proposal: swap teams between seats, bench or bring in teams.
 
 The edits travel as request parameters (``seat-<key>=<team id>``, ``bench=<id>``,
 ``bring=<id>``), never as a draft model: the preview GET and the commit POST both rebuild the
@@ -9,14 +9,20 @@ proposal from the database plus the same parameters. Planning with edits writes 
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
-from auditlog.models import LogEntry
-
 from core.activity.audit import audit_context, log_change
 from core.models import StageEntry, Team
-from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.common import FixtureGenerationError, freeze_active_entries
 from soccer.fixtures.fill_checks import FillNeedsConfirmation, fill_problems
-from soccer.fixtures.proposal import FixtureProposal, RosterRow, StaleProposal
-from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM
+from soccer.fixtures.proposal import (
+    FixtureProposal,
+    RosterRow,
+    StaleProposal,
+    check_fingerprint,
+    write_matches,
+)
+from soccer.fixtures.swiss import played_pairs, prior_bye_team_ids
+from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS
+from soccer.services.stage_source import expected_team_ids
 
 SEAT_PREFIX = "seat-"
 RENDERED_ROSTER = "rendered-roster"
@@ -73,6 +79,7 @@ class EditReview:
     """The plan with the edits applied, plus what was refused or dropped."""
 
     proposal: FixtureProposal
+    base_roster: list[RosterRow]  # the stage's own teams, before the edits
     errors: list[str] = field(default_factory=list)
     notices: list[str] = field(default_factory=list)
     benched: list = field(default_factory=list)  # teams
@@ -188,19 +195,15 @@ def review(stage, config, planner, base_roster, edits: FixtureEdits | None) -> E
         stale_notice = ["Pairings were re-planned for the new team list; seat changes were reset."]
     errors, notices = apply_assignment(proposal, assignment)
     notices = stale_notice + notices
-    return EditReview(proposal, errors, notices, benched, brought)
+    return EditReview(proposal, base_roster, errors, notices, benched, brought)
 
 
 def warnings_for(stage, review_: EditReview) -> list[tuple[str | None, str]]:
     """``[(match code or None, text)]``: shown, never blocking."""
-    from soccer.fixtures.swiss import _played_pairs, prior_bye_team_ids
-    from soccer.models import STAGE_TYPE_SWISS
-    from soccer.services.stage_source import expected_team_ids
-
     proposal = review_.proposal
     found = []
     if stage.stage_type == STAGE_TYPE_SWISS:
-        played, byes = _played_pairs(stage), prior_bye_team_ids(stage)
+        played, byes = played_pairs(stage), prior_bye_team_ids(stage)
         for m in proposal.matches:
             home = proposal.team_at(m.home_seat)
             if m.is_bye:
@@ -213,7 +216,7 @@ def warnings_for(stage, review_: EditReview) -> list[tuple[str | None, str]]:
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         for seat, team in moved_seats(proposal):
             found.append((None, f"{team.name} now sits at seed {seat.seed}, out of seed order."))
-    found += [(p.code, p.text) for p in fill_problems(stage, proposal)]
+    found += [(p.code, p.text) for p in fill_problems(proposal)]
     if review_.brought and (expected := expected_team_ids(stage)):
         ids, source = expected
         found += [
@@ -225,22 +228,19 @@ def warnings_for(stage, review_: EditReview) -> list[tuple[str | None, str]]:
 
 
 def commit_review(stage, review_: EditReview, edits, fingerprint, confirmed_kinds=None):
-    """The locked commit shared by the generators: check, write the edits, matches, freeze.
+    """The locked commit: check, write the edits and the matches, freeze the teams.
 
     ``confirmed_kinds`` (the warning kinds the host confirmed): when given, a planned row
     whose new teams overlap, break the rest threshold or hear very late is refused with
     ``FillNeedsConfirmation`` unless its kind is confirmed. ``None`` (automatic pairing,
     service callers) checks nothing and never blocks; the schedule scan still flags them.
     """
-    from soccer.fixtures.common import freeze_active_entries
-    from soccer.fixtures.proposal import check_fingerprint, write_matches
-
     if review_.errors:  # the host's own mistake first: it is what they need to fix
         raise FixtureGenerationError(" ".join(review_.errors))
     if edits and edits.assignment and review_.notices:
         # The seat changes the host reviewed no longer fit the team list (reset, or dropped
         # in part). The preview may re-plan; a commit must not quietly write the default
-        # pairing instead of what was reviewed (U018). The view shows a fresh preview.
+        # pairing instead of what was reviewed. The view shows a fresh preview.
         raise StaleProposal(
             "The team list changed after these pairings were reviewed, so the seat changes "
             "no longer fit. Nothing was generated; review the updated pairings and generate "
@@ -249,10 +249,10 @@ def commit_review(stage, review_: EditReview, edits, fingerprint, confirmed_kind
     check_fingerprint(review_.proposal, fingerprint)
     problems = []
     if confirmed_kinds is not None:
-        problems = fill_problems(stage, review_.proposal)
+        problems = fill_problems(review_.proposal)
         if any(p.kind not in confirmed_kinds for p in problems):
             raise FillNeedsConfirmation(problems)
-    with edit_audit_context(stage, review_):
+    with edit_audit_context(review_):
         if edits:
             apply_entry_edits(stage, review_)
         matches = write_matches(stage, review_.proposal)
@@ -261,30 +261,24 @@ def commit_review(stage, review_: EditReview, edits, fingerprint, confirmed_kind
         for problem in problems:
             if problem.code in by_code:  # the confirmation is logged on the match
                 log_change(
-                    by_code[problem.code],
-                    action=LogEntry.Action.UPDATE,
-                    changes={f"confirmed_{problem.kind}": ["", problem.text]},
+                    by_code[problem.code], changes={f"confirmed_{problem.kind}": ["", problem.text]}
                 )
     return matches
 
 
-def edits_audit_data(stage, review_: EditReview) -> dict:
-    proposal = review_.proposal
-    return {
+def edit_audit_context(review_: EditReview):
+    """Attach the edits to every log entry the commit writes, so Activity shows them."""
+    moved = moved_seats(review_.proposal)
+    if not (moved or review_.benched or review_.brought):
+        return nullcontext()
+    edits = {
         "swaps": [
-            {"seat": seat.key, "from": seat.team.name, "to": team.name}
-            for seat, team in moved_seats(proposal)
+            {"seat": seat.key, "from": seat.team.name, "to": team.name} for seat, team in moved
         ],
         "benched": [team.name for team in review_.benched],
         "brought_in": [team.name for team in review_.brought],
     }
-
-
-def edit_audit_context(stage, review_: EditReview):
-    """Attach the edits to every log entry the commit writes, so Activity shows them."""
-    if not (moved_seats(review_.proposal) or review_.benched or review_.brought):
-        return nullcontext()
-    return audit_context(additional_data={"fixture_edits": edits_audit_data(stage, review_)})
+    return audit_context(additional_data={"fixture_edits": edits})
 
 
 def apply_entry_edits(stage, review_: EditReview) -> None:
@@ -344,17 +338,3 @@ def _store_moved_seats(stage, proposal, entries) -> None:
         if changed:
             entry.group, entry.seed = group, seat.seed
             entry.save(update_fields=changed)
-
-
-__all__ = [
-    "EditReview",
-    "FixtureEdits",
-    "apply_assignment",
-    "apply_entry_edits",
-    "build_roster",
-    "commit_review",
-    "edit_audit_context",
-    "moved_seats",
-    "review",
-    "warnings_for",
-]

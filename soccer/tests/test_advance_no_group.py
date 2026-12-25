@@ -1,23 +1,18 @@
 """Advance from a group phase with teams that have no group (Q54 a): a warning names them."""
 
 import pytest
-from django.urls import reverse
 
 from core.models import StageEntry
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, TeamFactory
 from soccer.services import auto_seed
 from soccer.stages import series
+from soccer.tests.advance_wizard_helpers import _advance, _url
 from soccer.tests.stage_series_helpers import _groups, _play_groups, _teams
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 PREFIX = "Not placed, no group:"
-
-
-def _url(stage, name):
-    kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-    return reverse(name, kwargs={**kwargs, "pk": stage.pk})
 
 
 @pytest.fixture
@@ -65,7 +60,7 @@ def test_the_teams_without_a_group_are_named_left_out_of_advancing_and_the_reset
     assert sorted(finals.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
 
     # Advancing is still allowed and leaves them out.
-    resp = host_client.post(_url(finals, "soccer:advance_confirm"))
+    resp = _advance(host_client, finals)
     assert resp.status_code == 302 and "advance/report/" in resp.url
     assert sorted(finals.entries.values_list("team__seed", flat=True)) == [1, 2, 3, 4]
     assert not finals.entries.filter(team__name__in=["Late", "Zebra"]).exists()

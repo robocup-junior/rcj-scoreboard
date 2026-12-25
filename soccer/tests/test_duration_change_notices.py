@@ -46,7 +46,7 @@ def _duration_only_change_notifies_team_and_referee(world):
     addresses = set(change_mails().values_list("to_email", flat=True))
     assert addresses == {"mum@example.test", "ref@example.test"}
     for delivery in change_mails():
-        assert any("end" in line.lower() for line in delivery.payload["lines"])
+        assert any("end" in line.lower() for line in delivery.lines)
 
 
 def _existing_states_are_seeded_silently_before_later_change(world):
@@ -93,7 +93,7 @@ def _first_duration_republish_preserves_legacy_baseline(world):
         "mum@example.test",
         "ref@example.test",
     }
-    assert all(any("end" in line.lower() for line in d.payload["lines"]) for d in change_mails())
+    assert all(any("end" in line.lower() for line in d.lines) for d in change_mails())
 
 
 def _first_duration_republish_keeps_older_pending_move(world):
@@ -112,8 +112,7 @@ def _first_duration_republish_keeps_older_pending_move(world):
     }
     # One notice carries both: the older pending move (Time row) and the new end (Ends row).
     assert all(
-        any("Time: " in line and "Ends: " in line for line in d.payload["lines"])
-        for d in change_mails()
+        any("Time: " in line and "Ends: " in line for line in d.lines) for d in change_mails()
     )
 
 
@@ -126,7 +125,7 @@ def _invalid_event_rolls_back_match_and_welcome(host_client, world, monkeypatch)
     def refuse(*args, **kwargs):  # the event half fails after the match half has published
         raise TeamEventError(["Interview: refused."])
 
-    monkeypatch.setattr("core.views.calendar_api.publish_events", refuse)
+    monkeypatch.setattr("core.publish.selection.publish_events", refuse)
     response = publish_items(host_client, world.t, [("match", match.pk), ("event", event.pk)])
     assert response.status_code == 400
     match.refresh_from_db()
@@ -275,7 +274,7 @@ def _republish_now_still_bundles_other_pending_changes(host_client, world, host,
     )
     assert response.status_code == 200, response.content
     notice = OutboundEmail.objects.get(to_email="mum@example.test", kind="change")
-    assert len(notice.payload["lines"]) == 2
+    assert len(notice.lines) == 2
     for match in (first, second):
         state = NotifiedItemState.objects.get(
             email="mum@example.test", item_key=f"soccer.match:{match.pk}:{world.mine.pk}"

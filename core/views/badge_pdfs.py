@@ -31,7 +31,6 @@ class TeamBadgesPdfView(TournamentTeamListView):
 class PeopleBadgesPdfView(PeopleListView):
     """For the sport (``?sport=``) and filters of the preview."""
 
-    required_caps = Cap.VOLUNTEERS_MANAGE
     http_method_names = ["post"]
     allow_when_archived = True
 

@@ -8,9 +8,8 @@ from django.db import IntegrityError
 from django.db.models import Q
 
 from inspection.models import Robot
-from inspection.service import robots_per_team
 from soccer.models import Module, ResultSubmission
-from soccer.modules import MAC_PATTERN, normalize_mac
+from soccer.models.module import MAC_PATTERN, normalize_mac
 
 # Kept on the API view's logger name so existing log filters and alerts still match.
 logger = logging.getLogger("soccer.api.views")
@@ -105,7 +104,7 @@ def _has_later_team_submission(team, current_match):
 def _reconcile_row(team, profile, row):
     """Apply one reported module row; ``(reason, old_mac)`` for the log line."""
     number = row["robot"]
-    if not 1 <= number <= robots_per_team(profile):
+    if not 1 <= number <= profile.robots_per_team:
         return "skipped_unfielded_robot", None
     robot = Robot.objects.filter(team=team, number=number).first()
     if robot is None:

@@ -1,30 +1,7 @@
 /**
- * Rescue Simulation judge UI.
- *
- * Ported behaviour from the source CMS's
- * public/javascripts/judge/simulation_2026.js ddController, scoped down
- * to what that controller actually does (it has no tile/event log --
- * see rescue/judging_simulation.py's module docstring for the full
- * finding):
- *
- *  - A running stopwatch (tick()/toggleTime(), simulation_2026.js:129-166)
- *    that fills the minutes/seconds inputs while running and can be
- *    stopped/reset. This port omits the source's audio cues
- *    (window.AudioContext/playSound) and its 10-minute auto-stop --
- *    the clamp on save is enforced server-side by the stage's rule set
- *    (rescue.rules) instead, and the live preview below mirrors that
- *    same clamp so the judge sees it coming.
- *  - A live score display (simulation_2026.pug:30, `{{score}}`). The
- *    source recomputes nothing (score is whatever the judge typed) --
- *    this port adds a real "live preview" that mirrors
- *    the rule set's two clamps (score floor and ceiling, time limit; they
- *    come from the rule set, see rescue.rules.adapters.simulation.limits)
- *    so the number the judge sees while typing matches what "Finish &
- *    Save" will actually persist.
- *
- * Deliberately out of scope (see the task's assignment): audio
- * feedback, the pre-start checkTeam/checkRound/checkMember checklist
- * gate, cookie-persisted state, multi-run batch queue, websocket sync.
+ * Rescue Simulation judge screen: a stopwatch that fills the minutes and seconds while it runs, and
+ * a live preview of the score and time as they will be saved, held to the limits of the stage's
+ * rule set (rescue.rules.adapters.simulation.limits). The server applies the same limits on save.
  */
 (function () {
   "use strict";
@@ -52,9 +29,7 @@
   const pad2 = (n) => String(n).padStart(2, "0");
 
   // ---- Stopwatch -----------------------------------------------------
-  // Mirrors simulation_2026.js's prevTime/startUnixTime/tick pattern:
-  // elapsed time accumulates across start/stop cycles rather than
-  // resetting, so a judge who pauses briefly doesn't lose progress.
+  // The time adds up over every start and stop; only Reset clears it.
 
   let running = false;
   let intervalId = null;
@@ -96,8 +71,6 @@
 
   clockToggle.addEventListener("click", function () {
     if (running) {
-      // Stop: fold elapsed time into the accumulator, matching
-      // simulation_2026.js:159-165 (`prevTime = time` on stop).
       elapsedMsAtStart = currentElapsedMs();
       stopClock();
     } else {
@@ -117,11 +90,6 @@
   });
 
   // ---- Live preview ----------------------------------------------------
-  // Client-side mirror of the rule set's clamps (rescue.rules), kept
-  // deliberately tiny (two clamps) and re-verified server-side on every
-  // save -- this is a *display* convenience only, never trusted as the
-  // authoritative score.
-
   function calculateSimulationScorePreview(score, minutes, seconds, maxSeconds) {
     const clampedScore = Math.min(Math.max(Math.trunc(score) || 0, minScore), maxScore);
     let totalSeconds = Math.max((Math.trunc(minutes) || 0) * 60 + (Math.trunc(seconds) || 0), 0);

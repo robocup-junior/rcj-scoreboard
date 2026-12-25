@@ -25,9 +25,9 @@ from django.utils import timezone
 
 from core.activity.audit import audit_context
 from core.people.service import user_names
+from core.rule_graph.model import content_hash
 from rescue.judge import log as judge_log
 from rescue.models import RescueRun
-from rescue.rules.models import version_hash
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
@@ -73,7 +73,7 @@ def _runs(stage):
 
 def _older(stage, rule_set):
     """The runs scored with other rules than ``rule_set`` holds now (versions compared by hash)."""
-    current = version_hash(rule_set.definition, rule_set.layout)
+    current = content_hash(rule_set.definition)
     return _runs(stage).exclude(rule_version=None).exclude(rule_version__content_hash=current)
 
 
@@ -131,7 +131,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     :func:`apply`; nothing else needs to change."""
     on_purpose = judged or run_ids is not None
     rule_set = rule_set_for(stage)
-    current = version_hash(rule_set.definition, rule_set.layout)
+    current = content_hash(rule_set.definition)
     unusable = unusable_reason(rule_set.definition)
     entry = wanted_variant(stage) == "entry"
     runs = _runs(stage).select_related("stage", "team", "map", "rule_version")

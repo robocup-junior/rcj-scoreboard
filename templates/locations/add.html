@@ -12,7 +12,7 @@
 
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/locations.css' %}">
-<div class="item-page loc-add" data-loc-add>
+<div class="item-page loc-add">
   <div class="item-main">
     <section class="panel item-card" aria-labelledby="card-add">
       <div class="panel-head"><h2 class="panel-title" id="card-add">What to add</h2></div>
@@ -25,7 +25,7 @@
           {% if from_item %}
           <input type="hidden" name="from" value="item">
           {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
-          <div class="alert alert-info py-2" data-loc-from-item>Setting up a new location for the calendar item in your other tab. Save adds it there and closes this tab.</div>
+          <div class="alert alert-info py-2">Setting up a new location for the calendar item in your other tab. Save adds it there and closes this tab.</div>
           {% endif %}
           {% if error %}<div class="alert alert-danger" role="alert" data-loc-error>{{ error }}</div>{% endif %}
           <div class="row g-2 mb-2">

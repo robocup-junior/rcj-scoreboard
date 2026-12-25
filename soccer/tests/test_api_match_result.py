@@ -15,6 +15,7 @@ from soccer.api import reconcile
 from soccer.api import views as api_views
 from soccer.api.views import MatchResultAPIView, _legacy_request_hash, _request_hash
 from soccer.models import Match, MatchCapabilityToken, ResultSubmission
+from soccer.services.match_writes import Propagation
 from soccer.tests.factories import MatchFactory, ModuleFactory
 from soccer.tests.referee_api_helpers import make_submit, mint_scorer_token
 from tests.audit_guard import unlogged_writes
@@ -310,12 +311,12 @@ def test_record_consumes_once_and_replays_under_the_lock(token):
     view = MatchResultAPIView()
     request_hash = _request_hash(2, 1, "")
 
-    first, replayed = view._record(token, "k1", request_hash, 200, {"n": 1})
+    first, replayed = view._record(token, "k1", request_hash, {"n": 1})
     assert not replayed and first.idempotency_key == "k1"
-    replay, replayed = view._record(token, "k1", request_hash, 200, {"n": 2})
+    replay, replayed = view._record(token, "k1", request_hash, {"n": 2})
     assert replayed and replay == first
     assert (replay.response_status, replay.response_body) == (200, {"n": 1})
-    assert view._record(token, "k2", request_hash, 200, {"n": 3}) is None
+    assert view._record(token, "k2", request_hash, {"n": 3}) is None
     assert ResultSubmission.objects.filter(token=token).count() == 1
 
 
@@ -352,17 +353,17 @@ def test_archived_tournament_still_replays_an_accepted_result(submit, match):
 
 def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeypatch):
     # The archive commits after auth loaded the tournament: the commit must re-read it.
-    real_validate = api_views.shadow_validate_match_payload
+    real_payload = api_views.completion_payload
 
-    def archive_then_validate(m, payload):
+    def archive_then_build(m, *args, **kwargs):
         # Another request archiving the tournament mid-submit.
         with unlogged_writes("test data: a concurrent archive"):
             Tournament.objects.filter(pk=m.stage.league.tournament_id).update(
                 is_archived=True, archived_at=timezone.now()
             )
-        return real_validate(m, payload)
+        return real_payload(m, *args, **kwargs)
 
-    monkeypatch.setattr(api_views, "shadow_validate_match_payload", archive_then_validate)
+    monkeypatch.setattr(api_views, "completion_payload", archive_then_build)
     resp = submit()
     assert resp.status_code == 423
     assert resp.json() == {"ok": False, "reason": "archived"}
@@ -463,7 +464,7 @@ def test_a_match_closed_without_a_game_is_409_terminal(submit, match, status):
 def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, scorer, monkeypatch):
     _complete(match, scorer, home_confirmed=True)
     monkeypatch.setattr(
-        api_views, "resolve_downstream_placeholders_best_effort", lambda *a, **k: False
+        "soccer.services.match_writes.propagate_result", lambda *a, **k: Propagation(False, [])
     )
     resp = submit(home_confirmed=True, away_confirmed=False)
     assert resp.status_code == 200
@@ -505,11 +506,11 @@ def test_recovery_still_records_a_committed_result_after_archive(
 
 
 def test_cas_miss_rechecks_a_concurrent_same_key_winner(submit, token, monkeypatch):
-    def lose_to_different_payload(**kwargs):
+    def lose_to_different_payload(*args, **kwargs):
         _store(token, _request_hash(9, 9, ""))
         return False
 
-    monkeypatch.setattr(api_views, "commit_match_result_cas", lose_to_different_payload)
+    monkeypatch.setattr(api_views, "commit_result", lose_to_different_payload)
     resp = submit(home_goals=1, away_goals=0)
     assert resp.status_code == 409
     assert resp.json()["reason"] == "idempotency_key_reused"
@@ -670,7 +671,7 @@ class TestActualModules:
         assert home.mac_address == "AA:BB:CC:DD:EF:02"
 
     def test_record_race_rechecks_the_hash_before_reconciling(self, submit, modules, monkeypatch):
-        def record_other_payload(self, token, idem, req_hash, status, out):
+        def record_other_payload(self, token, idem, req_hash, out):
             other_hash = _request_hash(
                 2,
                 1,
@@ -733,13 +734,13 @@ def test_revoked_after_auth_is_refused_and_replays_are_cut_off(
 
 
 def test_revoked_before_the_commit_writes_nothing(submit, match, token, monkeypatch):
-    real_validate = api_views.shadow_validate_match_payload
+    real_payload = api_views.completion_payload
 
-    def revoke_then_validate(m, payload):
+    def revoke_then_build(*args, **kwargs):
         _revoke(token)
-        return real_validate(m, payload)
+        return real_payload(*args, **kwargs)
 
-    monkeypatch.setattr(api_views, "shadow_validate_match_payload", revoke_then_validate)
+    monkeypatch.setattr(api_views, "completion_payload", revoke_then_build)
     _assert_unauthorized(submit())
     match.refresh_from_db()
     assert match.status == Match.Status.SCHEDULED
@@ -752,14 +753,14 @@ def test_revoked_before_the_commit_writes_nothing(submit, match, token, monkeypa
 def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
     submit, match, token, monkeypatch
 ):
-    real_cas = api_views.commit_match_result_cas
+    real_commit = api_views.commit_result
 
-    def commit_then_revoke(**kwargs):
-        committed = real_cas(**kwargs)
+    def commit_then_revoke(*args, **kwargs):
+        committed = real_commit(*args, **kwargs)
         _revoke(token)
         return committed
 
-    monkeypatch.setattr(api_views, "commit_match_result_cas", commit_then_revoke)
+    monkeypatch.setattr(api_views, "commit_result", commit_then_revoke)
     assert submit().status_code == 200
     match.refresh_from_db()
     assert match.status == Match.Status.COMPLETED
@@ -786,9 +787,8 @@ def test_recovery_refuses_a_revoked_token_before_propagating(
     monkeypatch.setattr(MatchResultAPIView, "_replay_response", revoke_after_second_check)
     propagated = []
     monkeypatch.setattr(
-        api_views,
-        "resolve_downstream_placeholders_best_effort",
-        lambda *a, **k: propagated.append(1) or True,
+        "soccer.services.match_writes.propagate_result",
+        lambda *a, **k: propagated.append(1) or Propagation(True, []),
     )
     _assert_unauthorized(submit())
     assert propagated == []

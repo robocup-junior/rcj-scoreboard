@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 
 from soccer.fixtures.round_robin import _berger_pairings_for_group
-from soccer.fixtures.single_elim import _bracket_plan
+from soccer.fixtures.single_elim import plan_knockout
 from soccer.models import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -22,7 +22,6 @@ from soccer.stages.format_suggestions import (
     swiss_matches,
     swiss_rounds_for,
 )
-from soccer.stages.series import suggested_rounds
 
 
 def _by_key(suggestions):
@@ -41,7 +40,7 @@ def test_round_robin_count_matches_the_berger_generator(n):
 @pytest.mark.parametrize("size", [2, 4, 8, 16])
 @pytest.mark.parametrize("bronze", [True, False])
 def test_single_elim_count_matches_a_full_bracket_plan(size, bronze):
-    plan = _bracket_plan(t=size, bracket_size=size, has_bronze=bronze)
+    plan = plan_knockout("bracket", t=size, bracket_size=size, has_bronze=bronze)
     assert single_elim_matches(size, third_place_match=bronze) == len(plan)
 
 
@@ -68,9 +67,9 @@ def test_swiss_rounds_is_ceil_log2_plus_one(n, rounds):
 
 
 @pytest.mark.sweep
-@pytest.mark.parametrize("n", [2, 3, 4])
-def test_swiss_rounds_are_capped_to_avoid_forced_rematches(n):
-    assert suggested_rounds(n) == swiss_rounds_for(n) == max_rounds_for(n)
+def test_swiss_rounds_are_capped_to_avoid_forced_rematches_and_5_without_teams():
+    assert [swiss_rounds_for(n) for n in (2, 3, 4)] == [max_rounds_for(n) for n in (2, 3, 4)]
+    assert swiss_rounds_for(None) == swiss_rounds_for(1) == 5
 
 
 @pytest.mark.sweep

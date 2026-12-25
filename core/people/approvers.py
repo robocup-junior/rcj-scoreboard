@@ -1,15 +1,19 @@
-"""Who approves a volunteer application, and for which side (issue #686, shape 1).
+"""Who decides a volunteer application, and for which side: :class:`Approver`.
 
 - Organizers approve any applicant, for the local side.
-- Organizers and committees approve the applicants of their sports
-  (:func:`committee_decides`), for the international side.
+- Committees approve the applicants of their sports, for the international side.
 - Members of an approval group approve any applicant, for their group's side. In international
   mode the junior execs approve any applicant too, for the international side.
 
-Each of them may approve, veto, lift a veto and comment; in regular mode the side is ignored. A
-volunteer who only decides as a peer (``core.people.applications.peer_sports``) holds no side:
-they approve a Waiting application and do nothing else. Nobody holds a side on their own
-application.
+Each of them may approve, veto, lift a veto and comment; in regular mode the side is ignored.
+
+If the tournament allows it (``volunteers_may_decide_requests``, on by default and turned off when
+the organizers choose the international mode), an approved volunteer decides as a peer the
+applications whose wished sports include a sport of a role they hold (a referee: soccer). They hold
+no side: they approve a Waiting application and do nothing else, and give only the roles of that
+sport they hold themselves.
+
+Nobody decides their own application.
 
 The approvers' mail is here too: the other side's when a hold starts, and the daily digest of
 what waits. Both are queued; the notifier sends them.
@@ -17,12 +21,10 @@ what waits. Both are queued; the notifier sends them.
 ``core.people.applications`` imports this module, so this one must not import it.
 """
 
-from dataclasses import dataclass
-from functools import cache, partial
+from functools import cache, cached_property, partial
 
 from django.contrib.auth import get_user_model
 from django.db.models import Q
-from django.template.defaultfilters import pluralize
 from django.utils import timezone
 
 from core.mail.volunteer_texts import DASHBOARD_PAGE, Purpose, address, queue, volunteer_mail
@@ -35,35 +37,25 @@ from core.people.approval_models import (
     ApprovalMode,
     Side,
 )
-from core.people.models import Person, share_leagues
-from core.people.service import held_permissions
-from core.roles import Cap, Sport
+from core.people.default_roles import (
+    assignable_keys,
+    default_roles_for,
+    in_role_order,
+    is_committee,
+)
+from core.people.models import Person, Role, share_leagues
+from core.people.service import assignable_roles, held_permissions
+from core.people.wishes import wished_roles
+from core.roles import Cap
 from core.scopes import staff_snapshot
+from core.text import counted
+
+#: How someone decides an application (:meth:`Approver.kind`).
+HOST_OR_COMMITTEE = "host_or_committee"
+GROUP = "group"
+PEER = "peer"
 
 _UNKNOWN = object()
-
-
-def committee_decides(staff, applicant) -> bool:
-    """Whether ``staff`` manages the volunteers of a sport ``applicant`` wishes for. An applicant
-    with no wishes and no link discipline is any committee's; one wishing only for roles of no
-    sport is the organizers' alone (Ruling AM)."""
-    sports = applicant.wished_sports()
-    if not sports:
-        if applicant.preferred_roles:
-            return False
-        sports = Sport
-    return any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in sports)
-
-
-def approves_any(staff, groups) -> bool:
-    """Whether someone approves any application at all (by ``staff`` and ``groups``, a callable
-    answering :func:`group_sides`): an organizer, a committee of a sport, a group member. It
-    reads no applications, so a caller checks it before loading them."""
-    return (
-        Cap.TOURNAMENT_SETTINGS in staff.caps()
-        or any(Cap.VOLUNTEERS_MANAGE in staff.caps(None, sport) for sport in Sport)
-        or bool(groups())
-    )
 
 
 def group_sides(user, tournament) -> frozenset[str]:
@@ -89,54 +81,201 @@ def group_sides(user, tournament) -> frozenset[str]:
     )
 
 
-def approver_sides(user, tournament, staff, applicant, *, groups=None) -> frozenset[str]:
-    """The sides (``Side`` values) ``user`` approves ``applicant`` for; empty for someone who is
-    no approver of this application, and for the applicant themselves. An organizer holds the
-    local side and no other by their seat, so two organizers cannot hold and confirm between
-    them. ``groups`` answers :func:`group_sides` for a caller that asks about many applicants
-    (a callable)."""
-    if not user.is_authenticated or user.pk == applicant.user_id:
-        return frozenset()
-    sides = set(groups() if groups is not None else group_sides(user, tournament))
-    if Cap.TOURNAMENT_SETTINGS in staff.caps():
-        sides.add(Side.LOCAL.value)
-    elif committee_decides(staff, applicant):
-        sides.add(Side.INTERNATIONAL.value)
-    return frozenset(sides)
+class Approver:
+    """What ``user`` may decide about the volunteers of ``tournament``: by their seat (``staff``,
+    their ``core.scopes.StaffSnapshot``, read when the caller has none), by their approval groups
+    and as a fellow volunteer. The groups and roles are read once, when first asked for, so make
+    a new one to see rights that changed (under the tournament lock, say)."""
 
+    def __init__(self, user, tournament, staff=None):
+        self.user = user
+        self.tournament = tournament
+        self.staff = staff if staff is not None else staff_snapshot(user, tournament)
+        self._default_roles = cache(partial(default_roles_for, tournament))
 
-def approver_move(
-    user, tournament, staff, person, action, *, now, groups=None, holder=_UNKNOWN
-) -> Move:
-    """The move ``action`` by ``user`` makes on ``person`` (:func:`core.people.approval.plan`),
-    or :class:`Refused`. ``holder`` is :func:`held_by` of the person when the caller has it."""
-    if holder is _UNKNOWN:
-        holder = held_by(person)
-    return plan(
-        person,
-        action,
-        mode=tournament.approval_mode,
-        sides=approver_sides(user, tournament, staff, person, groups=groups),
-        same_user=holder is not None and holder == user.pk,
-        now=now,
-        hold_hours=tournament.approval_hold_hours,
-        runs_out=lambda: person.pk in expiring_holds(tournament, [person]),
-    )
+    # -- who they are --------------------------------------------------------------------
 
+    @property
+    def organizer(self) -> bool:
+        return Cap.TOURNAMENT_SETTINGS in self.staff.caps()
 
-@dataclass(frozen=True)
-class Viewer:
-    """What one user may do with an application's comments: the sides they approve it for (with
-    none they neither read nor write), and whether they are an organizer, who reads every one."""
+    @cached_property
+    def group_sides(self) -> frozenset[str]:
+        return group_sides(self.user, self.tournament)
 
-    sides: frozenset[str]
-    organizer: bool
+    @cached_property
+    def peer_roles(self) -> list[Role]:
+        """The roles of a sport they hold as an approved volunteer, while the tournament lets
+        volunteers decide (from its ``peer_approval_from`` date): what they decide for as a
+        fellow volunteer, and what they may then give."""
+        tournament = self.tournament
+        if not self.user.is_authenticated or not tournament.volunteers_may_decide_requests:
+            return []
+        if tournament.peer_approval_from and (
+            timezone.localdate(timezone=tournament_tz(tournament)) < tournament.peer_approval_from
+        ):
+            return []
+        return list(
+            Role.objects.filter(
+                tournament=tournament,
+                assignments__person__user=self.user,
+                assignments__person__status=Person.Status.APPROVED,
+            )
+            .filter(~Q(sport="") | Q(league__isnull=False))
+            .select_related("league")
+            .distinct()
+        )
 
+    @cached_property
+    def peer_sports(self) -> frozenset[str]:
+        """The sports whose applications they decide as a fellow volunteer."""
+        return frozenset(role.decided_by_sport for role in self.peer_roles)
 
-def viewer_rights(user, tournament, staff, applicant, *, groups=None) -> Viewer:
-    """``user``'s :class:`Viewer` for ``applicant``'s application."""
-    sides = approver_sides(user, tournament, staff, applicant, groups=groups)
-    return Viewer(sides=sides, organizer=bool(sides) and Cap.TOURNAMENT_SETTINGS in staff.caps())
+    @property
+    def approves_any(self) -> bool:
+        """Whether they approve any application at all: an organizer, a committee of a sport, a
+        group member. It reads no applications, so ask it before loading them."""
+        return self.organizer or bool(self.staff.managed_sports) or bool(self.group_sides)
+
+    @property
+    def manages_peers(self) -> bool:
+        """Whether they give and take roles on the "Approved volunteers" panel
+        (``core.people.peers``): organizers, committees and those who decide as a fellow
+        volunteer."""
+        return self.organizer or bool(self.staff.managed_sports) or bool(self.peer_sports)
+
+    # -- one application -----------------------------------------------------------------
+
+    def _by_seat(self, person) -> bool:
+        """An organizer, or the committee of a sport ``person`` wishes for. An applicant with no
+        wishes and no link discipline is any committee's; one wishing only for roles of no sport
+        is the organizers' alone."""
+        if self.organizer:
+            return True
+        if sports := person.wished_sports():
+            return bool(self.staff.managed_sports & sports)
+        return not person.preferred_roles and bool(self.staff.managed_sports)
+
+    def _barred(self, person) -> bool:
+        """Nobody decides their own application, nor without signing in."""
+        return not self.user.is_authenticated or self.user.pk == person.user_id
+
+    def kind(self, person) -> str | None:
+        """How they may decide ``person``'s application: as an approver by seat
+        (``HOST_OR_COMMITTEE``) or by group (``GROUP``), as a fellow volunteer (``PEER``), who
+        approves a waiting application and settles an approved one's update and has no say on a
+        held or rejected one, or not at all (None)."""
+        if self._barred(person):
+            return None
+        if self._by_seat(person):
+            return HOST_OR_COMMITTEE
+        if self.group_sides:
+            return GROUP
+        if person.status in (Person.Status.APPLIED, Person.Status.APPROVED) and (
+            self.peer_sports & person.wished_sports()
+        ):
+            return PEER
+        return None
+
+    def sides(self, person) -> frozenset[str]:
+        """The sides (``Side`` values) they approve ``person`` for; empty for someone who is no
+        approver of this application. An organizer holds the local side and no other by their
+        seat, so two organizers cannot hold and confirm between them."""
+        if self._barred(person):
+            return frozenset()
+        if not self._by_seat(person):
+            return self.group_sides
+        seat = Side.LOCAL if self.organizer else Side.INTERNATIONAL
+        return self.group_sides | {seat.value}
+
+    def move(self, person, action, *, now=None, holder=_UNKNOWN) -> Move:
+        """The move ``action`` by them makes on ``person`` (:func:`core.people.approval.plan`),
+        or :class:`Refused`. ``now``: this moment unless given. ``holder`` is :func:`held_by` of
+        the person when the caller has it."""
+        if holder is _UNKNOWN:
+            holder = held_by(person)
+        peer = self.kind(person) == PEER
+        return plan(
+            person,
+            A.PEER_APPROVE if peer and action == A.APPROVE else action,
+            mode=self.tournament.approval_mode,
+            sides=self.sides(person),
+            peer=peer,
+            same_user=holder is not None and holder == self.user.pk,
+            now=now or timezone.now(),
+            hold_hours=self.tournament.approval_hold_hours,
+            runs_out=lambda: person.pk in expiring_holds(self.tournament, [person]),
+        )
+
+    def may(self, person, action, **given) -> bool:
+        """Whether :meth:`move` lets them make ``action`` on ``person`` (``given``: its keyword
+        arguments)."""
+        try:
+            self.move(person, action, **given)
+        except Refused:
+            return False
+        return True
+
+    def awaiting(self, waiting, holders, now) -> list[Person]:
+        """The applications among ``waiting`` and ``holders`` (:func:`waiting_applications`) that
+        wait for their decision as an approver: a Waiting one they may approve, a Held one they
+        may confirm. A peer and the approver whose approval holds an application get none."""
+        return [
+            person
+            for person in waiting
+            if self.sides(person)
+            and self.may(person, A.APPROVE, now=now, holder=holders.get(person.pk))
+        ]
+
+    # -- the roles a decision gives ------------------------------------------------------
+
+    @cached_property
+    def _tournament_roles(self) -> list[Role]:
+        return in_role_order(
+            Role.objects.filter(tournament=self.tournament).select_related("league")
+        )
+
+    @cached_property
+    def seat_roles(self) -> list[Role]:
+        """The roles they may give on their own: what they may assign on the People pages
+        (organizers every role, a committee its sports' roles), and the permission roles they may
+        pass on (:func:`core.people.default_roles.assignable_keys`: those they hold)."""
+        assignable = set(assignable_roles(self.user, self.tournament).values_list("pk", flat=True))
+        keys = assignable_keys(self.user, self.tournament)
+        return [
+            role
+            for role in self._tournament_roles
+            if role.pk in assignable or role.permission in keys
+        ]
+
+    def offered_roles(self, person) -> list[Role]:
+        """The roles they may give with a decision on ``person``: :attr:`seat_roles`. A fellow
+        volunteer gives only the roles they hold themselves of the sports ``person`` wishes,
+        never a committee role. An approval group member is also offered the roles ``person``
+        wished for, but no committee role: the group accepts what the volunteer asked for, and
+        may untick it."""
+        kind = self.kind(person)
+        if kind == PEER:
+            sports = person.wished_sports()
+            return [
+                role
+                for role in in_role_order(self.peer_roles)
+                if not is_committee(role) and role.decided_by_sport in sports
+            ]
+        if kind != GROUP:
+            return self.seat_roles
+        asked = {
+            role.pk
+            for role in wished_roles(person, self._tournament_roles)
+            if not is_committee(role)
+        }
+        asked |= {role.pk for role in self.seat_roles}
+        return [role for role in self._tournament_roles if role.pk in asked]
+
+    def default_roles(self, person) -> list[Role]:
+        """The tournament's default roles for their decision on ``person``: none for a peer's
+        when the tournament switched defaults off for people added by other volunteers."""
+        return self._default_roles(self_added=self.kind(person) == PEER)
 
 
 def may_join_group(user, tournament) -> bool:
@@ -170,26 +309,23 @@ def candidate_users(tournament) -> list:
 
 def notice_handlers(tournament, person) -> list:
     """The accounts that may send or skip ``person``'s rejection notice: those who approve for
-    them (:func:`approver_sides`), as the rejection page allows."""
+    them (:meth:`Approver.sides`), as the rejection page allows."""
     return [
-        user
-        for user in candidate_users(tournament)
-        if approver_sides(user, tournament, staff_snapshot(user, tournament), person)
+        user for user in candidate_users(tournament) if Approver(user, tournament).sides(person)
     ]
 
 
-def notify_hold(person, decision) -> int:
+def notify_hold(person, decision) -> None:
     """Queue ``approval_waiting`` to each approver of the side that has to confirm ``person``'s
     held application, but not to the one whose approval (``decision``) holds it, who cannot
-    confirm it. Returns how many were queued."""
+    confirm it."""
     tournament = person.tournament
     other = Side.INTERNATIONAL.value if person.held_side == Side.LOCAL else Side.LOCAL.value
-    queued = 0
     for user in candidate_users(tournament):
         if user.pk == decision.actor_id:
             continue
-        if other in approver_sides(user, tournament, staff_snapshot(user, tournament), person):
-            queued += queue(
+        if other in Approver(user, tournament).sides(person):
+            queue(
                 volunteer_mail(
                     tournament,
                     Purpose.APPROVAL_WAITING,
@@ -198,7 +334,6 @@ def notify_hold(person, decision) -> int:
                     dedupe_key=f"approval-waiting:{decision.pk}:{user.pk}",
                 )
             )
-    return queued
 
 
 def waiting_summary(count: int, waited) -> str:
@@ -216,9 +351,9 @@ def _span(waited) -> str:
     """``waited`` in whole days, else in whole hours: "4 days", "1 hour", "less than an hour"."""
     days, hours = waited.days, waited.seconds // 3600
     if days:
-        return f"{days} day{pluralize(days)}"
+        return counted(days, "day")
     if hours:
-        return f"{hours} hour{pluralize(hours)}"
+        return counted(hours, "hour")
     return "less than an hour"
 
 
@@ -235,8 +370,7 @@ def queue_pending_digest(tournament, now) -> int:
     day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
     queued = 0
     for user in candidate_users(tournament):
-        staff = staff_snapshot(user, tournament)
-        theirs = awaiting_approval(user, tournament, staff, waiting, holders, now)
+        theirs = Approver(user, tournament).awaiting(waiting, holders, now)
         if theirs:
             oldest = min(person.applied_at or person.created_at for person in theirs)
             queued += queue(
@@ -254,7 +388,7 @@ def queue_pending_digest(tournament, now) -> int:
 
 def waiting_applications(tournament) -> tuple[list[Person], dict[int, int]]:
     """``tournament``'s Waiting and Held applications (``share_leagues``), and the account that
-    holds each Held one, by person: what :func:`awaiting_approval` reads."""
+    holds each Held one, by person: what :meth:`Approver.awaiting` reads."""
     waiting = share_leagues(
         tournament.people.filter(status__in=(Person.Status.APPLIED, Person.Status.HELD))
         .select_related("join_link")
@@ -263,27 +397,3 @@ def waiting_applications(tournament) -> tuple[list[Person], dict[int, int]]:
     )
     holders = {pk: step.actor_id for pk, step in hold_steps(waiting).items()} if waiting else {}
     return waiting, holders
-
-
-def awaiting_approval(user, tournament, staff, waiting, holders, now) -> list[Person]:
-    """The applications among ``waiting`` (:func:`waiting_applications`) that wait for
-    ``user``'s decision: a Waiting one they may approve, a Held one they may confirm. A peer and
-    the approver whose approval holds an application get none of them."""
-    given = {"now": now, "groups": cache(partial(group_sides, user, tournament))}
-    return [
-        person
-        for person in waiting
-        if may_move(
-            user, tournament, staff, person, A.APPROVE, holder=holders.get(person.pk), **given
-        )
-    ]
-
-
-def may_move(user, tournament, staff, person, action, **given) -> bool:
-    """Whether :func:`approver_move` lets ``user`` make ``action`` on ``person`` (``given``: its
-    keyword arguments)."""
-    try:
-        approver_move(user, tournament, staff, person, action, **given)
-    except Refused:
-        return False
-    return True

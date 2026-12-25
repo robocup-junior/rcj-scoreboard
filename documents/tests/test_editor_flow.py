@@ -3,7 +3,6 @@
 from urllib.parse import urlencode
 
 import pytest
-from django.db import connection
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -104,7 +103,6 @@ def test_save_and_cancel_return_to_where_edit_was_clicked_for_documents_and_temp
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_a_site_template_save_waits_for_a_concurrent_save_and_keeps_it(client, tournament):
     """The site editors have no tournament lock: the form's own check must wait on the row."""
     _host(client, tournament)

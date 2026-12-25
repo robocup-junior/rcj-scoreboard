@@ -2,8 +2,7 @@
 
 import pytest
 
-from core import audience as aud
-from core import audience_readers
+from core.audience import Audience, Directory, effective
 from core.team_events.display import (
     events_for_staff,
     events_for_team,
@@ -45,14 +44,14 @@ def test_team_retargeting_keeps_the_published_audience_and_displayed_scope(tourn
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     old, new = TeamFactory(league=league), TeamFactory(league=league)
     event = make(tournament, old, kind="interview")
-    change(event, audience=aud.from_values([f"t:{old.pk}"], tournament))
+    change(event, audience=Audience.from_values([f"t:{old.pk}"], Directory(tournament)))
     publish_events(tournament, [event])
-    change(event, audience=aud.from_values([f"t:{new.pk}"], tournament))
+    change(event, audience=Audience.from_values([f"t:{new.pk}"], Directory(tournament)))
 
     assert [row.pk for row in events_for_team(old, public=False)] == [event.pk]
     assert events_for_team(new, public=False) == []
     (view,) = published_view([event])
-    assert aud.resolve(tournament, audience_readers.effective(view)).teams == {old.pk}
+    assert effective(view).reached(Directory(tournament)).teams == {old.pk}
     assert [team.pk for team in view.teams.all()] == [old.pk]
     assert [team.pk for team in event.teams.all()] == [new.pk]
 
@@ -66,9 +65,9 @@ def test_referee_retargeting_keeps_the_published_personal_feed(tournament, leagu
     team = TeamFactory(league=league)
     old, new = RefereeFactory(tournament=tournament), RefereeFactory(tournament=tournament)
     event = make(tournament, team, kind="briefing")
-    change(event, audience=aud.from_values([f"r:{old.pk}"], tournament))
+    change(event, audience=Audience.from_values([f"r:{old.pk}"], Directory(tournament)))
     publish_events(tournament, [event])
-    change(event, audience=aud.from_values([f"r:{new.pk}"], tournament))
+    change(event, audience=Audience.from_values([f"r:{new.pk}"], Directory(tournament)))
 
     def mine(referee, draft=False):
         return events_for_staff(tournament, referee_ids=[referee.pk], include_draft=draft)

@@ -8,17 +8,15 @@ from dataclasses import dataclass
 import pytest
 from django.urls import reverse
 
-from core.web.library_copy import library_copy_name, update_plan_text
-from documents.library import FIELDS as DOCUMENT_FIELDS
+from core.names import copied, free_name, spaced
+from documents.library import LIBRARY as DOCUMENTS
 from documents.models import DocumentType
 from documents.tests.factories import ensure_site_library
-from documents.types import copy_to_tournament as copy_type_to_tournament
-from inspection.checklists import copy_row_fields
+from inspection.library import LIBRARY as CHECKLISTS
 from inspection.library import import_bundled as import_checklists
 from inspection.models import ChecklistTemplate
-from inspection.templates_lib import copy_to_tournament as copy_checklist_to_tournament
 from interviews.models import InterviewTemplate
-from interviews.templates_lib import TEMPLATE_FIELDS as INTERVIEW_FIELDS
+from interviews.templates_lib import LIBRARY as INTERVIEWS
 from interviews.tests.factories import InterviewTemplateFactory
 from rescue.rules import library as rescue_library
 from rescue.rules.models import RescueRuleSet
@@ -46,7 +44,7 @@ def _documents_make():
 
 
 def _documents_snapshot(row):
-    return {f: getattr(row, f) for f in DOCUMENT_FIELDS if f != "name"}
+    return {f: getattr(row, f) for f in DOCUMENTS.fields if f != "name"}
 
 
 def _documents_change(row):
@@ -67,8 +65,7 @@ def _checklist_make():
 
 def _checklist_snapshot(row):
     return {
-        **{k: v for k, v in copy_row_fields(row).items() if k != "template_key"},
-        "sport": row.sport,
+        **{f: getattr(row, f) for f in CHECKLISTS.fields if f != "template_key"},
         "items": [item.as_dict() for item in row.items.order_by("position")],
     }
 
@@ -81,7 +78,7 @@ def _checklist_change(row):
 
 
 def _interview_snapshot(row):
-    return {f: getattr(row, f) for f in INTERVIEW_FIELDS if f != "name"}
+    return {f: getattr(row, f) for f in INTERVIEWS.fields if f != "name"}
 
 
 def _interview_change(row):
@@ -91,12 +88,12 @@ def _interview_change(row):
 
 
 def _rules_make():
-    rescue_library.load_bundled(only="Rescue Simulation 2026")
+    rescue_library.LIBRARY.load_bundled(only="Rescue Simulation 2026")
     return RescueRuleSet.objects.get(tournament__isnull=True, name="Rescue Simulation 2026")
 
 
 def _rules_snapshot(row):
-    return {f: getattr(row, f) for f in rescue_library.COPY_FIELDS}
+    return {f: getattr(row, f) for f in rescue_library.LIBRARY.fields}
 
 
 def _rules_change(row):
@@ -109,7 +106,7 @@ LIBRARIES = {
     "documents": Library(
         model=DocumentType,
         make=_documents_make,
-        tournament_copy=lambda row, tournament: copy_type_to_tournament([row], tournament)[0],
+        tournament_copy=DOCUMENTS.copy,
         snapshot=_documents_snapshot,
         change=_documents_change,
         list_route="documents:types",
@@ -119,7 +116,7 @@ LIBRARIES = {
     "inspection": Library(
         model=ChecklistTemplate,
         make=_checklist_make,
-        tournament_copy=lambda row, tournament: copy_checklist_to_tournament([row], tournament)[0],
+        tournament_copy=CHECKLISTS.copy,
         snapshot=_checklist_snapshot,
         change=_checklist_change,
         list_route="inspection:library",
@@ -129,9 +126,7 @@ LIBRARIES = {
     "interviews": Library(
         model=InterviewTemplate,
         make=lambda: InterviewTemplateFactory(tournament=None, name="Team interview"),
-        tournament_copy=lambda row, tournament: InterviewTemplateFactory(
-            tournament=tournament, source=row, name=row.name
-        ),
+        tournament_copy=INTERVIEWS.copy,
         snapshot=_interview_snapshot,
         change=_interview_change,
         list_route="interviews:library",
@@ -141,7 +136,7 @@ LIBRARIES = {
     "rescue_rules": Library(
         model=RescueRuleSet,
         make=_rules_make,
-        tournament_copy=lambda row, tournament: rescue_library.copy_one(row, tournament),
+        tournament_copy=rescue_library.LIBRARY.copy,
         snapshot=_rules_snapshot,
         change=_rules_change,
         list_route="rescue_rules:library",
@@ -224,29 +219,11 @@ def test_the_copy_row_action(admin_client, client_for, tournament, library):
 
 @pytest.mark.sweep
 def test_the_name_is_free_whatever_its_case_and_fits_the_column():
-    assert library_copy_name(["copy of x"], "x", 120) == "Copy of x (2)"
+    assert free_name(["copy of x"], "Copy of x", 120) == "Copy of x (2)"
     long = "y" * 120
-    name = library_copy_name([], long, 120)
+    name = free_name([], f"Copy of {long}", 120)
     assert len(name) == 120 and name.startswith("Copy of y")
-    second = library_copy_name([name], long, 120)
+    second = free_name([name], f"Copy of {long}", 120)
     assert len(second) == 120 and second.endswith(" (2)") and second != name
-
-
-def test_the_update_plan_text_counts_joins_and_names_what_was_changed_here():
-    class Row:
-        def __init__(self, name):
-            self.name = name
-
-    rows = [Row("A"), Row("B")]
-    assert update_plan_text(rows, rows[:1], [], "tile", "Line") == (
-        "The site library has 2 new tiles and 1 newer version for Line."
-    )
-    assert update_plan_text([], [], rows[:1], "type", "every group") == (
-        "A was changed here and keeps the edits."
-    )
-    assert update_plan_text(rows[:1], [], rows, "type", "X") == (
-        "The site library has 1 new type for X. A, B were changed here and keep the edits."
-    )
-    assert update_plan_text([], [], [], "tile", "every label") == (
-        "The tiles here match the site library for every label."
-    )
+    assert free_name(["x", "X 2"], "x", 120, spaced) == "x 3"
+    assert free_name(["x", "x (copy)"], "x", 120, copied) == "x (copy 2)"

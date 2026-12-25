@@ -1,7 +1,7 @@
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from core.forms.team import CsvUploadForm
+from core.forms.csv_import import CsvUploadForm
 
 pytestmark = pytest.mark.django_db
 

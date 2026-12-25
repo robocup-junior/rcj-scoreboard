@@ -2,13 +2,12 @@
 fixtures page embed the same ``calendar/_component.html`` with it.
 
 The embed passes its ``stage``: matches of other stages and leagues are then shown *faded*
-(state ``grey``, as a chip greys them), and moving one asks first (F4b). The browser applies
+(state ``grey``, as a chip greys them), and moving one asks first. The browser applies
 the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in step.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from types import SimpleNamespace
 
 from django.http import QueryDict
@@ -68,30 +67,12 @@ def round_groups(data: dict) -> list:
     ]
 
 
-def list_html(context, request=None) -> str:
-    """Render the same list rows for the initial page and a data refresh."""
-    if request is not None:
-        from core.web.nav import safe_next_url
+def list_html(context, request) -> str:
+    """The rows of the calendar's list, for a data refresh."""
+    from core.web.nav import safe_next_url
 
-        context = {**context, "return_to": safe_next_url(request) or context.get("return_to", "")}
+    context = {**context, "return_to": safe_next_url(request) or context.get("return_to", "")}
     return render_to_string("calendar/_app_list.html", context, request=request)
-
-
-@dataclass(frozen=True)
-class Slice:
-    """How much of the calendar an embed shows (SLICE-7 a). The Calendar page uses the default
-    and is unchanged. An embed passes what it needs: ``tables`` (table ids; ``None`` = all),
-    ``events_lane`` (the Events lane at the left), ``paint`` (Hours mode on from the start) and
-    ``toggle`` (the "Full calendar" switch at the top right; every embed has it)."""
-
-    tables: tuple[int, ...] | None = None
-    events_lane: bool = True
-    paint: bool = False
-    toggle: bool = False
-
-    @property
-    def tables_csv(self) -> str:
-        return ",".join(str(t) for t in self.tables) if self.tables is not None else ""
 
 
 def scope_badge(scope, leagues, teams) -> str:
@@ -123,7 +104,6 @@ def app_page_context(
     data=None,
     list_data=None,
     compact=False,
-    slice=None,
 ) -> dict:
     """The template context of the calendar component.
 
@@ -134,8 +114,6 @@ def app_page_context(
     """
     data = data if data is not None else build_calendar_data(tournament, staff)
     list_data = list_data if list_data is not None else data
-    if slice is None:
-        slice = Slice(toggle=True) if stage is not None else Slice()
     leagues = {lg["id"]: lg for lg in data["leagues"]}
     teams = {t["id"]: t for t in data["teams"]}
     state = parse(get)
@@ -208,7 +186,6 @@ def app_page_context(
         "day": day,
         "embed_stage": stage.pk if stage is not None else None,
         "compact": compact or stage is not None,
-        "slice": slice,
         "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
         "by": data.get("by", "location"),
         "by_choices": [("location", "Location"), ("people", "People"), ("team", "Team")],

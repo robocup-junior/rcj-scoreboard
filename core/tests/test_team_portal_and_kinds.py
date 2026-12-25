@@ -10,7 +10,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils.timezone import now
 
-from core import audience as aud
+from core.audience import Audience, Directory
 from core.forms.audience import AudienceTree
 from core.models import ContactKind
 from core.teams.csv_import import parse_teams_csv
@@ -130,12 +130,11 @@ def test_contact_kinds_are_seeded_edited_chosen_and_deleted(
     assert host_client.post(_edit_url(team), _post(team, [bad])).status_code == 400
 
     # The audience tree follows the list, and the compose page's tree carries a sub-tick for it.
-    directory = aud.Directory(tournament)
+    directory = Directory(tournament)
     assert directory.contact_kinds == ("member", "mentor", "coach")
-    values = aud.from_values(["s:teams:soccer", "c:soccer:coach"], tournament)
-    sec = next(s for s in values["sections"] if s["kind"] == "teams")
-    assert sec["contacts"] == ["coach"]
-    reached = aud.resolve(tournament, {**aud.empty(), "disciplines": ["soccer"]})
+    ticked = Audience.from_values(["s:teams:soccer", "c:soccer:coach"], directory)
+    assert [sec.contacts for sec in ticked.sections if sec.kind == "teams"] == [("coach",)]
+    reached = Audience.from_json({"disciplines": ["soccer"]}).reached(Directory(tournament))
     assert ("coach" in reached.contacts) and len(reached.contacts["coach"]) == 1
     widget = AudienceTree(mode="full")
     widget.directory = directory

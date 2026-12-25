@@ -2,22 +2,24 @@
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
 from core.concurrency import Stale, posted_token_matches
 from core.forms.mail import MailTemplateForm
-from core.mail.texts import ensure_mail_texts, saved_text_token
-from core.mail.views import _template_pool, template_groups
-from core.mail.volunteer_texts import PURPOSES, ensure_volunteer_texts
+from core.mail.texts import (
+    DEFAULTS,
+    VOLUNTEER_DEFAULTS,
+    ensure_texts,
+    saved_text_token,
+    template_groups,
+    template_pool,
+)
 from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
 from core.models import MailTemplate
 from core.richtext import sanitize_host_html
 from core.roles import Cap
-
-VOLUNTEER_PURPOSES = frozenset(PURPOSES)
 
 
 class _MailTemplatesMixin(CapabilityRequiredMixin):
@@ -33,7 +35,7 @@ class _MailTemplatesMixin(CapabilityRequiredMixin):
         return Cap.TOURNAMENT_SETTINGS in caps or Cap.VOLUNTEERS_MANAGE in caps
 
     def guard_volunteer_text(self, purpose) -> None:
-        if purpose in VOLUNTEER_PURPOSES and not self.edits_volunteer_texts:
+        if purpose in VOLUNTEER_DEFAULTS and not self.edits_volunteer_texts:
             raise NotGrantableDenied("Only organizers and volunteer managers may edit these texts.")
 
 
@@ -42,14 +44,13 @@ class MailTemplateListView(_MailTemplatesMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        if not self.tournament.is_archived:
-            # The volunteer texts are listed before the first mail of each goes out.
-            ensure_volunteer_texts(self.tournament)
+        # The volunteer texts are listed before the first mail of each goes out.
+        ensure_texts(self.tournament, VOLUNTEER_DEFAULTS)
         ctx["groups"] = template_groups(self.tournament)
         ctx["templates"] = [t for g in ctx["groups"] for t in g["templates"]]
         for template in ctx["templates"]:
             # A volunteer text is sent by the application flow, never composed by hand.
-            template.volunteer_text = template.purpose in VOLUNTEER_PURPOSES
+            template.volunteer_text = template.purpose in VOLUNTEER_DEFAULTS
             template.editable = not template.is_system and (
                 not template.volunteer_text or self.edits_volunteer_texts
             )
@@ -79,7 +80,7 @@ class MailTemplateCreateView(_MailTemplatesMixin, View):
 
 class SaveAsTemplateView(_MailTemplatesMixin, View):
     """POST name + subject + body: a new template owned by the tournament, for the compose
-    screen's "Save as template…" (P-M14b). Answers JSON (``id``, ``name``) when the caller asks
+    screen's "Save as template…". Answers JSON (``id``, ``name``) when the caller asks
     for it, otherwise goes back to the template list. A name already used gets a number."""
 
     http_method_names = ["post", "options"]
@@ -94,11 +95,7 @@ class SaveAsTemplateView(_MailTemplatesMixin, View):
                 return JsonResponse({"error": error}, status=400)
             messages.error(request, error)
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
-        taken = set(
-            MailTemplate.objects.filter(
-                Q(tournament=self.tournament) | Q(tournament__isnull=True)
-            ).values_list("name", flat=True)
-        )
+        taken = set(template_pool(self.tournament).values_list("name", flat=True))
         unique, n = name, 1
         while unique in taken:
             n += 1
@@ -127,7 +124,7 @@ class SaveAsSavedTextView(_MailTemplatesMixin, View):
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):
-        text = ensure_mail_texts(self.tournament).get(request.POST.get("purpose"))
+        text = ensure_texts(self.tournament, DEFAULTS).get(request.POST.get("purpose"))
         subject = (request.POST.get("subject") or "").strip()
         if text is None or not subject:
             return JsonResponse(
@@ -143,19 +140,12 @@ class SaveAsSavedTextView(_MailTemplatesMixin, View):
 
 
 class MailTemplateEditView(_MailTemplatesMixin, View):
-    """Edit a tournament-scoped template. System templates
-    (``is_system=True``) are read-only by deliberate choice (see module
-    docstring / ``core.mail.models.MailTemplate``) — no in-place edit, no
-    per-tournament fork; reachable here (via the pooled queryset that also
-    contains system rows, same as the picker) purely so the 403 is
-    explicit and intentional rather than an incidental 404 from a
-    narrower queryset.
-    """
+    """Edit a template of the tournament. Built-in ones are read-only: they answer 403."""
 
     template_name = "mail/template_form.html"
 
     def _template(self):
-        template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
+        template = get_object_or_404(template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
             raise NotGrantableDenied("System templates are read-only.")
         self.guard_volunteer_text(template.purpose)
@@ -183,13 +173,12 @@ class MailTemplateEditView(_MailTemplatesMixin, View):
 
 
 class MailTemplateDeleteView(_MailTemplatesMixin, View):
-    """POST-only one-click delete (mirrors ``StageEntryWithdrawView``'s
-    action-button shape). System templates can never be deleted."""
+    """POST only. Built-in templates cannot be deleted."""
 
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
+        template = get_object_or_404(template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
             raise NotGrantableDenied("System templates cannot be deleted.")
         self.guard_volunteer_text(template.purpose)

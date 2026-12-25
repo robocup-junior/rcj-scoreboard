@@ -1,12 +1,10 @@
-// rcj.js: the one shared front-end helper (FRONTEND-ARCHITECTURE section 2). One global, `rcj`.
-// It holds what every interactive screen needs and nothing else: CSRF, the command contract
-// (four answers), the store (data / ui / draft), escaping templates, keep-place and toasts.
-// Components keep one IIFE per file and call into this; pure logic stays testable under node.
+// rcj.js: the one shared front-end helper, loaded first on every page (templates/base.html). One
+// global, `rcj`: calling the server and the command contract (four answers), the page's embedded
+// data, saving a block in place, this browser's memory, toasts and the one dialog.
 (function (root) {
   "use strict";
-  if (root.rcj && root.rcj.ready) return; // idempotent: a second include changes nothing
 
-  var rcj = { ready: true };
+  var rcj = {};
   var doc = typeof document !== "undefined" ? document : null;
 
   // ---- csrf: the meta tag only (templates/base.html) --------------------------------------
@@ -15,108 +13,93 @@
     return meta ? meta.getAttribute("content") || "" : "";
   };
 
-  // ---- html: tagged template that escapes every interpolation -----------------------------
-  function SafeHtml(text) { this.text = text; }
-  SafeHtml.prototype.toString = function () { return this.text; };
-  function escapeHtml(value) {
-    return String(value == null ? "" : value)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  // ---- el, svg: the one way to build DOM nodes ----------------------------------------------
+  // An attribute that is null, undefined or false is left out, true is written empty, and a function
+  // under "on<event>" listens for that event.
+  function setAttributes(node, attrs) {
+    Object.keys(attrs || {}).forEach(function (name) {
+      var value = attrs[name];
+      if (value == null || value === false) return;
+      if (typeof value === "function") node.addEventListener(name.slice(2), value);
+      else node.setAttribute(name, value === true ? "" : value);
+    });
+    return node;
   }
-  function part(value) {
-    if (value instanceof SafeHtml) return value.text;
-    if (Array.isArray(value)) return value.map(part).join("");
-    return escapeHtml(value);
-  }
-  rcj.escape = escapeHtml;
-  rcj.html = function (strings) {
-    var out = strings[0];
-    for (var i = 1; i < arguments.length; i++) out += part(arguments[i]) + strings[i];
-    return new SafeHtml(out); // nesting an rcj.html result inside another is not escaped twice
+  // rcj.el("p", { class: "muted" }, "Text", node, [more, nodes]): a null, undefined or false child is skipped.
+  rcj.el = function (tag, attrs, ...children) {
+    var node = setAttributes(doc.createElement(tag), attrs);
+    node.append(...children.flat().filter(function (child) { return child != null && child !== false; }));
+    return node;
   };
-  rcj.raw = function (text) { return new SafeHtml(String(text)); }; // for markup the server already escaped
+  // An SVG node, added to `parent` when there is one.
+  rcj.svg = function (tag, attrs, parent, text) {
+    var node = setAttributes(doc.createElementNS("http://www.w3.org/2000/svg", tag), attrs);
+    if (text != null) node.textContent = text;
+    if (parent) parent.appendChild(node);
+    return node;
+  };
 
-  // ---- api: JSON GET/POST with sequence numbers; never throws on a status ------------------
-  var seqCounter = 0;
-  var lastSent = {}; // key -> seq of the newest request with that key
-
-  function classify(status, body) {
-    body = body && typeof body === "object" ? body : {};
-    var kind;
-    if (status === 423 || body.reason === "archived") kind = "archived";
-    else if (status === 409 && body.needs_confirm) kind = "needsConfirm";
-    else if (status === 409 && body.stale) kind = "stale";
-    else if (status >= 200 && status < 300 && body.ok !== false) kind = "ok";
-    else kind = "error";
-    var errors = Array.isArray(body.errors) ? body.errors.slice() : body.error ? [body.error] : [];
+  // ---- api: calling the server --------------------------------------------------------------
+  // Every call resolves (never rejects) with one answer:
+  //   {status, kind, ok, body, message}
+  // status: the HTTP status, 0 without an answer (offline); 401 also when the call ended on
+  //   the sign-in page. kind: ok | needsConfirm | stale | archived | error.
+  // body: the server's JSON, {} when it sent none. message: what the server said, else a general
+  //   sentence; a page with its own sentence reads `answer.body.error || "Its sentence."`.
+  function classify(status, json, otherwise) {
+    var body = json || {};
+    var kind = status === 423 || body.reason === "archived" ? "archived"
+      : status === 409 && body.needs_confirm ? "needsConfirm"
+      : status === 409 && body.stale ? "stale"
+      : status >= 200 && status < 300 && body.ok !== false && (json || status === 204) ? "ok" : "error";
+    if (kind === "archived") otherwise = "This tournament has been archived, so nothing can be changed.";
     return {
-      kind: kind,
-      ok: kind === "ok",
-      needsConfirm: kind === "needsConfirm",
-      stale: kind === "stale",
-      error: kind === "error",
-      archived: kind === "archived",
-      status: status,
-      body: body,
-      message: body.message || errors[0] || "",
-      errors: errors,
-      state: body.state,
-      warnings: body.warnings || [],
-      token: body.token,
+      status: status, kind: kind, ok: kind === "ok", body: body,
+      message: body.message || (body.errors || [])[0] || body.error || otherwise || "The server answered " + status + ".",
     };
   }
+  // The answer of a fetch that wants JSON or, with `html`, a fragment (answer.html); either may get JSON.
+  async function read(response, html) {
+    // A fragment may come after a redirect; JSON never does, so there it is a page.
+    if (response.redirected && (!html || /\/login\//.test(response.url))) {
+      return classify(401, null, "Your session ended. Sign in again.");
+    }
+    if (html && !/json/.test(response.headers.get("Content-Type"))) {
+      return Object.assign(classify(response.status, {}), { html: await response.text() });
+    }
+    return classify(response.status, await response.json().catch(function () { return null; }));
+  }
+  // payload: nothing for a GET; FormData and URLSearchParams go as a form, anything else as JSON.
+  function send(url, payload, options) {
+    var init = {
+      method: payload ? "POST" : "GET", credentials: "same-origin", keepalive: !!options.keepalive,
+      headers: { Accept: options.html ? "text/html, application/json" : "application/json", "X-Requested-With": "fetch" },
+    };
+    if (payload) {
+      var form = payload instanceof FormData || payload instanceof URLSearchParams;
+      if (!form) init.headers["Content-Type"] = "application/json";
+      init.headers["X-CSRFToken"] = rcj.csrf();
+      init.body = form ? payload : JSON.stringify(payload);
+    }
+    return root.fetch(url, init).then(function (response) { return read(response, options.html); }, function () {
+      return classify(0, null, "Could not reach the server. Nothing was changed; try again.");
+    });
+  }
   rcj.api = {
-    classify: classify,
-    nextSeq: function () { return ++seqCounter; },
-    // Is this the newest answer for its key? Answers that arrive out of order are dropped by the caller.
-    isLatest: function (answer) { return !answer.key || lastSent[answer.key] === answer.seq; },
-    // A signed-out fetch (401 from core.sign_in): the sign-in page, back to this page afterwards.
+    // params: anything URLSearchParams takes.
+    get: function (url, params) { return send(params ? url + "?" + new URLSearchParams(params) : url, null, {}); },
+    // options.keepalive: the request may outlive the page.
+    post: function (url, body, options) { return send(url, body, options || {}); },
+    // A fragment of a page (answer.html), posted for when there is a body.
+    html: function (url, body) { return send(url, body, { html: true }); },
+    // The sign-in page, back to this page afterwards.
     signIn: function (body) {
       root.location.assign(body.login_url + "?next=" + encodeURIComponent(root.location.pathname + root.location.search));
     },
   };
-  function send(method, url, payload, options) {
-    options = options || {};
-    var seq = ++seqCounter;
-    var key = options.key || null;
-    if (key) lastSent[key] = seq;
-    var headers = { Accept: "application/json", "X-Requested-With": "fetch" };
-    var init = { method: method, credentials: "same-origin", headers: headers };
-    if (method !== "GET") {
-      headers["X-CSRFToken"] = rcj.csrf();
-      headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(payload || {});
-    }
-    return Promise.resolve()
-      .then(function () { return root.fetch(url, init); })
-      .then(function (response) {
-        return response.json().then(
-          function (body) { return classify(response.status, body); },
-          function () { return classify(response.status, { error: "The server answered " + response.status + "." }); }
-        );
-      }, function () {
-        return classify(0, { error: "Could not reach the server. Nothing was changed; try again." });
-      })
-      .then(function (answer) {
-        answer.seq = seq;
-        answer.key = key;
-        answer.latest = !key || lastSent[key] === seq;
-        // Only a read leaves: a refused write keeps the page and its draft, and says so.
-        if (method === "GET" && answer.status === 401 && answer.body.login_url) rcj.api.signIn(answer.body);
-        return answer;
-      });
-  }
-  rcj.api.get = function (url, params, options) {
-    if (params && Object.keys(params).length) {
-      var query = Object.keys(params).filter(function (k) { return params[k] != null; })
-        .map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]); }).join("&");
-      url += (url.indexOf("?") < 0 ? "?" : "&") + query;
-    }
-    return send("GET", url, null, options);
-  };
-  rcj.api.post = function (url, body, options) { return send("POST", url, body, options); };
 
   // ---- command: post, ask on needs_confirm, post again with `confirm` (bounded) ------------
+  var CONFIRM_ROUNDS = 6;
   var CONFIRM_KEYS = ["kinds", "token", "strong", "accepted", "faded", "swap", "referees", "leagues", "overlaps"];
   function confirmFrom(body) {
     if (body.confirm && typeof body.confirm === "object") return body.confirm;
@@ -136,57 +119,31 @@
     });
     return out;
   }
-  // options.onWarn(answer) -> Promise<truthy | {ok}>; default: rcj.dialog.warn when it is loaded.
-  // options.token: the token of what the user saw, a value or fn(store.data); options.store: a rcj.store.
-  // The four answers are handled here (FRONTEND-ARCHITECTURE 1.3, 1.5, 5) unless options.handle === false:
-  //   ok     -> the answer's state goes into the store;
-  //   stale  -> the state goes into the store, then an info dialog with the message and a new-tab link;
-  //   error / archived -> an info dialog with the message.
-  // The caller's form is never reloaded or re-rendered by this, so a draft stays. answer.handled is true
-  // when a dialog was shown.
-  function settle(answer, options) {
-    if (options.handle === false) return answer;
-    if (answer.state && options.store && (answer.ok || answer.stale)) options.store.applyState(answer.state);
-    if (answer.ok || answer.cancelled || answer.needsConfirm) return answer;
-    answer.handled = true;
-    if (!rcj.dialog || !rcj.dialog.info) return answer;
-    var body = answer.message || (answer.archived ? "This tournament has been archived, so nothing can be changed." : "Nothing was changed.");
-    return rcj.dialog.info({
-      title: answer.stale ? "Changed meanwhile" : answer.archived ? "Archived" : "That did not work",
-      body: body,
-      latest: answer.stale,
-      action: answer.stale ? "Close" : "OK",
-    }).then(function () { return answer; });
-  }
-  rcj.command = function (url, body, options) {
-    options = options || {};
-    var rounds = options.rounds || 6;
-    var confirm = {};
-    function round(n) {
-      if (n >= rounds) {
-        return Promise.resolve(classify(409, { error: "That kept asking for confirmation. Nothing was changed." }));
-      }
-      var payload = Object.assign({}, body);
-      var token = typeof options.token === "function" ? options.token(options.store ? options.store.data : undefined) : options.token;
-      if (token !== undefined) payload.token = token;
-      if (n > 0 || Object.keys(confirm).length) payload.confirm = confirm;
-      return rcj.api.post(url, payload).then(function (answer) {
-        if (!answer.needsConfirm) return answer;
-        var ask = options.onWarn || (rcj.dialog && function (a) { return rcj.dialog.onWarn(a, options.warn); });
-        if (!ask) return answer; // nobody to ask: the caller sees needsConfirm
-        return Promise.resolve(ask(answer)).then(function (res) {
-          var ok = res && typeof res === "object" ? res.ok : !!res;
-          if (!ok) {
-            var cancelled = classify(0, {});
-            cancelled.kind = "cancelled"; cancelled.error = false; cancelled.cancelled = true;
-            return cancelled;
-          }
-          confirm = mergeConfirm(confirm, confirmFrom(answer.body));
-          return round(n + 1);
-        });
-      });
+  // Answers that are not "ok" are said in the info dialog; a stale one links the latest version in a
+  // new tab. The caller's form is never reloaded or re-rendered by this, so a draft stays.
+  // onState(state): the state an "ok" or a "stale" answer carries, before anything is said about it.
+  // Resolves with the last answer; its kind is "cancelled" when the person said no.
+  rcj.command = async function (url, body, onState) {
+    var confirm = null;
+    var answer;
+    for (var round = 0; round < CONFIRM_ROUNDS; round++) {
+      answer = await rcj.api.post(url, confirm ? Object.assign({}, body, { confirm: confirm }) : body);
+      if (answer.kind !== "needsConfirm") break;
+      var said = await rcj.dialog.onWarn(answer.body.warnings || []);
+      if (!said.ok) return Object.assign(answer, { kind: "cancelled" });
+      confirm = mergeConfirm(confirm, confirmFrom(answer.body));
     }
-    return round(0).then(function (answer) { return settle(answer, options); });
+    if (answer.kind === "needsConfirm") answer = classify(409, null, "That kept asking for confirmation. Nothing was changed.");
+    var stale = answer.kind === "stale";
+    if (answer.body.state && onState && (answer.ok || stale)) onState(answer.body.state);
+    if (answer.ok) return answer;
+    await rcj.dialog.info({
+      title: stale ? "Changed meanwhile" : answer.kind === "archived" ? "Archived" : "That did not work",
+      body: answer.message,
+      latest: stale,
+      action: stale ? "Close" : "OK",
+    });
+    return answer;
   };
 
   // ---- data: the json_script element -------------------------------------------------------
@@ -196,105 +153,101 @@
     try { return JSON.parse(node.textContent); } catch (e) { return null; }
   };
 
-  // ---- store: data (server's, replaced) / ui (the client's) / draft (typed, unsaved) -------
-  function setPath(target, path, value) {
-    var keys = String(path).split(".");
-    var node = target;
-    for (var i = 0; i < keys.length - 1; i++) {
-      if (!node[keys[i]] || typeof node[keys[i]] !== "object") node[keys[i]] = {};
-      node = node[keys[i]];
-    }
-    node[keys[keys.length - 1]] = value;
-  }
-  rcj.store = function (initial) {
-    initial = initial || {};
-    var subscribers = [];
-    var store = {
-      data: initial.data || {},
-      ui: initial.ui || {},
-      draft: initial.draft || {},
-      subscribe: function (fn) {
-        subscribers.push(fn);
-        return function () { subscribers = subscribers.filter(function (f) { return f !== fn; }); };
-      },
-      notify: function (why) { subscribers.slice().forEach(function (fn) { fn(store, why); }); },
-      // A state replaces `data` as a whole dataset (stale keys and deleted items go with it). A slice is
-      // explicit: {slice: true, items: [...changed], removed: ["kind:id" | {kind, id}]} merges by kind and
-      // id (ids repeat across kinds in one items[]); every other key of a slice is ignored. ui and draft
-      // are never touched.
-      applyState: function (state) {
-        if (!state || typeof state !== "object") return;
-        if (state.slice !== true) {
-          store.data = state;
-        } else {
-          var keyOf = function (kind, id) { return (kind == null ? "" : kind) + ":" + id; };
-          var gone = {};
-          (state.removed || []).forEach(function (r) {
-            gone[r && typeof r === "object" ? keyOf(r.kind, r.id) : typeof r === "string" && r.indexOf(":") >= 0 ? r : keyOf(null, r)] = true;
-          });
-          var items = (store.data.items || []).filter(function (it) { return !gone[keyOf(it.kind, it.id)]; });
-          (state.items || []).forEach(function (it) {
-            var at = -1;
-            items.forEach(function (old, i) { if (old.id === it.id && old.kind === it.kind) at = i; });
-            if (at >= 0) items[at] = it; else items.push(it);
-          });
-          store.data = Object.assign({}, store.data, { items: items });
-        }
-        store.notify("data");
-      },
-      // set("ui.filters.league", [...]) changes ui or draft only; "data." is refused (it is the server's).
-      set: function (path, value) {
-        var head = String(path).split(".")[0];
-        if (head !== "ui" && head !== "draft") throw new Error("rcj.store.set changes ui or draft only, not " + head);
-        setPath(store, path, value);
-        store.notify(head);
-      },
-    };
-    return store;
-  };
-
-  // ---- keepPlace: scroll and focus survive a render ----------------------------------------
-  rcj.keepPlace = function (rootEl, fn) {
-    var saved = [];
-    var focusKey = null;
-    var winX = root.scrollX || 0, winY = root.scrollY || 0;
-    if (rootEl && rootEl.querySelectorAll) {
-      var nodes = [rootEl].concat([].slice.call(rootEl.querySelectorAll("*")));
-      nodes.forEach(function (n) {
-        if (n.scrollTop || n.scrollLeft) {
-          saved.push({ id: n.id || n.getAttribute("data-key") || null, index: nodes.indexOf(n), top: n.scrollTop, left: n.scrollLeft });
-        }
-      });
-      var active = doc && doc.activeElement;
-      if (active && rootEl.contains(active)) focusKey = active.getAttribute("data-key") || active.id || null;
-    }
-    function restore() {
-      if (rootEl && rootEl.querySelectorAll) {
-        var after = [rootEl].concat([].slice.call(rootEl.querySelectorAll("*")));
-        saved.forEach(function (s) {
-          var n = (s.id && after.filter(function (a) { return a.id === s.id || a.getAttribute("data-key") === s.id; })[0]) || after[s.index];
-          if (n) { n.scrollTop = s.top; n.scrollLeft = s.left; }
-        });
-        if (focusKey) {
-          var f = after.filter(function (a) { return a.getAttribute("data-key") === focusKey || a.id === focusKey; })[0];
-          if (f && f.focus) f.focus({ preventScroll: true });
-        }
+  // ---- swap: replace a part of the page in place -------------------------------------------
+  // A script made by the parser of a fetched page does not run: put a fresh copy in its place.
+  function runScripts(node) {
+    node.querySelectorAll("script").forEach(function (old) {
+      var script = doc.createElement("script");
+      for (var i = 0; i < old.attributes.length; i++) {
+        script.setAttribute(old.attributes[i].name, old.attributes[i].value);
       }
-      if (root.scrollTo && (root.scrollX !== winX || root.scrollY !== winY)) root.scrollTo(winX, winY);
+      script.async = false; // keep the order of the page's own scripts
+      script.textContent = old.textContent;
+      old.replaceWith(script);
+    });
+  }
+
+  // What the user is on in the region about to go: the focused field with its caret, and the
+  // pick list popovers that are open (by their position, which a swap of the same page keeps).
+  function snapshot(current) {
+    var snap = { field: null, open: [] };
+    var el = doc.activeElement;
+    if (el && el !== doc.body && current.contains(el) && el.matches("input, select, textarea, button")) {
+      snap.field = { el: el, id: el.id, name: el.name, type: el.type, value: el.value };
+      try {
+        snap.field.start = el.selectionStart;
+        snap.field.end = el.selectionEnd;
+      } catch (e) { /* not a text field */ }
     }
-    var result = fn();
-    if (result && typeof result.then === "function") return result.then(function (v) { restore(); return v; });
-    restore();
-    return result;
+    current.querySelectorAll("[data-pl-popover]").forEach(function (pop, i) {
+      var panel = pop.querySelector("[data-pl-pop-panel]");
+      if (panel && !panel.hidden) snap.open.push(i);
+    });
+    return snap;
+  }
+
+  function find(node, field) {
+    if (field.id) {
+      var byId = node.querySelector("#" + CSS.escape(field.id));
+      if (byId) return byId;
+    }
+    if (!field.name) return null;
+    var matches = node.querySelectorAll('[name="' + CSS.escape(field.name) + '"]');
+    var valued = field.type === "checkbox" || field.type === "radio";
+    for (var i = 0; i < matches.length; i++) {
+      if (matches[i].type === field.type && (!valued || matches[i].value === field.value)) return matches[i];
+    }
+    return null;
+  }
+
+  function restore(node, snap, sent) {
+    node.querySelectorAll("[data-pl-popover]").forEach(function (pop, i) {
+      if (snap.open.indexOf(i) !== -1 && typeof pop.plOpen === "function") pop.plOpen();
+    });
+    var field = snap.field;
+    if (!field) return;
+    var next = find(node, field);
+    if (!next) return;
+    var textual = /^(text|search|email|tel|url)$/.test(field.type);
+    // Keys typed while the request was out are not in the answer: keep them and send them next.
+    var typedSince = textual && sent && sent.el === field.el && field.value !== sent.value;
+    if (typedSince) next.value = field.value;
+    next.focus({ preventScroll: true });
+    if (field.start != null && typeof next.setSelectionRange === "function") {
+      try {
+        var end = Math.min(field.end, next.value.length);
+        next.setSelectionRange(Math.min(field.start, end), end);
+      } catch (e) { /* a type without a caret */ }
+    }
+    if (typedSince) next.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  // Puts `fetched` (a node of a parsed page) where `current` is and returns the new node. Its scripts
+  // run, `content:swapped` goes out on the document (detail.root: the new node), and the focused
+  // field, its caret and an open pick list are kept. sent: {el, value} of the focused field when the
+  // page was asked for, so what was typed since is kept.
+  rcj.swap = function (current, fetched, sent) {
+    var snap = snapshot(current);
+    var node = doc.importNode(fetched, true);
+    current.replaceWith(node);
+    runScripts(node);
+    doc.dispatchEvent(new CustomEvent("content:swapped", { detail: { root: node } }));
+    restore(node, snap, sent);
+    return node;
+  };
+  // fn(root) now, for the document, and after every swap, for the new part. For the scripts of
+  // base.html: a script inside the swapped part runs again by itself.
+  rcj.onContent = function (fn) {
+    doc.addEventListener("content:swapped", function (event) { fn(event.detail.root); });
+    fn(doc);
+  };
+  // fn() once every script of the page has run (at once in a part that is swapped in).
+  rcj.ready = function (fn) {
+    if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", fn);
+    else fn();
   };
 
   // ---- form: swap only the saved block; neighbouring drafts stay in the DOM ------------
-  rcj.init = function (scope) {
-    ["RCJPickList", "RCJAudienceTree"].forEach(function (key) {
-      if (root[key] && root[key].init) root[key].init(scope);
-    });
-    if (doc) doc.dispatchEvent(new CustomEvent("rcj:fragment", { detail: { root: scope } }));
-  };
   rcj.form = async function (form, submitter) {
     if (form.dataset.rcjPending) return;
     form.dataset.rcjPending = "1";
@@ -319,7 +272,7 @@
         if (answer.status !== 409 || !(answer.headers.get("Content-Type") || "").includes("application/json")) break;
         var question = await answer.json();
         if (!question.needs_confirm) { await rcj.dialog.info({ body: question.message || question.error }); return; }
-        var accepted = await rcj.dialog.onWarn({ body: question, warnings: question.warnings || [] },
+        var accepted = await rcj.dialog.onWarn(question.warnings || [],
           { title: question.title, action: question.action || "Save", danger: !!question.danger });
         if (!accepted.ok) return;
         data.set("confirm", JSON.stringify(confirmFrom(question)));
@@ -329,9 +282,9 @@
       // Only transport failures fall back to a normal post; parsing/render failures never resubmit.
       delete form.dataset.rcjPending;
       if (submitter) { submitter.disabled = false; submitter.textContent = label; }
-      if (root.RCJScrollKeep) root.RCJScrollKeep.save();
+      rcj.keepScroll();
       if (submitter && submitter.name) {
-        var hidden = doc.createElement("input"); hidden.type = "hidden"; hidden.name = submitter.name; hidden.value = submitter.value; form.appendChild(hidden);
+        form.appendChild(rcj.el("input", { type: "hidden", name: submitter.name, value: submitter.value }));
       }
       HTMLFormElement.prototype.submit.call(form);
       return;
@@ -341,12 +294,12 @@
     }
     var location = answer.headers.get("X-Wizard-Location");
     if (answer.status === 204) {
-      if (location) { if (root.RCJScrollKeep) root.RCJScrollKeep.save(location); root.location.assign(location); }
+      if (location) { rcj.keepScroll(location); root.location.assign(location); }
       return;
     }
     var destination = new URL(answer.url || root.location.href, root.location.href);
     if (destination.pathname !== root.location.pathname) {
-      if (root.RCJScrollKeep) root.RCJScrollKeep.save(destination.href);
+      rcj.keepScroll(destination.href);
       root.location.assign(destination.href); return;
     }
     var parsed = new DOMParser().parseFromString(await answer.text(), "text/html");
@@ -358,9 +311,7 @@
       var level = classes.contains("alert-danger") ? "error" : classes.contains("alert-warning") ? "warning" : "success";
       rcj.toast(message.textContent.trim(), { level: level, timeout: level === "warning" ? 0 : undefined });
     });
-    target.replaceWith(replacement);
-    rcj.init(replacement);
-    doc.dispatchEvent(new CustomEvent("rcj:form-saved", { detail: { old: form, root: replacement } }));
+    rcj.swap(target, replacement);
     var focus = focusId && doc.getElementById(focusId);
     if (focus) focus.focus({ preventScroll: true });
     root.scrollTo(x, y);
@@ -370,41 +321,6 @@
     if (!form.matches("form[data-keep-place]") || event.defaultPrevented) return;
     event.preventDefault(); rcj.form(form, event.submitter);
   });
-
-  // ---- remember: a widget's values, remembered per key ------------------------------------
-  // get() returns the values to keep; set(values) applies them. The first load comes from the
-  // json_script `rcj-remember-<key>` the server embedded; saves are debounced PUTs to opts.url
-  // (or <meta name="rcj-prefs-base">/<key>/). With neither, saving is a no-op (the endpoint is a later task).
-  rcj.remember = function (key, get, set, opts) {
-    opts = opts || {};
-    var timer = null;
-    var embedded = rcj.data("rcj-remember-" + key);
-    if (embedded != null && set) set(embedded);
-    function target() {
-      if (opts.url) return opts.url;
-      var meta = doc && doc.querySelector('meta[name="rcj-prefs-base"]');
-      return meta ? meta.getAttribute("content").replace(/\/?$/, "/") + encodeURIComponent(key) + "/" : null;
-    }
-    function put() {
-      var url = target();
-      if (!url) return Promise.resolve({ skipped: true });
-      var init = {
-        method: "PUT", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": rcj.csrf(), "X-Requested-With": "fetch" },
-        body: JSON.stringify({ value: get() }),
-      };
-      return root.fetch(url, init).then(function (r) { return { ok: r.ok }; }, function () { return { ok: false }; });
-    }
-    return {
-      save: function () {
-        clearTimeout(timer);
-        return new Promise(function (resolve) {
-          timer = setTimeout(function () { put().then(resolve); }, opts.delay == null ? 400 : opts.delay);
-        });
-      },
-      now: put,
-    };
-  };
 
   // ---- local: this browser's memory (localStorage), never throws ----------------------------
   // key(prefix, id) is the one "per page + sport" rule: cards and sorted tables remember their
@@ -427,10 +343,7 @@
   function toastStack() {
     var node = doc.querySelector(".toast-stack");
     if (!node) {
-      node = doc.createElement("div");
-      node.className = "toast-stack";
-      node.setAttribute("role", "status");
-      node.setAttribute("aria-live", "polite");
+      node = rcj.el("div", { class: "toast-stack", role: "status", "aria-live": "polite" });
       doc.body.appendChild(node);
     }
     return node;
@@ -440,7 +353,7 @@
     root.setTimeout(function () { node.remove(); }, 200);
   }
   // rcj.toast(message, {level, undo: fn, timeout}). A success toast waits for the next click
-  // anywhere (FE-12d). Error levels never become a toast: they open the info dialog.
+  // anywhere. Error levels never become a toast: they open the info dialog.
   rcj.toast = function (message, options) {
     options = options || {};
     var level = LEVELS[options.level] || LEVELS.info;
@@ -448,23 +361,17 @@
       rcj.dialog.info({ title: "That did not work", body: String(message), action: "OK" });
       return null;
     }
-    var node = doc.createElement("div");
-    node.className = "toast-item alert alert-" + level;
-    node.appendChild(doc.createTextNode(message));
-    if (typeof options.undo === "function") {
-      var button = doc.createElement("button");
-      button.type = "button";
-      button.className = "btn btn-sm btn-link p-0 ms-2 toast-undo";
-      button.textContent = "Undo";
-      button.addEventListener("click", function (event) {
-        event.stopPropagation();
-        dismiss(node);
-        options.undo();
-      });
-      node.appendChild(doc.createTextNode(" · "));
-      node.appendChild(button);
+    var node = rcj.el("div", { class: "toast-item alert alert-" + level, onclick: function () { dismiss(node); } }, String(message));
+    if (options.undo) {
+      node.append(" · ", rcj.el("button", {
+        type: "button", class: "btn btn-sm btn-link p-0 ms-2 toast-undo",
+        onclick: function (event) {
+          event.stopPropagation();
+          dismiss(node);
+          options.undo();
+        },
+      }, "Undo"));
     }
-    node.addEventListener("click", function () { dismiss(node); });
     toastStack().appendChild(node);
     var timeout = options.timeout;
     if (timeout === undefined) timeout = level === "success" && !options.undo ? 0 : options.undo ? 15000 : 4000;
@@ -478,9 +385,8 @@
     }
     return node;
   };
-  root.rcjToast = rcj.toast; // the name every existing caller uses
 
-  // ---- dialog: the one confirmation and warning dialog (FRONTEND-ARCHITECTURE 3.1) --------
+  // ---- dialog: the one confirmation and warning dialog -----------------------------------
   // Semi-modal: a scrim inside the frame (when there is one), the page behind still scrolls,
   // the dialog sits near the top or next to the clicked button. [Cancel] [Action]; the action
   // names the verb; danger is red and Enter does not run it. One dialog at a time.
@@ -510,16 +416,12 @@
     });
   };
 
-  function el(tag, cls, text) {
-    var n = doc.createElement(tag);
-    if (cls) n.className = cls;
-    if (text != null) n.textContent = text;
-    return n;
-  }
+  var el = rcj.el;
   function closeCurrent(result) { if (dialog.current) dialog.current.finish(result); }
 
-  // opts: title, body (text or array of paragraphs), lines (bullets), tone ("amber"|"red"|"info"),
-  // action, cancel, danger, anchor, frame, ticks [{key,label,required}], select {label,options:[[v,t]]},
+  // opts: title, body (text or array of paragraphs), lines (bullets: text, or
+  // {text, go}: a link that closes the dialog and calls go), tone ("amber"|"red"|"info"),
+  // action, cancel, danger, anchor, frame, ticks [{key,label,required,checked}], select {label,options:[[v,t]]},
   // warnings [{kind,level,text}] with suppressible, single (one button: info),
   // modal (blocks the page, Tab stays inside), requiredAnswer (Escape does not dismiss it).
   // -> Promise<{ok, ticks:{key:bool}, value, suppress:[kind]}>
@@ -540,17 +442,19 @@
     $("title").textContent = opts.title || "";
     $("title").hidden = !opts.title;
     var body = $("body");
-    [].concat(opts.body || []).forEach(function (p) { body.appendChild(el("p", "rcj-dialog-p", p)); });
+    [].concat(opts.body || []).forEach(function (p) { body.appendChild(el("p", { class: "rcj-dialog-p" }, p)); });
     if (opts.latest) {
-      var latest = el("a", "alert-link", "Open latest version in a new tab");
-      latest.href = window.location.href;
-      latest.target = "_blank";
-      latest.rel = "noopener";
-      body.appendChild(latest);
+      body.appendChild(el("a", { class: "alert-link", href: root.location.href, target: "_blank", rel: "noopener" }, "Open latest version in a new tab"));
     }
     body.hidden = !opts.latest && !(opts.body && [].concat(opts.body).length);
     var list = $("lines");
-    (opts.lines || []).forEach(function (t) { list.appendChild(el("li", "", t)); });
+    (opts.lines || []).forEach(function (line) {
+      list.appendChild(el("li", null, !line.go ? line : el("a", { href: "#", onclick: function (event) {
+        event.preventDefault();
+        closeCurrent(none);
+        line.go();
+      } }, line.text)));
+    });
     list.hidden = !(opts.lines && opts.lines.length);
     var box = $("box");
     if (tone) box.classList.add("rcj-tone-" + tone);
@@ -558,24 +462,19 @@
 
     var muteBoxes = []; // [kind, checkbox]
     if (warnings.length) {
-      var head = el("p", "rcj-dialog-head",
+      var head = el("p", { class: "rcj-dialog-head" },
         warnings.length + (warnings.length === 1 ? " warning" : " warnings") + " (red: cannot both happen; amber: check it)");
       box.insertBefore(head, box.firstChild);
       var wl = $("warnings");
       var seen = {};
       warnings.forEach(function (w) {
-        var li = el("li", "rcj-warning rcj-warning-" + (w.level === "red" ? "red" : "amber"));
-        li.appendChild(el("span", "rcj-dot", ""));
-        li.appendChild(el("span", "rcj-warning-text", w.text));
+        var li = el("li", { class: "rcj-warning rcj-warning-" + (w.level === "red" ? "red" : "amber") },
+          el("span", { class: "rcj-dot" }), el("span", { class: "rcj-warning-text" }, w.text));
         // The tick sits on that kind's own line; red kinds never offer it; one tick per kind.
         if (opts.suppressible !== false && w.kind && w.level !== "red" && !seen[w.kind]) {
           seen[w.kind] = true;
-          var label = el("label", "rcj-mute");
-          var cb = el("input", "form-check-input");
-          cb.type = "checkbox";
-          label.appendChild(cb);
-          label.appendChild(doc.createTextNode(" Don't warn about this for 5 minutes"));
-          li.appendChild(label);
+          var cb = el("input", { type: "checkbox", class: "form-check-input" });
+          li.appendChild(el("label", { class: "rcj-mute" }, cb, " Don't warn about this for 5 minutes"));
           muteBoxes.push([w.kind, cb]);
         }
         wl.appendChild(li);
@@ -586,45 +485,16 @@
     var tickBoxes = {};
     var extras = $("extras");
     (opts.ticks || []).forEach(function (t) {
-      var label = el("label", "rcj-tick");
-      var cb = el("input", "form-check-input");
-      cb.type = "checkbox";
-      label.appendChild(cb);
-      label.appendChild(doc.createTextNode(" " + t.label));
+      var cb = el("input", { type: "checkbox", class: "form-check-input", checked: t.checked });
+      var label = el("label", { class: "rcj-tick" }, cb, " " + t.label);
       extras.appendChild(label);
       tickBoxes[t.key] = { cb: cb, label: label, required: !!t.required };
     });
     var pick = null;
     if (opts.select) {
-      // The house pick list (radio rows, picklist.js adds the search box); the first row is picked.
-      var sl = el("div", "rcj-select");
-      sl.appendChild(el("div", "form-label", opts.select.label));
-      pick = el("div", "picklist");
-      pick.setAttribute("data-picklist", "");
-      pick.setAttribute("role", "radiogroup");
-      pick.setAttribute("aria-label", opts.select.label);
-      pick.style.setProperty("--pl-rows", "8");
-      var rows = el("div", "pl-scroll");
-      rows.setAttribute("data-pl-scroll", "");
-      opts.select.options.forEach(function (o, i) {
-        var row = el("div", "form-check pl-row");
-        row.setAttribute("data-pl-row", "");
-        var box = el("input", "form-check-input");
-        box.type = "radio";
-        box.name = "rcj-dialog-pick";
-        box.value = o[0];
-        box.id = "rcj-dialog-pick-" + i;
-        box.checked = i === 0;
-        var text = el("label", "form-check-label", o[1]);
-        text.htmlFor = box.id;
-        row.appendChild(box);
-        row.appendChild(text);
-        rows.appendChild(row);
-      });
-      pick.appendChild(rows);
-      sl.appendChild(pick);
-      extras.appendChild(sl);
-      if (root.RCJPickList) root.RCJPickList.init(pick);
+      pick = root.RCJPickList.build("rcj-dialog-pick", opts.select.label, opts.select.options, 8);
+      extras.appendChild(el("div", { class: "rcj-select" }, el("div", { class: "form-label" }, opts.select.label), pick));
+      root.RCJPickList.init(pick);
     }
 
     var action = $("action"), cancel = $("cancel");
@@ -640,7 +510,7 @@
     var scrim = null;
     if (frame) {
       if (root.getComputedStyle && root.getComputedStyle(frame).position === "static") frame.style.position = "relative";
-      scrim = el("div", "rcj-scrim");
+      scrim = el("div", { class: "rcj-scrim" });
       frame.appendChild(scrim);
     }
     doc.body.appendChild(node);
@@ -735,9 +605,9 @@
     return dialog.ask(Object.assign({ single: true, action: "OK", tone: "info" }, opts)).then(function () {});
   };
   // The default asker of rcj.command: confirm at once when every kind is muted amber, else ask.
-  dialog.onWarn = function (answer, options) {
-    if (dialog.allSuppressed(answer.warnings)) return Promise.resolve({ ok: true, suppress: [] });
-    return dialog.warn(Object.assign({ warnings: answer.warnings }, options));
+  dialog.onWarn = function (warnings, options) {
+    if (dialog.allSuppressed(warnings)) return Promise.resolve({ ok: true, suppress: [] });
+    return dialog.warn(Object.assign({ warnings: warnings }, options));
   };
   rcj.dialog = dialog;
 

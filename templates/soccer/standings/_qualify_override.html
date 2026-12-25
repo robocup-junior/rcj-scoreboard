@@ -1,6 +1,6 @@
-{% comment %}Organizer mark of qualified / not qualified against the computed cut. Expects row, and optionally can_override, qualify_url, qualify_tokens (team id to stale-save token) and csrf_token.{% endcomment %}{% load picklist_tags form_extras %}
+{% comment %}Organizer mark of qualified / not qualified against the computed cut. Expects row, and optionally can_override, qualify_url, qualify_tokens (team id to stale-save token) and csrf_token.{% endcomment %}{% load picklist_tags form_extras ui %}
 {% if row.qual_overridden %}
-  <span class="pill warn" data-qualify-overridden title="An organizer marked this team {% if row.qual_computed %}not qualified{% else %}qualified{% endif %} by hand{% if row.qual_reason %}. Reason: {{ row.qual_reason }}{% endif %}">overridden: {% if row.qual_computed %}not qualified{% else %}qualified{% endif %}</span>
+  <span class="pill warn" data-qualify-overridden title="An organizer marked this team {% if row.qual_marked %}qualified{% else %}not qualified{% endif %} by hand{% if row.qual_reason %}. Reason: {{ row.qual_reason }}{% endif %}">overridden: {% if row.qual_marked %}qualified{% else %}not qualified{% endif %}</span>
   <span class="muted small">computed {% if row.qual_computed %}qualified{% else %}not qualified{% endif %}{% if row.qual_reason %} · {{ row.qual_reason }}{% endif %}</span>
 {% endif %}
 {% if can_override and qualify_url %}
@@ -15,13 +15,7 @@
       <button type="submit" name="action" value="set" class="btn btn-sm btn-primary">Set</button>
     </form>
     {% if row.qual_overridden %}
-      <form method="post" action="{{ qualify_url }}"
-            data-confirm-label="Reset to the computed cut" data-confirm="Reset {{ row.team.name }} to the computed cut ({% if row.qual_computed %}qualified{% else %}not qualified{% endif %})? The mark you set and its reason are removed, and Advance pre-ticks by the computed cut again.">
-        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
-        <input type="hidden" name="team" value="{{ row.team.pk }}">
-        <input type="hidden" name="token" value="{{ qualify_tokens|get_item:row.team.pk }}">
-        <button type="submit" name="action" value="reset" class="btn btn-sm">Reset to computed</button>
-      </form>
+      {% post_button "Reset to computed" team=row.team.pk token=qualify_tokens|get_item:row.team.pk url=qualify_url css="btn btn-sm" form_css="" confirm="Reset {{ row.team.name }} to the computed cut ({{ row.qual_computed|yesno:'qualified,not qualified' }})? The mark you set and its reason are removed, and Advance pre-ticks by the computed cut again." confirm_label="Reset to the computed cut" send="action=reset" %}
     {% endif %}
   </details>
 {% endif %}

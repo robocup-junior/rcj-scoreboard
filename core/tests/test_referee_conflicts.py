@@ -9,11 +9,11 @@ from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
 
 from core.activity.audit import REDACTED
-from core.forms.referee import RefereeCardForm, conflict_team_choices
 from core.models import OutboundEmail, Tournament
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
 from core.tests.person_page_helpers import person_page_data, person_url, post_person_page
 from soccer.models import Referee, RefereeTeamConflict
+from soccer.referees.forms import RefereeCardForm, conflict_team_choices
 from soccer.tests.factories import (
     MatchRefereeFactory,
     RefereeFactory,
@@ -286,7 +286,6 @@ def test_the_reason_is_the_hosts_and_the_list_counts_conflicts(
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
 def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour, referee, beta):
     """The CSV import locks the tournament, then the referee: an edit must take them in that order.
 
@@ -309,7 +308,7 @@ def test_referee_edit_locks_the_tournament_before_the_referee(host_client, tour,
             connection.close()
 
     with transaction.atomic():
-        # What RefereeImportConfirmView.apply holds before it locks the referee rows.
+        # What the referee import (core.importing.ImportWriter) holds before it locks the referee rows.
         Tournament.objects.select_for_update().get(pk=tour.pk)
         thread = threading.Thread(target=edit)
         thread.start()

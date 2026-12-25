@@ -325,7 +325,6 @@ class TestUploadAndServe:
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkeypatch):
     """The first upload stops after taking its upload time, before its row is in, and the
     second runs meanwhile. Each message still names a number of its own. Takes about 2 s: the

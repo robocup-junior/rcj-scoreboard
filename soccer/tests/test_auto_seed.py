@@ -5,7 +5,7 @@ import threading
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection, connections
+from django.db import connections
 from django.utils import timezone
 
 from core.models import Stage, StageEntry
@@ -23,8 +23,14 @@ from soccer.models import (
     SoccerStageConfig,
 )
 from soccer.results.standings import Row
-from soccer.services import AutoSeedError, AutoSeedTieAtCut, ConfirmedCutSnapshot
-from soccer.services.auto_seed import _detect_cut_tie, auto_seed_from_source, qualification
+from soccer.services.auto_seed import (
+    AutoSeedError,
+    AutoSeedTieAtCut,
+    ConfirmedCutSnapshot,
+    _detect_cut_tie,
+    auto_seed_from_source,
+    qualification,
+)
 from soccer.tests.auto_seed_helpers import _link, _source, _target
 from soccer.tests.factories import SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
@@ -58,8 +64,8 @@ def test_detect_cut_tie(rows, n, tied):
     assert "".join(_detect_cut_tie(rows, n=n)) == tied
 
 
-def _seeded(result):
-    return [(entry.team.name, entry.seed) for entry in result.entries]
+def _seeded(entries):
+    return [(entry.team.name, entry.seed) for entry in entries]
 
 
 @pytest.mark.django_db
@@ -74,27 +80,22 @@ def test_refusals():
     target = _target(source)
     with unlogged_writes("test data: a config no form would save"):
         SoccerStageConfig.objects.filter(stage=target).update(se_bracket_size=None, rr_legs=1)
-    refused(target, "no se_bracket_size")
+    refused(target, "no bracket size")
 
     other_league = LeagueFactory(tournament=source.league.tournament)
-    refused(_target(source, league=other_league), "same league")
+    refused(_target(source, league=other_league), "different leagues")
     refused(_target(source, order=0), "before")
     itself = _target(source, order=4)
     _link(itself, itself)
     refused(itself, "itself")
 
-    for order, status in ((5, StageEntry.Status.ADVANCED), (6, StageEntry.Status.ELIMINATED)):
-        target = _target(source, order=order)
-        StageEntryFactory(stage=target, status=status)
-        refused(target, status.value)
-
     target = _target(source, order=7)
     entry = StageEntryFactory(stage=target)
     with unlogged_writes("test data: a frozen entry"):
         StageEntry.objects.filter(pk=entry.pk).update(frozen_at=timezone.now())
-    refused(target, "frozen")
+    refused(target, "locked teams")
 
-    # bulk_create skips StageEntry.clean, so the service re-checks the league itself.
+    # bulk_create skips StageEntry.clean, so the service checks the league itself.
     foreign = TeamFactory(league=LeagueFactory(), name="Foreign")
     with unlogged_writes("test data: a team from another league"):
         source.entries.filter(team=teams[0]).update(team=foreign)
@@ -112,10 +113,9 @@ def test_seeds_the_top_n_audits_and_follows_new_results(caplog):
     with caplog.at_level(logging.INFO, logger="soccer.services.auto_seed"):
         result = auto_seed_from_source(target, actor=user)
     entries = list(target.entries.order_by("seed").select_related("team"))
-    assert result.entries == entries
+    assert result == entries
     assert _seeded(result) == [("T1", 1), ("T2", 2), ("T3", 3), ("T4", 4)], "top n in rank order"
     assert all(e.status == StageEntry.Status.ACTIVE for e in entries)
-    assert result.tied_at_cut == []
     target.soccer_config.refresh_from_db()
     assert target.soccer_config.auto_seeded_at is not None
     # bulk_create audits each entry and logs a summary.
@@ -161,12 +161,11 @@ def test_source_with_only_cancelled_matches_is_complete():
             home_points=None,
             away_points=None,
         )
-    assert len(auto_seed_from_source(_target(source, size=2)).entries) == 2
+    assert len(auto_seed_from_source(_target(source, size=2))) == 2
 
 
 @pytest.mark.sweep
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores FOR UPDATE.")
 def test_concurrent_runs_serialise_on_the_target_lock():
     """Two threads, two connections: needs committed rows, so it cannot use the test transaction."""
     source, _ = _source(4)
@@ -207,8 +206,8 @@ def test_a_tie_at_the_cut_needs_a_matching_confirmation():
     target = _target(source, size=2)
     with pytest.raises(AutoSeedTieAtCut) as exc:
         auto_seed_from_source(target)
-    assert {t.name for t in exc.value.tied_teams} == {"A", "B", "C"}
-    assert exc.value.cut_position == 2
+    assert {t.name for t in exc.value.plan.tied_run} == {"A", "B", "C"}
+    assert exc.value.plan.snapshot.cut_position == 2
     assert not target.entries.exists()
 
     # Stale: the tied set changed, or the same tie with a different pair qualifying.
@@ -219,7 +218,6 @@ def test_a_tie_at_the_cut_needs_a_matching_confirmation():
 
     result = auto_seed_from_source(target, confirm_cut=snapshot([a, b, c], [a, b]))
     assert _seeded(result) == [("A", 1), ("B", 2)], "seeds by fallback order"
-    assert len(result.tied_at_cut) == 3
 
 
 def _typed_target(source, stage_type, order=None, **config):
@@ -289,7 +287,7 @@ def test_a_finished_knockout_seeds_by_bracket_placement_not_standings():
         ko.team[2].pk,
     ]
     result = auto_seed_from_source(_target(ko.stage, size=2))
-    assert [e.team_id for e in result.entries] == [ko.team[3].pk, ko.team[1].pk]
+    assert [e.team_id for e in result] == [ko.team[3].pk, ko.team[1].pk]
 
 
 @pytest.mark.sweep

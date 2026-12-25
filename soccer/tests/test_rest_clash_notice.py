@@ -8,19 +8,25 @@ import pytest
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from core.models import TodoDismissal
+from core.models import TodoDismissal, tournament_tz
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import StageFactory, make_event_block
 from soccer.importance import ImportanceContext
 from soccer.models import Match
-from soccer.schedule import ripple
 from soccer.schedule import warnings as registry
 from soccer.schedule.autoplace import predict_autoplace
 from soccer.schedule.clash_notices import clash_notices
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import SoccerStageConfigFactory
-from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
+from soccer.tests.scheduling_helpers import (
+    at,
+    open_field,
+    pending_match,
+    scheduled_match,
+    slot_25,
+    with_referees,
+)
 from soccer.views.autoplace import _AutoplaceReport, _proposed_row
 from tests.audit_guard import unlogged_writes
 
@@ -224,8 +230,8 @@ def _a_dismissed_notice_stays_quiet_when_one_of_its_clashes_is_played(
     assert [i.state for i in _todo(stage)] == ["open"]
 
 
-def _ripple_and_auto_place_name_an_event_overlap_the_same_way(host_client, tournament, stage):
-    """Both flag a lunch overlap with the same amber pill and the registry's sentence."""
+def _auto_place_names_an_event_overlap_with_the_amber_pill(tournament, stage):
+    """The report flags a lunch overlap with the shared pill and the registry's sentence."""
     flag = render_to_string(
         "soccer/_warning_confirm.html", {"part": "flag", "kind": registry.TEAM_EVENT_OVERLAP}
     )
@@ -245,39 +251,16 @@ def _ripple_and_auto_place_name_an_event_overlap_the_same_way(host_client, tourn
         ends_at=datetime.time(13),
     )
     pending_match(stage)
-    result = predict_autoplace(stage, n_referees_per_match=0)
+    result = predict_autoplace(with_referees(stage, 0))
     report = _AutoplaceReport(
-        placed_count=result.placed_count,
         placed=[
-            _proposed_row(p, tournament.timezone, ImportanceContext())._asdict()
+            _proposed_row(p, tournament_tz(tournament), ImportanceContext())._asdict()
             for p in result.placed
         ],
         event_overlaps=list(result.event_overlaps),
     )
     autoplace = render_to_string("stage/autoplace_report.html", {"report": report, "caps": []})
     assert flag in autoplace and "this overlaps a calendar item: Lunch" in autoplace
-
-    moved = scheduled_match(
-        stage, start=at(tournament, 9), field=open_field(tournament, end=datetime.time(13))
-    )
-    url = reverse(
-        "soccer:stage_ripple",
-        kwargs={"slug": tournament.slug, "abbrev": stage.league.abbrev, "pk": stage.pk},
-    )
-    assert any(
-        c.kind == registry.TEAM_EVENT_OVERLAP
-        for c in ripple.preview(stage, {moved.pk: moved.version}, 25).collisions
-    )
-    page = host_client.post(
-        url,
-        {
-            "action": "preview",
-            "minutes": 25,
-            "matches": [moved.pk],
-            f"version_{moved.pk}": moved.version,
-        },
-    ).content.decode()
-    assert flag in page and "this overlaps a calendar item: Lunch" in page
 
 
 def _json(client, name, query, **kwargs):
@@ -322,7 +305,7 @@ def test_rest_clash_notice(stage, host_client, tournament, schedule_viewer_for, 
     run_variants(
         [
             _no_notice_without_a_clash_and_no_menu_entry_for_rest_clashes,
-            _ripple_and_auto_place_name_an_event_overlap_the_same_way,
+            _auto_place_names_an_event_overlap_with_the_amber_pill,
             Group(
                 "clash",
                 [

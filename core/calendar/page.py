@@ -15,44 +15,44 @@ minutes after local midnight on an ISO day, in the tournament's zone.
 from __future__ import annotations
 
 import datetime
-import zoneinfo
 from collections import defaultdict
+from functools import cached_property
 
 from django.urls import reverse
 from django.utils import timezone
 
 from core.calendar import feed as calendar_feed
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.calendar.filters import HIDE
+from core.calendar.hours import (
+    DEFAULT_DAY_END,
+    DEFAULT_DAY_START,
+    TournamentHours,
+    day_label,
+    tournament_days,
+)
 from core.fields import types as field_types
-from core.models import OTHER_TABLE_TYPE, Field, FieldType
+from core.models import OTHER_TABLE_TYPE, Field, FieldType, tournament_tz
 from core.numbering import natural_name_key
-from core.roles import Cap
-from core.team_events.models import TeamEvent
+from core.roles import Cap, Sport
+from core.scopes import may_write_field
+from core.team_events.feed import TeamEventsFeed
 
-#: Disciplines in the order they are listed everywhere (``TeamEvent.Discipline``).
-DISCIPLINES = [(value, label) for value, label in TeamEvent.Discipline.choices]
 DEFAULT_FROM = DEFAULT_DAY_START.hour * 60
 DEFAULT_TO = DEFAULT_DAY_END.hour * 60
 #: Minutes added around the tables' playing times in the grid's range, so it can be dropped on.
 RANGE_MARGIN = 60
 
 
-def event_days(tournament) -> list[datetime.date]:
-    first, last = tournament.start_date, tournament.end_date
-    return [first + datetime.timedelta(days=n) for n in range((last - first).days + 1)]
-
-
-def day_list(days, tz_name: str, outside=frozenset()) -> list[dict]:
+def day_list(tournament, days, outside=frozenset()) -> list[dict]:
     """The days as the calendar's script reads them (``data["days"]``). A day in ``outside`` is
     not a tournament day but holds a placed item: it is listed and marked ``outside``. ``zone``
     is the zone's name at noon, because summer time starts and ends at night."""
-    noon = datetime.time(12, tzinfo=zoneinfo.ZoneInfo(tz_name))
+    noon = datetime.time(12, tzinfo=tournament_tz(tournament))
     out = []
     for d in days:
         row = {
             "date": d.isoformat(),
-            "short": f"{d:%a} {d.day} {d:%b}",
+            "short": day_label(d),
             "full": f"{d:%A} {d.day} {d:%B}",
             "zone": f"{datetime.datetime.combine(d, noon):%Z}",
         }
@@ -79,7 +79,7 @@ def league_hue(index: int) -> int:
 
 def default_day(tournament, dates: list[str]) -> str:
     """One day by default: today during the tournament, else its first day."""
-    today = timezone.localdate(timezone=zoneinfo.ZoneInfo(tournament.timezone)).isoformat()
+    today = timezone.localdate(timezone=tournament_tz(tournament)).isoformat()
     return today if today in dates else (dates[0] if dates else "tour")
 
 
@@ -90,7 +90,7 @@ class CalendarData:
         self.tournament = tournament
         self.staff = staff
         self.shortfalls = shortfalls
-        self.days = event_days(tournament)
+        self.days = tournament_days(tournament)
         self.slug = tournament.slug
 
     def _url(self, name, **kwargs):
@@ -105,7 +105,7 @@ class CalendarData:
         self.all_leagues = all_leagues
         self.visible = [lg for lg in all_leagues if Cap.SCHEDULE_VIEW in self.staff.caps(lg)]
         self.visible_ids = {lg.pk for lg in self.visible}
-        hours = self._hours()
+        hours = self.hours
         by_id = {f.pk: f for f in self._fields}
         out = []
         for index, league in enumerate(all_leagues):
@@ -137,15 +137,10 @@ class CalendarData:
             )
         return out
 
-    def _hours(self):
-        """The hours of every table, read once (core.calendar.hours)."""
-        if getattr(self, "_hours_cache", None) is None:
-            from core.calendar.hours import TournamentHours
-
-            self._hours_cache = TournamentHours(
-                self.tournament, self._fields, leagues=getattr(self, "all_leagues", None)
-            )
-        return self._hours_cache
+    @cached_property
+    def hours(self) -> TournamentHours:
+        """The hours of every table, read once."""
+        return TournamentHours(self.tournament, self._fields, leagues=self.all_leagues)
 
     def _load_fields(self):
         order = {group: index for index, group in enumerate(Field.Group.values)}
@@ -160,14 +155,13 @@ class CalendarData:
     def tables(self, holding=frozenset()):
         """The location columns the caller sees; ``holding`` (ids of locations a shown calendar
         item sits on) are always kept, so no item points at a missing column."""
-        from core.views.calendar import may_write_field
 
         def paintable(field):
             return not self.tournament.is_archived and may_write_field(
                 self.staff, field, self.tournament
             )
 
-        hours = self._hours()
+        hours = self.hours
         out = []
         # A location serving no league serves every league of its group: shown when the caller
         # sees one of them, or may set its hours (before any league of its group exists). Shared
@@ -212,7 +206,7 @@ class CalendarData:
                     "test": bool(getattr(field, "is_test", False)),
                     "leagues": served,
                     "windows": dict(windows),
-                    # Painting playing times (W-11): the page may offer it for this table.
+                    # Painting playing times: the page may offer it for this table.
                     "paintable": paintable(field) if may_paint is None else may_paint,
                     "digest": hours.digest(field),
                 }
@@ -281,9 +275,6 @@ class CalendarData:
             "publishPreview": self._url("tournament:calendar_publish_preview"),
             "eventMove": self._url("tournament:calendar_event_move"),
             "eventNew": self._url("tournament:team_event_create"),
-            "eventEditTemplate": self._url("tournament:team_event_edit", pk=0).replace(
-                "/0/", "/{id}/"
-            ),
             "paint": self._url("tournament:calendar_paint"),
             "reminders": self._url("tournament:calendar_reminders"),
             "moveColumn": self._url("tournament:calendar_move_column"),
@@ -304,14 +295,12 @@ class CalendarData:
         self._load_fields()
         leagues = self.leagues()
         ctx = self.context()
-        # ``{provider key: items}`` from every registered provider (``core.calendar.feed``).
-        feed = {provider.key: provider.items(ctx) for provider in calendar_feed.providers()}
-        events = feed.pop("event", [])
+        events = TeamEventsFeed().items(ctx)
         tables = self.tables(
             holding={pk for e in events for pk in [*e["held"], e["table"]] if pk is not None}
         )
         # Matches and runs share the grid; one without a day waits in the tray.
-        items = [item for key in sorted(feed) for item in feed[key]]
+        items = [item for provider in calendar_feed.providers() for item in provider.items(ctx)]
         placed = [item for item in items if item["day"] is not None]
         unplaced = [item for item in items if item["day"] is None]
         # A day outside the tournament dates that holds something is shown too, marked, and its
@@ -329,11 +318,13 @@ class CalendarData:
         return {
             "tz": self.tournament.timezone,
             "archived": self.tournament.is_archived,
-            "days": day_list(sorted({*self.days, *outside}), self.tournament.timezone, outside),
+            "days": day_list(self.tournament, sorted({*self.days, *outside}), outside),
             "from": first,
             "to": last,
             "disciplines": [
-                {"key": value, "label": label} for value, label in DISCIPLINES if value in present
+                {"key": key, "label": label}
+                for key, label in Sport.ordered_choices()
+                if key in present
             ],
             "leagues": leagues,
             "teams": self.teams(),
@@ -347,7 +338,7 @@ class CalendarData:
             "matches": placed,
             "unplaced": unplaced,
             "events": events,
-            "stages": calendar_feed.stages(ctx),
+            "stages": calendar_feed.from_hook("stages", ctx),
             "canAdd": can_add and not self.tournament.is_archived,
             "canPaint": any(t["paintable"] for t in tables),
             "urls": self.urls(),
@@ -499,7 +490,6 @@ def event_cards(event) -> list[dict]:
             "code": event["name"],
             "league": leagues[0] if leagues else None,
             "stage": None,
-            "stageName": "",
             "group": event["name"],
             "groupKey": f"item-{event['id']}",
             "home": "",

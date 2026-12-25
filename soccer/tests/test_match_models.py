@@ -164,7 +164,7 @@ class TestBye:
 
     def facet_goal_and_point_errors_accumulate_per_field(self):
         m = _bye(status=S.COMPLETED, home_goals=5, away_goals=3, home_points=0, away_points=0)
-        errors = m._validation_errors()  # skip the auto-fill that would mask the shape
+        errors = m._validation_errors(stored=None)  # skip the auto-fill that would mask the shape
         assert {"home_goals", "away_goals", "home_points"} <= set(errors)
 
     def facet_uses_the_league_bye_goals_override(self):

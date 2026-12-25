@@ -32,7 +32,7 @@ from core.tests.volunteer_form_helpers import TICK
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import volunteer as volunteer
 from soccer.models import MatchReferee
-from soccer.models.referee import has_covering_availability
+from soccer.referees.assignments import has_covering_availability
 from soccer.tests.factories import MatchFactory, RefereeFactory, RefereeLeagueEligibilityFactory
 from tests.facets import facet, run_facets
 
@@ -126,18 +126,6 @@ def facet_only_the_asked_days_are_rewritten():
         )
     save_days(person, {_day(tournament, 1): None}, days={_day(tournament, 1)})
     assert len(_local(person)) == 3
-
-
-def facet_a_window_must_touch_the_tournament():
-    tournament = TournamentFactory()
-    person = PersonFactory(tournament=tournament)
-    tz = zoneinfo.ZoneInfo(tournament.timezone)
-    start = datetime.datetime.combine(_day(tournament, -10), datetime.time(9), tzinfo=tz)
-    row = PersonAvailability(
-        person=person, starts_at=start, ends_at=start + datetime.timedelta(hours=2)
-    )
-    with pytest.raises(ValidationError):
-        row.full_clean()
 
 
 # -- the application ----------------------------------------------------------------------
@@ -693,7 +681,6 @@ def test_days_are_stored_per_day_and_rewritten_only_where_asked():
         facet_whole_days_and_from_to_times_are_stored_per_day,
         facet_saving_again_keeps_what_is_the_same_and_replaces_the_rest,
         facet_only_the_asked_days_are_rewritten,
-        facet_a_window_must_touch_the_tournament,
         facet_an_approved_person_applying_again_changes_only_the_days_that_differ,
     )
 

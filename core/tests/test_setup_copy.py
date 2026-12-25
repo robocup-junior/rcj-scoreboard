@@ -640,9 +640,9 @@ def test_copy_setup_copies_checklists_points_settings_not_results(source, tmp_pa
 def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link():
     """Slow: seeds a checklist with versions and three points, then copies it."""
 
-    from inspection.checklists import add_item, seed_checklist
+    from inspection.checklists import seed_checklist
     from inspection.models import ChecklistTemplate, InspectionPoint
-    from inspection.tests.factories import InspectionPointFactory
+    from inspection.tests.factories import ChecklistItemFactory, InspectionPointFactory
 
     source = TournamentFactory(
         slug="shared-source", start_date=D(2025, 7, 1), end_date=D(2025, 7, 1)
@@ -653,9 +653,9 @@ def test_leagues_sharing_a_checklist_share_its_copy_with_slots_and_library_link(
     shared.photo_slots = [{"key": "top", "label": "Top", "required": True}]
     shared.team_photo = True
     shared.save(update_fields=["photo_slots", "team_photo"])
-    add_item(shared, label="Extra tape check", kind="bool")
+    ChecklistItemFactory(checklist=shared, label="Extra tape check")
     shared.current_version()
-    add_item(shared, label="Second extra check", kind="bool")
+    ChecklistItemFactory(checklist=shared, label="Second extra check")
     source_versions = list(shared.versions.order_by("number").values_list("number", "content_hash"))
     assert len(source_versions) == 1
     for league in (one, two):

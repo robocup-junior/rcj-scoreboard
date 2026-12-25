@@ -42,6 +42,7 @@ def _on(stage, field, hour, minute=0, **kwargs):
 
 
 def _swap(tournament, source, target, hour=10, **kwargs):
+    kwargs.setdefault("move_hours", True)
     return run_swap(tournament, source, target, at(tournament, hour), **kwargs)
 
 
@@ -134,15 +135,15 @@ def _a_closed_new_table_asks_unless_the_playing_times_come_along(tournament, sta
         tournament, name="Table 3", short_name="T3", start=datetime.time(14), end=datetime.time(15)
     )
     match = _on(stage, broken, 10)
-    plan = _swap(tournament, broken, closed, mode="none", apply=False)
+    plan = _swap(tournament, broken, closed, move_hours=False, apply=False)
     assert plan.rows[0].status == NEEDS_CONFIRM
-    plan = _swap(tournament, broken, closed, mode="move", apply=True)
+    plan = _swap(tournament, broken, closed, apply=True)
     assert plan.rows[0].status == MOVED
     match.refresh_from_db()
     assert match.field == closed
 
 
-def _move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them(tournament, stage):
+def _move_takes_the_playing_times_from_the_cut_over(tournament, stage):
     broken = open_field(
         tournament, name="Table 1", short_name="T1", start=datetime.time(9), end=datetime.time(12)
     )
@@ -150,7 +151,7 @@ def _move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them(tourname
         tournament, name="Table 3", short_name="T3", start=datetime.time(13), end=datetime.time(14)
     )
     _on(stage, broken, 10)
-    plan = _swap(tournament, broken, spare, mode="move", apply=True)
+    plan = _swap(tournament, broken, spare, apply=True)
     assert plan.availability
     day = tournament.start_date
     windows = lambda f: sorted(  # noqa: E731
@@ -162,15 +163,6 @@ def _move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them(tourname
         (datetime.time(13), datetime.time(14)),
     ]
 
-    other_broken = open_field(tournament, name="Table 5", short_name="T5")
-    other_spare = open_field(
-        tournament, name="Table 7", short_name="T7", start=datetime.time(13), end=datetime.time(14)
-    )
-    _on(stage, other_broken, 10)
-    _swap(tournament, other_broken, other_spare, mode="copy", apply=True)
-    assert windows(other_broken) == [(datetime.time(9), datetime.time(12))]
-    assert (datetime.time(10), datetime.time(12)) in windows(other_spare)
-
 
 def _move_also_closes_later_days_of_the_broken_table(tournament, stage):
     broken = open_field(tournament, name="Table 1", short_name="T1")
@@ -179,7 +171,7 @@ def _move_also_closes_later_days_of_the_broken_table(tournament, stage):
     FieldAvailability.objects.create(
         field=broken, date=next_day, starts_at=datetime.time(9), ends_at=datetime.time(12)
     )
-    _swap(tournament, broken, spare, mode="move", apply=True)
+    _swap(tournament, broken, spare, apply=True)
     assert not FieldAvailability.objects.filter(field=broken, date=next_day).exists()
     assert FieldAvailability.objects.filter(field=spare, date=next_day).exists()
 
@@ -254,13 +246,11 @@ def _bad_requests(tournament, stage, tables):
     broken, spare = tables
     with pytest.raises(TableSwapError):
         _swap(tournament, broken, broken)
-    with pytest.raises(TableSwapError):
-        _swap(tournament, broken, spare, mode="teleport")
     foreign = FieldFactory()
     with pytest.raises(TableSwapError):
         _swap(tournament, broken, foreign)
     with pytest.raises(TableSwapError):
-        run_swap(tournament, broken, spare, datetime.datetime(2030, 1, 1, 9, 0))
+        run_swap(tournament, broken, spare, datetime.datetime(2030, 1, 1, 9, 0), move_hours=True)
 
 
 def _matches_of_leagues_the_caller_may_not_edit_are_refused(tournament, stage, tables):
@@ -285,7 +275,7 @@ def test_table_swap(tournament, stage, host):
     run_variants(
         [
             _a_closed_new_table_asks_unless_the_playing_times_come_along,
-            _move_takes_the_playing_times_from_the_cut_over_and_copy_keeps_them,
+            _move_takes_the_playing_times_from_the_cut_over,
             _move_also_closes_later_days_of_the_broken_table,
             Group(
                 "tables",

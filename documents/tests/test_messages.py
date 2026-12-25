@@ -7,7 +7,7 @@ import pytest
 from django.core import mail
 from django.urls import reverse
 
-from core.audience import to_values
+from core.audience import Audience
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import (
@@ -83,7 +83,7 @@ def test_hand_in_reminders_prefill_the_compose_page_with_who_is_missing_or_ticke
     assert page.context["form"].initial["purpose"] == "handin_reminder"
     recipients = client.post(
         reverse("tournament:mail_recipients", kwargs={"slug": world["t"].slug}),
-        {"audience": to_values(rule["audience"]), "handin": "missing"},
+        {"audience": Audience.from_json(rule["audience"]).to_values(), "handin": "missing"},
     ).content.decode()
     assert "Alpha" in recipients and "Beta" not in recipients
 
@@ -107,9 +107,9 @@ def test_hand_in_reminders_prefill_the_compose_page_with_who_is_missing_or_ticke
         "remind reviewers ignores people who owe nothing"
     )
 
-    from core.mail.texts import ensure_mail_texts
+    from core.mail.texts import DEFAULTS, ensure_texts
 
-    text = ensure_mail_texts(world["t"])["handin_reminder"]
+    text = ensure_texts(world["t"], DEFAULTS)["handin_reminder"]
     assert "${portal_url}" in text.html_body and "private" not in text.html_body.lower()
 
 
@@ -152,7 +152,7 @@ def test_reminders_reach_the_reviewers_and_contacts_who_owe_something(client, wo
     data = {
         "subject": page.context["form"].initial["subject"],
         "html_body": page.context["form"].initial["html_body"],
-        "audience": to_values(rule["audience"]),
+        "audience": Audience.from_json(rule["audience"]).to_values(),
         "handin": "any",
         "teams_shown": "1",
         "action": "send_now",

@@ -59,9 +59,7 @@ def test_delayed_final_reminders_keep_current_details_and_delivery_checks(
     plan_tournament(schedule.tournament, at(13, 55))
     reminders = {
         c: next(
-            r
-            for r in OutboundEmail.objects.filter(kind="reminder")
-            if f"Opp {c}" in str(r.payload["lines"])
+            r for r in OutboundEmail.objects.filter(kind="reminder") if f"Opp {c}" in str(r.lines)
         )
         for c in matches
     }
@@ -158,7 +156,7 @@ def test_refreshing_a_mixed_reminder_keeps_its_original_change_baseline(monkeypa
 
     reminder.refresh_from_db()
     assert result.sent == 1 and reminder.types == ["reminder", "change"]
-    current, changed = reminder.payload["lines"]
+    current, changed = reminder.lines
     assert "Table updated" in current and previous_field not in current
     assert "14:00" in changed and "15:00" in changed and "Table updated" in changed
     assert changed.startswith("Changed since your last notice: ")
@@ -182,5 +180,5 @@ def test_a_change_taken_back_while_its_reminder_waits_is_left_out(monkeypatch):
 
     reminder.refresh_from_db()
     assert reminder.types == ["reminder"]
-    (line,) = reminder.payload["lines"]
+    (line,) = reminder.lines
     assert field.name in line

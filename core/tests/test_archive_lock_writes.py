@@ -6,10 +6,15 @@ import json
 from io import BytesIO
 
 import pytest
+from django.contrib.auth import get_user
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
 from PIL import Image
 
+from core.ical.models import CalendarExportLink
+from core.mail.models import Mailing
 from core.mixins import PublicOrMemberMixin
+from core.models import NotificationOptIn, NotificationSettings, OutboundEmail, TodoDismissal
 from core.tests.access_matrix_declarations import PUBLIC
 from core.tests.access_matrix_helpers import (
     TOURNAMENT_ROUTES,
@@ -26,7 +31,9 @@ from core.tests.archive_lock_helpers import (  # noqa: F401  (_fresh_rate_limits
     set_archived,
     unsafe_methods,
 )
-from core.tests.factories import TeamFactory
+from core.tests.factories import LeagueFactory, TeamFactory
+from soccer.models import Referee
+from soccer.tests.factories import RefereeFactory
 from tests.audit_guard import unlogged_writes
 from tests.helpers import stage_entry_tokens
 
@@ -150,9 +157,9 @@ def _generate_fixtures(world):
     with unlogged_writes("test data: an unfrozen stage without fixtures"):
         stage.matches.all().delete()
         StageEntry.objects.filter(stage=stage).update(frozen_at=None)
-    from soccer.fixtures import plan_fixtures
+    from soccer.fixtures.generate import review_fixtures
 
-    return {"fingerprint": plan_fixtures(stage).fingerprint()}
+    return {"fingerprint": review_fixtures(stage).proposal.fingerprint()}
 
 
 # route -> (body for the world, built before the snapshot; extra client kwargs)
@@ -222,6 +229,54 @@ def test_a_valid_write_is_refused_when_archived_and_lands_when_live(name, settin
     response = request(client, "post", url, data, **extra)
     assert response.status_code < 400, crash_note(client, response) or response.status_code
     assert snapshot.changes(), f"the live {name} POST wrote nothing; the 423 above proves nothing"
+
+
+def test_a_view_with_its_own_post_refuses_an_archive_after_dispatchs_check(
+    host_client, tournament, monkeypatch
+):
+    """The archive commits between dispatch's check and the write. ``TournamentLockedPostMixin``
+    sees it on the locked row, but only for a view that calls its method ``locked_post``."""
+    user = get_user(host_client)
+    leagues = [LeagueFactory(tournament=tournament, abbrev=f"L{n}") for n in range(3)]
+    drafts = Mailing.objects.filter(tournament=tournament)
+    draft = drafts.create(tournament=tournament, subject="Draft", status="draft")
+    mails = OutboundEmail.objects.filter(tournament=tournament)
+    waiting = mails.create(tournament=tournament, to_email="w@example.test", status="queued")
+    NotificationSettings.objects.update_or_create(tournament=tournament, defaults={"enabled": True})
+    optins = NotificationOptIn.objects.filter(tournament=tournament)
+    optins.create(tournament=tournament, email="new@example.test", source="host")
+    TeamFactory(league=leagues[0]).contacts.create(email=user.email, kind="mentor")
+    links = CalendarExportLink.objects.filter(tournament=tournament)
+    rotated, revoked = (
+        links.create(tournament=tournament, scope="league", league=league) for league in leagues[:2]
+    )
+    referees = Referee.objects.filter(tournament=tournament)
+    referee = RefereeFactory(tournament=tournament, person__user=user)
+    dismissals = TodoDismissal.objects.filter(tournament=tournament)
+    dismissed, open_item = (f"league:{league.pk}:teams" for league in leagues[1:])
+    dismissals.create(tournament=tournament, key=dismissed)
+    drop = {"row": f"mail-{waiting.pk}", "do": "dont_send"}
+    writes = [  # route, its pk, the POST, the rows it would change
+        ("mail_draft_delete", draft.pk, {}, drafts),
+        ("mail_outgoing_action", None, drop, mails),
+        ("notification_welcome", None, {"confirm": "1"}, mails),
+        ("my_notifications", None, {"action": "on"}, optins),
+        ("ical_link_create", None, {"scope": "event"}, links),
+        ("ical_link_rotate", rotated.pk, {}, links),
+        ("ical_link_revoke", revoked.pk, {}, links),
+        ("my_matches_calendar", None, {"action": "create"}, links),
+        ("referee_past_events", referee.pk, {"past_events": "4"}, referees),
+        ("todo_dismiss", None, {"key": open_item}, dismissals),
+        ("todo_restore", None, {"key": dismissed}, dismissals),
+    ]
+    monkeypatch.setattr("core.mixins.archive_lock", lambda *args, **kwargs: None)
+    set_archived(tournament, True)
+    for name, pk, data, rows in writes:
+        kwargs = {"slug": tournament.slug, **({"pk": pk} if pk else {})}
+        before = list(rows.order_by("pk").values())
+        response = host_client.post(reverse(f"tournament:{name}", kwargs=kwargs), data)
+        assert response.status_code == 423, name
+        assert list(rows.order_by("pk").values()) == before, name
 
 
 # ---------------------------------------------------------------------------

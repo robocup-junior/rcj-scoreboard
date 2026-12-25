@@ -14,7 +14,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.views import View
-from django.views.generic import CreateView, TemplateView, UpdateView
+from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
 from core.calendar.ready_displays import (
@@ -34,7 +34,7 @@ from core.models import HiddenReadyDisplay, League, Screen, ScreenConfig, Screen
 from core.roles import Cap
 from core.scopes import leagues_for
 from core.views.venue_screen import ScreenVisibleMixin, screen_context
-from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
+from core.web.crud import RowDeleteView, RowEditView
 
 # How often a screen with nothing to show looks again.
 EMPTY_REFRESH_SECONDS = 60
@@ -205,72 +205,60 @@ _LANDING = {
 }
 
 
-class _RowScope(_ScopedMixin):
-    """A view of one row of the Displays page: the caller's rows of its model, and back to the
-    row's card after a change."""
+class _ScreenRow(_ScopedMixin):
+    """One of the caller's rows of the Displays page: a TV, a TV group or a display. A change
+    goes back to the row's card."""
 
-    noun = ""
+    back = "tournament:screens"
 
     def get_queryset(self):
         return self.scope.rows(self.model)
 
     def get_success_url(self):
-        return self.url("tournament:screens") + _LANDING[self.model]
+        return super().get_success_url() + _LANDING[self.model]
 
 
-class _RowMixin(TournamentLockedPostMixin, _RowScope, FormPageMixin, UniqueRaceMixin):
-    """One of the Displays page's rows: a TV, a TV group or a display."""
-
+class _ScreenEditView(_ScreenRow, RowEditView):
     integrity_error_field = "name"
     integrity_error_message = "This name is already taken. Try a different one."
 
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament, "scope": self.scope}
-
-
-class _CreateMixin(_RowMixin):
-    def get_form_title(self):
-        return f"Create {self.noun}"
-
     @property
     def submit_label(self):
-        return f"Create {self.noun}"
+        return "Save" if self.object else f"Create {self.noun}"
 
-    def form_valid(self, form):
-        response = super().form_valid(form)
-        if response.status_code == 302:
-            messages.success(self.request, f"Created the {self.noun} {self.object.name}.")
-        return response
-
-
-class _UpdateMixin(_RowMixin):
     def get_form_title(self):
-        return f"Edit {self.noun}: {self.object.name}"
+        return super().get_form_title() if self.object else f"Create {self.noun}"
 
-    def form_valid(self, form):
-        response = super().form_valid(form)
-        if response.status_code == 302:
-            messages.success(self.request, f"Saved the {self.noun} {self.object.name}.")
-        return response
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "scope": self.scope}
+
+    def saved_message(self, created):
+        return f"{'Created' if created else 'Saved'} the {self.noun} {self.object}."
 
 
-class _DeleteView(_RowScope, ConfirmDeleteView):
+class _ScreenDeleteView(_ScreenRow, RowDeleteView):
     def get_confirm_heading(self):
-        return f"Delete the {self.noun} {self.object.name}?"
+        return f"Delete the {self.noun} {self.object}?"
 
-    def form_valid(self, form):
-        name = self.object.name
-        response = super().form_valid(form)
-        messages.success(self.request, f"Deleted the {self.noun} {name}.")
-        return response
+    def deleted_message(self):
+        return f"Deleted the {self.noun} {self.object}."
 
 
-class _ConfigPreviewMixin:
+class ScreenConfigEditView(_ScreenEditView):
     """The display form beside a live preview: a frame of the ad hoc screen link with the
     form's values, at a shape's real size, scaled into the page
     (``static/js/screen_preview.js``)."""
 
     template_name = "screens/config_form.html"
+    model = ScreenConfig
+    form_class = ScreenConfigForm
+    noun = "display"
+
+    def save_row(self, form):
+        if self.object is None:
+            last = self.tournament.screen_configs.aggregate(last=Max("order"))["last"]
+            form.instance.order = (last or 0) + 1
+        super().save_row(form)
 
     def preview_choices(self) -> tuple[list[tuple[str, str]], str]:
         """``(value, label)`` for the six shapes, then for the TVs showing this display
@@ -312,24 +300,7 @@ class _ConfigPreviewMixin:
         )
 
 
-class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
-    model = ScreenConfig
-    form_class = ScreenConfigForm
-    noun = "display"
-
-    def form_valid(self, form):
-        last = self.tournament.screen_configs.aggregate(last=Max("order"))["last"]
-        form.instance.order = (last or 0) + 1
-        return super().form_valid(form)
-
-
-class ScreenConfigUpdateView(_ConfigPreviewMixin, _UpdateMixin, UpdateView):
-    model = ScreenConfig
-    form_class = ScreenConfigForm
-    noun = "display"
-
-
-class ScreenConfigDeleteView(_DeleteView):
+class ScreenConfigDeleteView(_ScreenDeleteView):
     model = ScreenConfig
     noun = "display"
 
@@ -337,21 +308,14 @@ class ScreenConfigDeleteView(_DeleteView):
         return "TVs and TV groups showing it stop showing it."
 
 
-class ScreenGroupCreateView(_CreateMixin, CreateView):
+class ScreenGroupEditView(_ScreenEditView):
     template_name = "screens/group_form.html"
     model = ScreenGroup
     form_class = ScreenGroupForm
     noun = "TV group"
 
 
-class ScreenGroupUpdateView(_UpdateMixin, UpdateView):
-    template_name = "screens/group_form.html"
-    model = ScreenGroup
-    form_class = ScreenGroupForm
-    noun = "TV group"
-
-
-class ScreenGroupDeleteView(_DeleteView):
+class ScreenGroupDeleteView(_ScreenDeleteView):
     model = ScreenGroup
     noun = "TV group"
 
@@ -359,21 +323,14 @@ class ScreenGroupDeleteView(_DeleteView):
         return "Its TVs leave the group and show their own displays again."
 
 
-class ScreenCreateView(_CreateMixin, CreateView):
+class ScreenEditView(_ScreenEditView):
     model = Screen
     form_class = ScreenForm
     template_name = "screens/tv_form.html"
     noun = "TV"
 
 
-class ScreenUpdateView(_UpdateMixin, UpdateView):
-    model = Screen
-    form_class = ScreenForm
-    template_name = "screens/tv_form.html"
-    noun = "TV"
-
-
-class ScreenDeleteView(_DeleteView):
+class ScreenDeleteView(_ScreenDeleteView):
     model = Screen
     noun = "TV"
 

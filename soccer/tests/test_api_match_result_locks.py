@@ -61,7 +61,6 @@ def _complete(match, reporter, **fields):
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
 class TestRevocationLocks:
     """Real row-lock ordering between the result API and the revoke view."""
 
@@ -114,14 +113,14 @@ class TestRevocationLocks:
 
     def test_revocation_waits_for_an_in_flight_commit(self, submit, match, token, monkeypatch):
         in_commit, release = threading.Event(), threading.Event()
-        real_cas = api_views.commit_match_result_cas
+        real_commit = api_views.commit_result
 
-        def slow_commit(**kwargs):
+        def slow_commit(*args, **kwargs):
             in_commit.set()
             release.wait(timeout=30)
-            return real_cas(**kwargs)
+            return real_commit(*args, **kwargs)
 
-        monkeypatch.setattr(api_views, "commit_match_result_cas", slow_commit)
+        monkeypatch.setattr(api_views, "commit_result", slow_commit)
         # Entered, not returned: the revoke view takes the tournament row first (#213),
         # which the in-flight commit holds, so it waits there rather than on the tokens.
         league_locked = self._signal(
@@ -156,24 +155,22 @@ class TestRevocationLocks:
     ):
         _complete(match, scorer)
         at_propagation, tournament_locked = threading.Event(), threading.Event()
-        real_propagate = api_views.resolve_downstream_placeholders_best_effort
+        real_follow_up = api_views.follow_up
         real_lock = match_edit._lock_league_for_tokens
 
-        def gated_propagate(*args, **kwargs):
+        def gated_follow_up(*args, **kwargs):
             at_propagation.set()
             # Before the fix, revoke can take the tournament while recovery holds
             # the token. With consistent ordering it waits until recovery finishes.
             tournament_locked.wait(timeout=1.5)
-            return real_propagate(*args, **kwargs)
+            return real_follow_up(*args, **kwargs)
 
         def signal_tournament_locked(*args, **kwargs):
             result = real_lock(*args, **kwargs)
             tournament_locked.set()
             return result
 
-        monkeypatch.setattr(
-            api_views, "resolve_downstream_placeholders_best_effort", gated_propagate
-        )
+        monkeypatch.setattr(api_views, "follow_up", gated_follow_up)
         monkeypatch.setattr(match_edit, "_lock_league_for_tokens", signal_tournament_locked)
         host = Client()
         host.force_login(UserFactory(is_superuser=True))

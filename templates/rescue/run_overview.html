@@ -29,7 +29,7 @@
           <td class="stack-actions text-end text-nowrap">
             <button type="submit" class="btn btn-sm btn-outline-secondary" form="round-{{ round.pk }}">Save</button>
             {% if round.run_count %}<button type="button" class="btn btn-sm btn-outline-danger" disabled title="Rounds with runs are not deleted">Delete</button>
-            {% else %}<form method="post" class="d-inline" data-confirm="Delete round {{ round.name }}?" data-confirm-label="Delete" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="delete_round"><input type="hidden" name="round" value="{{ round.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger">Delete</button></form>{% endif %}
+            {% else %}{% post_button "Delete" action="delete_round" round=round.pk confirm="Delete round {{ round.name }}?" danger=True %}{% endif %}
           </td>
           {% endif %}
         </tr>
@@ -119,7 +119,7 @@
   </form>
   {% endif %}
 {% endcard %}
-{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script><script src="{% static 'js/submit_once.js' %}" defer></script>
+{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script>
 {% endif %}
 
 {% card title="Runs" id="runs" flush=True %}

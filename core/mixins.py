@@ -7,7 +7,7 @@ answer tells whether a private tournament exists.
 
 from functools import cached_property
 
-from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -63,11 +63,11 @@ class TournamentScopedMixin:
     def tournament(self) -> Tournament:
         return get_object_or_404(Tournament, slug=self.kwargs.get("slug"))
 
-    def ensure_visible(self, request) -> None:
+    def ensure_visible(self) -> None:
         # By slug, not ``self.tournament``: a missing slug must answer like a private one.
-        visible = tournaments_visible_to(request.user, request)
+        visible = tournaments_visible_to(self.request.user, self.request)
         if not visible.filter(slug=self.kwargs.get("slug")).exists():
-            raise not_shown(request)
+            raise not_shown(self.request)
 
     @cached_property
     def staff(self) -> StaffSnapshot:
@@ -262,7 +262,7 @@ class PublicOrMemberMixin(TournamentScopedMixin):
         """Hook: refuse an unsafe method for a caller who may only read. Default: allow."""
 
     def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)
+        self.ensure_visible()
         page = getattr(request.resolver_match, "view_name", None)
         if page not in PUBLIC_PAGES and (self.public_caller or self.public_in_league):
             raise not_shown(request)
@@ -296,7 +296,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
     required_role = ""
     allow_when_archived = False
 
-    def has_required_role(self, user, tournament) -> bool:
+    def has_required_role(self) -> bool:
         raise NotImplementedError
 
     def permission_denied_message(self) -> str:
@@ -305,10 +305,10 @@ class RoleRequiredMixin(TournamentScopedMixin):
         return role_denied_message(self.required_role, self.tournament)
 
     def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)
+        self.ensure_visible()
         if not request.user.is_authenticated:
             raise SignInRequired
-        if not self.has_required_role(request.user, self.tournament):
+        if not self.has_required_role():
             raise PermissionDenied(self.permission_denied_message())
         if locked := archive_lock(self, request, self.tournament):
             return locked
@@ -316,7 +316,7 @@ class RoleRequiredMixin(TournamentScopedMixin):
 
 
 class LoginRequiredVisibleMixin(RoleRequiredMixin):
-    def has_required_role(self, user, tournament) -> bool:
+    def has_required_role(self) -> bool:
         return True
 
 
@@ -324,12 +324,12 @@ class OwnRecordVisibleMixin(LoginRequiredVisibleMixin):
     """Whoever has a volunteer record at the tournament opens the page, whatever the tournament's
     visibility: a rejected applicant of a private tournament keeps their way to their own data."""
 
-    def ensure_visible(self, request):
-        user = request.user
+    def ensure_visible(self):
+        user = self.request.user
         slug = self.kwargs.get("slug")
         if user.is_authenticated and user.person_records.filter(tournament__slug=slug).exists():
             return
-        super().ensure_visible(request)
+        super().ensure_visible()
 
     def get_context_data(self, **kwargs):
         # The tournament's other pages stay closed to a record holder who cannot see it, so the
@@ -370,7 +370,7 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
     def holds(self, cap: Cap) -> bool:
         return cap in self.staff.caps(self.capability_league(), self.capability_sport)
 
-    def has_required_role(self, user, tournament) -> bool:
+    def has_required_role(self) -> bool:
         return self.holds(self.required_cap(self.request.method))
 
     def permission_denied_message(self) -> str:
@@ -394,3 +394,17 @@ class RegionAdminRequiredMixin(LoginRequiredMixin):
         ):
             raise RegionAdminDenied("Only region admins and site admins can create tournaments.")
         return super().dispatch(request, *args, **kwargs)
+
+
+class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Superusers only: site-wide pages with no tournament in scope."""
+
+    denied_message = "Only site admins can open this page."
+
+    def test_func(self):
+        return self.request.user.is_superuser
+
+    def handle_no_permission(self):
+        if self.request.user.is_authenticated:
+            raise SiteAdminDenied(self.denied_message)
+        return super().handle_no_permission()

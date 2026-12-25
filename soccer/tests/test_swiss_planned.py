@@ -9,15 +9,9 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import StageRound
-from soccer.fixtures import (
-    DELETED_ROW_COUNT_ATTR,
-    NEEDS_SLOT_COUNT_ATTR,
-    FixtureGenerationError,
-    discard_unpaired_rounds,
-    generate_swiss_round,
-    plan_fixtures,
-    previous_round_status,
-)
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures, review_fixtures
+from soccer.fixtures.swiss import discard_unpaired_rounds, previous_round_status
 from soccer.models import STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.schedule import autoplace as scheduling
 from soccer.tests.factories import (
@@ -25,7 +19,7 @@ from soccer.tests.factories import (
     RefereeTeamConflictFactory,
     make_soccer_stage,
 )
-from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, slot_25
+from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, slot_25, with_referees
 from soccer.tests.swiss_fixtures_helpers import _play
 from tests.audit_guard import unlogged_writes
 from tests.facets import run_facets
@@ -48,7 +42,7 @@ def facet_a_planned_swiss_stage_is_placed_before_round_one_is_played_and_pairing
     open_field(tournament, end=datetime.time(18))
     eligible_referee(stage.league)
 
-    round_ = generate_swiss_round(stage)
+    round_ = generate_fixtures(stage).round
 
     # Round one plans the later rounds as pairing-pending rows.
     assert round_.paired_at is not None
@@ -74,7 +68,7 @@ def facet_a_planned_swiss_stage_is_placed_before_round_one_is_played_and_pairing
     )
 
     _play(StageRound.objects.get(stage=stage, index=1))
-    generated = generate_swiss_round(stage)
+    generated = generate_fixtures(stage).round
 
     assert generated.index == 2
     after = _rows(stage, 2)
@@ -94,13 +88,13 @@ def facet_the_top_pairing_takes_the_first_slot_or_the_feature_table():
     featured.feature_table = True
     with unlogged_writes("test data: mark the feature table"):
         featured.save()
-    generate_swiss_round(stage)
-    scheduling.autoplace_stage(stage, n_referees_per_match=0)
+    generate_fixtures(stage)
+    scheduling.autoplace_stage(with_referees(stage, 0))
     _play(StageRound.objects.get(stage=stage, index=1))
     planned = {m.pk: m for m in _rows(stage, 2)}
     in_order = sorted(planned.values(), key=lambda m: (m.scheduled_start, m.field.name))
 
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
 
     top = Match.objects.get(pk=next(m.pk for m in planned.values() if m.field_id == featured.pk))
     assert top.field_id == featured.pk
@@ -115,7 +109,7 @@ def facet_the_top_pairing_takes_the_first_slot_or_the_feature_table():
 
 def facet_a_dropout_deletes_the_surplus_planned_row_and_an_odd_count_makes_a_bye_row():
     stage, _ = _swiss(6)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     entry = stage.entries.order_by("-id").first()
     with unlogged_writes("test data: a team drops out"):
@@ -128,9 +122,9 @@ def facet_a_dropout_deletes_the_surplus_planned_row_and_an_odd_count_makes_a_bye
     ).count()
     before = deletes()
 
-    round_ = generate_swiss_round(stage)
+    written = generate_fixtures(stage)
 
-    assert getattr(round_, DELETED_ROW_COUNT_ATTR) == 1
+    assert len(written.deleted) == 1
     assert not Match.objects.filter(pk=surplus_pk).exists()
     assert deletes() == before + 1
     rows = _rows(stage, 2)
@@ -140,14 +134,14 @@ def facet_a_dropout_deletes_the_surplus_planned_row_and_an_odd_count_makes_a_bye
 
 def facet_missing_planned_rows_are_created_without_a_time_a_lowered_cap_stops_pairing_and_unpaired_rounds_are_discarded():
     stage, _ = _swiss(4)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     _play(StageRound.objects.get(stage=stage, index=1))
     with unlogged_writes("test data: a planned row disappears"):
         _rows(stage, 2)[-1].delete()
 
-    round_ = generate_swiss_round(stage)
+    written = generate_fixtures(stage)
 
-    assert getattr(round_, NEEDS_SLOT_COUNT_ATTR) == 1
+    assert written.needs_slot == 1
     rows = _rows(stage, 2)
     assert len(rows) == 2 and sum(m.scheduled_start is None for m in rows) >= 1
 
@@ -156,7 +150,7 @@ def facet_missing_planned_rows_are_created_without_a_time_a_lowered_cap_stops_pa
         stage.soccer_config.swiss_rounds = 2
         stage.soccer_config.save()
     with pytest.raises(FixtureGenerationError, match="configured maximum"):
-        generate_swiss_round(stage)
+        generate_fixtures(stage)
     assert not StageRound.objects.filter(stage=stage, index=3, paired_at__isnull=False).exists()
 
     # Discarding the unpaired rounds removes them one entry each.
@@ -182,7 +176,7 @@ def facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_
     host_client, league
 ):
     stage, _ = make_soccer_stage(STAGE_TYPE_SWISS, entries=4, league=league, swiss_rounds=3)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     round_three = [m.pk for m in _rows(stage, 3)]
     deletes = lambda: LogEntry.objects.filter(  # noqa: E731
         content_type=ContentType.objects.get_for_model(Match), action=LogEntry.Action.DELETE
@@ -215,7 +209,7 @@ def facet_the_stage_form_deletes_planned_rounds_above_a_lowered_cap_and_pairing_
     )
 
     response = host_client.post(
-        url, {"fingerprint": plan_fixtures(stage).fingerprint()}, follow=True
+        url, {"fingerprint": review_fixtures(stage).proposal.fingerprint()}, follow=True
     )
 
     texts = [str(m) for m in get_messages(response.wsgi_request)]

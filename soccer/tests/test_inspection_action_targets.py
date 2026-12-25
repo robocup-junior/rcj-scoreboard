@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.models import tournament_tz
 from core.tests.factories import TeamFactory
-from inspection.service import clear_open_conditional, tournament_today
+from inspection.service import tournament_today
 from inspection.tests.factories import (
     InspectionFactory,
     LeagueInspectionFactory,
@@ -109,7 +109,7 @@ def facet_explicit_foreign_inspection_cannot_clear_the_current_robot(host_client
 def facet_repeated_clear_of_a_closed_record_does_not_clear_another(host_client, records):
     team, _robot, _matches, inspections = records
 
-    clear_open_conditional(inspections[0], user=None, note="Already cleared")
+    inspections[0].clear("committee", user=None, note="Already cleared")
     response = host_client.post(
         clear_url(team),
         {"robot": 1, "inspection": inspections[0].pk, "clear_note": "Repeated request"},

@@ -7,7 +7,7 @@ import pytest
 from django.urls import reverse
 
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.texts import ensure_mail_texts
+from core.mail.texts import DEFAULTS, ensure_texts
 from core.tests.factories import MailTemplateFactory, TeamFactory
 from tests.helpers import make_caller
 
@@ -22,7 +22,7 @@ def test_template_use_entry_keeps_saved_purpose_and_ordinary_template_control(
     team.contacts.create(email="mentor@example.test", kind="mentor")
     for purpose in ("handin_reminder", ""):
         template = (
-            ensure_mail_texts(tournament)[purpose]
+            ensure_texts(tournament, DEFAULTS)[purpose]
             if purpose
             else MailTemplateFactory(
                 tournament=tournament,

@@ -8,10 +8,11 @@ from django.utils import timezone
 from core.models import StageEntry
 from core.setup import wizard
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, UserFactory
-from soccer.fixtures import generate_fixtures
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import Match
 from soccer.services import advance, auto_seed, stage_source
 from soccer.stages import series
+from soccer.stages.intake import snake_groups
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from soccer.tests.stage_series_helpers import _groups, _teams
 from tests.facets import run_facets
@@ -191,7 +192,7 @@ def facet_a_series_with_teams_deals_generates_and_enters(league):
     swiss = swiss_league.stages.get()
     assert result.generated == ["Swiss"]
     assert Match.objects.filter(stage=swiss).count() >= 3  # round 1, and the rounds ahead
-    assert swiss.soccer_config.swiss_rounds == series.suggested_rounds(6)
+    assert swiss.soccer_config.swiss_rounds == 4
 
     # A plain stage keeps every team ungrouped and feeds the best of them to the final.
     plain = _other_league(league, "PS")
@@ -411,7 +412,7 @@ def facet_a_knockout_reads_no_intake_or_count_from_the_page():
 def facet_the_tick_belongs_to_the_rows_that_play_a_final():
     ko = series.KNOCKOUT
     shown = {
-        size: series.shows_third(series.Row(name="K", kind=ko, size=size))
+        size: series.plays_final(series.Row(name="K", kind=ko, size=size))
         for size in ("2", "round:4", "round:8", "round:16", "page_playoff", "4", "8")
     }
     assert shown == {
@@ -423,7 +424,7 @@ def facet_the_tick_belongs_to_the_rows_that_play_a_final():
         "4": True,
         "8": True,
     }
-    assert not series.shows_third(series.Row(name="A", kind=series.SWISS))
+    assert not series.plays_final(series.Row(name="A", kind=series.SWISS))
     # Never ticked on a single round, whatever was posted; on by default on a bracket, off on a
     # plain Final.
     assert not series.third_for(series.Row(name="K", kind=ko, size="round:4", third=True))
@@ -526,7 +527,7 @@ def facet_existing_consolation_keeps_its_source_and_full_place_range(league, lef
             "n": row.n,
         }.items()
     }
-    result = series.apply_series(league, series.parse_rows(posted, "SR"), with_teams=False)
+    result = series.apply_series(league, series.parse_rows(posted, "SR"))
     config.refresh_from_db()
     assert (
         config.seed_source_stage_id,
@@ -545,7 +546,6 @@ def facet_a_source_chosen_on_the_stage_page_survives_adding_a_stage(league):
             series.Row(name="Pools 2", kind=series.GROUPS, groups=4, intake=series.BEST_N, n=16),
             series.Row(name="Playoff", kind=series.ROUND_ROBIN, intake=series.GROUP_TOP, n=2),
         ],
-        with_teams=False,
     )
     pools, _, playoff = league.stages.order_by("order")
     # The stage page points the playoff at the first pools: the top 2 of its 2 groups.
@@ -553,7 +553,7 @@ def facet_a_source_chosen_on_the_stage_page_survives_adding_a_stage(league):
     config.seed_source_stage, config.takes_to_place = pools, 4
     config.save()
     rows = [*series.rows_for(league), series.Row(name="Final", kind=series.KNOCKOUT, size="2")]
-    result = series.apply_series(league, rows, with_teams=False)
+    result = series.apply_series(league, rows)
     config.refresh_from_db()
     assert (config.seed_source_stage_id, config.takes_to_place) == (pools.pk, 4)
     (final,) = result.created
@@ -573,8 +573,8 @@ def facet_advancing_to_groups_deals_receiving_entries_before_generating_fixtures
     finish_by_seed(source)
     result = auto_seed.auto_seed_from_source(target)
     actual = list(target.entries.order_by("seed").values_list("team__seed", "group"))
-    assert actual == series.snake_groups(list(range(1, 7)), 2)
-    assert len(result.entries) == 6
+    assert actual == snake_groups(list(range(1, 7)), 2)
+    assert len(result) == 6
     generate_fixtures(target)
     assert target.matches.count() == 6
     assert set(target.matches.values_list("group", flat=True)) == {1, 2}
@@ -618,8 +618,8 @@ def facet_group_source_preview_seeding_and_order_follow_receiving_intake(
     assert [row.team.pk for row in plan.suggested] == expected
     assert stage_source.expected_team_ids(target)[0] == set(expected)
     result = auto_seed.auto_seed_from_source(target)
-    assert [entry.team_id for entry in result.entries] == expected
-    assert advance.ranked_order(target, list(reversed(result.entries))) == expected
+    assert [entry.team_id for entry in result] == expected
+    assert advance.ranked_order(target, list(reversed(result))) == expected
     assert not stage_source.source_status(target).notice
 
 

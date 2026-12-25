@@ -309,14 +309,14 @@ def document_of(league, key):
 
 def tournament_type(tournament, key):
     """The tournament's copy of the site type ``key`` (made on first use)."""
+    from documents.library import LIBRARY
     from documents.models import DocumentType
-    from documents.types import copy_to_tournament
 
     name = SITE_KINDS[key].name
     existing = DocumentType.objects.filter(tournament=tournament, name=name).first()
     if existing:
         return existing
-    return copy_to_tournament([site_type(key)], tournament)[0]
+    return LIBRARY.copy(site_type(key), tournament)
 
 
 def item_pk(league, key):
@@ -332,7 +332,9 @@ def add_document(league, type=None, name=None, *, deadline=None):
     from documents.rubric import sync_review_blocks
     from documents.types import new_document
 
-    document = new_document(league, type, name, deadline=deadline)
+    document = new_document(league, type, name)
+    if deadline is not None:
+        document.default_deadline = deadline
     document.save()
     if type is not None and type.rubric:
         sync_review_blocks(document, deepcopy(type.rubric))

@@ -2,7 +2,7 @@
 
 Phase 1 only points there: ``settings.SLOT_MANAGER_URL`` (empty until the slot manager is
 online) is the link, and no slot manager API is called. Such a tournament serves no join links:
-the pages that manage them and the codes that open them answer with a notice (Ruling BA), and the
+the pages that manage them and the codes that open them answer with a notice, and the
 links themselves are never changed, so switching back to "Entered here" makes them work again.
 """
 
@@ -16,7 +16,7 @@ def slot_manager_url() -> str:
     return settings.SLOT_MANAGER_URL
 
 
-def slot_manager_notice(request, tournament, *, title, text, status=200):
+def slot_manager_notice(request, tournament, *, title, text):
     """The short page that points a tournament's people to the slot manager."""
     return render(
         request,
@@ -27,14 +27,13 @@ def slot_manager_notice(request, tournament, *, title, text, status=200):
             "notice_title": title,
             "notice_text": text,
         },
-        status=status,
     )
 
 
 class SlotManagerNoticeMixin:
     """For the Volunteer applications pages: a tournament whose volunteers apply in the slot
     manager answers with a short notice instead, once no application from before waits
-    (Ruling AV: those stay decidable here). Place it after the access mixin, so the caller's
+    (those stay decidable here). Place it after the access mixin, so the caller's
     access is checked first."""
 
     def dispatch(self, request, *args, **kwargs):

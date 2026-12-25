@@ -36,7 +36,7 @@
     followers told.
   </p>
   {% if tournament_changes_count %}
-    <div class="alert alert-warning" role="status" data-unpublished-changes>
+    <div class="alert alert-warning" role="status">
       <strong>{{ tournament_changes_count }} match{{ tournament_changes_count|pluralize:"es" }} {{ tournament_changes_count|pluralize:"has,have" }} changes not published</strong>{% if tournament_changes_count != changes_count %} ({{ changes_count }} in this stage){% endif %}.
     </div>
   {% endif %}

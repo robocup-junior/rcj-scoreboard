@@ -9,7 +9,7 @@ from core.tests.factories import (
     StageFactory,
     TournamentFactory,
 )
-from soccer.fixtures import generate_fixtures
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 from tests.audit_guard import unlogged_writes
@@ -29,7 +29,7 @@ def _stage(league, order, stage_type=STAGE_TYPE_ROUND_ROBIN, *, groups=(None,), 
 
 def _swiss_round(stage):
     """Draw the next Swiss round and play it, so the round after can be drawn."""
-    round_ = generate_fixtures(stage)
+    round_ = generate_fixtures(stage).round
     for match in round_.matches.filter(is_bye=False):
         report_match(match, 2, 1)
 

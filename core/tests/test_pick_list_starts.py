@@ -6,9 +6,9 @@ objects starts empty, so an untouched submit says "required" instead of guessing
 
 import pytest
 
-from core.forms.stage import StageEntryForm
 from core.forms.tournament import TournamentCreateForm
 from core.tests.factories import TeamFactory, UserFactory
+from soccer.stages.forms import StageEntryForm
 from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db

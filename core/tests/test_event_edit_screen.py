@@ -10,7 +10,7 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 from django.utils import timezone
 
-from core import audience as aud
+from core.audience import Audience, Directory, effective
 from core.fields.locations import room
 from core.models import ReminderRule, TeamEvent
 from core.notifications import reminders
@@ -35,7 +35,9 @@ def briefing(tournament):
     TeamFactory(league=league)
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     start = datetime.datetime.combine(tournament.start_date, datetime.time(8, 15), tzinfo=tz)
-    audience = aud.from_values([f"l:teams:{league.pk}", "s:referees:soccer"], tournament)
+    audience = Audience.from_values(
+        [f"l:teams:{league.pk}", "s:referees:soccer"], Directory(tournament)
+    )
     event = save_team_event(
         tournament,
         {
@@ -57,7 +59,7 @@ def post(client, tournament, event, **extra):
         "kind": event.kind,
         "starts_at": local(tournament, 8, 15),
         "ends_at": local(tournament, 8, 45),
-        "audience": aud.to_values(event.audience),
+        "audience": Audience.from_json(event.audience).to_values(),
         "public_present": "1",
         "scheduling": event.scheduling,
         **extra,
@@ -128,7 +130,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
         url("event_probe", tournament),
         json.dumps(
             {
-                "audience": aud.to_values(briefing.audience),
+                "audience": Audience.from_json(briefing.audience).to_values(),
                 "kind": "briefing",
                 "exclude_event": briefing.pk,
                 "items": [
@@ -152,7 +154,7 @@ def test_the_edit_screen_from_draft_to_published_changed_and_discarded(
             "kind": "other",
             "starts_at": briefing.starts_at + datetime.timedelta(hours=5),
             "ends_at": briefing.ends_at + datetime.timedelta(hours=5),
-            "audience": briefing.audience,
+            "audience": effective(briefing),
         },
         confirm=True,
     )
@@ -269,7 +271,10 @@ def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     )
     assert response.status_code == 302
     rule = ReminderRule.objects.get(tournament=tournament, item_key=key)
-    assert reminders._before(rule.reminders) == [120] and len(reminders._at(rule.reminders)) == 1
+    assert (
+        reminders.befores(rule.reminders) == [120]
+        and len(reminders.fixed_times(rule.reminders)) == 1
+    )
     page = host_client.get(edit)
     html = page.content.decode()
     assert "2 hours" in html or "2 h" in html
@@ -302,4 +307,4 @@ def test_the_reminders_on_the_edit_screen(host_client, tournament, briefing):
     assert response.context["reminder_token"] == page.context["reminder_token"]
     rule.refresh_from_db()
     briefing.refresh_from_db()
-    assert reminders._before(rule.reminders) == [23] and briefing.name == "Referee briefing"
+    assert reminders.befores(rule.reminders) == [23] and briefing.name == "Referee briefing"

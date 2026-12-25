@@ -1,4 +1,4 @@
-"""Write-time tags on tournament audit entries (#399, D-ACT-2).
+"""Write-time tags on tournament audit entries.
 
 Every tournament entry gets, next to its ``tournament_id``:
 
@@ -11,8 +11,9 @@ Every tournament entry gets, next to its ``tournament_id``:
 
 The Activity page filters on these keys, so entries about deleted objects still filter.
 
-``TAGS`` declares, per audit-scoped model, the paths from a row to the ids it involves. A
-path is Django-style (``stage__league_id``); a hop through a reverse or many-to-many relation
+What a model involves follows from its foreign keys (``_derived``); a registration passes a
+``Tags`` for what they do not say. Both are paths from a row to the ids it involves. A path is
+Django-style (``stage__league_id``); a hop through a reverse or many-to-many relation
 (``match_referees__referee_id``) yields a list. ``involvement`` is a pure function of the
 values found at those paths, and ``classify`` and ``source_of`` are pure functions of an
 entry's own data, so a backfill can feed them recorded values instead of live rows.
@@ -22,7 +23,8 @@ Kept free of ``core.activity.audit`` imports: ``core.activity.audit`` stamps the
 
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cache
 from typing import Any
 
 from django.apps import apps
@@ -34,13 +36,11 @@ from django.utils.module_loading import import_string
 TAG_VERSION = 2
 
 GAMEPLAY, SETUP, ACCESS = "gameplay", "setup", "access"
-CATEGORIES = (GAMEPLAY, SETUP, ACCESS)
 #: The context of an action, for the models whose category depends on it (``Tags.contextual``).
 CONTEXTS = (GAMEPLAY, SETUP)
 
 #: Where a write came from. A marker may name one; otherwise ``source_of`` derives it.
-#: ``portal`` is reserved for writes made through a team or volunteer portal link; nothing
-#: sets it yet.
+#: ``portal`` marks writes made through the team portal.
 SOURCES = ("web", "referee_app", "import", "cli", "portal", "system", "ical")
 
 #: Named events. A marker may name one (``match_reopen`` does); otherwise ``classify``
@@ -89,15 +89,16 @@ CREATE, UPDATE, DELETE = 0, 1, 2
 
 @dataclass(frozen=True)
 class Tags:
-    """How one model's entries are tagged.
+    """How one model's entries are tagged, passed where the model is registered.
 
-    Each id field lists paths from the row to ids of that kind. ``on_update`` names paths
-    read only for update entries (they cost a query; a fresh row has nothing there yet and a
-    deleted one logs its own children). ``links`` maps a logged many-to-many field to the id
-    key its added or removed members join (a field's removed league is still involved).
-    ``none`` says why a model involves nothing; it is required when no path is declared.
+    Each id field lists paths from the row to ids of that kind; one left out (``None``) is
+    derived from the model's foreign keys (``_derived``), and ``()`` says "none" on purpose. A
+    path that starts at a list of the row itself (``leagues__id``) is read only for update
+    entries: it costs a query, a fresh row has nothing there yet, and a deleted one logs its
+    own children. The members a many-to-many entry adds or removes join such a path's ids (a
+    field's removed league is still involved).
 
-    Context (#399, 2026-10-29): ``contextual`` models take their category from the entry's
+    ``contextual`` models take their category from the entry's
     ``context`` marker (``gameplay`` or ``setup``) when it has one, else ``category``.
     ``write_context`` names a function (``module.path:name``) that derives ``context`` and
     ``context_match`` (the match an action happened during) from the row at write time; an
@@ -106,29 +107,18 @@ class Tags:
     points at and the id keys to read there, so a detach still shows for the old team.
     """
 
-    category: str
-    leagues: tuple[str, ...] = ()
-    teams: tuple[str, ...] = ()
-    referees: tuple[str, ...] = ()
-    fields: tuple[str, ...] = ()
+    category: str = SETUP
+    leagues: tuple[str, ...] | None = None
+    teams: tuple[str, ...] | None = None
+    referees: tuple[str, ...] | None = None
+    fields: tuple[str, ...] | None = None
     match: str | None = None
     match_code: str | None = None
-    on_update: frozenset[str] = frozenset()
-    links: Mapping[str, str] = field(default_factory=dict)
-    none: str = ""
     contextual: bool = False
     write_context: str | None = None
     replaced: Mapping[str, tuple[str, Mapping[str, str]]] = field(default_factory=dict)
-
-    def __post_init__(self):
-        if self.category not in CATEGORIES:
-            raise ValueError(f"unknown category {self.category!r}")
-        if not self.paths(UPDATE) and not self.none.strip():
-            raise ValueError("a model that involves nothing must say why (none=...)")
-        if self.paths(UPDATE) and self.none:
-            raise ValueError("none= is for models that declare no path")
-        if not self.on_update <= set(self.paths(UPDATE)):
-            raise ValueError("on_update names a path the model does not declare")
+    #: The row's own to-many relations (``leagues``, ``match_referees``), set by ``tags_for``.
+    lists: frozenset[str] = frozenset()
 
     def by_key(self) -> dict[str, tuple[str, ...]]:
         return {
@@ -143,263 +133,66 @@ class Tags:
         found = [p for paths in self.by_key().values() for p in paths]
         found += [p for p in (self.match, self.match_code) if p]
         if action != UPDATE:
-            found = [p for p in found if p not in self.on_update]
+            found = [p for p in found if p.split("__")[0] not in self.lists]
         return list(dict.fromkeys(found))
 
 
-def _none(category: str, reason: str) -> Tags:
-    return Tags(category, none=reason)
+#: Model label -> its scope path (``core.activity.audit.audit_scope``) and declared tags.
+_DECLARED: dict[str, tuple[str, Tags]] = {}
 
-
-_MATCH = {
-    "leagues": ("match__stage__league_id",),
-    "teams": ("match__home_team_id", "match__away_team_id"),
-    "match": "match_id",
-    "match_code": "match__code",
-}
-
-#: Model label -> its tags. ``core.tests.test_activity_tags`` requires one per scoped model.
-TAGS: dict[str, Tags] = {
-    # Tournament setup; its archive and unarchive entries are access (``classify``).
-    "core.Tournament": _none(SETUP, "the tournament itself, not one league of it"),
-    "core.StandingsTemplate": _none(SETUP, "one standings sheet serves the whole tournament"),
-    "core.FieldType": _none(SETUP, "field type definitions apply tournament-wide"),
-    "core.League": Tags(SETUP, leagues=("pk",)),
-    "core.Stage": Tags(SETUP, leagues=("league_id",)),
-    "core.StageRound": Tags(GAMEPLAY, leagues=("stage__league_id",)),
-    "core.PlaceOverride": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
-    "core.QualifyOverride": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
-    "core.StageEntry": Tags(SETUP, leagues=("stage__league_id",), teams=("team_id",)),
-    "core.Team": Tags(SETUP, leagues=("league_id",), teams=("pk",)),
-    "core.TeamContact": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    # Rotating or revoking a team link concerns that team; the whole-event link has neither.
-    "core.CalendarExportLink": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
-    "core.Field": Tags(
-        SETUP,
-        leagues=("leagues__id",),
-        fields=("pk",),
-        on_update=frozenset({"leagues__id"}),
-        links={"leagues": "league_ids"},
-    ),
-    "core.JoinLink": _none(ACCESS, "a join link is tournament-wide"),
-    "core.NotificationOptIn": _none(SETUP, "consent is keyed by address, not by team"),
-    "core.OutboundEmail": Tags(SETUP, teams=("team_id",)),
-    "core.Mailing": _none(SETUP, "a composed send is about its recipients' rule, not one team"),
-    "core.MailTemplate": _none(SETUP, "a message text is kept for the tournament, not one league"),
-    "core.TeamFollow": Tags(SETUP, teams=("team_id",)),
-    "core.NotificationSettings": _none(SETUP, "notification switches are tournament-wide"),
-    # Planning rows (#435). Their links are set after the insert, so a new event names its
-    # leagues, teams and fields through the link entries, as a field does; its staff through
-    # their own seat rows (core.TeamEventReferee / TeamEventUser).
-    "core.TeamEvent": Tags(
-        SETUP,
-        leagues=("leagues__id",),
-        teams=("teams__id",),
-        referees=("staff_referees__id",),
-        fields=("fields__id",),
-        on_update=frozenset({"leagues__id", "teams__id", "staff_referees__id", "fields__id"}),
-        links={
-            "leagues": "league_ids",
-            "teams": "team_ids",
-            "fields": "field_ids",
-        },
-    ),
-    # A rule is tournament-wide, or narrowed to a league or a team (both null when wider).
-    "core.ReminderRule": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
-    "core.ContactKind": _none(SETUP, "a kind of team contact is tournament-wide"),
-    "core.BadgeKind": _none(SETUP, "a kind of badge is tournament-wide"),
-    "core.CustomBadge": _none(SETUP, "a badge for someone without a role is tournament-wide"),
-    "core.BadgeLayout": _none(SETUP, "the badge size is tournament-wide"),
-    "core.EventCategory": _none(SETUP, "a category of calendar items is tournament-wide"),
-    # A person's seat on a calendar item (created, role changed, removed): the record of who
-    # runs it, as a match referee row is for a match.
-    "core.TeamEventReferee": Tags(
-        SETUP, leagues=("teamevent__leagues__id",), referees=("referee_id",)
-    ),
-    "core.TeamEventUser": Tags(SETUP, leagues=("teamevent__leagues__id",)),
-    "core.TournamentMembership": _none(ACCESS, "an organizer of the whole tournament"),
-    "core.Person": _none(SETUP, "people are tournament-wide"),
-    "core.ApplicationMarker": _none(SETUP, "what stays of a deleted application"),
-    "core.CheckinPoint": _none(
-        SETUP, "a check-in point is tournament-wide, or one of the site's defaults"
-    ),
-    "core.Checkin": Tags(SETUP, referees=("person__referee__pk",)),
-    "core.VoucherIssue": _none(SETUP, "a food voucher is for the whole tournament"),
-    "core.RegistrationCase": Tags(SETUP, referees=("person__referee__pk",)),
-    "core.AccommodationBlock": _none(SETUP, "a block of beds is tournament-wide"),
-    "core.AccommodationRequest": Tags(SETUP, referees=("person__referee__pk",)),
-    "core.ProofFile": Tags(SETUP, referees=("request__person__referee__pk",)),
-    "core.Role": Tags(SETUP, leagues=("league_id",)),  # league is null for a tournament-wide role
-    "core.Qualification": _none(SETUP, "a qualification is tournament-wide"),
-    "core.PersonQualification": _none(SETUP, "people are tournament-wide"),
-    "core.RoleRequirement": Tags(SETUP, leagues=("role__league_id",)),
-    "core.VolunteerEvent": _none(SETUP, "volunteer setup"),
-    "core.PersonAvailability": Tags(SETUP, referees=("person__referee__pk",)),
-    "core.RoleAssignment": _none(ACCESS, "a role a person holds; its role may carry permissions"),
-    "core.ApplicationDecision": _none(SETUP, "a decision on one application"),
-    "core.PersonComment": _none(SETUP, "a comment on one application"),
-    "core.ApplicationDraft": _none(SETUP, "a partly filled application"),
-    "core.ApprovalGroup": _none(ACCESS, "an approver or junior execs group is tournament-wide"),
-    "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver or junior execs group"),
-    "core.PrivacyNotice": _none(SETUP, "a privacy notice text is for the whole tournament"),
-    "core.Enquiry": _none(SETUP, "a question to the tournament"),
-    "core.EnquiryMessage": _none(SETUP, "a message of one enquiry"),
-    "core.EnquiryMailbox": _none(SETUP, "the mailbox the tournament reads for enquiries"),
-    "core.TodoDismissal": _none(SETUP, "the to-do list is shared by the whole tournament"),
-    "core.Screen": _none(SETUP, "a TV at the venue; its displays may show any league"),
-    "core.ScreenGroup": _none(SETUP, "a TV group: TVs that show the same pages, tournament-wide"),
-    "core.ScreenConfig": _none(SETUP, "a display, usually across several leagues"),
-    "core.HiddenReadyDisplay": _none(
-        SETUP, "a ready-made display taken off the public page; room doors span every league"
-    ),
-    "soccer.Match": Tags(
-        GAMEPLAY,
-        leagues=("stage__league_id",),
-        teams=("home_team_id", "away_team_id"),
-        # Q3 of the plan: a result or reschedule involves the referees assigned then.
-        referees=("match_referees__referee_id",),
-        fields=("field_id",),
-        match="pk",
-        match_code="code",
-        on_update=frozenset({"match_referees__referee_id"}),
-    ),
-    "soccer.MatchNoteReview": Tags(GAMEPLAY, **_MATCH),
-    "soccer.MatchReferee": Tags(
-        GAMEPLAY,
-        **_MATCH,
-        referees=("referee_id",),
-        fields=("match__field_id",),
-    ),
-    "soccer.MatchCapabilityToken": Tags(ACCESS, **_MATCH),
-    "soccer.ScheduleTemplate": _none(SETUP, "tournament-wide schedule defaults"),
-    "soccer.LeagueScheduleOverrides": Tags(SETUP, leagues=("league_id",)),
-    "inspection.LeagueInspection": Tags(SETUP, leagues=("league_id",)),
-    "soccer.SoccerStageConfig": Tags(SETUP, leagues=("stage__league_id",)),
-    "soccer.FieldAvailability": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
-    "soccer.FieldHoursDay": Tags(SETUP, leagues=("field__leagues__id",), fields=("field_id",)),
-    "soccer.Referee": Tags(SETUP, referees=("pk",)),
-    "soccer.RefereePlanSettings": _none(SETUP, "planner weights are tournament-wide"),
-    "soccer.RefereeLeagueEligibility": Tags(
-        SETUP, leagues=("league_id",), referees=("referee_id",)
-    ),
-    "soccer.RefereeTeamConflict": Tags(
-        SETUP, leagues=("team__league_id",), teams=("team_id",), referees=("referee_id",)
-    ),
-    # Context decides the category (#399, 2026-10-29). A robot is setup unless a marker says
-    # the write came from a game (the referee app or API); an inspection is gameplay on a
-    # tournament day or for a match, else setup. Teams and the match always stay on the line,
-    # so filtering for either shows it whatever its category.
-    "inspection.Robot": Tags(
-        SETUP, leagues=("team__league_id",), teams=("team_id",), contextual=True
-    ),
-    "inspection.Photo": Tags(
-        SETUP,
-        leagues=("robot__team__league_id", "team__league_id"),
-        teams=("robot__team_id", "team_id"),
-        contextual=True,
-        write_context="inspection.activity_context:photo_context",
-    ),
-    "inspection.Inspection": Tags(
-        GAMEPLAY,
-        leagues=("robot__team__league_id",),
-        teams=("robot__team_id",),
-        contextual=True,
-        write_context="inspection.activity_context:inspection_context",
-    ),
-    "inspection.InspectionResult": Tags(
-        GAMEPLAY,
-        leagues=("inspection__robot__team__league_id",),
-        teams=("inspection__robot__team_id",),
-        contextual=True,
-        write_context="inspection.activity_context:result_context",
-    ),
-    # A module is setup, but one assigned or replaced during a game also involves the match.
-    "soccer.Module": Tags(
-        SETUP,
-        leagues=("robot__team__league_id",),
-        teams=("robot__team_id",),
-        write_context="soccer.activity_context:module_context",
-        replaced={
-            "robot": ("inspection.Robot", {"team_ids": "team_id", "league_ids": "team__league_id"})
-        },
-    ),
-    "inspection.InspectionCondition": Tags(
-        GAMEPLAY,
-        leagues=("inspection__robot__team__league_id",),
-        teams=("inspection__robot__team_id",),
-        contextual=True,
-        write_context="inspection.activity_context:condition_context",
-    ),
-    "inspection.InspectionPoint": Tags(SETUP, leagues=("league_id",)),
-    "inspection.ChecklistTemplate": _none(
-        SETUP, "a checklist is shared by the leagues that pick it, or by the site library"
-    ),
-    "inspection.ChecklistItem": _none(SETUP, "an item of a shared checklist"),
-    "inspection.ChecklistVersion": _none(SETUP, "a recorded snapshot of a checklist"),
-    "rescue.RescueRound": Tags(SETUP, leagues=("stage__league_id",)),
-    "rescue.RescueRuleSet": _none(SETUP, "a rule set is shared by the stages that score with it"),
-    "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
-    "rescue.RescueElementType": Tags(SETUP, leagues=("stage__league_id",)),
-    "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
-    "rescue.RescueTileDesign": Tags(SETUP, leagues=("stage__league_id",)),
-    "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
-    "rescue.RescueRunCounter": Tags(GAMEPLAY, leagues=("stage__league_id",)),
-    "rescue.RescueRun": Tags(GAMEPLAY, leagues=("stage__league_id",), teams=("team_id",)),
-    "rescue.RunPerson": Tags(
-        GAMEPLAY,
-        leagues=("run__stage__league_id",),
-        teams=("run__team_id",),
-        fields=("run__field_id",),
-    ),
-    "rescue.RunNoteReview": Tags(
-        GAMEPLAY,
-        leagues=("run__stage__league_id",),
-        teams=("team_id",),
-        fields=("run__field_id",),
-    ),
-    "rescue.RescuePublishing": Tags(SETUP, leagues=("league_id",)),
-    "rescue.RescuePublishedRound": Tags(SETUP, leagues=("stage__league_id",)),
-    "rescue.RescueOverallOverride": Tags(GAMEPLAY, leagues=("league_id",), teams=("team_id",)),
-    "soccer.AwardScore": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    "documents.Document": Tags(SETUP, leagues=("league_id",)),
-    "documents.Submission": Tags(SETUP, leagues=("team__league_id",), teams=("team_id",)),
-    "documents.SubmissionFile": Tags(
-        SETUP, leagues=("submission__team__league_id",), teams=("submission__team_id",)
-    ),
-    "documents.Reviewer": Tags(ACCESS, leagues=("league_id",)),
-    "documents.Review": Tags(
-        SETUP, leagues=("submission__team__league_id",), teams=("submission__team_id",)
-    ),
-    "documents.ReviewBlock": Tags(SETUP, leagues=("document__league_id",)),
-    "documents.ReviewQuestion": Tags(SETUP, leagues=("review_block__document__league_id",)),
-    "documents.ReviewOffer": Tags(SETUP, leagues=("document__league_id",)),
-    "documents.ReviewAssignment": Tags(
-        ACCESS, leagues=("review_block__document__league_id",), teams=("team_id",)
-    ),
-    "documents.CabinetFile": Tags(SETUP, leagues=("league_id",), teams=("team_id",)),
-    "documents.DocumentSettings": _none(SETUP, "a tournament-wide setting"),
-    "documents.RankingSettings": Tags(SETUP, leagues=("league_id",)),
-    "documents.DocumentType": _none(
-        SETUP, "a template is offered to every league of its audience, or is the site library"
-    ),
-    "documents.ScoringGraph": _none(
-        SETUP, "a graph is shared by the documents, interviews and leagues that score with it"
-    ),
-    "interviews.InterviewTemplate": _none(
-        SETUP, "a template is offered to every league of its sport, or is the site library"
-    ),
-    "interviews.Interview": Tags(SETUP, leagues=("league_id",)),
-    "interviews.InterviewBlock": Tags(SETUP, leagues=("interview__league_id",)),
-    "interviews.InterviewQuestion": Tags(SETUP, leagues=("review_block__interview__league_id",)),
-    "interviews.InterviewAssignment": Tags(
-        ACCESS, leagues=("interview__league_id",), teams=("team_id",)
-    ),
-    "interviews.InterviewScore": Tags(SETUP, leagues=("interview__league_id",), teams=("team_id",)),
+#: The models whose ids an entry involves, and the ``Tags`` field that lists them.
+_INVOLVED = {
+    "core.League": "leagues",
+    "core.Team": "teams",
+    "soccer.Referee": "referees",
+    "core.Field": "fields",
 }
 
 
-def tags_for(model: type[Model]) -> Tags | None:
-    return TAGS.get(model._meta.label)
+def declare_tags(model: type[Model], scope: str, tags: Tags) -> None:
+    _DECLARED[model._meta.label] = (scope, tags)
+
+
+@cache
+def tags_for(label: str) -> Tags | None:
+    """The tags of the ``label`` model; ``None`` when it is not audited in a tournament.
+
+    Asked for after the app registry is ready: a derived path follows foreign keys."""
+    if label not in _DECLARED:
+        return None
+    scope, declared = _DECLARED[label]
+    model = apps.get_model(label)
+    derived = {
+        name: paths
+        for name, paths in _derived(model, scope).items()
+        if getattr(declared, name) is None
+    }
+    lists = {f.name for f in model._meta.get_fields() if f.one_to_many or f.many_to_many}
+    return replace(declared, **derived, lists=frozenset(lists))
+
+
+def _derived(model: type[Model], scope: str) -> dict[str, tuple[str, ...]]:
+    """The leagues, teams, referees and fields ``model``'s foreign keys lead to: the row
+    itself, those on the ``scope`` path to its tournament, and those it points at. A row with
+    a team and no league of its own takes the team's league."""
+    found: dict[str, dict[str, None]] = {name: {} for name in _INVOLVED.values()}
+
+    def add(target, path):
+        if name := _INVOLVED.get(target._meta.label):
+            found[name][path] = None
+
+    add(model, "pk")
+    target, hops = model, () if scope == "self" else scope.split("__")
+    for depth, hop in enumerate(hops, 1):
+        target = target._meta.get_field(hop).related_model
+        add(target, "__".join(hops[:depth]) + "_id")
+    for key in model._meta.concrete_fields:
+        if key.is_relation:
+            add(key.related_model, key.attname)
+    leagues = found["leagues"] or [
+        f"{team.removesuffix('_id')}__league_id" for team in found["teams"]
+    ]
+    return {**{name: tuple(paths) for name, paths in found.items()}, "leagues": tuple(leagues)}
 
 
 # --- Reading values from a live row (write time) ---------------------------------------
@@ -429,7 +222,7 @@ def read_path(obj: Model, path: str) -> Any:
 
 def involves_of(obj: Model, action: int) -> dict | None:
     """``obj``'s ``involves`` for an entry of ``action``; ``None`` for an untagged model."""
-    tags = tags_for(type(obj))
+    tags = tags_for(obj._meta.label)
     if tags is None:
         return None
     return involvement(tags, {path: read_path(obj, path) for path in tags.paths(action)})
@@ -441,15 +234,13 @@ def prefetched_tags(objs: list[Model], action: int):
     ``action`` (one query, not one per row), and drop those caches again afterwards: a
     caller's later ``match.match_referees.all()`` must not read a stale list."""
     models = {type(obj) for obj in objs}
-    tags = tags_for(next(iter(models))) if len(objs) > 1 and len(models) == 1 else None
-    names = []
-    if tags is not None:
-        relations = {f.name: f for f in type(objs[0])._meta.get_fields()}
-        for head in dict.fromkeys(path.split("__")[0] for path in tags.paths(action)):
-            relation = relations.get(head)  # None for "pk" or an attname ("league_id")
-            many = relation is not None and (relation.one_to_many or relation.many_to_many)
-            if many and not all(_prefetched(obj, head) for obj in objs):
-                names.append(head)
+    tags = tags_for(objs[0]._meta.label) if len(objs) > 1 and len(models) == 1 else None
+    heads = dict.fromkeys(path.split("__")[0] for path in tags.paths(action)) if tags else ()
+    names = [
+        head
+        for head in heads
+        if head in tags.lists and not all(_prefetched(obj, head) for obj in objs)
+    ]
     # Only the rows this call prefetches for are cleaned up again: a caller's own prefetch
     # on some rows stays.
     fresh = [(obj, name) for name in names for obj in objs if not _prefetched(obj, name)]
@@ -468,12 +259,10 @@ def _prefetched(obj: Model, name: str) -> bool:
 
 def link_involves(obj: Model, field_name: str, pks: Iterable, involves: dict) -> dict:
     """``involves`` for a many-to-many entry on ``obj.<field_name>`` changing ``pks``."""
-    tags = tags_for(type(obj))
-    key = tags.links.get(field_name) if tags else None
-    if key is None:
-        return involves
-    ids = sorted(set(involves.get(key, [])) | set(_ids(pks)))
-    return {**involves, key: ids} if ids else involves
+    joined = tags_for(obj._meta.label).by_key().items()
+    return merge_involves(
+        involves, {key: _ids(pks) for key, paths in joined if f"{field_name}__id" in paths}
+    )
 
 
 # --- Pure rules (shared with the backfill) ---------------------------------------------
@@ -593,7 +382,7 @@ def classify(
     the rules; an access event makes the entry an access entry. ``context`` (``gameplay`` or
     ``setup``) sets the category of a ``contextual`` model; elsewhere it is ignored.
     """
-    tags = TAGS.get(label)
+    tags = tags_for(label)
     category = tags.category if tags else SETUP
     if tags and tags.contextual and context in CONTEXTS:
         category = context
@@ -618,15 +407,12 @@ def source_of(data: Mapping, *, web: bool) -> str:
 
 
 def check_markers(data: Mapping) -> None:
-    """Refuse a ``source`` or ``event`` marker that is not one of the known names."""
+    """Refuse a ``source``, ``event`` or ``context`` marker that is not one of the known names,
+    and a ``context_match`` of the wrong shape."""
     if "source" in data and data["source"] not in SOURCES:
         raise ValueError(f"unknown audit source {data['source']!r}; one of {SOURCES}")
     if "event" in data and data["event"] not in EVENTS:
         raise ValueError(f"unknown audit event {data['event']!r}; one of {EVENTS}")
-
-
-def check_context_markers(data: Mapping) -> None:
-    """Refuse a ``context`` or ``context_match`` marker of the wrong shape."""
     if "context" in data and data["context"] not in CONTEXTS:
         raise ValueError(f"unknown audit context {data['context']!r}; one of {CONTEXTS}")
     if "context_match" in data:
@@ -646,7 +432,7 @@ def write_context_of(obj: Model) -> dict:
 
     A row whose parents are gone (a cascade) just has no context.
     """
-    tags = tags_for(type(obj))
+    tags = tags_for(obj._meta.label)
     if tags is None or not tags.write_context:
         return {}
     try:
@@ -658,7 +444,7 @@ def write_context_of(obj: Model) -> dict:
 def replaced_involves(label: str, changes: Mapping) -> dict:
     """Ids of the OLD target of a foreign key the entry changed (``Tags.replaced``): one
     query, only when such a key changed. Keys are ``involves`` id keys."""
-    tags = TAGS.get(label)
+    tags = tags_for(label)
     out: dict[str, set] = {}
     for name, (target, id_keys) in (tags.replaced if tags else {}).items():
         change = changes.get(name)
@@ -680,17 +466,3 @@ def merge_involves(involves: Mapping, extra: Mapping) -> dict:
         else:
             merged.setdefault(key, value)
     return merged
-
-
-def matches_involvement(
-    data: Mapping, *, team_id: int | None = None, match_id: int | None = None
-) -> bool:
-    """Whether an entry's ``additional_data`` shows when filtering for a team and/or a match.
-
-    Involvement always wins (#399): the entry's category is never consulted, so a robot, module
-    or inspection line shows for its team, and for the match it happened during.
-    """
-    involves = data.get("involves") or {}
-    if team_id is not None and team_id not in involves.get("team_ids", []):
-        return False
-    return match_id is None or involves.get(MATCH_ID) == match_id

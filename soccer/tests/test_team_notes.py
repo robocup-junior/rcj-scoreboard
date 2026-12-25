@@ -6,10 +6,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.scopes import StaffSnapshot
-from core.setup.todo import can_dismiss, tournament_todo
+from core.setup.todo import TodoContext, can_dismiss, tournament_todo
 from inspection.service import tournament_today
+from inspection.team_notes import confirmed_notes, pending_reviews
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory
-from soccer.results.team_notes import pending_reviews, referee_notes
+from soccer.inspection_gate import KIND
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 
@@ -35,13 +36,13 @@ def decision(match, home="none", note="", away="none"):
 
 
 def _review_follows_the_draw(result, tournament, stage):
-    assert not pending_reviews(tournament)
+    assert not pending_reviews(KIND, tournament)
     MatchFactory(stage=stage, home_team=result.away_team)
-    assert pending_reviews(tournament)[0].next_kickoff is None
+    assert pending_reviews(KIND, tournament)[0].next_start is None
     kickoff = timezone.now() + timedelta(hours=1)
     MatchFactory(stage=stage, away_team=result.home_team, scheduled_start=kickoff)
     staff = StaffSnapshot(everything=True)
-    items = tournament_todo(tournament, staff=staff)[stage.league]
+    items = tournament_todo(TodoContext.load(tournament, staff=staff))[stage.league]
     review = next(item for item in items if item.step == "match_note")
     assert review.due == kickoff
     assert not can_dismiss(staff, review)
@@ -60,7 +61,7 @@ def _assigned_referee_sees_only_the_selected_teams_note(
     client.force_login(user)
     page = client.get(match_url("match_edit", upcoming)).content.decode()
     assert note in page and result.comment not in page
-    assert not referee_notes(MatchFactory(stage=stage, home_team=result.away_team))
+    assert not confirmed_notes(KIND, MatchFactory(stage=stage, home_team=result.away_team))
     client.logout()
     public = client.get(reverse("soccer:next_matches", kwargs={"slug": public_tournament.slug}))
     assert upcoming.home_team.name in public.content.decode()
@@ -73,7 +74,7 @@ def _revising_a_decision_can_clear_a_note(host_client, result, stage):
     host_client.post(url, decision(result, "note", "Check bumper"))
     page = host_client.get(url)
     host_client.post(url, decision(result) | {"review_revision": page.context["review_revision"]})
-    assert not referee_notes(upcoming)
+    assert not confirmed_notes(KIND, upcoming)
     assert result.note_reviews.count() == 2
 
 
@@ -101,7 +102,7 @@ def _committee_can_turn_a_dashboard_task_into_a_team_note(
     url = match_url("match_note_review", result)
     assert f'href="{url}"' in client.get(dashboard).content.decode()
     client.post(url, decision(result, "note", "Check bumper"))
-    assert referee_notes(upcoming).get().note == "Check bumper"
+    assert confirmed_notes(KIND, upcoming).get().note == "Check bumper"
     assert f'href="{url}"' not in client.get(dashboard).content.decode()
 
 
@@ -121,12 +122,12 @@ def _corrected_comment_needs_review_again(host_client, result, tournament, stage
     url = match_url("match_note_review", result)
     data = decision(result, "note", "Check bumper")
     host_client.post(url, data)
-    assert not pending_reviews(tournament)
+    assert not pending_reviews(KIND, tournament)
     result.comment = "Correction. It was the away team."
     result.save()
     assert host_client.post(url, data).status_code == 409
-    assert pending_reviews(tournament) == [result]
-    assert not referee_notes(upcoming)
+    assert pending_reviews(KIND, tournament) == [result]
+    assert not confirmed_notes(KIND, upcoming)
 
 
 def _both_decisions_required(host_client, result, data):
@@ -161,7 +162,7 @@ def _only_link_an_open_condition_of_the_selected_team(
     else:  # a re-save of the record keeps the condition, marked replaced
         condition.replaced_at = timezone.now()
         condition.save(update_fields=["replaced_at"])
-    assert pending_reviews(tournament) == [result]
+    assert pending_reviews(KIND, tournament) == [result]
 
 
 def _cannot_link_checks_the_next_referee_will_not_see(

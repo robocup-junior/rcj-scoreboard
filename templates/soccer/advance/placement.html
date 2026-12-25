@@ -1,15 +1,6 @@
-{% extends "tournament/_base_tournament.html" %}
+{% extends "soccer/advance/_base.html" %}
 
-{% block topbar_crumbs_extra %}
-  <span class="sep">/</span>
-  <span class="cur">Advance · scheduling</span>
-{% endblock %}
-
-{% block page_title %}{{ league.abbrev }} Advance · {{ stage.name }} · {% endblock %}
-{% block tournament_heading %}
-  <span class="lg-code">{{ league.abbrev }}</span>
-  Advance · <span class="mono">{{ stage.name }}</span>
-{% endblock %}
+{% block advance_crumb %} · scheduling{% endblock %}
 
 {% block tournament_content %}
   <div class="panel">
@@ -48,12 +39,10 @@
             <a class="btn" href="{% url 'soccer:stage_schedule' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule them by hand</a>
             <span class="muted">The stage schedule: choose a time and a field for each match. {% include "soccer/_warning_confirm.html" with part="legend" %}</span>
           </li>
-          {% if calendar_url %}
-            <li class="progress-row">
-              <a class="btn" href="{{ calendar_url }}">Open the calendar</a>
-              <span class="muted">See the whole tournament day by day.</span>
-            </li>
-          {% endif %}
+          <li class="progress-row">
+            <a class="btn" href="{{ calendar_url }}">Open the calendar</a>
+            <span class="muted">See the whole tournament day by day.</span>
+          </li>
         </ul>
       {% endif %}
 

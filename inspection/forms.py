@@ -3,7 +3,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
 from core.concurrency import ModelForm
-from core.web.widgets import PickList
+from core.text import listed
+from core.web.widgets import PickOne
 from inspection.checklists import rulebook_criteria
 from inspection.criteria import (
     BATTERY,
@@ -13,8 +14,13 @@ from inspection.criteria import (
     MAX_BATTERY_CELLS,
     resolve_battery,
 )
-from inspection.models import Inspection, Photo
+from inspection.models import ChecklistItem, Inspection, Photo
 from inspection.photos import make_thumbnail, strip_metadata, validate_original
+
+
+def form_error_text(form) -> str:
+    """Every error of ``form`` in one line."""
+    return "; ".join(e for errors in form.errors.values() for e in errors)
 
 
 class PhotoForm(ModelForm):
@@ -60,7 +66,7 @@ def _battery_fields(crit):
             label="Battery: cell type (chemistry)",
             required=False,
             choices=[("", "---------"), *((k, label) for k, (label, _n, _f) in CELL_TYPES.items())],
-            widget=PickList(single=True, label="Battery: cell type (chemistry)"),
+            widget=PickOne("Battery: cell type (chemistry)"),
             help_text=(
                 f"Enter the battery one way only. {crit.rule}. By cells the nominal voltage "
                 "is computed from the cell type and count. A measured voltage may reach the "
@@ -122,13 +128,6 @@ def parse_condition_lines(text: str) -> list[str]:
     return lines
 
 
-class _Notice:
-    """A checklist notice as the recording page lists it (``.label``), never recorded."""
-
-    def __init__(self, label):
-        self.label = label
-
-
 def _tri_state(raw):
     """A posted yes/no answer as True, False or None (unanswered)."""
     if raw in (True, "True", "true", "1"):
@@ -138,72 +137,50 @@ def _tri_state(raw):
     return None
 
 
-def build_inspection_form_class(category: str, checklist=None):
-    """A Form with one optional ``crit_<key>`` field per criterion plus ``result``/``notes``.
-
-    With ``checklist`` (the ``ChecklistTemplate`` the league's point uses), its active items
-    are the criteria, its notices are kept on ``form.notices`` (shown to the inspector, never
-    recorded) and its switched-off items on ``form.switched_off``. Without one (an occasion of
-    a league with no "before each" point has no point to read it from) the rulebook template
-    of ``category`` is read.
-    """
-    if checklist is not None:
-        items = list(checklist.items.all())
-        criteria = [c for c in (item.criterion() for item in items if item.active) if c]
-        notices = [_Notice(item.label) for item in items if item.active and item.kind == "notice"]
-        switched_off = [c for c in (item.criterion() for item in items if not item.active) if c]
+def _criterion_fields(crit) -> dict:
+    """The ``crit_<key>`` input of one checklist item (a battery has several), all optional."""
+    key = f"crit_{crit.key}"
+    if crit.kind == BATTERY:
+        return _battery_fields(crit)
+    if crit.kind == CHOICE:
+        field = forms.ChoiceField(
+            label=crit.label,
+            required=False,
+            choices=[("", "---------"), *crit.choices],
+            help_text=crit.rule,
+            widget=PickOne(crit.label, attrs={"data-passing": ",".join(sorted(crit.passing))}),
+        )
+    elif crit.kind == BOOL:
+        field = forms.NullBooleanField(label=crit.label, required=False, help_text=crit.rule)
     else:
-        criteria, notices, switched_off = rulebook_criteria(category), [], []
-    fields = {}
-    for crit in criteria:
-        key = f"crit_{crit.key}"
-        if crit.kind == BATTERY:
-            fields.update(_battery_fields(crit))
-        elif crit.kind == CHOICE:
-            fields[key] = forms.ChoiceField(
-                label=crit.label,
-                required=False,
-                choices=[("", "---------"), *crit.choices],
-                help_text=crit.rule,
-                widget=PickList(
-                    single=True,
-                    label=crit.label,
-                    attrs={"data-passing": ",".join(sorted(crit.passing))},
-                ),
-            )
-        elif crit.kind == BOOL:
-            fields[key] = forms.NullBooleanField(
-                label=crit.label, required=False, help_text=crit.rule
-            )
-        else:
-            fields[key] = forms.DecimalField(
-                label=f"{crit.label} ({crit.unit})" if crit.unit else crit.label,
-                required=False,
-                min_value=0,
-                max_digits=7,
-                decimal_places=2,
-                help_text=crit.rule,
-                widget=forms.NumberInput(
-                    attrs={
-                        "inputmode": "decimal",
-                        "autocomplete": "off",
-                        "data-limit": "" if crit.limit is None else f"{crit.limit:g}",
-                    }
-                ),
-            )
+        field = forms.DecimalField(
+            label=f"{crit.label} ({crit.unit})" if crit.unit else crit.label,
+            required=False,
+            min_value=0,
+            max_digits=7,
+            decimal_places=2,
+            help_text=crit.rule,
+            widget=forms.NumberInput(
+                attrs={**_DECIMAL, "data-limit": "" if crit.limit is None else f"{crit.limit:g}"}
+            ),
+        )
+    return {key: field}
+
+
+class InspectionForm(forms.Form):
+    """One inspection: an input per active item of ``checklist`` (the one the inspection point
+    uses), then the result, the conditions and the notes. ``notices`` are the checklist's items
+    shown to the inspector and never recorded, ``switched_off`` its checks that are not asked.
+    Without a checklist (an occasion of a league with no "before each" point has no point to read
+    it from) the rulebook template of ``category`` is read."""
 
     # No pick at first, so an untouched submit cannot certify the robot.
     # The result sits in the page's bottom bar, outside the form element, hence ``form=``.
-    fields["result"] = forms.ChoiceField(
+    result = forms.ChoiceField(
         choices=Inspection.Result.choices,
-        widget=PickList(
-            single=True,
-            label="Result",
-            start_empty=True,
-            attrs={"form": "insp-form", "data-result": ""},
-        ),
+        widget=PickOne("Result", start_empty=True, attrs={"form": "insp-form", "data-result": ""}),
     )
-    fields["conditions"] = forms.CharField(
+    conditions = forms.CharField(
         label="Conditions",
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
@@ -212,91 +189,25 @@ def build_inspection_form_class(category: str, checklist=None):
             "this robot plays. The match's referee ticks each one off before kick-off."
         ),
     )
-    fields["notes"] = forms.CharField(
+    notes = forms.CharField(
         label="Notes (optional)", required=False, widget=forms.Textarea(attrs={"rows": 3})
     )
 
-    def resolve_batteries(self):
-        """Resolve each battery criterion's inputs; a mixed or partial entry is an error."""
-        self.batteries = {}
-        for crit in criteria:
-            if crit.kind != BATTERY:
-                continue
-            key = f"crit_{crit.key}"
-            data = self.cleaned_data
-            try:
-                self.batteries[crit.key] = resolve_battery(
-                    nominal=data.get(key),
-                    cell_type=data.get(f"{key}_cell_type") or "",
-                    cells=data.get(f"{key}_cells"),
-                    measured=data.get(f"{key}_measured"),
-                    tolerance_pct=data.get(f"{key}_tolerance"),
-                    limit=crit.limit,
-                    measured_allowance=crit.measured_allowance,
-                )
-            except ValueError as exc:
-                self.add_error(key, str(exc))
-
-    def measurement_rows(self):
-        """``(criterion, values, passed, inputs)`` per criterion of the validated form."""
-        rows = []
-        for crit in criteria:
-            tolerance, max_allowed, inputs = None, None, {}
-            if crit.kind == BATTERY:
-                raw, tolerance, max_allowed, inputs = self.batteries.get(
-                    crit.key, (None, None, None, {})
-                )
-            else:
-                raw = self.cleaned_data.get(f"crit_{crit.key}")
-            values = crit.values(raw)
-            rows.append(
-                (
-                    crit,
-                    values,
-                    crit.evaluate(**values, tolerance_pct=tolerance, max_allowed=max_allowed),
-                    inputs,
-                )
-            )
-        return rows
-
-    def clean(self):
-        # PASS alongside a failing measurement is contradictory; CONDITIONAL is the override.
-        cleaned = forms.Form.clean(self)
-        self.resolve_batteries()
-        if cleaned.get("result") == Inspection.Result.CONDITIONAL:
-            if not self.condition_lines():
-                self.add_error(
-                    "conditions",
-                    "A Conditional result needs at least one condition (one per line).",
-                )
-            too_long = [c for c in self.condition_lines() if len(c) > CONDITION_MAX_LENGTH]
-            if too_long:
-                self.add_error(
-                    "conditions", f"A condition is at most {CONDITION_MAX_LENGTH} characters."
-                )
-        if self.errors or cleaned.get("result") != Inspection.Result.PASS:
-            return cleaned
-        measured = self.measurement_rows()
-        for crit, _values, passed, _inputs in measured:
-            if passed is False:
-                raise forms.ValidationError(
-                    f"Result 'Pass' contradicts the failing measurement '{crit.label}'. "
-                    "Record Fail, or Conditional for an explicit override."
-                )
-        # PASS certifies every item, so none may be left without an answer.
-        unanswered = [crit.label for crit, _values, passed, _inputs in measured if passed is None]
-        if unanswered:
-            listed = ", ".join(unanswered[:UNANSWERED_LISTED])
-            if len(unanswered) > UNANSWERED_LISTED:
-                listed += f" and {len(unanswered) - UNANSWERED_LISTED} more"
-            raise forms.ValidationError(
-                f"Result 'Pass' needs every item answered. Not answered: {listed}. "
-                "Record Fail, or Conditional for an explicit override."
-            )
-        return cleaned
-
-    fields["notices"] = notices
-    fields["switched_off"] = switched_off
+    def __init__(self, data=None, *, checklist=None, category=""):
+        super().__init__(data)
+        if checklist is None:
+            self.criteria, self.notices, self.switched_off = rulebook_criteria(category), [], []
+        else:
+            active, off = [], []
+            for item in checklist.items.all():
+                (active if item.active else off).append(item)
+            self.criteria = [c for c in (item.criterion() for item in active) if c]
+            self.notices = [item for item in active if item.kind == ChecklistItem.Kind.NOTICE]
+            self.switched_off = [c for c in (item.criterion() for item in off) if c]
+        inputs = {}
+        for crit in self.criteria:
+            inputs |= _criterion_fields(crit)
+        self.fields = {**inputs, **self.fields}  # the items first, on the page and in errors
 
     def condition_lines(self):
         """The ``conditions`` text as a list of lines: trimmed, no blanks, no repeats."""
@@ -307,7 +218,7 @@ def build_inspection_form_class(category: str, checklist=None):
         (a battery's inputs); for a yes/no item ``chosen`` ("pass", "fail" or "") and the posted
         ``pass_value`` / ``fail_value``."""
         out = []
-        for crit in criteria:
+        for crit in self.criteria:
             key = f"crit_{crit.key}"
             if crit.kind == BATTERY:
                 suffixes = ("_cell_type", "_cells", "", "_measured", "_tolerance")
@@ -331,9 +242,79 @@ def build_inspection_form_class(category: str, checklist=None):
                 out.append({"crit": crit, "field": self[key]})
         return out
 
-    fields["condition_lines"] = condition_lines
-    fields["resolve_batteries"] = resolve_batteries
-    fields["measurement_rows"] = measurement_rows
-    fields["rows"] = rows
-    fields["clean"] = clean
-    return type("InspectionRecordForm", (forms.Form,), fields)
+    def _resolve_batteries(self):
+        """Resolve each battery criterion's inputs; a mixed or partial entry is an error."""
+        self.batteries = {}
+        for crit in self.criteria:
+            if crit.kind != BATTERY:
+                continue
+            key = f"crit_{crit.key}"
+            data = self.cleaned_data
+            try:
+                self.batteries[crit.key] = resolve_battery(
+                    nominal=data.get(key),
+                    cell_type=data.get(f"{key}_cell_type") or "",
+                    cells=data.get(f"{key}_cells"),
+                    measured=data.get(f"{key}_measured"),
+                    tolerance_pct=data.get(f"{key}_tolerance"),
+                    limit=crit.limit,
+                    measured_allowance=crit.measured_allowance,
+                )
+            except ValueError as exc:
+                self.add_error(key, str(exc))
+
+    def measurement_rows(self):
+        """``(criterion, values, passed, inputs)`` per criterion of the validated form."""
+        rows = []
+        for crit in self.criteria:
+            tolerance, max_allowed, inputs = None, None, {}
+            if crit.kind == BATTERY:
+                raw, tolerance, max_allowed, inputs = self.batteries.get(
+                    crit.key, (None, None, None, {})
+                )
+            else:
+                raw = self.cleaned_data.get(f"crit_{crit.key}")
+            values = crit.values(raw)
+            rows.append(
+                (
+                    crit,
+                    values,
+                    crit.evaluate(**values, tolerance_pct=tolerance, max_allowed=max_allowed),
+                    inputs,
+                )
+            )
+        return rows
+
+    def clean(self):
+        # PASS alongside a failing measurement is contradictory; CONDITIONAL is the override.
+        cleaned = super().clean()
+        self._resolve_batteries()
+        if cleaned.get("result") == Inspection.Result.CONDITIONAL:
+            if not self.condition_lines():
+                self.add_error(
+                    "conditions",
+                    "A Conditional result needs at least one condition (one per line).",
+                )
+            too_long = [c for c in self.condition_lines() if len(c) > CONDITION_MAX_LENGTH]
+            if too_long:
+                self.add_error(
+                    "conditions", f"A condition is at most {CONDITION_MAX_LENGTH} characters."
+                )
+        if self.errors or cleaned.get("result") != Inspection.Result.PASS:
+            return cleaned
+        measured = self.measurement_rows()
+        for crit, _values, passed, _inputs in measured:
+            if passed is False:
+                raise forms.ValidationError(
+                    f"Result 'Pass' contradicts the failing measurement '{crit.label}'. "
+                    "Record Fail, or Conditional for an explicit override."
+                )
+        # PASS certifies every item, so none may be left without an answer.
+        unanswered = [crit.label for crit, _values, passed, _inputs in measured if passed is None]
+        if unanswered:
+            raise forms.ValidationError(
+                "Result 'Pass' needs every item answered. Not answered: "
+                f"{listed(unanswered, UNANSWERED_LISTED)}. "
+                "Record Fail, or Conditional for an explicit override."
+            )
+        return cleaned

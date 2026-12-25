@@ -17,6 +17,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db.backends.postgresql.client import DatabaseClient
 
+from core.backups.health import tournament_requested
 from core.backups.models import BackupRun
 from core.forms.tournament import TournamentUpdateForm
 from core.management.commands import backup_nightly
@@ -45,10 +46,10 @@ def test_host_marks_local_tournament_window(host_client, tournament):
     )
     begins = datetime(2027, 3, 3, 15, tzinfo=UTC)
     ends = datetime(2027, 3, 7, 15, tzinfo=UTC)
-    assert not backup_nightly.tournament_requested(begins - timedelta(minutes=1))
-    assert backup_nightly.tournament_requested(begins)
-    assert backup_nightly.tournament_requested(ends - timedelta(minutes=1))
-    assert not backup_nightly.tournament_requested(ends)
+    assert not tournament_requested(begins - timedelta(minutes=1))
+    assert tournament_requested(begins)
+    assert tournament_requested(ends - timedelta(minutes=1))
+    assert not tournament_requested(ends)
 
 
 def test_rotation_keeps_latest_per_day_and_month(tmp_path):
@@ -82,7 +83,7 @@ def test_rotation_keeps_latest_per_day_and_month(tmp_path):
 @pytest.fixture
 def postgres_dump(monkeypatch, settings, tmp_path_factory, db):
     database = {"NAME": "test_db", "PASSWORD": "test_password", "OPTIONS": {"sslmode": "require"}}
-    connection = Mock(vendor="postgresql", settings_dict=database, client=DatabaseClient)
+    connection = Mock(settings_dict=database, client=DatabaseClient)
     monkeypatch.setattr(backup_nightly, "connection", connection)
     monkeypatch.delenv("BACKUP_S3_BUCKET", raising=False)
     settings.MEDIA_ROOT = tmp_path_factory.mktemp("media")

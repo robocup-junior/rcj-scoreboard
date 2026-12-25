@@ -1,28 +1,23 @@
-"""Who a composed mail goes to (P-M15a, F §1): a recipient rule, evaluated now or at send time.
+"""Who a composed mail goes to: a recipient rule, evaluated now or at send time.
 
 A rule is ``{"audience": <audience JSON>, "handin": "any" | "missing" | "complete",
-"items": [item names], "excluded": [team ids]}``. The audience JSON is the shape of
-``TeamEvent.audience`` (F §1): ``everyone``, ``disciplines``, ``sections`` of kind ``teams`` /
-``referees`` / ``volunteers`` and ``people`` (account ids). The hand-in filter narrows the
+"items": [item names], "excluded": [team ids]}``, and optionally ``scope`` (what the sender may
+mail, which narrows the result whenever it is evaluated) and ``reviews`` (whose open reviews the
+text names). The audience JSON is the shape of ``core.audience``. The hand-in filter narrows the
 **teams only**; referees, volunteers and people pass through unchanged. ``excluded`` team ids
-are the ones the host unticked in the recipients table.
-
-``evaluate`` first resolves the audience with the local resolver below. When ``core.audience``
-(P-C20) merges, ``_resolve_audience`` is the one function to point at ``core.audience.resolve``.
-
-The result is iterable as ``{"email", "team_id"}`` dicts (what ``Mailing`` expansion wants) and
-carries the teams with their missing items in words, the contacts by kind, the other sections
-and the counts the live list shows."""
+are the ones the host unticked in the recipients table."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
-from core.ids import parse_pk
-from core.models import League, Team, TeamContact, Tournament
+from core.audience import Audience, Directory
+from core.ids import parse_pks
+from core.models import League, Team
+from core.text import listed
 
 HANDIN_ANY, HANDIN_MISSING, HANDIN_COMPLETE = "any", "missing", "complete"
-CONTACT_KINDS = (TeamContact.Kind.MEMBER.value, TeamContact.Kind.MENTOR.value)
 
 
 @dataclass
@@ -40,15 +35,6 @@ class Recipients:
     volunteers: list[dict] = field(default_factory=list)
     users: list[dict] = field(default_factory=list)
     skipped_teams: list[Team] = field(default_factory=list)  # a team with no matching contact
-
-    @property
-    def contacts(self) -> dict[str, list[tuple[str, int]]]:
-        """``{kind: [(email, team id)]}``."""
-        out: dict[str, list[tuple[str, int]]] = {kind: [] for kind in CONTACT_KINDS}
-        for hit in self.teams:
-            for kind, email in hit.contacts:
-                out[kind].append((email, hit.team.pk))
-        return out
 
     def addresses(self) -> list[dict]:
         """``[{"email", "team_id"}]``, one per (team, address) and one per other person, in order."""
@@ -68,36 +54,14 @@ class Recipients:
             add(person["email"], None)
         return rows
 
-    def __iter__(self):
-        return iter(self.addresses())
-
-    def __len__(self):
-        return len(self.addresses())
-
-    @property
-    def counts(self) -> dict:
-        kinds = self.contacts
-        return {
-            "teams": len(self.teams),
-            "teams_without_contact": len(self.skipped_teams),
-            "members": len(kinds["member"]),
-            "mentors": len(kinds["mentor"]),
-            "referees": len(self.referees),
-            "volunteers": len(self.volunteers),
-            "users": len(self.users),
-            "addresses": len(self.addresses()),
-        }
-
 
 class People:
     """What ``evaluate`` reads of one tournament. A page that evaluates many rules passes the
     same one to each, so what one rule loaded is not read again for the next."""
 
     def __init__(self, tournament):
-        from core import audience as aud
-
         self.tournament = tournament
-        self.directory = aud.Directory(tournament)
+        self.directory = Directory(tournament)
         self._rows: dict[type, dict] = {}
         self._missing: dict[tuple, dict] = {}
 
@@ -119,15 +83,13 @@ class People:
 
 def _resolve_audience(people: People, audience: dict) -> dict:
     """The audience's people as rows: ``{"teams": {team pk: contact kinds}, "referees": {pk:
-    Referee}, "volunteers": {pk: Person}, "users": {pk: User}}``. The reading is
-    ``core.audience.resolve``, the one resolver every "who is it for" uses (P-M15b)."""
-    from core import audience as aud
+    Referee}, "volunteers": {pk: Person}, "users": {pk: User}}``."""
     from core.models import User
     from core.people.models import Person
     from soccer.models import Referee
 
     tournament, directory = people.tournament, people.directory
-    found = aud.resolve(tournament, audience or {}, directory)
+    found = Audience.from_json(audience).reached(directory)
     return {
         "teams": {pk: set(found.team_kinds.get(pk) or ()) for pk in found.teams},
         "referees": people.load(
@@ -150,16 +112,12 @@ def _person(name, email):
     return {"name": name, "email": (email or "").strip()}
 
 
-def evaluate(rule, tournament=None, now=None, people: People | None = None) -> Recipients:
-    """The people ``rule`` reaches at ``now`` (default: now). Accepts ``evaluate(rule, tournament=…)``
-    and ``evaluate(tournament, rule)``. ``now`` only matters to the hand-in state, which is read
-    live; it is part of the signature so a scheduled send passes its own time. ``people``: the
-    lookup a page shares between several rules of the tournament."""
-    if isinstance(rule, Tournament):
-        rule, tournament = tournament or {}, rule
+def evaluate(rule, tournament, people: People | None = None) -> Recipients:
+    """The people ``rule`` reaches now. ``people``: the lookup a page shares between several rules
+    of the tournament."""
     rule = rule or {}
     people = people or People(tournament)
-    resolved = _resolve_audience(people, rule.get("audience") or {})
+    resolved = _resolve_audience(people, rule.get("audience"))
     handin = rule.get("handin") or HANDIN_ANY
     excluded = {int(i) for i in rule.get("excluded") or []}
 
@@ -233,12 +191,8 @@ def rule_from_post(post, tournament=None) -> dict:
     """The recipient rule a posted compose form describes: the audience tree's ticked values
     (``audience`` and ``audience__contacts``, the encoding of ``core.audience``), the hand-in
     filter and the item names, and no exclusions (the caller adds those). The rule keeps the
-    audience dict of ``core.audience`` (F section 1), so a draft saved before the shared tree
+    audience dict of ``core.audience``, so a draft saved before the shared tree
     still opens. A single JSON object in ``audience`` is read as that dict."""
-    import json
-
-    from core import audience as aud
-
     values = [*post.getlist("audience"), *post.getlist("audience__contacts")]
     audience = None
     if len(values) == 1 and values[0].lstrip().startswith("{"):
@@ -249,7 +203,8 @@ def rule_from_post(post, tournament=None) -> dict:
         if not isinstance(audience, dict):
             audience = None
     if audience is None:
-        audience = aud.from_values(values, tournament) if values and tournament else aud.empty()
+        found = Audience.from_values(values, Directory(tournament)) if tournament else Audience()
+        audience = found.to_json()
     handin = post.get("handin")
     rule = {
         "audience": audience,
@@ -257,7 +212,7 @@ def rule_from_post(post, tournament=None) -> dict:
         "items": [i for i in post.getlist("items") if i],
         "excluded": [],
     }
-    leagues = [pk for v in post.getlist("review_league") if (pk := parse_pk(v)) is not None]
+    leagues = parse_pks(post.getlist("review_league"))
     item = post.get("review_item") or ""
     if leagues or item:
         # "Remind reviewers": the reviews the message's ``${open_reviews}`` names.
@@ -283,36 +238,34 @@ def describe(rule, tournament, people: People | None = None) -> str:
     """The rule in words, for Drafts and Outgoing mails: "SE teams still missing the Poster
     (7 now) · Soccer referees · Chris Weber". ``people`` as for :func:`evaluate`."""
     rule = rule or {}
-    audience = rule.get("audience") or {}
+    audience = Audience.from_json(rule.get("audience"))
     people = people or People(tournament)
-    result = evaluate(rule, tournament=tournament, people=people)
+    result = evaluate(rule, tournament, people)
     leagues = people.directory.leagues
     team_parts, other_parts = [], []
-    if audience.get("everyone"):
+    if audience.everyone:
         team_parts.append("Everyone")
-    for discipline in audience.get("disciplines") or []:
+    for discipline in audience.disciplines:
         team_parts.append(f"All {League.Type(discipline).label} teams")
-    for section in audience.get("sections") or []:
-        kind, discipline = section.get("kind"), section.get("discipline")
+    for section in audience.sections:
+        kind, discipline = section.kind, section.discipline
         label = League.Type(discipline).label if discipline else "General"
-        named = [leagues[i].abbrev for i in section.get("leagues") or [] if i in leagues]
+        named = [leagues[i].abbrev for i in section.leagues or () if i in leagues]
         if kind == "teams":
-            if section.get("all"):
+            if section.all:
                 team_parts.append(f"{label} teams")
             team_parts += [f"{abbrev} teams" for abbrev in named]
-            if section.get("teams"):
-                team_parts.append(f"{len(section['teams'])} team(s)")
+            if section.teams:
+                team_parts.append(f"{len(section.teams)} team(s)")
         elif kind == "referees":
             other_parts.append(
-                f"{label} referees"
-                if section.get("all") or not named
-                else f"{', '.join(named)} referees"
+                f"{label} referees" if section.all or not named else f"{', '.join(named)} referees"
             )
         elif kind == "volunteers":
             # The volunteers of no league are the "General Volunteers".
             whole = f"{label} volunteers" if discipline else "General Volunteers"
             other_parts.append(
-                whole if section.get("all") or not named else f"{', '.join(named)} volunteers"
+                whole if section.all or not named else f"{', '.join(named)} volunteers"
             )
     text = ", ".join(dict.fromkeys(team_parts))
     if text and rule.get("handin") == HANDIN_MISSING:
@@ -327,7 +280,6 @@ def describe(rule, tournament, people: People | None = None) -> str:
     parts = [text] if text else []
     parts += list(dict.fromkeys(other_parts))
     names = [u["name"] for u in result.users if u["name"]]
-    if audience.get("people"):
-        shown = names[:3]
-        parts.append(", ".join(shown) + (f" and {len(names) - 3} more" if len(names) > 3 else ""))
+    if audience.people:
+        parts.append(listed(names, 3))
     return " · ".join(p for p in parts if p) or "nobody"

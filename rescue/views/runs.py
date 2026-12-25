@@ -7,25 +7,19 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.views.generic import View
 
 from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
 from core.web.nav import safe_next_url
-from inspection.gate_views import confirm_conditions_post
 from inspection.rules import block_message
-from inspection.team_notes import NoteReviewMixin
+from inspection.team_notes import NoteReviewMixin, confirmed_notes, is_reviewable
 from rescue.forms import RescueRunForm
 from rescue.inspection_gate import KIND
-from rescue.models import RescueRun
+from rescue.models import RUN_STAGE_TYPES, RescueRun
 from rescue.run_writes import lock_run
-from rescue.team_notes import is_reviewable, judge_notes
-from rescue.views.guards import (
-    _require_rescue_stage,
-    _require_run_stage,
-)
+from rescue.views.base import RescueStagePage
 
 _PLAY_FIELDS = ("status", "score", "time_seconds", "adjustment")
 
@@ -72,43 +66,29 @@ def _run_as_posted(form, saved_status):
     return run
 
 
-class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
+class RescueRunEditView(CapabilityRequiredMixin, RescueStagePage, View):
     """Edit one run's result, round and team from the Runs page (its time, field, map and
     judge: the run page, ``rescue.run_page``).
 
     POST re-reads the run under a row lock and refuses a form opened before the
-    run's last save (the hidden ``version``, see
-    :func:`rescue.run_writes.run_version`), so a stale form never overwrites e.g. a
+    run's last save (the hidden ``version``), so a stale form never overwrites e.g. a
     score or a sign-off."""
 
     required_caps = Cap.RESULTS_ENTER
-
+    stage_types = RUN_STAGE_TYPES
     template_name = "rescue/run_edit.html"
 
-    def _get_run(self, stage):
-        return get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-
-    def _runs_redirect(self, stage):
-        return redirect(
-            "rescue:stage_runs",
-            slug=self.tournament.slug,
-            abbrev=stage.league.abbrev,
-            pk=stage.pk,
-        )
-
     def get(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        run = self._get_run(stage)
-        form = RescueRunForm(instance=run, stage=stage)
+        run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=self.stage)
+        form = RescueRunForm(instance=run, stage=self.stage)
         if any(b.blocked for b in KIND.block(run)):
             _lock_play_fields(form)
-        return render(request, self.template_name, self._context(stage, run, form))
+        return render(request, self.template_name, self._context(run, form))
 
     def post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
         with transaction.atomic():
-            run = lock_run(stage, self.kwargs["run_pk"])
-            form = RescueRunForm(request.POST, instance=run, stage=stage)
+            run = lock_run(self.stage, self.kwargs["run_pk"])
+            form = RescueRunForm(request.POST, instance=run, stage=self.stage)
             saved_status = run.status  # validating writes the posted status onto ``run``
             # A form rendered locked (the run's team was blocked) omits its disabled result
             # fields: an edit keeps the run's values for them.
@@ -118,91 +98,67 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
             form.is_valid()
             if form.stale:
                 run.refresh_from_db()
-                return render(
-                    request, self.template_name, self._context(stage, run, form), status=409
-                )
+                return render(request, self.template_name, self._context(run, form), status=409)
             blocks = [b for b in KIND.block(_run_as_posted(form, saved_status)) if b.blocked]
             if blocks and _posts_play_change(form):
                 messages.error(request, f"Inspection: {block_message(blocks)}")
                 run.refresh_from_db()  # back to what validating overwrote
-                locked = RescueRunForm(instance=run, stage=stage)
+                locked = RescueRunForm(instance=run, stage=self.stage)
                 _lock_play_fields(locked)
-                return render(
-                    request, self.template_name, self._context(stage, run, locked), status=400
-                )
+                return render(request, self.template_name, self._context(run, locked), status=400)
             if form.is_valid():
                 form.save()
                 messages.success(request, "Run updated.")
-                return self._runs_redirect(stage)
-        return render(request, self.template_name, self._context(stage, run, form), status=400)
+                return redirect(self.url("rescue:stage_runs"))
+        return render(request, self.template_name, self._context(run, form), status=400)
 
-    def _context(self, stage, run, form):
-        caps = self.staff.caps(stage.league)
-        return {
-            "tournament": self.tournament,
-            "league": stage.league,
-            "stage": stage,
-            "run": run,
-            "form": form,
-            "run_version": form["version"].value(),
-            "judge_notes": judge_notes(run),
-            "can_correct": Cap.RESULTS_CORRECT in caps,
-            "can_review_note": Cap.RESULTS_CORRECT in caps and is_reviewable(run),
+    def _context(self, run, form):
+        caps = self.staff.caps(self.league)
+        return self.page_context(
+            run=run,
+            form=form,
+            judge_notes=confirmed_notes(KIND, run),
+            can_correct=Cap.RESULTS_CORRECT in caps,
+            can_review_note=Cap.RESULTS_CORRECT in caps and is_reviewable(KIND, run),
             **KIND.panel(run, caps, next_url=self.request.path),
-        }
+        )
 
 
 class RescueRunInspectionConfirmView(
-    TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
+    TournamentLockedPostMixin, CapabilityRequiredMixin, RescueStagePage, View
 ):
     """POST: tick off the open inspection conditions of a run's team at that run."""
 
     required_caps = Cap.RESULTS_ENTER
+    stage_types = RUN_STAGE_TYPES
 
     def locked_post(self, request, *args, **kwargs):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
-        caps = self.staff.caps(stage.league)
+        caps = self.staff.caps(self.league)
         if Cap.INSPECTION_RECORD not in caps and Cap.INSPECTION_OVERRIDE not in caps:
             raise PermissionDenied
-        run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-        confirm_conditions_post(request, KIND, run)
-        return redirect(
-            safe_next_url(request)
-            or reverse(
-                "rescue:stage_runs",
-                kwargs={
-                    "slug": self.tournament.slug,
-                    "abbrev": stage.league.abbrev,
-                    "pk": stage.pk,
-                },
-            )
-        )
+        run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=self.stage)
+        KIND.confirm_posted(request, run)
+        return redirect(safe_next_url(request) or self.url("rescue:stage_runs"))
 
 
 class RunNoteReviewView(
-    NoteReviewMixin, TournamentLockedPostMixin, CapabilityRequiredMixin, StageScopedMixin, View
+    NoteReviewMixin, TournamentLockedPostMixin, CapabilityRequiredMixin, RescueStagePage, View
 ):
     """The committee's review of a run comment for the team's next judges
     (``inspection.team_notes``)."""
 
     required_caps = Cap.RESULTS_CORRECT
+    stage_types = RUN_STAGE_TYPES
     kind = KIND
     template_name = "rescue/run_note_review.html"
     readers = "judges"
 
     def get_occasion(self):
-        stage = _require_run_stage(_require_rescue_stage(self.stage))
         return get_object_or_404(
             RescueRun.objects.select_related("stage__league__tournament", "team", "field"),
             pk=self.kwargs["run_pk"],
-            stage=stage,
+            stage=self.stage,
         )
-
-    def review_teams(self, run):
-        return (run.team,)
-
-    def is_reviewable(self, run):
-        return is_reviewable(run)
 
     def marked_teams(self, run):
         return {run.team_id}
@@ -215,22 +171,7 @@ class RunNoteReviewView(
         return f"run {run.reference}"
 
     def done_url(self, run):
-        return reverse(
-            "rescue:stage_run_edit",
-            kwargs={
-                "slug": self.tournament.slug,
-                "abbrev": run.stage.league.abbrev,
-                "pk": run.stage_id,
-                "run_pk": run.pk,
-            },
-        )
+        return self.url("rescue:stage_run_edit", run_pk=run.pk)
 
     def review_context(self, run, **context):
-        return {
-            "tournament": self.tournament,
-            "league": run.stage.league,
-            "stage": run.stage,
-            "run": run,
-            "cancel_url": self.done_url(run),
-            **context,
-        }
+        return self.page_context(run=run, cancel_url=self.done_url(run), **context)

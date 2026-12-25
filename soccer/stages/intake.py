@@ -1,6 +1,6 @@
-"""What a receiving stage takes from its source's standings: "places X-Y" (#378).
+"""What a receiving stage takes from its source's standings: "places X-Y".
 
-The places are **derived** (BRK-1 a), never typed: a knockout takes the top ``se_bracket_size``
+The places are **derived**, never typed: a knockout takes the top ``se_bracket_size``
 of its source; a stage ticked "takes the teams the stage before left out"
 (``takes_left_out``) takes the next places after what an earlier stage of the same source
 takes (Finals 1-4, Consolation 5-8); any other receiver takes everyone. ``derive_places`` works
@@ -10,6 +10,9 @@ standings cut line follows from them.
 """
 
 from dataclasses import dataclass
+
+from core.setup import wizard
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, SoccerStageConfig
 
 
 def derive_places(*, size, left_out, earlier_to) -> tuple[int, int | None]:
@@ -22,8 +25,6 @@ def derive_places(*, size, left_out, earlier_to) -> tuple[int, int | None]:
 
 def earlier_cut(stage, source) -> int | None:
     """The last place the nearest earlier stage of ``stage``'s league takes from ``source``."""
-    from soccer.models import SoccerStageConfig
-
     earlier = SoccerStageConfig.objects.filter(
         seed_source_stage=source, stage__league_id=stage.league_id, takes_to_place__isnull=False
     )
@@ -57,8 +58,6 @@ def capacity(stage_type, se_bracket_size, config, available) -> int:
     The one capacity rule: auto-seed, the advance preview, the stage form and the series builder
     all read it.
     """
-    from soccer.models import STAGE_TYPE_SINGLE_ELIM
-
     first, last = places(config)
     wanted = last - first + 1 if last is not None else None
     if stage_type == STAGE_TYPE_SINGLE_ELIM:
@@ -72,16 +71,23 @@ def take(config, rows, capacity):
     return rows[first - 1 : first - 1 + capacity]
 
 
+def snake_groups(teams: list, count: int) -> list[tuple[object, int]]:
+    """``[(team, group number)]``: seeds dealt to groups 1..count and back, so the groups are
+    level (seed 1 and seed ``2 * count`` share a group)."""
+    out = []
+    for i, team in enumerate(teams):
+        lap, pos = divmod(i, count)
+        out.append((team, pos + 1 if lap % 2 == 0 else count - pos))
+    return out
+
+
 def takes_group_by_group(target) -> bool:
     """Whether ``target`` takes a group phase's teams place by place (the groups' winners, then
-    the runners-up, then the best of the next place; S04) instead of from one overall table.
+    the runners-up, then the best of the next place) instead of from one overall table.
 
-    A knockout always does, whatever an older save stored for it. Another receiver follows its
-    intake: explicit best N uses the overall standings; legacy stages and ``None`` (no target)
-    keep the group order."""
-    from core.setup import wizard
-    from soccer.models import STAGE_TYPE_SINGLE_ELIM
-
+    A knockout always does, whatever is stored for it. Another receiver follows its intake:
+    explicit best N uses the overall standings; a stage without a stored intake and ``None`` (no
+    target) keep the group order."""
     if target is None or target.stage_type == STAGE_TYPE_SINGLE_ELIM:
         return True
     info = wizard.series_meta(target.league.tournament).get(str(target.pk), {})
@@ -96,8 +102,6 @@ def cut_place(config, capacity) -> int:
 def cut_receiver(source):
     """The config of the stage whose cut ``source``'s standings show: the one that starts at the
     top (else the first receiver), or ``None`` when no stage takes a fixed number of teams."""
-    from soccer.models import SoccerStageConfig
-
     return (
         SoccerStageConfig.objects.filter(seed_source_stage=source, takes_to_place__isnull=False)
         .order_by("takes_from_place", "stage__order")
@@ -151,8 +155,6 @@ def second_cut_for(source) -> int | None:
     """The second (dotted) line on ``source``'s standings: the last place taken by the stages
     that take "the teams the stage before left out", when that lies below the first line
     (Finals 1-4, Consolation 5-8: after 8). ``None`` when no such stage exists."""
-    from soccer.models import SoccerStageConfig
-
     first = cut_for(source)
     left_out = SoccerStageConfig.objects.filter(
         seed_source_stage=source, takes_left_out=True, takes_to_place__isnull=False

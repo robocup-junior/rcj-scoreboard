@@ -63,18 +63,6 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
     summarize();
   }
 
-  async function ask(method, body) {
-    const csrf = root.querySelector("[name=csrfmiddlewaretoken]").value;
-    const response = await fetch(root.dataset.tickUrl, {
-      method,
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": csrf },
-      body: body && JSON.stringify(body),
-    });
-    if (!response.ok) throw new Error(response.status);
-    return response.json();
-  }
-
   function take(answer) {
     if (String(answer.ready ? 1 : 0) !== root.dataset.ready) {
       window.location.reload(); // someone marked the map ready, or back to draft
@@ -89,11 +77,12 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
     tiles.forEach(key => { if (ticked) ticks[key] = ticks[key] || { by: { name: "you" }, at: new Date().toISOString() }; else delete ticks[key]; });
     show();
     pending += 1;
-    queue = queue.then(() => ask("POST", { tiles, ticked })).then(answer => {
+    queue = queue.then(() => rcj.api.post(root.dataset.tickUrl, { tiles, ticked })).then(answer => {
       pending -= 1;
-      if (!pending) take(answer);
-    }, () => {
-      pending -= 1;
+      if (answer.ok) {
+        if (!pending) take(answer.body);
+        return;
+      }
       info.textContent = "Could not save the tick. Showing what is saved.";
       refresh();
     });
@@ -101,22 +90,14 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
 
   async function refresh() {
     if (pending) return;
-    try {
-      const answer = await ask("GET");
-      if (!pending) take(answer);
-    } catch {
-      // Offline for a moment: the ticks on screen stay until the next focus.
-    }
+    const answer = await rcj.api.get(root.dataset.tickUrl);
+    // Offline for a moment: the ticks on screen stay until the next focus.
+    if (answer.ok && !pending) take(answer.body);
   }
 
   if (state.floors > 1) {
     for (let z = 0; z < state.floors; z++) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "btn btn-sm";
-      button.textContent = "Floor " + (z + 1);
-      button.addEventListener("click", () => showFloor(z));
-      floors.append(button);
+      floors.append(rcj.el("button", { type: "button", class: "btn btn-sm", onclick: () => showFloor(z) }, "Floor " + (z + 1)));
     }
   }
   root.addEventListener("click", event => {
@@ -130,9 +111,9 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
     const tile = event.target.closest("[data-check-tile]");
     if (tile) info.textContent = tickText(tile.dataset.checkTile);
   });
-  reset.addEventListener("click", () => {
-    window.rcjConfirm("Remove every tick on every floor of this course?", () => save(Object.keys(ticks), false),
-      "Reset", { danger: true, anchor: reset });
+  reset.addEventListener("click", async () => {
+    const question = { body: "Remove every tick on every floor of this course?", action: "Reset", danger: true, anchor: reset };
+    if (await rcj.dialog.confirm(question)) save(Object.keys(ticks), false);
   });
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

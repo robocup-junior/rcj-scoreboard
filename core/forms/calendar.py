@@ -1,11 +1,11 @@
-"""The calendar's Hours form: one painted range over one or more tables, or an undo (#370)."""
+"""The calendar's Hours form: one painted range over one or more tables, or an undo."""
 
 import datetime
 import json
 
 from django import forms
 
-from core.calendar.availability import MODES
+from core.calendar.availability import AVAILABLE, UNAVAILABLE
 from core.ids import parse_pk
 
 _TIME = ["%H:%M", "%H:%M:%S"]
@@ -22,8 +22,8 @@ class _IdList(forms.MultipleChoiceField):
 class CalendarPaintForm(forms.Form):
     fields = _IdList(required=True, label="Fields")
     mode = forms.ChoiceField(
-        choices=[("available", "Open"), ("unavailable", "Closed"), (RESTORE, "Undo")],
-        initial="available",
+        choices=[(AVAILABLE, "Open"), (UNAVAILABLE, "Closed"), (RESTORE, "Undo")],
+        initial=AVAILABLE,
     )
     dates = forms.MultipleChoiceField(required=False, label="Days")
     start = forms.TimeField(input_formats=_TIME, label="From", required=False)
@@ -41,12 +41,6 @@ class CalendarPaintForm(forms.Form):
             for n in range((tournament.end_date - tournament.start_date).days + 1)
         ]
         self.fields["dates"].choices = [(d.isoformat(), f"{d:%a} {d.day} {d:%b}") for d in days]
-
-    def clean_mode(self):
-        mode = self.cleaned_data["mode"]
-        if mode != RESTORE and mode not in MODES:
-            raise forms.ValidationError("Choose open or closed.")
-        return mode
 
     def clean_digests(self):
         try:

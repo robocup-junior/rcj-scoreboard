@@ -146,8 +146,10 @@ def test_a_no_show_counts_as_a_played_run_scored_zero_and_alone_ranks_the_team_w
     RescueRunFactory(stage=stage, team=b, score=60, **played)
 
     def ranked(mode, best_n):
-        config = RescueRankingConfig(count_mode=mode, best_n=best_n)
-        return compute_ranking(stage, config=config)[0]
+        RescueRankingConfig.objects.update_or_create(
+            stage=stage, defaults={"count_mode": mode, "best_n": best_n}
+        )
+        return compute_ranking(stage).rows
 
     # Sum of the best two: the no-show is a second run worth 0 (A: 100 + 0, B: 60).
     rows = ranked(RescueRankingConfig.Counting.SUM, 2)
@@ -166,7 +168,7 @@ def test_a_no_show_counts_as_a_played_run_scored_zero_and_alone_ranks_the_team_w
     alone = _run_stage(tournament, league=stage.league)  # a stage with a no-show and nothing else
     team = TeamFactory(league=stage.league)
     RescueRunFactory(stage=alone, team=team, status=NO_SHOW, score=0)
-    rows = compute_ranking(alone)[0]
+    rows = compute_ranking(alone).rows
     assert [(r.team, r.final_score) for r in rows] == [(team, Decimal(0))]
 
 

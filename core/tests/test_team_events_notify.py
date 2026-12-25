@@ -11,6 +11,7 @@ from django.urls import reverse
 from core.fields.locations import room
 from core.models import NotifiedItemState, OutboundEmail, TeamEvent
 from core.notifications import optin as optins
+from core.notifications import outbox
 from core.notifications.planner import plan_tournament
 from core.notifications.render import render_delivery
 from core.team_events.notify import affected_recipients, team_event_items
@@ -62,7 +63,7 @@ def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
         plan(world, at(13, 30))
         (reminder,) = deliveries("reminder")
         assert reminder.subject == "Reminder: Interview at Thu 14 Mar 14:00 UTC"
-        assert reminder.payload["lines"] == ["Interview, Thu 14 Mar 14:00 UTC, Room B."]
+        assert reminder.lines == ["Interview, Thu 14 Mar 14:00 UTC, Room B."]
         assert SECRET not in str(reminder.payload) and SECRET not in reminder.subject
         # An archived tournament plans nothing more.
         world.tournament.is_archived = True
@@ -88,7 +89,7 @@ def test_changes_a_new_event_a_move_a_revert_and_a_cancellation(world, settings)
         plan(world, at(9))
         plan(world, at(9, 11))
         (notice,) = deliveries("change")
-        assert "Room B" in notice.payload["lines"][0] and "New:" in notice.payload["lines"][0]
+        assert "Room B" in notice.lines[0] and "New:" in notice.lines[0]
         for index in range(4):  # many slots published at once, not one mail per slot
             row = TeamEvent.objects.create(
                 tournament=world.tournament,
@@ -118,7 +119,7 @@ def test_changes_a_new_event_a_move_a_revert_and_a_cancellation(world, settings)
         plan(world, at(9, 30))
         plan(world, at(9, 41))
         (notice,) = deliveries("change")
-        assert "Location: Room B → Room C" in notice.payload["lines"][0]
+        assert "Location: Room B → Room C" in notice.lines[0]
         # The HTML e-mail strikes the old location through and puts the new one in bold.
         rendered = render_delivery(notice)
         assert "Location: Room B → Room C" in rendered.plain
@@ -131,7 +132,7 @@ def test_changes_a_new_event_a_move_a_revert_and_a_cancellation(world, settings)
         plan(world, at(9))
         plan(world, at(9, 11))
         (notice,) = deliveries("change")
-        assert notice.payload["lines"][0].startswith("Cancelled: Interview")
+        assert notice.lines[0].startswith("Cancelled: Interview")
         plan(world, at(13, 30))
         assert not deliveries("reminder")
 
@@ -150,8 +151,29 @@ def test_a_changed_end_is_told_but_not_to_a_state_from_before_ends_were_tracked(
     row.save()
     plan(world, at(9))
     plan(world, at(9, 11))
-    (line,) = deliveries("change").get().payload["lines"]
+    (line,) = deliveries("change").get().lines
     assert line.endswith("Ends: Thu 14 Mar 14:15 UTC → Thu 14 Mar 16:00 UTC")
+
+
+def test_a_waiting_reminder_of_a_changed_item_goes_to_every_team(world, settings):
+    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
+    row = make(world)
+    beta = TeamFactory(league=world.league, name="Beta")
+    beta.contacts.create(email="b@example.test", kind="mentor")
+    optins.record_optin(world.tournament, "b@example.test", source="host")
+    row.teams.add(beta)
+    plan(world, at(8))
+    plan(world, at(13, 30))
+    row.fields.set([room(world.tournament, "Room C")])
+
+    assert outbox.drain(at(13, 31)).sent == 2
+
+    sent = {mail.to_email: mail.payload for mail in deliveries("reminder")}
+    assert {email: [part["scope"] for part in p["parts"]] for email, p in sent.items()} == {
+        "a@example.test": [["team", world.team.pk]],
+        "b@example.test": [["team", beta.pk]],
+    }
+    assert all("Room C" in p["parts"][0]["line"] for p in sent.values())
 
 
 def test_publish_counts_and_the_confirm_page(client, world):
@@ -254,16 +276,16 @@ def test_staff_running_an_event_are_items_get_reminders_and_changes_by_their_opt
         plan(world, at(13, 45))
         notices = {d.to_email: d for d in deliveries("change")}
         assert set(notices) == {"a@example.test", "ref@example.test", "vol@example.test"}
-        assert "Location: Room B → Room C" in notices["ref@example.test"].payload["lines"][0]
+        assert "Location: Room B → Room C" in notices["ref@example.test"].lines[0]
 
     with facet("staff without an opt-in get nothing; reminders off still get changes"):
         nobody = staff_referee(world, "nobody@example.test", optin=False)
         silent = staff_account(world, "silent@example.test", optin=False)
         make(world).staff_referees.add(nobody)
         referee = staff_referee(world, optin=False)
-        optins.record_optin(
-            world.tournament, "ref@example.test", source="self", reminders=False, changes=True
-        )
+        optin, _ = optins.record_optin(world.tournament, "ref@example.test", source="self")
+        optin.reminders = False
+        optin.save()
         row = make(world)
         row.staff_referees.add(referee)
         row.staff_users.add(silent)
@@ -329,4 +351,4 @@ def test_an_account_toggles_its_own_emails_and_a_host_records_its_consent(world,
     assert response.status_code == 302
     assert optins.has_active_optin(world.tournament, other.email)
     welcome = deliveries("welcome").get()
-    assert welcome.to_email == other.email and "sign in" in " ".join(welcome.payload["lines"])
+    assert welcome.to_email == other.email and "sign in" in " ".join(welcome.lines)

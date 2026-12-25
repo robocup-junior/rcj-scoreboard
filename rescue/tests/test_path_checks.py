@@ -8,10 +8,8 @@ import pytest
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.maps import line_route, line_zone
-from rescue.maps.path_checks import line_path_problems, maze_path_problems
+from rescue.maps.path_checks import MUST, NOTE, TODO, line_path_problems, maze_path_problems
 from rescue.rules import library
-from rescue.rules.layout.check import MUST, NOTE, TODO
-from rescue.rules.models import RescueRuleSet
 from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, design, line_doc
 
 ENTRANCE = {(1, 0): {"zone_entrance": "south"}}
@@ -304,8 +302,7 @@ def test_no_way_back_to_the_start_is_a_to_do_unless_the_rules_pay_an_exit_bonus(
     assert found["no-way-back"].level == TODO
     assert found["no-way-back"].tile == "0,0,2"  # the farthest tile it can reach
     assert set(found["no-way-back"].tiles) == {"0,0,1", "1,0,1", "0,0,2", "1,0,2"}
-    rules = RescueRuleSet(definition=MAZE, layout={})
-    with_bonus = maze_path_problems(doc, rules.effective_layout(), graph=MAZE)
+    with_bonus = maze_path_problems(doc, MAZE)
     assert codes(with_bonus)["no-way-back"].level == MUST
     assert "exit bonus" in codes(with_bonus)["no-way-back"].message
 

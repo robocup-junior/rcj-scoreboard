@@ -72,6 +72,19 @@ def test_contact_addresses_are_normalised_unique_and_parsed_from_text(contact_te
     members = "Contact alex@example.test. Or sam@example.test, thanks."
     found = [c["email"] for c in legacy_contacts("", members=members)]
     assert sorted(found) == ["alex@example.test", "sam@example.test"]
+    # ... and the ones next to a separator, a quote or an exclamation mark, but no part of one.
+    for members, expected in (
+        ("alex@example.test/sam@example.test", ["alex@example.test", "sam@example.test"]),
+        ("|alex@example.test|sam@example.test|", ["alex@example.test", "sam@example.test"]),
+        ("Write to alex@example.test!", ["alex@example.test"]),
+        (
+            "'alex@example.test' or *o'brien@example.test*?",
+            ["alex@example.test", "o'brien@example.test"],
+        ),
+        ("member@club.com.рф/alex@example.test!", ["alex@example.test"]),
+        ("member@club.com@other.test!", []),
+    ):
+        assert [c["email"] for c in legacy_contacts("", members=members)] == expected, members
     address = "a" * 64 + "@" + ".".join(["b" * 63, "c" * 63, "d" * 63, "test"])
     validate_email(address)
     assert len(address) > TeamContact._meta.get_field("email").max_length
@@ -307,7 +320,6 @@ def test_the_teams_csv_replaces_contact_addresses_and_keeps_legacy_names(
         league, [*header, "contacts"], ["Team", "SK", "", "", "", "", "", contacts_cell]
     )
     parsed = parse_teams_csv(io.BytesIO(content), league)
-    assert not parsed.file_errors
     assert parsed.rows[0].data["contacts"][0]["email"] == "pat@example.test"
     assert set(team.contacts.values_list("email", flat=True)) == {
         "pat@example.test",

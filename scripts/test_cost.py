@@ -3,7 +3,6 @@
 uv run python scripts/test_cost.py measure [-- PYTEST ARGS]   per-test time and line coverage
 uv run python scripts/test_cost.py rank > picks.tsv           tests to move to the sweep tier
 uv run python scripts/test_cost.py mark picks.tsv             add @pytest.mark.sweep to each
-uv run python scripts/test_cost.py merge FILE                 one world for a file's plain tests
 
 A pick is a test function with all its parametrized cases. Read picks.tsv and delete the lines
 whose test should stay before `mark`: a test can lose no line and still be the only check of a rule.
@@ -187,211 +186,6 @@ def mark(picks_file, root=Path(".")):
     print(f"marked tests in {len(wanted)} files; now run ruff check --fix and ruff format")
 
 
-# Fixtures the module builds once (conftest.py), so a merged test can ask for them up front.
-STABLE = {"tournament", "league", "stage", "host", "scorer", "region_admin"}
-# A test asking for one of these needs a test of its own.
-# monkeypatch: an autouse fixture (conftest.py) starts it first, so a facet never undoes it.
-ALONE = {"request", "monkeypatch", "transactional_db", "live_server", "django_db_reset_sequences"}
-
-
-def _is_fixture(node):
-    return any(ast.unparse(d).startswith("pytest.fixture") for d in node.decorator_list)
-
-
-def _has_marks(node, defined, seen=()):
-    """Whether parametrize values carry `marks=`, also through this file's lists and functions."""
-    # shortcut: imported values are not followed; `cases` then fails on a marked one.
-    return any(
-        (isinstance(n, ast.keyword) and n.arg == "marks")
-        or (
-            isinstance(n, ast.Name)
-            and n.id not in seen
-            and any(_has_marks(d, defined, (*seen, n.id)) for d in defined.get(n.id, ()))
-        )
-        for n in ast.walk(node)
-    )
-
-
-def _needs_alone(path, tree):
-    """ALONE plus the fixtures of `tree` and of the conftest.py files above that depend on one."""
-    # shortcut: fixtures imported from other modules are not followed; read the merged file.
-    trees = [tree] + [
-        ast.parse(conftest.read_text(encoding="utf-8"))
-        for parent in path.resolve().parents
-        if (conftest := parent / "conftest.py").is_file()
-    ]
-    asks = [
-        (n.name, {a.arg for a in n.args.args})
-        for t in trees
-        for n in ast.walk(t)
-        if isinstance(n, ast.FunctionDef)
-        and _is_fixture(n)
-        and "autouse" not in ast.unparse(n.decorator_list[0])
-    ]
-    alone = set(ALONE)
-    while found := {name for name, args in asks if args & alone} - alone:
-        alone |= found
-    return alone
-
-
-def _db_arguments(nodes):
-    """Whether these marks hold a `django_db` with arguments (transaction=True...)."""
-    return any(
-        isinstance(n, ast.Call)
-        and ast.unparse(n.func) == "pytest.mark.django_db"
-        and (n.args or n.keywords)
-        for node in nodes
-        for n in ast.walk(node)
-    )
-
-
-def _pytestmarks(body):
-    return [
-        n.value
-        for n in body
-        if isinstance(n, ast.Assign) and any(ast.unparse(t) == "pytestmark" for t in n.targets)
-    ]
-
-
-def _may_skip(node, defined, seen=()):
-    """Whether it calls `pytest.skip` or `run_node`, also through this file's functions."""
-    # shortcut: imported helpers that skip are not followed; read the merged file.
-    for n in ast.walk(node):
-        if isinstance(n, ast.Name | ast.Attribute):
-            text = ast.unparse(n)
-            if text == "pytest.skip" or text.split(".")[-1] == "run_node":
-                return True
-            if (
-                isinstance(n, ast.Name)
-                and n.id not in seen
-                and any(
-                    _may_skip(d, defined, (*seen, n.id))
-                    for d in defined.get(n.id, ())
-                    if isinstance(d, ast.FunctionDef)
-                )
-            ):
-                return True
-    return False
-
-
-def merge(file):
-    """Turn a file's plain tests (per module and class) into facets of one test (tests/facets.py).
-
-    A starting point: read the result, then run the file.
-    """
-    path = Path(file)
-    source = path.read_text(encoding="utf-8")
-    rows = source.split("\n")
-    tree = ast.parse(source)
-    functions = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
-    fixtures = {n.name for n in tree.body if isinstance(n, ast.FunctionDef) and _is_fixture(n)}
-    parametrized = {
-        n.name
-        for n in functions
-        if _is_fixture(n) and any("params" in ast.unparse(d) for d in n.decorator_list)
-    }
-    defined = defaultdict(list)  # every definition of a name: too many only leaves a test unmerged
-    for n in ast.walk(tree):
-        if isinstance(n, ast.FunctionDef):
-            defined[n.name].append(n)
-        elif isinstance(n, ast.Assign | ast.AnnAssign | ast.AugAssign) and n.value:
-            for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
-                if isinstance(t, ast.Name):
-                    defined[t.id].append(n.value)
-    edits, merged, need_cases = [], 0, False
-    containers = [(None, tree.body)]
-    containers += [(n, n.body) for n in tree.body if isinstance(n, ast.ClassDef)]
-    alone = _needs_alone(path, tree)
-    if _db_arguments(_pytestmarks(tree.body)):
-        containers = []  # the merged test's bare django_db would override the module's arguments
-    for cls, body in containers:
-        if cls and _db_arguments(cls.decorator_list + _pytestmarks(cls.body)):
-            continue
-        taken = {getattr(n, "name", None) for n in body}
-        local = fixtures | ({n.name for n in body if n in functions and _is_fixture(n)})
-        members = []
-        for node in body:
-            if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test_"):
-                continue
-            # A second def of an existing name would silently replace it.
-            if node.name.replace("test_", "facet_", 1) in taken or _may_skip(node, defined):
-                continue
-            args = [a.arg for a in node.args.args if a.arg != "self"]
-            params = []
-            for deco in node.decorator_list:
-                text = ast.unparse(deco)
-                if text.startswith("pytest.mark.parametrize(") and len(deco.args) >= 2:
-                    # `cases` keeps only the values, so a marked case stays its own test.
-                    indirect = any(k.arg == "indirect" for k in deco.keywords)
-                    if indirect or _has_marks(deco.args[1], defined):
-                        break
-                    params.append(deco)
-                elif text != "pytest.mark.django_db":
-                    break
-            else:
-                if set(args) & (alone | parametrized):
-                    continue
-                names = set()
-                for deco in params:
-                    value = ast.literal_eval(deco.args[0])
-                    value = value.split(",") if isinstance(value, str) else value
-                    names |= {v.strip() for v in value}
-                members.append((node, [a for a in args if a not in names], params))
-        if len(members) < 2:
-            continue
-        static = STABLE - local
-        for _, args, _ in members:
-            static &= set(args)
-        static = sorted(static)
-        merged += len(members)
-        indent = " " * members[0][0].col_offset
-        signature = (["self"] if cls else []) + ["request", *static]
-        scenarios = "test_scenarios"
-        while scenarios in taken:
-            scenarios += "_merged"
-        out = [
-            "",
-            f"{indent}@pytest.mark.django_db",
-            f"{indent}def {scenarios}({', '.join(signature)}):",
-            f'{indent}    """Facets of one world: each block runs in a rolled-back savepoint."""',
-        ]
-        for node, args, params in members:
-            for deco in node.decorator_list:
-                edits.append((deco.lineno - 1, deco.end_lineno, []))
-            line = rows[node.lineno - 1]
-            edits.append(
-                (node.lineno - 1, node.lineno, [line.replace("def test_", "def facet_", 1)])
-            )
-            pad, keywords = indent + "    ", []
-            for i, deco in enumerate(params):
-                need_cases = True
-                names, values = (ast.get_source_segment(source, a) for a in deco.args[:2])
-                out.append(f"{pad}for p{i} in cases({names}, {values}):")
-                pad += "    "
-                keywords.append(f"**p{i}")
-            name = node.name.replace("test_", "facet_", 1)
-            out.append(f"{pad}with facet({', '.join(['request', *static])}) as get:")
-            call = [f"{a}={a}" if a in static else f'{a}=get("{a}")' for a in args]
-            prefix = "self." if cls else ""
-            out.append(f"{pad}    {prefix}{name}({', '.join(call + keywords)})")
-        end = members[-1][0].end_lineno
-        edits.append((end, end, out))
-    if not merged:
-        print("nothing to merge")
-        return
-    for start, end, new in sorted(edits, key=lambda e: e[:2], reverse=True):
-        rows[start:end] = new
-    imports = [n for n in tree.body if isinstance(n, ast.Import | ast.ImportFrom)]
-    at = imports[-1].end_lineno if imports else 0
-    rows.insert(at, f"from tests.facets import {'cases, facet' if need_cases else 'facet'}")
-    if not any(
-        isinstance(n, ast.Import) and "pytest" in [a.name for a in n.names] for n in imports
-    ):
-        rows.insert(at, "import pytest")
-    path.write_text("\n".join(rows), encoding="utf-8", newline="\n")
-    print(f"merged {merged} tests; now run ruff check --fix, ruff format and {file}")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -407,17 +201,13 @@ def main(argv=None):
     sub.add_argument("--keep", action="append", default=[], help="node id prefix that never moves")
     sub = commands.add_parser("mark", help="add the sweep mark to the picked tests")
     sub.add_argument("picks")
-    sub = commands.add_parser("merge", help="merge a file's plain tests into one facet test")
-    sub.add_argument("file")
     args = parser.parse_args(argv)
     if args.command == "measure":
         return measure(args)
     if args.command == "rank":
         rank_command(args)
-    elif args.command == "mark":
-        mark(args.picks)
     else:
-        merge(args.file)
+        mark(args.picks)
     return 0
 
 

@@ -12,17 +12,13 @@
   const E = root.RCJEditor;
   const D = E.doc;
 
-  function el(tag, className) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    return node;
-  }
+  const el = rcj.el;
 
   // A design as an <img> that fills its tile: its shapes drawn as an SVG image.
   function designImage(design, tile) {
-    const img = el("img", "line-design");
+    const img = el("img", { class: "line-design" });
     img.alt = "";
-    const svg = E.draw.svg("svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 300 300", width: 300, height: 300 });
+    const svg = rcj.svg("svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 300 300", width: 300, height: 300 });
     svg.appendChild(E.draw.design(design));
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
     const turns = [];
@@ -39,7 +35,7 @@
 
     function tileNode(x, y, z) {
       const key = D.key(x, y, z);
-      const node = el("button", "maze-tile");
+      const node = el("button", { class: "maze-tile" });
       node.type = "button";
       node.dataset.x = x;
       node.dataset.y = y;
@@ -61,15 +57,15 @@
       }
       const start = doc.start ? [doc.start.x, doc.start.y, doc.start.z] : null;
       if ((start ? [start] : D.roleTiles(doc, "start")).some((s) => D.key(...s) === key)) {
-        const badge = el("span", "maze-badge start");
+        const badge = el("span", { class: "maze-badge start" });
         badge.textContent = "S";
         node.appendChild(badge);
       }
-      const badges = el("span", "maze-badges");
+      const badges = el("span", { class: "maze-badges" });
       here.forEach((e) => {
         const t = types[e.type];
         if (!t || D.effect(t, "no_entry")) return;
-        const mark = el("span", "maze-mark is-badge");
+        const mark = el("span", { class: "maze-mark is-badge" });
         mark.style.setProperty("--swatch", t.colour);
         mark.textContent = E.draw.initials(t.name) + (D.whereOf(e) ? " " + D.whereOf(e)[0].toUpperCase() : "");
         mark.title = t.name;
@@ -96,10 +92,10 @@
             const y = (gy - 1) / 2;
             host.appendChild(holes.has(x + "," + y) ? el("div") : tileNode(x, y, z));
           } else if (!tx && !ty) {
-            const post = el("div", "maze-post");
+            const post = el("div", { class: "maze-post" });
             host.appendChild(post);
           } else {
-            const edge = el("div", "maze-edge " + (tx ? "is-horizontal" : "is-vertical"));
+            const edge = el("div", { class: "maze-edge " + (tx ? "is-horizontal" : "is-vertical") });
             let x;
             let y;
             let side;
@@ -134,10 +130,10 @@
   document.addEventListener("DOMContentLoaded", () => {
     const page = document.querySelector("[data-map-check]");
     if (!page) return;
-    const doc = JSON.parse(document.getElementById("map-document").textContent);
-    const env = JSON.parse(document.getElementById("map-environment").textContent);
+    const doc = rcj.data("map-document");
+    const env = rcj.data("map-environment");
     const grid = create(page.querySelector("[data-maze-grid]"), doc, env);
-    const state = JSON.parse(document.getElementById("check-state").textContent);
+    const state = rcj.data("check-state");
     root.rcjCourseCheck(page, { ...state, floors: doc.size.floors }, (floor) => grid.render(floor));
   });
 })(this);

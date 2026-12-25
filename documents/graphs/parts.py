@@ -1,9 +1,8 @@
 """The parts of a league's scoring graph and the numbers the graph's input nodes read.
 
 A *part* is one source of scores: a run stage or Technical Challenge (Rescue), the gameplay place
-(Soccer), a counting document, a counting interview. The providers here read what the old fixed
-formulas read (the counting reviews and interview scores, the submission's penalty, the stage
-values, the typed-in scores); the graph does the arithmetic.
+(Soccer), a counting document, a counting interview. The providers here only read (the counting
+reviews and interview scores, the submission's penalty); the graph does the arithmetic.
 """
 
 from collections import defaultdict
@@ -47,6 +46,12 @@ class Part:
     def judged(self) -> bool:
         """Whether the part is filled in by judges (a document or an interview)."""
         return self.kind in (DOCUMENT, INTERVIEW)
+
+
+def picked(node) -> str:
+    """The part, position or template the node names; a stored value that is not text is none."""
+    part = node["settings"].get("part")
+    return part if isinstance(part, str) else ""
 
 
 def counting_interviews(league) -> list[Interview]:
@@ -112,8 +117,7 @@ class JudgedInput:
 
 
 def judged_input(part_or_item, team_ids) -> JudgedInput:
-    """The input of a document or interview (a ``Part`` or the item itself), read exactly as the
-    old scores read it: the counting reviews of the teams that handed in, the counting interview
+    """The input of a document or interview (a ``Part`` or the item itself), read from the counting reviews of the teams that handed in, the counting interview
     scores. ``factor`` is the late-penalty factor ``(100 - percent) / 100`` of the team's
     submission (1 for an interview and for a team that did not hand in)."""
     item = getattr(part_or_item, "item", part_or_item)

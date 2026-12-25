@@ -2,7 +2,7 @@
 
 A person with a referee record has one page, ``person_page.PersonUpdateView``: the person's own fields
 and, for whoever may manage referees (organizers and the Soccer committee), the Referee card:
-``core.forms.referee.RefereeCardForm`` in the same ``<form>`` (prefix ``referee``), saved in the
+``soccer.referees.forms.RefereeCardForm`` in the same ``<form>`` (prefix ``referee``), saved in the
 same transaction as the person, plus the conflicts, past events and "Updated in their
 application" parts below the form. :class:`PersonRefereeCardMixin` is the card's half of that
 view.
@@ -12,7 +12,6 @@ from functools import cached_property
 
 from django.db import transaction
 
-from core.forms.referee import RefereeCardForm
 from core.models import Team
 from core.people.updates import referee_rows
 from core.roles import Cap, Sport
@@ -20,6 +19,7 @@ from soccer.models import Referee
 from soccer.referees.assignments import UnassignNeedsConfirmation
 from soccer.referees.conflict_alerts import notify_new_conflicts
 from soccer.referees.conflicts import KIND_NOTE, conflict_map
+from soccer.referees.forms import RefereeCardForm
 from soccer.referees.past_events import counts_for
 
 
@@ -108,11 +108,7 @@ class PersonRefereeCardMixin:
         if card is None:
             return
         card.instance.person = person  # the saved one: its account may have just been linked
-        referee = card.save()
-        card.sync_eligibility(referee)
-        card.sync_conflicts(referee)
-        card.sync_affiliation(referee)
-        card.record_notification_choice(referee)
+        card.save()
 
     def save_person_and_referee(self, form) -> list[str] | None:
         """Save the person and the Referee card, or ask to confirm unassigning (then None).

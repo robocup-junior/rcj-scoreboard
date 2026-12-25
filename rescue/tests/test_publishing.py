@@ -17,9 +17,6 @@ from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
-#: The points of the counting runs, as the Runs tab saves them in `_publish_rounds`.
-_SUM = RescueRankingConfig(count_mode="sum", best_n=20)
-
 
 def build_world():
     tournament = TournamentFactory(is_public=True)
@@ -120,7 +117,7 @@ def test_rerun_rule_decides_which_run_of_a_round_shows_and_counts(client, world)
     )
 
     assert ">60<" in _standings(client, world) and ">100<" not in _standings(client, world)
-    assert compute_ranking(world["stage"], config=_SUM)[0][0].final_score == 60
+    assert compute_ranking(world["stage"]).rows[0].final_score == 60
 
 
 @pytest.mark.sweep
@@ -182,5 +179,6 @@ def test_each_stage_publishes_and_ranks_its_own_rounds(client, world):
     html = _standings(client, world)
     assert ">40<" in html and ">99<" not in html
     # One counting run per (team, round): the stages' two R1 rounds never merge.
-    assert compute_ranking(world["stage"], config=_SUM)[0][0].final_score == 70
-    assert compute_ranking(final, config=_SUM)[0][0].final_score == 99
+    assert compute_ranking(world["stage"]).rows[0].final_score == 70
+    RescueRankingConfig.objects.create(stage=final, count_mode="sum", best_n=20)
+    assert compute_ranking(final).rows[0].final_score == 99

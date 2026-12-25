@@ -17,7 +17,8 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from soccer.fixtures import FixtureGenerationError, generate_single_elim
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
 from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.publish import matches as publishing
 from soccer.tests.factories import (
@@ -194,7 +195,7 @@ def facet_saving_a_result(client, scorer, tournament, stage, match):
         SoccerStageConfigFactory(stage=elim, se_bracket_size=4, third_place_match=False)
         for seed in range(1, 5):
             StageEntryFactory(stage=elim, seed=seed)
-        by_label = {m.code.rsplit(":", 1)[-1]: m for m in generate_single_elim(elim)}
+        by_label = {m.code.rsplit(":", 1)[-1]: m for m in generate_fixtures(elim)}
         semi, final = by_label["SF1"], by_label["F"]
         assert final.home_team is None
         assert _post(client, semi, home_goals="3", away_goals="1").status_code == 302
@@ -268,7 +269,9 @@ def facet_validation_errors(scorer_client, scorer, league, match, monkeypatch):
         scorer_client, match
     ):  # a model error on a field the form does not show is a non-field error
         with monkeypatch.context() as patched:
-            patched.setattr(Match, "_validation_errors", lambda self: {"code": ["duplicate code"]})
+            patched.setattr(
+                Match, "_validation_errors", lambda self, stored: {"code": ["duplicate code"]}
+            )
             response = _post(scorer_client, match)
         assert response.status_code == 400
         content = response.content.decode()
@@ -326,15 +329,15 @@ def facet_conflicting_edits(client, scorer, tournament, league, match, caplog):
             assert match.version == 2
 
     with facet(client, match):  # a save that loses the race offers the current version
-        from soccer.views import match_edit
+        from soccer.services import match_writes
 
-        real = match_edit.commit_match_result_cas
+        real = match_writes.commit_match_result_cas
 
         def race(**kwargs):
             _write_elsewhere(match, scorer)
             return real(**kwargs)
 
-        with patch.object(match_edit, "commit_match_result_cas", race):
+        with patch.object(match_writes, "commit_match_result_cas", race):
             lost = _post(client, match, home_goals="9", away_goals="0", comment="mine")
         assert lost.status_code == 409
         version = lost.context["form"]["version"].value()

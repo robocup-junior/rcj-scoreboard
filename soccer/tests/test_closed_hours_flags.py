@@ -14,10 +14,10 @@ from core.scopes import StaffSnapshot
 from core.setup import breaks as breaks_setup
 from core.setup.todo import TodoContext, league_todo
 from core.tests.factories import FieldFactory
-from soccer.schedule.changes import ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChangeError
 from soccer.schedule.warnings import OUTSIDE_WINDOW
 from soccer.tests.calendar_moves_helpers import Group, run_variants
-from soccer.tests.schedule_changes_helpers import change
+from soccer.tests.schedule_changes_helpers import change, change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
 from tests.audit_guard import unlogged_writes
 

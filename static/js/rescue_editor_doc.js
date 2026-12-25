@@ -18,10 +18,9 @@
   const SIDES = ["north", "east", "south", "west"];
   const CORNERS = ["ne", "se", "sw", "nw"];
   const DELTA = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
-  const OPPOSITE = { north: "south", east: "west", south: "north", west: "east" };
   const FLOOR_CHANGE = "floor_change";
-  // What a Maze entry league's map has no use for.
-  const ENTRY_REFUSED = ["stair", "ramp", "blue"];
+  // What a Maze entry league's map has no use for, by the rule set input a type links to.
+  const ENTRY_REFUSED = ["in_steps", "in_ramp", "in_blue"];
 
   class PlacementError extends Error {}
 
@@ -124,7 +123,7 @@
       (PLACE_ORDER[whereOf(a)] ?? -1) - (PLACE_ORDER[whereOf(b)] ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
-  // The tiles [x, y, z] holding an element of a type with `role` (D86), floor by floor, row by row
+  // The tiles [x, y, z] holding an element of a type with `role`, floor by floor, row by row
   // (rescue/elements/schema.py role_tiles): the Maze start is the one of role "start".
   function roleTiles(doc, role) {
     const ids = new Set(doc.types.filter((t) => t.role === role).map((t) => t.id));
@@ -200,7 +199,7 @@
   }
 
   E.doc = {
-    SIDES, CORNERS, DELTA, OPPOSITE, FLOOR_CHANGE, ENTRY_REFUSED, PlacementError,
+    SIDES, CORNERS, DELTA, FLOOR_CHANGE, ENTRY_REFUSED, PlacementError,
     clone, key, parseKey, stable, size, isHole, holeSet, inside, spotOf, canonicalEdge, isBorder,
     wallIndex, sortWalls, typesOf, effect, roleTiles, whereOf, whereKey, elementsOn, sortElements, floorLinks, partners,
     defaultAttrs, elementId, empty,

@@ -8,8 +8,6 @@ from core.mail.models import MailTemplate
 from core.team_events import categories as cats
 from soccer.tests.factories import MatchFactory
 
-pytestmark = pytest.mark.ledger("FE-05", "CA-17", "CA-09", "DW7-L22")
-
 OPEN = """(opts) => { window.__answer = 'pending'; rcj.dialog.ask(opts).then((r) => { window.__answer = r; }); }"""
 
 

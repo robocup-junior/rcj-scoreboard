@@ -10,10 +10,10 @@ from django.core.exceptions import ValidationError
 
 from core.concurrency import ModelForm, Stale, TokenFormMixin
 from core.forms.datetime import localize_datetime_fields
+from core.importing import JSON_NUL_ERROR, contains_nul, decode_upload
 from core.models import Field, Stage, Team
 from core.numbering import order_choices_naturally
-from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
-from core.web.widgets import PickList
+from core.web.widgets import PickList, PickOne
 from rescue.constants import (
     RESCUE_LEAGUE_TYPE_CHOICES,
     RESCUE_LEAGUE_TYPE_ENTRY,
@@ -23,6 +23,7 @@ from rescue.constants import (
 from rescue.elements.schema import role_tiles
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
+from rescue.maps.elements import LINE, MAZE
 from rescue.maps.format import MapFormatError
 from rescue.models import (
     MAP_STAGE_TYPES,
@@ -51,9 +52,7 @@ from rescue.schedule_generator import (
 class RescueStageForm(ModelForm):
     """Create a Rescue-owned stage without soccer fixture configuration."""
 
-    stage_type = forms.ChoiceField(
-        choices=RESCUE_STAGE_TYPE_CHOICES, widget=PickList(single=True, label="Stage type")
-    )
+    stage_type = forms.ChoiceField(choices=RESCUE_STAGE_TYPE_CHOICES, widget=PickOne("Stage type"))
 
     class Meta:
         model = Stage
@@ -69,7 +68,7 @@ class RescueStageStatusForm(ModelForm):
     class Meta:
         model = Stage
         fields = ["status"]
-        widgets = {"status": PickList(single=True, label="Status")}
+        widgets = {"status": PickOne("Status")}
 
 
 def check_attrs(kind, minimum=None, message="", *, required=True, maximum=None) -> dict:
@@ -162,9 +161,7 @@ class RescueRoundsForm(forms.Form):
 
 
 class RescueMapCreateForm(ModelForm):
-    """Name a brand-new map. Creation is deliberately bound to the Map
-    Editor: this form only exists so 'Create a new map' can mint a row and
-    redirect straight into the editor, never a standalone map form."""
+    """Name a new map; the rest is made in the map builder it opens in."""
 
     class Meta:
         model = RescueMap
@@ -184,10 +181,14 @@ class _MapEditorForm(ModelForm):
     builder holds, with the size and name of the form's own fields on top."""
 
     token_extra_fields = ("definition", "course_check", "is_finished")
+    league = ""
 
-    def _document(self, cleaned) -> dict:
-        """What the builder posted as a map document; a post with none keeps the stored map."""
-        return cleaned["definition_json"] or map_model.load(self.instance)
+    def own_values(self, cleaned) -> dict:
+        """What the league's own fields put into the document."""
+        return {}
+
+    def check_document(self, document) -> None:
+        """Raise ``ValidationError`` for a document the league's builder must not save."""
 
     definition_json = forms.CharField(
         required=False, widget=forms.HiddenInput(attrs={"data-map-definition-input": "true"})
@@ -195,9 +196,7 @@ class _MapEditorForm(ModelForm):
     league_type = forms.ChoiceField(
         choices=RESCUE_LEAGUE_TYPE_CHOICES,
         initial=RESCUE_LEAGUE_TYPE_STANDARD,
-        widget=PickList(
-            single=True, label="League type", option_attrs={"data-map-league-type": "true"}
-        ),
+        widget=PickOne("League type", option_attrs={"data-map-league-type": "true"}),
     )
 
     def __init__(self, *args, **kwargs):
@@ -222,14 +221,35 @@ class _MapEditorForm(ModelForm):
             raise forms.ValidationError("Map data must be a JSON object.")
         return data
 
-    def _take_size(self, document) -> None:
-        """The row's size columns follow the document's size (the builder has no size fields)."""
-        size = document["size"]
+    def clean(self):
+        cleaned = super().clean()
+        needed = (*self._meta.fields, "definition_json", "league_type")
+        if any(name not in cleaned for name in needed):
+            return cleaned
+        try:
+            document = map_format.read(
+                {
+                    # a post without a document keeps the stored map
+                    **(cleaned["definition_json"] or map_model.load(self.instance)),
+                    "league": self.league,
+                    "name": cleaned["name"],
+                    "finished": False,
+                    "league_type": cleaned["league_type"],
+                    **self.own_values(cleaned),
+                }
+            )
+        except MapFormatError as exc:
+            self.add_error("definition_json", str(exc))
+            return cleaned
+        self.check_document(document)
+        cleaned["definition_json"] = document
+        size = document["size"]  # the row's size columns follow the document's
         self.instance.width, self.instance.length, self.instance.height = (
             size["width"],
             size["length"],
             size["floors"],
         )
+        return cleaned
 
     def save(self, commit=True):
         self.instance.definition = self.cleaned_data.get("definition_json", {})
@@ -238,56 +258,26 @@ class _MapEditorForm(ModelForm):
 
 class RescueMapEditorForm(_MapEditorForm):
     """Save the Line builder's map document. The form's own fields (name, league type, live and dead
-    victims) are authoritative and replace the document's; the size is the document's (the row's width,
-    length and height follow it). The document embeds its element types."""
+    victims) are authoritative and replace the document's; the size is the document's."""
+
+    league = LINE
 
     class Meta:
         model = RescueMap
-        fields = [
-            "name",
-            "live_victims",
-            "dead_victims",
-        ]
+        fields = ["name", "live_victims", "dead_victims"]
         widgets = {
             "live_victims": forms.NumberInput(attrs={"data-map-live-victims": "true", "min": 0}),
             "dead_victims": forms.NumberInput(attrs={"data-map-dead-victims": "true", "min": 0}),
         }
 
-    def clean(self):
-        cleaned = super().clean()
-        if (
-            "definition_json" not in cleaned
-            or "name" not in cleaned
-            or "live_victims" not in cleaned
-            or "dead_victims" not in cleaned
-            or "league_type" not in cleaned
-        ):
-            return cleaned
-        try:
-            document = map_format.read(
-                {
-                    **self._document(cleaned),
-                    "league": "line",
-                    "name": cleaned["name"],
-                    "finished": False,
-                    "league_type": cleaned["league_type"],
-                    "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
-                }
-            )
-        except MapFormatError as exc:
-            self.add_error("definition_json", str(exc))
-            return cleaned
-        cleaned["definition_json"] = document
-        self._take_size(document)
-        return cleaned
+    def own_values(self, cleaned):
+        return {"victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]}}
 
 
 def read_map_upload(upload) -> dict:
     """The map document in an uploaded file, or a ``ValidationError`` naming the first problem;
     NUL is refused like in the CSV imports."""
     text = decode_upload(upload, nul_error=JSON_NUL_ERROR)
-    if isinstance(text, ParsedImport):
-        raise forms.ValidationError(" ".join(text.file_errors))
     try:
         data = json.loads(text) if len(text) <= map_format.MAX_BYTES else None
     except (ValueError, RecursionError) as exc:  # RecursionError: nested too deeply
@@ -330,39 +320,23 @@ class RescueMapImportForm(TokenFormMixin, forms.Form):
 
 
 class RescueMazeMapEditorForm(_MapEditorForm):
-    """Save the Maze builder's map document (``definition_json``, an ``rcj-rescue-map`` document).
+    """Save the Maze builder's map document. The form's own fields (name, league type) are
+    authoritative and replace the document's; the size is the document's. Victims are elements of a
+    Maze document, so the row's live and dead victim columns stay at their defaults."""
 
-    The form's own fields (name, league type) are authoritative and replace the document's; the
-    size is the document's (the row's width, length and height follow it). Maze maps don't use the Line-only live/dead victim capsule columns:
-    victims are elements of the document, so those columns stay at their unused model defaults."""
+    league = MAZE
 
     class Meta:
         model = RescueMap
         fields = ["name"]
 
-    def clean(self):
-        cleaned = super().clean()
-        fields = ("name", "league_type")
-        if "definition_json" not in cleaned or any(f not in cleaned for f in fields):
-            return cleaned
-        try:
-            document = map_format.read(
-                {
-                    **self._document(cleaned),
-                    "league": "maze",
-                    "name": cleaned["name"],
-                    "finished": False,
-                    "league_type": cleaned["league_type"],
-                }
-            )
-        except MapFormatError as exc:
-            self.add_error("definition_json", str(exc))
-            return cleaned
+    def check_document(self, document):
         if not role_tiles(document, "start"):
             raise forms.ValidationError("Set a starting tile before saving.")
-        cleaned["definition_json"] = document
-        self._take_size(document)
-        return cleaned
+
+
+#: By league, the form that saves its map builder.
+MAP_EDITOR_FORMS = {LINE: RescueMapEditorForm, MAZE: RescueMazeMapEditorForm}
 
 
 class RescueRunForm(TokenFormMixin, forms.ModelForm):
@@ -389,9 +363,9 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
             "comment",
         ]
         widgets = {
-            "round": PickList(single=True, rows=6, label="Round"),
-            "team": PickList(single=True, rows=8, label="Team"),
-            "status": PickList(single=True, label="Status"),
+            "round": PickOne("Round", rows=6),
+            "team": PickOne("Team", rows=8),
+            "status": PickOne("Status"),
             "comment": forms.Textarea(attrs={"rows": 2}),
         }
 
@@ -453,9 +427,9 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
         return super().save(commit=commit)
 
 
-#: Schedule-mode choices for the generator (the names are the source CMS's, ``games_bulk.js``):
-#: "scrambled" moves the teams over the fields and maps so every team plays every map once;
-#: "fixedMap" pins one map/normalization group to the whole round across every field.
+#: Schedule-mode choices for the generator: "scrambled" moves the teams over the fields and maps so
+#: every team plays every map once; "fixedMap" pins one map/normalization group to the whole round
+#: across every field.
 SCHEDULE_MODE_CHOICES = [
     (SCHEDULE_MODE_SCRAMBLED, "Scrambled / Rotating Normalization Groups"),
     (SCHEDULE_MODE_FIXED_MAP, "Fixed Map / Fixed Normalization Group"),
@@ -484,7 +458,7 @@ class RescueRankingConfigForm(ModelForm):
         model = RescueRankingConfig
         fields = ["count_mode", "best_n"]
         widgets = {
-            "count_mode": PickList(single=True, label="Runs count as"),
+            "count_mode": PickOne("Runs count as"),
             "best_n": forms.NumberInput(attrs={"min": 1}),
         }
 
@@ -497,8 +471,8 @@ class RescuePublishingForm(ModelForm):
         model = RescuePublishing
         fields = ["score_display", "rerun_rule"]
         widgets = {
-            "score_display": PickList(single=True, label="Scores shown as"),
-            "rerun_rule": PickList(single=True, label="Several runs in one round"),
+            "score_display": PickOne("Scores shown as"),
+            "rerun_rule": PickOne("Several runs in one round"),
         }
 
 
@@ -553,7 +527,7 @@ class RescueScheduleGeneratorForm(forms.Form):
         choices=SCHEDULE_MODE_CHOICES,
         initial=SCHEDULE_MODE_SCRAMBLED,
         label="Mode",
-        widget=PickList(single=True, label="Mode"),
+        widget=PickOne("Mode"),
     )
 
     def __init__(self, *args, stage, judges=None, **kwargs):

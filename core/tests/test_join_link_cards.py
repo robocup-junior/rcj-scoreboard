@@ -99,7 +99,7 @@ def test_the_invite_people_card_shows_each_live_link_to_those_who_can_hand_it_ou
     assert "Soccer" in card and "Switched off" not in card
     assert links["bare"].code in card and code in card  # the link is in the field below its QR
     assert card.count(" hidden>Copy</button>") == len(links) + 1  # the script shows Copy
-    assert html.count("js/copy_link.js") == 1
+    assert html.count("js/page_behaviours.js") == 1
     assert "Or enter the code" not in card and "Roles" not in card
     # Hidden: with the setting off, when archived, and with joining switched off.
     referee = client_for("referee")

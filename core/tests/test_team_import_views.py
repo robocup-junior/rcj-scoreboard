@@ -156,6 +156,14 @@ def test_confirm_creates_updates_and_rolls_back(host_client, league):
             changes.update(entry.changes_dict)
     assert "mentor_name" in changes and "regions" not in changes
 
+    # "ö" written as two code points (macOS exports) is the same team, not a second one.
+    woelfe = TeamFactory(league=league, name="Robo Wölfe")
+    _import(host_client, league, "Robo Wo\u0308lfe,,,,Ada,,")
+    woelfe.refresh_from_db()
+    assert (woelfe.name, woelfe.mentor_name) == ("Robo Wölfe", "Ada")
+    assert league.teams.filter(name__startswith="Robo").count() == 1
+    woelfe.delete()
+
     # Rolls back on an integrity error (a start number taken after the preview) ...
     _upload(host_client, league, "Dan,SK,,,,,", "Eve,US,,9,,,")
     TeamFactory(league=league, name="Intruder", start_number=9)  # races Eve's start number

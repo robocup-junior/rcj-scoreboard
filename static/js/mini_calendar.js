@@ -69,7 +69,7 @@
     return d ? d[key] : date;
   }
 
-  window.RCJMini = { show, windowFor };
+  window.RCJMini = { show };
 
   /* ---- a form with one datetime and one location (the match page) ---- */
   const bind = document.querySelector('[data-mini-bind]');

@@ -10,7 +10,9 @@ from django.urls import reverse
 from core.models import StageEntry
 from core.scopes import StaffSnapshot
 from core.setup.todo import TodoContext, league_todo
-from soccer.fixtures import FixtureGenerationError, generate_swiss_round, previous_round_status
+from soccer.fixtures.common import FixtureGenerationError
+from soccer.fixtures.generate import generate_fixtures
+from soccer.fixtures.swiss import previous_round_status
 from soccer.models import STAGE_TYPE_SWISS, Match
 from soccer.tests.factories import make_soccer_stage, report_match
 from soccer.views.swiss import build_next_round_plan
@@ -56,7 +58,7 @@ def test_a_withdrawn_teams_open_match_is_the_organizers_decision_and_never_holds
     host_client, league
 ):
     stage = _swiss(league, 6)
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     open_match, *others = _regular(stage, 1)
     report_match(others[0], 2, 1)
     # An active team's open match still blocks the next round.
@@ -64,7 +66,7 @@ def test_a_withdrawn_teams_open_match_is_the_organizers_decision_and_never_holds
     assert (status.state, status.outstanding) == ("incomplete", 2)
     assert _row(build_next_round_plan(stage), "Previous round complete").status == "fail"
     with pytest.raises(FixtureGenerationError, match="unplayed"):
-        generate_swiss_round(stage)
+        generate_fixtures(stage)
     for match in others[1:]:
         report_match(match, 2, 1)
 
@@ -100,7 +102,7 @@ def test_a_withdrawn_teams_open_match_is_the_organizers_decision_and_never_holds
     row = _row(build_next_round_plan(stage), "Previous round complete")
     assert row.status == "ok"
     assert "1 match of withdrawn teams in round 1 is still open" in row.detail
-    generate_swiss_round(stage)
+    generate_fixtures(stage)
     assert entry.team_id not in _teams_in(stage, 2)
     open_match.refresh_from_db()
     assert open_match.status == Match.Status.SCHEDULED  # still the organizers' decision

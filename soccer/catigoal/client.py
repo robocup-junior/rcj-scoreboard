@@ -14,7 +14,6 @@ class CatigoalError(Exception):
 @dataclass(frozen=True)
 class RawFeed:
     slug: str
-    base_url: str
     matches_payload: dict
     leagues_payload: dict
 
@@ -39,6 +38,4 @@ def fetch_feed(slug, *, base_url=DEFAULT_BASE_URL, opener=None, timeout=30):
         _get_json(f"{base}/rest/v1/{slug}/{resource}?format=json", opener=opener, timeout=timeout)
         for resource in ("matches", "leagues")
     ]
-    return RawFeed(
-        slug=slug, base_url=base, matches_payload=payloads[0], leagues_payload=payloads[1]
-    )
+    return RawFeed(slug=slug, matches_payload=payloads[0], leagues_payload=payloads[1])

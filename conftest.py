@@ -72,7 +72,7 @@ def _mail_sending_on(request, monkeypatch):
     """The outbox sends: a site admin switched sending on in the site settings, as on a live
     site. Tests of the switch itself are marked ``sending_switch`` and read the real setting."""
     if request.node.get_closest_marker("sending_switch") is None:
-        monkeypatch.setattr("core.sending_switch.sends_mail", lambda: True)
+        monkeypatch.setattr("core.models.site.SiteSettings.sends_mail", lambda: True)
 
 
 @pytest.fixture(autouse=True)

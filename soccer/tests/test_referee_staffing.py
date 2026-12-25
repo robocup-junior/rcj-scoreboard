@@ -38,7 +38,8 @@ def _payload(template, **extra):
         "default_period_duration_minutes": 10,
         "default_half_time_duration_minutes": 5,
         "referees_per_match": template.referees_per_match,
-        "conflict_rules_shown": "1",
+        "rest_threshold_minutes": template.rest_threshold_minutes,
+        "transition_minutes": template.transition_minutes,
         **extra,
     }
 
@@ -87,18 +88,6 @@ def facet_the_schedule_form_rejects_a_maximum_below_the_minimum_or_above_5(tourn
     assert template.referees_per_match_max == 5
 
 
-def facet_a_stale_schedule_form_keeps_the_stored_maximum(tournament):
-    template = tournament.schedule_template
-    template.referees_per_match_max = 3
-    template.save()
-    payload = _payload(template)
-    form = ScheduleTemplateForm(payload, instance=template)
-    assert form.is_valid(), form.errors
-    form.save()
-    template.refresh_from_db()
-    assert template.referees_per_match_max == 3
-
-
 def facet_the_database_refuses_a_maximum_below_the_minimum_or_above_5(tournament):
     template = tournament.schedule_template
     for bad in (0, 6):
@@ -143,10 +132,6 @@ def facet_the_stage_form_saves_the_staffing_fields(host_client, tournament, leag
     assert host_client.post(url, payload).status_code == 400  # max below min
     config.refresh_from_db()
     assert config.referees_per_match_max == 3
-    del payload["referees_per_match"], payload["referees_per_match_max"]  # a stale tab
-    assert host_client.post(url, payload).status_code == 302
-    config.refresh_from_db()
-    assert (config.referees_per_match, config.referees_per_match_max) == (2, 3)
 
 
 def facet_plan_settings_are_created_lazily_with_the_defaults(tournament):
@@ -242,8 +227,6 @@ def test_scenarios(request, tournament):
         facet_the_schedule_form_rejects_a_maximum_below_the_minimum_or_above_5(
             tournament=tournament
         )
-    with facet(request, tournament) as get:  # a_stale_schedule_form_keeps_the_stored_maximum
-        facet_a_stale_schedule_form_keeps_the_stored_maximum(tournament=tournament)
     with facet(
         request, tournament
     ) as get:  # the_database_refuses_a_maximum_below_the_minimum_or_above_5

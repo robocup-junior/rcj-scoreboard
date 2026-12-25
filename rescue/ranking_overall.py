@@ -9,36 +9,32 @@ undefined (nothing wired into its Score node) no team has a total or a rank: the
 name.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
 from documents.graphs import overall
-from rescue.ranking import share_places
+from rescue.ranking import PlacedRow, Ranking, mean_share, share_places
 
 
-@dataclass
-class OverallRow:
-    team: object
+@dataclass(kw_only=True)
+class OverallRow(PlacedRow):
     #: ``{part key: the team's value in the part}``: 0 to 100, a document's points.
     values: dict = field(default_factory=dict)
     #: ``None`` while the league's score is undefined (``Overall.defined``).
     total: Decimal | None = Decimal(0)
     #: What is missing in a part that counts ("no runs in Main competition").
     incomplete: list[str] = field(default_factory=list)
-    rank: int | None = None
     #: Tie-breakers: the mean of the counted runs' normalized scores (0 to 1), their total time.
     run_part: Decimal = Decimal(0)
     run_time: int = 0
-    # Only staff views apply overrides. Publishing uses the computed rank.
-    overridden: bool = False
-    computed_place: int | None = None
-    override_reason: str = ""
 
 
 @dataclass
 class Overall:
     parts: list
     rows: list[OverallRow]
+    evaluated: overall.Evaluated
     #: Whether the league's graph works out a score; else every total is ``None``, no team has a
     #: rank, and ``error`` may say why.
     defined: bool = True
@@ -66,27 +62,22 @@ def compute_overall(league) -> Overall:
     ]
     if not result.defined:
         rows.sort(key=lambda r: r.team.name.lower())
-        return Overall(result.parts, rows, False, result.error)
+        return Overall(result.parts, rows, result, False, result.error)
     _rank(rows, run_tiebreaks(result.values.rankings.values()))
-    return Overall(result.parts, rows)
+    return Overall(result.parts, rows, result)
 
 
-def run_tiebreaks(rankings) -> dict[int, tuple[Decimal, int]]:
-    """``{team id: (run part, run time)}`` over the ``rankings`` of the run stages
-    (``compute_ranking``): the mean of the normalized scores of the counted runs (0 to 1) and their
+def run_tiebreaks(rankings: Iterable[Ranking]) -> dict[int, tuple[Decimal, int]]:
+    """``{team id: (run part, run time)}`` over the ``rankings`` of the run stages:
+    the mean of the normalized scores of the counted runs (0 to 1) and their
     total time in seconds, the rules' tie-breakers."""
     sums: dict[int, list] = {}
-    for ranked, _count_mode, _best_n in rankings:
-        for row in ranked:
-            counted = [g.normalized_score for g in row.games if g.used]
-            entry = sums.setdefault(row.team.pk, [Decimal(0), 0, 0])
-            entry[0] += sum(counted, Decimal(0))
-            entry[1] += len(counted)
-            entry[2] += row.total_time_seconds
-    return {
-        pk: (total / count if count else Decimal(0), seconds)
-        for pk, (total, count, seconds) in sums.items()
-    }
+    for ranking in rankings:
+        for row in ranking.rows:
+            entry = sums.setdefault(row.team.pk, [[], 0])
+            entry[0] += [g.normalized_score for g in row.games if g.used]
+            entry[1] += row.total_time_seconds
+    return {pk: (mean_share(shares), seconds) for pk, (shares, seconds) in sums.items()}
 
 
 def _rank(rows, tiebreaks) -> None:

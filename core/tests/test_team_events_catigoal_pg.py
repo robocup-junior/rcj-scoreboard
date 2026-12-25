@@ -5,20 +5,16 @@ a second thread waits behind it, then sees the edit and leaves that event alone.
 """
 
 import pytest
-from django.db import connection
 
 from core.models import TeamEvent
 from core.tests.factories import UserFactory
-from soccer.catigoal.committer import commit_plan
-from soccer.catigoal.params import ImportParams
-from soccer.catigoal.planner import build_plan
-from soccer.catigoal.snapshot import load_snapshot
+from soccer.catigoal import service
+from soccer.catigoal.plan import ImportParams
 from soccer.tests.catigoal_fixtures import feed
 from tests.helpers import race
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
     pytest.mark.sweep,
 ]
 
@@ -26,9 +22,8 @@ SLUG = "RCJI25"
 
 
 def _import(**edits):
-    params = ImportParams(region_slug="germany", slug=SLUG, default_country="BR")
-    plan = build_plan(feed(SLUG, keep=(216,), **edits), params, load_snapshot(SLUG))
-    return commit_plan(plan, params, actor=UserFactory())
+    params = ImportParams(region_slug="germany", default_country="BR")
+    return service.run(feed(SLUG, keep=(216,), **edits), params, actor=UserFactory())
 
 
 def _republish(payload):

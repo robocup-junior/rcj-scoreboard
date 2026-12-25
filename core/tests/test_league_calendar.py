@@ -7,7 +7,7 @@ import re
 import pytest
 from django.urls import reverse
 
-from core.audience import empty
+from core.audience import Audience
 from core.models import TeamEvent
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from soccer.tests.scheduling_helpers import at, scheduled_match
@@ -92,7 +92,7 @@ def test_a_league_page_shows_the_calendar_cut_to_that_league_for_its_staff(
         name="OT referee briefing",
         starts_at=start,
         ends_at=start + datetime.timedelta(hours=1),
-        audience={**empty(), "sections": [referees]},
+        audience=Audience.from_json({"sections": [referees]}).to_json(),
     )
 
     def names(league):

@@ -7,7 +7,6 @@ approver lifts the veto or another approver sends it."""
 
 import pytest
 from django.contrib.messages import get_messages
-from django.db import connection
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -21,10 +20,7 @@ from core.teams.contact_retention import archive_tournament
 from core.tests.factories import group_member, make_applicant
 from tests.helpers import decide_data, make_caller, race, race_writes
 
-pytestmark = [
-    pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks."),
-]
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.mark.sweep

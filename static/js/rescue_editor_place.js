@@ -1,11 +1,9 @@
 /*
- * Placing on a map document: walls, the start tile, floor changes, element types and elements. The
- * twin of rescue/maps/maze_placement.py (same rules, same sentences), proven on the Python's shared
- * fixture rescue/tests/fixtures/maze_placement.json. Every function edits the document in place and
- * throws a PlacementError with the sentence the editor shows.
+ * Placing on a map document: walls, the start tile, floor changes, element types and elements,
+ * tested on rescue/tests/fixtures/maze_placement.json. Every function edits the document in place and
+ * throws a PlacementError with the sentence the editor shows. The server only validates the result.
  *
- * Beyond the twin, the editor's own edits that have no Python side because the server only ever
- * validates the result: taking tiles out of the map (holes), adding and removing a row or column,
+ * Also here: taking tiles out of the map (holes), adding and removing a row or column,
  * turning an element on its wall or corner, and moving a block of the map (rescue_editor_selection.js).
  *
  * Browser: window.RCJEditor.place.
@@ -25,12 +23,14 @@
     return D.wallIndex(doc, wx, wy, wz, wside) >= 0;
   }
 
-  // Set or clear the wall on the edge `side` of `tile`; whether anything changed. The outer wall
-  // cannot be changed.
+  // Set or clear the wall on the edge `side` of `tile`; whether anything changed. The border of a Maze
+  // map is an outer wall, that of a Line map none; neither can be changed.
   function setWall(doc, tile, side, on) {
     const [x, y, z] = D.spotOf(doc, tile);
     if (!D.SIDES.includes(side)) throw new PlacementError("Choose a tile edge.");
-    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError("The outer wall can't be changed.");
+    if (D.isBorder(doc, x, y, z, side)) {
+      throw new PlacementError(doc.league === "line" ? "The outer edge of the map can't have a wall." : "The outer wall can't be changed.");
+    }
     if (hasWall(doc, x, y, z, side) === !!on) return false;
     const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
     if (on) {
@@ -73,7 +73,7 @@
     }
     where = k ? where : null;
     if (doc.league === "maze" && doc.league_type === "entry") {
-      if (D.ENTRY_REFUSED.includes(typeId)) throw new PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.");
+      if (type.link && D.ENTRY_REFUSED.includes(type.link.input)) throw new PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.");
       if (type.placement === "wall") throw new PlacementError("Rescue Maze Entry has no victims on the map.");
     }
     const here = D.elementsOn(doc, spot);

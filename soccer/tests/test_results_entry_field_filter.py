@@ -16,7 +16,11 @@ def facet_field_filter_lists_tables_in_natural_number_order(scorer_client, stage
     url = reverse("soccer:results_entry", kwargs={"slug": tournament.slug})
     response = scorer_client.get(url)
     assert response.status_code == 200
-    assert [f.name for f in response.context["fields"]] == ["Table 1", "Table 2", "Table 10"]
+    assert [name for _pk, name in response.context["field_pick"]] == [
+        "Table 1",
+        "Table 2",
+        "Table 10",
+    ]
 
 
 def facet_several_tables_can_be_picked(scorer_client, stage):

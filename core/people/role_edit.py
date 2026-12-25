@@ -9,22 +9,13 @@ and deleting roles stays with organizers (:func:`core.people.service.may_edit_ro
 from collections.abc import Callable
 
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
-from core.roles import Cap, Sport
 from core.scopes import staff_snapshot
-
-
-def committee_sports(snapshot) -> set[str]:
-    """The sports whose committee the holder of ``snapshot`` (``core.scopes.staff_snapshot``)
-    sits on."""
-    return {
-        sport.value for sport in Sport if Cap.VOLUNTEERS_MANAGE in snapshot.caps(None, sport.value)
-    }
 
 
 def opens_roles_page(snapshot) -> bool:
     """Whether the holder of ``snapshot`` may open the Roles page by their seat: an organizer, or
     the committee of some sport. A junior exec opens it too (:func:`is_junior_exec`)."""
-    return snapshot.everything or bool(committee_sports(snapshot))
+    return snapshot.everything or bool(snapshot.managed_sports)
 
 
 def is_junior_exec(user, tournament) -> bool:
@@ -47,8 +38,7 @@ def _role_editor(snapshot) -> Callable[[object], bool]:
     sports whose committee they sit on. A role of no sport is the organizers' alone."""
     if snapshot.everything:
         return lambda role: True
-    sports = committee_sports(snapshot)
-    return lambda role: role.decided_by_sport in sports
+    return lambda role: role.decided_by_sport in snapshot.managed_sports
 
 
 def may_edit_requirements(user, tournament, role) -> bool:

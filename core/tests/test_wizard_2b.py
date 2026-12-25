@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from core.models import TeamEvent
 from core.setup import breaks as breaks_setup
-from core.setup import setup_templates, wizard
+from core.setup import wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory, StageFactory
 from inspection.models import LeagueInspection
@@ -27,7 +27,7 @@ def _setup_inspection_url(tournament):
 
 @pytest.fixture
 def started(tournament):
-    apply_template(tournament, setup_templates.load("rcj-standard"))
+    apply_template(tournament)
     tournament.day_starts_at = datetime.time(8, 30)
     tournament.day_ends_at = datetime.time(17, 0)
     tournament.save()
@@ -293,9 +293,6 @@ def test_a_refused_rename_and_suggested_reminders_show_as_unsaved(host_client, s
     _at(started, "remind")
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert "data-wizard-unsaved" in html[html.index("reminders-title") :][:400]
-    host_client.post(
-        _url("notification_reminders", started),
-        {"offsets_match__value": ["10"], "offsets_match__unit": ["minutes"]},
-    )
+    host_client.post(_url("notification_reminders", started))
     html = host_client.get(_url("notification_settings", started)).content.decode()
     assert "data-wizard-unsaved" not in html[html.index("reminders-title") :][:400]

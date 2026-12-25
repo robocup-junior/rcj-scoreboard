@@ -34,7 +34,7 @@ def test_each_stage_gets_its_own_copies_maps_follow_and_it_goes_back():
     migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
     frozen = migration.content_hash
     latest = [("rescue", MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")[0][1])]
-    library.load_bundled()
+    library.LIBRARY.load_bundled()
     one, empty = TournamentFactory(), TournamentFactory()
     line = _rescue_league(one, abbrev="RL")
     first = StageFactory(league=line, league_app=RESCUE_APP_LABEL, stage_type="line", order=1)

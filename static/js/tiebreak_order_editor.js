@@ -19,44 +19,23 @@
       .map(function (o) { return o.value; })
       .sort(function (a, b) { return (positions[a] || 99) - (positions[b] || 99); });
 
-    var hidden = document.createElement("input");
-    hidden.type = "hidden";
-    hidden.name = name + "__list";
+    var hidden = rcj.el("input", { type: "hidden", name: name + "__list" });
     fallback.querySelectorAll("select, input").forEach(function (el) { el.disabled = true; });
     fallback.hidden = true;
 
-    var ui = document.createElement("div");
-    ui.className = "tiebreak-js";
-    var availBox = box("Available criteria");
-    var chosenBox = box("Order used after points (first = most important)");
-    // H-N16: "Order used after points" top left, "Available criteria" right and a little lower.
-    availBox.wrap.className = "tiebreak-available";
-    chosenBox.wrap.className = "tiebreak-chosen";
-    ui.appendChild(chosenBox.wrap);
-    ui.appendChild(availBox.wrap);
-    root.appendChild(ui);
-    root.appendChild(hidden);
+    var chosenList = rcj.el("ul", { class: "tiebreak-box" });
+    var availList = rcj.el("ul", { class: "tiebreak-box" });
+    root.append(
+      rcj.el("div", { class: "tiebreak-js" },
+        rcj.el("div", { class: "tiebreak-chosen" },
+          rcj.el("div", { class: "tiebreak-box-title" }, "Order used after points (first = most important)"), chosenList),
+        rcj.el("div", { class: "tiebreak-available" },
+          rcj.el("div", { class: "tiebreak-box-title" }, "Available criteria"), availList)),
+      hidden);
     var dragKey = null;
 
-    function box(title) {
-      var wrap = document.createElement("div");
-      var t = document.createElement("div");
-      t.className = "tiebreak-box-title";
-      t.textContent = title;
-      var list = document.createElement("ul");
-      list.className = "tiebreak-box";
-      wrap.appendChild(t);
-      wrap.appendChild(list);
-      return { wrap: wrap, list: list };
-    }
-
     function button(text, label, fn) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.textContent = text;
-      b.setAttribute("aria-label", label);
-      b.addEventListener("click", fn);
-      return b;
+      return rcj.el("button", { type: "button", "aria-label": label, onclick: fn }, text);
     }
 
     function move(key, delta) {
@@ -68,14 +47,8 @@
     }
 
     function item(key, isChosen) {
-      var li = document.createElement("li");
-      li.className = "tiebreak-item";
-      li.draggable = true;
-      li.dataset.key = key;
-      var span = document.createElement("span");
-      span.className = "tiebreak-label";
-      span.textContent = labels[key];
-      li.appendChild(span);
+      var li = rcj.el("li", { class: "tiebreak-item", draggable: "true", "data-key": key },
+        rcj.el("span", { class: "tiebreak-label" }, labels[key]));
       if (isChosen) {
         li.appendChild(button("↑", "Move " + labels[key] + " up", function () { move(key, -1); }));
         li.appendChild(button("↓", "Move " + labels[key] + " down", function () { move(key, 1); }));
@@ -97,20 +70,17 @@
     }
 
     function empty(text) {
-      var li = document.createElement("li");
-      li.className = "tiebreak-empty";
-      li.textContent = text;
-      return li;
+      return rcj.el("li", { class: "tiebreak-empty" }, text);
     }
 
     function render() {
-      availBox.list.textContent = "";
-      chosenBox.list.textContent = "";
+      availList.textContent = "";
+      chosenList.textContent = "";
       var free = keys.filter(function (k) { return chosen.indexOf(k) < 0; });
-      free.forEach(function (k) { availBox.list.appendChild(item(k, false)); });
-      if (!free.length) availBox.list.appendChild(empty("All criteria are in use."));
-      chosen.forEach(function (k) { chosenBox.list.appendChild(item(k, true)); });
-      if (!chosen.length) chosenBox.list.appendChild(empty("Empty: points only."));
+      free.forEach(function (k) { availList.appendChild(item(k, false)); });
+      if (!free.length) availList.appendChild(empty("All criteria are in use."));
+      chosen.forEach(function (k) { chosenList.appendChild(item(k, true)); });
+      if (!chosen.length) chosenList.appendChild(empty("Empty: points only."));
       hidden.value = chosen.join(",");
     }
 
@@ -124,12 +94,12 @@
       });
     }
 
-    dropTarget(availBox.list, function () {
+    dropTarget(availList, function () {
       var i = chosen.indexOf(dragKey);
       if (i >= 0) chosen.splice(i, 1);
       render();
     });
-    dropTarget(chosenBox.list, function (e) {
+    dropTarget(chosenList, function (e) {
       var i = chosen.indexOf(dragKey);
       if (i >= 0) chosen.splice(i, 1);
       // Insert before the item the pointer is over, else at the end.
@@ -142,9 +112,5 @@
     render();
   }
 
-  function initAll() {
-    document.querySelectorAll("[data-tiebreak-editor]").forEach(init);
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initAll);
-  else initAll();
+  document.querySelectorAll("[data-tiebreak-editor]").forEach(init);
 })();

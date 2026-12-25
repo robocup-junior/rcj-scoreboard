@@ -9,25 +9,31 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.html import escape, linebreaks
 
+from core.activity.audit import audit_context
+from core.calendar.hours import day_label
+from core.enquiries import access
 from core.enquiries.mailboxes import mailbox_of
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.enquiries.threads import MESSAGE_ID, new_message_id
 from core.mail.models import OutboundEmail
-from core.mail.views import send_outbound_email
+from core.mail.sending import send_outbound_email
 from core.mail.volunteer_texts import page_url
+from core.models.hours import tournament_tz
+from core.people import response_times
 from core.people.models import Person
 
 #: The longest message kept, in characters. A longer one is cut, and says so.
 MAX_BODY = 20_000
 CUT_NOTE = "\n\n[The message was longer. The rest was not kept.]"
+OVERDUE_REASON = "The reply was overdue."
 
 
-def clean_text(text: str, limit: int = MAX_BODY) -> str:
-    """``text`` as an enquiry keeps it: no NUL bytes, Unix line ends, at most ``limit``
+def clean_text(text: str) -> str:
+    """``text`` as an enquiry keeps it: no NUL bytes, Unix line ends, at most ``MAX_BODY``
     characters."""
     text = (text or "").replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n").strip()
-    if len(text) > limit:
-        text = text[:limit].rstrip() + CUT_NOTE
+    if len(text) > MAX_BODY:
+        text = text[:MAX_BODY].rstrip() + CUT_NOTE
     return text
 
 
@@ -124,7 +130,7 @@ def add_inbound(
 
 
 def add_note(enquiry, author, body: str) -> EnquiryMessage:
-    """A note only the staff read. It is not sent, and the enquiry waits as before."""
+    """A note only the staff read. It is not sent, and the enquiry still waits."""
     return EnquiryMessage.objects.create(
         enquiry=enquiry, kind=EnquiryMessage.Kind.NOTE, author=author, body=clean_text(body)
     )
@@ -239,3 +245,46 @@ def record_sent_reply(row: OutboundEmail) -> None:
     elif enquiry.status == Enquiry.Status.OPEN:
         enquiry.status = Enquiry.Status.IN_PROGRESS
     enquiry.save(update_fields=["awaits_staff", "status"])
+
+
+def release_overdue_assignments(tournament, now) -> int:
+    """The timed job (``generate_regular_notifications``): set each assigned enquiry whose reply
+    was due before ``now`` (the tournament's response time for enquiries,
+    ``core.people.response_times``) back to Nobody, so everyone who sees it knows they may answer.
+    A staff note on the thread and the change log both give the reason. One assigned after it went
+    overdue keeps its assignee, who took it on knowing. Returns how many were freed."""
+    tz = tournament_tz(tournament)
+    assigned = access.with_waiting_since(
+        access.awaiting_reply(Enquiry.objects.filter(tournament=tournament, assignee__isnull=False))
+    ).select_related("assignee")
+    released = 0
+    for enquiry in assigned:
+        due = response_times.due(tournament, "enquiries", enquiry.waiting_since, tz)
+        if due is None or due > now:
+            continue
+        if due <= enquiry.waiting_since:
+            # Due the moment the asker wrote (a tournament day, or a date already past): Overdue
+            # shows it, but freeing it would take every enquiry from its assignee at each follow-up.
+            continue
+        if enquiry.assigned_at is None or enquiry.assigned_at >= due:
+            continue
+        with transaction.atomic():
+            # A reply sent since the list was read no longer waits: ``deliver_reply`` takes only
+            # the enquiry's row lock, not the tournament's.
+            locked = Enquiry.objects.select_for_update().filter(pk=enquiry.pk)
+            if not access.awaiting_reply(locked).values_list("pk", flat=True):
+                continue
+            holder = enquiry.assignee
+            enquiry.unassigned_from, enquiry.assignee = holder, None
+            with audit_context(additional_data={"reason": OVERDUE_REASON}):
+                enquiry.save(update_fields=["assignee", "unassigned_from"])
+            local = due.astimezone(tz)
+            add_note(
+                enquiry,
+                None,
+                f"No longer assigned to {holder.get_full_name() or holder.email}: the reply was "
+                f"due {day_label(local)}, {local:%H:%M %Z}. Anyone who sees this "
+                "enquiry may answer it.",
+            )
+        released += 1
+    return released

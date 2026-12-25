@@ -1,7 +1,7 @@
 """The Line page of the editor core, in a real browser: the tile layer (place, turn, mirror), the route
 by edge points with its numbered badges, the neighbour check in the Checks card, and the walls that
-close the evacuation zone (tinted) an entrance opens. The rules are ``rescue/tests/test_line_placement.py``'s,
-``test_line_route.py``'s and ``test_line_neighbours.py``'s; here the mouse and keys do the editing."""
+close the evacuation zone (tinted) an entrance opens. The rules are ``test_rescue_editor_parity.py``'s,
+``rescue/tests/test_line_route.py``'s and ``test_line_neighbours.py``'s; here the mouse and keys do the editing."""
 
 from playwright.sync_api import expect
 

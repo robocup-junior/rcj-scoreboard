@@ -66,50 +66,36 @@
         return;
       }
       const body = new FormData();
-      body.append("csrfmiddlewaretoken", token());
       body.append("definition_json", await picked.text());
-      let answer;
-      try {
-        const res = await fetch(env.checkUrl, { method: "POST", body, credentials: "same-origin" });
-        answer = await res.json();
-      } catch (e) {
-        ed.say("The file could not be checked. Are you online?", true);
-        return;
-      }
-      if (!answer.ok) {
-        ed.say("This file can't be opened: " + answer.error, true);
+      const { ok, body: answer } = await rcj.api.post(env.checkUrl, body);
+      if (!ok) {
+        ed.say(answer.error ? "This file can't be opened: " + answer.error : "The file could not be checked. Are you online?", true);
         return;
       }
       if (answer.document.league !== ed.doc.league) {
         ed.say("This is a " + answer.document.league + " map. Open the " + answer.document.league + " builder for it.", true);
         return;
       }
-      const open = () => {
-        ed.replace(answer.document, "import");
-        ed.markSaved();
-        ed.draftWrite();
-        ed.say("Opened " + (answer.document.name || picked.name) + ".");
-      };
-      if (ed.dirty()) {
-        root.rcjConfirm("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo.", open, "Open the file", { danger: true });
-      } else {
-        open();
-      }
+      if (ed.dirty() && !(await rcj.dialog.confirm({
+        body: "The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo.",
+        action: "Open the file", danger: true,
+      }))) return;
+      ed.replace(answer.document, "import");
+      ed.markSaved();
+      ed.draftWrite();
+      ed.say("Opened " + (answer.document.name || picked.name) + ".");
     });
 
     // --- a new map ----------------------------------------------------------------------------------
-    button("[data-public-new]").addEventListener("click", () => {
-      const fresh = () => {
-        ed.draftDrop();
-        ed.replace(D.clone(hooks.blank), "new map");
-        ed.markSaved();
-        ed.say("A new map.");
-      };
-      if (ed.dirty() || D.stable(ed.doc) !== D.stable(hooks.blank)) {
-        root.rcjConfirm("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost.", fresh, "Start a new map", { danger: true });
-      } else {
-        fresh();
-      }
+    button("[data-public-new]").addEventListener("click", async () => {
+      if ((ed.dirty() || D.stable(ed.doc) !== D.stable(hooks.blank)) && !(await rcj.dialog.confirm({
+        body: "Start a new map? The map on screen is kept only in this browser; what you have not exported is lost.",
+        action: "Start a new map", danger: true,
+      }))) return;
+      ed.draftDrop();
+      ed.replace(D.clone(hooks.blank), "new map");
+      ed.markSaved();
+      ed.say("A new map.");
     });
 
     // --- a picture and the targets: the server draws what it is given and keeps nothing ----------------

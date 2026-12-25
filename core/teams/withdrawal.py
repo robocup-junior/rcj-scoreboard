@@ -1,4 +1,4 @@
-"""Withdrawing a team from the whole tournament (TM-030): every stage at once.
+"""Withdrawing a team from the whole tournament: every stage at once.
 
 It does what the per-stage Withdraw does, in each of the team's stages: the active entries
 become withdrawn and nothing else changes. No match or run is forfeited, moved or cancelled
@@ -23,7 +23,7 @@ class Consequences:
 
     #: Active entries: each becomes withdrawn.
     entries: list
-    #: Advanced, eliminated or already withdrawn entries: they stay as they are.
+    #: Entries that are withdrawn already.
     kept_entries: list
     #: Scheduled soccer matches (not byes) the team plays in: they stay scheduled.
     matches: list

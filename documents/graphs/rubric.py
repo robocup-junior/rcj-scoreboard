@@ -10,18 +10,17 @@ items of a league pass the one ``Evaluated`` (``overall.evaluate``) along.
 from decimal import Decimal
 from fractions import Fraction
 
+from core.rule_graph.catalogue import COMBINE_TYPES
 from core.rule_graph.evaluate import evaluate_scores
 from documents.graphs import bundled, overall
-from documents.graphs.adopt import carriers_of, item_nodes
+from documents.graphs.adopt import Index, carriers_of, item_nodes
 from documents.graphs.parts import DOCUMENT, INTERVIEW, Part, judged_input, question_rows
 from documents.models import Document
 from documents.scoring import document_max_points
 
-COMBINE = ("avg", "trim", "median")
-
 
 def points(value: Fraction) -> Decimal:
-    """A score to 0.01, half to even as ``Decimal.quantize`` did (``round`` of a Fraction is)."""
+    """A score to 0.01, half to even (as ``round`` of a Fraction is)."""
     return Decimal(f"{round(value * 100)}E-2")  # exact: a quantize would fail from 1e26 on
 
 
@@ -86,15 +85,6 @@ def scores_for_interview(interview, evaluation=None) -> dict:
     return _rows(interview, "scored", _source(interview, evaluation))
 
 
-def _wired_from(graph, node_id, port, into):
-    """The node ids that ``node_id.port`` feeds at their input ``into``."""
-    return [
-        link["to"]["node"]
-        for link in graph["links"]
-        if link["from"] == {"node": node_id, "port": port} and link["to"]["port"] == into
-    ]
-
-
 def read_breakdown(graph, key, outputs) -> dict:
     """What one team's evaluation shows of the chain of part ``key`` besides the score
     (``outputs``: the team's entry of the evaluation's outputs): ``averages``, the combined value
@@ -102,31 +92,16 @@ def read_breakdown(graph, key, outputs) -> dict:
     ``assessed`` node feeds), and ``before_penalty``, the value the Multiply fed by its on-time
     factor (the late penalty) was given before that. ``None`` when the chain has no such node."""
     item = next((n for n in item_nodes(graph, key) if n["type"] == "assessed"), None)
-    by_id = {n["id"]: n for n in graph["nodes"]}
-    combine = next(
-        (
-            by_id[node_id]
-            for node_id in (_wired_from(graph, item["id"], "scores", "scores") if item else [])
-            if by_id[node_id]["type"] in COMBINE
-        ),
-        None,
-    )
-    column = outputs.get(combine["id"], {}).get("value") if combine else None
-    penalty = next(
-        (
-            node_id
-            for node_id in (_wired_from(graph, item["id"], "factor", "factors") if item else [])
-            if by_id[node_id]["type"] == "multiply"
-        ),
-        None,
-    )
-    before = None
-    for link in graph["links"] if penalty else []:
-        if (
-            link["to"] == {"node": penalty, "port": "factors"}
-            and link["from"]["node"] != item["id"]
-        ):
-            before = outputs.get(link["from"]["node"], {}).get(link["from"]["port"])
+    column = before = None
+    if item is not None:
+        index = Index(graph)
+        for combine in index.fed(item["id"], "scores", *COMBINE_TYPES)[:1]:
+            column = outputs.get(combine["id"], {}).get("value")
+        for penalty in index.fed(item["id"], "factor", "multiply")[:1]:
+            for link in index.into[penalty["id"], "factors"]:
+                source = link["from"]
+                if source["node"] != item["id"]:
+                    before = outputs.get(source["node"], {}).get(source["port"])
     return {
         "averages": [points(v) for v in column.values] if column is not None else None,
         "before_penalty": points(before) if before is not None else None,

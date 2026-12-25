@@ -9,8 +9,8 @@ from django.db import IntegrityError, transaction
 
 from core.tests.factories import TeamFactory, TournamentFactory
 from inspection.tests.factories import LeagueInspectionFactory, RobotFactory
+from soccer.forms import ModuleForm
 from soccer.models import Module
-from soccer.module_forms import ModuleForm
 
 pytestmark = pytest.mark.django_db
 

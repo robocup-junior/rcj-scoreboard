@@ -11,15 +11,15 @@ from django.urls import reverse
 from core.tests.factories import LeagueFactory, UserFactory
 from documents.library import (
     BUNDLED,
+    LIBRARY,
     LibraryFileError,
     export_library,
     import_bundled,
     import_library,
+    upgrade_blocks,
 )
-from documents.library.legacy import upgrade_blocks
 from documents.models import Document, DocumentType
 from documents.tests.factories import add_document, ensure_site_library, login_host, tournament_type
-from documents.types import copy_to_tournament
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -228,11 +228,11 @@ def _types_url(tournament):
     return reverse("documents:tournament_types", kwargs={"slug": tournament.slug})
 
 
-def test_copy_to_tournament_is_idempotent_per_source(tournament):
+def test_a_tournament_copies_a_template_once(tournament):
     ensure_site_library()
     site = DocumentType.objects.get(tournament__isnull=True, name="Poster (PDF upload)")
-    assert len(copy_to_tournament([site], tournament)) == 1
-    assert copy_to_tournament([site], tournament) == []
+    assert LIBRARY.copy_once(site, tournament).source == site
+    assert LIBRARY.copy_once(site, tournament) is None
 
 
 @pytest.mark.sweep
@@ -278,13 +278,11 @@ def test_a_copy_in_a_tournament_is_its_own_row_and_no_edit_reaches_a_document_bu
 ):
     """Site template, tournament copy and a document from it: slow because each step edits one of
     the three and checks the other two, on the same trio."""
-    from documents.types import copy_in_library
-
     copy = tournament_type(tournament, "poster")
     document = add_document(league, copy)
     site = copy.source
     assert copy.uid == site.uid == document.type.uid, "a tournament copy keeps the uid"
-    assert copy_in_library(site).uid != site.uid, "a library copy gets its own"
+    assert LIBRARY.duplicate(site).uid != site.uid, "a library copy gets its own"
 
     data = _bundled()
     for template in data["templates"]:
@@ -393,6 +391,6 @@ def test_every_shipped_template_adds_to_a_league_of_its_sport(tournament):
             leagues[sport] = LeagueFactory(
                 tournament=tournament, abbrev=sport[:3].upper(), league_type=sport
             )
-        (copy,) = copy_to_tournament([site], tournament)
+        copy = LIBRARY.copy(site, tournament)
         document = add_document(leagues[sport], copy)
         assert document.review_blocks.count() == len(site.rubric), site.name

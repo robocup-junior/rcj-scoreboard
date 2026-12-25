@@ -1,6 +1,6 @@
-"""The hours of a table: stored windows when a day is decided, else the live default (P-C7).
+"""The hours of a table: stored windows when a day is decided, else the live default.
 
-The rule, in one place (FIELDS-3 b):
+The rule, in one place:
 
 * A day is **decided** for a table when it has a ``FieldHoursDay`` mark or any stored
   ``FieldAvailability`` window. A decided day's hours are exactly its stored windows; a mark
@@ -11,12 +11,12 @@ The rule, in one place (FIELDS-3 b):
   none). With no league at all it is the tournament's window. Overlapping or touching windows
   are merged.
 * **Placement clip.** A match of league L is only placed inside
-  ``effective_windows(table, day) ∩ league_window(L, day)``; a table painted open beyond every
+  ``windows(table, day) ∩ league_window(L)``; a table painted open beyond every
   league's hours therefore never widens a league. A league without any hours is not clipped.
 
 Times are naive wall-clock ``datetime.time`` values in the tournament's time zone, like
-``FieldAvailability``. ``TournamentHours`` reads a whole tournament in four queries for the
-pages and the scheduler; ``effective_windows`` is the one-off form.
+``FieldAvailability``. ``TournamentHours`` reads a whole tournament, or some of its tables, in
+four queries.
 """
 
 from __future__ import annotations
@@ -26,16 +26,21 @@ from collections import defaultdict
 from functools import cached_property
 from typing import NamedTuple
 
-from core.calendar.availability import Window, digest, intersect_windows, merge
+from core.calendar.availability import Window, diff, digest, intersect_windows, merge
+from core.models import tournament_tz
+
+#: The one default daily playing time: every page that suggests hours, or needs some while the
+#: tournament has none of its own, reads it from here.
+DEFAULT_DAY_START = datetime.time(9, 0)
+DEFAULT_DAY_END = datetime.time(17, 0)
 
 #: ``None`` = no limit (the league has no hours and neither has its tournament).
 LeagueWindow = list[Window] | None
 
 
-def league_window(league, day: datetime.date | None = None) -> LeagueWindow:
-    """The league's playing window on ``day``: its own daily hours, else the tournament's, else
-    ``None`` (no limit). There are no per-day league hours yet, so ``day`` is for the day they
-    will arrive."""
+def league_window(league) -> LeagueWindow:
+    """The league's playing window on every day: its own daily hours, else the tournament's, else
+    ``None`` (no limit)."""
     window = league.time_window()
     return None if window is None else [(window.starts_at, window.ends_at)]
 
@@ -43,6 +48,16 @@ def league_window(league, day: datetime.date | None = None) -> LeagueWindow:
 def tournament_days(tournament) -> list[datetime.date]:
     n = (tournament.end_date - tournament.start_date).days + 1
     return [tournament.start_date + datetime.timedelta(days=i) for i in range(n)]
+
+
+def tournament_span(tournament) -> tuple[datetime.datetime, datetime.datetime]:
+    """``(first moment, moment after the last)`` of the tournament's days, in its zone."""
+    after = tournament.end_date + datetime.timedelta(days=1)
+    midnight = datetime.time(tzinfo=tournament_tz(tournament))
+    return (
+        datetime.datetime.combine(tournament.start_date, midnight),
+        datetime.datetime.combine(after, midnight),
+    )
 
 
 def availability_days(tournament) -> list[datetime.date]:
@@ -140,7 +155,7 @@ class TournamentHours:
             return [] if window is None else [(window.starts_at, window.ends_at)]
         spans = []
         for league in leagues:
-            spans += league_window(league, day) or []
+            spans += league_window(league) or []
         return merge(spans)
 
     def windows(self, field, day) -> list[Window]:
@@ -152,8 +167,31 @@ class TournamentHours:
     def placement(self, field, league, day) -> list[Window]:
         """Where a match of ``league`` may be placed on ``field`` on ``day``."""
         windows = self.windows(field, day)
-        limit = league_window(league, day)
+        limit = league_window(league)
         return windows if limit is None else intersect_windows(windows, limit)
+
+    def limits(self, field) -> bool:
+        """Whether ``field`` has hours at all. One nobody gave hours to (no painted day, no league
+        or tournament hours) is not set up yet and limits nothing placed on it by hand."""
+        return any(
+            self.decided(field, day) or self.windows(field, day)
+            for day in tournament_days(self.tournament)
+        )
+
+    def spans(
+        self, field, league=None, *, days=None, within: Window | None = None
+    ) -> list[tuple[datetime.datetime, datetime.datetime]]:
+        """When ``field`` is open on ``days`` (default: the tournament's), as sorted moments in the
+        tournament's zone; with a ``league``, only where its matches may be placed, and only
+        ``within`` those hours of each day."""
+        tz = tournament_tz(self.tournament)
+        spans = []
+        for day in sorted(tournament_days(self.tournament) if days is None else days):
+            windows = self.placement(field, league, day) if league else self.windows(field, day)
+            if within is not None:
+                windows = intersect_windows(windows, [within])
+            spans += [tuple(datetime.datetime.combine(day, at, tz) for at in w) for w in windows]
+        return spans
 
     def digest(self, field) -> str:
         """A stable hash of the hours of ``field`` on every tournament day (and decided day
@@ -175,7 +213,7 @@ class TournamentHours:
 
     def cut_reasons(self, day, opens: datetime.time | None, closes: datetime.time | None) -> str:
         """Why hours on ``day`` that open at ``opens`` and close at ``closes`` open late or close
-        early: the ceremony that cut them there, as sentences (SSC-039); ``""`` when none did.
+        early: the ceremony that cut them there, as sentences; ``""`` when none did.
         With no hours left that day (``None``), every ceremony that cut them is the reason."""
         return " ".join(
             cut.reason
@@ -184,16 +222,28 @@ class TournamentHours:
         )
 
 
+def store_windows(field, day: datetime.date, windows: list[Window]) -> None:
+    """Decide ``day`` for ``field``: its stored hours become exactly ``windows`` (none: closed).
+    Row by row, so the activity log gets every change; a row that already fits stays."""
+    from soccer.models import FieldAvailability, FieldHoursDay
+
+    FieldHoursDay.objects.get_or_create(field=field, date=day)
+    change = diff(FieldAvailability.objects.filter(field=field, date=day), windows)
+    for row, (starts_at, ends_at) in change.update:
+        row.starts_at, row.ends_at = starts_at, ends_at
+        row.save()
+    for starts_at, ends_at in change.create:
+        FieldAvailability.objects.create(
+            field=field, date=day, starts_at=starts_at, ends_at=ends_at
+        )
+    for row in change.delete:
+        row.delete()
+
+
 class _Row(NamedTuple):
     date: datetime.date
     starts_at: datetime.time
     ends_at: datetime.time
-
-
-def effective_windows(field, day: datetime.date, *, hours: TournamentHours | None = None):
-    """The hours of ``field`` on ``day`` (four queries; pass ``hours`` to reuse a reading)."""
-    hours = hours or TournamentHours(field.tournament, [field])
-    return hours.windows(field, day)
 
 
 def first_open(tournament, tables, day: datetime.date) -> datetime.time | None:

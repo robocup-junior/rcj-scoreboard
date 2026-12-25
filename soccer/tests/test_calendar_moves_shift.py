@@ -194,7 +194,7 @@ def _publish(w, *matches):
 
 def _moving_published_matches_asks_for_the_tick_and_only_marks_them_changed(host_client, w):
     from core.models import OutboundEmail
-    from soccer.publish.snapshot import CHANGED
+    from core.publish.state import CHANGED
 
     _publish(w, w.o, w.x)
     url = api("calendar_shift", w.t)
@@ -242,7 +242,11 @@ def _stale_cases(w, interview):
         "swap": ("calendar_swap", swap_payload(w.m, w.o), w.m),
         "unplace": ("calendar_unplace", unplace_payload(w.m), w.m),
         "shift": ("calendar_shift", shift_body(w, [w.o], 25), w.o),
-        "publish": ("calendar_publish", {"verb": "publish", "matches": [w.m.pk]}, w.m),
+        "publish": (
+            "calendar_publish",
+            {"verb": "publish", "items": [{"kind": "match", "id": w.m.pk}]},
+            w.m,
+        ),
         "event_move": (
             "calendar_event_move",
             {"event": interview.pk, "start": f"{day}T09:10"},
@@ -254,7 +258,6 @@ def _stale_cases(w, interview):
                 "source": w.f2.pk,
                 "target": w.f1.pk,
                 "since": f"{day}T08:00",
-                "availability": "none",
             },
             w.m,
         ),
@@ -311,14 +314,14 @@ def _a_race_under_the_lock_answers_in_the_one_stale_shape_with_the_state(
 ):
     """RA-S1: the service's own stale refusal (a change between the check and the lock) used to
     answer {error, errors, stale} without ``state``; it must be the same answer as check_token's."""
-    from soccer.calendar import moves as calendar_moves
+    from soccer.calendar import mover
 
     def raced(*args, **kwargs):
         raise ScheduleChangeError(
             ["A match changed since you loaded the page. Reload."], stale=True
         )
 
-    monkeypatch.setattr(calendar_moves, "commit", raced)
+    monkeypatch.setattr(mover, "change_schedule", raced)
     r = post(host_client, api("calendar_move", w.t), move_payload(w, w.m, "11:05", w.f2))
     assert r.status_code == 409
     body = r.json()

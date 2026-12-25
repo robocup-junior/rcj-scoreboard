@@ -11,12 +11,9 @@
   var dialog = document.querySelector("[data-rg-dialog]");
   if (!RG || !dialog) return;
 
-  var body = document.createElement("div");
-  var status = document.createElement("p");
-  status.className = "visually-hidden";
-  status.setAttribute("role", "status");
-  dialog.appendChild(status);
-  dialog.appendChild(body);
+  var body = rcj.el("div");
+  var status = rcj.el("p", { class: "visually-hidden", role: "status" });
+  dialog.append(status, body);
 
   var ticket = 0;
   var current = null; // {kind, id}: what the open pop-up edits; focus goes back to its element
@@ -54,8 +51,8 @@
       applyVisibility();
       focusFirst(target.field);
     }).catch(function (error) {
-      if (mine === ticket && window.rcj && window.rcj.dialog) {
-        window.rcj.dialog.info({ title: "That did not work", body: error.message, action: "OK" });
+      if (mine === ticket) {
+        rcj.dialog.info({ title: "That did not work", body: error.message, action: "OK" });
       }
     });
   });
@@ -123,7 +120,6 @@
 
   function readField(wrap) {
     var kind = wrap.dataset.kind;
-    if (kind === "tick") return wrap.querySelector('input[type="checkbox"]').checked;
     if (kind === "select") return ticked(wrap);
     if (kind === "rows") return readRows(wrap);
     return wrap.querySelector("input").value;
@@ -171,10 +167,7 @@
     var first = null;
     Object.keys(errors).forEach(function (key) {
       var wrap = root.querySelector('[data-field="' + key + '"]');
-      var note = document.createElement("div");
-      note.className = "invalid-feedback d-block rg-js-error";
-      note.setAttribute("data-field-error", "");
-      note.textContent = errors[key];
+      var note = rcj.el("div", { class: "invalid-feedback d-block rg-js-error", "data-field-error": true }, errors[key]);
       if (!wrap) {
         note.className = "alert alert-danger rg-js-alert";
         note.setAttribute("role", "alert");
@@ -226,7 +219,7 @@
       if (result.notes && result.notes.length) {
         var text = result.notes.join(" ");
         RG.say(text);
-        if (window.rcjToast) window.rcjToast(text, { level: "warning" });
+        rcj.toast(text, { level: "warning" });
       }
       if (onScreen) closeDialog();
     }).catch(function (error) {
@@ -236,9 +229,12 @@
 
   // ---- buttons inside the pop-up -------------------------------------------------------------
   function confirmRemove(button, message, label, action) {
-    var go = function () { action(); closeDialog(); canvas.focus(); };
-    if (window.rcjConfirm) window.rcjConfirm(message, go, label, { danger: true, anchor: button });
-    else go();
+    rcj.dialog.confirm({ body: message, action: label, danger: true, anchor: button }).then(function (yes) {
+      if (!yes) return;
+      action();
+      closeDialog();
+      canvas.focus();
+    });
   }
 
   function removeNode(id, button) {
@@ -314,9 +310,7 @@
     var radio = block.querySelector('input[type="radio"]:checked');
     var message = block.querySelector(".rg-js-reason");
     if (!message) {
-      message = document.createElement("div");
-      message.className = "invalid-feedback d-block rg-js-reason";
-      message.setAttribute("role", "alert");
+      message = rcj.el("div", { class: "invalid-feedback d-block rg-js-reason", role: "alert" });
       block.appendChild(message);
     }
     message.textContent = "";

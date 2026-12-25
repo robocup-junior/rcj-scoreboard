@@ -199,7 +199,7 @@ def _the_query_count_does_not_grow_with_the_inspected_leagues(public_tournament)
     counts = []
     for tournament in (small, big):
         with CaptureQueriesContext(connection) as ctx:
-            grouped = tournament_todo(tournament, staff=HOST)
+            grouped = tournament_todo(TodoContext.load(tournament, staff=HOST))
         counts.append(len(ctx))
         keys = [i.key for items in grouped.values() for i in items]
         assert sum(":surplus_robots:" in key for key in keys) == tournament.leagues.count()

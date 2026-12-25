@@ -1,5 +1,3 @@
-import contextlib
-
 from django.apps import AppConfig
 
 
@@ -14,9 +12,5 @@ class CoreConfig(AppConfig):
         import core.badges.kinds  # seeds a new tournament's badge kinds
         import core.fields.types  # seeds a new tournament's field types
         import core.team_events.categories  # seeds a new tournament's categories
-        import core.team_events.feed  # registers the calendar items provider
-        import core.teams.contact_kinds  # seeds a new tournament's contact kinds
-
-        # Register notification hooks only when the I dependency is installed.
-        with contextlib.suppress(ImportError):
-            import core.team_events.notify  # noqa: F401
+        import core.team_events.notify  # registers whom calendar items notify
+        import core.teams.contact_kinds  # noqa: F401  (seeds a new tournament's contact kinds)

@@ -303,12 +303,14 @@ def test_recorded_organization_and_region_conflicts(world):
         regions=["usa"],
     )
     team = world["team"]
-    assert conflict_reasons(world["reviewer"], world["league"]) == {}
+    assert conflict_reasons(world["reviewer"], world["league"], world["league"].teams.all()) == {}
     RefereeTeamConflict.objects.create(referee=referee, team=team)
     team.organizations = ["springfield high"]
     team.regions = ["usa", "japan"]
     team.save()
-    reasons = conflict_reasons(world["reviewer"], world["league"])[team.pk]
+    reasons = conflict_reasons(world["reviewer"], world["league"], world["league"].teams.all())[
+        team.pk
+    ]
     assert len(reasons) == 3  # recorded, organization, region
 
     # Several users at once: each gets only their own reasons.

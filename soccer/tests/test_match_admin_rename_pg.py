@@ -5,7 +5,6 @@ save. A rename that commits in between must not leave the match with the old pre
 """
 
 import pytest
-from django.db import connection
 from django.urls import reverse
 
 from core.models import League
@@ -18,7 +17,6 @@ from tests.helpers import race_writes
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.skipif(connection.vendor != "postgresql", reason="needs PG row locks"),
     pytest.mark.sweep,
 ]
 

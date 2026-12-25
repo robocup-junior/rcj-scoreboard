@@ -10,12 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.fields.locations import room
-from core.ical import blocks as ical_blocks
-from core.ical import team as ical_team
-from core.ical import team_events as ical_team_events
 from core.ical.export import ExportRequest
+from core.ical.items import collect_items
 from core.models import TeamEvent
-from core.notifications.items import soccer_team_items
 from core.team_events.display import public_events
 from core.team_events.notify import team_event_items
 from core.teams.schedule import team_schedule
@@ -27,9 +24,9 @@ from core.tests.factories import (
     UserFactory,
     make_event_block,
 )
-from soccer.calendar import ical as soccer_ical
 from soccer.models import ScheduleTemplate
 from soccer.publish import matches as publishing
+from soccer.publish.notices import team_items
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory, report_match
 from soccer.views.display import upcoming_matches
 from tests.helpers import make_caller
@@ -215,15 +212,7 @@ def _ical_texts(w, request_kind):
         referee=w["referee"] if request_kind == "referee" else None,
         leagues=[w["league"]],
     )
-    if request_kind == "team":
-        items = [
-            *ical_team.export_items(request),
-            *ical_team_events.export_items(request),
-            *ical_blocks.export_items(request),
-        ]
-    else:
-        items = [*soccer_ical.export_items(request), *ical_team_events.export_items(request)]
-    return [i.summary for i in items]
+    return [i.summary for i in collect_items(request)]
 
 
 def _staff_texts(w, kind, obj):
@@ -300,7 +289,7 @@ def probe(w, row, built, column):
         else:
             texts = [t for t in texts if t.startswith("Soccer vs")]
     elif column == "notifications":
-        texts = [i.title for i in soccer_team_items(w["t"]) if i.scope == ("team", w["mine"].pk)]
+        texts = [i.title for i in team_items(w["t"]) if i.scope == ("team", w["mine"].pk)]
     elif column == "team iCal":
         texts = _ical_texts(w, "team")
         texts = [

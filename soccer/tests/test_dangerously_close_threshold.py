@@ -8,9 +8,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import ScheduleChangeError, change_schedule
+from soccer.schedule.changes import ScheduleChangeError
 from soccer.tests.calendar_moves_helpers import run_variants
-from soccer.tests.schedule_changes_helpers import change
+from soccer.tests.schedule_changes_helpers import change, change_schedule
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match, slot_25
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]

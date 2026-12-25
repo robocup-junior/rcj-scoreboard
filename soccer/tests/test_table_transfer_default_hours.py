@@ -6,8 +6,9 @@ import json
 import pytest
 from django.urls import reverse
 
-from core.calendar.hours import TournamentHours, effective_windows
+from core.calendar.hours import TournamentHours
 from core.tests.factories import FieldFactory
+from core.tests.hours_helpers import effective_windows
 from soccer.models import FieldAvailability, FieldHoursDay
 from soccer.tests.calendar_moves_helpers import Group, run_variants
 from soccer.tests.scheduling_helpers import at, scheduled_match, slot_25
@@ -27,7 +28,7 @@ def fields(tournament, league):
     return FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
 
 
-def post_move(client, tournament, source, target, *, mode="move", since=None, preview=False):
+def post_move(client, tournament, source, target, *, move_hours=True, since=None, preview=False):
     url = reverse("tournament:calendar_move_column", kwargs={"slug": tournament.slug})
     return client.post(
         url,
@@ -37,7 +38,7 @@ def post_move(client, tournament, source, target, *, mode="move", since=None, pr
                     "source": source.pk,
                     "target": target.pk,
                     "since": (since or at(tournament, 14)).strftime("%Y-%m-%dT%H:%M"),
-                    "availability": mode,
+                    "move_hours": move_hours,
                     "preview": preview,
                 },
                 client,
@@ -55,7 +56,7 @@ def window(field, day, start, end):
 
 
 def _target_keeps_default_hours_around_transferred_piece_and_existing_matches(
-    host_client, tournament, stage, fields, mode
+    host_client, tournament, stage, fields
 ):
     source, target = fields
     day = tournament.start_date
@@ -64,7 +65,7 @@ def _target_keeps_default_hours_around_transferred_piece_and_existing_matches(
     late = scheduled_match(stage, field=target, start=at(tournament, 17, 30))
     incoming = scheduled_match(stage, field=source, start=at(tournament, 14))
     assert not TournamentHours(tournament).decided(target, day)
-    response = post_move(host_client, tournament, source, target, mode=mode)
+    response = post_move(host_client, tournament, source, target)
     assert response.status_code == 200
     assert [r["id"] for r in response.json()["moved"]] == [incoming.pk]
     assert effective_windows(target, day) == [(dt.time(9), dt.time(18))]
@@ -97,22 +98,6 @@ def _move_closes_later_default_source_days_and_preserves_pre_cutover_hours(
     assert earlier.field == source and earlier.scheduled_start == at(tournament, 9)
 
 
-def _copy_transfers_default_source_hours_without_deciding_or_changing_source(
-    host_client, tournament, fields
-):
-    source, target = fields
-    days = [tournament.start_date + dt.timedelta(days=i) for i in range(3)]
-    for day in days:
-        FieldHoursDay.objects.create(field=target, date=day)
-    response = post_move(host_client, tournament, source, target, mode="copy")
-    assert response.status_code == 200
-    assert effective_windows(target, days[0]) == [(dt.time(14), dt.time(18))]
-    for day in days[1:]:
-        assert effective_windows(target, day) == [(dt.time(9), dt.time(18))]
-    assert not source.availability.exists() and not source.hours_days.exists()
-    assert all(effective_windows(source, day) == [(dt.time(9), dt.time(18))] for day in days)
-
-
 def _days_before_the_cutover_remain_undecided_live_defaults(host_client, tournament, fields):
     source, target = fields
     first = tournament.start_date
@@ -126,19 +111,14 @@ def _days_before_the_cutover_remain_undecided_live_defaults(host_client, tournam
     assert effective_windows(source, tournament.end_date) == []
 
 
-def _decided_target_windows_are_unioned_and_copy_retains_stored_source(
-    host_client, tournament, fields
-):
+def _decided_target_windows_are_unioned(host_client, tournament, fields):
     source, target = fields
     day = tournament.start_date
-    original = window(source, day, 14, 17)
+    window(source, day, 14, 17)
     window(target, day, 9, 12)
-    response = post_move(host_client, tournament, source, target, mode="copy")
+    response = post_move(host_client, tournament, source, target)
     assert response.status_code == 200
     assert effective_windows(target, day) == [(dt.time(9), dt.time(12)), (dt.time(14), dt.time(17))]
-    original.refresh_from_db()
-    assert (original.starts_at, original.ends_at) == (dt.time(14), dt.time(17))
-    assert not source.hours_days.exists()
 
 
 def _preview_rolls_back_hours_decisions_and_match_moves(host_client, tournament, stage, fields):
@@ -154,11 +134,11 @@ def _preview_rolls_back_hours_decisions_and_match_moves(host_client, tournament,
     assert not FieldHoursDay.objects.filter(field__in=fields).exists()
 
 
-def _none_mode_and_unprivileged_caller_do_not_decide_default_days(
+def _not_moving_hours_and_unprivileged_caller_do_not_decide_default_days(
     host_client, client, scorer, tournament, fields
 ):
     source, target = fields
-    response = post_move(host_client, tournament, source, target, mode="none")
+    response = post_move(host_client, tournament, source, target, move_hours=False)
     assert response.status_code == 200 and not response.json()["availability"]
     client.force_login(scorer)
     response = post_move(client, tournament, source, target)
@@ -178,7 +158,7 @@ def _transfer_with_missing_match_token_is_refused(host_client, tournament, stage
                 "source": source.pk,
                 "target": target.pk,
                 "since": at(tournament, 14).strftime("%Y-%m-%dT%H:%M"),
-                "availability": "move",
+                "move_hours": True,
             }
         ),
         content_type="application/json",
@@ -196,14 +176,7 @@ def test_table_transfer_default_hours(host_client, tournament, stage, client, sc
             Group(
                 "fields",
                 [
-                    (
-                        _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
-                        {"mode": "move"},
-                    ),
-                    (
-                        _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
-                        {"mode": "copy"},
-                    ),
+                    _target_keeps_default_hours_around_transferred_piece_and_existing_matches,
                     (
                         _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
                         {"painted_first_day": False},
@@ -212,11 +185,10 @@ def test_table_transfer_default_hours(host_client, tournament, stage, client, sc
                         _move_closes_later_default_source_days_and_preserves_pre_cutover_hours,
                         {"painted_first_day": True},
                     ),
-                    _copy_transfers_default_source_hours_without_deciding_or_changing_source,
                     _days_before_the_cutover_remain_undecided_live_defaults,
-                    _decided_target_windows_are_unioned_and_copy_retains_stored_source,
+                    _decided_target_windows_are_unioned,
                     _preview_rolls_back_hours_decisions_and_match_moves,
-                    _none_mode_and_unprivileged_caller_do_not_decide_default_days,
+                    _not_moving_hours_and_unprivileged_caller_do_not_decide_default_days,
                     _transfer_with_missing_match_token_is_refused,
                 ],
             ),

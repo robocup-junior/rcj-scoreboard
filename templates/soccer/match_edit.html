@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static ui %}
 
 {% block title %}Edit {{ match.label }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -54,10 +54,7 @@
   {% endif %}
 
   {% if match.status == "scheduled" %}
-    <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug number=match.number %}">
-      {% csrf_token %}
-      <button type="submit" class="btn btn-outline-primary">Open in referee app <span aria-hidden="true">↗</span></button>
-    </form>
+    {% post_button 'Open in referee app <span aria-hidden="true">↗</span>' "soccer:match_referee_app" tournament.slug match.number css="btn btn-outline-primary" form_css="mb-3" %}
   {% endif %}
 
   {% if has_revocable_app_tokens %}
@@ -94,5 +91,4 @@
 </div>
 
 <script src="{% static 'js/match_stepper.js' %}" defer></script>
-<script src="{% static 'js/reveal_when.js' %}" defer></script>
 {% endblock %}

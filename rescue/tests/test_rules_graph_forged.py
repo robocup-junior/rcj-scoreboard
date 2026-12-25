@@ -232,7 +232,7 @@ def test_a_list_field_key_that_is_not_text_is_a_problem_never_a_500(client, worl
     for key in (["x"], None, ""):  # a list, nothing, empty: the other forged shapes read alike
         b = GraphBuilder("line", "Forged key")
         b.add("x", "list", fields=[{"key": key, "kind": "number"}])
-        found = [p for p in check(b.graph) if p.code == "setting-type"]
+        found = [p for p in check(b.graph) if p.code == "setting"]
         assert found and "key" in found[0].message, key
         assert post(client, url, b.graph, "check").status_code in (200, 400)
         assert post(client, url, b.graph, "save").status_code == 400, key
@@ -246,7 +246,7 @@ def test_list_and_option_keys_with_a_slash_or_dot_are_refused(client, bad):
     ):
         b = GraphBuilder("line", "Keys")
         b.add("x", "list", fields=fields)
-        (problem,) = [p for p in check(b.graph) if p.code == "key-chars"]
+        (problem,) = [p for p in check(b.graph) if p.code == "setting"]
         assert problem.nodes == ["x"] and problem.field == "fields" and "/" in problem.message
     node = {"id": "x", "type": "list", "settings": {}, "label": "X"}
     rows = [{"key": bad, "label": "", "kind": "number", "min": None, "max": None, "options": []}]
@@ -283,7 +283,7 @@ def _forged(type_, setting):
 def test_a_wrong_typed_setting_is_refused_by_the_check_and_never_raises(type_, setting):
     graph = _forged(type_, setting)
     key = next(iter(setting))
-    found = [p for p in check(graph) if p.code == "setting-type"]
+    found = [p for p in check(graph) if p.code == "setting"]
     assert found and found[0].nodes == ["n"] and found[0].field == key and key in found[0].message
     # Everything that reads a stored graph tolerates it.
     summaries_json(graph)
