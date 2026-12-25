@@ -1,7 +1,7 @@
 """The access matrix part for the venue requirements (#858): what the leagues need at the venue,
 the order list and the set-up page.
 
-The pages open for the organizers and for the editors of a level, league or competition area.
+The pages open for the organizers and for the editors of a level or league.
 Editors are entered by hand on the set-up page and the world enters none, so of the world's
 callers only the organizers get in.
 """

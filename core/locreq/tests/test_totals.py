@@ -178,6 +178,19 @@ def test_the_order_list_adds_up_what_the_organizers_provide(venue):
     ]
     by_holder = {venue.tree.nodes[pk].name: share for pk, share in rows[0].shares.items()}
     assert by_holder == {ROOT: 6, "Line": 51, "Soccer": 4}
+    assert rows[0].kind_list == []
+
+
+def test_a_row_of_the_order_list_says_how_much_of_each_kind(venue):
+    chair = venue.line(ROOT, "Chair").item
+    ReqLine.objects.create(
+        node=venue.node("Soccer"), item=chair, quantity=3, specification="with armrests"
+    )
+
+    row = order.order_rows(venue.reload())[0]
+
+    assert (row.name, row.total) == ("Chair", 64)
+    assert row.kind_list == [("with armrests", 3), ("", 61)]
 
 
 def test_a_tick_stays_with_its_row_of_the_order_list(venue):

@@ -104,7 +104,7 @@ How to write a Banned cell:
 | competition area | In the venue requirements, one kind of area a league competes on, with how many are built and their size (code: `ReqNode` of kind `area`). Not a table of the Fields page: those are the built ones that matches are scheduled on. Single ones are "no. 2". | - | #858, owner 2026-12 |
 | line | In the venue requirements, one item a league needs, with its number, what the number is counted by (fixed, per competition area, per team, per team member, per day) and who provides it. A line can have parts. | - | #858, owner 2026-12 |
 | difference | A league's or a competition area's own number for a line that came from above, or "not needed". It replaces the line's number there and nowhere else. | - | #858, owner 2026-12 |
-| editor | Someone entered for a level, league or competition area of the venue requirements, who changes its list and everything below it. Entered by the organizers; everyone who gets to the pages reads all lists. | - | #858, owner 2026-12 |
+| editor | Someone entered for a level or league of the venue requirements, who changes its list and everything below it. Entered by the organizers; everyone who gets to the pages reads all lists. | - | #858, owner 2026-12 |
 | order list | Everything the organizers provide, added up by item, with two ticks each: acquired, and set up. League-specific items stay separate by league. | - | #858, owner 2026-12 |
 | list file | The JSON file the organizers load once to start a tournament's venue requirements from last year's lists. | - | #858, owner 2026-12 |
 

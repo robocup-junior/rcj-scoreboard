@@ -18,7 +18,7 @@
     {% for row in rows %}
       <tr id="order-{{ row.key }}">
         <td>{% ifchanged row.item.type_id %}{{ row.item.type.name }}{% endifchanged %}</td>
-        <td>{{ row.name }}</td>
+        <td>{{ row.name }}{% for kind, share in row.kind_list %}<div class="locreq-note">{{ share|plain }}: {{ kind|default:"no size, kind or detail given" }}</div>{% endfor %}</td>
         <td class="text-end mono">{{ row.total|amount:row.unit }}</td>
         <td class="small">{% for holder, share in row.share_list %}<a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=holder.pk %}">{{ holder.short_name|default:holder.name }}</a> {{ share|plain }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
         <td>{% include "locreq/_order_tick.html" with step="acquired" at=row.status.acquired_at word="Acquired" %}</td>

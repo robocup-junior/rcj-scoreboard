@@ -8,7 +8,7 @@
   <div class="locreq-note">No. {{ single.field_no }}: {% if single.not_needed %}not needed{% else %}{{ single.quantity|amount:line.unit }}{% endif %}</div>
 {% endfor %}
 {% if can_change and single_numbers and line.basis == "area" %}
-  <details class="locreq-change">
+  <details class="locreq-change"{% if draft.line == line.pk %}{% if draft.pick or draft.field_no %} open{% endif %}{% endif %}>
     <summary class="btn btn-sm">One area differs</summary>
     {% for single in singles %}
       {% include "locreq/_change_form.html" with current=single value=single.quantity field_no=single.field_no pick_number=False is_variant=False %}

@@ -287,7 +287,7 @@ def load_file(tournament, data: dict, user) -> dict[str, int]:
     try:
         loader.types(data.get("types"))
         loader.node(data["root"], None, 0, "")
-    except (AttributeError, TypeError, KeyError) as exc:
+    except (AttributeError, TypeError, KeyError, RecursionError) as exc:
         raise ListFileError("The file is not built like a list file.") from exc
     label = str(data.get("label") or "Last year")[:80]
     if "\x00" in label:

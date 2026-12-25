@@ -126,9 +126,11 @@ class OverviewView(VenueMixin, TemplateView):
         editors: dict[int, list[str]] = {}
         named = ReqEditor.objects.filter(node__tournament=self.tournament).select_related("user")
         for editor in named.order_by("user__email"):
-            editors.setdefault(editor.node_id, []).append(
-                editor.user.get_full_name() or editor.user.email
+            # An address is for the organizers, who entered it; the editors read names.
+            name = editor.user.get_full_name() or (
+                editor.user.email if self.organizer else "someone without a name yet"
             )
+            editors.setdefault(editor.node_id, []).append(name)
         ctx["rows"] = [
             {
                 "node": node,
@@ -218,8 +220,23 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
     def may_write(self) -> bool:
         return self.can_change(self.node)
 
-    def refuse(self, message: str, status: int = 400):
-        ctx = self.get_context_data(summary_errors=[message], stale=status == 409)
+    def refuse(self, line: ReqLine, message: str, status: int = 400):
+        """The node's page again, with what was typed in the form it was typed in."""
+        post = self.request.POST
+        pick = bool(post.get("pick"))
+        draft = {
+            "line": line.pk,
+            "pick": pick,
+            "field_no": 0 if pick else parse_pk(post.get("field_no")) or 0,
+            "number": post.get("field_no", ""),
+            "quantity": post.get("quantity", ""),
+        }
+        ctx = self.get_context_data(
+            summary_errors=[message],
+            stale=status == 409,
+            draft=draft,
+            latest_url=self.node_url(self.node, f"#line-{line.pk}"),
+        )
         return self.render_to_response(ctx, status=status)
 
     def locked_post(self, request, *args, **kwargs):
@@ -231,7 +248,8 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
             raise Http404
         if post.get("pick") and not 1 <= (field_no or 0) <= node.count:
             return self.refuse(
-                f"Enter the number of the competition area that differs, from 1 to {node.count}."
+                line,
+                f"Enter the number of the competition area that differs, from 1 to {node.count}.",
             )
         if field_no is None:
             raise Http404
@@ -245,16 +263,18 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
             if field_no and not post.get("token"):
                 # The form that picks a number carries no token: it adds, it never overwrites.
                 return self.refuse(
+                    line,
                     f"No. {field_no} of {node.name} already has its own number for "
-                    f"{line.item.name}. Change it there."
+                    f"{line.item.name}. Change it there.",
                 )
             try:
                 check_token(current, post.get("token"))
             except Stale as exc:
-                return self.refuse(str(exc), status=409)
+                return self.refuse(line, str(exc), status=409)
         elif post.get("token"):
             # The page showed a number of its own that someone took away since.
             return self.refuse(
+                line,
                 f"Someone took the own number of {node.name} for {line.item.name} away since "
                 "you opened this page. Check the line and enter the number again.",
                 status=409,
@@ -271,11 +291,11 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
                 try:
                     difference.quantity = Decimal((post.get("quantity") or "").replace(",", "."))
                 except InvalidOperation:
-                    return self.refuse(f"Enter a number for {line.item.name}.")
+                    return self.refuse(line, f"Enter a number for {line.item.name}.")
             try:
                 difference.full_clean()
             except ValidationError as exc:
-                return self.refuse(f"{line.item.name}: {' '.join(exc.messages)}")
+                return self.refuse(line, f"{line.item.name}: {' '.join(exc.messages)}")
             difference.save()
         messages.success(request, f"Saved {line.item.name} for {node.name}.")
         return redirect(self.node_url(node, f"#line-{line.pk}"))
@@ -609,7 +629,8 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
             try:
                 check_token(status, request.POST.get("token"))
             except Stale as exc:
-                ctx = self.get_context_data(summary_errors=[str(exc)], stale=True)
+                # A tick has no draft to keep: the page below is the latest one.
+                ctx = self.get_context_data(summary_errors=[str(exc)])
                 return self.render_to_response(ctx, status=409)
         done = request.POST.get("done") == "1"
         setattr(status, f"{step}_at", timezone.now() if done else None)

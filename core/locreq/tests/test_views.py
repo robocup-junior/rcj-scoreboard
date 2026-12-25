@@ -118,6 +118,11 @@ def test_a_number_someone_else_changed_meanwhile_is_not_overwritten(venue, line_
     assert response.status_code == 409
     current.refresh_from_db()
     assert current.quantity == 3
+    # What was typed stays in its form, and the link goes to the line as it is now.
+    assert response.context["latest_url"] == _node_url(
+        venue, "locreq_node", "Line", f"#line-{socket.pk}"
+    )
+    assert 'name="quantity" min="0" step="any" value="9"' in response.content.decode()
 
 
 @pytest.mark.parametrize(

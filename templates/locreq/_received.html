@@ -24,7 +24,7 @@
         <td class="text-end mono">{{ r.total|amount:r.line.unit }}</td>
         <td class="locreq-actions">
           {% if can_change %}
-            <details class="locreq-change">
+            <details class="locreq-change"{% if draft.line == r.line.pk and not draft.pick and not draft.field_no %} open{% endif %}>
               <summary class="btn btn-sm">Change here</summary>
               {% include "locreq/_change_form.html" with line=r.line current=r.own value=r.quantity field_no=0 pick_number=False %}
             </details>
