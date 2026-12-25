@@ -207,12 +207,14 @@ _BACK_LINKS = (
 
 def back_text(url):
     """The text of the link back to the staff page ``url``."""
-    with contextlib.suppress(Resolver404):
+    try:
         name = resolve(urlsplit(url).path).view_name
-        for prefix, text in _BACK_LINKS:
-            if name.startswith(prefix):
-                return text
-    return _("Back to the team list")
+    except Resolver404:
+        name = ""
+    return next(
+        (text for prefix, text in _BACK_LINKS if name.startswith(prefix)),
+        _("Back to the team list"),
+    )
 
 
 class TeamPortalMixin:

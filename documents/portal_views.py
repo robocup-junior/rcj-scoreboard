@@ -14,7 +14,7 @@ from django.views.generic import View
 from core.roles import Cap
 from documents.blocks import CABINET_LINK_RE, is_empty_answer, render_blocks
 from documents.deadlines import deadline_html
-from documents.forms import DocumentFileUploadForm
+from documents.forms import DocumentFileUploadForm, format_names
 from documents.models import Document, Submission, items_for_team
 from documents.portal import (
     AUTOSAVE_CHOICES,
@@ -43,7 +43,7 @@ def _file_info(config, team, entry, tournament):
         "max_files": entry.get("max_files") or 1,
         "max_bytes": max_bytes,
         "extensions": extensions,
-        "formats": ", ".join(ext.replace(".", "").upper() for ext in extensions),
+        "formats": format_names(extensions),
     }
 
 

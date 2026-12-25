@@ -297,7 +297,7 @@ def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
         tcomment=catalogs.AGENT_MARK,
     )
     saved = _entry("Saved {date}", "Alt {date}", flags=["fuzzy"], previous_msgid="Saved")
-    saved.tcomment = f"Checked twice\n{catalogs.AGENT_MARK}"
+    saved.tcomment = f"Checked twice\n{catalogs.AGENT_MARK} on Monday"
     kept = _entry("Hello %(name)s", "Hallo %(name)s", tcomment=catalogs.AGENT_MARK)
     newer = _entry("Send", "Abschicken")
     again = _entry("Close", "Zumachen", flags=["fuzzy"], previous_msgid="Shut")

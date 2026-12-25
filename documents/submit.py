@@ -212,7 +212,7 @@ def upload_answer_file(submission, question_id, upload):
     question = _file_question(submission.document, question_id)
     form = DocumentFileUploadForm(files={"file": upload}, question=question)
     if not form.is_valid():
-        raise AnswerRejected(" ".join(form.errors.get("file", [gettext("Invalid file.")])))
+        raise AnswerRejected(" ".join(form.errors["file"]))
     upload.seek(0)
     kept = SubmissionFile.objects.filter(submission=submission, question_id=question_id)
     max_files = question.get("max_files") or 1
