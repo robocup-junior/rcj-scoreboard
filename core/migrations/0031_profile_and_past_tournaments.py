@@ -1,13 +1,18 @@
-"""The site's list of past RoboCup tournaments, and volunteers' answers beside their other details.
+"""A volunteer's profile and region, and the site's list of past RoboCup tournaments.
 
 A tournament's own list (``VolunteerEvent``) and its ticks (``Person.experience``) go: each tick
 becomes an entry "volunteer" in ``Person.past_tournaments``, with the name and year it had.
 """
 
 import django.core.validators
+import django.db.models.deletion
+from django.conf import settings
 from django.db import migrations, models
 
+import core.regions
 from core.activity.migration_audit import summary
+
+from ._delete_actions import set_delete_actions
 
 #: The RoboCup tournaments the volunteer form of the old volunteer manager offered.
 PAST = [
@@ -103,17 +108,42 @@ def move_ticks(apps, editor):
                 "Past tournaments are one list for the whole site now. "
                 f"People who keep the ones they had ticked: {len(ticks.get(tournament, {}))}."
             ),
-            migration="core.0036_past_tournaments",
+            migration="core.0031_profile_and_past_tournaments",
         )
+
+
+def install_delete_actions(apps, editor):
+    set_delete_actions(apps, editor, {"VolunteerProfile": ("user",)})
 
 
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("core", "0034_volunteer_profile"),
+        ("core", "0030_enquiry_without_tournament"),
     ]
 
     operations = [
+        migrations.AddField(
+            model_name='person',
+            name='region',
+            field=models.CharField(blank=True, choices=core.regions.region_choices, db_default='', default='', max_length=50),
+        ),
+        migrations.CreateModel(
+            name='VolunteerProfile',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('gender', models.CharField(blank=True, choices=[('male', 'Male'), ('female', 'Female'), ('unisex', 'Other')], default='', max_length=10)),
+                ('region', models.CharField(blank=True, choices=core.regions.region_choices, default='', max_length=50)),
+                ('age', models.PositiveSmallIntegerField(blank=True, null=True, validators=[django.core.validators.MinValueValidator(10), django.core.validators.MaxValueValidator(120)])),
+                ('english_proficiency', models.CharField(blank=True, choices=[('none', 'None'), ('basic', 'Basic'), ('intermediate', 'Intermediate'), ('fluent', 'Fluent'), ('native', 'Native')], default='', max_length=12)),
+                ('languages', models.CharField(blank=True, default='', max_length=200)),
+                ('tshirt_size', models.CharField(blank=True, choices=[('xs', 'XS'), ('s', 'S'), ('m', 'M'), ('l', 'L'), ('xl', 'XL'), ('xxl', 'XXL'), ('xxxl', 'XXXL')], default='', max_length=4)),
+                ('past_tournaments', models.JSONField(blank=True, db_default=[], default=list)),
+                ('updated_at', models.DateTimeField(auto_now=True)),
+                ('user', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='volunteer_profile', to=settings.AUTH_USER_MODEL)),
+            ],
+        ),
+        migrations.RunPython(install_delete_actions, migrations.RunPython.noop),
         migrations.CreateModel(
             name="PastTournament",
             fields=[
@@ -130,11 +160,6 @@ class Migration(migrations.Migration):
             model_name="person",
             name="past_tournaments",
             field=models.JSONField(blank=True, db_default=[], default=list, help_text="The RoboCup tournaments they have been to (core.people.past_tournaments)."),
-        ),
-        migrations.AddField(
-            model_name="volunteerprofile",
-            name="past_tournaments",
-            field=models.JSONField(blank=True, db_default=[], default=list),
         ),
         migrations.RunPython(fill_list, migrations.RunPython.noop),
         migrations.RunPython(move_ticks, migrations.RunPython.noop),

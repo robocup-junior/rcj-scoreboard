@@ -108,7 +108,7 @@ def test_site_admins_keep_the_list(admin_client, client):
 
 
 def test_the_migration_fills_the_list_with_plausible_years():
-    migration = import_module("core.migrations.0036_past_tournaments")
+    migration = import_module("core.migrations.0031_profile_and_past_tournaments")
     assert len(migration.PAST) == len(set(migration.PAST)) == PastTournament.objects.count()
     assert all(str(year) in name for year, name in migration.PAST)
     assert apps.get_model("core", "PastTournament") is PastTournament
