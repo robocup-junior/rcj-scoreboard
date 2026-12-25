@@ -158,9 +158,13 @@ def load(path: Path) -> polib.POFile:
 
 
 def _new_file(language) -> polib.POFile:
-    """An empty catalog with the plural rule Django ships for the language."""
-    shipped = Path(django.__file__).parent / "conf/locale" / language.replace("-", "_")
-    rule = load(shipped / "LC_MESSAGES/django.po").metadata["Plural-Forms"]
+    """An empty catalog with the plural rule Django ships for the language, or for the language
+    it is a form of ("de" for "de-formal")."""
+    shipped = Path(django.__file__).parent / "conf/locale"
+    file = folder(language, shipped) / "django.po"
+    if not file.exists():
+        file = folder(language.partition("-")[0], shipped) / "django.po"
+    rule = load(file).metadata["Plural-Forms"]
     catalog = polib.POFile(wrapwidth=98)
     catalog.metadata = {
         "Language": language,

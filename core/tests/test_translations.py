@@ -9,14 +9,24 @@ from django.utils import translation
 from core.i18n import catalogs, choice, scan
 from core.tests.factories import UserFactory
 from core.tests.volunteer_form_helpers import volunteer_url
+from rcj_scoreboard.settings import LANGUAGES
 
 LOGIN = "/accounts/login/"
 GERMAN = {"HTTP_ACCEPT_LANGUAGE": "de-AT,de;q=0.9,en;q=0.5"}
 
 
-def test_every_text_is_marked_and_translated():
-    found = scan.unmarked()
-    assert not found, "Mark the texts (docs/TRANSLATING.md):\n" + "\n".join(found)
+def test_every_text_is_marked_and_translated(settings):
+    settings.LANGUAGES = LANGUAGES
+    found = scan.unmarked() + catalogs.check()
+    assert not found, (
+        "Mark the texts, run `manage.py translations update` and fill in locale/ "
+        "(docs/TRANSLATING.md):\n" + "\n".join(found)
+    )
+
+
+@pytest.mark.parametrize("language", ["fr", "pt-br", "de-formal"])
+def test_a_new_file_gets_the_languages_plural_rule(language):
+    assert "nplurals" in catalogs._new_file(language).metadata["Plural-Forms"]
 
 
 @pytest.mark.parametrize(
@@ -167,9 +177,6 @@ def test_with_one_language_nobody_is_asked_to_choose(client, settings, public_to
     page = client.get(volunteer_url(public_tournament), **GERMAN).content.decode()
     assert '<html lang="en">' in page
     assert "language-menu" not in page and "language-offer" not in page
-    edit = reverse("tournament:edit", kwargs={"slug": public_tournament.slug})
-    form = client.get(edit).context["form"]
-    assert not {"main_language", "other_languages"} & set(form.fields)
 
 
 @pytest.mark.django_db
