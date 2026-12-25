@@ -4,8 +4,10 @@ The login POST stores a random nonce in the session and emails a link
 carrying the same nonce; verify accepts the sesame token only when the two
 match, so a forwarded link is useless on another device. A validated ``next``
 rides along in the same session so verify can return the user to the page
-that sent them. Sesame's middleware stays disabled because it would
-authenticate ``?token=`` before this challenge check runs.
+that sent them. The mail also carries a short code (``core.login_code``) for the
+same session, typed on the sent page; using either one uses up both. Sesame's
+middleware stays disabled because it would authenticate ``?token=`` before this
+challenge check runs.
 """
 
 import logging
@@ -24,11 +26,14 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.crypto import salted_hmac
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
+from core import login_code
 from core.people.service import link_people
 from core.ratelimit import client_ip
 from core.web.landing import post_login_url
@@ -40,10 +45,20 @@ logger = logging.getLogger(__name__)
 SESSION_CHALLENGE_KEY = "login_challenge"
 # Where verify sends the user; set only from a ``safe_next_url``-validated value.
 SESSION_NEXT_KEY = "login_next"
+# A digest of the address last typed, whether or not a mail went out: the bucket for code tries.
+SESSION_ADDRESS_KEY = "login_address"
 _CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
 _GENERIC_SENT_MESSAGE = "If that email is registered, a sign-in link has been sent."
+
+# One text for every reason (wrong, expired, used, no tries left, no mail sent), so it does not
+# tell whether a code exists for the address.
+_BAD_CODE_MESSAGE = (
+    "That code did not work. Check it and try again. A code works once, for 15 minutes and up "
+    "to 5 tries, and only in the browser where you requested it."
+)
+_TOO_MANY_CODES_MESSAGE = "Too many codes tried. Please try again later."
 
 
 def _normalise_email(raw):
@@ -61,6 +76,10 @@ def _rate_limit_email_key(_group, request):
     if not at:
         return domain
     return f"{local.split('+', 1)[0]}@{domain}"
+
+
+def _code_address_key(group, request):
+    return request.session.get(SESSION_ADDRESS_KEY) or client_ip(group, request)
 
 
 def _site_mail_key(_group, _request):
@@ -123,13 +142,17 @@ def _send_login_link(request, user, email) -> bool:
     verify_url = request.build_absolute_uri(
         reverse("accounts:verify") + get_query_string(user) + f"&challenge={challenge}"
     )
+    code = login_code.new_code()
     try:
         send_mail(
             subject="Your RCJ Scoreboard sign-in link",
             message=(
                 "Click the link below to sign in. The link works only in the "
                 "browser where you requested it, and expires in 1 hour.\n\n"
-                f"{verify_url}\n"
+                f"{verify_url}\n\n"
+                "Or type this code on the page where you requested the link. "
+                "It expires in 15 minutes.\n\n"
+                f"{code}\n"
             ),
             from_email=None,
             recipient_list=[email],
@@ -140,6 +163,7 @@ def _send_login_link(request, user, email) -> bool:
         logger.warning("send_mail failed for login link: %s", exc)
         return False
     request.session[SESSION_CHALLENGE_KEY] = challenge
+    login_code.remember(request.session, challenge, user, code)
     return True
 
 
@@ -162,6 +186,10 @@ def login_view(request):
             content_type="text/plain",
         )
     email = _normalise_email(request.POST.get("email"))
+    # Stored on every path, so the session cookie does not tell which addresses got a mail.
+    request.session[SESSION_ADDRESS_KEY] = salted_hmac(
+        "core.login_address", _rate_limit_email_key(None, request), algorithm="sha256"
+    ).hexdigest()
     # Timing parity: a PBKDF2 hash on every path swamps the lookup-vs-insert delta.
     make_password("dummy-for-timing-parity")
     user = None
@@ -189,15 +217,43 @@ def _remember_next(request):
         request.session.pop(SESSION_NEXT_KEY, None)
 
 
+@sensitive_post_parameters("code")
+@require_http_methods(["GET", "HEAD", "POST"])
+@ratelimit(key=client_ip, rate="60/h", method="POST", block=False)
+@ratelimit(key=_code_address_key, rate="25/h", method="POST", block=False)
 def login_sent(request):
+    """The page after asking for a link, with the form for the code from the same mail."""
+    error, status = "", 200
+    if request.method == "POST":
+        if getattr(request, "limited", False):
+            error, status = _TOO_MANY_CODES_MESSAGE, 429
+        else:
+            challenge = request.session.get(SESSION_CHALLENGE_KEY)
+            user = login_code.redeem(request.session, challenge, request.POST.get("code", ""))
+            if user is not None:
+                return _sign_in(request, user)
+            error = _BAD_CODE_MESSAGE
     # Shown to every visitor while the ceiling is spent, whether or not they have an
     # account, so it says nothing about any one address.
     busy = _new_account_ceiling_reached(request, count=False)
     return render(
         request,
         "accounts/login_sent.html",
-        {"message": _GENERIC_SENT_MESSAGE, "new_accounts_busy": busy},
+        {"message": _GENERIC_SENT_MESSAGE, "new_accounts_busy": busy, "code_error": error},
+        status=status,
     )
+
+
+def _sign_in(request, user):
+    """Sign ``user`` in and go to the page that sent them: the end of the link and the code."""
+    request.session.pop(SESSION_CHALLENGE_KEY, None)
+    request.session.pop(login_code.SESSION_CODE_KEY, None)
+    request.session.pop(SESSION_ADDRESS_KEY, None)
+    # Popped before login(), which flushes the session when switching users.
+    next_url = request.session.pop(SESSION_NEXT_KEY, None)
+    login(request, user, backend="sesame.backends.ModelBackend")
+    link_people(user)
+    return HttpResponseRedirect(next_url or post_login_url(user))
 
 
 @require_http_methods(["GET"])
@@ -216,16 +272,10 @@ def verify_view(request):
         return render(request, "accounts/login_invalid.html", status=400)
     # Popped on a match, so the challenge is still single-use.
     del request.session[SESSION_CHALLENGE_KEY]
-    user = get_user(request)
+    user = get_user(request) if login_code.claim_sign_in(session_challenge) else None
     if user is None:
         return render(request, "accounts/login_invalid.html", status=400)
-    # Popped before login(), which flushes the session when switching users.
-    next_url = request.session.pop(SESSION_NEXT_KEY, None)
-    login(request, user)
-    link_people(user)
-    if next_url:
-        return HttpResponseRedirect(next_url)
-    return HttpResponseRedirect(post_login_url(user))
+    return _sign_in(request, user)
 
 
 @require_http_methods(["POST"])
