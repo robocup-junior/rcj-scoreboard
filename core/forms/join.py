@@ -17,6 +17,7 @@ from core.people.applications import DETAILS, applicant_person
 from core.people.models import Person, Role
 from core.people.names import shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
+from core.people.service import REFEREE_ROLE
 from core.roles import ROLES, SPORTS_ORDERED, Sport
 from core.web.widgets import PickList, RankedChoiceField, RankedPicker
 from documents.review_offers import (
@@ -257,7 +258,7 @@ class VolunteerForm(
         self.add_referee_card(tournament, roles if "wish_roles" in self.fields else [], join_link)
         self.card_wish_label = next(
             (wish_label(r) for r in roles if r.is_referee),
-            shown_role_name("Soccer: Referee"),  # not translated
+            shown_role_name(REFEREE_ROLE),
         )
         self._add_review_counts(tournament, roles, join_link)
         self.add_consent_fields(tournament, person)
