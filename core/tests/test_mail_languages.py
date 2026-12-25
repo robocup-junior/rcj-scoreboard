@@ -209,7 +209,7 @@ def test_the_editor_shows_a_standard_text_in_a_main_language_changed_since(clien
     ensure_volunteer_texts(written)
     written.main_language, written.other_languages = "de", ["en"]
     written.save(update_fields=["main_language", "other_languages"])
-    _text, _url, _form_shown, data = _form(client, written)
+    _text, _url, data = _form(client, written)
     assert "wurde angenommen" in data["html_body"]
     assert "was approved" in data["tr_en_html_body"]
 

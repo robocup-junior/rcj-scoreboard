@@ -82,6 +82,7 @@ def test_a_team_feed_and_a_link_without_a_language(tournament, match):
     link = links.active_link(tournament, "team", team=team)
     assert link.language == ""
     assert entries(link)[1] == ["Soccer vs Winner SF1"]
+    client.force_login(UserFactory(is_superuser=True))  # only an organizer changes a team's link
     client.post(url, {"action": "language", "language": "de"})
     assert entries(link)[1] == ["Soccer gegen Sieger SF1"]
 
