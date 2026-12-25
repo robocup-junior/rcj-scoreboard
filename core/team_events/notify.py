@@ -32,7 +32,7 @@ from core.models import Team
 from core.notifications.audience import audience, audience_source, role_check
 from core.notifications.items import Item, provider
 from core.notifications.reminders_describe import scope_target
-from core.team_events.categories import attach_labels
+from core.team_events.categories import attach_labels, shown_label
 from core.team_events.display import published_view
 from core.team_events.models import SEAT_ROWS, VENUE_KINDS, TeamEvent
 
@@ -172,7 +172,7 @@ def team_event_items(tournament) -> list[Item]:
                     fp=fp,
                     finished=event.ends_at < now,
                     cancelled=event.is_cancelled,
-                    extra={"kind_label": event.get_kind_display()},
+                    extra={"kind_label": shown_label(event)},
                     public=event.public,
                     category=event.kind,
                     discipline=discipline,

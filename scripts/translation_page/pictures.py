@@ -7,7 +7,6 @@ from mimetypes import guess_type
 from pathlib import Path
 
 from django.contrib.staticfiles import finders
-from django.template.defaultfilters import escapejs
 from marking import BITS, END, START, tagged
 from PIL import Image
 
@@ -80,12 +79,11 @@ def _tagging_script(keys):
         if domain == "djangojs":
             script[f"{context or ''}|{english}"] = tagged("|", number).split("|")
     plain = finders.find("js/i18n.js")
-    texts = escapejs(json.dumps(script))
     return (
         Path(plain).read_text(encoding="utf-8")
         + f"""
 (function () {{
-  const tags = JSON.parse("{texts}");
+  const tags = {json.dumps(script)};
   const tag = (context, english, text) => {{
     const around = tags[context + "|" + english];
     return around ? around[0] + text + around[1] : text;
@@ -110,9 +108,9 @@ def _answer(route, documents, script):
     return route.fulfill(path=found, content_type=guess_type(found)[0] or "text/plain")
 
 
-def _fewest(pages):
-    """The fewest pages (roughly) that together hold every text at every place."""
-    missing = {(page["kind"], text) for page in pages for text in page["texts"]}
+def _fewest(pages, seen=frozenset()):
+    """The fewest pages (roughly) that together hold every text at every place but ``seen``."""
+    missing = set().union(*(page["shows"] for page in pages)) - seen
     chosen = []
     while missing:
         best = max(pages, key=lambda page: len(missing & page["shows"]))
@@ -122,6 +120,17 @@ def _fewest(pages):
         missing -= gained
         chosen.append(best)
     return chosen
+
+
+def _to_open(pages, seen):
+    """The pages to open, while ``seen`` fills with the pictures. A page can hold a text without
+    showing it, so each text not seen yet gets a second page."""
+    left = pages
+    for _ in range(2):
+        chosen = _fewest(left, set().union(*(picture["shows"] for picture in seen)))
+        yield from chosen
+        opened = {id(page) for page in chosen}
+        left = [page for page in left if id(page) not in opened]
 
 
 def take(folder: Path, keys):
@@ -134,9 +143,6 @@ def take(folder: Path, keys):
     for page in pages:
         page["kind"] = json.dumps(page["place"])
         page["shows"] = {(page["kind"], text) for text in page["texts"]}
-    # A page holds texts it does not show, and scripts add some, so all its candidates are
-    # opened and the pictures chosen by what was seen.
-    candidates = _fewest(pages)
     script = _tagging_script(keys)
     documents = {}
     seen, listed = [], set()
@@ -150,7 +156,8 @@ def take(folder: Path, keys):
         context.set_default_timeout(180_000)
         tab = context.new_page()
         tab.on("dialog", lambda dialog: dialog.dismiss())
-        for page in candidates:
+        # Scripts add texts too, so the pictures are chosen by what was seen.
+        for page in _to_open(pages, seen):
             # Under its own address: scripts read it.
             documents.clear()
             documents[page["path"]] = page["html"]
@@ -176,7 +183,6 @@ def take(folder: Path, keys):
                         "h": image.height,
                         "image": packed.getvalue(),
                         "boxes": boxes,
-                        "texts": boxes.keys(),
                         "shows": {(page["kind"], number) for number in boxes},
                     }
                 )

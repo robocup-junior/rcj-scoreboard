@@ -148,10 +148,10 @@ class TournamentContext:
     tz: ZoneInfo
     items: dict[tuple[str, int], list[Item]]
     changes_last_hour: dict[str, int]
-    with_upcoming: bool = False
-    rules: list = field(default_factory=list)  # the tournament's ReminderRules, loaded once
-    main_language: str = "en"
-    languages: dict[str, str] = field(default_factory=dict)  # address -> another language
+    with_upcoming: bool
+    rules: list  # the tournament's ReminderRules, loaded once
+    main_language: str
+    languages: dict[str, str]  # address -> another language
 
 
 def _recipient_items(ctx: TournamentContext, aud: Audience) -> dict[str, Item]:
@@ -508,7 +508,7 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
 # --- one tournament ------------------------------------------------------------------------
 
 
-def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
+def _context(tournament, conf, now, addresses, with_upcoming) -> TournamentContext:
     items: dict[tuple[str, int], list[Item]] = {}
     for item in all_items(tournament):
         items.setdefault(item.scope, []).append(item)
@@ -534,6 +534,8 @@ def _context(tournament, conf, now, with_upcoming=False) -> TournamentContext:
         counts,
         with_upcoming,
         reminders.load_rules(tournament, include_seed=conf._state.adding),
+        content.main_language(tournament),
+        languages_by_address(tournament, addresses),
     )
 
 
@@ -572,9 +574,7 @@ def _run(tournament, now, only_email, *, write, conf=None) -> list[RecipientPlan
         reach = {e: a for e, a in reach.items() if e == only_email.strip().lower()}
     if not reach:
         return []
-    ctx = _context(tournament, conf, now, with_upcoming=not write)
-    ctx.main_language = content.main_language(tournament)
-    ctx.languages = languages_by_address(tournament, reach)
+    ctx = _context(tournament, conf, now, reach, with_upcoming=not write)
     all_states: dict[str, dict[str, NotifiedItemState]] = {}
     for st in NotifiedItemState.objects.filter(tournament=tournament, channel="email"):
         all_states.setdefault(st.email, {})[st.item_key] = st

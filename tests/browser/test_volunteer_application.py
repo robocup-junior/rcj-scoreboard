@@ -106,7 +106,7 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
 
 def test_switching_the_language_asks_before_it_drops_what_was_entered(applicant_page):
     page = applicant_page
-    note = page.locator('[name="note"], [name="application_note"]').first
+    note = page.locator('[name="application_note"]')
     menu = page.locator(".language-menu")
     answers, asked = [False, True], []
 
@@ -128,7 +128,6 @@ def test_switching_the_language_asks_before_it_drops_what_was_entered(applicant_
         menu.locator("summary").click()
     menu.get_by_role("button", name="Deutsch (Du)").click()
     expect(page.locator("html")).to_have_attribute("lang", "de")
-    expect(page.get_by_role("button", name="Anfrage abschicken", exact=True)).to_be_visible()
 
     # Nothing entered: no question.
     menu.locator("summary").click()

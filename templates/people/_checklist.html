@@ -3,19 +3,7 @@
 {% card title=_("Your checklist") id="checklist" heading=2 %}
   <p>
     {% blocktranslate with tournament=tournament.name %}This is what {{ tournament }} needs from you.{% endblocktranslate %}
-    {% if done == 1 %}
-      {% blocktranslate trimmed count total=rows|length %}
-      {{ done }} of {{ total }} step is done.
-      {% plural %}
-      {{ done }} of {{ total }} steps is done.
-      {% endblocktranslate %}
-    {% else %}
-      {% blocktranslate trimmed count total=rows|length %}
-      {{ done }} of {{ total }} step are done.
-      {% plural %}
-      {{ done }} of {{ total }} steps are done.
-      {% endblocktranslate %}
-    {% endif %}
+    {% blocktranslate with total=rows|length %}Steps done: {{ done }} of {{ total }}.{% endblocktranslate %}
   </p>
   <div class="table-wrap">
     <table class="table table-sm align-middle stack">
