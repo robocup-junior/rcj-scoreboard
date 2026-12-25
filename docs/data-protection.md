@@ -400,6 +400,27 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     into dated version folders that the scoreboard never prunes; their retention is whatever
     the operator sets on the remote.
 
+- **RefMate app: devices and push notifications** ([#746](https://github.com/robocup-junior/rcj-scoreboard/issues/746)).
+  Proposed 2026-12-24, to be confirmed by the owner:
+  - *What is kept:* for each phone signed in to the app, the account, Android or iPhone, the app
+    version, when it was signed in and last used (to the hour), and hashes of its secret and of
+    the browser session it was signed in with. If the person switches notifications on, also the
+    push token that Google gives the app. The push log has one row per message and phone with its
+    text, time and result.
+  - *Purpose:* showing the person's own calendar in the app, and telling them about their
+    matches and other tasks. The log shows whether a person was informed, as for mail.
+  - *Consent:* switching notifications on in the app is the person's own choice and counts for
+    push only. The opt-in for schedule mail is separate, and neither changes the other. Switching
+    it off or signing out deletes the push token at once.
+  - *Who receives it:* Google (Firebase Cloud Messaging) gets the push token and the text of
+    each message, and for an iPhone passes both on to Apple. The text names the match or task,
+    its time and its place. It holds no results of others, contacts or notes.
+  - *Deleted:* a signed-out device after 30 days, a device not used for 270 days, and rows of the
+    push log after 90 days. Deleting the account deletes its devices and their push log.
+    Deactivating it signs them out. Archiving a tournament drops its waiting messages.
+  - *Audit log:* signing a device in and out is logged with the platform and app version. The
+    secret, the session and the push token are never written there or to the application logs.
+
 ## Tournament downloads
 
 Hosts can download a private ZIP from Tournament settings before or after archiving.

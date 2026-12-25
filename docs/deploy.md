@@ -909,6 +909,24 @@ In addition to Django request counts and latencies, use these PromQL queries.
   omitted. Delivery is at-least-once: a crash between the SMTP send and the status update
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
+- **Push notifications of the RefMate app** (#746) use the same notifier, and each phone gets its
+  own row in the push log. They need a Firebase project; without one the app still signs in and
+  shows the calendar, and `/api/v1/app/session/` answers `"push": null`.
+  - *For the app* (public values, from the Firebase console → Project settings):
+    `FCM_PROJECT_ID` and `FCM_SENDER_ID` for both platforms, `FCM_ANDROID_API_KEY` and
+    `FCM_ANDROID_APP_ID` for Android, `FCM_IOS_API_KEY`, `FCM_IOS_APP_ID` and
+    `FCM_IOS_BUNDLE_ID` for iPhone. A platform with a value missing is left out, and its app
+    does not offer push. The iPhone also needs an APNs key uploaded in the Firebase console.
+  - *For sending* (secret): `FCM_SERVICE_ACCOUNT`, the key of a service account that may send
+    messages, as JSON on one line or as the path of its file. Its project must be the one
+    in `FCM_PROJECT_ID`. The `scheduler` service sends, and so does the web service on a Run
+    now, so both need the setting and the file. Without it a push is marked failed with "No push
+    service account is configured." and is not tried again.
+  - *Limit:* `PUSH_SEND_PER_MINUTE` (300). The switch for sending mail and the test mode above
+    also hold for push. The server must reach `fcm.googleapis.com` and `oauth2.googleapis.com`.
+  - *Check it:* `python manage.py send_test_push referee@example.org` sends one test message to
+    each phone of that account on which notifications are on, and says for each whether the
+    push service accepted it. It sends in test mode too.
 - **Archive reminders** use the same notifier. On day 30 after the tournament
   ends in its local time zone, a pass queues a reminder for each active host
   with email. It links to the archive confirmation page. Hosts decide whether
@@ -936,6 +954,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   Subscribing a tournament to outside calendars (import) is not built; it is on the backlog.
 
 - **Licences of the iCal libraries.** `icalendar` is BSD.
+- **Licence of the push library.** `google-auth` is Apache 2.0.
 
 ## Camera
 Camera features (robot photos, the module QR scanner) use the browser's HTML5 camera access, which browsers allow only on HTTPS pages (or localhost). Without HTTPS the pages fall back to the file field and say why.
