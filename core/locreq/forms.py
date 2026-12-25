@@ -230,13 +230,6 @@ class ReqNodeForm(_OwnedForm):
         # The top level has no parent: without the tournament, every tournament's would match.
         return super().siblings().filter(tournament=self.instance.tournament)
 
-    def clean(self):
-        cleaned = super().clean()
-        count, fewest = cleaned.get("count"), cleaned.get("count_min")
-        if count is not None and fewest is not None and fewest > count:
-            self.add_error("count_min", "The fewest that work cannot be more than how many.")
-        return cleaned
-
 
 class ReqTeamEstimateForm(_OwnedForm):
     owner_field = "node"
@@ -265,13 +258,6 @@ class ReqTeamEstimateForm(_OwnedForm):
             "teams_expected": "The lines counted per team use this number.",
             "members_per_team": "The average, for example 4.5.",
         }
-
-    def clean(self):
-        cleaned = super().clean()
-        low, expected, high = (cleaned.get(f"teams_{k}") for k in ("min", "expected", "max"))
-        if None not in (low, expected, high) and not low <= expected <= high:
-            self.add_error("teams_expected", "Expected lies between at least and at most.")
-        return cleaned
 
 
 class ReqItemTypeForm(_OwnedForm):

@@ -92,6 +92,10 @@ class ReqNode(models.Model):
         return self.kind == self.Kind.AREA
 
     def clean(self):
+        if self.count is not None and self.count_min is not None and self.count_min > self.count:
+            raise ValidationError(
+                {"count_min": "The fewest that work cannot be more than how many."}
+            )
         parent, kind, kinds = self.parent, self.kind, self.Kind
         if parent is None:
             if kind != kinds.LEVEL:
@@ -139,6 +143,11 @@ class ReqTeamEstimate(models.Model):
 
     def __str__(self):
         return self.label
+
+    def clean(self):
+        low, expected, high = self.teams_min, self.teams_expected, self.teams_max
+        if None not in (low, expected, high) and not low <= expected <= high:
+            raise ValidationError({"teams_expected": "Expected lies between at least and at most."})
 
 
 class ReqItemType(models.Model):

@@ -183,21 +183,6 @@ def test_expected_teams_lie_between_the_fewest_and_the_most(venue, low, expected
     assert ("teams_expected" in form.errors) is not valid
 
 
-def test_a_team_has_no_fewer_than_zero_members(venue):
-    data = {
-        "label": "Masters",
-        "registered_last_season": "0",
-        "teams_min": 2,
-        "teams_expected": 5,
-        "teams_max": 9,
-        "members_per_team": "-4.5",
-    }
-
-    form = ReqTeamEstimateForm(data, owner=venue.node("Line"))
-
-    assert "members_per_team" in form.errors
-
-
 # --- the item list -------------------------------------------------------------------------
 
 

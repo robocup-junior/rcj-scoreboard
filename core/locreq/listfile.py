@@ -83,6 +83,8 @@ def _number(value, where: str) -> Decimal | None:
 
 def _checked(obj, where: str, exclude: tuple[str, ...]):
     """Validate without the per-row lookups ``full_clean`` makes; the database checks the rest."""
+    if any("\x00" in v for v in vars(obj).values() if isinstance(v, str)):
+        raise ListFileError(f"{where}: a text holds a character a list cannot store.")
     try:
         obj.clean_fields(exclude=exclude)
         obj.clean()
@@ -202,7 +204,7 @@ class _Loader:
     def _teams(self, node: ReqNode, rows, where: str) -> None:
         for position, row in enumerate(rows):
             values = {key: row[key] for key in _TEAM_KEYS if row.get(key) is not None}
-            # The form wants at least <= expected <= at most; a file may give only expected.
+            # At least <= expected <= at most; a file may give only expected.
             expected = values.get("teams_expected", 0)
             values.setdefault("teams_min", expected)
             values.setdefault("teams_max", expected)
