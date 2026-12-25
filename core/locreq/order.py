@@ -1,8 +1,9 @@
 """The order list: what the organizers have to get, added up over every league.
 
-One row per item and unit; a row says how much of it each specification ("8 ports") asks for. A league-specific line gets a row of its own for every league it is
-counted at, named after that league ("HSL goal"): two leagues' goals are different things to
-buy. Lines a league brings itself stay out.
+One row per item and unit; a row says how much of it each specification ("8 ports") asks for.
+A league-specific line gets a row of its own for every league it is counted at, named after
+that league ("HSL goal"): two leagues' goals are different things to buy. Lines a league brings
+itself stay out.
 """
 
 from dataclasses import dataclass, field

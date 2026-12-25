@@ -194,11 +194,9 @@ class LastYearView(NodeMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        snapshot = (
-            ReqSnapshot.objects.filter(node=self.node, kind=ReqSnapshot.Kind.LAST_YEAR)
-            .order_by("-created_at")
-            .first()
-        )
+        snapshot = ReqSnapshot.objects.filter(
+            node=self.node, kind=ReqSnapshot.Kind.LAST_YEAR
+        ).first()
         if snapshot is None:
             raise Http404
         ctx.update(node=self.node, snapshot=snapshot, data=snapshot.data)

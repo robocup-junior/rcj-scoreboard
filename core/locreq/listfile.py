@@ -90,6 +90,8 @@ def _checked(obj, where: str, exclude: tuple[str, ...]):
         obj.clean()
     except ValidationError as exc:
         raise ListFileError(f"{where}: {' '.join(exc.messages)}") from exc
+    except OverflowError as exc:  # 1e400 reads as infinity
+        raise ListFileError(f"{where}: a number is too large.") from exc
     try:
         with transaction.atomic():
             obj.save()

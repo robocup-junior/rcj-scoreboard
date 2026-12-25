@@ -83,6 +83,11 @@ BROKEN = {
         "Line",
         "a text holds a character a list cannot store.",
     ),
+    "a number without end": (
+        lambda data: _arena(data).update(count=float("inf")),
+        "Arena",
+        "a number is too large.",
+    ),
     "teams on a competition area": (
         lambda data: _arena(data).update(teams=[{"label": "Entry", "teams_expected": 4}]),
         "Line",
