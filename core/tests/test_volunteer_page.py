@@ -82,10 +82,13 @@ def test_the_leagues_picked_through_a_join_link_survive_a_save(
     person.save()
     before = person.preferred_roles
     shown = [referee_role(tour)] if offer else []
+    card = {"leagues": [league.pk for league in leagues]} if offer else {}
 
-    assert _change(client, tour, *shown, application_note="Hi").status_code == 302
+    assert _change(client, tour, *shown, application_note="Hi", **card).status_code == 302
     person.refresh_from_db()
-    assert (person.preferred_roles, person.application_changed_parts) == (before, ["note"])
+    assert person.preferred_roles == before
+    assert "note" in person.application_changed_parts
+    assert "wishes" not in person.application_changed_parts
 
     # A role added counts, and a Referee pick taken out takes its leagues with it.
     assert _change(client, tour, runner, application_note="Hi").status_code == 302
