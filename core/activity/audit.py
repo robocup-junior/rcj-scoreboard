@@ -76,9 +76,9 @@ SITE_MODELS = frozenset(
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
-#: Tournament-scoped models that may still hold a few rows without a tournament (the built-in
-#: mail templates, until W3-M2-fu copies them into every tournament). Those rows write no
-#: entry; every row with a tournament is audited as usual.
+#: Tournament-scoped models that may also hold rows without a tournament: the built-in mail
+#: templates (until W3-M2-fu copies them into every tournament) and the contact page's questions
+#: to the site admins. Those rows write no entry; every row with a tournament is audited as usual.
 _UNSCOPED_ROWS: set[type[Model]] = set()
 #: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
 LINKS_EXACT = "links_exact"

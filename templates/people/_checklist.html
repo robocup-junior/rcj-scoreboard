@@ -18,7 +18,7 @@
       <tbody>
         {% for row in rows %}
           <tr data-step="{{ row.step.key }}" data-state="{{ row.state }}">
-            <td class="stack-title">{{ row.step.label }}{% if not row.step.required %} <span class="muted">{% translate "(optional)" %}</span>{% endif %}</td>
+            <td class="stack-title">{{ row.step.label }}{% if not row.required %} <span class="muted">{% translate "(optional)" %}</span>{% endif %}</td>
             <td data-label="{% translate "State" context "checklist" %}"><div class="stack-cell"><span class="pill {{ row.tone }}">{{ row.state_label }}</span> <span class="small">{{ row.detail }}</span></div></td>
             <td data-label="{% translate "What it unlocks" %}"><div class="stack-cell">{{ row.step.unlocks }}</div></td>
             <td data-label="{% translate "Actions" %}" class="text-end"><div class="stack-cell">

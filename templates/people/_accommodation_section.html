@@ -1,7 +1,7 @@
 {# The accommodation section of an accepted volunteer's page: the bed with its nights and a note, arrival and departure, and the proof of travel, saved on their own (core.views.volunteer_sections.VolunteerAccommodationView). Needs form (core.forms.accommodation.VolunteerAccommodationForm), bed, pill, confirmed (the confirmed nights when not those asked), asked, days, files, proof (core.views.volunteer_page.bed_context) and open_sections. #}
 {% load i18n static ui form_extras %}
 <form method="post" action="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}" enctype="multipart/form-data">
-  {% csrf_token %}
+  {% csrf_token %}{{ form.bed_token }}
   {% card title=_("Accommodation") id="accommodation" collapsible=True collapsed=open_sections|folded:"accommodation" %}
     {% if pill %}{% card_pills %}<span class="pill {{ pill.0 }}">{{ pill.1 }}</span>{% endcard_pills %}{% endif %}
     {% include "_error_summary.html" %}

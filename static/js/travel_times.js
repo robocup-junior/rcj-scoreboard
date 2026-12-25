@@ -9,7 +9,6 @@
       var unknown = group.querySelector('[name$="' + name + '_unknown"]');
       function render() {
         at.disabled = unknown.checked;
-        at.required = !unknown.checked;
       }
       unknown.addEventListener("change", render);
       render();

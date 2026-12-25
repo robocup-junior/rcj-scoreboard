@@ -62,14 +62,25 @@ def subject_about(about: str) -> str:
 
 
 def league_of(person: Person | None, category: str) -> dict:
-    """``category`` and ``sport`` of a question by ``person``. One about "Something else" belongs
-    to their league when the roles they hold are all in one; staff can change that."""
+    """``category`` and ``sport`` of a question by ``person``. One about "Something else" is filed
+    under their league when the roles they hold are all in one; staff can change that. It does
+    not choose who reads it (``core.enquiries.access``)."""
     sports = (
         held_sports(person) if person is not None and category == Enquiry.Category.GENERAL else ()
     )
     if len(sports) != 1:
         return {"category": category, "sport": ""}
     return {"category": Enquiry.Category.LEAGUE, "sport": next(iter(sports))}
+
+
+def filed(tournament, asker, email: str, category: str) -> dict:
+    """``person``, ``category`` and ``sport`` of a contact page question to ``tournament``, asked
+    there or handed over later. An address proves nothing, so it files under no league."""
+    if asker is None:
+        person = person_with_address([tournament], email)
+        return {"person": person, "category": category, "sport": ""}
+    person = tournament.people.filter(user=asker).first()
+    return {"person": person, **league_of(person, category)}
 
 
 def _add(enquiry, kind, body, **fields) -> EnquiryMessage:

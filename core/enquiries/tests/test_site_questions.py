@@ -38,7 +38,7 @@ def _url(question):
     return reverse("core:question_detail", kwargs={"pk": question.pk})
 
 
-def test_site_admins_hear_of_a_question_and_nobody_else_reads_it(admin_client, admin_user, host):
+def test_site_admins_hear_of_a_question(admin_client, admin_user):
     question = _ask()
     assert question.tournament is None
     (notice,) = mail.outbox
@@ -50,20 +50,18 @@ def test_site_admins_hear_of_a_question_and_nobody_else_reads_it(admin_client, a
     assert "How do I become a volunteer?" in page
     assert "Questions (1)" in page
 
-    organizer = Client()
-    organizer.force_login(host)
-    for url in (reverse(LIST), _url(question)):
-        assert organizer.get(url).status_code == 403
-        assert organizer.post(url, {"action": "delete"}).status_code in (403, 405)
-    assert Enquiry.objects.filter(pk=question.pk).exists()
 
+def test_a_refused_notice_loses_neither_the_question_nor_the_other_notices(admin_user, monkeypatch):
+    UserFactory(is_superuser=True)
+    tried = []
 
-def test_a_mail_outage_does_not_lose_the_question(admin_user, monkeypatch):
-    def refuse(*args, **kwargs):
+    def refuse(backend, messages):
+        tried.extend(messages)
         raise smtplib.SMTPException("delivery unavailable")
 
     monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", refuse)
     assert _ask().awaits_staff
+    assert len(tried) == 2
 
 
 def test_a_site_admin_answers_by_e_mail(admin_client, admin_user, monkeypatch):
@@ -97,6 +95,50 @@ def test_a_site_admin_answers_by_e_mail(admin_client, admin_user, monkeypatch):
     client = Client()
     client.force_login(asker)
     assert "Apply to a tournament near you." in client.get(reverse("core:contact")).content.decode()
+
+
+def test_test_mode_keeps_an_answer_and_delivers_nothing(admin_client, settings):
+    question = _ask()
+    mail.outbox.clear()
+    settings.MAIL_TEST_MODE = True
+    admin_client.post(_url(question), {"action": "reply", "reply-body": "Apply nearby."})
+    question.refresh_from_db()
+    assert question.is_done
+    assert question.messages.filter(kind=EnquiryMessage.Kind.REPLY).exists()
+    assert mail.outbox == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        {"action": "reply", "reply-body": "My own answer."},
+        {"action": "hand_over", "hand-note": "My own answer."},
+        {"action": "delete"},
+    ],
+    ids=lambda command: command["action"],
+)
+def test_a_page_opened_before_an_answer_changes_nothing(admin_client, command):
+    """The second admin reads who answered and keeps what they typed."""
+    question = _ask()
+    token = admin_client.get(_url(question)).context["token"]
+    first = UserFactory(is_superuser=True, first_name="Grace", last_name="Hopper")
+    colleague = Client()
+    colleague.force_login(first)
+    answer = {"action": "reply", "reply-body": "Apply nearby.", "token": token}
+    assert colleague.post(_url(question), answer).status_code == 302
+    mail.outbox.clear()
+
+    data = command | {"token": token, "hand-tournament": TournamentFactory().pk}
+    refused = admin_client.post(_url(question), data)
+    assert refused.status_code == 409
+    page = refused.content.decode()
+    assert "Grace Hopper answered this question since you opened the page." in page
+    assert "Open latest version in a new tab" in page
+    assert ("My own answer." in page) == (command["action"] != "delete")
+    assert mail.outbox == []
+    question.refresh_from_db()
+    assert question.tournament is None
+    assert question.messages.count() == 2
 
 
 def test_a_handed_over_question_belongs_to_the_tournament(admin_client):

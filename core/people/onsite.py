@@ -317,8 +317,9 @@ def dietary_entries(text) -> list[str]:
 
 def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[tuple[str, int]], int, int]:
     """For the caterer, without names: each dietary requirement the accepted volunteers stated
-    with its count (most first), their own entries the same way (alike in any case count
-    together), how many stated any and how many are accepted."""
+    with its count (most first), their own entries the same way (one row for all of a volunteer's
+    entries, so "nut allergy, not even traces" stays together; alike in any case count together),
+    how many stated any and how many are accepted."""
     rows = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED).values_list(
         "dietary", "dietary_note"
     )
@@ -328,11 +329,11 @@ def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[tuple[str, 
         total += 1
         known = [value for value in picked or [] if value in labels]
         counts.update(known)
-        entries = dietary_entries(note)
-        for entry in entries:
+        entry = " ".join(note.split())
+        if entry:
             own[entry.casefold()] += 1
             spelled.setdefault(entry.casefold(), entry)
-        stated += bool(known or entries)
+        stated += bool(known or entry)
     ordered = sorted(counts.items(), key=lambda item: (-item[1], labels[item[0]]))
     entered = sorted(own.items(), key=lambda item: (-item[1], item[0]))
     return (
