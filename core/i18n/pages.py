@@ -216,7 +216,7 @@ PYTHON = (
     "rescue/maps/format.py::OLDER,read,load_text",
     "rescue/maps/path_checks.py",
     "rescue/public/views.py",
-    "rescue/views/map_elements.py::_cards,_OWN_GROUPS,_group_picker",
+    "rescue/views/map_elements.py::_cards,_BUILT_IN,_OTHER,_group_picker",
     "soccer/calendar/ical.py",
     "soccer/fixtures/labels.py",
     "soccer/models/match.py::Match.Status,Match.status_label",
