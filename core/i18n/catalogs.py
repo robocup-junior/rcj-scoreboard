@@ -312,34 +312,43 @@ def check(messages=None):
 
 
 def apply(reviewed):
-    """Take over translations a person reviewed: ``{language: [{domain, context, english, forms}]}``.
-    Returns how many were taken and one line for each that was refused."""
+    """Take over translations a person reviewed:
+    ``{language: [{domain, context, english, was, forms}]}``, ``was`` being the translation they
+    were shown. Returns how many were taken and one line for each that was refused."""
     taken, refused = 0, []
     for language, texts in reviewed.items():
         if language not in languages():
             refused.append(f"{language}: not a language of the scoreboard")
             continue
-        for domain in DOMAINS:
-            path = folder(language) / f"{domain}.po"
-            catalog = load(path)
-            known = {(e.msgctxt, e.msgid): e for e in catalog if not e.obsolete}
-            for text in texts:
-                if text["domain"] != domain:
-                    continue
-                entry = known.get((text["context"], text["english"][0]))
-                problem = _review(entry, text["english"], text["forms"])
-                if problem:
-                    refused.append(f"{language}: {problem}: {text['english'][0]!r}")
-                else:
-                    taken += 1
-            _write(path, str(catalog).encode())
+        files = {domain: load(folder(language) / f"{domain}.po") for domain in DOMAINS}
+        known = {
+            (domain, e.msgctxt, e.msgid): e
+            for domain, catalog in files.items()
+            for e in catalog
+            if not e.obsolete
+        }
+        changed = set()
+        for text in texts:
+            entry = known.get((text["domain"], text["context"], text["english"][0]))
+            problem = _review(entry, text)
+            if problem:
+                refused.append(f"{language}: {problem}: {text['english'][0]!r}")
+            else:
+                changed.add(text["domain"])
+                taken += 1
+        for domain in changed:
+            _write(folder(language) / f"{domain}.po", str(files[domain]).encode())
     return taken, refused
 
 
-def _review(entry, english, forms):
-    """Put reviewed ``forms`` into ``entry``, or say why not and leave it as it was."""
-    if entry is None or [entry.msgid, entry.msgid_plural][: len(english)] != english:
+def _review(entry, text):
+    """Put a reviewed text into its ``entry``, or say why not and leave it as it was."""
+    forms = text["forms"]
+    if entry is None or [entry.msgid, *filter(None, [entry.msgid_plural])] != text["english"]:
         return "the English changed since"
+    current = [entry.msgstr_plural[n] for n in sorted(entry.msgstr_plural)] or [entry.msgstr]
+    if current not in (text.get("was"), forms):
+        return "the translation changed since"
     if len(forms) != max(1, len(entry.msgstr_plural)) or not all(form.strip() for form in forms):
         return "a form is missing"
     before = entry.msgstr, entry.msgstr_plural

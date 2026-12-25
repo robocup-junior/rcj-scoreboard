@@ -204,8 +204,14 @@ def test_unknown_languages_and_foreign_addresses_are_refused(client):
     assert client.post(url, {"language": "de", "next": "https://evil.example/"}).url == "/"
 
 
-def _reviewed(english, forms, context=None):
-    return {"domain": "django", "context": context, "english": english, "forms": forms}
+def _reviewed(english, was, forms, context=None):
+    return {
+        "domain": "django",
+        "context": context,
+        "english": english,
+        "was": was,
+        "forms": forms,
+    }
 
 
 def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
@@ -220,31 +226,40 @@ def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
     saved = _entry("Saved {date}", "Alt {date}", flags=["fuzzy"], previous_msgid="Saved")
     saved.tcomment = f"Checked twice\n{catalogs.AGENT_MARK}"
     kept = _entry("Hello %(name)s", "Hallo %(name)s", tcomment=catalogs.AGENT_MARK)
-    _catalog(nights, saved, kept).save(str(tmp_path / "django.po"))
+    newer = _entry("Send", "Abschicken")
+    _catalog(nights, saved, kept, newer).save(str(tmp_path / "django.po"))
     _catalog().save(str(tmp_path / "djangojs.po"))
 
     taken, refused = catalogs.apply(
         {
             "de": [
-                _reviewed(["One night", "%(n)s nights"], ["Eine Nacht", "%(n)s Nächte"], "bed"),
-                _reviewed(["Saved {date}"], ["Gespeichert {date}"]),
-                _reviewed(["Hello %(name)s"], ["Hallo"]),
-                _reviewed(["Hello there"], ["Hallo Du"]),
-                _reviewed(["One night"], ["Nacht"], "bed"),
+                _reviewed(
+                    ["One night", "%(n)s nights"],
+                    ["", ""],
+                    ["Eine Nacht", "%(n)s Nächte"],
+                    "bed",
+                ),
+                _reviewed(["Saved {date}"], ["Alt {date}"], ["Gespeichert {date}"]),
+                _reviewed(["Hello %(name)s"], ["Hallo %(name)s"], ["Hallo"]),
+                _reviewed(["Hello there"], [""], ["Hallo Du"]),
+                _reviewed(["One night"], [""], ["Nacht"], "bed"),
+                _reviewed(["Send"], ["Senden"], ["Losschicken"]),
             ],
             "xx": [],
         }
     )
 
-    nights, saved, kept = catalogs.load(tmp_path / "django.po")
+    nights, saved, kept, newer = catalogs.load(tmp_path / "django.po")
     assert nights.msgstr_plural == {0: "Eine Nacht", 1: "%(n)s Nächte"}
     assert (saved.msgstr, saved.fuzzy, saved.previous_msgid) == ("Gespeichert {date}", False, None)
     assert (nights.tcomment, saved.tcomment) == ("", "Checked twice")
     assert kept.msgstr == "Hallo %(name)s" and catalogs.is_agent_made(kept)
+    assert newer.msgstr == "Abschicken"
     assert taken == 2
     assert [line.split(": ")[1] for line in refused] == [
         "placeholders or tags differ",
         "the English changed since",
-        "a form is missing",
+        "the English changed since",
+        "the translation changed since",
         "not a language of the scoreboard",
     ]
