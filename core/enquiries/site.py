@@ -13,6 +13,7 @@ from django.utils import translation
 from django.utils.translation import gettext
 
 from core.archive import lock_tournament
+from core.concurrency import Stale, posted_token_matches, snapshot_token
 from core.enquiries import access, service
 from core.enquiries.models import Enquiry
 from core.mail.volunteer_texts import full_url
@@ -37,13 +38,21 @@ def tell_site_admins(enquiry) -> None:
         try:
             send_mail("New question on the contact page", body, None, [email])
         except SEND_ERRORS as exc:
-            logger.warning("send_mail failed for a contact page question: %s", exc)
-            return
+            logger.warning("send_mail to %s failed for a contact page question: %s", email, exc)
 
 
-def _locked(pk) -> Enquiry | None:
-    """The question for a change; None once someone handed it over or deleted it."""
-    return access.without_tournament().select_for_update(of=("self",)).filter(pk=pk).first()
+def page_token(enquiry) -> str:
+    """What a question's page posts back. Another one once somebody answered."""
+    return snapshot_token(enquiry, {"last_message_at": enquiry.last_message_at})
+
+
+def _locked(pk, posted) -> Enquiry | None:
+    """The question for a change; None once someone handed it over or deleted it. Raises
+    ``Stale`` when somebody answered since the page that sent ``posted`` was opened."""
+    enquiry = access.without_tournament().select_for_update(of=("self",)).filter(pk=pk).first()
+    if enquiry is not None and not posted_token_matches(page_token(enquiry), posted):
+        raise Stale(enquiry)
+    return enquiry
 
 
 def _footer(enquiry) -> str:
@@ -55,17 +64,21 @@ def _footer(enquiry) -> str:
 
 
 @transaction.atomic
-def answer(pk, author, body: str) -> bool:
+def answer(pk, author, body: str, posted) -> bool:
     """Send ``body`` to the asker and mark the question done; False when it is gone. The row is
-    locked while the e-mail goes out, so two admins do not both answer. Raises one of
-    ``SEND_ERRORS`` when the e-mail was not sent, and keeps nothing."""
-    enquiry = _locked(pk)
+    locked while the e-mail goes out, so of two admins who opened the same page the second gets
+    ``Stale``. Raises one of ``SEND_ERRORS`` when the e-mail was not sent, and keeps nothing.
+    Test mode (``MAIL_TEST_MODE``) keeps the answer and delivers nothing, as for a tournament."""
+    enquiry = _locked(pk, posted)
     if enquiry is None:
         return False
     body = service.clean_text(body)
-    send_mail(
-        f"Re: {enquiry.subject}", f"{body}\n\n{_footer(enquiry)}\n", None, [enquiry.from_email]
-    )
+    if settings.MAIL_TEST_MODE:
+        logger.info("Test mode: no answer mail for enquiry %s", enquiry.pk)
+    else:
+        send_mail(
+            f"Re: {enquiry.subject}", f"{body}\n\n{_footer(enquiry)}\n", None, [enquiry.from_email]
+        )
     service.add_reply(enquiry, author, body)
     enquiry.awaits_staff = False
     enquiry.status = Enquiry.Status.RESOLVED
@@ -74,21 +87,18 @@ def answer(pk, author, body: str) -> bool:
 
 
 @transaction.atomic
-def hand_over(pk, tournament, author, note: str = "") -> bool:
-    """The question becomes an enquiry of ``tournament``; False when it is gone."""
+def hand_over(pk, tournament, author, note: str, posted) -> bool:
+    """The question becomes an enquiry of ``tournament``; False when it is gone, ``Stale`` when
+    somebody answered it."""
     lock_tournament(tournament.pk)
-    enquiry = _locked(pk)
+    enquiry = _locked(pk, posted)
     if enquiry is None:
         return False
-    if enquiry.asker_id:
-        person = tournament.people.filter(user=enquiry.asker_id).first()
-        filed = service.league_of(person, enquiry.category)
-        enquiry.category, enquiry.sport = filed["category"], filed["sport"]
-    else:
-        person = service.person_with_address([tournament], enquiry.from_email)
+    filed = service.filed(tournament, enquiry.asker, enquiry.from_email, enquiry.category)
     enquiry.tournament = tournament
-    enquiry.person = person
-    enquiry.unknown_sender = person is None and not enquiry.asker_id
+    enquiry.person = filed["person"]
+    enquiry.category, enquiry.sport = filed["category"], filed["sport"]
+    enquiry.unknown_sender = enquiry.person is None and not enquiry.asker_id
     enquiry.save()
     text = "Handed over by a site admin: it came from the contact page and named no tournament."
     service.add_note(enquiry, author, f"{text}\n\n{note}" if note else text)
@@ -96,8 +106,9 @@ def hand_over(pk, tournament, author, note: str = "") -> bool:
 
 
 @transaction.atomic
-def delete(pk) -> bool:
-    enquiry = _locked(pk)
+def delete(pk, posted) -> bool:
+    """False when the question is gone, ``Stale`` when somebody answered it."""
+    enquiry = _locked(pk, posted)
     if enquiry is None:
         return False
     enquiry.delete()

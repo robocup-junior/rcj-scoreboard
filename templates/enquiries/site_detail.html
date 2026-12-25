@@ -25,10 +25,11 @@
     {% endcard %}
   {% endfor %}
 
-  {% if question.awaits_staff %}
+  {% if question.awaits_staff or hand_over_form.is_bound %}
   {% card title="Hand to a tournament" id="hand-over" heading=2 %}
     <form method="post" novalidate>
       {% csrf_token %}
+      <input type="hidden" name="token" value="{{ token }}">
       {% include "_error_summary.html" with form=hand_over_form title="Not handed over" intro="Fix the problem below." %}
       {% include "tournament/_form_field.html" with field=hand_over_form.tournament %}
       {% include "tournament/_form_field.html" with field=hand_over_form.note %}
@@ -41,6 +42,7 @@
   {% card title="Answer it yourself" id="answer" heading=2 %}
     <form method="post" novalidate>
       {% csrf_token %}
+      <input type="hidden" name="token" value="{{ token }}">
       {% include "_error_summary.html" with form=reply_form title="Not sent" intro="Your text is still below." %}
       {% include "tournament/_form_field.html" with field=reply_form.body %}
       <p class="form-text">Goes to {{ question.from_email }}.</p>
@@ -50,6 +52,8 @@
 
   <form method="post" data-confirm="Delete this question and its answers? This cannot be undone." data-confirm-label="Delete the question">
     {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    {% if delete_error %}<div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>Not deleted. {{ delete_error }} {% include "_latest_link.html" %}</div>{% endif %}
     <button type="submit" name="action" value="delete" class="btn btn-outline-danger btn-sm">Delete the question</button>
   </form>
 </div>
