@@ -175,7 +175,9 @@ def test_the_review_card_is_listed_while_only_a_link_shows_it(organizer, tour):
     league = LeagueFactory(tournament=tour, league_type="rescue", abbrev="RL")
     ReviewBlockFactory(document=DocumentFactory(league=league))
     reviewer = roles(tour, "rescue.reviewer")
-    tour.roles.update(on_volunteer_form=False)
+    for role in tour.roles.all():
+        role.on_volunteer_form = False
+        role.save()
     assert "card.review_counts" not in {row.key for row in _rows(organizer, tour)}
     link = JoinLink.create_for(tour, label="Reviewers", auto_approve=True, roles=reviewer)
     assert "card.review_counts" in {row.key for row in _rows(organizer, tour)}
