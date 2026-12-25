@@ -425,7 +425,11 @@
         return code ? code[1] : text;
       }).join(", ");
     } else {
-      what = interpolate(gettext("%(count)s selected"), { count: picked.length }, true);
+      what = interpolate(
+        ngettext("%(count)s selected", "%(count)s selected", picked.length),
+        { count: picked.length },
+        true
+      );
     }
     return what;
   }
