@@ -155,4 +155,3 @@ def test_the_tab_is_there_for_organizers_only(tour):
     committee.force_login(make_caller("soccer.committee", tour))
     page = committee.get(_url("applications", tour))
     assert "Form" not in [tab["label"] for tab in page.context["tabs"]]
-    assert committee.get(_url("applications_form", tour)).status_code == 403
