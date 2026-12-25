@@ -4,8 +4,8 @@
   <thead><tr><th>Item</th><th>Counting</th><th>Priority</th><th class="text-end">Total</th></tr></thead>
   <tbody>
     {% for line in lines %}
-      <tr>
-        <td>{{ line.item }}{% if line.specification %} <span class="locreq-note">{{ line.specification }}</span>{% endif %}{% if line.provider == "league" %} <span class="pill mute">league brings it</span>{% endif %}</td>
+      <tr{% if line.part %} class="locreq-part"{% endif %}>
+        <td>{{ line.item }}{% if line.specification %} <span class="locreq-note">{{ line.specification }}</span>{% endif %}{% if line.from %} <span class="locreq-note">from {{ line.from }}</span>{% endif %}{% if line.provider == "league" %} <span class="pill mute">league brings it</span>{% endif %}</td>
         <td>{{ line.counting }}</td><td>{{ line.priority }}</td><td class="text-end mono">{{ line.total }}</td>
       </tr>
       {% for part in line.parts %}

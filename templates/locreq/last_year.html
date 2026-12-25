@@ -28,10 +28,19 @@
   {% include "locreq/_snapshot_lines.html" with lines=group.lines label=group.title %}
 {% endfor %}
 
+{% if data.received %}
+  <h3 class="h5 mt-4">From the levels above</h3>
+  {% include "locreq/_snapshot_lines.html" with lines=data.received label="From the levels above" %}
+{% endif %}
+
 {% for area in data.areas %}
   <h3 class="h5 mt-4">{{ area.name }}</h3>
   <p class="text-muted">{{ area.count }} competition area{{ area.count|pluralize }}{% if area.count_min and area.count_min != area.count %}, at least {{ area.count_min }}{% endif %}{% if area.size %} · {{ area.size }} each{% endif %}{% if area.divisions %} · for {{ area.divisions|join:", " }}{% endif %}</p>
   {% if area.lines %}{% include "locreq/_snapshot_lines.html" with lines=area.lines label=area.name %}{% endif %}
+  {% if area.received %}
+    <p class="text-muted mb-1">From the league and the levels above:</p>
+    {% include "locreq/_snapshot_lines.html" with lines=area.received label=area.name|add:", from above" %}
+  {% endif %}
   {% for variant in area.areas %}
     <h4 class="h6 mt-3">{{ variant.name }}</h4>
     <p class="text-muted">The same competition areas built another way{% if variant.divisions %}, for {{ variant.divisions|join:", " }}{% endif %}.</p>
@@ -39,5 +48,5 @@
   {% endfor %}
 {% endfor %}
 
-{% if not data.groups and not data.areas %}<p class="text-muted">The loaded list had no lines for {{ node.name }}.</p>{% endif %}
+{% if not data.groups and not data.areas and not data.received %}<p class="text-muted">The loaded list had no lines for {{ node.name }}.</p>{% endif %}
 {% endblock %}

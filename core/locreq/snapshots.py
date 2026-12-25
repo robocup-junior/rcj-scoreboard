@@ -5,8 +5,8 @@ text, totals as they were counted when it was taken.
 """
 
 from core.locreq.models import ReqLine, ReqNode, ReqSnapshot
-from core.locreq.text import amount, plain
-from core.locreq.totals import Tree
+from core.locreq.text import amount, counting, plain
+from core.locreq.totals import Received, Tree
 
 
 def _line(tree: Tree, line: ReqLine) -> dict:
@@ -30,6 +30,28 @@ def _lines(tree: Tree, node: ReqNode, place: str) -> list[dict]:
     ]
 
 
+def _received(tree: Tree, node: ReqNode) -> list[dict]:
+    """The lines of the levels and the league above, as ``node`` got them: with its own number
+    where it differed."""
+    return [_from_above(row) for row in tree.received(node)]
+
+
+def _from_above(row: Received) -> dict:
+    line = row.line
+    return {
+        "item": line.item.name,
+        "specification": line.specification,
+        "from": row.owner.name,
+        "part": bool(line.parent_id),
+        "counting": "Not needed"
+        if row.not_needed
+        else counting(row.quantity, line.basis, line.per_n, line.spare, line.unit),
+        "provider": line.provider,
+        "priority": line.get_priority_display(),
+        "total": amount(row.total, line.unit),
+    }
+
+
 def _area(tree: Tree, area: ReqNode) -> dict:
     return {
         "name": area.name,
@@ -38,6 +60,8 @@ def _area(tree: Tree, area: ReqNode) -> dict:
         "size": f"{plain(area.length_m)} x {plain(area.width_m)} m" if area.length_m else "",
         "divisions": [e.label for e in tree.tagged.get(area.pk, [])],
         "lines": _lines(tree, area, ReqLine.Place.AREA),
+        # An area built differently only adds to the area above: that total is in the lines there.
+        "received": [] if tree.is_variant(area) else _received(tree, area),
         "areas": [_area(tree, variant) for variant in tree.variants(area)],
     }
 
@@ -62,6 +86,7 @@ def content(tree: Tree, node: ReqNode) -> dict:
             for e in tree.estimates.get(node.pk, [])
         ],
         "groups": groups,
+        "received": _received(tree, node),
         "areas": [_area(tree, area) for area in tree.areas(node)],
     }
 
