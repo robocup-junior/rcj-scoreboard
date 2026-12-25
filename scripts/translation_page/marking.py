@@ -65,6 +65,7 @@ def _tagging(lookup, numbers, context, english):
 def _tag_and_save_pages():
     from django.utils import translation
 
+    from core.forms import consent
     from core.i18n.choice import LanguageMiddleware
 
     folder = Path(os.environ["TRANSLATION_PAGES"])
@@ -86,7 +87,10 @@ def _tag_and_save_pages():
         return response
 
     lookups = translation._trans
+    text_token = consent.text_token
     with pytest.MonkeyPatch.context() as patch:
+        # The tick names the words the page showed: the ones without tags, which the tests post.
+        patch.setattr(consent, "text_token", lambda text: text_token(without_tags(text)))
         patch.setattr(LanguageMiddleware, "process_view", process_view)
         patch.setattr(LanguageMiddleware, "__call__", answer)
         for name, context, english in (

@@ -64,7 +64,7 @@ def _as_path(group):
 
 
 SELECTED = pgettext_lazy("after a number", "selected")
-SEARCH = _("Search")
+SEARCH = pgettext_lazy("search field", "Search")
 AVAILABLE = _("Available")
 PICKED = _("Picked")
 
