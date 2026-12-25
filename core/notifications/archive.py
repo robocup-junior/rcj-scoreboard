@@ -19,6 +19,7 @@ from core.models import (
     NotificationRecipientState,
     NotifiedItemState,
     OutboundEmail,
+    PushDelivery,
     TeamFollow,
 )
 
@@ -40,7 +41,10 @@ def redact_action_addresses(mails, email: str) -> None:
 
 
 def drop_queued_mail(tournament) -> int:
-    """Drop the tournament's unsent mail; returns how many were dropped."""
+    """Drop the tournament's unsent mail and push; returns how many mails were dropped."""
+    PushDelivery.objects.unsent().filter(tournament=tournament).update(
+        status=PushDelivery.Status.DROPPED, reason="Tournament archived."
+    )
     return OutboundEmail.objects.filter(
         tournament=tournament,
         status__in=["queued", "sending"],

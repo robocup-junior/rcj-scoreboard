@@ -1,0 +1,242 @@
+"""Sending the queued push messages (#746).
+
+The mail outbox's rules hold here too: the same last check before sending
+(``outbox._drop_reason``), the same retry times and number of attempts, a pause while sending is
+switched off, and test mode. Each row is claimed in its own short transaction and sent outside
+one. A worker that dies in between leaves a ``sending`` row that is tried again after
+``CLAIM_TTL``, so a message can rarely arrive twice.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import time
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from core.app_api import devices
+from core.mail.models import TEST_MODE_REASON, OutboundEmail
+from core.models import NotificationSettings, NotifiedItemState, PushDelivery, SiteSettings
+from core.notifications import outbox
+from core.notifications.audience import push_audience
+from core.notifications.items import all_items
+from core.notifications.models import CHANNEL_PUSH
+from core.notifications.push import fcm, message
+
+logger = logging.getLogger(__name__)
+
+Status = PushDelivery.Status
+
+DEVICE_OFF = "The device is signed out or its notifications are off."
+TOKEN_REFUSED = "The device no longer takes notifications ({code})."
+#: How long a pass may take: the scheduler sends mail again after it. A Run now waits in a request.
+PASS_SECONDS = 40
+MANUAL_SECONDS = 10
+#: How long one reading of a tournament's people and schedule serves the checks of a pass.
+CHECK_SECONDS = 5
+
+
+@dataclass
+class PushResult:
+    sent: int = 0
+    dropped: int = 0
+    retried: int = 0
+    failed: int = 0
+
+
+class _Checks:
+    """Whether a row still fits, reading each tournament's people and schedule once for the many
+    rows a published change queues together."""
+
+    def __init__(self):
+        self._read = {}
+
+    def _tournament(self, pk):
+        found = self._read.get(pk)
+        if found is None or time.monotonic() - found[0] > CHECK_SECONDS:
+            conf = (
+                NotificationSettings.objects.select_related("tournament")
+                .filter(tournament_id=pk)
+                .first()
+            )
+            live = conf is not None and conf.enabled and not conf.tournament.is_archived
+            people = push_audience(conf.tournament) if live else {}
+            items = all_items(conf.tournament) if live else []
+            found = self._read[pk] = (time.monotonic(), conf, people, items)
+        return found[1:]
+
+    def drop_reason(self, row, now) -> str:
+        device = row.device
+        if device.revoked_at or not device.push_token or not device.user.is_active:
+            return DEVICE_OFF
+        conf, people, items = self._tournament(row.tournament_id)
+        # Two seats can share an item's key; the row knows which seats it is for.
+        scopes = row.payload.get("scopes") or []
+        mine = {i.key: i for i in items if list(i.scope) in scopes}
+        return outbox._drop_reason(row, now, conf=conf, recipients=people, items=mine)
+
+
+def _requeue_stale(now) -> None:
+    stale = PushDelivery.objects.filter(
+        status=Status.SENDING, claimed_at__lt=now - outbox.CLAIM_TTL
+    )
+    stale.filter(attempts__gte=outbox.MAX_ATTEMPTS).update(
+        status=Status.ERROR, reason=f"Did not finish {outbox.MAX_ATTEMPTS} times; giving up."
+    )
+    stale.update(status=Status.QUEUED, reason="Earlier attempt did not finish; trying again.")
+
+
+def _claim(now) -> PushDelivery | None:
+    with transaction.atomic():
+        row = (
+            PushDelivery.objects.select_for_update(skip_locked=True, of=("self",))
+            .select_related("device__user", "tournament")
+            .filter(status=Status.QUEUED, send_after__lte=now)
+            .order_by("send_after", "pk")
+            .first()
+        )
+        if row is None:
+            return None
+        row.status = Status.SENDING
+        row.attempts += 1
+        row.claimed_at = now
+        row.save(update_fields=["status", "attempts", "claimed_at"])
+    return row
+
+
+def _settle(row, **fields) -> None:
+    """Close the claim. A row somebody else closed meanwhile (the person signed out, the
+    tournament was archived) keeps what it says."""
+    PushDelivery.objects.filter(pk=row.pk, status=Status.SENDING, claimed_at=row.claimed_at).update(
+        **fields
+    )
+
+
+def _drop(row, reason) -> None:
+    fields = {"status": Status.DROPPED, "reason": reason}
+    expires = row.payload.get("expires_at")
+    with transaction.atomic():
+        if (
+            row.kind == OutboundEmail.Kind.REMINDER
+            and expires
+            and reason in outbox.REPLANNED_REASONS
+        ):
+            # As for mail: an item that comes back is due its reminder again.
+            NotifiedItemState.objects.filter(
+                tournament_id=row.tournament_id,
+                channel=CHANNEL_PUSH,
+                email__iexact=row.to_email,
+                item_key=row.item_key,
+                reminded_points__start=expires,
+            ).update(reminded_for=None, reminded_points={})
+            fields["dedupe_key"] = None
+        _settle(row, **fields)
+
+
+def _retry_or_fail(row, now, reason: str, wait=None) -> bool:
+    """Put the row back for a later attempt, or end it after the last one."""
+    if row.attempts >= outbox.MAX_ATTEMPTS:
+        _settle(
+            row,
+            status=Status.ERROR,
+            reason=f"{reason}. Sending failed {row.attempts} times; giving up.",
+        )
+        return False
+    at = now + max(outbox._retry_delay(row.attempts), wait or dt.timedelta())
+    _settle(
+        row,
+        status=Status.QUEUED,
+        send_after=at,
+        reason=f"{reason}. Sending failed (attempt {row.attempts}); "
+        f"trying again at {at:%H:%M} UTC.",
+    )
+    return True
+
+
+class _Pass:
+    def __init__(self, now, sender):
+        self.now = now
+        self.sender = sender
+        self.checks = _Checks()
+        self.result = PushResult()
+
+    def _send(self, row) -> fcm.Outcome:
+        if self.sender is None:
+            self.sender = fcm.configured_sender()
+        return self.sender.send(row.device.push_token, message.for_delivery(row, self.now))
+
+    def handle(self, row) -> None:
+        if reason := self.checks.drop_reason(row, self.now):
+            _drop(row, reason)
+            self.result.dropped += 1
+            return
+        # The check brings a waiting notice up to date: keep the log at what is sent.
+        _settle(
+            row,
+            kind=row.kind,
+            types=row.types,
+            subject=row.subject,
+            payload=row.payload,
+            for_referee=row.for_referee,
+        )
+        if settings.MAIL_TEST_MODE:
+            _settle(row, status=Status.SENT, sent_at=timezone.now(), reason=TEST_MODE_REASON)
+            self.result.sent += 1
+            return
+        try:
+            outcome = self._send(row)
+        except fcm.NotConfigured as exc:
+            _settle(row, status=Status.ERROR, reason=str(exc))
+            self.result.failed += 1
+            return
+        if outcome.kind == fcm.SENT:
+            _settle(row, status=Status.SENT, sent_at=timezone.now(), reason="")
+            self.result.sent += 1
+        elif outcome.kind == fcm.RETRY:
+            again = _retry_or_fail(
+                row, self.now, f"Push service: {outcome.code}", outcome.retry_after
+            )
+            self.result.retried += again
+            self.result.failed += not again
+        else:
+            reason = f"Push service: {outcome.code}"
+            if outcome.kind == fcm.DEAD:
+                reason = TOKEN_REFUSED.format(code=outcome.code)
+            _settle(row, status=Status.ERROR, reason=reason)
+            if outcome.kind == fcm.DEAD:
+                devices.forget_push_token(row.device_id, row.device.push_token)
+            self.result.failed += 1
+
+
+def drain_push(now=None, *, sender=None, manual: bool = False) -> PushResult:
+    """Send what is due, up to ``PUSH_SEND_PER_MINUTE`` and the time a pass has."""
+    now = now or timezone.now()
+    run = _Pass(now, sender)
+    if not PushDelivery.objects.unsent().exists():
+        return run.result
+    _requeue_stale(now)
+    waiting = PushDelivery.objects.filter(status=Status.QUEUED)
+    if not SiteSettings.sends_mail():
+        waiting.filter(send_after__lte=now).update(reason=outbox.SENDING_OFF_REASON)
+        return run.result
+    waiting.filter(reason=outbox.SENDING_OFF_REASON).update(reason="")
+    used = PushDelivery.objects.filter(sent_at__gt=now - dt.timedelta(minutes=1)).count()
+    stop = time.monotonic() + (MANUAL_SECONDS if manual else PASS_SECONDS)
+    for _ in range(settings.PUSH_SEND_PER_MINUTE - used):
+        if time.monotonic() > stop:
+            break
+        row = _claim(now)
+        if row is None:
+            break
+        try:
+            run.handle(row)
+        except Exception:
+            logger.exception("Push %s could not be sent", row.pk)
+            again = _retry_or_fail(row, now, "Unexpected error, see the server log")
+            run.result.retried += again
+            run.result.failed += not again
+    return run.result

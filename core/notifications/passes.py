@@ -1,4 +1,4 @@
-"""One notifier pass: plan what is due, then drain the outbox, then record a heartbeat.
+"""One notifier pass: plan what is due, send waiting mail and push, then record a heartbeat.
 
 ``run_pass`` is what ``manage.py send_due_notifications`` calls. It holds no state of its
 own, so any scheduler (a loop container, cron, a task queue worker) can call it, and two
@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from core.models import Mailing, NotifierStatus
 from core.notifications.outbox import DrainResult, drain
+from core.notifications.push.drain import drain_push
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,10 @@ def run_pass(now=None, *, dry_run: bool = False, manual: bool = False) -> PassRe
             planner_error = f"{_name(p.plan)}: {exc}"
     # A Run now happens inside a web request; the scheduler sends the rest.
     result = drain(now, limit=manual_batch() if manual else None)
+    try:  # after the mail, whose numbers and heartbeat stay about mail
+        drain_push(manual=manual)
+    except Exception:
+        logger.exception("Sending push notifications failed")
     status = NotifierStatus.get()
     status.last_pass_at = timezone.now()
     status.last_pass_manual = manual

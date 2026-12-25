@@ -1,0 +1,232 @@
+"""Notices as push messages: planning, sending, and what Google's answers do (#746)."""
+
+import datetime as dt
+import json
+from types import SimpleNamespace
+
+import pytest
+import urllib3
+from django.core.management import CommandError, call_command
+
+from core.app_api import devices
+from core.models import AppDevice, NotificationOptIn, OutboundEmail, PushDelivery
+from core.notifications.planner import plan_tournament
+from core.notifications.push import fcm, message
+from core.notifications.push.drain import drain_push
+from core.tests.factories import UserFactory
+from core.tests.notification_planner_helpers import at, move
+from core.tests.notification_planner_helpers import world as world
+
+pytestmark = pytest.mark.django_db
+
+
+class Google:
+    """The HTTP pool of the sender: records each message, answers by token."""
+
+    def __init__(self, answers=None):
+        self.answers, self.messages = answers or {}, []
+
+    def request(self, method, url, body, headers, **kwargs):
+        sent = json.loads(body)["message"]
+        self.messages.append(sent)
+        answer = self.answers.get(sent["token"], (200, {}))
+        if isinstance(answer, Exception):
+            raise answer
+        status, data = answer
+        return SimpleNamespace(
+            status=status, data=json.dumps(data).encode(), headers={"Retry-After": "3600"}
+        )
+
+    @property
+    def tokens(self):
+        return [m["token"] for m in self.messages]
+
+
+def sender(google):
+    return fcm.Sender(google, SimpleNamespace(valid=True, token="access"), "project")
+
+
+def refusal(status, code, field=None):
+    details = [{"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": code}]
+    if field:
+        violations = [{"field": field}]
+        details.append(
+            {"@type": "type.googleapis.com/google.rpc.BadRequest", "fieldViolations": violations}
+        )
+    return status, {"error": {"status": code, "message": "secret-token", "details": details}}
+
+
+@pytest.fixture
+def phones(world):
+    """The mentor of Home FC has two phones with push on, and no e-mail opt-in."""
+    NotificationOptIn.objects.all().delete()
+    person = UserFactory(email="h@example.test")
+    found = []
+    for name in ("one", "two"):
+        device = the = AppDevice.objects.create(user=person, platform="ios", token_hash=name)
+        devices.set_push_token(the, name)
+        found.append(device)
+    return found
+
+
+def plan(world, now):
+    plan_tournament(world.tournament, now, channel="push")
+
+
+def rows(**kw):
+    return PushDelivery.objects.filter(**kw).order_by("pk")
+
+
+def queue_reminder(world):
+    plan(world, at(8))
+    assert not rows(), "the first pass takes the schedule as known"
+    plan(world, at(13, 30))
+
+
+def test_a_reminder_goes_once_to_each_phone_without_the_email_opt_in(world, phones):
+    queue_reminder(world)
+    plan(world, at(13, 31))
+    assert [r.device for r in rows()] == phones
+    assert not OutboundEmail.objects.exists() and not NotificationOptIn.objects.exists()
+    google = Google()
+    for _ in range(2):
+        drain_push(at(13, 31), sender=sender(google))
+    assert google.tokens == ["one", "two"]
+    assert [r.status for r in rows()] == ["sent", "sent"]
+    sent = google.messages[0]
+    assert "Away FC" in sent["notification"]["body"]
+    assert sent["data"]["type"] == "reminder" and sent["data"]["path"].startswith("/t/")
+    assert sent["android"]["ttl"] == f"{29 * 60}s"
+    assert sent["apns"]["headers"]["apns-expiration"] == str(int(at(14).timestamp()))
+
+
+@pytest.mark.parametrize("off", ["push", "switch", "archived"])
+def test_nothing_is_planned_or_sent_when_push_the_tournament_or_its_switch_is_off(
+    world, phones, off
+):
+    queue_reminder(world)
+    if off == "push":
+        for device in phones:
+            devices.set_push_token(device, None)
+    elif off == "switch":
+        world.conf.enabled = False
+        world.conf.save()
+    else:
+        world.tournament.is_archived = True
+        world.tournament.save()
+    google = Google()
+    drain_push(at(13, 31), sender=sender(google))
+    assert not google.messages and all(r.status == "dropped" and r.reason for r in rows())
+    count = rows().count()
+    move(world, 15)
+    if off != "archived":
+        plan(world, at(14, 40))
+    assert rows().count() == count
+
+
+def test_a_change_is_batched_and_names_the_item_with_its_new_time(world, phones):
+    plan(world, at(8))
+    move(world, 16)
+    plan(world, at(8, 1))
+    assert not rows(), "changes wait for the batch window, as in mail"
+    plan(world, at(8, 30))
+    google = Google()
+    drain_push(at(8, 30), sender=sender(google))
+    assert google.tokens == ["one", "two"] and google.messages[0]["data"]["type"] == "change"
+    assert "16:00" in google.messages[0]["notification"]["body"]
+
+
+def test_switching_push_on_again_brings_nothing_old(world, phones):
+    plan(world, at(8))
+    for device in phones:
+        devices.set_push_token(device, None)
+    move(world, 16)
+    devices.set_push_token(phones[0], "new")
+    for now in (at(9), at(9, 30), at(10)):
+        plan(world, now)
+    assert not rows()
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "token_kept", "waits"),
+    [
+        (refusal(404, "UNREGISTERED"), "error", False, None),
+        (refusal(403, "SENDER_ID_MISMATCH"), "error", False, None),
+        (refusal(400, "INVALID_ARGUMENT", "message.token"), "error", False, None),
+        (refusal(400, "INVALID_ARGUMENT", "message.data"), "error", True, None),
+        ((404, {}), "error", True, None),
+        (refusal(401, "THIRD_PARTY_AUTH_ERROR"), "error", True, None),
+        (refusal(503, "UNAVAILABLE"), "queued", True, dt.timedelta(hours=1)),
+        (refusal(429, "QUOTA_EXCEEDED"), "queued", True, dt.timedelta(hours=1)),
+        (urllib3.exceptions.ProtocolError("x"), "queued", True, dt.timedelta(minutes=2)),
+    ],
+)
+def test_a_phone_that_fails_does_not_hold_back_or_repeat_the_other(
+    world, phones, caplog, answer, status, token_kept, waits
+):
+    queue_reminder(world)
+    google = Google({"one": answer})
+    drain_push(at(13, 31), sender=sender(google))
+    drain_push(at(13, 31), sender=sender(google))
+    assert google.tokens == ["one", "two"]
+    failed, fine = rows()
+    assert (failed.status, fine.status) == (status, "sent")
+    assert waits is None or failed.send_after == at(13, 31) + waits
+    assert "secret-token" not in failed.reason + caplog.text and failed.reason
+    phones[0].refresh_from_db()
+    assert phones[0].push_token == ("one" if token_kept else None)
+
+
+def test_without_a_service_account_rows_end_with_the_reason(world, phones, settings, tmp_path):
+    queue_reminder(world)
+    settings.FCM_SERVICE_ACCOUNT = ""
+    drain_push(at(13, 31))
+    assert {(r.status, r.reason) for r in rows()} == {
+        ("error", "No push service account is configured.")
+    }
+    bad = tmp_path / "key.json"
+    bad.write_text('{"private_key": "topsecret"}')
+    for value in (str(bad), bad.read_text(), str(tmp_path / "missing")):
+        settings.FCM_SERVICE_ACCOUNT = value
+        with pytest.raises(fcm.NotConfigured, match=r"setting cannot be read\.$"):
+            fcm.configured_sender()
+
+
+def test_a_pass_sends_push_and_a_retry_ends_after_the_last_attempt(
+    world, phones, monkeypatch, settings
+):
+    from core.notifications.passes import run_pass
+
+    google = Google({"one": refusal(500, "INTERNAL")})
+    monkeypatch.setattr(fcm, "configured_sender", lambda: sender(google))
+    queue_reminder(world)
+    rows(device=phones[0]).update(attempts=3)
+    settings.PUBLIC_BASE_URL = "https://scoreboard.example"
+    monkeypatch.setattr("django.utils.timezone.now", lambda: at(13, 32))
+    result = run_pass(at(13, 32))
+    assert result.drain.sent == 0 and not result.error, "the mail's numbers are about mail"
+    assert [r.status for r in rows()] == ["error", "sent"]
+
+
+def test_long_names_are_cut_so_the_message_fits():
+    text = "Žilina " * 900
+    parts = [
+        {"line": text, "change": {"item": text, "rows": [{"label": "Field", "new": text}]}}
+    ] * 5
+    row = SimpleNamespace(
+        kind="change", subject=text, payload={"parts": parts, "link_path": "/" + "x" * 3000}
+    )
+    built = message.for_delivery(row, at(8))
+    assert len(json.dumps({"message": {"token": "t" * 1024, **built}}).encode()) < 4096
+    assert built["notification"]["body"].endswith("and 2 more")
+    assert built["data"]["path"] == "/"
+
+
+def test_the_test_push_command_names_each_device_but_no_token(phones, monkeypatch, capsys):
+    google = Google({"two": refusal(404, "UNREGISTERED")})
+    monkeypatch.setattr(fcm, "configured_sender", lambda: sender(google))
+    with pytest.raises(CommandError, match="1 of 2"):
+        call_command("send_test_push", "H@example.test")
+    out = capsys.readouterr().out
+    assert out.count("accepted") == 2 and "UNREGISTERED" in out
+    assert "one" not in out.replace("iPhone", "") and "two" not in out
