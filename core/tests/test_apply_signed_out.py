@@ -194,19 +194,22 @@ def test_a_form_shown_again_still_leaves_the_profile_alone(
     url = volunteer_url(public_tournament)
     mailed = _apply(client, url, answers | {"region": "france"})
     public_tournament.roles.get(name="Runner").delete()
+
+    def resend(page, extra):
+        form = page.context["form"]
+        assert form["region"].value() == "france"
+        assert b"data-profile-note" not in page.content
+        hidden = {field.html_name: field.value() or "" for field in form.hidden_fields()}
+        typed = {"first_name": "Ada", "last_name": "Byron", "region": "france"}
+        return client.post(url, typed | hidden | extra)
+
     page = client.get(mailed)
     if drafted:
-        shown = page.context["form"]
-        typed = {name: shown[name].value() or "" for name in shown.fields}
-        client.post(url, typed | {"save_draft": "1"})
+        resend(page, {"save_draft": "1"})
         page = client.get(url)
-    form = page.context["form"]
-    assert form["region"].value() == "france"
-    assert b"data-profile-note" not in page.content
-    again = {name: form[name].value() or "" for name in form.fields} | TICK
-    again = {name: value for name, value in again.items() if not name.startswith("wish_")}
-    again |= wishes(RoleFactory(tournament=public_tournament, name="Helper"))
-    client.post(url, again)
+    helper = RoleFactory(tournament=public_tournament, name="Helper")
+    response = resend(page, TICK | wishes(helper))
+    assert response.status_code == 302, response.context["form"].errors
     assert Person.objects.get().region == "france"
     profile = VolunteerProfile.objects.get(user=user)
     assert (profile.region, profile.age) == ("austria", 30)
