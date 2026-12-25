@@ -141,7 +141,8 @@ def test_a_declined_applicant_of_a_private_tournament_gets_no_link_to_it(client,
     person = make_applicant(tournament=private, user=volunteer)
     link = f'href="{volunteer_url(private)}"'
     assert link in client.get(PAGE).content.decode()
-    Person.objects.filter(pk=person.pk).update(status=Person.Status.DECLINED)
+    person.status = Person.Status.DECLINED
+    person.save()
     page = client.get(PAGE).content.decode()
     assert "Private Cup" in page and link not in page
     assert client.get(volunteer_url(private)).status_code == 404
