@@ -9,14 +9,18 @@ from core.i18n import content
 from core.models import JoinLink, PrivacyNotice, Qualification
 from core.people.accommodation_models import AccommodationBlock
 from core.people.consent import (
+    BUILT_IN_NOTICE,
+    NOTICE_TOO_LONG,
     confirmed_current,
     consent_record,
     current_notice,
     own_notice,
     record_answers,
     save_notice,
+    shown_text,
 )
 from core.people.names import shown_role
+from core.people.notice_mail import mail_notice_change, notice_mail_recipients
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.qualification_helpers import level_rows
@@ -96,6 +100,17 @@ def test_a_translation_is_out_of_date_until_someone_updates_or_confirms_it(
     save(tr_de_name="")
     assert german() == "Messenger"
     assert role.translations == _de(description=("Läuft.", "Runs."))
+
+
+def test_an_out_of_date_translation_of_a_built_in_role_shows_the_main_text(written, monkeypatch):
+    monkeypatch.setattr("core.people.names._BUILT_IN", {"Rescue judge": "Name of the app"})
+    role = RoleFactory.build(tournament=written, name="Rescue judge")
+    with translation.override("de"):
+        assert shown_role(role) == "Name of the app"
+        role.translations = _de(name=("Jury", "Rescue judge"))
+        assert shown_role(role) == "Jury"
+        role.translations = _de(name=("Jury", "Judge"))
+        assert shown_role(role) == "Rescue judge"
 
 
 def test_someone_elses_translation_is_not_overwritten(host_client, written, role):
@@ -249,6 +264,14 @@ def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, wr
     assert stale.status_code == 409
     assert own_notice(written).pk == now.pk
 
+    # Once per text: also when German is dropped and its readers get the main text.
+    host = UserFactory()
+    assert mail_notice_change(written, host) == 1
+    assert notice_mail_recipients(written) == []
+    written.other_languages = []
+    assert notice_mail_recipients(written) == [german]
+    written.other_languages = ["de"]
+
     # Without German its readers get the main text, which they have not confirmed.
     with translation.override("de"):
         record_answers(german, notice=now)
@@ -263,6 +286,24 @@ def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, wr
     form = host_client.get(url).context["notice_form"]
     host_client.post(_url("applications_notice", written), _posted(form))
     assert PrivacyNotice.objects.count() == rows
+
+
+def test_a_translation_of_the_built_in_notice_is_shown_as_it_is_recorded(written):
+    german = _de(body=("Unsere Worte.", BUILT_IN_NOTICE))
+    notice = save_notice(written, BUILT_IN_NOTICE, by=None, translations=german)
+    person = make_applicant(tournament=written)
+    with translation.override("de"):
+        assert shown_text(notice) == "Unsere Worte."
+        record_answers(person, notice=notice)
+    assert consent_record(person)["notice_text"] == "Unsere Worte."
+
+
+def test_a_translation_of_the_notice_that_is_too_long_is_named(host_client, written):
+    form = host_client.get(_url("applications_settings", written)).context["notice_form"]
+    data = _posted(form, body="Our words.", tr_de_body="x" * 10001)
+    response = host_client.post(_url("applications_notice", written), data, follow=True)
+    (message,) = response.context["messages"]
+    assert "Deutsch" in str(message) and NOTICE_TOO_LONG not in str(message)
 
 
 def test_a_copy_and_the_activity_log_have_the_translations(host_client, written, role):

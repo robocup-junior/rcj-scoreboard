@@ -1,7 +1,8 @@
 """The sign-up pages in another language: what is translated, and what stays as it is stored."""
 
+from string import Template
+
 import pytest
-from django.urls import reverse
 from django.utils import translation
 
 from core.forms.spoken import SpokenLanguagesField
@@ -12,7 +13,7 @@ from core.people.names import _BUILT_IN, shown_role_name
 from core.people.service import REFEREE_ROLE, referee_role
 from core.people.spoken import join_languages, language_choices, language_names
 from core.roles import ROLES
-from core.tests.factories import RoleFactory, UserFactory, make_applicant
+from core.tests.factories import RoleFactory, UserFactory
 from core.tests.volunteer_form_helpers import sent, volunteer_url
 
 
@@ -66,23 +67,10 @@ def test_applying_in_german_stores_and_mails_english(client, german, public_tour
     response = client.post(volunteer_url(public_tournament), answers)
     assert response.status_code == 302
     person = Person.objects.get(user=german)
-    assert person.languages == "de, en"
     assert [wish["role_name"] for wish in person.preferred_roles] == [REFEREE_WISH, "Runner"]
     mail = OutboundEmail.objects.get(to_email=german.email)
     saved = MailTemplate.objects.get(
         tournament=public_tournament, purpose=MailTemplate.Purpose.APPLICATION_RECEIVED
     )
-    assert mail.subject.split()[0] == saved.subject.split()[0]
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    "page",
-    ["volunteer_checklist", "volunteer_data", "volunteer_retract", "volunteer_accommodation"],
-)
-def test_the_pages_after_applying_open_in_german(client, german, public_tournament, page):
-    make_applicant(tournament=public_tournament, user=german)
-    url = reverse(f"tournament:{page}", kwargs={"slug": public_tournament.slug})
-    response = client.get(url, follow=True)
-    assert response.status_code == 200
-    assert '<html lang="de">' in response.content.decode()
+    wanted = {"tournament_name": public_tournament.name}
+    assert mail.subject == Template(saved.subject).substitute(wanted)

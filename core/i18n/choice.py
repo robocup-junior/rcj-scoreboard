@@ -8,8 +8,7 @@ from django.utils.cache import patch_vary_headers
 from django.utils.translation.trans_real import parse_accept_lang_header
 
 from core.i18n import catalogs, pages
-
-ENGLISH = "en"
+from core.i18n.catalogs import ENGLISH
 
 
 def options() -> list:

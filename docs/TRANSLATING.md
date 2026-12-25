@@ -60,7 +60,9 @@ the browser's language.
 ## When you add a language
 
 1. Add it to `LANGUAGES` in `rcj_scoreboard/settings.py`, named in its own words.
-2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py`.
+2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py`. Texts with the context
+   `date format` are formats too, for Django's `date` filter: change the order and the marks, and
+   keep the month as a name and the zone (`T`).
 3. Run `python manage.py translations update` and translate the new files.
 
 A second form of a language, such as a formal one, also goes into `VARIANTS` in
