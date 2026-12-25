@@ -36,7 +36,7 @@ Reviewers need only the page. They correct or confirm translations, download
 `translations.json` and send it back. Then:
 
 ```bash
-python manage.py translations apply translations.json --branch i18n/reviewed-german
+python manage.py translations apply translations.json --branch i18n/reviewed
 ```
 
 This commits the reviewed texts on a new branch and removes their `# agent-translated` lines. It
@@ -54,22 +54,5 @@ Pages that are not listed there are shown in English as a whole, dates included.
 ## When you add a language
 
 1. Add it to `LANGUAGES` in `rcj_scoreboard/settings.py`, named in its own words.
-2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py` (copy `de`).
+2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py`.
 3. Run `python manage.py translations update` and translate the new files.
-
-## German
-
-Informal, with a capital: Du, Dir, Dich, Dein. Names of stages and leagues stay as they are.
-
-| English | German |
-|---|---|
-| organizers | Organisationsteam |
-| volunteer | Volunteer |
-| referee (person, activity) | Schiedsrichter*in, pfeifen |
-| judge, committee | Jury, Komitee |
-| Document reviewer, Robot inspector, Interviewer | Dokumentenprüfung, Roboterinspektion, Interviews |
-| application | Bewerbung |
-| request | Anfrage |
-| join link, join code | Beitrittslink, Beitrittscode |
-| proof of travel | Reisenachweis |
-| privacy notice | Datenschutzhinweis |
