@@ -32,6 +32,8 @@ class ExportItem:
     location: str = ""
     categories: tuple[str, ...] = ()
     url: str = ""
+    #: Played or judged. A feed keeps it; the app's calendar leaves it out.
+    finished: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,8 @@ class ExportRequest:
     leagues: list = field(default_factory=list)
     team: object | None = None
     referee: object | None = None
+    #: Scope "user": an account that runs items but is no referee (the app's calendar, #746).
+    user: object | None = None
     now: dt.datetime | None = None
 
 
