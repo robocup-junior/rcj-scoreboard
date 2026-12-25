@@ -14,7 +14,6 @@ def _line(tree: Tree, line: ReqLine) -> dict:
         "item": line.item.name,
         "specification": line.specification,
         "counting": line.counting,
-        "reach": line.get_reach_display() if line.reach != ReqLine.Reach.HERE else "",
         "provider": line.provider,
         "priority": line.get_priority_display(),
         "total": amount(tree.total(line), line.unit),

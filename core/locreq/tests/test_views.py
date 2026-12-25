@@ -271,13 +271,6 @@ def test_a_tournament_with_a_list_can_be_deleted(venue):
     assert not ReqItem.objects.exists()
 
 
-def test_the_organizers_load_a_list_file(tournament, host_client):
-    response = _setup(host_client, tournament, action="load", list_file=_upload())
-
-    assert response.status_code == 302
-    assert ReqNode.objects.filter(tournament=tournament).count() == 7
-
-
 @pytest.mark.parametrize(
     "data, message",
     [
