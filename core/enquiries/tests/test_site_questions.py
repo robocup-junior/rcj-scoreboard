@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 
+from core.archive import lock_tournament
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 
@@ -179,6 +180,30 @@ def test_a_handed_over_question_belongs_to_the_tournament(admin_client):
     admin_client.post(_url(unknown), {"action": "hand_over", "hand-tournament": tournament.pk})
     unknown.refresh_from_db()
     assert unknown.unknown_sender
+
+
+def test_a_tournament_archived_meanwhile_takes_no_question(admin_client, monkeypatch):
+    """The archive commits between the check of the form and the lock: the text stays in the form."""
+    tournament = TournamentFactory(is_public=True)
+    question = _ask()
+
+    def archive_first(pk):
+        type(tournament).objects.filter(pk=pk).update(is_archived=True)
+        return lock_tournament(pk)
+
+    monkeypatch.setattr("core.enquiries.public_views.lock_tournament", archive_first)
+    monkeypatch.setattr("core.enquiries.site.lock_tournament", archive_first)
+    data = {"tournament": tournament.slug, "category": "general", "message": "Is there parking?"}
+    data |= {"name": "Ada Lovelace", "email": "ada@example.org"}
+    refused = Client().post(reverse("core:contact"), data)
+    assert refused.status_code == 423
+    assert "Is there parking?" in refused.content.decode()
+
+    type(tournament).objects.update(is_archived=False)
+    token = admin_client.get(_url(question)).context["token"]
+    handed = {"action": "hand_over", "hand-tournament": tournament.pk, "token": token}
+    assert admin_client.post(_url(question), handed).status_code == 423
+    assert list(Enquiry.objects.values_list("pk", "tournament")) == [(question.pk, None)]
 
 
 def test_a_site_admin_deletes_a_question_only_while_it_has_no_tournament(admin_client):
