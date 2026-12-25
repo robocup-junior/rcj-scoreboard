@@ -24,7 +24,7 @@
         <form method="post" action="{{ action_url }}" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="revoke">{% include "_replace_confirm.html" with small=True kind="danger" label=_("Turn off") replaces=revoke_replaces by=_("nothing: there is no link until someone creates one again") confirm=_("Yes, turn it off") %}</form>
       {% endif %}
     </span>
-    {% if not archived %}
+    {% if cal.languages and not archived %}
       <form method="post" action="{{ action_url }}" class="d-flex flex-wrap align-items-center gap-2 mt-2" role="group" aria-label="{% translate "Language of the entries" %}">{% csrf_token %}
         <input type="hidden" name="action" value="language">
         <span class="small">{% translate "Language of the entries" %}</span>

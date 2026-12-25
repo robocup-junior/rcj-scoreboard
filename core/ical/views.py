@@ -7,7 +7,6 @@ import re
 from datetime import timedelta
 from functools import cached_property
 
-from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
@@ -24,6 +23,7 @@ from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
 from core.archive_views import TournamentLockedPostMixin
+from core.i18n import choice
 from core.ical import links
 from core.ical.export import ExportRequest, build_calendar, etag_for, uid_host
 from core.ical.models import CalendarExportLink
@@ -296,7 +296,7 @@ def _personal_link(request, tournament, scope, **target):
         "url": url,
         "webcal": links.webcal_url(url),
         "language": links.language_of(link),
-        "languages": settings.LANGUAGES,
+        "languages": choice.options(),
     }
 
 

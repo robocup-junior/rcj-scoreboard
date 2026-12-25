@@ -36,9 +36,7 @@ class Variant(NamedTuple):
 
 # A second form of a language only holds the texts that read differently in it. The translator
 # comment SAME marks the others, which are taken from the parent when compiling.
-VARIANTS = {
-    "de-formal": Variant("de", re.compile(r"\b(?:Du|Dir|Dich|Dein\w*|Euch|Euer|Eure\w*)\b")),
-}
+VARIANTS: dict[str, Variant] = {}
 SAME = "same-as-parent"
 
 _SKIP_DIRS = {
@@ -428,5 +426,8 @@ def compile_all(root=None, *, only_stale=False):
 
 @lru_cache
 def script_version(language) -> str:
-    content = (folder(language) / "djangojs.mo").read_bytes()
-    return hashlib.sha256(content).hexdigest()[:12]
+    """Changes with the texts; "" for a language that has no texts for scripts yet."""
+    compiled = folder(language) / "djangojs.mo"
+    if not compiled.exists():
+        return ""
+    return hashlib.sha256(compiled.read_bytes()).hexdigest()[:12]

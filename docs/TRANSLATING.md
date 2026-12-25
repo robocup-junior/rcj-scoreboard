@@ -36,7 +36,7 @@ Reviewers need only the page. They correct or confirm translations, download
 `translations.json` and send it back. Then:
 
 ```bash
-python manage.py translations apply translations.json --branch i18n/reviewed-german
+python manage.py translations apply translations.json --branch i18n/reviewed
 ```
 
 This commits the reviewed texts on a new branch and removes their `# agent-translated` lines. It
@@ -58,35 +58,17 @@ the browser's language.
 ## When you add a language
 
 1. Add it to `LANGUAGES` in `rcj_scoreboard/settings.py`, named in its own words.
-2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py` (copy `de`).
+2. Give it date formats in `rcj_scoreboard/formats/<language>/formats.py`.
 3. Run `python manage.py translations update` and translate the new files.
 
 A second form of a language, such as a formal one, also goes into `VARIANTS` in
 `core/i18n/catalogs.py`, with the words it never uses. Its files hold only the texts that read
 differently. Leave a text that reads the same empty and write `# same-as-parent` above it: it is
 taken from the first form, and follows its corrections. The check finds a text that uses a word of
-the other form, but not every one: an imperative like "Wähl" has no such word.
+the other form, but not every one: an imperative may have no such word.
 
 Readers of one form get the texts an organizer wrote in the other, before those in the
 tournament's main language.
-
-## German
-
-"Deutsch (Du)" (`de`) is informal, with a capital: Du, Dir, Dich, Dein. "Deutsch (Sie)"
-(`de-formal`) is its formal form. Names of stages and leagues stay as they are.
-
-| English | German |
-|---|---|
-| organizers | Organisationsteam |
-| volunteer | Volunteer |
-| referee (person, activity) | Schiedsrichter*in, pfeifen |
-| judge, committee | Jury, Komitee |
-| Document reviewer, Robot inspector, Interviewer | Dokumentenprüfung, Roboterinspektion, Interviews |
-| application | Bewerbung |
-| request | Anfrage |
-| join link, join code | Beitrittslink, Beitrittscode |
-| proof of travel | Reisenachweis |
-| privacy notice | Datenschutzhinweis |
 
 ## Mails to volunteers
 

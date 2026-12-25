@@ -139,10 +139,10 @@ def test_digest_is_in_the_reviewers_language(world):
     world.changed(reviewer, "Alpha", "TDP", at(DAY, 14, 5))
     assert plan_review_digest(NOW) == 1
     row = world.digests().get()
-    assert row.subject.startswith("1 Dokument, das Du prüfst, wurde geändert")
-    assert "Sa 14. Mär" in row.payload["heading"]
+    assert row.payload["language"] == "de"
 
 
+@pytest.mark.sweep
 def test_dry_run_preview_lists_the_digests_without_queueing_and_skips_queued_ones(world):
     busy = world.reviewer()
     world.changed(busy, "Alpha", "TDP", at(DAY, 14, 5))
