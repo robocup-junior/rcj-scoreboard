@@ -273,7 +273,6 @@ def test_a_corrected_translation_asks_only_its_own_readers_again(host_client, wr
         record_answers(german, notice=now)
     assert confirmed_current(german, now)
     written.other_languages = []
-    now.tournament = written
     assert not confirmed_current(german, now)
     written.other_languages = ["de"]
 
