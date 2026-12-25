@@ -388,8 +388,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     organizers included, does not open it. The visa letter answer also shows on the application,
     to those who can see it (see "The days and the team").
   - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
-    added and are not registered yet: last and first name, e-mail, the league or sport they
-    work in, country, when they applied, and the case's state. Someone on the international
+    added and are not registered yet, and of those registered whose request for a visa letter was
+    in no file yet: last and first name, e-mail, the league or sport they work in, country, when
+    they applied, the case's state, and the visa letter answer. Someone on the international
     side downloads it and uploads it to Cvent or sends it to the slot manager. The site
     sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
   - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking

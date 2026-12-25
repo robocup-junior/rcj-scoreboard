@@ -79,9 +79,18 @@ def case_of(person) -> RegistrationCase | None:
 
 def asked(person) -> bool:
     """Whether ``person`` asked for registration help, or for a visa letter that Cvent sends."""
-    return person.registration_support or (
-        person.visa_letter and person.tournament.visa_letters_by == VisaLettersBy.CVENT
-    )
+    return person.registration_support or asks_cvent_for_letter(person)
+
+
+def asks_cvent_for_letter(person) -> bool:
+    """Whether ``person`` asked for a visa letter that Cvent sends."""
+    return person.visa_letter and person.tournament.visa_letters_by == VisaLettersBy.CVENT
+
+
+def letter_waits(person) -> bool:
+    """Whether no file recorded as sent has told Cvent yet that ``person`` asked for a letter."""
+    case = case_of(person)
+    return asks_cvent_for_letter(person) and not (case and case.letter_passed_on)
 
 
 def _asked(tournament) -> Q:
@@ -150,6 +159,15 @@ class CaseRow:
         return asked(self.person)
 
     @property
+    def letter_waits(self) -> bool:
+        return letter_waits(self.person)
+
+    @property
+    def in_file(self) -> bool:
+        """Whether the next Cvent file lists them: ``case_rows(open_only=True)``."""
+        return self.state != State.REGISTERED or self.letter_waits
+
+    @property
     def removable(self) -> bool:
         """An added case nobody worked yet, of someone who did not ask, can be taken off."""
         return self.case is not None and self.state == State.REQUESTED and not self.asked
@@ -157,10 +175,14 @@ class CaseRow:
 
 def case_rows(tournament, *, open_only: bool = False) -> list[CaseRow]:
     """One row per volunteer of :func:`needing`, with their case (and, for the Cvent file,
-    their roles). ``open_only``: those not registered yet, the people the file lists."""
+    their roles). ``open_only``: the people the file lists, which are those not registered yet and
+    those registered whose request for a visa letter Cvent has not heard of (:func:`letter_waits`)."""
     people = needing(tournament).select_related("user", "registration__added_by")
     if open_only:
-        people = people.exclude(registration__state=State.REGISTERED)
+        listed = ~Q(registration__state=State.REGISTERED)
+        if tournament.visa_letters_by == VisaLettersBy.CVENT:
+            listed |= Q(visa_letter=True, registration__letter_passed_on=False)
+        people = people.filter(listed)
     people = people.prefetch_related(
         Prefetch(
             "assignments",
@@ -199,16 +221,21 @@ def remove(person) -> bool:
     return True
 
 
-def confirm_sent(tournament, person_ids, by) -> int:
+def confirm_sent(tournament, person_ids, letter_ids, by) -> int:
     """The Cvent file with ``person_ids`` (the people the downloaded file listed) went to the
-    slot manager: those still requested are sent now. Returns how many changed."""
+    slot manager: those still requested are sent now, and Cvent knows that ``letter_ids`` asked for
+    a visa letter. Returns how many changed."""
     now = timezone.now()
     changed = 0
     for person in needing(tournament).filter(pk__in=person_ids).select_related("registration"):
         case = case_of(person) or RegistrationCase(person=person)
-        if case.state != State.REQUESTED:
+        requested = case.state == State.REQUESTED
+        letter = person.pk in letter_ids and not case.letter_passed_on
+        if not requested and not letter:
             continue
-        case.state, case.sent_at, case.sent_by = State.SENT, now, by
+        if requested:
+            case.state, case.sent_at, case.sent_by = State.SENT, now, by
+        case.letter_passed_on = case.letter_passed_on or letter
         case.save()
         changed += 1
     return changed
