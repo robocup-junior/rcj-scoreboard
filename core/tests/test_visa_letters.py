@@ -154,8 +154,8 @@ def test_a_letter_the_organizers_send_is_no_matter_of_cvent(tour):
     assert [row.person for row in case_rows(tour)] == [helped]
 
 
-def test_the_page_is_in_the_sidebar_only_while_the_organizers_send(organizer, tour):
-    _asking(tour)
+def test_the_page_is_in_the_sidebar_while_the_organizers_send_or_letters_are_left(organizer, tour):
+    person = _asking(tour)
     link = f'href="{_url(tour)}"'
     home = reverse("tournament:people", kwargs={"slug": tour.slug})
 
@@ -166,6 +166,8 @@ def test_the_page_is_in_the_sidebar_only_while_the_organizers_send(organizer, to
     tour.visa_letters_by = VisaLettersBy.CVENT
     tour.save(update_fields=["visa_letters_by"])
     assert link not in organizer.get(home).content.decode()
+    VisaLetter.objects.create(person=person, file=_pdf(), original_name="letter.pdf")
+    assert link in organizer.get(home).content.decode()
 
 
 # --- the upload -------------------------------------------------------------------------------

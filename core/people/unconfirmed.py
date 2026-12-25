@@ -22,14 +22,19 @@ def token_hash(token: str) -> str:
 
 
 def keep_unconfirmed(tournament, *, email, data, join_link=None) -> tuple:
-    """Keep the posted form (a ``QueryDict``); returns the row and the token for its link."""
+    """Keep the posted form (a ``QueryDict``); returns the row and the token for its link. A
+    field with a NUL character is none of the form's, and the database cannot store it."""
     token = secrets.token_urlsafe(32)
     kept = UnconfirmedApplication.objects.create(
         tournament=tournament,
         join_link=join_link,
         email=email,
         token_hash=token_hash(token),
-        data={name: values for name, values in data.lists() if name != "csrfmiddlewaretoken"},
+        data={
+            name: values
+            for name, values in data.lists()
+            if name != "csrfmiddlewaretoken" and "\0" not in "".join([name, *values])
+        },
     )
     return kept, token
 

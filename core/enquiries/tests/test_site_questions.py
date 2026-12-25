@@ -11,6 +11,7 @@ from django.urls import reverse
 from core.archive import lock_tournament
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
+from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -50,6 +51,26 @@ def test_site_admins_hear_of_a_question(admin_client, admin_user):
     page = admin_client.get(reverse(LIST)).content.decode()
     assert "How do I become a volunteer?" in page
     assert "Questions (1)" in page
+
+
+def test_test_mode_sends_the_site_admins_no_notice(admin_user, settings):
+    settings.MAIL_TEST_MODE = True
+    assert _ask().awaits_staff
+    assert mail.outbox == []
+
+
+def test_an_account_that_asked_or_answered_can_be_deleted(admin_client, admin_user):
+    asker = UserFactory()
+    question = _ask(asker)
+    answer = {"action": "reply", "reply-body": "Apply to a tournament near you."}
+    answer["token"] = admin_client.get(_url(question)).context["token"]
+    assert admin_client.post(_url(question), answer).status_code == 302
+    with unlogged_writes("a question without a tournament writes no entries"):
+        asker.delete()
+        admin_user.delete()
+    question.refresh_from_db()
+    assert question.asker is None
+    assert question.messages.count() == 2
 
 
 def test_a_refused_notice_loses_neither_the_question_nor_the_other_notices(admin_user, monkeypatch):

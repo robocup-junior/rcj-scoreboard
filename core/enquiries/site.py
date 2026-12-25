@@ -26,7 +26,11 @@ SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
 
 def tell_site_admins(enquiry) -> None:
     """One e-mail to each site admin, without the question itself. The sidebar's number carries
-    the news too, so a mail outage does not fail the visitor's request."""
+    the news too, so a mail outage does not fail the visitor's request. Test mode
+    (``MAIL_TEST_MODE``) sends nothing."""
+    if settings.MAIL_TEST_MODE:
+        logger.info("Test mode: no notice to the site admins about enquiry %s", enquiry.pk)
+        return
     link = full_url(reverse("core:question_detail", kwargs={"pk": enquiry.pk}))
     body = (
         "Someone sent a question on the contact page and named no tournament.\n\n"
