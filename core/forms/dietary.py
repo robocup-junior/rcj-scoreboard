@@ -91,11 +91,14 @@ def _named() -> dict[str, str]:
 
 
 def fill_dietary_text(form) -> None:
-    """Start the box from the ticks and the own entries of ``form.initial``."""
+    """Start the box from the ticks and the own entries of ``form.initial``. An entry that names
+    a requirement without its tick stays in the box, so the next save ticks it."""
     picked, named = form.initial.get("dietary") or [], _named()
     labels = [str(label) for value, label in Person.Diet.choices if value in picked]
     own = [
-        e for e in dietary_entries(form.initial.get("dietary_note")) if e.casefold() not in named
+        entry
+        for entry in dietary_entries(form.initial.get("dietary_note"))
+        if named.get(entry.casefold()) not in picked
     ]
     form.initial["dietary_note"] = ", ".join(labels + own)
 

@@ -11,7 +11,8 @@ from core.models import Enquiry, JoinLink
 from core.people.accommodation import offered_nights, request_of
 from core.people.accommodation_models import AccommodationBlock
 from core.people.models import Person
-from core.tests.factories import RoleFactory, make_applicant
+from core.people.service import referee_role
+from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
 from core.tests.retract_helpers import signed_in
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
 from core.tests.volunteer_form_helpers import sent, volunteer_url
@@ -71,6 +72,32 @@ def test_a_waiting_application_can_be_changed_and_keeps_its_place(
         assert "T-shirt" in html.split("data-changed>")[1].split("</")[0], page
 
 
+@pytest.mark.parametrize("offer", [True, False])
+def test_the_leagues_picked_through_a_join_link_survive_a_save(
+    client, volunteer, tour, runner, offer
+):
+    leagues = [LeagueFactory(tournament=tour, name=name) for name in ("Line", "Maze")]
+    person = make_applicant(tournament=tour, user=volunteer, leagues=leagues, referee=offer)
+    person.join_link = JoinLink.objects.create(tournament=tour, label="Link", code="LEAGUES2")
+    person.save()
+    before = person.preferred_roles
+    shown = [referee_role(tour)] if offer else []
+    card = {"leagues": [league.pk for league in leagues]} if offer else {}
+
+    assert _change(client, tour, *shown, application_note="Hi", **card).status_code == 302
+    person.refresh_from_db()
+    assert person.preferred_roles == before
+    assert "note" in person.application_changed_parts
+    assert "wishes" not in person.application_changed_parts
+
+    # A role added counts, and a Referee pick taken out takes its leagues with it.
+    assert _change(client, tour, runner, application_note="Hi").status_code == 302
+    person.refresh_from_db()
+    names = [(wish["rank"], wish["role_name"], wish["league"]) for wish in person.preferred_roles]
+    kept = [] if offer else [(2, "Volunteer", "Line"), (3, "Volunteer", "Maze")]
+    assert names == [(1, "Runner", None), *kept]
+
+
 def test_a_second_click_on_send_leaves_one_application_without_a_change(
     client, volunteer, tour, runner
 ):
@@ -105,6 +132,32 @@ def test_your_questions_say_whether_they_were_answered(client, volunteer, tour):
     assert "Is there parking?" in page.content.decode()
     assert "Waiting for an answer" in page.content.decode()
     assert f'id="question-{enquiry.pk}"' in client.get(_url(tour, "volunteer_ask")).content.decode()
+
+
+def test_the_accommodation_section_records_its_changes_and_refuses_a_stale_page(
+    client, volunteer, tour
+):
+    tour.accommodation_enabled = True
+    tour.save()
+    AccommodationBlock.objects.create(tournament=tour, name="Everyone", beds=5, is_default=True)
+    person = make_applicant(tournament=tour, user=volunteer, status="approved")
+    url = _url(tour, "volunteer_accommodation")
+    token = client.get(volunteer_url(tour)).context["bed_section"]["form"]["bed_token"].value()
+    first, second = (offered_nights(tour)[i].key for i in (0, 1))
+    data = {"need_bed": "on", "bed_token": token, "arrival_at": f"{first}T10:00"}
+
+    assert client.post(url, data | {"nights": [first]}).status_code == 302
+    person.refresh_from_db()
+    assert person.application_changed_parts == ["bed", "travel"]
+
+    stale = client.post(url, data | {"nights": [second], "arrival_at": f"{first}T12:00"})
+    assert stale.status_code == 409
+    assert "data-stale-reload" in stale.content.decode()
+    form = stale.context["bed_section"]["form"]
+    assert (form["nights"].value(), form["bed_token"].value()) == ([second], token)
+    arrival = person.arrival_at
+    person = Person.objects.get(pk=person.pk)
+    assert (person.arrival_at, request_of(person).nights) == (arrival, [first])
 
 
 @pytest.mark.parametrize("how", ["closed", "slot manager", "private"])
