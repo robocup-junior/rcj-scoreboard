@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import IO
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 from core.csv_safe import csv_safe, csv_unsafe
-from core.models import Person
+from core.models import PastTournament, Person
 from core.people.models import REFEREE_WISH
+from core.people.past_tournaments import FIRST_YEAR, NAME_LENGTH, PastRole, newest_first
 from core.people.role_tokens import DEACTIVATED, role_names
 from core.people.service import (
     BUILTIN_BY_LABEL,
@@ -103,10 +106,10 @@ class _Catalog:
         }
         # Every name a custom role may not take (the referee role's too), for the refusals.
         self.builtin_names = builtin_role_names(tournament)
-        self.events: dict[str, object] = {}
-        for event in tournament.volunteer_events.all():
-            _put(self.events, f"{event.name} ({event.year})", event.pk)
-            _put(self.events, event.name, event.pk)
+        self.past_tournaments: dict[str, object] = {}
+        for past in PastTournament.objects.all():
+            _put(self.past_tournaments, f"{past.name} ({past.year})", (past.name, past.year))
+            _put(self.past_tournaments, past.name, (past.name, past.year))
 
         # Leagues are the tournament's own competition leagues, addressable by either
         # their name or their abbrev; they are configuration, so an import never
@@ -202,27 +205,47 @@ def _split_list(value: str) -> list[str]:
     return [part.strip() for part in value.split(LIST_SEPARATOR) if part.strip()]
 
 
-def _resolve_events(entries, events, errors) -> list[int]:
-    """Event names to pks, preserving order; first failure wins the field's error slot."""
-    pks: list[int] = []
+_NAME_WITH_YEAR = re.compile(r"(?P<name>.+?)\s*\((?P<year>\d{4})\)")
+_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+
+
+def _past_tournament(entry: str) -> tuple[str, int] | None:
+    """Name and year of a tournament that is not on the site's list; None without a year."""
+    if match := _NAME_WITH_YEAR.fullmatch(entry):
+        name, year = match["name"], int(match["year"])
+    elif match := _YEAR.search(entry):
+        name, year = entry, int(match[0])
+    else:
+        return None
+    if len(name) > NAME_LENGTH or not FIRST_YEAR <= year <= timezone.localdate().year:
+        return None
+    return name, year
+
+
+def _resolve_past_tournaments(entries, known, errors) -> list[dict]:
+    """The tournaments a volunteer helped at, as entries of ``Person.past_tournaments``. One that
+    is not on the site's list is kept under its own name; first failure wins the error slot."""
+    found: list[tuple[str, int]] = []
     for entry in entries:
-        found = events.get(entry.lower())
-        if found is None:
+        past = known.get(entry.lower()) or _past_tournament(entry)
+        if past is None:
             errors.setdefault(
                 "experience",
-                f"Unknown past tournament: {entry!r}. Add it under Volunteers → Setup first.",
+                f"Past tournament without a year: {entry!r}. Write it as Name (Year), with a year "
+                f"from {FIRST_YEAR} to {timezone.localdate().year}.",
             )
-        elif found is _AMBIGUOUS:
+        elif past is _AMBIGUOUS:
             errors.setdefault(
                 "experience",
-                f"Ambiguous past tournament: {entry!r} matches more than one entry; "
-                "qualify it or rename one of them.",
+                f"Ambiguous past tournament: {entry!r} matches more than one entry; add the year.",
             )
-        elif found in pks:
+        elif past in found:
             errors.setdefault("experience", f"Repeated past tournament: {entry!r}.")
         else:
-            pks.append(found)
-    return pks
+            found.append(past)
+    return newest_first(
+        {"name": name, "year": year, "role": PastRole.VOLUNTEER.value} for name, year in found
+    )
 
 
 def spec_key(spec: dict) -> tuple:
@@ -356,7 +379,9 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         ),
         "notes": notes,
         "preferences": preferences,
-        "experience_pks": _resolve_events(_split_list(cell("experience")), catalog.events, errors),
+        "past_tournaments": _resolve_past_tournaments(
+            _split_list(cell("experience")), catalog.past_tournaments, errors
+        ),
         "assigned_role_specs": _resolve_roles(_split_list(cell("assigned_roles")), catalog, errors),
     }
 
@@ -530,14 +555,14 @@ def new_role_specs(rows_data) -> list[dict]:
 
 
 def csv_template(tournament) -> str:
-    """Header plus one example row, wired to this tournament's own leagues and events.
+    """Header plus one example row, wired to this tournament's own leagues.
 
     Handed out as a download so a manual import starts from a file that already parses:
     cells whose vocabulary this tournament does not have yet are left empty rather than
     filled with a name the parser would reject.
     """
     league = tournament.leagues.order_by("order", "name").first()
-    event = tournament.volunteer_events.first()
+    past = PastTournament.objects.first()
     example = {
         "id": "42",
         "first_name": "Ada",
@@ -548,7 +573,7 @@ def csv_template(tournament) -> str:
         "country": "GB",
         "english_proficiency": "fluent",
         # Host-typed names: made spreadsheet-safe below like every non-literal cell.
-        "experience": csv_safe(event) if event else "",
+        "experience": csv_safe(past) if past else "",
         "preferences": "Maze judge first, otherwise referee",
         "assigned_roles": csv_safe(f"{league.name} · Maze Judge")
         if league

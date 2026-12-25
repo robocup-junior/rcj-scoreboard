@@ -205,9 +205,9 @@ def volunteer_replace_text(rows, tournament) -> dict:
             old = getattr(volunteer, field_name)
             if str(old) != str(new):
                 changes.append(f"{label} {str(old) or 'empty'} to {new}")
-        if data.get("experience_pks"):
+        if data.get("past_tournaments"):
             changes.append(
-                f"past tournaments replaced by the {len(data['experience_pks'])} in the file"
+                f"past tournaments replaced by the {len(data['past_tournaments'])} in the file"
             )
         if changes:
             notes.append(f"{volunteer.full_name} ({'; '.join(changes)})")
@@ -397,11 +397,11 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
             value = data[field_name]
             if creating or value not in (None, ""):  # sparse update: blank cell = leave alone
                 setattr(volunteer, field_name, value)
+        if data["past_tournaments"]:
+            volunteer.past_tournaments = data["past_tournaments"]
         volunteer.full_clean()
         volunteer.save()
 
-        if data["experience_pks"]:
-            volunteer.experience.set(data["experience_pks"])
         # Who actually works where is decided in the scoreboard, so a re-import of the
         # registration export never touches assignments a host already made.
         if creating and data["assigned_role_specs"]:

@@ -53,9 +53,6 @@ CAPABILITIES = {
             "qualification_create",
             "qualification_edit",
             "qualification_delete",
-            "past_event_create",
-            "past_event_edit",
-            "past_event_delete",
             "applications_settings",
         )
     },
@@ -177,7 +174,7 @@ EXCEPTIONS: dict[str, Rule] = {
             "Only the caller's own data. A record also grants access to volunteer_data in a "
             "private tournament after rejection, and so does volunteer_ask "
             "(test_consent_pages.py), which only leads to the contact page. volunteer_retract and volunteer_checklist only lead to "
-            "their section of the volunteer page. Each route's own rules: "
+            "their section of the volunteer page, volunteer_data to that of the profile. Each route's own rules: "
             "core/tests/test_retract.py, core/tests/test_volunteer_checklist.py, "
             "core/enquiries/tests/test_ask.py.",
             denied=Outcome.NOT_FOUND,

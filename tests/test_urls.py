@@ -388,9 +388,6 @@ EXPECTED_GATES = {
         "tournament:onsite_points",
         "tournament:accommodation_blocks",
         "tournament:person_edit",
-        "tournament:past_event_create",
-        "tournament:past_event_delete",
-        "tournament:past_event_edit",
         "tournament:people_import",
         "tournament:people_import_confirm",
         "tournament:people_import_template",
@@ -536,6 +533,7 @@ EXPECTED_GATES = {
         "tournament:people_peer_roles",
     },
     "LoginRequiredMixin": {
+        "core:profile",
         "core:organizer_request_create",
         "core:organizer_request_list",
         "core:organizer_request_review",
@@ -667,6 +665,10 @@ EXPECTED_GATES = {
         "core:shortlink_edit",
         "core:shortlink_list",
         "core:shortlink_qr",
+        "core:past_tournament_create",
+        "core:past_tournament_delete",
+        "core:past_tournament_edit",
+        "core:past_tournament_list",
     },
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).

@@ -143,7 +143,7 @@ def facet_prefills_names_and_offers_the_roles_and_days(
     assert [value for value, _ in form.fields["available_days"].choices] == [
         _day(public_tournament, n) for n in range(3)
     ]
-    for name in ("gender", "age", "tshirt_size", "languages", "application_note"):
+    for name in ("gender", "region", "age", "tshirt_size", "languages", "application_note"):
         assert f'name="{name}"' in html
     # A referee offer is a wish of the Referee role; its card asks the leagues.
     assert "leagues" in form.fields and "organizations" in form.fields
@@ -751,6 +751,7 @@ def facet_an_approved_person_keeps_the_details_they_leave_blank(
     save_days(person, {public_tournament.start_date: None})
     details = {
         "gender": "",
+        "region": "",
         "age": None,
         "tshirt_size": "",
         "languages": "en",

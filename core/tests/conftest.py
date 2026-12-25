@@ -5,13 +5,13 @@ from core.people.service import referee_role
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
-    VolunteerEventFactory,
+    past_entry,
 )
 
 
 @pytest.fixture
 def vocabulary(tournament):
-    """What the host configured for volunteers: two leagues, a role in each, one past event."""
+    """What the host configured for volunteers: two leagues, a role in each, one past tournament."""
     rescue = LeagueFactory(
         tournament=tournament, name="Rescue", abbrev="RES", order=1, league_type="rescue"
     )
@@ -21,7 +21,7 @@ def vocabulary(tournament):
         "soccer": soccer,
         "maze": RoleFactory(tournament=tournament, league=rescue, name="Maze Judge"),
         "timekeeper": RoleFactory(tournament=tournament, league=soccer, name="Timekeeper"),
-        "event": VolunteerEventFactory(tournament=tournament, name="RoboCup Bordeaux", year=2023),
+        "event": past_entry("RoboCup Bordeaux", 2023),
     }
 
 

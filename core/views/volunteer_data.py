@@ -1,55 +1,42 @@
-"""A volunteer's own "Your data" page (``core.people.consent``, issue #692)."""
+"""A volunteer's own "Your data" answers (``core.people.consent``, issue #692)."""
 
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
-from django.views.generic import TemplateView
+from django.views.generic import View
 
 from core.archive import lock_tournament
 from core.forms.consent import ConsentForm
+from core.forms.profile import ProfileForm
 from core.mixins import OwnRecordVisibleMixin
-from core.people.consent import consent_record, record_answers
-from core.people.retract import retraction_refusal
+from core.people.consent import record_answers
+from core.views.profile import ProfileView
 
 
-class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
-    """``/t/<slug>/volunteer/data/``: the privacy notice the signed-in volunteer confirmed (and
-    the newer one, if the text changed since), their two boxes, and what is recorded of both.
-    They confirm the notice and change the boxes here.
+def data_url(tournament) -> str:
+    return f"{reverse('core:profile')}#data-{tournament.slug}"
 
-    Whoever has a record here opens it, whatever the tournament's visibility: a rejected
-    applicant of a private tournament can still see and withdraw their answers. It shows and
-    changes only the caller's own record.
 
-    An archived tournament is read-only with one exception, which this page makes: a box can
+class VolunteerDataView(OwnRecordVisibleMixin, View):
+    """``/t/<slug>/volunteer/data/``: takes the answers of one tournament's section of "Your data"
+    on the profile page (``core.views.profile``), and leads there.
+
+    Whoever has a record here is taken, whatever the tournament's visibility: a rejected
+    applicant of a private tournament can still see and withdraw their answers. It changes only
+    the caller's own record.
+
+    An archived tournament is read-only with one exception, which this view makes: a box can
     still be withdrawn. Ticking one or confirming the notice is not taken there
     (``ConsentForm.withdraw_only``).
     """
 
-    template_name = "people/volunteer_data.html"
     allow_when_archived = True
 
-    def get_context_data(self, form=None, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        tournament = self.tournament
-        person = tournament.people.filter(user=self.request.user).first()
-        ctx["person"] = person
-        if person is None:
-            return ctx
-        if form is None:
-            form = ConsentForm(tournament=tournament, person=person)
-            if tournament.is_archived:
-                form.withdraw_only()
-        ctx.update(
-            form=form,
-            consent=consent_record(person),
-            can_retract=not tournament.is_archived
-            and person.retraction_requested_at is None
-            and retraction_refusal(person) is None,
-        )
-        return ctx
+    def get(self, request, *args, **kwargs):
+        return redirect(data_url(self.tournament))
 
     def post(self, request, *args, **kwargs):
         with transaction.atomic():
@@ -59,7 +46,12 @@ class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
             form = None
             refused = changed = False
             if person is not None:  # without an application there is nothing to answer for
-                form = ConsentForm(request.POST, tournament=tournament, person=person)
+                form = ConsentForm(
+                    request.POST,
+                    tournament=tournament,
+                    person=person,
+                    auto_id=f"id_{tournament.slug}_%s",
+                )
                 refused = tournament.is_archived and form.withdraw_only()
                 # Disabled boxes are not an answer. Only a withdrawal can change an archive.
                 if form.is_valid() and (not tournament.is_archived or form.has_changed()):
@@ -67,7 +59,12 @@ class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
         if form is not None and form.errors:
             # Its one error: the notice changed while the page was open. The page comes back
             # with the new text and the choices as posted, and nothing is saved.
-            return self.render_to_response(self.get_context_data(form=form))
+            page = ProfileView()
+            page.setup(request)
+            untouched = ProfileForm(initial=page.get_initial())
+            return page.render_to_response(
+                page.get_context_data(form=untouched, posted=(tournament, form))
+            )
         if refused:
             messages.error(
                 request,
@@ -82,4 +79,4 @@ class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
             messages.success(request, _("Saved your answers."))
         elif person is not None and not refused:
             messages.info(request, _("Nothing changed."))
-        return redirect("tournament:volunteer_data", slug=tournament.slug)
+        return redirect(data_url(tournament))

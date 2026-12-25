@@ -34,13 +34,16 @@
 {% endif %}
 
 {% card title=_("About you") id="about-you" subtitle=said.about collapsible=folds collapsed=open_sections|folded:"about-you" %}
+  {% if from_profile %}<p class="form-text mt-0" data-profile-note>{% translate "Filled in from your profile. Check your age. What you change here also changes your profile." %}</p>{% endif %}
   {% include "tournament/_form_field.html" with field=form.first_name %}
   {% include "tournament/_form_field.html" with field=form.last_name %}
   {% include "tournament/_form_field.html" with field=form.gender %}
+  {% include "tournament/_form_field.html" with field=form.region %}
   {% include "tournament/_form_field.html" with field=form.age %}
   {% include "tournament/_form_field.html" with field=form.english_proficiency %}
   {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
   {% include "tournament/_form_field.html" with field=form.languages %}
+  {% include "tournament/_form_field.html" with field=form.past_tournaments %}
   {% if "dietary" in form.fields %}
     {% include "tournament/_form_field.html" with field=form.dietary %}
     {% include "tournament/_form_field.html" with field=form.dietary_note %}
@@ -93,6 +96,7 @@
 
 {% card title=_("Your data") id="your-data" collapsible=folds collapsed=open_sections|folded:"your-data" %}
   {% include "people/_consent_fields.html" %}
+  {% if starts_profile %}<p class="form-text" data-starts-profile>{% translate "A new application with “Retain my data” ticked saves its answers in your profile." %}</p>{% endif %}
 {% endcard %}
 
 <div class="d-flex gap-2 mb-4 form-actions">

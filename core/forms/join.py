@@ -3,7 +3,7 @@
 from django import forms
 from django.db.models import Case, F, IntegerField, When
 from django.utils.formats import date_format
-from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, snapshot_token
@@ -16,21 +16,21 @@ from core.forms.dietary import (
     dietary_section_present,
     fill_dietary_text,
 )
+from core.forms.profile import AboutYouFields
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
-from core.forms.spoken import SpokenLanguagesField
 from core.forms.translations import TranslationsMixin
 from core.forms.travel import TRAVEL_TIMES, TravelTimesMixin
 from core.i18n import content
 from core.models import Tournament
 from core.people.accommodation import nights_with, request_of
 from core.people.applications import DETAILS, applicant_person
-from core.people.models import EnglishLevel, Person, Role
+from core.people.models import Person, Role
 from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
 from core.people.service import REFEREE_ROLE
 from core.roles import ROLES, SPORTS_ORDERED, Sport
-from core.web.widgets import PickList, RankedChoiceField, RankedPicker
+from core.web.widgets import RankedChoiceField, RankedPicker
 from documents.review_offers import (
     MIN_TOTAL,
     TOO_FEW,
@@ -94,16 +94,6 @@ def registration_fields() -> dict:
     }
 
 
-#: The English levels in the volunteer's words; staff read the short names (``EnglishLevel``).
-ENGLISH_LEVELS = (
-    (EnglishLevel.NONE, _("Not at all")),
-    (EnglishLevel.BASIC, _("I understand but I am not comfortable speaking")),
-    (EnglishLevel.INTERMEDIATE, _("I can hold a basic conversation")),
-    (EnglishLevel.FLUENT, _("I speak English very well")),
-    (EnglishLevel.NATIVE, _("I am a native speaker")),
-)
-
-
 def _sport_rank():
     """Order roles by sport (general first, then Rescue, OnStage, Soccer), league, name."""
     return Case(
@@ -161,6 +151,7 @@ class VolunteerForm(
     AvailabilityFieldsMixin,
     ConsentFieldsMixin,
     TravelTimesMixin,
+    AboutYouFields,
 ):
     """Names, the role wishes ranked best first (as many as they like), the days they can help
     (the whole day or from-to times) and a few details. The e-mail is the signed-in account's. A
@@ -203,45 +194,11 @@ class VolunteerForm(
             self.add_error(None, _("This application changed since you opened it."))
         return not self.stale
 
-    first_name = forms.CharField(
-        label=_("First name"),
-        max_length=100,
-        error_messages={"required": _("Enter your first name.")},
-    )
-    last_name = forms.CharField(
-        label=_("Last name"),
-        max_length=100,
-        error_messages={"required": _("Enter your last name.")},
-    )
-    gender = Person._meta.get_field("gender").formfield(
-        label=_("Gender"), widget=PickList(single=True, label=_("Gender"))
-    )
-    age = forms.IntegerField(
-        label=pgettext_lazy("a person's age", "Age"),
-        required=False,
-        validators=Person._meta.get_field("age").validators,
-        widget=forms.NumberInput(attrs={"data-field-short": ""}),
-    )
-    english_proficiency = forms.ChoiceField(
-        required=False,
-        label=_("How well do you speak English?"),
-        choices=[("", "---------"), *ENGLISH_LEVELS],
-        widget=PickList(single=True, label=_("How well do you speak English?")),
-    )
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),
         widget=RankedPicker(available_label=_("Roles"), picked_label=_("Your wishes")),
         label=_("Roles you would like"),
         help_text=_("Add the roles you'd like, best first."),
-    )
-    tshirt_size = Person._meta.get_field("tshirt_size").formfield(
-        label=_("T-shirt size"), widget=PickList(single=True, label=_("T-shirt size"))
-    )
-    languages = SpokenLanguagesField(
-        required=False,
-        label=_("What other languages do you speak?"),
-        widget=PickList(noun=pgettext_lazy("after a number", "languages selected"), rows=8),
-        help_text=_("Every language you speak besides English."),
     )
     availability_note = Person._meta.get_field("availability_note").formfield(
         label=_("Is there something to explain about your days? (optional)"),
@@ -292,9 +249,11 @@ class VolunteerForm(
         "first_name",
         "last_name",
         "gender",
+        "region",
         "age",
         "english_proficiency",
         "languages",
+        "past_tournaments",
         "dietary",
         "dietary_note",
         "other_limitations",

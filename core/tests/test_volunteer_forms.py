@@ -91,20 +91,23 @@ def facet_an_email_less_referee_saves_unchanged(tournament):
 
 
 def facet_stored_values_preselect_the_form(tournament, vocabulary):
-    volunteer = PersonFactory(tournament=tournament, preferences="Maze judge please")
+    volunteer = PersonFactory(
+        tournament=tournament,
+        preferences="Maze judge please",
+        past_tournaments=[vocabulary["event"]],
+    )
     RoleAssignmentFactory(person=volunteer, role=vocabulary["timekeeper"])
-    volunteer.experience.add(vocabulary["event"])
 
     form = VolunteerForm(tournament=tournament, instance=volunteer)
     assert form.fields["assigned_roles"].initial == [str(vocabulary["timekeeper"].pk)]
-    assert form.fields["experience"].initial == [vocabulary["event"].pk]
+    assert form["past_tournaments"].value() == [vocabulary["event"]]
     assert form["preferences"].value() == "Maze judge please"
 
 
 def facet_preferences_are_free_text_and_assignments_are_saved(tournament, vocabulary):
     data = _payload(
         preferences="Maze judge first, else anything with robots",
-        experience=[vocabulary["event"].pk],
+        past_tournaments=["volunteer|2023|RoboCup Bordeaux"],
         assigned_roles=[str(vocabulary["maze"].pk)],
     )
     form = VolunteerForm(data, tournament=tournament)
@@ -113,14 +116,14 @@ def facet_preferences_are_free_text_and_assignments_are_saved(tournament, vocabu
     volunteer.refresh_from_db()
     assert volunteer.preferences == "Maze judge first, else anything with robots"
     assert [a.role for a in volunteer.assignments.all()] == [vocabulary["maze"]]
-    assert list(volunteer.experience.all()) == [vocabulary["event"]]
+    assert volunteer.past_tournaments == [vocabulary["event"]]
 
-    swapped = _payload(assigned_roles=[str(vocabulary["timekeeper"].pk)])
+    swapped = _payload(past_tournaments=[], assigned_roles=[str(vocabulary["timekeeper"].pk)])
     form = VolunteerForm(swapped, tournament=tournament, instance=volunteer)
     assert form.is_valid(), form.errors
     _save(form)
     assert [a.role for a in volunteer.assignments.all()] == [vocabulary["timekeeper"]]
-    assert list(volunteer.experience.all()) == []
+    assert volunteer.past_tournaments == []
 
 
 def facet_league_type_can_be_left_unset_but_not_made_up(tournament):

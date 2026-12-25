@@ -60,7 +60,7 @@ def fill_level_if_blank(referee) -> bool:
     change it on the referee page and a level they set is never replaced. True if it did."""
     if referee.experience_level is not None:
         return False
-    level = suggested_level(referee.person.experience.count())
+    level = suggested_level(referee.person.tournaments_worked)
     if level is None:
         return False
     referee.experience_level = level

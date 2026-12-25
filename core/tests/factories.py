@@ -127,11 +127,15 @@ class RoleFactory(factory.django.DjangoModelFactory):
     position = factory.Sequence(lambda n: n)
 
 
-class VolunteerEventFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = "core.VolunteerEvent"
+def past_entry(name="RoboCup City", year=2019, role="volunteer"):
+    """An entry of ``Person.past_tournaments``."""
+    return {"name": name, "year": year, "role": role}
 
-    tournament = factory.SubFactory(TournamentFactory)
+
+class PastTournamentFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "core.PastTournament"
+
     name = factory.Sequence(lambda n: f"RoboCup City {n}")
     year = 2019
 

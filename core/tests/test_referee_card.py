@@ -11,7 +11,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.forms.join import VolunteerForm, wish_label
-from core.models import VolunteerEvent
 from core.people.applications import role_wish
 from core.people.approval import make_referee
 from core.people.default_roles import in_role_order
@@ -27,6 +26,7 @@ from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     TeamFactory,
+    past_entry,
 )
 from core.tests.person_page_helpers import person_page_data, person_url
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
@@ -358,12 +358,12 @@ def test_the_referee_record_keeps_what_staff_entered_and_gets_a_level(
 
     # A new referee gets it, and a level staff set is never replaced.
     leveled = PersonFactory(tournament=public_tournament)
-    leveled.experience.set(_events(public_tournament, 3))
+    _worked_at(leveled, 3)
     referee = ensure_referee(leveled)
     assert referee.experience_level == Decimal("3.0")
     referee.experience_level = Decimal("1.5")
     referee.save(update_fields=["experience_level"])
-    leveled.experience.set(_events(public_tournament, 8))
+    _worked_at(leveled, 8)
     ensure_referee(leveled)
     referee.refresh_from_db()
     assert referee.experience_level == Decimal("1.5")
@@ -371,11 +371,11 @@ def test_the_referee_record_keeps_what_staff_entered_and_gets_a_level(
     # A referee without a level follows later ticks, and the person's page prefills it.
     blank = RefereeFactory(tournament=public_tournament)
     assert fill_level_if_blank(blank) is False  # nothing ticked: not assessed
-    blank.person.experience.set(_events(public_tournament, 5))
+    _worked_at(blank.person, 5)
     assert fill_level_if_blank(blank) is True
     assert blank.experience_level == Decimal("4.0")
     other = RefereeFactory(tournament=public_tournament)
-    other.person.experience.set(_events(public_tournament, 3))
+    _worked_at(other.person, 3)
     assert Referee.objects.get(pk=other.pk).experience_level is None
     url = reverse(
         "tournament:person_edit",
@@ -386,13 +386,13 @@ def test_the_referee_record_keeps_what_staff_entered_and_gets_a_level(
     assert "Prefilled with 3.0" in form.fields["experience_level"].help_text
 
 
-def _events(tournament, n):
-    return [
-        VolunteerEvent.objects.get_or_create(
-            tournament=tournament, name=f"RoboCup {2000 + i}", year=2000 + i
-        )[0]
+def _worked_at(person, n):
+    """They helped at ``n`` past tournaments, and took part in one more, which does not count."""
+    person.past_tournaments = [
+        past_entry(f"RoboCup {2000 + i}", 2000 + i, "organizer" if i % 2 else "volunteer")
         for i in range(n)
-    ]
+    ] + [past_entry("RoboCup 1999", 1999, "participant")]
+    person.save()
 
 
 # -- a new application of an approved referee ------------------------------------------------

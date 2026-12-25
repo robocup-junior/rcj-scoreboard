@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{# The profile page (core.views.profile.ProfileView): what new applications start with, and "Your data", one folded card per tournament with the privacy notice, the two choices and what is recorded of both. #}
+{% load i18n static ui %}
+
+{% block title %}{% translate "Your profile" %} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% translate "Your profile" %}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <h1>{% translate "Your profile" %}</h1>
+    <div class="sub">{% translate "New applications start with these answers." %}</div>
+  </div>
+</div>
+
+<div class="page" style="max-width:760px">
+  <form method="post" action="{% url 'core:profile' %}" novalidate>
+    {% csrf_token %}
+    {% translate "Not saved" as not_saved %}
+    {% translate "Fix the problems below and save again." as fix_it %}
+    {% include "_error_summary.html" with title=not_saved intro=fix_it %}
+    {{ form.token }}
+    {% if form.stale %}<fieldset disabled>{% endif %}
+    {% translate "Account" as account_title %}
+    {% card title=account_title id="account" heading=2 %}
+      <dl class="kv mb-0"><dt>{% translate "E-mail address" %}</dt><dd>{{ user.email }}</dd></dl>
+    {% endcard %}
+    {% translate "About you" as about_title %}
+    {% card title=about_title id="about-you" heading=2 %}
+      {% for field in form.visible_fields %}{% include "tournament/_form_field.html" %}{% endfor %}
+      <p class="form-text">{% translate "Applications you already sent keep their own answers." %} {% translate "A new application with “Retain my data” ticked saves its answers in your profile." %}</p>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
+        {% if has_profile %}<button type="submit" name="delete" value="1" class="btn btn-outline-danger"
+          data-confirm-button="{% translate "Delete the answers on your profile? Your name and your applications stay as they are." %}"
+          data-confirm-label="{% translate "Delete these answers" %}" data-confirm-danger>{% translate "Delete these answers" %}</button>{% endif %}
+      </div>
+    {% endcard %}
+    {% if form.stale %}</fieldset>{% endif %}
+  </form>
+
+  <h2 class="h5 mt-4 mb-1" id="your-data">{% translate "Your data" %}</h2>
+  <p class="form-text mt-0">{% translate "The privacy notice of each tournament and your choices there." %}</p>
+  {% for section in sections %}
+    {% include "people/_data_section.html" with tournament=section.tournament form=section.form consent=section.consent %}
+  {% empty %}
+    <p class="text-muted" data-no-application>{% translate "You have not applied at any tournament yet." %}</p>
+  {% endfor %}
+  <script src="{% static 'js/open_section.js' %}" defer></script>
+</div>
+{% endblock %}

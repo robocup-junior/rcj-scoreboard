@@ -42,6 +42,8 @@ def test_site_scope_is_only_the_allowlist():
         == {
             "core.User",
             "core.RegionAdmin",
+            "core.VolunteerProfile",  # #848: a volunteer's own answers, masked
+            "core.PastTournament",  # #850: the site's list, changed by site admins
             "core.OrganizerRequest",
             "core.ShortLink",  # user OK 2026-11-07, ML-09 b
             "core.BackupRun",  # #769, needs the user's OK before merge
@@ -167,7 +169,6 @@ STAMPED = [
     (factories.FieldFactory, lambda o: o.tournament, "name"),
     (factories.TournamentMembershipFactory, lambda o: o.tournament, None),
     (factories.RoleFactory, lambda o: o.tournament, "name"),
-    (factories.VolunteerEventFactory, lambda o: o.tournament, "name"),
     (factories.PersonFactory, lambda o: o.tournament, "first_name"),
     (factories.RoleAssignmentFactory, lambda o: o.person.tournament, None),
     (soccer_factories.MatchFactory, lambda o: o.stage.league.tournament, "comment"),
@@ -511,6 +512,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
             "gender",
             "age",
             "country",
+            "region",
             "english_proficiency",
             "notes",
             "preferences",

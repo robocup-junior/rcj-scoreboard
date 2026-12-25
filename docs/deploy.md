@@ -667,6 +667,16 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
   and `decided_at`, and writes the audit entries.
 
+## Notes for the profile and past tournaments release (#848, #850; migration core 0028_profile_and_past_tournaments)
+
+- Past RoboCup tournaments are one list for the whole site now. The migration adds 58 of them; site
+  admins change the list under Past tournaments.
+- Each tournament's own list goes. What volunteers had ticked stays in their details as "Volunteer",
+  under the name and year it had, even when the site's list spells that tournament differently.
+- **Going back:** the migration that reverts this one deletes every volunteer profile and the
+  region of every application, and brings back the old tables empty. The answers about past
+  tournaments, with the ticks moved by it, are lost.
+
 ## Notes for the contact page release (#847, migration core 0027_enquiry_without_tournament)
 
 - **Going back:** the old code shows questions without a tournament nowhere, and leaves them

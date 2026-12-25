@@ -140,6 +140,7 @@
       {% include "tournament/_form_field.html" with field=form.external_id %}
       {% include "tournament/_form_field.html" with field=form.gender %}
       {% include "tournament/_form_field.html" with field=form.age %}
+      {% include "tournament/_form_field.html" with field=form.region %}
       {% include "tournament/_form_field.html" with field=form.country %}
       {% include "tournament/_form_field.html" with field=form.english_proficiency %}
       {% for field in form.qualification_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}
@@ -185,10 +186,10 @@
     <p class="form-text mt-0">Only organizers see this.</p>
     {% include "tournament/_form_field.html" with field=form.notes %}
     {% include "tournament/_form_field.html" with field=form.preferences %}
-    {% include "tournament/_form_field.html" with field=form.experience %}
+    {% include "tournament/_form_field.html" with field=form.past_tournaments %}
   {% endcard %}{% else %}{% card title="Preferences and experience" id="notes" %}
     {% include "tournament/_form_field.html" with field=form.preferences %}
-    {% include "tournament/_form_field.html" with field=form.experience %}
+    {% include "tournament/_form_field.html" with field=form.past_tournaments %}
   {% endcard %}{% endif %}
 
   {% if "link_account" in form.fields or known_accounts %}

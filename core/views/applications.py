@@ -93,6 +93,7 @@ from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.todo import open_count
 from core.people.updates import change_line
 from core.people.wish_groups import wish_groups
+from core.regions import region_choices
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.scopes import staff_snapshot
 from core.views.application_panels import mark_rows
@@ -143,11 +144,30 @@ ACCEPTED_LISTED = (
 )
 
 
+NOT_GIVEN = "none"
+REGION_CHOICES = {**dict(region_choices()), NOT_GIVEN: "Not given"}
+AGE_GROUPS = {
+    "under-18": "Under 18",
+    "18-29": "18 to 29",
+    "30-49": "30 to 49",
+    "50-up": "50 and over",
+    NOT_GIVEN: "Not given",
+}
+
+
+def age_group(age) -> str:
+    if age is None:
+        return NOT_GIVEN
+    if age < 18:
+        return "under-18"
+    return "18-29" if age < 30 else "30-49" if age < 50 else "50-up"
+
+
 class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, TemplateView):
     """One tab of Volunteer applications (``tab``): the applications of its status that the
     caller may decide, the same rule as the sidebar badge. Accepted lists only people who
     applied, never those an organizer added. The filter bar (name, wished sport, wished role,
-    day, journey) is one saved filter for all the list tabs."""
+    day, journey, region, age group) is one saved filter for all the list tabs."""
 
     template_name = "people/applications.html"
     required_caps = Cap.STAFF_GRANT
@@ -200,8 +220,10 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 "role": multi_cleaner(set(self.role_names)),
                 "day": multi_cleaner(set(self.days)),
                 "travel": multi_cleaner(set(TRAVEL_CHOICES)),
+                "region": multi_cleaner(set(REGION_CHOICES)),
+                "age": multi_cleaner(set(AGE_GROUPS)),
             },
-            multi=frozenset({"sport", "role", "day", "travel"}),
+            multi=frozenset({"sport", "role", "day", "travel", "region", "age"}),
         )
 
     def _people(self, tab):
@@ -240,6 +262,10 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             if not any(wish["role_name"].casefold() in names for wish in wishes):
                 return False
         if "travel" in values and not any(getattr(person, name) for name in values["travel"]):
+            return False
+        if "region" in values and (person.region or NOT_GIVEN) not in values["region"]:
+            return False
+        if "age" in values and age_group(person.age) not in values["age"]:
             return False
         return "day" not in values or bool(
             set(values["day"]) & {day.isoformat() for day in person.day_picks}
@@ -330,6 +356,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                     ("role", "Role", role_choices),
                     ("day", "Day", self.days),
                     ("travel", "Journey", TRAVEL_CHOICES),
+                    ("region", "Region", REGION_CHOICES),
+                    ("age", "Age", AGE_GROUPS),
                 ),
             )
         )
@@ -352,6 +380,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),
             travel_choices=list(TRAVEL_CHOICES.items()),
+            region_choices=list(REGION_CHOICES.items()),
+            age_choices=list(AGE_GROUPS.items()),
         )
         return ctx
 
@@ -405,8 +435,7 @@ def shows_held(view, held: int) -> bool:
 
 class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
     """The Settings tab of Volunteer applications (organizers): who may decide applications
-    (saved by ``core.views.staff.JoinSettingsView``), the tournament's own privacy notice and
-    the past tournaments a volunteer can tick."""
+    (saved by ``core.views.staff.JoinSettingsView``) and the tournament's own privacy notice."""
 
     template_name = "people/applications_settings.html"
     required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
@@ -418,7 +447,6 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
                 instance=self.tournament, fields=["volunteers_may_decide_requests"]
             ),
             tabs=application_tabs(self, "settings"),
-            volunteer_events=self.tournament.volunteer_events.all(),
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
