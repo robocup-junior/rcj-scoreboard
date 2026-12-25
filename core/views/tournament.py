@@ -42,6 +42,7 @@ from core.people.applications import (
     decidable_count,
     decidable_requests,
     liftable_vetoes,
+    listed_requests,
 )
 from core.people.join_links import shown_join_links
 from core.people.models import Person
@@ -287,8 +288,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             # Committees and other volunteers who may decide requests see them here, with the
             # steps open to them and the comments: an approval group member has no other page.
             requests = decidable_requests(self.request.user, self.tournament, self.staff)
-            mark_rows(self, requests, "waiting")
-            ctx["decidable_requests"] = requests
+            listed = listed_requests(self.request.user, self.tournament, self.staff)
+            mark_rows(self, requests + listed, "waiting")
+            ctx["decidable_requests"], ctx["listed_requests"] = requests, listed
             ctx["liftable_vetoes"] = liftable_vetoes(self.request.user, self.tournament, self.staff)
             if may_manage_peers(self.request.user, self.tournament, self.staff):
                 ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)

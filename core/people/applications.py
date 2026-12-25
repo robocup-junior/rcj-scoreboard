@@ -30,7 +30,7 @@ from core.mail.volunteer_texts import link_draft_reminders
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.accommodation import block_choices
-from core.people.approval import Rejected, hold_roles, hold_steps
+from core.people.approval import Rejected, hold_roles, hold_steps, listed_since
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.approvers import committee_decides, group_sides, may_move
 from core.people.availability import (
@@ -252,11 +252,23 @@ def decidable_requests(user, tournament, staff) -> list[Person]:
     )
 
 
+def listed_requests(user, tournament, staff) -> list[Person]:
+    """The applications on the tournament's waiting list ``user`` may decide, longest wait
+    first."""
+    return decidable_applications(
+        user,
+        tournament,
+        staff,
+        tournament.people.filter(status=Person.Status.WAITLISTED).order_by("decided_at", "id"),
+    )
+
+
 def liftable_vetoes(user, tournament, staff) -> list[Person]:
     """The rejected applications whose veto ``user`` may lift as a member of an approval group,
     oldest first: in the international mode those their group's side vetoed, in the regular mode
     every one. The dashboard lists them; a group member opens no applications list. Each gets
-    ``can_lift`` for ``templates/people/_approval_actions.html``."""
+    ``can_lift`` for ``templates/people/_approval_actions.html``, and ``back_on_list`` when the
+    lift puts it back on the waiting list."""
     groups = group_sides(user, tournament)
     if not groups:
         return []
@@ -275,8 +287,9 @@ def liftable_vetoes(user, tournament, staff) -> list[Person]:
             groups=lambda: groups,
         )
     ]
+    listed = listed_since(liftable)
     for person in liftable:
-        person.can_lift = True
+        person.can_lift, person.back_on_list = True, person.pk in listed
     return liftable
 
 

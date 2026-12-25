@@ -79,15 +79,19 @@ def _sync_interview_assignments_of(person, old_user_id=None) -> None:
     drop_lost_interview_assignments(person)
 
 
-def set_status(person, status: str, *, by, held_side="", vetoed_side="", hold_until=None) -> None:
-    """Move ``person`` to ``status``, recording who decided and when; their reviewer rows follow.
+def set_status(
+    person, status: str, *, by, held_side="", vetoed_side="", hold_until=None, decided_at=None
+) -> None:
+    """Move ``person`` to ``status``, recording who decided and when (now, unless ``decided_at``
+    is given); their reviewer rows follow.
     The hold and the veto of their application go with it: none unless given, so an approval by
     any path leaves neither. Leaving Declined cancels the rejection notice still owed. Setting
     the status they have changes nothing."""
     if person.status == status:
         return
     was_declined = person.status == Person.Status.DECLINED
-    person.status, person.decided_by, person.decided_at = status, by, timezone.now()
+    person.status, person.decided_by = status, by
+    person.decided_at = decided_at or timezone.now()
     person.held_side, person.vetoed_side, person.hold_until = held_side, vetoed_side, hold_until
     fields = ["status", "decided_by", "decided_at", "held_side", "vetoed_side", "hold_until"]
     person.save(update_fields=[*fields, *clear_retraction_on_decline(person)])
