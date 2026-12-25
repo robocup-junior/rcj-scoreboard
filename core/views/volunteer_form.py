@@ -106,6 +106,11 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         return self.tournament.people.filter(user=self.request.user).first()
 
     @cached_property
+    def profile(self) -> dict:
+        """The answers of the caller's profile, which a new application starts with."""
+        return profile_answers(self.request.user)
+
+    @cached_property
     def applicant(self) -> Person | None:
         """The person this application updates: the caller's own, else one an organizer added
         by hand with their e-mail (``applicant_person``)."""
@@ -229,8 +234,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         # profile and ticks the two boxes as they did at their last tournament.
         draft = draft_for(self.tournament, user)
         if draft is not None:
-            return {**profile_answers(user), **initial, **draft.data}
-        initial = {**profile_answers(user), **initial}
+            return {**self.profile, **initial, **draft.data}
+        initial = {**self.profile, **initial}
         if self.applicant is not None:
             return initial
         return {**earlier_answers(user, self.tournament), **initial}
@@ -269,7 +274,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         kwargs.setdefault("past_closing", applications_closed(self.tournament))
         if person is None and self.request.user.is_authenticated:
             kwargs.setdefault("draft", draft_for(self.tournament, self.request.user))
-            kwargs.setdefault("from_profile", bool(profile_answers(self.request.user)))
+            kwargs.setdefault("from_profile", bool(self.profile))
+            kwargs.setdefault("starts_profile", not self.profile)
         if person is not None and person.status == Person.Status.DECLINED:
             kwargs.setdefault("denied_request", person)
         if person is not None and person.status == Person.Status.APPROVED:

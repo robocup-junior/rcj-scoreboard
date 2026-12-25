@@ -155,8 +155,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   tournament is archived (with the site switch on, see 2026-12-17). Follow mails are
   tracked like all notification mail.
 - **The volunteer profile** ([#848](https://github.com/robocup-junior/rcj-scoreboard/issues/848)):
-  one row per account (`VolunteerProfile`) with gender, region, age, English level, languages and
-  T-shirt size, so that a new application starts with them. All of it is optional.
+  one row per account (`VolunteerProfile`) with gender, region, age, English level, languages,
+  the RoboCup tournaments they have been to and what they were there, and T-shirt size, so that a
+  new application starts with them. All of it is optional.
   - *When it is written:* when the volunteer saves the profile page, or sends a new application
     with "Retain my data" ticked or with a profile already there. The application says so.
     Changing a sent application leaves the profile alone, and the other way round.
