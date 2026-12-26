@@ -18,6 +18,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from core.concurrency import Stale, check_tokens
 from core.models import tournament_tz
 from rescue.judge import designer_state, flow_rules, flow_share, flows, screen
 from rescue.judge.models import RescueJudgeScreen, RescueJudgeScreenTemplate
@@ -36,7 +37,6 @@ NAME_MAX = RescueJudgeScreenTemplate._meta.get_field("name").max_length
 _KEEP = object()  # a Save that names no template keeps the screen's
 #: How many templates of its own a tournament may keep.
 MAX_TOURNAMENT_TEMPLATES = 50
-STALE = "Someone saved after you opened it. Reload."
 
 
 class Refused(Exception):
@@ -215,6 +215,14 @@ def _unusable_removals(stage, rule_set, removed: list[str]) -> None:
             )
 
 
+def _require_current(row: RescueJudgeScreen, rule_set: RescueRuleSet, posted: dict) -> None:
+    """Refuse (409, saying who) a save over a newer one of the screen or the rule set."""
+    try:
+        check_tokens([(row, posted.get("screen")), (rule_set, posted.get("rules"))])
+    except Stale as error:
+        raise Refused(str(error), 409) from error
+
+
 @dataclass
 class Saved:
     saved_at: str  # "14:32 CET"
@@ -231,9 +239,9 @@ def save(stage, payload: dict) -> Saved:
     rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
     flow_share.lock_screens(rule_set)  # then the stages' screens, by stage id
     row = RescueJudgeScreen.objects.select_for_update().get(pk=screen.for_stage(stage).pk)
-    posted = payload.get("tokens") or {}
-    if posted != tokens(row, rule_set):
-        raise Refused(STALE, 409)
+    posted = payload.get("tokens")
+    posted = posted if isinstance(posted, dict) else {}
+    _require_current(row, rule_set, posted)
     draft = read_draft(stage, payload, preview=False)
     chosen = chosen_template(stage, payload["template"]) if "template" in payload else _KEEP
     targets = screen.targets_for(stage)
@@ -260,9 +268,7 @@ def save(stage, payload: dict) -> Saved:
     clock_changed = _clock_id(rule_set, row.layout) != _clock_id(rule_set, layout)
     controls = flow_rules.mirror_when(draft.controls, rules)
     rules_changed = False
-    if _rules_only(controls) != _rules_only(stored) or flow_share.bare_rules(
-        rules
-    ) != flow_share.bare_rules(rule_set.effective_layout().get("score_rules")):
+    if _rules_only(controls) != _rules_only(stored) or _rules_moved(rule_set, rules):
         before = version_hash(rule_set.definition, rule_set.layout)
         rule_set.layout = layout_model.canonical(
             {**rule_set.effective_layout(), "controls": controls, "score_rules": rules}
@@ -282,6 +288,15 @@ def save(stage, payload: dict) -> Saved:
         rules_changed,
         clock_changed,
     )
+
+
+def _rules_moved(rule_set, rules: list[dict]) -> bool:
+    """Whether ``rules`` must be stored. In stored rules ids count: a rule names the action that owns
+    it (one deleted and recreated has a new one). The starter's get theirs anew on each save."""
+    held = rule_set.effective_layout().get("score_rules") or []
+    if rule_set.layout:
+        return rules != held
+    return flow_share.bare_rules(rules) != flow_share.bare_rules(held)
 
 
 def _refuse_must_fix(stage, layout: dict, targets: screen.Targets, doing: str) -> None:
@@ -382,8 +397,7 @@ def apply_template(stage, template, posted: dict) -> bool:
     rule_set = RescueRuleSet.objects.select_for_update().get(pk=rule_set_for(stage).pk)
     flow_share.lock_screens(rule_set)
     row = RescueJudgeScreen.objects.select_for_update().get(pk=screen.for_stage(stage).pk)
-    if posted != tokens(row, rule_set):
-        raise Refused(STALE, 409)
+    _require_current(row, rule_set, posted)
     old = row.layout
     screen.apply_template(row, template)
     layout = rule_set.effective_layout()
@@ -413,7 +427,7 @@ def apply_template(stage, template, posted: dict) -> bool:
         raise Refused(problem)
     row.save()
     flow_share.apply(result)
-    if flow_share.bare_rules(rules) == flow_share.bare_rules(layout.get("score_rules")):
+    if not _rules_moved(rule_set, rules):
         return False
     version = version_hash(rule_set.definition, rule_set.layout)
     rule_set.layout = layout_model.canonical(

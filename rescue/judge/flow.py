@@ -27,6 +27,9 @@ from rescue.run_writes import generation, judge_locked, lock_run
 #: What the browser's log never carries but a stored one may: the scorer's output and the
 #: re-scores, and the server's own sections (``log.SERVER_SECTIONS``).
 KEPT = ("breakdown", "earned", "rescored", *judge_log.SERVER_SECTIONS)
+MOVED = (
+    "Another tablet or tab has saved entries for this run. Reload to carry on from the saved copy."
+)
 #: What changes a score: a correction to any of these stops once the captain has signed.
 SCORED_SECTIONS = ("inputs", "controls", "clock")
 START_CHECKS = {"name": "team name", "team": "team photo", "robot": "robot photo"}
@@ -145,9 +148,35 @@ def require_generation(run, sent: dict) -> None:
     if (mine if isinstance(mine, int) else 0) < current_one:
         raise JudgeError(
             "reset",
-            "Staff reset this run, so nothing from this page was saved. Reload to start from the "
-            "run as it is now.",
+            "Staff reset this run or changed its team, so nothing from this page was saved. "
+            "Reload to start from the run as it is now.",
         )
+
+
+def require_latest(run, sent: dict) -> None:
+    """Refuse a page that does not know the newest stored event (``sent["last"]``): another tablet
+    or the server wrote since."""
+    events = current(run)["events"]
+    if events and events[-1] != sent.get("last"):
+        raise JudgeError("moved", MOVED)
+
+
+def seen_by_captain(run, body: dict, flow_inputs) -> dict:
+    """The score and time to keep with the captain's signature, calculated now (under the caller's
+    row lock) from the stored draft; refused unless they are what the captain's screen showed."""
+    log = current(run)
+    if hand_scored(run, log, flow_inputs):
+        shown = stored = {"score": run.score, "time_seconds": run.time_seconds}
+    else:
+        fields = compute_from_inputs(run, log)
+        shown = {"score": fields["score"], "time_seconds": fields.get("time_seconds")}
+        # rules that give no time leave the run's
+        stored = {**shown, "time_seconds": fields.get("time_seconds", run.time_seconds)}
+    if any(name not in body or body[name] != value for name, value in shown.items()):
+        raise JudgeError(
+            "score_changed", "The score or time was changed. Check the new one, then sign."
+        )
+    return stored
 
 
 def save_draft(run, raw, flow_inputs=()) -> int:
@@ -163,11 +192,7 @@ def save_draft(run, raw, flow_inputs=()) -> int:
     old = current(run)
     # The page only ever appends events, so the stored ones are the start of any newer log.
     if new["events"][: len(old["events"])] != old["events"]:
-        raise JudgeError(
-            "moved",
-            "Another tablet or tab has saved entries for this run. Reload to carry on from the "
-            "saved copy.",
-        )
+        raise JudgeError("moved", MOVED)
     if run.status == RescueRun.Status.PENDING and (
         new["inputs"] or new["controls"] or new["clock"].get("seconds") is not None
     ):
@@ -255,12 +280,12 @@ def unsign_captain(run, user) -> dict:
         role=RunSignature.Role.CAPTAIN,
     )
     log = current(run)
-    _server_event(log, "Captain's signature removed")
+    server_event(log, "Captain's signature removed")
     _write(run, log)
     return log
 
 
-def _server_event(log: dict, label: str) -> None:
+def server_event(log: dict, label: str) -> None:
     """A step the server took: a tablet's own copy, now behind, gives way to the stored log."""
     log["events"].append(
         {"seq": last_seq(log) + 1, "at": int(time.time() * 1000), "label": label, "server": True}
@@ -296,7 +321,7 @@ def drop_unfit(stage, run) -> tuple[RescueRun, list]:
         kept, gone = found
         log = current(run)
         log["inputs"] = kept
-        _server_event(log, f"Entries dropped after a map or rules change: {', '.join(gone)}")
+        server_event(log, f"Entries dropped after a map or rules change: {', '.join(gone)}")
         RunSignature.withdraw(
             run,
             "Entries were dropped after a map or rules change",
@@ -355,6 +380,13 @@ def submit(run, raw, user, flow_inputs=()) -> dict:
     }
     for name, value in fields.items():
         setattr(run, name, value)
+    result = (fields.get("score", run.score), fields.get("time_seconds", run.time_seconds))
+    if (captain.score, captain.time_seconds) != result:
+        raise JudgeError(
+            "score_changed",
+            "The captain signed another score or time (the rules changed since). Remove the "
+            "captain's signature and ask the captain to sign again.",
+        )
     run.status = RescueRun.Status.SCORED if captain.cannot_sign_reason else RescueRun.Status.SIGNED
     run.judge_log = log
     run.save(update_fields=[*fields, "status", "judge_log"])

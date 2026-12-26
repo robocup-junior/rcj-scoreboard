@@ -159,7 +159,7 @@ def test_a_save_that_changes_no_score_stores_the_screen_and_makes_no_new_rule_ve
     design = opened(client, stage)
     RescueJudgeScreen.objects.get(stage=stage).save()  # someone saved after the page was opened
     resp = post_json(client, stage, save_body(design))
-    assert resp.status_code == 409 and "Someone saved after you opened it" in resp.json()["error"]
+    assert resp.status_code == 409 and "Nothing was saved." in resp.json()["error"]
 
 
 def test_a_score_action_or_a_new_clock_link_asks_for_a_re_score(client):

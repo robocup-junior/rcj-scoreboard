@@ -106,12 +106,14 @@ def round_tiles(doc: dict, entry: bool) -> list[tuple[str, list[str]]]:
 
 def zone_round(doc: dict, rounds: list) -> str | None:
     """The stretch that holds the evacuation zone: the last one that passes the tile before the zone
-    (where the line ends); the last stretch when the map has a zone and the route never names it."""
+    (where the line ends) before the route enters it, as scoring takes it
+    (``evacuation_lop_index``); that stretch itself when none names the tile."""
     if not line_zone.has_zone(doc):
         return None
     entrance = map_model.tile_key(line_zone.marks(doc, line_zone.ENTRANCE)[0]["tile"])
-    found = [rid for rid, tiles in rounds if entrance in tiles]
-    return found[-1] if found else "last"
+    entered = map_model.evacuation_lop_index(doc)
+    found = [rid for rid, tiles in rounds[: entered + 1] if entrance in tiles]
+    return found[-1] if found else rounds[entered][0]
 
 
 def _maze_tiles(doc: dict) -> dict:

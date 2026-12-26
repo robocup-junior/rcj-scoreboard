@@ -162,6 +162,21 @@ def _a_score_action_only_one_stage_has_appears_in_the_other_under_its_id(client)
     assert sibling_node(stage, "sk3f9a")["n"] == 4
 
 
+def _an_action_deleted_and_added_again_keeps_its_rule_over_later_saves(client):
+    stage = _run_stage()
+    body = save_body(opened(client, stage))
+    add_score_action(body, "s1")
+    post_json(client, stage, body)
+    again = save_body(opened(client, stage))
+    flow = again["layout"]["flows"]["sc_stretch"]
+    flow["nodes"] = [n for n in flow["nodes"] if n["id"] != "s1"]
+    flow["links"] = [k for k in flow["links"] if k["to"] != "s1"]
+    add_score_action(again, "s2")
+    assert post_json(client, stage, again).status_code == 200
+    post_json(client, stage, save_body(opened(client, stage)))
+    assert [k for k, o, v in rule_values(stage) if k.startswith("sc_stretch.s2")]
+
+
 def _saving_again_changes_nothing_not_even_the_other_stages_screen(client):
     stage = _run_stage()
     other = share_rule_set(stage)
@@ -705,7 +720,7 @@ def _a_save_over_one_that_changed_the_shared_rules_is_refused_and_loses_nothing(
 
     late = post_json(client, other, theirs)  # the other one's tokens are older than the rule set
 
-    assert late.status_code == 409 and "Someone saved after you opened it" in late.json()["error"]
+    assert late.status_code == 409 and "Nothing was saved." in late.json()["error"]
     assert {v for k, o, v in rule_values(stage)} == {4}
     assert sibling_node(other, "n5")["n"] == 4 and compiled(other) == stored_rules(stage)
     again = post_json(client, other, save_body(opened(client, other)))  # reopened: it sees the 4
@@ -796,6 +811,7 @@ def test_a_score_action_saved_in_one_stage_is_written_through_to_the_others(clie
         _the_other_stage_changing_a_shared_raise_again_changes_it_for_both,
         _a_score_action_deleted_in_one_stage_is_gone_from_the_rule_set_and_the_other_stage,
         _a_score_action_only_one_stage_has_appears_in_the_other_under_its_id,
+        _an_action_deleted_and_added_again_keeps_its_rule_over_later_saves,
         _saving_again_changes_nothing_not_even_the_other_stages_screen,
         _a_score_rule_that_an_old_rule_can_express_is_mirrored_in_the_questions_old_format,
         _applying_a_template_writes_its_score_actions_through_to_the_other_stages,

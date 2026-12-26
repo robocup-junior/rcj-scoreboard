@@ -115,12 +115,14 @@ def clean(body: dict) -> dict:
     }
 
 
-def sign(run, body: dict) -> RunSignature:
+def sign(run, body: dict, seen) -> RunSignature:
     """Store the signature in ``body`` on ``run``. One live row per role: the judge signing again
     replaces theirs in place; a captain's earlier signature is withdrawn, not overwritten (D115: a
-    signature is never deleted, and the team's answer keeps its history)."""
+    signature is never deleted, and the team's answer keeps its history). ``seen()`` gives the score
+    and time kept with the captain's, or refuses."""
     fields = clean(body)
     if body["role"] == RunSignature.Role.CAPTAIN:
+        fields.update(seen())
         RunSignature.withdraw(run, "The captain signed again.", role=RunSignature.Role.CAPTAIN)
         return RunSignature.objects.create(
             run=run, role=body["role"], signed_at=timezone.now(), **fields

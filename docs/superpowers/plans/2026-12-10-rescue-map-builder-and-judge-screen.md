@@ -277,3 +277,14 @@ Spec: D163, D164. The cause of the "missing walls": the server picture drew a gr
 
 Spec: D165. Built from the demo by a three-way merge: the bundle the demo rows came from, the bundle at HEAD and the demo; only what the user changed was taken. Code: `rules/library/*.json`, `elements/seeds.py`, `rules/library.py` (`DEFAULTS`, `template_for` for older years), `0009_judge_screens` (tile labels; the library's Maze 2027 limit, zone exit link and Maze checkpoint). Designer, flow and judge-page tests that need a stretch loop, the zone group beside it or the Maze tile group run on `rescue/tests/fixtures/judge_loop_screens.json` (the `loop_screens` fixture). A demo that applied the earlier 0009 gets none of these data steps.
 
+
+## Round 29: mrshu's two reviews of #762
+
+Where earlier rounds disagree, this section wins.
+
+- **The page says what it knows.** Sign and No show send the wipe counter and the newest event (`last`); the server checks both under the row lock. Advance sends the wipe counter.
+- **What the captain signed is kept.** `RunSignature.score` / `time_seconds` (in `0009_judge_screens`): Sign compares what the screen showed with a result calculated under the lock, for every run; Submit refuses a result that differs (rules edited in between).
+- **Another team on an unsubmitted run** (Runs page): both signatures are withdrawn, the start checks are cleared and the wipe counter goes up, so an open judge page is refused. The entries stay: a corrected team name must not lose a scored run.
+- **Reopen** adds a server event, so a tablet's unsent entries from before are dropped, not uploaded.
+- **Score rules** are stored when only their ids differ (an action deleted and recreated); the starter's, not yet stored, are not.
+- A reopened or typed score reaches Review from Scoring without starting the clock. A node put back in the flow keeps its block. The designers' 409 names who changed what and opens the newest version in a new tab. The zone stretch ignores passes of the entrance tile after the route has entered the zone.

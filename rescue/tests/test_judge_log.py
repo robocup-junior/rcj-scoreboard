@@ -28,6 +28,7 @@ def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
         {"v": 2, "inputs": []},
         {"v": 2, "events": {}},
         {"v": 2, "events": [1]},
+        {"v": 2, "start": {"checks": "ok"}},
         {"v": 2, "clock": {"seconds": -1}},
         {"v": 2, "clock": {"seconds": True}},
         {"v": 2, "clock": {"seconds": 1.5}},

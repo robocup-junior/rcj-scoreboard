@@ -355,7 +355,7 @@
       var g = key === "run" ? null : group(c.doc, key), own = answerBlocks(c.doc).filter(function (b) { return !g || g.members.indexOf(b.id) >= 0; });
       if (spec.other) own = answerBlocks(c.doc).filter(function (b) { return g && g.members.indexOf(b.id) < 0; });
       delete n.other;
-      n.block = (own[0] || {}).id;
+      if (!block(c.doc, n.block)) n.block = (own[0] || {}).id; // a node put back keeps its block
     }
     fixNode(c.doc, n, c.data);
     if (n.type === "cond" && !n.val) n.val = condOptions(c, f, n)[0][0];

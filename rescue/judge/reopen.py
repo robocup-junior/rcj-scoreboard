@@ -54,6 +54,8 @@ def reopen(run, user, reason: str, flow_inputs=()) -> None:
             "reason": reason,
         },
     ]
+    # A tablet that still holds unsent entries from before is refused and drops them.
+    flow.server_event(log, "Run reopened")
     with audit_context(actor=user, additional_data={"reason": reason}):
         RunSignature.withdraw(run, f"Reopened: {reason}", user)
         run.status = RescueRun.Status.RUNNING

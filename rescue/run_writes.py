@@ -1,6 +1,6 @@
 """Shared write-side guards for Rescue runs.
 
-Every write to a run (the run edit form and the three judge POSTs)
+Every write to a run (the run edit form and the judge pages' POSTs)
 re-reads the run with ``select_for_update()`` inside
 ``transaction.atomic()`` and checks its status again under that lock, so a
 sign-off that lands between page load and save is never overwritten. The
@@ -59,6 +59,17 @@ def bare_log(log):
     if not isinstance(log, dict):
         return log
     return {k: v for k, v in log.items() if k != "generation"}
+
+
+def change_team(run) -> None:
+    """``run`` (not submitted) is given another team: the signatures and the start checks were for
+    the old one, and a judge page opened before must not write or submit for the new one. The
+    entries stay."""
+    log = {**(run.judge_log or {}), "generation": generation(run.judge_log) + 1}
+    if "start" in log:
+        log["start"] = {k: v for k, v in log["start"].items() if k not in ("checks", "reasons")}
+    run.judge_log = log
+    _withdraw_signatures(run, "The team of the run was changed")
 
 
 def _wipe(run, marker: dict) -> None:

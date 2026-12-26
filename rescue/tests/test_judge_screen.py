@@ -667,3 +667,9 @@ def test_the_clock_link_and_its_seconds_go_to_a_time_input_only():
     layout = {"inputs": {"t1": {"enter": "clock"}, "t2": {"enter": "clock"}}}
     assert build_values(layout, graph, None, {}, clock=90, clock_input="t2") == {"t2": 90}
     assert build_values(layout, graph, None, {}, clock=90) == {"t1": 90, "t2": 90}
+
+
+def test_the_zone_stretch_ignores_the_route_crossing_the_entrance_tile_after_the_zone():
+    doc = _map_with_two_checkpoints()  # its entrance is on tile 0,0,0
+    doc["path"] = {**doc["path"], "evacuation_lop_index": 0}
+    assert bundle.zone_round(doc, [("cp:1", ["0,0,0"]), ("last", ["0,0,0"])]) == "cp:1"

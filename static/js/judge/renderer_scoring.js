@@ -27,9 +27,12 @@
     const say = (verb, label, off) => ({ aria: label ? `${verb}: ${label}` : `Nothing to ${verb.toLowerCase()}`, title: label ? `${verb}: ${label}` : `Nothing to ${verb.toLowerCase()}`, disabled: !label || off });
     const undo = btn(ctx, "↶ Undo", { a: "undo" }, "rj-undo", say("Undo", last, done));
     const redo = btn(ctx, "↷ Redo", { a: "redo" }, "rj-redo", say("Redo", again, done));
+    const review = () => linkBtn(ctx, "Review and sign →", ctx.run.urls.review, "rj-main rj-fill");
+    // A typed score stands without a clock or entries: Review must be reachable without making any.
+    const typed = !ctx.design && !(s.clock || {}).started_ms && (ctx.run.status === "scored" || !!((ctx.run.draft || {}).hand_scored));
     const end = done
-      ? `${pill(`✓ Ended at ${mmss(s.clock.seconds)}`, "ok")}${linkBtn(ctx, "Review and sign →", ctx.run.urls.review, "rj-main rj-fill")}`
-      : `${btn(ctx, "End of run", { a: "end" }, "rj-main rj-fill", { disabled: !(s.clock || {}).started_ms && !ctx.design })}<span class="rj-then">then Review and sign →</span>`;
+      ? `${pill(`✓ Ended at ${mmss(s.clock.seconds)}`, "ok")}${review()}`
+      : `${btn(ctx, "End of run", { a: "end" }, "rj-main rj-fill", { disabled: !(s.clock || {}).started_ms && !ctx.design })}${typed ? review() : `<span class="rj-then">then Review and sign →</span>`}`;
     return `<div class="rj-card rj-runctl"><div class="rj-foot-row">${undo}${redo}<span class="rj-score" role="status" aria-live="polite" aria-busy="${!!score.pending}"><span class="rj-k">Score so far</span> <b data-score>${esc(ctx.design ? "112" : shown)}</b></span></div><div class="rj-foot-row">${end}</div></div>`;
   };
 

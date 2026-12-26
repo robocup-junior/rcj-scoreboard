@@ -101,6 +101,9 @@ class RunSignature(models.Model):
     agrees = models.BooleanField(null=True, blank=True)
     comment = models.TextField(blank=True)
     cannot_sign_reason = models.CharField(max_length=300, blank=True)
+    #: The score and run time the captain signed (None for the judge).
+    score = models.IntegerField(null=True, blank=True)
+    time_seconds = models.PositiveIntegerField(null=True, blank=True)
     #: When, by whom and why the signature was taken back; ``withdrawn_at`` is None while it holds.
     withdrawn_at = models.DateTimeField(null=True, blank=True)
     withdrawn_by = models.ForeignKey(

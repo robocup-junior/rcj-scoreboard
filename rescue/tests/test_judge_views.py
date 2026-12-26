@@ -256,7 +256,7 @@ def test_advance_checks_the_start_then_counts_the_team_as_showed_up(client, monk
 def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status, clock):
     world = JudgedRun(client, status=status)
     world.put({**LOG, "clock": clock})
-    assert world.post("no_show").json()["next"]
+    assert world.post("no_show", {"last": LOG["events"][-1]}).json()["next"]
     run = world.refresh()
     assert (run.status, run.score, run.raw_score, bare_log(run.judge_log)) == (
         NO_SHOW,
@@ -272,6 +272,18 @@ def test_no_show_takes_the_whole_run_time_scores_zero_and_locks(client, status, 
     assert page.context["bundle"]["run"]["result"]["score"] == 0
     [kept] = plan(world.stage, judged=True)  # a re-score leaves it at 0 and the limit
     assert kept.new is None
+
+
+def test_no_show_from_a_page_behind_the_stored_run_wipes_nothing(client):
+    world = JudgedRun(client)
+    world.started()
+    assert world.post("no_show", {"last": None}).json()["error"] == "moved"
+    run = world.refresh()
+    run.judge_log = {**run.judge_log, "generation": 1}  # staff reset it under the open page
+    run.save()
+    behind = {"last": LOG["events"][-1], "generation": 0}
+    assert world.post("no_show", behind).json()["error"] == "reset"
+    assert saved(world.refresh())["inputs"]["in_exit"] is True and world.run.status == RUNNING
 
 
 def test_no_show_is_refused_once_the_run_is_scored_or_locked(client):

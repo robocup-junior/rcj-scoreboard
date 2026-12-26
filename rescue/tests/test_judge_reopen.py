@@ -5,6 +5,7 @@ from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.models import TournamentMembership
+from core.tests.factories import TeamFactory
 from rescue.judge import signing
 from rescue.judge.models import RunSignature
 from rescue.models import RescueRun
@@ -91,10 +92,12 @@ def test_a_reopen_clears_both_signatures_hands_the_run_back_and_writes_to_activi
     assert len(saved(world.refresh())["reopened"]) == 1
     # handed back to the judge: open again, and the reopen survives the judge's drafts
     client.force_login(world.judge)
-    assert world.put(LOG).status_code == 200
+    assert world.put(LOG).json()["error"] == "moved"  # a tablet from before the reopen
+    log = {**LOG, "events": saved(world.refresh())["events"]}
+    assert world.put(log).status_code == 200
     assert saved(world.refresh())["reopened"]
     world.sign_both()
-    assert world.post("submit", {"log": LOG}).json()["status"] == "signed"
+    assert world.post("submit", {"log": log}).json()["status"] == "signed"
     assert len(saved(world.refresh())["reopened"]) == 1
 
 
@@ -126,6 +129,20 @@ def staff_edit(client, world, **changes):
     }
     assert client.post(url, data).status_code == 302
     client.force_login(world.judge)
+
+
+def test_another_team_on_a_run_drops_the_signatures_and_refuses_the_old_page(client):
+    world = JudgedRun(client)
+    world.started()
+    world.sign_both()
+    staff_edit(client, world, team=TeamFactory(league=world.stage.league).pk)
+    assert not RunSignature.objects.filter(run=world.run).exists()
+    for name, body in (("sign", {"role": "judge", "name": "Jo"}), ("advance", {})):
+        assert world.post(name, body).json()["error"] == "reset", name
+    assert world.post("submit", {"log": LOG}).status_code == 409
+    assert world.put(LOG).json()["error"] == "reset"
+    log = saved(world.refresh())
+    assert log["inputs"]["in_exit"] is True and "checks" not in log["start"]  # the entries stay
 
 
 @pytest.mark.parametrize("back", ["reopen", pytest.param("staff", marks=pytest.mark.sweep)])

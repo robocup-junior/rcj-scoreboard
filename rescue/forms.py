@@ -37,6 +37,7 @@ from rescue.models import (
 )
 from rescue.run_writes import (
     CLEARING_STATUSES,
+    change_team,
     clear_no_show,
     is_submitted,
     plan_status,
@@ -472,6 +473,8 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
             set_no_show(self.instance, save=False)  # ``clean`` has already zeroed the score
         else:
             clear_no_show(self.instance)
+        if self.instance.pk and "team" in self.changed_data and not is_submitted(self.instance):
+            change_team(self.instance)
         # The captain signed for the score that stood then; a new one needs their answer again.
         if (
             self.instance.pk

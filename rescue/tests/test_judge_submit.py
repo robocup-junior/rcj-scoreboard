@@ -73,17 +73,23 @@ def test_the_signatures_and_their_rules(client):
     assert (typed["typed"], typed["image_url"]) == (True, None)
     assert RunSignature.objects.filter(run=world.run).count() == 1
 
-    world.post("sign", {**CAPTAIN, "agrees": False, "comment": "Private remark."})
+    world.post("sign", {**CAPTAIN, **world.seen(), "agrees": False, "comment": "Private remark."})
     row = RunSignature.objects.get(run=world.run, role="captain")
     entry = LogEntry.objects.get_for_object(row).get(action=LogEntry.Action.CREATE)
     assert entry.changes["comment"] == ["None", REDACTED]
     assert entry.changes["name"][1] == CAPTAIN["name"]
 
-    disagree = {**CAPTAIN, "agrees": False, "comment": "We lost a point on the ramp."}
+    disagree = {
+        **CAPTAIN,
+        **world.seen(),
+        "agrees": False,
+        "comment": "We lost a point on the ramp.",
+    }
     row = world.post("sign", disagree).json()["signatures"]["captain"]
     assert (row["agrees"], row["comment"]) == (False, "We lost a point on the ramp.")
     cannot = world.post(
-        "sign", {"role": "captain", "name": "Cap", "cannot_sign_reason": "Captain left"}
+        "sign",
+        {"role": "captain", "name": "Cap", "cannot_sign_reason": "Captain left", **world.seen()},
     ).json()["signatures"]["captain"]
     assert (cannot["agrees"], cannot["cannot_sign_reason"], cannot["comment"]) == (
         None,
@@ -181,13 +187,42 @@ def test_submit_needs_both_signatures_then_locks_the_run_with_the_computed_score
     assert world.post("submit", {"log": LOG}).status_code == 409  # a second submit
 
 
+def test_the_captain_signs_only_the_score_the_server_has_and_submit_stores_no_other(client):
+    world = JudgedRun(client)
+    world.started()
+    world.post("sign", JUDGE)
+    read = world.seen()
+    corrected = {**LOG, "inputs": {"in_exit": False}}  # from a second tablet
+    assert world.put(corrected).status_code == 200
+    assert world.post("sign", {**CAPTAIN, **read}).json()["error"] == "score_changed"
+    assert (
+        world.post("sign", CAPTAIN).json()["error"] == "score_changed"
+    )  # says nothing of what it saw
+
+    later = {**LOG, "events": [*LOG["events"], {"seq": 2, "label": "Another tablet"}]}
+    assert world.put(later).status_code == 200  # entries this page has not seen, same score
+    behind = {**CAPTAIN, **world.seen(), "last": LOG["events"][-1]}
+    assert world.post("sign", behind).json()["error"] == "moved"
+
+    assert world.post("sign", {**CAPTAIN, **world.seen()}).status_code == 200
+    rules = rule_set_for(world.stage)  # the exit bonus is edited before Submit
+    for node in rules.definition["nodes"]:
+        if node["id"] == "b_exit.constant":
+            node["settings"]["value"] = "90"
+    rules.save()
+    assert world.seen()["score"] != read["score"]
+    assert world.post("submit", {"log": later}).json()["error"] == "score_changed"
+    assert world.refresh().status == RescueRun.Status.RUNNING
+
+
 def test_a_captain_who_could_not_sign_leaves_the_run_scored_with_the_reason_and_still_locked(
     client,
 ):
     world = JudgedRun(client)
     world.started()
     world.post("sign", {**JUDGE, "image": png_url()})
-    world.post("sign", {"role": "captain", "name": "Cap", "cannot_sign_reason": "Captain left"})
+    cannot = {"role": "captain", "name": "Cap", "cannot_sign_reason": "Captain left"}
+    world.post("sign", {**cannot, **world.seen()})
     assert world.post("submit", {"log": LOG}).json()["status"] == "scored"
     assert world.refresh().status == RescueRun.Status.SCORED
     assert world.put(LOG).json()["error"] == "locked"  # a Scored run with a submit is locked too
@@ -208,8 +243,11 @@ def test_a_maze_run_scores_through_the_same_pages_as_build_values_and_evaluate(c
 
     assert call("post", "advance", {}).status_code == 200
     assert call("put", "draft", log).status_code == 200
-    call("post", "sign", JUDGE)
-    call("post", "sign", CAPTAIN)
+    last = {"last": log["events"][-1]}
+    call("post", "sign", {**JUDGE, **last})
+    shown = call("post", "preview", {"log": log}).json()
+    read = {k: shown[k] for k in ("score", "time_seconds")}
+    call("post", "sign", {**CAPTAIN, **last, **read})
     assert call("post", "submit", {"log": log}).status_code == 200
 
     run.refresh_from_db()
@@ -277,7 +315,7 @@ def test_taking_the_captains_signature_back_voids_it_logs_it_and_the_captain_sig
     assert taken.withdrawn_by == world.judge and "removed" in taken.withdrawn_reason
     assert RunSignature.every.filter(run=world.run, role=captain).count() == 1
     assert not RunSignature.objects.filter(run=world.run, role=captain).exists()
-    world.post("sign", {"role": "captain", "name": "Cap Tain", "agrees": True})
+    world.post("sign", {"role": "captain", "name": "Cap Tain", "agrees": True, **world.seen()})
     assert RunSignature.every.filter(run=world.run, role=captain).count() == 2
     assert RunSignature.objects.filter(run=world.run, role=captain).count() == 1
     with pytest.raises(IntegrityError), transaction.atomic():

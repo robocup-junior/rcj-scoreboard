@@ -77,14 +77,23 @@ class JudgedRun:
         return send(self.client, "put", "draft", self.stage, self.run, log)
 
     def post(self, name, body=None):
+        if name in ("sign", "no_show"):  # like the page: the newest event it knows
+            events = saved(self.refresh())["events"]
+            body = {"last": events[-1] if events else None, **(body or {})}
         return send(self.client, "post", name, self.stage, self.run, body)
 
     def advance(self):
-        return self.post("advance")
+        return self.post("advance", {"generation": saved(self.refresh()).get("generation", 0)})
+
+    def seen(self) -> dict:
+        """The score and time the captain's screen shows for the stored draft, as Sign sends them."""
+        shown = self.post("preview", {"log": saved(self.refresh())}).json()
+        return {"score": shown.get("score"), "time_seconds": shown.get("time_seconds")}
 
     def sign_both(self, **captain):
         self.post("sign", {"role": "judge", "name": "Jo Judge", "image": png_url()})
-        return self.post("sign", {"role": "captain", "name": "Cap Tain", "agrees": True, **captain})
+        body = {"role": "captain", "name": "Cap Tain", "agrees": True, **self.seen(), **captain}
+        return self.post("sign", body)
 
     def started(self, log=None):
         """Advanced, with ``log`` (default :data:`LOG`) saved as the draft."""

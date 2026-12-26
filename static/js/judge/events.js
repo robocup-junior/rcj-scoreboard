@@ -33,7 +33,7 @@
     captain_signed: "The captain has signed, so the latest entries were not saved. Reload to carry on from the saved copy.",
     moved: "Another tablet or tab saved other entries. Reload to carry on from them.",
     not_started: "Staff set this run to Not started, so the last entries were not saved.",
-    reset: "Staff reset this run, so nothing from this page was saved. Reload to start from the run as it is now.",
+    reset: "Staff reset this run or changed its team, so nothing from this page was saved. Reload to start from the run as it is now.",
   };
   const SIGNED_OUT = "Not saved: you are signed out. Sign in again, then reload. Your entries are kept on this tablet.";
   const FINAL = ["locked", "captain_signed", "invalid_log", "moved", "not_started", "reset"]; // the refusals no later try can change

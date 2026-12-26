@@ -87,10 +87,14 @@ def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_s
     assert not page.evaluate("window.field.isConnected")
     expect(field).to_have_value("やま")
     rows = [{"label": f"Row {i}", "value": i} for i in range(1, 13)]
-    reply = {"score": 78, "stored": 120, "breakdown": rows}
-    page.route(PREVIEW, lambda route: route.fulfill(json=reply))
+    shown = judged.seen()  # Sign checks the score and time: only the rows and the note are made up
+
+    def reply(route):
+        route.fulfill(json={**shown, "stored": 120, "breakdown": rows})
+
+    page.route(PREVIEW, reply)
     page.reload()
-    note = "Stored score: 120. Submit replaces it with 78."
+    note = f"Stored score: 120. Submit replaces it with {shown['score']}."
     expect(page.locator(".rj-scorecard")).to_contain_text(note)
     judge_signs(page)
     cap = open_captain(page)
@@ -115,6 +119,11 @@ def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_s
     judge_signs(page)
     cap = open_captain(page)
     captain_agrees(cap)
+    cap.get_by_role("button", name="Cancel").click()  # nothing of the answer is kept
+    cap = open_captain(page)
+    expect(cap.get_by_role("button", name=re.compile("Done"))).to_be_disabled()
+    expect(cap.locator('[data-in="capName"]')).to_have_value("")
+    captain_agrees(cap)
     with sign_request(page) as sent:
         cap.get_by_role("button", name=re.compile("Done")).click()
     assert sent.value.post_data_json["name"] == "Cap Tain"
@@ -137,6 +146,15 @@ def test_judge_and_captain_sign_submit_locks_and_a_locked_run_shows_the_stored_s
     expect(page.get_by_text("Stored result")).to_be_visible()
     assert asked == []
     expect(page.locator(".rj-time", has_text="08:00")).to_be_visible()
+    # a reopened typed score reaches Review without a clock or an entry
+    new_run(judged, None)
+    run = judged.refresh()
+    run.status, run.score = RescueRun.Status.RUNNING, 120
+    run.judge_log = {"v": 2, "hand_scored": True, "start": {"advanced": True}}
+    run.save()
+    page.goto(judge_url("scoring", judged.stage, run))
+    page.get_by_role("link", name=re.compile("Review and sign")).click()
+    expect(page.locator("[data-score]").first).to_have_text("120")
 
 
 #: How the score check fails, and what the captain is told.

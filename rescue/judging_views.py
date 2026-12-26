@@ -6,8 +6,6 @@ Line and Maze runs are judged on the pages of :mod:`rescue.judge`.
 
 from __future__ import annotations
 
-import json
-
 from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
@@ -111,8 +109,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         draft = request.POST
         if "no_show" in draft:
             values = {"Status": "No show"}
-        elif "judge_log_json" in draft:
-            values = {"Judge log": draft["judge_log_json"]}
         else:
             values = {key.title(): draft.get(key) for key in ("score", "minutes", "seconds")}
         return render(
@@ -125,14 +121,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     def _locked_response(self, request, stage, run):
         messages.error(request, "This run is locked and can no longer be judged.")
         return self._judge_redirect(stage, run)
-
-    def _load_payload(self, request):
-        """The posted judge log as a dict, or ``None`` if it is not a JSON object."""
-        try:
-            payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except TypeError, ValueError:
-            return None
-        return payload if isinstance(payload, dict) else None
 
     def _score_with_rules(self, request, stage, run, payload):
         """Score ``run`` with its stage's rule set and save it; a refused payload or a stage

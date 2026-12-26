@@ -498,10 +498,23 @@ def _an_id_with_markup_is_escaped_in_the_flow_and_blocks_tabs(designer):
     page.console_errors.clear()  # the server refuses an id with markup: the preview is a 400
 
 
+def _a_node_put_back_keeps_the_block_it_read(designer):
+    # what Undo after a delete does: the node is added again with its settings
+    block = designer.evaluate(
+        """() => {
+          const doc = { blocks: [{ id: 'a', kind: 'yesno' }, { id: 'b', kind: 'yesno' }], groups: [], flows: {} };
+          const spec = { type: 'src', key: 'answer', block: 'b' };
+          return RCJDesigner.Flow.addNode({ doc, data: {} }, 'run', spec, { id: 'n1', x: 0, y: 0 }).block;
+        }"""
+    )
+    assert block == "b"
+
+
 def test_the_flow_tab_adds_opens_changes_and_deletes_nodes(designer):
     """One designer world for the node pop-up and the palette; ends with markup in an id."""
     stages(
         designer,
+        _a_node_put_back_keeps_the_block_it_read,
         _a_node_is_added_and_wired_in_the_connect_pop_up_and_each_step_is_named_in_undo,
         _a_double_click_opens_the_pop_up_of_a_node_and_apply_changes_it_in_one_undo_step,
         _enter_on_a_selected_node_opens_its_pop_up_and_a_changed_action_redraws_the_form,
