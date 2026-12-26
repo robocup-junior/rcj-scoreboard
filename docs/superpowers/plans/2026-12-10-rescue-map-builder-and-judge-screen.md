@@ -287,4 +287,6 @@ Where earlier rounds disagree, this section wins.
 - **Another team on an unsubmitted run** (Runs page): both signatures are withdrawn, the start checks are cleared and the wipe counter goes up, so an open judge page is refused. The entries stay: a corrected team name must not lose a scored run.
 - **Reopen** adds a server event, so a tablet's unsent entries from before are dropped, not uploaded.
 - **Score rules** are stored when only their ids differ (an action deleted and recreated); the starter's, not yet stored, are not.
+- **Start checks and inspection stay on Advance** (the user's decision): a run that staff set to Running is signed and submitted without them, a staff override on purpose.
+- **Tournament export** (the user's decision): the captain's live answer (`run`, `agrees`, `comment`) is exported; the signature itself (drawn image, typed name) is a personal signature and stays out, as do the reason a captain cannot sign and the judge's row.
 - A reopened or typed score reaches Review from Scoring without starting the clock. A node put back in the flow keeps its block. The designers' 409 names who changed what and opens the newest version in a new tab. The zone stretch ignores passes of the entrance tile after the route has entered the zone.

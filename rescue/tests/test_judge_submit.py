@@ -2,6 +2,9 @@
 path stores."""
 
 import copy
+import json
+from io import BytesIO
+from zipfile import ZipFile
 
 import pytest
 from auditlog.models import LogEntry
@@ -9,6 +12,7 @@ from django.utils import timezone
 
 from core.activity.audit import REDACTED
 from core.rule_graph.evaluate import evaluate
+from core.setup.tournament_export import write_export
 from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.judge import points, signing
 from rescue.judge.models import RunSignature
@@ -213,6 +217,19 @@ def test_the_captain_signs_only_the_score_the_server_has_and_submit_stores_no_ot
     assert world.seen()["score"] != read["score"]
     assert world.post("submit", {"log": later}).json()["error"] == "score_changed"
     assert world.refresh().status == RescueRun.Status.RUNNING
+
+
+def test_the_tournament_export_holds_the_captains_answer_and_no_signature(client):
+    world = JudgedRun(client)
+    world.started()
+    world.sign_both()  # withdrawn by the next answer
+    world.sign_both(agrees=False, comment="A point is missing.", image=png_url())
+    file = BytesIO()
+    write_export(file, world.tournament)
+    with ZipFile(file) as archive:
+        rows = json.loads(archive.read("tournament.json"))
+    [row] = [r["fields"] for r in rows if r["model"] == "rescue.RunSignature"]
+    assert row == {"run": world.run.pk, "agrees": False, "comment": "A point is missing."}
 
 
 def test_a_captain_who_could_not_sign_leaves_the_run_scored_with_the_reason_and_still_locked(

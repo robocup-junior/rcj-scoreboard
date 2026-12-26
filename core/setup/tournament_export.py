@@ -356,6 +356,8 @@ def _localize_images(answers, submission_id, image_paths):
 def _records(tournament, only, image_paths):
     added = _added()
     fields_by_model, _left_out, scopes = catalog()
+    for provider in _providers.values():
+        only = only | getattr(provider, "ONLY", {})  # a sport's row filters
     for label, fields in fields_by_model.items():
         model = apps.get_model(label)
         path = scopes[model]
