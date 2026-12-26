@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Bylaws of {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><span class="cur">Bylaws</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Bylaws</h1>
+    <div class="sub">
+      {% if version %}
+        Version {{ version.number }}, adopted by the Board on {{ version.adopted_on|date:"j M Y" }}.
+      {% else %}
+        The Board has not adopted bylaws of its own yet.
+      {% endif %}
+    </div>
+  </div>
+  <div class="main-head-actions">
+    <button type="button" class="btn" onclick="window.print()">Print</button>
+    {% if can_propose %}
+      <a class="btn btn-primary" href="{% url 'regional:bylaws_propose' region.slug %}">Propose a change</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if not version %}
+  <div class="alert alert-info" role="status">
+    The RoboCup Federation's default settings apply until the Board adopts its own bylaws.
+    The text below is generated from those defaults.
+  </div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">{% if version %}Bylaws in force{% else %}Default bylaws{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% include "regional/_bylaws_text.html" with text=text %}
+  </div>
+</div>
+
+<div class="panel d-print-none">
+  <div class="panel-head">
+    <div class="panel-title">Settings in force</div>
+  </div>
+  <dl class="kv">
+    {% for key, label, value in settings %}
+      <dt>{{ label }}</dt><dd>{{ value }}</dd>
+    {% endfor %}
+  </dl>
+</div>
+
+<div class="panel d-print-none">
+  <div class="panel-head">
+    <div class="panel-title">History <span class="muted">· {{ versions|length }}</span></div>
+  </div>
+  {% if versions %}
+    <table class="table table-sm table-borderless" aria-label="Versions of the bylaws">
+      <thead><tr><th scope="col">Version</th><th scope="col">State</th><th scope="col">Proposed by</th><th scope="col">Proposed on</th><th scope="col">Motion</th><th scope="col">Adopted on</th></tr></thead>
+      <tbody>
+        {% for row in versions %}
+          <tr>
+            <td class="mono">{{ row.number }}</td>
+            <td>
+              {% if row.state == "adopted" %}
+                {% if row.pk == version.pk %}<span class="pill ok">In force</span>{% else %}<span class="pill mute">Replaced</span>{% endif %}
+              {% elif row.state == "proposed" %}
+                <span class="pill accent">{{ row.get_state_display }}</span>
+              {% else %}
+                <span class="pill mute">{{ row.get_state_display }}</span>
+              {% endif %}
+            </td>
+            <td>{{ row.proposer_name }}</td>
+            <td>{{ row.created_at|date:"j M Y" }}</td>
+            <td>{% if row.motion %}<a href="{% url 'regional:election' region.slug row.motion.pk %}">{{ row.motion.title }}</a>{% else %}<span class="muted">None</span>{% endif %}</td>
+            <td>{% if row.adopted_on %}{{ row.adopted_on|date:"j M Y" }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="panel-empty">No version has been proposed yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

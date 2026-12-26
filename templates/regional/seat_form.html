@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Add a Major member by hand · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span><a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a><span class="sep">/</span><a href="{% url 'regional:committee' region.slug %}">Board</a><span class="sep">/</span><span class="cur">Add a Major member</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · board</div>
+    <h1>Add a Major member by hand</h1>
+    <div class="sub">
+      Major teams are not on this site, so their league representatives and other Major
+      Board members cannot be elected here: enter them once the Major teams have chosen them.
+      Junior league representatives and both chairs are elected and cannot be entered here.
+      Under the bylaws in force a league representative serves
+      {{ rep_term_years }} year{{ rep_term_years|pluralize }}.
+    </div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "_error_summary.html" %}
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Add to the board</button>
+      <a href="{% url 'regional:committee' region.slug %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

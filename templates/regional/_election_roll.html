@@ -1,0 +1,41 @@
+{# The roll of keys with the name of each vote; expects ``roll``, ``without_key``, ``min_ring`` and ``election``. Only for people who take part in the region. #}
+<div class="panel" id="roll">
+  <div class="panel-head">
+    <div class="panel-title">Roll of keys <span class="muted">· {{ roll|length }}</span></div>
+  </div>
+  <div class="panel-body">
+    Every vote's key, in the order the keys were entered. A ballot proves that it comes from one
+    of these keys and from no other. A key that was replaced stays on the list and is marked,
+    so everybody can see whose key was issued a second time.
+    {% if not election.is_closed %}
+      Ballots are taken once {{ min_ring }} key{{ min_ring|pluralize }} {{ min_ring|pluralize:"is,are" }} on the roll.
+    {% endif %}
+  </div>
+  {% if roll %}
+    <table class="table table-sm table-borderless" aria-label="Roll of keys">
+      <thead><tr><th scope="col">Position</th><th scope="col">Vote</th><th scope="col">Key</th><th scope="col">Entered</th><th scope="col">Note</th></tr></thead>
+      <tbody>
+        {% for entry in roll %}
+          <tr>
+            <td class="mono">{{ entry.seq }}</td>
+            <td>{{ entry.voter_name }}</td>
+            <td class="mono" title="{{ entry.public_key }}">{{ entry.public_key|slice:":16" }}…</td>
+            <td>{{ entry.created_at|date:"j M Y, H:i" }} UTC</td>
+            <td>
+              {% if entry.reissued %}<span class="pill warn">Second key</span>{% endif %}
+              {% if entry.revoked_seq %}<span class="pill mute">Replaced at position {{ entry.revoked_seq }}</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="panel-empty">No key has been entered yet.</div>
+  {% endif %}
+  {% if without_key and not election.is_closed %}
+    <div class="panel-body">
+      <span class="muted">No key yet:</span> {{ without_key|join:", " }}.
+      A vote gets its key when the person who casts it first opens this page.
+    </div>
+  {% endif %}
+</div>

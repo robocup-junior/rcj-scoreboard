@@ -1,0 +1,2 @@
+{# The crumbs of a page under one region. Expects ``region`` and ``page`` (the last crumb). The region is plain text for a visitor who may not open its page yet. #}
+<a href="/">Home</a><span class="sep">/</span><a href="{% url 'regional:index' %}">Regions</a><span class="sep">/</span>{% if standing and not standing.participant and not region.is_public %}<span>{{ region.name }}</span>{% else %}<a href="{% url 'regional:region' region.slug %}">{{ region.name }}</a>{% endif %}<span class="sep">/</span><span class="cur">{{ page }}</span>

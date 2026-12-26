@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Review · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Review" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Review the region</h1>
+    <div class="meta-row">
+      {% include "regional/_founding_state.html" %}
+      {% if region.reviewed_at %}<span>Last decided {{ region.reviewed_at|date:"j M Y H:i" }} UTC</span>{% endif %}
+    </div>
+    <div class="sub">
+      Read the proposal and judge whether it is credible: real people, real institutions,
+      at least one real team. Letting the region in allows it to hold elections.
+    </div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">The proposal</div></div>
+    <div class="panel-body">{% include "regional/_founding_answers.html" %}</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Founders</div></div>
+    <table class="table table-sm table-borderless" aria-label="Founders">
+      <thead><tr><th scope="col">Person</th><th scope="col">Bio</th><th scope="col">Contact</th><th scope="col">Account</th><th scope="col">Founder</th></tr></thead>
+      <tbody>
+        {% for member in people %}
+          <tr>
+            <td><div class="fw-semibold">{{ member.name }}</div><div class="muted">{{ member.affiliation }}</div></td>
+            <td>{{ member.bio|linebreaksbr }}</td>
+            <td>{{ member.contact }}</td>
+            <td>{{ member.user.email }}</td>
+            <td><span class="pill {% if member.is_founder %}ok{% else %}warn{% endif %}">{{ member.get_founder_display }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% for institution in institutions %}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">{{ institution.name }} <span class="muted">· {{ institution.get_kind_display }} · {{ institution.country_name }}</span></div>
+        {% if institution.confirmed_at %}
+          <span class="pill ok">Confirmed {{ institution.confirmed_at|date:"j M Y" }}</span>
+        {% else %}
+          <form method="post" action="{% url 'regional:institution_confirm' region.slug institution.pk %}" class="d-inline">{% csrf_token %}<input type="hidden" name="token" value="{{ institution.token }}"><button type="submit" class="btn btn-sm btn-outline-secondary">Confirm the institution</button></form>
+        {% endif %}
+      </div>
+      <div class="panel-body">
+        <dl class="kv">
+          <dt>Account</dt><dd>{{ institution.account.email }}</dd>
+          {% if institution.website %}<dt>Website</dt><dd><a href="{{ institution.website }}" rel="noopener">{{ institution.website }}</a></dd>{% endif %}
+          <dt>Letter of intent</dt><dd>{% include "regional/_founding_letter.html" %}</dd>
+          {% if institution.letter_signed_at %}
+            <dt>Leagues</dt><dd>{{ institution.letter_league_names|join:", " }}</dd>
+            <dt>Resources</dt><dd>{{ institution.letter_resources|linebreaksbr }}</dd>
+            <dt>Roadmap</dt><dd>{{ institution.letter_roadmap|linebreaksbr }}</dd>
+          {% endif %}
+        </dl>
+      </div>
+    </div>
+  {% empty %}
+    <div class="panel"><div class="panel-empty">No institution is registered.</div></div>
+  {% endfor %}
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Teams <span class="muted">· {{ teams|length }}</span></div></div>
+    {% if teams %}
+      {% include "regional/_founding_teams.html" with insider=True %}
+    {% else %}
+      <div class="panel-empty">No team is registered.</div>
+    {% endif %}
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">Decision</div></div>
+    <div class="panel-body">
+      {% if missing %}
+        <p>Still missing before the region can be let in:</p>
+        <ul>{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% endif %}
+      <form method="post" novalidate style="max-width:720px">
+        {% csrf_token %}{{ form.token }}
+        {% include "_error_summary.html" %}
+        {% for field in form %}{% if field.name != "token" %}
+          {% include "tournament/_form_field.html" with field=field %}
+        {% endif %}{% endfor %}
+        <div class="d-flex gap-2">
+          {% if region.state == "admitted" %}
+            <button type="submit" name="action" value="accredit" class="btn btn-primary">Record the accreditation</button>
+          {% elif region.state != "accredited" %}
+            <button type="submit" name="action" value="admit" class="btn btn-primary">Let the region in</button>
+          {% endif %}
+          {% if region.state == "founding" or region.state == "admitted" %}
+            <button type="submit" name="action" value="decline" class="btn btn-outline-danger">Decline</button>
+          {% endif %}
+          <a href="{% url 'regional:region' region.slug %}" class="btn btn-outline-secondary">Back to the region</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

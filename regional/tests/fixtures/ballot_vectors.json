@@ -1,0 +1,107 @@
+{
+  "made_with": "static/js/regional_ballot.js, @noble/curves 1.9.7",
+  "election": "3b0e8a52-6d1f-4c77-9a40-5f2d8c1e7b96",
+  "base": "20d078f91bbacd3d9c811a9fab96315b6ab5cde83146d87fbe64c3b24146db4d",
+  "keys": [
+    {
+      "secret": "26a4663bae6db8a1840fd377d4df6c7d8beba3363314772a85e8ae55be1cad06",
+      "public": "a2333659e103cfdd0a3d974e7e4666ef1638d45eeee126325114b343e3fb7003",
+      "tag": "72ce689ca83e115e28c32ee35d202aa71ba0187f7f7391405f8b229ce472730c"
+    },
+    {
+      "secret": "da6cbdbcff89eb8120f6c029bba972fdd114fd83d61b4c6924127e423ee18d02",
+      "public": "f2865eb23569dc79fada4c5b48c48b8e39035ead00192e96fe8c770c46c33f3d",
+      "tag": "122f6659c4323e2440c9e095eccba4f882c0e04bd1ece3b4ddbc696e9295607f"
+    },
+    {
+      "secret": "66ad39d2c7ddbd9fa1a267be20ee1c6b3ece3e7a743be0de2c69411b3d47c70a",
+      "public": "b0a9818fc2d3ff843ca6efe8f5fb0b827659767d5f6a95f4801a5f442d84cd6c",
+      "tag": "364d640625dfbf19035a16e5af059edebec975547539c60c04b36f9fa86d6214"
+    },
+    {
+      "secret": "350ac7224b41114a1c31f18bd53d58e50bedf9b6d2d867fba13d9ed0bb0eb00c",
+      "public": "92432edb0ce689a291ced2fb899df87139810a61e9d18a887a742eff22c50b3d",
+      "tag": "2854f4c7809baaa0afea28293dc955f91dc27052247aceb527e4ab3106644414"
+    }
+  ],
+  "cases": [
+    {
+      "ring": [
+        "a2333659e103cfdd0a3d974e7e4666ef1638d45eeee126325114b343e3fb7003"
+      ],
+      "ring_digest": "2819d3e9297ba321acdcaae537987ccdc8b664c766173dec58e493370ae7916f6f9f41fdf4bc62501a7409c2089235c9d0d98f0be856c96a6c31cb447185cbbd",
+      "index": 0,
+      "option": 7,
+      "roll_seq": 1,
+      "signature": {
+        "tag": "72ce689ca83e115e28c32ee35d202aa71ba0187f7f7391405f8b229ce472730c",
+        "c0": "813b76488f18e18db45d2669b415ca5d9dded13b09fe00395c300837610af80a",
+        "s": [
+          "e87cf9f84e10efa74b30d7564b9159bc1b8dbb890faa1819ef9ea3c530f72b0a"
+        ]
+      }
+    },
+    {
+      "ring": [
+        "a2333659e103cfdd0a3d974e7e4666ef1638d45eeee126325114b343e3fb7003",
+        "f2865eb23569dc79fada4c5b48c48b8e39035ead00192e96fe8c770c46c33f3d",
+        "b0a9818fc2d3ff843ca6efe8f5fb0b827659767d5f6a95f4801a5f442d84cd6c"
+      ],
+      "ring_digest": "93bd998293014041333948e89784bcbc7491dd3be5e4fa1becbbb75835bdcf36acbc61d1de1452ee23a5fd5720981130d9fd96e4f18f83a170fa1544bd4aa533",
+      "index": 0,
+      "option": 7,
+      "roll_seq": 3,
+      "signature": {
+        "tag": "72ce689ca83e115e28c32ee35d202aa71ba0187f7f7391405f8b229ce472730c",
+        "c0": "3b3d08086d69446d3f72c3ce7989bbdcf31f39b40b1044816373271f668ca709",
+        "s": [
+          "3802f92498c5693c8f49abd68ca1113e4b23b007f61b58aadff14003d03b1604",
+          "9ccf050df06aa801084bb81b9095f673630793ed83c77b25e2c75a310c7ff90e",
+          "4948e2f5d83db01c9cad4fee723d6e42f95f50db136588dc51a473e62793a402"
+        ]
+      }
+    },
+    {
+      "ring": [
+        "a2333659e103cfdd0a3d974e7e4666ef1638d45eeee126325114b343e3fb7003",
+        "f2865eb23569dc79fada4c5b48c48b8e39035ead00192e96fe8c770c46c33f3d",
+        "b0a9818fc2d3ff843ca6efe8f5fb0b827659767d5f6a95f4801a5f442d84cd6c"
+      ],
+      "ring_digest": "93bd998293014041333948e89784bcbc7491dd3be5e4fa1becbbb75835bdcf36acbc61d1de1452ee23a5fd5720981130d9fd96e4f18f83a170fa1544bd4aa533",
+      "index": 2,
+      "option": 8,
+      "roll_seq": 3,
+      "signature": {
+        "tag": "364d640625dfbf19035a16e5af059edebec975547539c60c04b36f9fa86d6214",
+        "c0": "bc38d94133d1ca6a0640452b8d9b00d9ae6755eebe34065e3de1f1136b0f6e0a",
+        "s": [
+          "4e1aea359942cbe0e294550a41ddf68e33e1dcc29a0ed2c390060ff6d5071a04",
+          "3640a69127cfdea4c1def27cc53cdf47eb4bd01dd389cd8262c47d169fefb707",
+          "10970b18512bd5d24257b644357574a8b34055862d1ee9ef0ed88899dcdb7301"
+        ]
+      }
+    },
+    {
+      "ring": [
+        "a2333659e103cfdd0a3d974e7e4666ef1638d45eeee126325114b343e3fb7003",
+        "f2865eb23569dc79fada4c5b48c48b8e39035ead00192e96fe8c770c46c33f3d",
+        "b0a9818fc2d3ff843ca6efe8f5fb0b827659767d5f6a95f4801a5f442d84cd6c",
+        "92432edb0ce689a291ced2fb899df87139810a61e9d18a887a742eff22c50b3d"
+      ],
+      "ring_digest": "1c37150cbe26ee936abc16f3a6458ce585d3ee9c10b380f30ea6810ada02e6dabdd5f1289a1aa543f2248770168bbd439e42029b8ca614416d1b00cf2204ca7e",
+      "index": 1,
+      "option": 12345,
+      "roll_seq": 9,
+      "signature": {
+        "tag": "122f6659c4323e2440c9e095eccba4f882c0e04bd1ece3b4ddbc696e9295607f",
+        "c0": "1404eadd368488a6a00d92b5f4088a4580d9b57f514d9ba172ce4475a15ca50c",
+        "s": [
+          "67446d58812dc8e351b2c34f4842dc5e306791a3c08b8999a075c18466985408",
+          "dcfe9980b3f427e60abeac3c12421c8b82610603659b614d35e9739c089f900d",
+          "8fa06569c70927f401ffb574dc4246a025d2a5d4b8a75c4073afaf446320d90c",
+          "8f3f9dda97f19b2b6edfb3874af6a487a8a64e1eb4f5f6d09868e4e89625fd07"
+        ]
+      }
+    }
+  ]
+}

@@ -37,12 +37,15 @@ from core.tests.access_matrix_declarations import (
     CAPABILITIES,
     EXCEPTIONS,
     G_API_TOKEN,
+    G_BALLOT_BOX,
     G_DEBUG_MEDIA,
     G_DJANGO_ADMIN,
     G_JOIN_CODE,
     G_LOGOUT,
     G_PUBLIC,
     G_REGION_ADMIN,
+    G_REGION_PEOPLE,
+    G_REGION_PUBLIC,
     G_REQUEST_DECIDER,
     G_SIGNED_IN,
     G_SITE_ADMIN,
@@ -409,6 +412,8 @@ def _global_kwargs(route: Route, world: World) -> dict:
         "app_label": "core",
         "url": "nothing-here/",
         "league": "line",  # the league of a new site element type
+        "slug": "no-such-region",
+        "uid": "00000000-0000-0000-0000-000000000000",  # no election has it
     }
     values["team_pk"] = world.team[SOCCER].pk
     if route.name == "core:ical_feed":
@@ -433,11 +438,16 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
         return Outcome.ALLOW if caller.site_admin and not caller.anonymous else Outcome.LOGIN
     if kind == G_LOGOUT:
         return Outcome.LOGIN if method == "post" else Outcome.ALLOW
+    if kind == G_REGION_PUBLIC:
+        return Outcome.NOT_FOUND
+    if kind == G_BALLOT_BOX:
+        taken = "post" if route.name == "regional:ballot_cast" else "get"
+        return Outcome.NOT_FOUND if method == taken else Outcome.ALLOW  # the other is a 405
     if caller.anonymous:
         return Outcome.LOGIN
     if kind == G_SIGNED_IN:
         return Outcome.ALLOW
-    if kind == G_REQUEST_DECIDER:
+    if kind in (G_REQUEST_DECIDER, G_REGION_PEOPLE):
         return Outcome.NOT_FOUND
     if kind == G_JOIN_CODE:
         return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee

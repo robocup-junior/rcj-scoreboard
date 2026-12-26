@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Edit · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Edit" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }}</div>
+    <h1>Edit the region</h1>
+    <div class="sub">What the region is and the five answers the reviewers and the Federation read.</div>
+  </div>
+</div>
+
+{% url 'regional:region' region.slug as cancel_url %}
+{% include "regional/_founding_form.html" with submit_label="Save" %}
+{% endblock %}

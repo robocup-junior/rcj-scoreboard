@@ -48,6 +48,7 @@ urlpatterns = [
             *rescue_public_urls.NAMESPACES.items(),
         )
     ),
+    path("regions/", include("regional.urls")),
     path("", include("core.urls")),
     path("r/<str:token>/", RefereeAppLandingView.as_view(), name="referee_app_link"),
     path(".well-known/assetlinks.json", android_assetlinks, name="android_assetlinks"),

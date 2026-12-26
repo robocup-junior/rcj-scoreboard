@@ -17,12 +17,15 @@ from typing import TYPE_CHECKING
 from core.tests.access_matrix_declarations.general import HUB_SPORTS as HUB_SPORTS
 from core.tests.access_matrix_declarations.general import VIEW_AS_TEAM_CAPS as VIEW_AS_TEAM_CAPS
 from core.tests.access_matrix_declarations.vocabulary import G_API_TOKEN as G_API_TOKEN
+from core.tests.access_matrix_declarations.vocabulary import G_BALLOT_BOX as G_BALLOT_BOX
 from core.tests.access_matrix_declarations.vocabulary import G_DEBUG_MEDIA as G_DEBUG_MEDIA
 from core.tests.access_matrix_declarations.vocabulary import G_DJANGO_ADMIN as G_DJANGO_ADMIN
 from core.tests.access_matrix_declarations.vocabulary import G_JOIN_CODE as G_JOIN_CODE
 from core.tests.access_matrix_declarations.vocabulary import G_LOGOUT as G_LOGOUT
 from core.tests.access_matrix_declarations.vocabulary import G_PUBLIC as G_PUBLIC
 from core.tests.access_matrix_declarations.vocabulary import G_REGION_ADMIN as G_REGION_ADMIN
+from core.tests.access_matrix_declarations.vocabulary import G_REGION_PEOPLE as G_REGION_PEOPLE
+from core.tests.access_matrix_declarations.vocabulary import G_REGION_PUBLIC as G_REGION_PUBLIC
 from core.tests.access_matrix_declarations.vocabulary import (
     G_REQUEST_DECIDER as G_REQUEST_DECIDER,
 )

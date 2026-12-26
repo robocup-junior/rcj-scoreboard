@@ -108,5 +108,11 @@
       <a href="{% url 'core:organizer_request_create' %}">Request one</a>{% if has_organizer_requests %} · <a href="{% url 'core:organizer_request_list' %}">Your requests</a>{% endif %}
     </p>
   {% endif %}
+  {% if request.user.is_authenticated %}
+    <p class="home-footnote">
+      Founding a regional committee?
+      <a href="{% url 'regional:index' %}">See the regions</a>
+    </p>
+  {% endif %}
 </div>
 {% endblock %}

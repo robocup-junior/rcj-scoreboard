@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Letter of intent · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Letter of intent" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ institution.name }}</div>
+    <h1>Sign the letter of intent</h1>
+    <div class="sub">
+      The Federation asks every institution behind a new region for a letter of intent. You
+      write it here and sign it with your name; no paper is needed.
+    </div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title">What signing means</div></div>
+    <div class="panel-body">
+      <p>
+        By signing, {{ institution.name }} states its intent to take part in {{ region.name }}
+        in the leagues picked below, to commit the resources named and to follow the roadmap
+        given. The founders, the site admins and the Federation read the letter. It is a
+        statement of intent, not a contract.
+      </p>
+      {% if institution.letter_signed_at %}
+        <p class="mb-0">
+          Signed on {{ institution.letter_signed_at|date:"j M Y H:i" }} UTC by
+          {{ institution.letter_signed_name }}. Signing again replaces that letter.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% url 'regional:region' region.slug as cancel_url %}
+{% include "regional/_founding_form.html" with submit_label="Sign the letter" %}
+{% endblock %}

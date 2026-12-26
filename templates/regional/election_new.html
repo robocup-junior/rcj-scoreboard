@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Call a vote · {{ region.name }} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  {% include "regional/_founding_crumbs.html" with page="Call a vote" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <div class="eyebrow">{{ region.name }} · regional committee</div>
+    <h1>Call a vote</h1>
+    <div class="sub">
+      A vote is announced first, so that candidates can come forward and voters can enter their
+      keys. You open the voting when you are ready, and you close it to count. Terms come from
+      the bylaws in force.
+    </div>
+  </div>
+</div>
+
+<div class="page" style="max-width:720px">
+  <form method="post" novalidate>
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    {% for field in form %}
+      {% include "tournament/_form_field.html" with field=field %}
+    {% endfor %}
+
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Announce</button>
+      <a href="{% url 'regional:region' region.slug %}" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

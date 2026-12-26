@@ -115,6 +115,17 @@ Log in as `demo-host@example.org` through the magic link (it prints to the conso
 It refuses to run with `DEBUG` off unless you pass `--force`, and `--reset` only
 ever deletes a tournament that `seed_demo` itself created.
 
+`seed_regional_demo` builds two invented regions for the regional committee prototype
+(`/regions/`): Lantern Coast, let in, with institutions, teams, a counted election, one whose
+result does not stand and one open for voting; and Marble Valley, still being founded. It only
+runs with `DEBUG` on.
+
+```sh
+uv run python manage.py seed_regional_demo          # create; refuses when they are there already
+uv run python manage.py seed_regional_demo --reset  # delete the two regions and rebuild
+uv run python manage.py seed_regional_demo --vote   # the invented voters vote in what is open
+```
+
 For the separate onboarding walkthrough dataset (accounts, volunteer and organizer
 requests, and a tournament still being set up), run `uv run python manage.py
 seed_onboarding_demo`. It only runs with `DEBUG` on; the demo accounts use the

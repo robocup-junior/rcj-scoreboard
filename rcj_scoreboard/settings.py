@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "documents.apps.DocumentsConfig",
     "inspection.apps.InspectionConfig",
     "interviews.apps.InterviewsConfig",
+    "regional.apps.RegionalConfig",
 ]
 
 MIDDLEWARE = [
