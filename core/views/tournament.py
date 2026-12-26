@@ -4,7 +4,7 @@ from datetime import datetime
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -257,8 +257,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             ctx["wizard_open"] = wizard.open_count(self.tournament)
             # Hosts decide on the Volunteer applications page (with the roles to give); the
             # dashboard only says how many wait.
+            # Changed applications are to-dos of their own.
             ctx["applications_waiting"] = decidable_count(
-                self.request.user, self.tournament.slug, self.staff
+                self.request.user, self.tournament.slug, self.staff, where=Q(status__in=WAITING)
             )
         elif self.request.user.is_authenticated:
             # Committees and other volunteers who may decide requests see them here, with the
@@ -284,9 +285,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             ctx["team_total"] = sum(todo_ctx.team_counts.values())
             # The volunteer to-dos the box's applications line already counts.
             said_above = ()
-            if ctx.get("applications_waiting"):
-                said_above = ("applications", "held", "changes")
-            elif ctx.get("decidable_requests"):
+            if ctx.get("applications_waiting") or ctx.get("decidable_requests"):
                 said_above = ("applications", "held")
             ctx.update(
                 timeline_context(

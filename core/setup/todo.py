@@ -99,6 +99,9 @@ class TodoItem:
     #: application wishes for), in tournament order, every league of ``sports`` included.
     #: ``league`` stays None, so who sees, does and dismisses it is unchanged.
     leagues: tuple[League, ...] = field(default=(), compare=False, repr=False)
+    #: The sport of an item of no league that only that sport's staff can do ("No interviewers
+    #: for soccer"): ``cap`` is asked there. None: in any sport.
+    cap_sport: str | None = field(default=None, compare=False, repr=False)
     #: The sports such an item names without one of their leagues (a Referee wish: soccer).
     sports: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
@@ -159,7 +162,7 @@ class TodoItem:
         return Urgency.BEFORE_EVENT
 
     def actionable_by(self, staff) -> bool:
-        return self.cap is None or self.cap in staff.caps(self.league)
+        return self.cap is None or self.cap in staff.caps(self.league, self.cap_sport)
 
 
 @dataclass
@@ -347,11 +350,15 @@ def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:
     """What ``staff`` sees: what they can do, plus (muted, "Ask a host") the rest for people
     who run the league. A scorekeeper sees only their own items."""
     items = list(items)
-    return [item for item in items if item.actionable_by(staff) or _coordinates(staff, item.league)]
+    return [
+        item
+        for item in items
+        if item.actionable_by(staff) or _coordinates(staff, item.league, item.cap_sport)
+    ]
 
 
-def _coordinates(staff, league) -> bool:
-    caps = staff.caps(league)
+def _coordinates(staff, league, sport) -> bool:
+    caps = staff.caps(league, sport)
     return Cap.LEAGUE_CONFIGURE in caps or Cap.SCHEDULE_EDIT in caps
 
 

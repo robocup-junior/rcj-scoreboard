@@ -35,14 +35,7 @@ def timeline_context(
         "phase_chip": chip,
         "progress_title": PROGRESS_TITLES[phase],
         "as_of": now.astimezone(tournament_tz(tournament)),
-        "rings": rings(
-            tournament,
-            phase=phase,
-            staff=staff,
-            leagues=leagues,
-            team_counts=todo_ctx.team_counts,
-            now=now,
-        ),
+        "rings": rings(tournament, phase=phase, staff=staff, todo_ctx=todo_ctx),
         "needs": needs_you(
             todos,
             staff=staff,
@@ -62,5 +55,5 @@ def timeline_context(
         )
     else:
         ctx["digest"] = digest(tournament)
-        ctx["podiums"] = podiums(leagues)
+        ctx["podiums"] = podiums(todo_ctx)
     return ctx

@@ -81,9 +81,13 @@ def test_choose_leagues_lists_leagues_in_order_with_their_controls(
     tournament = public_tournament
     leagues_url = _leagues_url(tournament)
     host = client_for("host")
-    assert host.get(reverse("tournament:league_list", kwargs={"slug": tournament.slug})).url == (
-        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    # The list's address (and the Leagues crumb) lead to where the caller finds leagues.
+    listed = reverse("tournament:league_list", kwargs={"slug": tournament.slug})
+    assert host.get(listed).url == leagues_url
+    assert client_for("soccer.committee").get(listed).url == reverse(
+        "tournament:dashboard", kwargs={"slug": tournament.slug}
     )
+    host = client_for("host")
 
     TeamFactory(league=league)
     free = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision", order=1000)

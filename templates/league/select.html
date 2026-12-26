@@ -10,11 +10,14 @@
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Choose leagues</span>{% endblock %}
 
 {% block tournament_content %}
+{# Outside the wizard, Add league comes back to this list. #}
+{% url 'tournament:league_create' slug=tournament.slug as add_url %}
+{% url 'tournament:league_select' slug=tournament.slug as here %}
 
 <h2 class="h4 mb-2">Choose leagues</h2>
 <p class="small text-muted mb-2">
   The list below is the catalog of standard RoboCupJunior leagues. Your tournament runs a league under
-  another name, or one that is not listed? Add it with <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Add league</a>
+  another name, or one that is not listed? Add it with <a href="{{ add_url }}{% if not wizard_mode %}?next={{ here|urlencode }}{% endif %}">Add league</a>
   and give it the name you use; it then appears under &ldquo;{% if wizard_mode %}Your own leagues{% else %}Your leagues{% endif %}&rdquo;.
 </p>
 {% if wizard_mode %}
@@ -75,7 +78,7 @@
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:dashboard' slug=tournament.slug %}">Cancel</a>
     <a class="btn btn-outline-secondary ms-auto"
-       href="{% url 'tournament:league_create' slug=tournament.slug %}">Add league</a>
+       href="{{ add_url }}{% if not wizard_mode %}?next={{ here|urlencode }}{% endif %}">Add league</a>
   </div>
 </form>
 {% endblock %}

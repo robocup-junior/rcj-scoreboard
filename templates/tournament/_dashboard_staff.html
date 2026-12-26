@@ -5,6 +5,8 @@
   switch. Which moment shows (before, during, after): core.dashboard.context.
 {% endcomment %}
 <div class="dash-col">
+  {# Above the grid, so it is there with no ring too: nothing on the page updates by itself. #}
+  <p class="dash-note">Counts as of the last reload, {{ as_of|date:"D j M H:i T" }}.</p>
   <div class="dash-timeline"><div class="dash-grid">
     {% if rings %}{% include "tournament/_dashboard_progress.html" %}{% endif %}
     {% include "tournament/_dashboard_needs.html" %}

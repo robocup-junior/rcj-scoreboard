@@ -3,7 +3,6 @@
 {% endcomment %}
 <div class="dash-progress">
   {% card title=progress_title id="progress" heading=2 flush=True %}
-    <p class="dash-note">Counts as of the last reload, {{ as_of|date:"D j M H:i T" }}.</p>
     <ul class="dash-rings">
       {% for ring in rings %}
         <li>

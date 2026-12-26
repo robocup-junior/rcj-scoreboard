@@ -4,7 +4,7 @@
   <div class="dash-hour">
     <span class="dash-hour-label mono">{{ band.hour }}</span>
     {% if band.empty %}
-      <span class="dash-nothing">Nothing planned</span>
+      <span class="dash-nothing">Nothing planned{% if band.until %} until {{ band.until }}{% endif %}</span>
     {% else %}
       {% for cell in band.cells %}
         {% if cell.items %}

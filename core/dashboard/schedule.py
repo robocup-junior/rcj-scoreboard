@@ -87,8 +87,12 @@ def day_view(tournament, *, requested: str, now) -> dict:
                     bands.append({"hour": "", "cells": cell_row(coming)})
                 continue
             found = cells[hour, True] + cells[hour, False]
-            band = {"hour": label, "cells": cell_row(found), "empty": not found}
-            (past if current is not None and hour < current else bands).append(band)
+            into = past if current is not None and hour < current else bands
+            if not found and into and into[-1].get("empty"):
+                # A run of empty hours is one row.
+                into[-1]["until"] = hhmm((hour + 1) * 60)
+                continue
+            into.append({"hour": label, "cells": cell_row(found), "empty": not found})
     return {
         "days": [{"date": d, "selected": d == day, "today": d == today} for d in days],
         "day": day,

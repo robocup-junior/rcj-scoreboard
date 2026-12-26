@@ -48,6 +48,8 @@ class _Scope:
     leagues: list
     team_counts: dict
     now: object
+    #: The to-do list's loaded rows, so nothing is judged twice in a request.
+    data: dict
     phase: str  # ``core.web.landing.tournament_status``: "upcoming", "live" or "past"
 
     def held(self, *caps, sports=None) -> list:
@@ -67,16 +69,24 @@ class _Scope:
         return self.now.astimezone(tournament_tz(self.tournament)).date()
 
 
-def rings(tournament, *, phase, staff, leagues, team_counts, now) -> list[Ring]:
-    scope = _Scope(tournament, staff, leagues, team_counts, now, phase)
+def rings(tournament, *, phase, staff, todo_ctx) -> list[Ring]:
+    scope = _Scope(
+        tournament,
+        staff,
+        todo_ctx.leagues,
+        todo_ctx.team_counts,
+        todo_ctx.now,
+        todo_ctx.data,
+        phase,
+    )
     if phase == "upcoming":
         found = [_setup(scope), _documents_in(scope), _volunteers(scope), _teams(scope)]
     elif phase == "live":
         found = [_inspection(scope), _reviews(scope), _interviews(scope), _matches(scope)]
         found.append(_runs(scope))
     else:
-        found = [_matches(scope), _runs(scope), _interviews(scope), _inspection(scope)]
-        found.append(_reviews(scope))
+        # No inspection: a daily check has no honest total for the whole tournament.
+        found = [_matches(scope), _runs(scope), _interviews(scope), _reviews(scope)]
     return [ring for ring in found if ring is not None and (ring.total != 0 or ring.done)]
 
 
@@ -181,14 +191,18 @@ def _interviews(scope) -> Ring | None:
 
 
 def _inspection(scope) -> Ring | None:
-    """Teams with every inspection point passed, as the Inspection page judges them: today, or
-    on the last day once the tournament is over."""
+    """Teams with every inspection point passed today, as the Inspection page judges them."""
     leagues = scope.held(*HUB_CAPS, sports=HUB_SPORTS)
     if not leagues:
         return None
-    day = scope.tournament.end_date if scope.phase == "past" else None
+    # The to-do list has already judged the leagues with a "before each" point.
+    judged, found = scope.data.get("inspection_rows", (frozenset(), []))
+    wanted = {league.pk for league in leagues}
+    rows = [row for row in found if row.league.pk in wanted]
+    rest = [league for league in leagues if league.pk not in judged]
+    rows += inspection_rows(scope.tournament, rest, now=scope.now)
     cleared: dict[int, bool] = {}
-    for row in inspection_rows(scope.tournament, leagues, day=day, now=scope.now):
+    for row in rows:
         cleared[row.team.pk] = cleared.get(row.team.pk, True) and row.status == "ok"
     done, total = sum(cleared.values()), len(cleared)
     left = total - done

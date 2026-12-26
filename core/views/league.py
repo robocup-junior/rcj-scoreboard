@@ -116,7 +116,9 @@ class _LeagueOrderMixin:
 
 class LeagueListRedirect(PublicOrMemberMixin, View):
     def get(self, request, **kwargs):
-        return redirect("tournament:dashboard", slug=self.tournament.slug)
+        manages = Cap.TOURNAMENT_LEAGUES_MANAGE in self.staff.caps()
+        page = "tournament:league_select" if manages else "tournament:dashboard"
+        return redirect(page, slug=self.tournament.slug)
 
 
 def managed_leagues(tournament):
@@ -835,8 +837,10 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         own = {league.pk for league in custom}
         for league in leagues:
             league.custom = league.pk in own
-        if wizard_mode:  # the picker shows the catalog ones
-            leagues = [league for league in leagues if league.custom]
+        if wizard_mode:
+            # The picker changes the catalog leagues it can tick; the rest are managed here.
+            locked = {row.league.pk for row in rows if row.league and not row.entry.selectable}
+            leagues = [league for league in leagues if league.custom or league.pk in locked]
         return super().get_context_data(
             rows=rows,
             leagues=leagues,
