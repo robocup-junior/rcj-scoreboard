@@ -20,6 +20,7 @@ from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
     StageFactory,
+    StageRoundFactory,
     TeamFactory,
     make_applicant,
     make_event_block,
@@ -250,8 +251,11 @@ def test_podiums_show_shared_places_only_once_the_ranking_is_published(host_clie
     tournament = league.tournament
     _dates(tournament, -3, -2)
     LeagueInspectionFactory(league=league)
-    stage = StageFactory(league=league)
-    match = report_match(MatchFactory(stage=stage), 1, 1)
+    # Swiss rounds never paired do not hold the podium back: the public ranking shows too.
+    stage = StageFactory(league=league, stage_type="swiss")
+    match = report_match(
+        MatchFactory(stage=stage, stage_round=StageRoundFactory(stage=stage, index=1)), 1, 1
+    )
     for team in (match.home_team, match.away_team):
         StageEntryFactory(stage=stage, team=team)
 

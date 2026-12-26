@@ -15,6 +15,10 @@
 {% url 'tournament:league_select' slug=tournament.slug as here %}
 
 <h2 class="h4 mb-2">Choose leagues</h2>
+{# Outside the picker's form: each row's Delete is a form of its own. #}
+{% if leagues and not wizard_mode %}
+  {% card title="Your leagues" count=leagues|length id="your-leagues" heading=3 flush=True %}{% include "league/_list_rows.html" %}{% endcard %}
+{% endif %}
 <p class="small text-muted mb-2">
   The list below is the catalog of standard RoboCupJunior leagues. Your tournament runs a league under
   another name, or one that is not listed? Add it with <a href="{{ add_url }}{% if not wizard_mode %}?next={{ here|urlencode }}{% endif %}">Add league</a>
@@ -51,9 +55,8 @@
   </div>
 {% endif %}
 
-{# Outside the picker's form: each row's Delete is a form of its own. #}
-{% if leagues %}
-  {% if wizard_mode %}{% card title="Your own leagues" id="own-leagues" heading=3 flush=True %}{% include "league/_list_rows.html" %}{% endcard %}{% else %}{% card title="Your leagues" count=leagues|length id="your-leagues" heading=3 flush=True %}{% include "league/_list_rows.html" %}{% endcard %}{% endif %}
+{% if leagues and wizard_mode %}
+  {% card title="Your own leagues" id="own-leagues" heading=3 flush=True %}{% include "league/_list_rows.html" %}{% endcard %}
 {% endif %}
 
 <form method="post"{% if wizard_preticked %} data-wizard-unsaved{% endif %}>

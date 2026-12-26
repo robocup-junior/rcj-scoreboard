@@ -116,7 +116,9 @@ class _LeagueOrderMixin:
 
 class LeagueListRedirect(PublicOrMemberMixin, View):
     def get(self, request, **kwargs):
-        manages = Cap.TOURNAMENT_LEAGUES_MANAGE in self.staff.caps()
+        manages = (
+            not self.tournament.is_archived and Cap.TOURNAMENT_LEAGUES_MANAGE in self.staff.caps()
+        )
         page = "tournament:league_select" if manages else "tournament:dashboard"
         return redirect(page, slug=self.tournament.slug)
 

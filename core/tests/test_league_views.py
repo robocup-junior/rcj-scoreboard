@@ -88,6 +88,11 @@ def test_choose_leagues_lists_leagues_in_order_with_their_controls(
         "tournament:dashboard", kwargs={"slug": tournament.slug}
     )
     host = client_for("host")
+    tournament.is_archived = True
+    tournament.save()
+    assert "leagues" not in host.get(listed).url  # nothing to manage: the dashboard
+    tournament.is_archived = False
+    tournament.save()
 
     TeamFactory(league=league)
     free = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision", order=1000)
