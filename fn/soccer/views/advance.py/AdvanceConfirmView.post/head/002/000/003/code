@@ -1,0 +1,1 @@
+            return self._fail(report, "seed", str(exc))

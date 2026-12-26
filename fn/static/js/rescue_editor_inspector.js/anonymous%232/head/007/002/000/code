@@ -1,0 +1,4 @@
+      const head = ev.currentTarget;
+      const start = { x: ev.clientX, y: ev.clientY, left: c.node.offsetLeft, top: c.node.offsetTop };
+      head.setPointerCapture(ev.pointerId);
+      const move = (e) => moveTo(c, start.left + e.clientX - start.x, start.top + e.clientY - start.y);

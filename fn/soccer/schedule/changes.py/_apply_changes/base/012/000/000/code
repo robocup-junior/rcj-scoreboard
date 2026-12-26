@@ -1,0 +1,2 @@
+        # Like the rest question: only asked when the match moves, changes slot length or is placed.
+        overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []

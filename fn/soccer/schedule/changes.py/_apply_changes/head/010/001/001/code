@@ -1,0 +1,10 @@
+            # Only when the match moves onto the table: a match already there is left alone.
+            name = placement.field.name
+            hits.append(
+                _Hit(
+                    pk,
+                    TEST_TABLE,
+                    f"{match.code}: {registry.sentence(TEST_TABLE, name=name)}",
+                    name,
+                )
+            )

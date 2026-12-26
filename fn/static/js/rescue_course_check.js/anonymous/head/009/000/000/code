@@ -1,0 +1,4 @@
+      const { width, length } = doc.size;
+      const holes = D.holeSet(doc);
+      host.replaceChildren();
+      host.classList.toggle("line-grid", line);

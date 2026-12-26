@@ -1,0 +1,1 @@
+return replace_confirm page, chosen=ids  # render_to_response, get_context_data, omit_selection, POST

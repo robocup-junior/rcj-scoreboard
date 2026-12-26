@@ -1,0 +1,3 @@
+  // --- hand fields -----------------------------------------------------------------------------
+  var holder = form.querySelector("[data-fields-editor]");
+  var store = form.querySelector('input[name="fields_json"]');

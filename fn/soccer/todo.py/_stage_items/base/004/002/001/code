@@ -1,0 +1,13 @@
+                add(
+                    "swiss_round",
+                    5,
+                    title=f"Generate round {summary.current_round + 1} of {summary.round_count}",
+                    hint="" if reported else "Once round results are in.",
+                    url=reverse("tournament:stage_next_round_confirm", kwargs=kw),
+                    cap=Cap.SCHEDULE_EDIT,
+                    required=True,
+                    due=ctx.now if reported else None,
+                    done=False,
+                    ready=reported,
+                    waits_for=f"the results of round {summary.current_round} of {stage.name} are in",
+                )

@@ -1,0 +1,5 @@
+        target = self.stage
+        report = _AdvanceReport()
+        # auto_seed only requires source.order < target.order, so the adjacency rule
+        # must be re-checked here; its other gates raise AutoSeedError below.
+        preflight = advance_state(target)

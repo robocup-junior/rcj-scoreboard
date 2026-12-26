@@ -1,0 +1,4 @@
+            edge.classList.toggle("is-border", border);
+            edge.classList.toggle("is-wall", wall);
+            edge.setAttribute("aria-hidden", "true");
+            host.appendChild(edge);

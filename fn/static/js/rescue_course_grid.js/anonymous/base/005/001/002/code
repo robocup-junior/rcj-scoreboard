@@ -1,0 +1,3 @@
+        const badge = el("span", "maze-badge start");
+        badge.textContent = "S";
+        node.appendChild(badge);

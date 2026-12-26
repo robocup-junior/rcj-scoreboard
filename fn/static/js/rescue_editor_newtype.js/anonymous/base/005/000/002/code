@@ -1,0 +1,6 @@
+      placement = b.dataset.value;
+      showRole();
+      placements.forEach((o) => {
+        o.classList.toggle("active", o === b);
+        o.setAttribute("aria-pressed", String(o === b));
+      });

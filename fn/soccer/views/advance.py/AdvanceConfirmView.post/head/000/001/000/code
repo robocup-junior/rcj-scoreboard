@@ -1,0 +1,2 @@
+        if preflight.reason == Reason.TARGET_SOURCE_INVARIANTS_BROKEN.value:
+            return self._fail(report, "seed", preflight.reason_copy)

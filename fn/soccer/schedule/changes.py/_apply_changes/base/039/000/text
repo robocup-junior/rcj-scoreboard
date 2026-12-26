@@ -1,0 +1,1 @@
+confirmed_red = join other_red from double_booked, not _m

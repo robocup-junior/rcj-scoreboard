@@ -1,0 +1,10 @@
+        plan = plan_series(
+            tournament,
+            teams,
+            start=start,
+            slot_minutes=slot_minutes,
+            gap_minutes=gap_minutes,
+            field=field,
+            staff_referees=staff_referees,
+            staff_users=staff_users,
+        )

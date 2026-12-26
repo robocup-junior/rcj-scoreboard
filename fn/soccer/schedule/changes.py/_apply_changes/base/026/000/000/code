@@ -1,0 +1,1 @@
+    current_double_kinds = {kind for found in double_booked.values() for kind, _msg in found}

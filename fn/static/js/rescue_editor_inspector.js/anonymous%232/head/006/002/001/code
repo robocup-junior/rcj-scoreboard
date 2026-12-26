@@ -1,0 +1,4 @@
+      const y = v.oy + r.y0 * T * v.scale;
+      const w = c.node.offsetWidth;
+      const h = c.node.offsetHeight;
+      let x = right + GAP;

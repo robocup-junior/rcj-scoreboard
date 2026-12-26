@@ -1,0 +1,1 @@
+            hits_by_pk.setdefault(h.pk, []).append(h)

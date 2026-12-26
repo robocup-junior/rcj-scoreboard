@@ -1,0 +1,4 @@
+  form.addEventListener("change", function (e) {
+    if (e.target.name === "link_input") showLinkValues();
+  });
+  showLinkValues();

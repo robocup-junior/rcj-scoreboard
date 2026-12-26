@@ -1,0 +1,613 @@
+{
+ "path": "soccer/views/advance.py",
+ "blob": "33c03bd5e7306dc316aef97f908188d2ef3d6dc1",
+ "s": 383,
+ "e": 519,
+ "sig": "def AdvanceConfirmView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 384,
+   "e": 399
+  },
+  "0.0": {
+   "s": 384,
+   "e": 388
+  },
+  "0.0.0": {
+   "s": 384,
+   "e": 388
+  },
+  "0.1": {
+   "s": 389,
+   "e": 399
+  },
+  "0.1.0": {
+   "s": 389,
+   "e": 390
+  },
+  "0.1.1": {
+   "s": 391,
+   "e": 397
+  },
+  "0.1.2": {
+   "s": 398,
+   "e": 399
+  },
+  "1": {
+   "s": 401,
+   "e": 404,
+   "delta": [
+    "POST",
+    "confirmed_cut_token"
+   ]
+  },
+  "1.0": {
+   "s": 401,
+   "e": 404,
+   "delta": [
+    "POST",
+    "confirmed_cut_token"
+   ]
+  },
+  "1.0.0": {
+   "s": 401,
+   "e": 404,
+   "named": true,
+   "delta": [
+    "_deserialize_cut_snapshot",
+    "selected",
+    "None"
+   ]
+  },
+  "10": {
+   "s": 427,
+   "e": 435,
+   "delta": [
+    "entered",
+    "POST",
+    "tie_ok"
+   ]
+  },
+  "10.0": {
+   "s": 427,
+   "e": 435,
+   "delta": [
+    "entered",
+    "POST",
+    "tie_ok"
+   ]
+  },
+  "10.0.0": {
+   "s": 427,
+   "e": 435,
+   "named": true,
+   "delta": [
+    "plan",
+    "None",
+    "snapshot"
+   ]
+  },
+  "11": {
+   "s": 436,
+   "e": 442,
+   "named": true,
+   "delta": [
+    "the button again.",
+    "request"
+   ]
+  },
+  "11.0": {
+   "s": 436,
+   "e": 442,
+   "delta": [
+    "request"
+   ]
+  },
+  "11.0.0": {
+   "s": 436,
+   "e": 441,
+   "delta": [
+    "request"
+   ]
+  },
+  "11.0.1": {
+   "s": 442,
+   "e": 442,
+   "deltaCode": "return redirect(self.url(\"soccer:advanc…"
+  },
+  "12": {
+   "s": 443,
+   "e": 444,
+   "delta": [
+    "target"
+   ]
+  },
+  "12.0": {
+   "s": 443,
+   "e": 444,
+   "delta": [
+    "target"
+   ]
+  },
+  "12.0.0": {
+   "s": 443,
+   "e": 444,
+   "delta": [
+    "target"
+   ]
+  },
+  "13": {
+   "s": 445,
+   "e": 449,
+   "delta": [
+    "e.team_id"
+   ]
+  },
+  "13.0": {
+   "s": 445,
+   "e": 449,
+   "delta": [
+    "e.team_id"
+   ]
+  },
+  "13.0.0": {
+   "s": 445,
+   "e": 449,
+   "delta": [
+    "e.team_id"
+   ]
+  },
+  "14": {
+   "s": 450,
+   "e": 453,
+   "delta": [
+    "t.name"
+   ]
+  },
+  "14.0": {
+   "s": 450,
+   "e": 453,
+   "delta": [
+    "t.name"
+   ]
+  },
+  "14.0.0": {
+   "s": 450,
+   "e": 453,
+   "delta": [
+    "t.name"
+   ]
+  },
+  "15": {
+   "s": 454,
+   "e": 455,
+   "delta": [
+    "c.team.name",
+    "c.team.pk"
+   ]
+  },
+  "15.0": {
+   "s": 454,
+   "e": 455,
+   "delta": [
+    "c.team.name",
+    "c.team.pk"
+   ]
+  },
+  "15.0.0": {
+   "s": 454,
+   "e": 454,
+   "deltaCode": "if plan_now is not None:"
+  },
+  "15.0.1": {
+   "s": 455,
+   "e": 455,
+   "delta": [
+    "c.team.name",
+    "c.team.pk"
+   ]
+  },
+  "16": {
+   "s": 456,
+   "e": 456,
+   "delta": [
+    "e.team_id",
+    "current",
+    "target"
+   ]
+  },
+  "16.0": {
+   "s": 456,
+   "e": 456,
+   "delta": [
+    "e.team_id",
+    "current",
+    "target"
+   ]
+  },
+  "16.0.0": {
+   "s": 456,
+   "e": 456,
+   "delta": [
+    "e.team_id",
+    "current",
+    "target"
+   ]
+  },
+  "17": {
+   "s": 457,
+   "e": 470,
+   "delta": [
+    "get_context_data",
+    "preflight.source",
+    "replace_confirm"
+   ]
+  },
+  "17.0": {
+   "s": 457,
+   "e": 470,
+   "delta": [
+    "preflight.source",
+    "replace_confirm",
+    "_teams_change_text"
+   ]
+  },
+  "17.0.0": {
+   "s": 457,
+   "e": 470,
+   "named": true,
+   "delta": [
+    "render_to_response",
+    "get_context_data",
+    "omit_selection"
+   ]
+  },
+  "18": {
+   "s": 471,
+   "e": 485,
+   "deltaCode": "save_team_selection(target, selected, a…"
+  },
+  "18.0": {
+   "s": 471,
+   "e": 475,
+   "deltaCode": "save_team_selection(target, selected, a…"
+  },
+  "18.0.0": {
+   "s": 471,
+   "e": 471
+  },
+  "18.0.1": {
+   "s": 472,
+   "e": 473,
+   "deltaCode": "save_team_selection(target, selected, a…"
+  },
+  "18.0.2": {
+   "s": 474,
+   "e": 474
+  },
+  "18.0.3": {
+   "s": 475,
+   "e": 475
+  },
+  "18.1": {
+   "s": 476,
+   "e": 485,
+   "deltaCode": "if (…"
+  },
+  "18.1.0": {
+   "s": 476,
+   "e": 479
+  },
+  "18.1.1": {
+   "s": 480,
+   "e": 484,
+   "named": true,
+   "delta": [
+    "selected"
+   ]
+  },
+  "18.1.2": {
+   "s": 485,
+   "e": 485
+  },
+  "19": {
+   "s": 487,
+   "e": 487
+  },
+  "19.0": {
+   "s": 487,
+   "e": 487
+  },
+  "19.0.0": {
+   "s": 487,
+   "e": 487
+  },
+  "2": {
+   "s": 405,
+   "e": 405,
+   "deltaCode": "if not request.POST.get(\"selection\"):"
+  },
+  "2.0": {
+   "s": 405,
+   "e": 405,
+   "deltaCode": "if not request.POST.get(\"selection\"):"
+  },
+  "2.0.0": {
+   "s": 405,
+   "e": 405,
+   "deltaCode": "if not request.POST.get(\"selection\"):"
+  },
+  "20": {
+   "s": 488,
+   "e": 494
+  },
+  "20.0": {
+   "s": 488,
+   "e": 494
+  },
+  "20.0.0": {
+   "s": 488,
+   "e": 494
+  },
+  "21": {
+   "s": 495,
+   "e": 510,
+   "delta": [
+    "chosen",
+    "selection",
+    "tie_ok"
+   ]
+  },
+  "21.0": {
+   "s": 495,
+   "e": 510,
+   "delta": [
+    "chosen",
+    "selection",
+    "tie_ok"
+   ]
+  },
+  "21.0.0": {
+   "s": 495,
+   "e": 495
+  },
+  "21.0.1": {
+   "s": 496,
+   "e": 499
+  },
+  "21.0.2": {
+   "s": 500,
+   "e": 510,
+   "delta": [
+    "selection",
+    "tie_ok",
+    "cut_token"
+   ]
+  },
+  "22": {
+   "s": 511,
+   "e": 512
+  },
+  "22.0": {
+   "s": 511,
+   "e": 512
+  },
+  "22.0.0": {
+   "s": 511,
+   "e": 511
+  },
+  "22.0.1": {
+   "s": 512,
+   "e": 512
+  },
+  "23": {
+   "s": 513,
+   "e": 519
+  },
+  "23.0": {
+   "s": 513,
+   "e": 514
+  },
+  "23.0.0": {
+   "s": 513,
+   "e": 513
+  },
+  "23.0.1": {
+   "s": 514,
+   "e": 514
+  },
+  "23.1": {
+   "s": 515,
+   "e": 517
+  },
+  "23.1.0": {
+   "s": 515,
+   "e": 516
+  },
+  "23.1.1": {
+   "s": 517,
+   "e": 517
+  },
+  "23.2": {
+   "s": 519,
+   "e": 519
+  },
+  "23.2.0": {
+   "s": 519,
+   "e": 519
+  },
+  "3": {
+   "s": 406,
+   "e": 411,
+   "delta": [
+    "preflight.source",
+    "target"
+   ]
+  },
+  "3.0": {
+   "s": 406,
+   "e": 406
+  },
+  "3.0.0": {
+   "s": 406,
+   "e": 406
+  },
+  "3.1": {
+   "s": 409,
+   "e": 409,
+   "deltaCode": "plan = selection_plan(target, preflight…"
+  },
+  "3.1.0": {
+   "s": 409,
+   "e": 409,
+   "deltaCode": "plan = selection_plan(target, preflight…"
+  },
+  "3.2": {
+   "s": 410,
+   "e": 411,
+   "deltaCode": "except AutoSeedError as exc:…"
+  },
+  "3.2.0": {
+   "s": 410,
+   "e": 410,
+   "deltaCode": "except AutoSeedError as exc:"
+  },
+  "3.2.1": {
+   "s": 411,
+   "e": 411,
+   "deltaCode": "return self._fail(report, \"seed\", str(e…"
+  },
+  "4": {
+   "s": 412,
+   "e": 412,
+   "deltaCode": "if plan.snapshot is not None and confir…"
+  },
+  "4.0": {
+   "s": 412,
+   "e": 412,
+   "deltaCode": "if plan.snapshot is not None and confir…"
+  },
+  "4.0.0": {
+   "s": 412,
+   "e": 412,
+   "deltaCode": "if plan.snapshot is not None and confir…"
+  },
+  "5": {
+   "s": 413,
+   "e": 418,
+   "delta": [
+    "request"
+   ]
+  },
+  "5.0": {
+   "s": 413,
+   "e": 418,
+   "delta": [
+    "request"
+   ]
+  },
+  "5.0.0": {
+   "s": 413,
+   "e": 417,
+   "delta": [
+    "request"
+   ]
+  },
+  "5.0.1": {
+   "s": 418,
+   "e": 418,
+   "deltaCode": "return redirect(self.url(\"soccer:advanc…"
+  },
+  "6": {
+   "s": 419,
+   "e": 419,
+   "deltaCode": "selected = plan.suggested_ids"
+  },
+  "6.0": {
+   "s": 419,
+   "e": 419,
+   "deltaCode": "selected = plan.suggested_ids"
+  },
+  "6.0.0": {
+   "s": 419,
+   "e": 419,
+   "deltaCode": "selected = plan.suggested_ids"
+  },
+  "7": {
+   "s": 420,
+   "e": 420,
+   "deltaCode": "else:"
+  },
+  "7.0": {
+   "s": 420,
+   "e": 420,
+   "deltaCode": "else:"
+  },
+  "7.0.0": {
+   "s": 420,
+   "e": 420,
+   "deltaCode": "else:"
+  },
+  "8": {
+   "s": 421,
+   "e": 424,
+   "delta": [
+    "advance"
+   ]
+  },
+  "8.0": {
+   "s": 421,
+   "e": 424,
+   "delta": [
+    "advance"
+   ]
+  },
+  "8.0.0": {
+   "s": 421,
+   "e": 421,
+   "deltaCode": "try:"
+  },
+  "8.0.1": {
+   "s": 422,
+   "e": 422,
+   "deltaCode": "selected = [int(v) for v in request.POS…"
+  },
+  "8.0.2": {
+   "s": 423,
+   "e": 423,
+   "deltaCode": "except ValueError:"
+  },
+  "8.0.3": {
+   "s": 424,
+   "e": 424,
+   "deltaCode": "return self._fail(report, \"seed\", \"A ti…"
+  },
+  "9": {
+   "s": 425,
+   "e": 426,
+   "delta": [
+    "e.team_id",
+    "preflight.plan",
+    "target"
+   ]
+  },
+  "9.0": {
+   "s": 425,
+   "e": 426,
+   "delta": [
+    "e.team_id",
+    "preflight.plan",
+    "target"
+   ]
+  },
+  "9.0.0": {
+   "s": 425,
+   "e": 426,
+   "delta": [
+    "e.team_id",
+    "preflight.plan",
+    "target"
+   ]
+  }
+ }
+}

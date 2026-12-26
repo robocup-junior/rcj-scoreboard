@@ -1,0 +1,5 @@
+        target_summary = data.summaries.get(following.pk)
+        done = target_summary is not None
+        # The shared readiness check (the Advance page's own), asked only when there is
+        # something to ask: the source is complete and the target has no fixtures yet.
+        state = None

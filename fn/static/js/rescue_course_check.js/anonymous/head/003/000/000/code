@@ -1,0 +1,4 @@
+      const key = D.key(x, y, z);
+      const node = el("button", "maze-tile");
+      node.type = "button";
+      node.dataset.x = x;

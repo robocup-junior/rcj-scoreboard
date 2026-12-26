@@ -1,0 +1,2 @@
+      const picked = file.files[0];
+      file.value = "";

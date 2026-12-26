@@ -1,0 +1,4 @@
+        const remove = el("button", { type: "button", class: "btn btn-sm" }, "Remove");
+        remove.addEventListener("click", () => { fields.splice(n, 1); renderFields(); });
+        row.append(show, " ", showLabel, remove);
+        holder.appendChild(row);

@@ -1,0 +1,6 @@
+  function create(host, doc, env) {
+    const line = doc.league === "line";
+    const types = D.typesOf(doc);
+    const placed = new Map((doc.tiles || []).map((t) => [D.key(t.x, t.y, t.z), t]));
+
+    function tileNode(x, y, z) {

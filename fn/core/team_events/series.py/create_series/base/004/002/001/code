@@ -1,0 +1,7 @@
+                log_change(
+                    event,
+                    action=LogEntry.Action.UPDATE,
+                    changes={
+                        "confirmed_overlap": ["", _confirmation_note(plan.warnings[index])],
+                    },
+                )

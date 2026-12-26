@@ -1,0 +1,2 @@
+          var fresh = { label: "", kind: "text" };
+          fresh[showKey] = false;

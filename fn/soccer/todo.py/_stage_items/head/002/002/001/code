@@ -1,0 +1,19 @@
+            add(
+                "publish_changes",
+                3,
+                title=(
+                    f"Publish {changed} change{'s' if changed != 1 else ''} in "
+                    f"{league.abbrev} · {stage.name}"
+                ),
+                hint=(
+                    f"Teams and the public still see the published values in {stage.name}; "
+                    "nobody is notified until you publish the changes."
+                ),
+                url=reverse("tournament:calendar", kwargs={"slug": ctx.tournament.slug})
+                + "?"
+                + urlencode({"stage": stage.pk}),
+                required=False,
+                due=early_due,
+                done=False,
+                ready=True,
+            )

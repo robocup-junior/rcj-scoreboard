@@ -1,0 +1,17 @@
+        out.append(
+            ctx.item(
+                key=key,
+                league=league,
+                stage=stages[idx],
+                phase=PHASE_STAGES + idx * PHASE_STAGE_STEP + offset,
+                step=step,
+                title=title,
+                hint=hint,
+                url=url,
+                cap=cap,
+                required=required,
+                due=due,
+                done=False,
+                **extra,
+            )
+        )

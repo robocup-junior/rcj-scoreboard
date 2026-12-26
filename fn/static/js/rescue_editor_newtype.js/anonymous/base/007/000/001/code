@@ -1,0 +1,4 @@
+      fields.push({ label: "", kind: "text", options: "", show: false });
+      renderFields();
+      const inputs = holder.querySelectorAll("input[type=text]");
+      inputs[inputs.length - 1].focus();

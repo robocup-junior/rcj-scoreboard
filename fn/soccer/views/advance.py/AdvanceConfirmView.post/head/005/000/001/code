@@ -1,0 +1,4 @@
+            confirmation = fill_confirm_context(exc)
+            confirmation["saved_state"] = (
+                "The team selection is saved. No matches have been generated."
+            )

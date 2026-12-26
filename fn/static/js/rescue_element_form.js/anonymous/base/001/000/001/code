@@ -1,0 +1,3 @@
+      var is = box.getAttribute("data-link-values") === value;
+      box.hidden = !is;
+      any = any || is;

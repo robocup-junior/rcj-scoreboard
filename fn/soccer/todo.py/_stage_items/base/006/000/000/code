@@ -1,0 +1,1 @@
+    if following is not None and _seeded_from(following, stage):

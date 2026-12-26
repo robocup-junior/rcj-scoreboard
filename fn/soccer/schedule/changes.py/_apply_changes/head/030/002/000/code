@@ -1,0 +1,3 @@
+            if other_red := sorted(
+                {h.kind for h in match_hits if h.kind in RED_ASKED_KINDS and h.kind != TEAM_OVERLAP}
+            ):

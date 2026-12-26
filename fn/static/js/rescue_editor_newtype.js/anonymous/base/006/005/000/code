@@ -1,0 +1,4 @@
+        const show = el("input", { type: "checkbox", class: "form-check-input", id: "nt-show-" + n });
+        show.checked = f.show;
+        show.addEventListener("change", () => { f.show = show.checked; });
+        const showLabel = el("label", { class: "form-check-label me-3", for: "nt-show-" + n }, "Show on the map");

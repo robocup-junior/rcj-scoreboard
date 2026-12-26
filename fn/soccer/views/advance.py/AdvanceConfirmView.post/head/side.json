@@ -1,0 +1,229 @@
+{
+ "path": "soccer/views/advance.py",
+ "blob": "6424f3074eb1ad0aae407dd827632a9b27c306ed",
+ "s": 432,
+ "e": 494,
+ "sig": "def AdvanceConfirmView.post(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 433,
+   "e": 448,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 433,
+   "e": 437,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 433,
+   "e": 437
+  },
+  "0.1": {
+   "s": 438,
+   "e": 448,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 438,
+   "e": 439
+  },
+  "0.1.1": {
+   "s": 440,
+   "e": 446
+  },
+  "0.1.2": {
+   "s": 447,
+   "e": 448
+  },
+  "1": {
+   "s": 450,
+   "e": 454,
+   "delta": [
+    "response",
+    "msg"
+   ]
+  },
+  "1.0": {
+   "s": 450,
+   "e": 452,
+   "delta": [
+    "msg"
+   ]
+  },
+  "1.0.0": {
+   "s": 450,
+   "e": 452,
+   "named": true,
+   "delta": [
+    "on_invalid",
+    "msg"
+   ]
+  },
+  "1.1": {
+   "s": 453,
+   "e": 454,
+   "deltaCode": "if response is not None:…"
+  },
+  "1.1.0": {
+   "s": 453,
+   "e": 454,
+   "deltaCode": "if response is not None:…"
+  },
+  "2": {
+   "s": 455,
+   "e": 465,
+   "deltaCode": "save_team_selection(target, ids, actor=…"
+  },
+  "2.0": {
+   "s": 455,
+   "e": 459,
+   "deltaCode": "save_team_selection(target, ids, actor=…"
+  },
+  "2.0.0": {
+   "s": 455,
+   "e": 455
+  },
+  "2.0.1": {
+   "s": 456,
+   "e": 457,
+   "deltaCode": "save_team_selection(target, ids, actor=…"
+  },
+  "2.0.2": {
+   "s": 458,
+   "e": 458
+  },
+  "2.0.3": {
+   "s": 459,
+   "e": 459
+  },
+  "2.1": {
+   "s": 460,
+   "e": 465,
+   "deltaCode": "if plan is not None and plan.snapshot i…"
+  },
+  "2.1.0": {
+   "s": 460,
+   "e": 463
+  },
+  "2.1.1": {
+   "s": 464,
+   "e": 464,
+   "named": true,
+   "deltaCode": "if plan is not None and plan.snapshot i…"
+  },
+  "2.1.2": {
+   "s": 465,
+   "e": 465
+  },
+  "3": {
+   "s": 467,
+   "e": 467,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 467,
+   "e": 467,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 467,
+   "e": 467
+  },
+  "4": {
+   "s": 468,
+   "e": 474,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 468,
+   "e": 474,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 468,
+   "e": 474
+  },
+  "5": {
+   "s": 475,
+   "e": 485,
+   "deltaCode": "**self._carry_context(ids),"
+  },
+  "5.0": {
+   "s": 475,
+   "e": 485,
+   "deltaCode": "**self._carry_context(ids),"
+  },
+  "5.0.0": {
+   "s": 475,
+   "e": 475
+  },
+  "5.0.1": {
+   "s": 476,
+   "e": 479
+  },
+  "5.0.2": {
+   "s": 480,
+   "e": 485,
+   "deltaCode": "**self._carry_context(ids),"
+  },
+  "6": {
+   "s": 486,
+   "e": 487,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 486,
+   "e": 487,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 486,
+   "e": 486
+  },
+  "6.0.1": {
+   "s": 487,
+   "e": 487
+  },
+  "7": {
+   "s": 488,
+   "e": 494,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 488,
+   "e": 489,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 488,
+   "e": 488
+  },
+  "7.0.1": {
+   "s": 489,
+   "e": 489
+  },
+  "7.1": {
+   "s": 490,
+   "e": 492,
+   "fixed": true
+  },
+  "7.1.0": {
+   "s": 490,
+   "e": 491
+  },
+  "7.1.1": {
+   "s": 492,
+   "e": 492
+  },
+  "7.2": {
+   "s": 494,
+   "e": 494,
+   "fixed": true
+  },
+  "7.2.0": {
+   "s": 494,
+   "e": 494
+  }
+ }
+}

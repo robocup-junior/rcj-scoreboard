@@ -1,0 +1,4 @@
+      const d = ed.snapshot();
+      download(new Blob([JSON.stringify(d, null, 2) + "\n"], { type: "application/json" }), fileName(d.name) + ".json");
+      ed.markSaved();
+      ed.draftWrite();

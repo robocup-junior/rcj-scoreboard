@@ -1,0 +1,8 @@
+        # Otherwise there is no step yet: it is not offered until Advance could run.
+
+    if (
+        config is not None
+        and config.knockout_format == KNOCKOUT_SINGLE_ROUND
+        and summary is not None
+        and summary.is_complete
+    ):

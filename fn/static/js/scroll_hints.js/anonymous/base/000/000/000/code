@@ -1,0 +1,4 @@
+  "use strict";
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function behavior() { return reduce.matches ? "auto" : "smooth"; }
+  var SELECTOR = ".table-wrap, .progress-table-wrap, .mre-rows";

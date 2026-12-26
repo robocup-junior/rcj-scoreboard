@@ -1,0 +1,2 @@
+      var h = el.clientHeight * 0.9, w = el.clientWidth * 0.9;
+      var by = { top: [0, -h], bottom: [0, h], left: [-w, 0], right: [w, 0] }[dir];

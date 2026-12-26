@@ -1,0 +1,6 @@
+            var b = el("button", {
+              type: "button",
+              class: "btn btn-outline-secondary" + (field.kind === k[0] ? " active" : ""),
+              "aria-pressed": String(field.kind === k[0]),
+              text: k[1],
+            });

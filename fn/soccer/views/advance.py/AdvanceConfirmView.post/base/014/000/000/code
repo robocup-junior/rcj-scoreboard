@@ -1,0 +1,4 @@
+            # Skipping the steps still replaces the teams already entered: say which go and
+            # which come before writing anything.
+            plan_now = preflight.plan
+            names = {t.pk: t.name for t in Team.objects.filter(pk__in=ids)}

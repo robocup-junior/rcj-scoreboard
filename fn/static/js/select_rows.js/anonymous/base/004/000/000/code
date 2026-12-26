@@ -1,0 +1,2 @@
+  // Unselect all in a bulk bar: untick the rows and keep the focus on the table (the bar hides).
+  document.addEventListener("click", function (event) {

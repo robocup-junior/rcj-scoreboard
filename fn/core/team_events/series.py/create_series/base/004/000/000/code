@@ -1,0 +1,12 @@
+            event = TeamEvent(
+                tournament=tournament,
+                name=f"{name}: {team.name}"[:120],
+                kind=kind,
+                starts_at=slot_start,
+                ends_at=slot_end,
+                staff=staff,
+                series=series,
+            )
+            event.full_clean(exclude=["external_ref"])
+            event.save()
+            event.teams.set([team])

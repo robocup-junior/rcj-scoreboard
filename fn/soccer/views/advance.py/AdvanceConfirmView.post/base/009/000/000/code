@@ -1,0 +1,2 @@
+            plan = preflight.plan
+            entered = {e.team_id for e in active_entries(target)}

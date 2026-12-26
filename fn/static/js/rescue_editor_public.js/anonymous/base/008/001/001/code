@@ -1,0 +1,4 @@
+        ed.draftDrop();
+        ed.replace(D.clone(hooks.blank), "new map");
+        ed.markSaved();
+        ed.say("A new map.");

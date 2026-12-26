@@ -1,0 +1,21 @@
+            add(
+                "swiss_round",
+                5,
+                title=(
+                    f"Generate round {summary.current_round + 1} of {summary.round_count}"
+                    if summary.rounds_left
+                    else f"Generate all {summary.round_count} rounds"
+                ),
+                hint="" if (not summary.rounds_left or reported) else "Once round results are in.",
+                url=reverse("tournament:stage_next_round_confirm", kwargs=kw),
+                due=ctx.now if (summary.rounds_left and reported) else None,
+                done=not summary.rounds_left,
+                ready=reported if summary.rounds_left else True,
+                **(
+                    {
+                        "waits_for": f"the results of round {summary.current_round} of {stage.name} are in"
+                    }
+                    if summary.rounds_left
+                    else {}
+                ),
+            )

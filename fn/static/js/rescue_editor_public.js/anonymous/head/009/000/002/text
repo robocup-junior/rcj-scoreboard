@@ -1,0 +1,1 @@
+if title matches existing type name, any case: return fail

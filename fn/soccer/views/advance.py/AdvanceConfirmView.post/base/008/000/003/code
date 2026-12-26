@@ -1,0 +1,1 @@
+                return self._fail(report, "seed", "A ticked team is not a valid team id.")

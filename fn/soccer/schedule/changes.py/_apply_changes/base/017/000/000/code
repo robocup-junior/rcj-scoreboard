@@ -1,0 +1,1 @@
+            if label := off_grid_label(placement, state):

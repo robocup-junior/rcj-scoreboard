@@ -1,0 +1,4 @@
+                slot_change["confirmed_before_feeders"] = [
+                    "",
+                    " ".join(sorted(feeder_confirmed[match.pk])),
+                ]

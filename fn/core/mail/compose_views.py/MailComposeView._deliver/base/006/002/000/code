@@ -1,0 +1,23 @@
+                tracking_token = secrets.token_urlsafe(32)
+                variables = {
+                    "team_name": "",
+                    "team_id": "",
+                    "tournament_name": self.tournament.name,
+                    "league_name": "",
+                    "deadline": "",
+                    "portal_url": "",
+                    "open_reviews": reviews.get(email.lower(), ""),
+                }
+                outbound = self._queue_row(
+                    request,
+                    mailing,
+                    form,
+                    email,
+                    tracking_token,
+                    variables,
+                    {},
+                    subject_raw,
+                    html_raw,
+                    plain_raw,
+                    team=None,
+                )

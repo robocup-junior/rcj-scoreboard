@@ -1,0 +1,1 @@
+if type name already exists, ignoring case: return fail

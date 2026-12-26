@@ -1,0 +1,27 @@
+            url = (
+                reverse(
+                    "soccer:stage_rest_clashes",
+                    kwargs={"slug": slug, "abbrev": league.abbrev, "pk": match.stage_id},
+                )
+                if autoplace
+                else match_url(match)
+            )
+            how = (
+                "Pick one of the suggested slots, or move the matches around it."
+                if autoplace
+                else "Give it a time by hand, or move the matches around it."
+            )
+            emit(
+                match.stage_id,
+                8,
+                key=f"league:{league.pk}:rest_prediction:{match.pk}",
+                step="rest_prediction",
+                title=f"{match.code} {only_fits}",
+                hint=(
+                    f"Not scheduled yet. Between {prediction.after.astimezone(ctx.tz):%a %H:%M} "
+                    f"and {prediction.before.astimezone(ctx.tz):%a %H:%M %Z} there is room for the "
+                    f"match, but not for {minutes} minutes of rest before and after it. {how}"
+                ),
+                url=url,
+                required=False,
+            )

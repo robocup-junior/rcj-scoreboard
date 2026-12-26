@@ -1,0 +1,1 @@
+        out.extend(_stage_items(league, stage, index, follower.get(stage), stages, ctx, data))

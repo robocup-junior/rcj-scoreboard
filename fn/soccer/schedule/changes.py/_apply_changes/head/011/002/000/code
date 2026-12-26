@@ -1,0 +1,1 @@
+        if moves and (soft := soft_blocked_overlaps(placement, state)):

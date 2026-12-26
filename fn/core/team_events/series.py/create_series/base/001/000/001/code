@@ -1,0 +1,2 @@
+        if not teams:
+            raise TeamEventError(["Choose at least one team."])

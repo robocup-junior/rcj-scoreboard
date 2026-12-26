@@ -1,0 +1,3 @@
+              x = gx / 2;
+              y = (gy - 1) / 2;
+              side = x === width ? "east" : "west";

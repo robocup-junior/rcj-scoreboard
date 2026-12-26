@@ -1,0 +1,694 @@
+{
+ "path": "static/js/rescue_element_form.js",
+ "blob": "1fd0bf298b91deaaede2ce2d626a6da9497275d6",
+ "s": 9,
+ "e": 302,
+ "sig": "const anonymous = () =\u003e",
+ "lines": {
+  "0": {
+   "s": 10,
+   "e": 13,
+   "delta": [
+    "text",
+    "Text",
+    "number"
+   ]
+  },
+  "0.0": {
+   "s": 10,
+   "e": 10,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 10,
+   "e": 10
+  },
+  "0.1": {
+   "s": 12,
+   "e": 13,
+   "delta": [
+    "text",
+    "Text",
+    "number"
+   ]
+  },
+  "0.1.0": {
+   "s": 12,
+   "e": 13,
+   "delta": [
+    "text",
+    "Text",
+    "number"
+   ]
+  },
+  "1": {
+   "s": 15,
+   "e": 17,
+   "delta": [
+    "New type"
+   ]
+  },
+  "1.0": {
+   "s": 15,
+   "e": 17,
+   "delta": [
+    "New type"
+   ]
+  },
+  "1.0.0": {
+   "s": 15,
+   "e": 17,
+   "delta": [
+    "New type"
+   ]
+  },
+  "10": {
+   "s": 289,
+   "e": 292,
+   "fixed": true
+  },
+  "10.0": {
+   "s": 289,
+   "e": 291,
+   "fixed": true
+  },
+  "10.0.0": {
+   "s": 289,
+   "e": 291
+  },
+  "10.1": {
+   "s": 292,
+   "e": 292,
+   "fixed": true
+  },
+  "10.1.0": {
+   "s": 292,
+   "e": 292
+  },
+  "11": {
+   "s": 293,
+   "e": 294
+  },
+  "11.0": {
+   "s": 293,
+   "e": 294,
+   "fixed": true
+  },
+  "11.0.0": {
+   "s": 293,
+   "e": 294
+  },
+  "11.0.1": {
+   "s": 294,
+   "e": 294
+  },
+  "11.0.2": {
+   "s": 294,
+   "e": 294
+  },
+  "11.0.3": {
+   "s": 294,
+   "e": 294
+  },
+  "12": {
+   "s": 295,
+   "e": 301,
+   "delta": [
+    "holder",
+    "[data-add-field]",
+    "emptyText"
+   ]
+  },
+  "12.0": {
+   "s": 295,
+   "e": 301,
+   "delta": [
+    "holder",
+    "[data-add-field]",
+    "emptyText"
+   ]
+  },
+  "12.0.0": {
+   "s": 295,
+   "e": 301,
+   "delta": [
+    "holder",
+    "[data-add-field]",
+    "emptyText"
+   ]
+  },
+  "2": {
+   "s": 18,
+   "e": 86,
+   "delta": [
+    "tick.checked",
+    "field.options",
+    "field.key"
+   ]
+  },
+  "2.0": {
+   "s": 18,
+   "e": 27,
+   "delta": [
+    "opts.optionsAsArray",
+    "opts.showKey",
+    "opts.removeClass"
+   ]
+  },
+  "2.0.0": {
+   "s": 18,
+   "e": 21,
+   "delta": [
+    "opts.onChange",
+    "opts.fields",
+    "opts.holder"
+   ]
+  },
+  "2.0.1": {
+   "s": 22,
+   "e": 25,
+   "delta": [
+    "opts.removeClass",
+    "opts.inputClass",
+    "opts.idPrefix"
+   ]
+  },
+  "2.0.2": {
+   "s": 26,
+   "e": 27,
+   "delta": [
+    "opts.optionsAsArray",
+    "opts.showKey",
+    "show_on_map"
+   ]
+  },
+  "2.1": {
+   "s": 29,
+   "e": 45,
+   "delta": [
+    "label.value",
+    "field.key",
+    "field.label"
+   ]
+  },
+  "2.1.0": {
+   "s": 29,
+   "e": 45,
+   "delta": [
+    "label.value",
+    "field.key",
+    "field.label"
+   ]
+  },
+  "2.2": {
+   "s": 45,
+   "e": 45,
+   "deltaCode": "KINDS.forEach(function (k) {"
+  },
+  "2.2.0": {
+   "s": 45,
+   "e": 45,
+   "plain": true,
+   "deltaCode": "KINDS.forEach(function (k) {"
+  },
+  "2.3": {
+   "s": 46,
+   "e": 51,
+   "delta": [
+    "field.kind",
+    " active",
+    "text"
+   ]
+  },
+  "2.3.0": {
+   "s": 46,
+   "e": 51,
+   "delta": [
+    " active",
+    "text"
+   ]
+  },
+  "2.4": {
+   "s": 52,
+   "e": 55,
+   "delta": [
+    "field.options",
+    "field.kind",
+    "choice"
+   ]
+  },
+  "2.4.0": {
+   "s": 52,
+   "e": 52,
+   "deltaCode": "b.addEventListener(\"click\", function ()…"
+  },
+  "2.4.1": {
+   "s": 53,
+   "e": 53,
+   "deltaCode": "field.kind = k[0];"
+  },
+  "2.4.2": {
+   "s": 54,
+   "e": 54,
+   "deltaCode": "if (k[0] === \"choice\" \u0026\u0026 field.options …"
+  },
+  "2.4.3": {
+   "s": 54,
+   "e": 54,
+   "delta": [
+    "choice"
+   ]
+  },
+  "2.4.4": {
+   "s": 55,
+   "e": 55,
+   "deltaCode": "onChange(); render();"
+  },
+  "2.5": {
+   "s": 57,
+   "e": 57,
+   "deltaCode": "group.appendChild(b);"
+  },
+  "2.5.0": {
+   "s": 57,
+   "e": 57,
+   "deltaCode": "group.appendChild(b);"
+  },
+  "2.6": {
+   "s": 58,
+   "e": 71,
+   "delta": [
+    "field.options",
+    "field.kind",
+    "\\n"
+   ]
+  },
+  "2.6.0": {
+   "s": 58,
+   "e": 66,
+   "delta": [
+    "field.options",
+    "ta.value",
+    "field.kind"
+   ]
+  },
+  "2.6.1": {
+   "s": 67,
+   "e": 67,
+   "plain": true,
+   "delta": [
+    "input"
+   ]
+  },
+  "2.6.2": {
+   "s": 68,
+   "e": 71,
+   "delta": [
+    "\\n"
+   ]
+  },
+  "2.7": {
+   "s": 72,
+   "e": 86,
+   "delta": [
+    "tick.checked",
+    "box",
+    "idPrefix"
+   ]
+  },
+  "2.7.0": {
+   "s": 72,
+   "e": 86,
+   "delta": [
+    "tick.checked",
+    "box",
+    "idPrefix"
+   ]
+  },
+  "3": {
+   "s": 88,
+   "e": 104,
+   "delta": [
+    "inputs.length",
+    "fresh.options",
+    "opts.emptyText"
+   ]
+  },
+  "3.0": {
+   "s": 88,
+   "e": 94,
+   "delta": [
+    "opts.emptyText",
+    "holder.textContent",
+    "row"
+   ]
+  },
+  "3.0.0": {
+   "s": 88,
+   "e": 94,
+   "delta": [
+    "opts.emptyText",
+    "holder.textContent",
+    "row"
+   ]
+  },
+  "3.1": {
+   "s": 96,
+   "e": 104,
+   "delta": [
+    "inputs.length",
+    "fresh.options",
+    "label"
+   ]
+  },
+  "3.1.0": {
+   "s": 96,
+   "e": 96,
+   "deltaCode": "if (opts.addButton) {"
+  },
+  "3.1.1": {
+   "s": 97,
+   "e": 97,
+   "deltaCode": "opts.addButton.addEventListener(\"click\"…"
+  },
+  "3.1.2": {
+   "s": 98,
+   "e": 99,
+   "delta": [
+    "label",
+    "kind",
+    ", kind: "
+   ]
+  },
+  "3.1.3": {
+   "s": 100,
+   "e": 100,
+   "delta": [
+    "fresh.options"
+   ]
+  },
+  "3.1.4": {
+   "s": 100,
+   "e": 100,
+   "deltaCode": "if (!optsAsArray) fresh.options = \"\";"
+  },
+  "3.1.5": {
+   "s": 101,
+   "e": 103,
+   "delta": [
+    "render",
+    "text"
+   ]
+  },
+  "3.1.6": {
+   "s": 104,
+   "e": 104,
+   "delta": [
+    "inputs.length",
+    "focus"
+   ]
+  },
+  "3.1.7": {
+   "s": 104,
+   "e": 104,
+   "delta": [
+    "inputs.length"
+   ]
+  },
+  "4": {
+   "s": 107,
+   "e": 111,
+   "delta": [
+    "fields.length"
+   ]
+  },
+  "4.0": {
+   "s": 107,
+   "e": 111,
+   "delta": [
+    "fields.length"
+   ]
+  },
+  "4.0.0": {
+   "s": 107,
+   "e": 107,
+   "deltaCode": "render();"
+  },
+  "4.0.1": {
+   "s": 108,
+   "e": 111,
+   "delta": [
+    "fields.length"
+   ]
+  },
+  "5": {
+   "s": 115,
+   "e": 116
+  },
+  "5.0": {
+   "s": 115,
+   "e": 115,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 115,
+   "e": 115
+  },
+  "5.1": {
+   "s": 116,
+   "e": 116,
+   "fixed": true
+  },
+  "5.1.0": {
+   "s": 116,
+   "e": 116
+  },
+  "6": {
+   "s": 118,
+   "e": 183,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 118,
+   "e": 135,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 118,
+   "e": 123
+  },
+  "6.0.1": {
+   "s": 124,
+   "e": 126
+  },
+  "6.0.2": {
+   "s": 127,
+   "e": 131
+  },
+  "6.0.3": {
+   "s": 132,
+   "e": 135
+  },
+  "6.1": {
+   "s": 137,
+   "e": 157,
+   "fixed": true
+  },
+  "6.1.0": {
+   "s": 137,
+   "e": 148
+  },
+  "6.1.1": {
+   "s": 150,
+   "e": 154
+  },
+  "6.1.2": {
+   "s": 155,
+   "e": 157
+  },
+  "6.2": {
+   "s": 159,
+   "e": 183,
+   "fixed": true
+  },
+  "6.2.0": {
+   "s": 159,
+   "e": 162
+  },
+  "6.2.1": {
+   "s": 164,
+   "e": 171
+  },
+  "6.2.2": {
+   "s": 173,
+   "e": 178
+  },
+  "6.2.3": {
+   "s": 180,
+   "e": 183
+  },
+  "7": {
+   "s": 185,
+   "e": 242,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 185,
+   "e": 225,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 185,
+   "e": 186
+  },
+  "7.0.1": {
+   "s": 188,
+   "e": 225
+  },
+  "7.1": {
+   "s": 227,
+   "e": 233,
+   "fixed": true
+  },
+  "7.1.0": {
+   "s": 227,
+   "e": 229
+  },
+  "7.1.1": {
+   "s": 231,
+   "e": 233
+  },
+  "7.2": {
+   "s": 235,
+   "e": 239,
+   "fixed": true
+  },
+  "7.2.0": {
+   "s": 235,
+   "e": 235
+  },
+  "7.2.1": {
+   "s": 236,
+   "e": 236
+  },
+  "7.2.2": {
+   "s": 237,
+   "e": 237
+  },
+  "7.2.3": {
+   "s": 237,
+   "e": 237
+  },
+  "7.2.4": {
+   "s": 238,
+   "e": 239
+  },
+  "7.3": {
+   "s": 242,
+   "e": 242,
+   "fixed": true
+  },
+  "7.3.0": {
+   "s": 242,
+   "e": 242
+  },
+  "7.3.1": {
+   "s": 242,
+   "e": 242
+  },
+  "8": {
+   "s": 244,
+   "e": 262,
+   "fixed": true
+  },
+  "8.0": {
+   "s": 244,
+   "e": 258,
+   "fixed": true
+  },
+  "8.0.0": {
+   "s": 244,
+   "e": 247
+  },
+  "8.0.1": {
+   "s": 248,
+   "e": 249
+  },
+  "8.0.10": {
+   "s": 258,
+   "e": 258
+  },
+  "8.0.2": {
+   "s": 250,
+   "e": 250
+  },
+  "8.0.3": {
+   "s": 251,
+   "e": 251
+  },
+  "8.0.4": {
+   "s": 252,
+   "e": 252
+  },
+  "8.0.5": {
+   "s": 253,
+   "e": 253
+  },
+  "8.0.6": {
+   "s": 254,
+   "e": 254
+  },
+  "8.0.7": {
+   "s": 254,
+   "e": 254
+  },
+  "8.0.8": {
+   "s": 257,
+   "e": 257
+  },
+  "8.0.9": {
+   "s": 258,
+   "e": 258
+  },
+  "8.1": {
+   "s": 261,
+   "e": 262,
+   "fixed": true
+  },
+  "8.1.0": {
+   "s": 261,
+   "e": 262
+  },
+  "9": {
+   "s": 264,
+   "e": 287,
+   "fixed": true
+  },
+  "9.0": {
+   "s": 264,
+   "e": 276,
+   "fixed": true
+  },
+  "9.0.0": {
+   "s": 264,
+   "e": 275
+  },
+  "9.0.1": {
+   "s": 276,
+   "e": 276
+  },
+  "9.0.2": {
+   "s": 276,
+   "e": 276
+  },
+  "9.1": {
+   "s": 278,
+   "e": 287,
+   "fixed": true
+  },
+  "9.1.0": {
+   "s": 278,
+   "e": 287
+  }
+ }
+}

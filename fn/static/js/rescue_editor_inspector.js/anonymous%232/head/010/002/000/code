@@ -1,0 +1,4 @@
+      cards.push(c);
+      stage.appendChild(node);
+      raise(c);
+      place(c, s);

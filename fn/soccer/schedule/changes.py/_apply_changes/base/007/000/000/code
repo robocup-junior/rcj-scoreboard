@@ -1,0 +1,5 @@
+    feeder_confirmed = _feeder_warnings(placements, state)
+    # Blocked time warns and allows: the host confirms, and the confirmation is logged.
+    tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
+    confirmed = {}
+    rest_confirmed = {}

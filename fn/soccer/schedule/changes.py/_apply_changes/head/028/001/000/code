@@ -1,0 +1,5 @@
+            # Preserve assignment IDs and timestamps when only the slot changes.
+            before = {row.referee_id: row.role for row in match.match_referees.all()}
+            after = {ref.pk: role for ref, role in placement.assignments}
+            removed = [ref_id for ref_id, role in before.items() if after.get(ref_id) != role]
+            MatchReferee.objects.filter(match=match, referee_id__in=removed).delete()

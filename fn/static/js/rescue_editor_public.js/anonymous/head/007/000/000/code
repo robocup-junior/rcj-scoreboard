@@ -1,0 +1,13 @@
+    }));
+
+    const fieldList = root.RCJRescueFields.mount({
+      holder,
+      addButton: box.querySelector("[data-nt-add-field]"),
+      fields,
+      rowAttr: "data-nt-field",
+      idPrefix: "nt-show-",
+      inputClass: "form-control form-control-sm",
+      removeClass: "btn btn-sm",
+      showKey: "show",
+      optionsAsArray: false,
+    });

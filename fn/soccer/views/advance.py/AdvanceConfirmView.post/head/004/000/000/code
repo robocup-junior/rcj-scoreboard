@@ -1,0 +1,7 @@
+            generated = generate_fixtures(
+                target, actor=request.user, confirmed_kinds=confirmed_kinds(request.POST)
+            )
+            report.generated_count = getattr(generated, GENERATED_MATCH_COUNT_ATTR, None) or len(
+                generated
+            )
+            report.matches = _match_rows(target)

@@ -1,0 +1,1 @@
+      cards.forEach((c) => { if (c.target.kind === "region") refresh(c); });

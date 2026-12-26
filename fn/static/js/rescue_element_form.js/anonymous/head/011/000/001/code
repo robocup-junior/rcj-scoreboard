@@ -1,0 +1,1 @@
+  try { fields = JSON.parse(store.value || "[]"); } catch (e) { fields = []; }

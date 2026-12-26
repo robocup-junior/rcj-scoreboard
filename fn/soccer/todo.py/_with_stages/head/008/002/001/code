@@ -1,0 +1,12 @@
+        match = conflict.match
+        emit(
+            match.stage_id,
+            9,
+            key=f"league:{league.pk}:referee_conflict:{match.pk}:{conflict.row.referee_id}",
+            step="referee_conflict",
+            title=f"{conflict.referee} has a conflict in {match.code}",
+            hint=f"{conflict.label.capitalize()}. Swap the referee for someone without one.",
+            url=match_url(match, "soccer:match_edit"),
+            cap=Cap.REFEREES_MANAGE,
+            due=match.scheduled_start,
+        )

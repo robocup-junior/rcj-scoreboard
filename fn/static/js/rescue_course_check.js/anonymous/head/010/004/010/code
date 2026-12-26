@@ -1,0 +1,6 @@
+            const other = tx
+              ? (side === "south" ? null : y > 0 ? x + "," + (y - 1) : null)
+              : (side === "east" ? null : x > 0 ? (x - 1) + "," + y : null);
+            const hasTile = !holes.has(x + "," + y) || (other !== null && !holes.has(other));
+            const border = D.isBorder(doc, x, y, z, side) || (holes.has(x + "," + y) && other !== null && !holes.has(other));
+            const wall = hasTile && (border ? !line : E.place.hasWall(doc, x, y, z, side));

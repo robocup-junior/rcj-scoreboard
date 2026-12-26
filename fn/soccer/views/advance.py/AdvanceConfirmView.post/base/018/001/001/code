@@ -1,0 +1,5 @@
+        if (
+            plan is not None
+            and plan.snapshot is not None
+            and set(selected) == set(plan.suggested_ids)
+        ):

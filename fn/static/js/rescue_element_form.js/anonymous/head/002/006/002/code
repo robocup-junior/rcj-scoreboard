@@ -1,0 +1,4 @@
+              field.options = optsAsArray
+                ? ta.value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean)
+                : ta.value;
+              onChange();

@@ -1,0 +1,1 @@
+            const edge = el("div", "maze-edge " + (tx ? "is-horizontal" : "is-vertical"));

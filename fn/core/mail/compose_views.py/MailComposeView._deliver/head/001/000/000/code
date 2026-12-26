@@ -1,0 +1,2 @@
+        connection = get_connection()
+        _open_connection(connection)

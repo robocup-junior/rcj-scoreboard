@@ -1,0 +1,3 @@
+    # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
+    # the named ``(match pk, kind)`` pairs.
+    def _is_accepted(hit: _Hit) -> bool:

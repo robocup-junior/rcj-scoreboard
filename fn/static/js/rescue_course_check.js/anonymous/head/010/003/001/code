@@ -1,0 +1,2 @@
+            const post = el("div", "maze-post");
+            host.appendChild(post);

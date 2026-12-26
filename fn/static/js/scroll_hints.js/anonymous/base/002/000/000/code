@@ -1,0 +1,18 @@
+  function setup(el) {
+    if (el.dataset.scrollHints || !el.parentNode) { return; }
+    el.dataset.scrollHints = "1";
+    var frame = document.createElement("div");
+    frame.className = "scroll-frame";
+    el.parentNode.insertBefore(frame, el);
+    frame.appendChild(el);
+    DIRS.forEach(function (d) { frame.appendChild(arrow(d, el)); });
+    var run = function () { update(el); };
+    el.addEventListener("scroll", run, { passive: true });
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(run);
+      ro.observe(el);
+      if (el.firstElementChild) { ro.observe(el.firstElementChild); }
+    }
+    window.addEventListener("resize", run);
+    run();
+  }

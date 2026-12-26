@@ -1,0 +1,5 @@
+    });
+    // the rings are the state of a linked input that has fields to fix
+    var rings = form.querySelector("[data-link-rings]");
+    if (rings) rings.hidden = !any;
+  }

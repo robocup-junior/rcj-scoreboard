@@ -1,0 +1,7 @@
+  function mount(ed, stage, panels) {
+    const cards = [];
+    let top = 5;
+
+    const keyOf = (s) => (s.kind === "element" ? "e:" + s.id : "r:" + s.z + ":" + [s.x0, s.y0, s.x1, s.y1].join(","));
+
+    function targetPanel(c) {

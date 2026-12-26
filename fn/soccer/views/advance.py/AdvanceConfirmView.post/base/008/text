@@ -1,0 +1,1 @@
+selected = ints from request.POST, or return failure

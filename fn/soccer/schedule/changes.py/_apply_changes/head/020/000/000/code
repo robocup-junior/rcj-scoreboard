@@ -1,0 +1,1 @@
+            matched = [h for h in open_hits if h.kind == kind]

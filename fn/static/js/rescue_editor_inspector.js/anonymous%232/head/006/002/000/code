@@ -1,0 +1,4 @@
+      const v = ed.view;
+      const r = s.kind === "element" ? (() => { const e = ed.element(s.id); return { x0: e.tile[0], y0: e.tile[1], x1: e.tile[0], y1: e.tile[1] }; })() : Sel.rectOf(s);
+      const right = v.ox + (r.x1 + 1) * T * v.scale;
+      const left = v.ox + r.x0 * T * v.scale;

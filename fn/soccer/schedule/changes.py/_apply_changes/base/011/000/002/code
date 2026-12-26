@@ -1,0 +1,1 @@
+            event_confirmed[placement.match.pk] = "; ".join(event_overlaps)

@@ -1,0 +1,3 @@
+      rowsOf(box).forEach(function (row) { row.checked = box.checked; });
+      box.indeterminate = false;
+      updateBars();

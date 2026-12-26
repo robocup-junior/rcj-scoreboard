@@ -1,0 +1,4 @@
+            const border = D.isBorder(doc, x, y, z, side);
+            const wall = !holes.has(x + "," + y) && (border ? !line : E.place.hasWall(doc, x, y, z, side));
+            edge.classList.toggle("is-border", border);
+            edge.classList.toggle("is-wall", wall);

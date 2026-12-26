@@ -1,0 +1,1 @@
+            report.tied_at_cut_names = [team.name for team in plan.tied_run]

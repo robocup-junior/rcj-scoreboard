@@ -1,0 +1,2 @@
+      c.body.replaceChildren(body);
+      c.node.setAttribute("aria-label", title ? title.textContent : "Info");

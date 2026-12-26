@@ -1,0 +1,11 @@
+                add(
+                    "swiss_round",
+                    5,
+                    title=f"Generate all {summary.round_count} rounds",
+                    hint="",
+                    url=reverse("tournament:stage_next_round_confirm", kwargs=kw),
+                    cap=Cap.SCHEDULE_EDIT,
+                    required=True,
+                    due=None,
+                    done=True,
+                )

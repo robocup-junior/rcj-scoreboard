@@ -1,0 +1,11 @@
+            add(
+                f"shared_place_{place}",
+                8,
+                title=f"{_join_names(names)} share place {place}: set the places by hand",
+                hint=f"{stage.name} could not tell them apart: they were level in the stage before.",
+                url=reverse("soccer:stage_standings", kwargs=kw),
+                cap=Cap.SCHEDULE_EDIT,
+                required=True,
+                due=None,
+                done=False,
+            )

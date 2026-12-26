@@ -1,0 +1,10 @@
+  // --- "New group..." shows the text box for the new name ---------------------------------------
+  var newGroup = form.querySelector("[data-group-new]");
+  function showNewGroup() {
+    var picked = form.querySelector('input[name="group"]:checked');
+    if (newGroup) newGroup.hidden = !picked || picked.value !== "__new__";
+  }
+  form.addEventListener("change", function (e) {
+    if (e.target.name === "group") showNewGroup();
+  });
+  showNewGroup();

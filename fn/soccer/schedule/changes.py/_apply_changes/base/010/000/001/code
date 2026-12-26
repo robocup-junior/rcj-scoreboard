@@ -1,0 +1,2 @@
+            # Only when the match moves onto the table: a match already there is left alone.
+            test_confirmed[placement.match.pk] = placement.field.name

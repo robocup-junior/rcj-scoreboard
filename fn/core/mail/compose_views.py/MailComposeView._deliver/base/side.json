@@ -1,0 +1,322 @@
+{
+ "path": "core/mail/compose_views.py",
+ "blob": "3135dc26fbf76d26a309bc6abd72fb633a5df1bf",
+ "s": 676,
+ "e": 759,
+ "sig": "def MailComposeView._deliver(self, request, mailing, found, form, subject_raw, html_raw, plain_raw)",
+ "lines": {
+  "0": {
+   "s": 677,
+   "e": 680
+  },
+  "0.0": {
+   "s": 677,
+   "e": 678
+  },
+  "0.0.0": {
+   "s": 677,
+   "e": 678
+  },
+  "0.1": {
+   "s": 679,
+   "e": 680
+  },
+  "0.1.0": {
+   "s": 679,
+   "e": 680
+  },
+  "1": {
+   "s": 681,
+   "e": 681
+  },
+  "1.0": {
+   "s": 681,
+   "e": 681
+  },
+  "1.0.0": {
+   "s": 681,
+   "e": 681
+  },
+  "2": {
+   "s": 682,
+   "e": 687,
+   "delta": [
+    "core.mail.recipients",
+    "open_reviews",
+    "plain_raw"
+   ]
+  },
+  "2.0": {
+   "s": 682,
+   "e": 684,
+   "delta": [
+    "core.mail.recipients"
+   ]
+  },
+  "2.0.0": {
+   "s": 682,
+   "e": 682,
+   "deltaCode": "from core.mail.recipients import open_r…"
+  },
+  "2.0.1": {
+   "s": 684,
+   "e": 684
+  },
+  "2.1": {
+   "s": 685,
+   "e": 687,
+   "delta": [
+    "plain_raw"
+   ]
+  },
+  "2.1.0": {
+   "s": 685,
+   "e": 687,
+   "delta": [
+    "plain_raw"
+   ]
+  },
+  "3": {
+   "s": 688,
+   "e": 688,
+   "deltaCode": "for (_team_pk, email), team in found[\"r…"
+  },
+  "3.0": {
+   "s": 688,
+   "e": 688,
+   "deltaCode": "for (_team_pk, email), team in found[\"r…"
+  },
+  "3.0.0": {
+   "s": 688,
+   "e": 688,
+   "deltaCode": "for (_team_pk, email), team in found[\"r…"
+  },
+  "4": {
+   "s": 689,
+   "e": 706,
+   "delta": [
+    "request.build_absolute_uri",
+    "team",
+    "subject_raw"
+   ]
+  },
+  "4.0": {
+   "s": 689,
+   "e": 691
+  },
+  "4.0.0": {
+   "s": 689,
+   "e": 689
+  },
+  "4.0.1": {
+   "s": 690,
+   "e": 690
+  },
+  "4.0.2": {
+   "s": 691,
+   "e": 691
+  },
+  "4.1": {
+   "s": 692,
+   "e": 706,
+   "delta": [
+    "request.build_absolute_uri",
+    "subject_raw",
+    "html_raw"
+   ]
+  },
+  "4.1.0": {
+   "s": 692,
+   "e": 706,
+   "named": true,
+   "delta": [
+    "tracking_token",
+    "token_urlsafe",
+    "request.build_absolute_uri"
+   ]
+  },
+  "5": {
+   "s": 707,
+   "e": 724,
+   "delta": [
+    "OutboundEmail.Status.ERROR",
+    "outbound.status",
+    "request"
+   ]
+  },
+  "5.0": {
+   "s": 707,
+   "e": 719,
+   "delta": [
+    "outbound",
+    "request",
+    "form"
+   ]
+  },
+  "5.0.0": {
+   "s": 707,
+   "e": 719,
+   "delta": [
+    "outbound",
+    "request",
+    "form"
+   ]
+  },
+  "5.1": {
+   "s": 720,
+   "e": 724,
+   "delta": [
+    "OutboundEmail.Status.ERROR",
+    "outbound.status",
+    "send_outbound_email"
+   ]
+  },
+  "5.1.0": {
+   "s": 720,
+   "e": 720,
+   "delta": [
+    "connection"
+   ]
+  },
+  "5.1.1": {
+   "s": 721,
+   "e": 721,
+   "delta": [
+    "OutboundEmail.Status.ERROR",
+    "outbound.status"
+   ]
+  },
+  "5.1.2": {
+   "s": 722,
+   "e": 722,
+   "deltaCode": "errors += 1"
+  },
+  "5.1.3": {
+   "s": 723,
+   "e": 723,
+   "deltaCode": "else:"
+  },
+  "5.1.4": {
+   "s": 724,
+   "e": 724,
+   "deltaCode": "sent += 1"
+  },
+  "6": {
+   "s": 725,
+   "e": 756,
+   "delta": [
+    "outbound.status",
+    "self.tournament.name",
+    "email"
+   ]
+  },
+  "6.0": {
+   "s": 725,
+   "e": 725,
+   "delta": [
+    "found"
+   ]
+  },
+  "6.0.0": {
+   "s": 725,
+   "e": 725,
+   "delta": [
+    "found"
+   ]
+  },
+  "6.1": {
+   "s": 726,
+   "e": 728,
+   "deltaCode": "if time.monotonic() \u003e= deadline:…"
+  },
+  "6.1.0": {
+   "s": 726,
+   "e": 726,
+   "deltaCode": "if time.monotonic() \u003e= deadline:"
+  },
+  "6.1.1": {
+   "s": 727,
+   "e": 727,
+   "deltaCode": "unsent += 1"
+  },
+  "6.1.2": {
+   "s": 728,
+   "e": 728,
+   "deltaCode": "continue"
+  },
+  "6.2": {
+   "s": 729,
+   "e": 751,
+   "delta": [
+    "self.tournament.name",
+    "email",
+    "team_name"
+   ]
+  },
+  "6.2.0": {
+   "s": 729,
+   "e": 751,
+   "delta": [
+    "self.tournament.name",
+    "email",
+    "team_name"
+   ]
+  },
+  "6.3": {
+   "s": 752,
+   "e": 756,
+   "deltaCode": "send_outbound_email(outbound, connectio…"
+  },
+  "6.3.0": {
+   "s": 752,
+   "e": 752,
+   "deltaCode": "send_outbound_email(outbound, connectio…"
+  },
+  "6.3.1": {
+   "s": 753,
+   "e": 753,
+   "deltaCode": "if outbound.status == OutboundEmail.Sta…"
+  },
+  "6.3.2": {
+   "s": 754,
+   "e": 754
+  },
+  "6.3.3": {
+   "s": 755,
+   "e": 755,
+   "deltaCode": "else:"
+  },
+  "6.3.4": {
+   "s": 756,
+   "e": 756
+  },
+  "7": {
+   "s": 757,
+   "e": 758
+  },
+  "7.0": {
+   "s": 757,
+   "e": 758
+  },
+  "7.0.0": {
+   "s": 757,
+   "e": 757
+  },
+  "7.0.1": {
+   "s": 758,
+   "e": 758
+  },
+  "8": {
+   "s": 759,
+   "e": 759
+  },
+  "8.0": {
+   "s": 759,
+   "e": 759
+  },
+  "8.0.0": {
+   "s": 759,
+   "e": 759
+  }
+ }
+}

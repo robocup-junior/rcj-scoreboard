@@ -1,0 +1,5 @@
+    }
+
+    // A role or effect with data-placements (rescue/elements/schema.py: the scope registries, drawn from
+    // the server) is on only for those placements; off, its reason shows beside it.
+    const allowed = (o) => !o.dataset.placements || o.dataset.placements.split(" ").includes(placement);

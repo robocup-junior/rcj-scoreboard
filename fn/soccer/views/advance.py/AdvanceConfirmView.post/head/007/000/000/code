@@ -1,0 +1,1 @@
+        with suppress(AutoSeedError):

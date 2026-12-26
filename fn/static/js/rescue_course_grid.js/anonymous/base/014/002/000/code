@@ -1,0 +1,4 @@
+    const doc = JSON.parse(document.getElementById("map-document").textContent);
+    const env = JSON.parse(document.getElementById("map-environment").textContent);
+    const grid = create(page.querySelector("[data-maze-grid]"), doc, env);
+    const state = JSON.parse(document.getElementById("check-state").textContent);

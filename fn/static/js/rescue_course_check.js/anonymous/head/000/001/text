@@ -1,0 +1,1 @@
+define designImage(design, tile) as svg img

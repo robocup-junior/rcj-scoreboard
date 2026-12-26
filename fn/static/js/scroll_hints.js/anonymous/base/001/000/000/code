@@ -1,0 +1,10 @@
+  function update(el) {
+    var tol = 2;
+    var state = {
+      top: el.scrollTop > tol,
+      bottom: el.scrollTop + el.clientHeight < el.scrollHeight - tol,
+      left: el.scrollLeft > tol,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - tol,
+    };
+    DIRS.forEach(function (d) { el.classList.toggle("has-more-" + d, state[d]); });
+  }

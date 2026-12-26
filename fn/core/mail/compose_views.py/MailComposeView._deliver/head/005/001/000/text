@@ -1,0 +1,1 @@
+outbound = objects.create(texts, absolute)  # OutboundEmail, build_composed_email_fields

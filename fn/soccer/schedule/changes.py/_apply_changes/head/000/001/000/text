@@ -1,0 +1,1 @@
+owns_state = state is None

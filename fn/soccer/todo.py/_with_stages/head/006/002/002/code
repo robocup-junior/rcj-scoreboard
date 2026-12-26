@@ -1,0 +1,10 @@
+            emit(
+                match.stage_id,
+                8,
+                key=f"league:{league.pk}:outside_hours:{match.pk}",
+                step="outside_hours",
+                title=f"{match.code} is outside its field's hours",
+                hint=f"{notice} Move it into the field's hours.",
+                url=match_url(match),
+                due=match.scheduled_start,
+            )

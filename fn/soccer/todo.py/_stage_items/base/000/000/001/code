@@ -1,0 +1,4 @@
+    base = PHASE_STAGES + index * PHASE_STAGE_STEP
+    early_due = (summary.first_start if summary else None) or ctx.event_start
+    entries = data.entry_counts.get(stage.pk, 0)
+    out: list[TodoItem] = []

@@ -1,0 +1,1 @@
+except FixtureGenerationError: return generate failure

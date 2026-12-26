@@ -1,0 +1,528 @@
+{
+ "path": "soccer/todo.py",
+ "blob": "ffed87518cce49d389928bb93e2e1531ee5af971",
+ "s": 352,
+ "e": 552,
+ "sig": "def _with_stages(out, league, ctx, data, stages) -\u003e list[TodoItem]",
+ "lines": {
+  "0": {
+   "s": 353,
+   "e": 355,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 353,
+   "e": 353,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 353,
+   "e": 353
+  },
+  "0.1": {
+   "s": 354,
+   "e": 355,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 354,
+   "e": 354
+  },
+  "0.1.1": {
+   "s": 355,
+   "e": 355
+  },
+  "1": {
+   "s": 357,
+   "e": 358,
+   "deltaCode": "stage_index = {stage.pk: index for inde…"
+  },
+  "1.0": {
+   "s": 357,
+   "e": 358,
+   "deltaCode": "stage_index = {stage.pk: index for inde…"
+  },
+  "1.0.0": {
+   "s": 357,
+   "e": 357,
+   "deltaCode": "stage_index = {stage.pk: index for inde…"
+  },
+  "1.0.1": {
+   "s": 358,
+   "e": 358,
+   "deltaCode": "slug = ctx.tournament.slug"
+  },
+  "10": {
+   "s": 501,
+   "e": 501,
+   "delta": [
+    "data.withdrawn_open"
+   ]
+  },
+  "10.0": {
+   "s": 501,
+   "e": 501,
+   "delta": [
+    "data.withdrawn_open"
+   ]
+  },
+  "10.0.0": {
+   "s": 501,
+   "e": 501,
+   "delta": [
+    "data.withdrawn_open"
+   ]
+  },
+  "11": {
+   "s": 502,
+   "e": 519,
+   "delta": [
+    "need a decision",
+    "hint",
+    "url"
+   ]
+  },
+  "11.0": {
+   "s": 502,
+   "e": 519,
+   "delta": [
+    "need a decision",
+    "hint",
+    "url"
+   ]
+  },
+  "11.0.0": {
+   "s": 502,
+   "e": 519,
+   "named": true,
+   "delta": [
+    "starts",
+    "scheduled_start",
+    "stage_id"
+   ]
+  },
+  "12": {
+   "s": 521,
+   "e": 534,
+   "deltaCode": "for match in data.played_untimed:…"
+  },
+  "12.0": {
+   "s": 521,
+   "e": 534,
+   "deltaCode": "for match in data.played_untimed:…"
+  },
+  "12.0.0": {
+   "s": 521,
+   "e": 521,
+   "deltaCode": "for match in data.played_untimed:"
+  },
+  "12.0.1": {
+   "s": 522,
+   "e": 534,
+   "deltaCode": "emit(…"
+  },
+  "13": {
+   "s": 536,
+   "e": 550,
+   "delta": [
+    "8",
+    "url",
+    "match_url"
+   ]
+  },
+  "13.0": {
+   "s": 536,
+   "e": 550,
+   "delta": [
+    "url",
+    "match_url",
+    "day.day"
+   ]
+  },
+  "13.0.0": {
+   "s": 536,
+   "e": 536,
+   "delta": [
+    "data.outside_dates"
+   ]
+  },
+  "13.0.1": {
+   "s": 537,
+   "e": 550,
+   "named": true,
+   "delta": [
+    "scheduled_start",
+    "8",
+    "url"
+   ]
+  },
+  "14": {
+   "s": 552,
+   "e": 552,
+   "deltaCode": "return out"
+  },
+  "14.0": {
+   "s": 552,
+   "e": 552,
+   "deltaCode": "return out"
+  },
+  "14.0.0": {
+   "s": 552,
+   "e": 552,
+   "deltaCode": "return out"
+  },
+  "2": {
+   "s": 360,
+   "e": 360,
+   "deltaCode": "def match_url(match, name=\"soccer:match…"
+  },
+  "2.0": {
+   "s": 360,
+   "e": 360,
+   "deltaCode": "def match_url(match, name=\"soccer:match…"
+  },
+  "2.0.0": {
+   "s": 360,
+   "e": 360,
+   "deltaCode": "def match_url(match, name=\"soccer:match…"
+  },
+  "3": {
+   "s": 361,
+   "e": 361,
+   "deltaCode": "return reverse(name, kwargs={\"slug\": sl…"
+  },
+  "3.0": {
+   "s": 361,
+   "e": 361,
+   "deltaCode": "return reverse(name, kwargs={\"slug\": sl…"
+  },
+  "3.0.0": {
+   "s": 361,
+   "e": 361,
+   "deltaCode": "return reverse(name, kwargs={\"slug\": sl…"
+  },
+  "4": {
+   "s": 363,
+   "e": 376,
+   "delta": [
+    "due",
+    "extra"
+   ]
+  },
+  "4.0": {
+   "s": 363,
+   "e": 376,
+   "delta": [
+    "due",
+    "extra"
+   ]
+  },
+  "4.0.0": {
+   "s": 363,
+   "e": 376,
+   "deltaCode": "def emit(…"
+  },
+  "5": {
+   "s": 377,
+   "e": 396,
+   "delta": [
+    "stage_id",
+    "key",
+    "league"
+   ]
+  },
+  "5.0": {
+   "s": 377,
+   "e": 377,
+   "deltaCode": "idx = stage_index.get(stage_id)"
+  },
+  "5.0.0": {
+   "s": 377,
+   "e": 377,
+   "deltaCode": "idx = stage_index.get(stage_id)"
+  },
+  "5.1": {
+   "s": 378,
+   "e": 379,
+   "deltaCode": "if idx is None:…"
+  },
+  "5.1.0": {
+   "s": 378,
+   "e": 379,
+   "deltaCode": "if idx is None:…"
+  },
+  "5.2": {
+   "s": 380,
+   "e": 396,
+   "delta": [
+    "league",
+    "stage",
+    "stages"
+   ]
+  },
+  "5.2.0": {
+   "s": 380,
+   "e": 396,
+   "delta": [
+    "idx",
+    "key",
+    "league"
+   ]
+  },
+  "6": {
+   "s": 398,
+   "e": 423,
+   "delta": [
+    "match.stage_id",
+    "data.closed_hours",
+    "data.outside_dates"
+   ]
+  },
+  "6.0": {
+   "s": 398,
+   "e": 409,
+   "delta": [
+    "notice.due",
+    "notice.url",
+    "notice.todo_title"
+   ]
+  },
+  "6.0.0": {
+   "s": 398,
+   "e": 398,
+   "delta": [
+    "data.clash_notices"
+   ]
+  },
+  "6.0.1": {
+   "s": 399,
+   "e": 409,
+   "delta": [
+    "notice.due",
+    "notice.url",
+    "notice.todo_title"
+   ]
+  },
+  "6.1": {
+   "s": 411,
+   "e": 411,
+   "delta": [
+    "data.outside_dates"
+   ]
+  },
+  "6.1.0": {
+   "s": 411,
+   "e": 411,
+   "delta": [
+    "data.outside_dates"
+   ]
+  },
+  "6.2": {
+   "s": 412,
+   "e": 423,
+   "delta": [
+    "match.stage_id",
+    "data.closed_hours",
+    "key"
+   ]
+  },
+  "6.2.0": {
+   "s": 412,
+   "e": 412,
+   "delta": [
+    "data.closed_hours"
+   ]
+  },
+  "6.2.1": {
+   "s": 413,
+   "e": 413,
+   "deltaCode": "if match.pk not in outside_dates:"
+  },
+  "6.2.2": {
+   "s": 414,
+   "e": 423,
+   "delta": [
+    "match.stage_id",
+    "key",
+    "step"
+   ]
+  },
+  "7": {
+   "s": 425,
+   "e": 460,
+   "delta": [
+    "league.pk",
+    "league.abbrev",
+    "match.stage_id"
+   ]
+  },
+  "7.0": {
+   "s": 425,
+   "e": 425,
+   "delta": [
+    "data.rest_predictions"
+   ]
+  },
+  "7.0.0": {
+   "s": 425,
+   "e": 425,
+   "delta": [
+    "data.rest_predictions"
+   ]
+  },
+  "7.1": {
+   "s": 426,
+   "e": 429,
+   "delta": [
+    "registry.TEAM_REST",
+    "template.autoplace_enabled",
+    "template.rest_threshold_minutes"
+   ]
+  },
+  "7.1.0": {
+   "s": 426,
+   "e": 429,
+   "delta": [
+    "registry.TEAM_REST",
+    "template.autoplace_enabled",
+    "template.rest_threshold_minutes"
+   ]
+  },
+  "7.2": {
+   "s": 430,
+   "e": 460,
+   "delta": [
+    "league.pk",
+    "league.abbrev",
+    "match.stage_id"
+   ]
+  },
+  "7.2.0": {
+   "s": 430,
+   "e": 430,
+   "delta": [
+    "data.rest_predictions"
+   ]
+  },
+  "7.2.1": {
+   "s": 431,
+   "e": 431,
+   "deltaCode": "match = prediction.match"
+  },
+  "7.2.2": {
+   "s": 432,
+   "e": 433,
+   "delta": [
+    "match.stage_id"
+   ]
+  },
+  "7.2.3": {
+   "s": 434,
+   "e": 460,
+   "delta": [
+    "league.pk",
+    "match.stage_id",
+    "league.abbrev"
+   ]
+  },
+  "8": {
+   "s": 462,
+   "e": 498,
+   "delta": [
+    "match.scheduled_start",
+    "Cap.REFEREES_MANAGE",
+    "match.stage_id"
+   ]
+  },
+  "8.0": {
+   "s": 462,
+   "e": 463,
+   "delta": [
+    "league",
+    "stages",
+    "ctx"
+   ]
+  },
+  "8.0.0": {
+   "s": 462,
+   "e": 463,
+   "delta": [
+    "league",
+    "stages",
+    "ctx"
+   ]
+  },
+  "8.1": {
+   "s": 465,
+   "e": 484,
+   "delta": [
+    "match.next_kickoff",
+    "Cap.RESULTS_CORRECT",
+    "league.pk"
+   ]
+  },
+  "8.1.0": {
+   "s": 465,
+   "e": 465,
+   "delta": [
+    "data.note_reviews"
+   ]
+  },
+  "8.1.1": {
+   "s": 466,
+   "e": 466,
+   "delta": [
+    "match.stage.league_id"
+   ]
+  },
+  "8.1.2": {
+   "s": 467,
+   "e": 484,
+   "delta": [
+    "match.next_kickoff",
+    "Cap.RESULTS_CORRECT",
+    "match.stage"
+   ]
+  },
+  "8.2": {
+   "s": 486,
+   "e": 498,
+   "delta": [
+    "match.scheduled_start",
+    "Cap.REFEREES_MANAGE",
+    "match.stage_id"
+   ]
+  },
+  "8.2.0": {
+   "s": 486,
+   "e": 486,
+   "delta": [
+    "data.referee_conflicts"
+   ]
+  },
+  "8.2.1": {
+   "s": 487,
+   "e": 498,
+   "delta": [
+    "match.scheduled_start",
+    "Cap.REFEREES_MANAGE",
+    "match.stage_id"
+   ]
+  },
+  "9": {
+   "s": 500,
+   "e": 500,
+   "deltaCode": "now = timezone.now()"
+  },
+  "9.0": {
+   "s": 500,
+   "e": 500,
+   "deltaCode": "now = timezone.now()"
+  },
+  "9.0.0": {
+   "s": 500,
+   "e": 500,
+   "deltaCode": "now = timezone.now()"
+  }
+ }
+}

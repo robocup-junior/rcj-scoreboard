@@ -1,0 +1,6 @@
+  function arrow(dir, el) {
+    var span = document.createElement("span");
+    span.className = "scroll-hint scroll-hint-" + dir;
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = { top: "↑", bottom: "↓", left: "←", right: "→" }[dir];
+    span.addEventListener("click", function () {

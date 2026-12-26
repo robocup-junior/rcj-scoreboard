@@ -1,0 +1,1 @@
+    root.rcjCourseCheck(page, { ...state, floors: doc.size.floors }, (floor) => grid.render(floor));

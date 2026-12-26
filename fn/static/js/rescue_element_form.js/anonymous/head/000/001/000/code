@@ -1,0 +1,2 @@
+  var KINDS = [["text", "Text"], ["number", "Number"], ["tick", "Yes / no"], ["choice", "Choice"]];
+  var KNOWN_KINDS = KINDS.map(function (k) { return k[0]; });

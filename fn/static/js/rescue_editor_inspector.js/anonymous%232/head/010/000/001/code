@@ -1,0 +1,4 @@
+      const head = document.createElement("div");
+      head.className = "med-card-head";
+      const title = document.createElement("div");
+      title.className = "med-card-title";

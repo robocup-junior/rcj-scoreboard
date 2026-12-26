@@ -1,0 +1,1 @@
+state = _build_preload() if owns_state, as state is None

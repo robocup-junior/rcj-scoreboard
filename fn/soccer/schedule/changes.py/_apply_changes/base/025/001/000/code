@@ -1,0 +1,1 @@
+        lines = sorted({msg for kind, msg in found if kind not in confirmed_kinds})

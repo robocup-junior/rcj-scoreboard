@@ -1,0 +1,5 @@
+        state = _build_preload(
+            placements[0].match.stage,
+            exclude_match_ids=[p.match.pk for p in placements],
+            include_all_fields=True,
+        )

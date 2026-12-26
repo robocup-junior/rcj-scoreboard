@@ -1,0 +1,8 @@
+    open_blocked = {
+        pk: label for pk, label in confirmed.items() if not _accepted(BLOCKED_PERIOD, pk)
+    }
+    open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
+    open_events = {
+        pk: what for pk, what in event_confirmed.items() if not _accepted(TEAM_EVENT_OVERLAP, pk)
+    }
+    open_soft = {pk: label for pk, label in soft_confirmed.items() if not _accepted(SOFT_BLOCK, pk)}

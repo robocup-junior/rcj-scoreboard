@@ -1,0 +1,1 @@
+from core.mail.recipients import open_reviews

@@ -1,0 +1,5 @@
+  // --- the icon and the colour preview ----------------------------------------------------------
+  var fileInput = form.querySelector('input[name="icon_file"]');
+  var textInput = form.querySelector('input[name="icon_text"]');
+  var nameInput = form.querySelector('input[name="name"]');
+  var uploadButton = form.querySelector("[data-icon-upload]");

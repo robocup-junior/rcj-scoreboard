@@ -1,0 +1,4 @@
+      const width = w || c.node.offsetWidth;
+      const height = h || c.node.offsetHeight;
+      c.node.style.left = Math.max(0, Math.min(stage.clientWidth - width, x)) + "px";
+      c.node.style.top = Math.max(0, Math.min(stage.clientHeight - height, y)) + "px";

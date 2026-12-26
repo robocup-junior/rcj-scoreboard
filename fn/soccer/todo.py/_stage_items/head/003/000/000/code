@@ -1,0 +1,1 @@
+        if stage.stage_type == STAGE_TYPE_SWISS and summary and not summary.round_plan_unknown:

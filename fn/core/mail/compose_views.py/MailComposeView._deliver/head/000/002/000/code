@@ -1,0 +1,6 @@
+        texts = (subject_raw, html_raw, plain_raw)
+        kind = form.cleaned_data["purpose"] or OutboundEmail.Kind.COMPOSE
+        targets = [
+            *((email, team) for (_team_pk, email), team in found["recipients"].items()),
+            *((email, None) for email in dict.fromkeys(found["other_emails"])),
+        ]

@@ -1,0 +1,7 @@
+        if event_overlaps := team_event_overlaps(
+            placement,
+            state,
+            tz,
+            teams_and_table=moves,
+            referees=moves or _staffing_changes(placement),
+        ):

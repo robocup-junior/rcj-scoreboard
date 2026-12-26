@@ -1,0 +1,1 @@
+  var DIRS = ["top", "bottom", "left", "right"];

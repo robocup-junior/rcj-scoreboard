@@ -1,0 +1,357 @@
+{
+ "path": "soccer/todo.py",
+ "blob": "290014073427e4a75f358f3dab6257dcbdb71fd5",
+ "s": 755,
+ "e": 962,
+ "sig": "def _stage_items(league, stage, index, following, stages, ctx, data) -\u003e list[TodoItem]",
+ "lines": {
+  "0": {
+   "s": 756,
+   "e": 775
+  },
+  "0.0": {
+   "s": 756,
+   "e": 763
+  },
+  "0.0.0": {
+   "s": 756,
+   "e": 759
+  },
+  "0.0.1": {
+   "s": 760,
+   "e": 763
+  },
+  "0.1": {
+   "s": 765,
+   "e": 775
+  },
+  "0.1.0": {
+   "s": 765,
+   "e": 765
+  },
+  "0.1.1": {
+   "s": 766,
+   "e": 775
+  },
+  "1": {
+   "s": 777,
+   "e": 777
+  },
+  "1.0": {
+   "s": 777,
+   "e": 777
+  },
+  "1.0.0": {
+   "s": 777,
+   "e": 777
+  },
+  "2": {
+   "s": 778,
+   "e": 867,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "required",
+    "cap"
+   ]
+  },
+  "2.0": {
+   "s": 778,
+   "e": 790,
+   "delta": [
+    "required"
+   ]
+  },
+  "2.0.0": {
+   "s": 778,
+   "e": 779
+  },
+  "2.0.1": {
+   "s": 780,
+   "e": 790,
+   "delta": [
+    "required"
+   ]
+  },
+  "2.1": {
+   "s": 791,
+   "e": 841,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "2.1.0": {
+   "s": 791,
+   "e": 820,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "2.1.1": {
+   "s": 821,
+   "e": 821
+  },
+  "2.1.2": {
+   "s": 822,
+   "e": 841,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap"
+   ]
+  },
+  "2.2": {
+   "s": 842,
+   "e": 843,
+   "delta": [
+    "league"
+   ]
+  },
+  "2.2.0": {
+   "s": 842,
+   "e": 843,
+   "delta": [
+    "league"
+   ]
+  },
+  "2.3": {
+   "s": 844,
+   "e": 867,
+   "delta": [
+    "required"
+   ]
+  },
+  "2.3.0": {
+   "s": 844,
+   "e": 844
+  },
+  "2.3.1": {
+   "s": 845,
+   "e": 867,
+   "delta": [
+    "required"
+   ]
+  },
+  "3": {
+   "s": 868,
+   "e": 868
+  },
+  "3.0": {
+   "s": 868,
+   "e": 868
+  },
+  "3.0.0": {
+   "s": 868,
+   "e": 868
+  },
+  "4": {
+   "s": 869,
+   "e": 902,
+   "delta": [
+    " if reported else ",
+    "waits_for",
+    "stage.name"
+   ]
+  },
+  "4.0": {
+   "s": 869,
+   "e": 887,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "config",
+    "stage"
+   ]
+  },
+  "4.0.0": {
+   "s": 869,
+   "e": 869,
+   "deltaCode": "config = getattr(stage, \"soccer_config\"…"
+  },
+  "4.0.1": {
+   "s": 870,
+   "e": 870
+  },
+  "4.0.2": {
+   "s": 871,
+   "e": 887,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "4.1": {
+   "s": 888,
+   "e": 888,
+   "deltaCode": "if summary.rounds_left:"
+  },
+  "4.1.0": {
+   "s": 888,
+   "e": 888,
+   "deltaCode": "if summary.rounds_left:"
+  },
+  "4.2": {
+   "s": 889,
+   "e": 902,
+   "delta": [
+    " if reported else ",
+    "waits_for",
+    "Cap.SCHEDULE_EDIT"
+   ]
+  },
+  "4.2.0": {
+   "s": 889,
+   "e": 889
+  },
+  "4.2.1": {
+   "s": 890,
+   "e": 902,
+   "named": true,
+   "delta": [
+    " if reported else ",
+    "cap",
+    "SCHEDULE_EDIT"
+   ]
+  },
+  "5": {
+   "s": 903,
+   "e": 914,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "title",
+    "hint"
+   ]
+  },
+  "5.0": {
+   "s": 903,
+   "e": 914,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "title",
+    "hint"
+   ]
+  },
+  "5.0.0": {
+   "s": 903,
+   "e": 903,
+   "deltaCode": "else:"
+  },
+  "5.0.1": {
+   "s": 904,
+   "e": 914,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "title",
+    "hint"
+   ]
+  },
+  "6": {
+   "s": 916,
+   "e": 940,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "6.0": {
+   "s": 916,
+   "e": 916
+  },
+  "6.0.0": {
+   "s": 916,
+   "e": 916
+  },
+  "6.1": {
+   "s": 917,
+   "e": 921
+  },
+  "6.1.0": {
+   "s": 917,
+   "e": 921
+  },
+  "6.2": {
+   "s": 922,
+   "e": 923
+  },
+  "6.2.0": {
+   "s": 922,
+   "e": 922
+  },
+  "6.2.1": {
+   "s": 923,
+   "e": 923
+  },
+  "6.3": {
+   "s": 924,
+   "e": 940,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "6.3.0": {
+   "s": 924,
+   "e": 924
+  },
+  "6.3.1": {
+   "s": 925,
+   "e": 940,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "7": {
+   "s": 941,
+   "e": 960,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "7.0": {
+   "s": 941,
+   "e": 960,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "7.0.0": {
+   "s": 941,
+   "e": 948
+  },
+  "7.0.1": {
+   "s": 949,
+   "e": 949
+  },
+  "7.0.2": {
+   "s": 950,
+   "e": 960,
+   "delta": [
+    "Cap.SCHEDULE_EDIT",
+    "cap",
+    "required"
+   ]
+  },
+  "8": {
+   "s": 962,
+   "e": 962
+  },
+  "8.0": {
+   "s": 962,
+   "e": 962
+  },
+  "8.0.0": {
+   "s": 962,
+   "e": 962
+  }
+ }
+}

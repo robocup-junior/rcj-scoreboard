@@ -1,0 +1,1 @@
+        if slot_changes(placement) and (overlaps := blocked_overlaps(placement, state)):

@@ -1,0 +1,2 @@
+            edge.setAttribute("aria-hidden", "true");
+            host.appendChild(edge);

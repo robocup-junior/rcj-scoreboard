@@ -1,0 +1,4 @@
+  const E = (root.RCJEditor = root.RCJEditor || {});
+  const P = E.place;
+  const GROUP = "My types";
+  const KINDS = [["text", "Text"], ["number", "Number"], ["tick", "Yes / no"], ["choice", "Choice"]];

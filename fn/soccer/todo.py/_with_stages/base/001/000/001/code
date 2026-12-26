@@ -1,0 +1,4 @@
+    out.extend(_overall_results_items(league, stages, ctx, data))
+    out.extend(note_review_items(league, ctx, data.note_reviews))
+    out.extend(_referee_conflict_items(league, stages, ctx, data))
+    out.extend(_withdrawn_items(league, stages, ctx, data))

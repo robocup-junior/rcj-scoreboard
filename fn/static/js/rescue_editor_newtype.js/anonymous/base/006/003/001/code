@@ -1,0 +1,2 @@
+        row.appendChild(label);
+        const kinds = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Kind of field " + (n + 1) });

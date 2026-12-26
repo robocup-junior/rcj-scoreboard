@@ -1,0 +1,1 @@
+badges = el("span", "maze-badges")

@@ -1,0 +1,3 @@
+  var fileName = form.querySelector("[data-icon-file-name]");
+  var preview = form.querySelector("[data-colour-preview]");
+  var fileUrl = null;

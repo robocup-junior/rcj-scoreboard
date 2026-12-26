@@ -1,0 +1,7 @@
+  function refresh(header) {
+    var boxes = rowsOf(header);
+    var ticked = boxes.filter(function (box) { return box.checked; }).length;
+    header.checked = boxes.length > 0 && ticked === boxes.length;
+    header.indeterminate = ticked > 0 && ticked < boxes.length;
+    header.disabled = boxes.length === 0;
+  }

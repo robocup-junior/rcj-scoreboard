@@ -1,0 +1,4 @@
+        template = ctx.tournament.schedule_template
+        minutes = template.rest_threshold_minutes
+        autoplace = template.autoplace_enabled
+        only_fits = registry.get(registry.TEAM_REST).only_fits

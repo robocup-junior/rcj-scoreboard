@@ -1,0 +1,1 @@
+                selected = [int(v) for v in request.POST.getlist("advance")]

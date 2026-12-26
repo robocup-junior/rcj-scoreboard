@@ -1,0 +1,4 @@
+          const options = el("textarea", { class: "form-control form-control-sm mb-2", rows: "3", "aria-label": "Options of field " + (n + 1), placeholder: "One option per line" });
+          options.value = f.options;
+          options.addEventListener("input", () => { f.options = options.value; });
+          row.appendChild(options);

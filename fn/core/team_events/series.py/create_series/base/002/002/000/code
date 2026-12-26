@@ -1,0 +1,2 @@
+        series = str(uuid.uuid4())
+        created = []

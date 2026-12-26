@@ -1,0 +1,9 @@
+            label = ", ".join(_block_label(b, tz) for b in soft)
+            hits.append(
+                _Hit(
+                    pk,
+                    SOFT_BLOCK,
+                    f"{match.code}: {registry.sentence(SOFT_BLOCK, label=label)}",
+                    label,
+                )
+            )

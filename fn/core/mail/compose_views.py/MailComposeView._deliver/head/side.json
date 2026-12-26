@@ -1,0 +1,244 @@
+{
+ "path": "core/mail/compose_views.py",
+ "blob": "41a98156c038df992d4e7417eed1f1fb095d1a82",
+ "s": 672,
+ "e": 715,
+ "sig": "def MailComposeView._deliver(self, request, mailing, found, form, subject_raw, html_raw, plain_raw)",
+ "lines": {
+  "0": {
+   "s": 673,
+   "e": 683,
+   "delta": [
+    "OutboundEmail.Kind.COMPOSE",
+    "form.cleaned_data",
+    "core.mail.views"
+   ]
+  },
+  "0.0": {
+   "s": 673,
+   "e": 674,
+   "delta": [
+    "core.mail.views",
+    "core.mail.recipients",
+    "open_reviews"
+   ]
+  },
+  "0.0.0": {
+   "s": 673,
+   "e": 674,
+   "delta": [
+    "core.mail.views",
+    "core.mail.recipients",
+    "open_reviews"
+   ]
+  },
+  "0.1": {
+   "s": 676,
+   "e": 677,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 676,
+   "e": 677
+  },
+  "0.2": {
+   "s": 678,
+   "e": 683,
+   "delta": [
+    "OutboundEmail.Kind.COMPOSE",
+    "form.cleaned_data",
+    "email"
+   ]
+  },
+  "0.2.0": {
+   "s": 678,
+   "e": 683,
+   "delta": [
+    "OutboundEmail.Kind.COMPOSE",
+    "form.cleaned_data",
+    "email"
+   ]
+  },
+  "1": {
+   "s": 684,
+   "e": 685
+  },
+  "1.0": {
+   "s": 684,
+   "e": 685,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 684,
+   "e": 685
+  },
+  "2": {
+   "s": 686,
+   "e": 686,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 686,
+   "e": 686,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 686,
+   "e": 686
+  },
+  "3": {
+   "s": 687,
+   "e": 688,
+   "deltaCode": "deadlines = _batch_deadlines(found[\"rec…"
+  },
+  "3.0": {
+   "s": 687,
+   "e": 687
+  },
+  "3.0.0": {
+   "s": 687,
+   "e": 687
+  },
+  "3.1": {
+   "s": 688,
+   "e": 688,
+   "deltaCode": "deadlines = _batch_deadlines(found[\"rec…"
+  },
+  "3.1.0": {
+   "s": 688,
+   "e": 688,
+   "named": true,
+   "delta": [
+    "found"
+   ]
+  },
+  "4": {
+   "s": 689,
+   "e": 689,
+   "deltaCode": "for email, team in targets:"
+  },
+  "4.0": {
+   "s": 689,
+   "e": 689,
+   "deltaCode": "for email, team in targets:"
+  },
+  "4.0.0": {
+   "s": 689,
+   "e": 689,
+   "deltaCode": "for email, team in targets:"
+  },
+  "5": {
+   "s": 690,
+   "e": 712,
+   "delta": [
+    "outbound.status",
+    "request.build_absolute_uri",
+    "reviews"
+   ]
+  },
+  "5.0": {
+   "s": 690,
+   "e": 692,
+   "fixed": true
+  },
+  "5.0.0": {
+   "s": 690,
+   "e": 690
+  },
+  "5.0.1": {
+   "s": 691,
+   "e": 691
+  },
+  "5.0.2": {
+   "s": 692,
+   "e": 692
+  },
+  "5.1": {
+   "s": 693,
+   "e": 706,
+   "aligned": true,
+   "delta": [
+    "request.build_absolute_uri",
+    "reviews",
+    "deadlines"
+   ]
+  },
+  "5.1.0": {
+   "s": 693,
+   "e": 706,
+   "named": true,
+   "delta": [
+    "OutboundEmail",
+    "build_composed_email_fields",
+    "request.build_absolute_uri"
+   ]
+  },
+  "5.2": {
+   "s": 707,
+   "e": 712,
+   "delta": [
+    "outbound.status"
+   ]
+  },
+  "5.2.0": {
+   "s": 707,
+   "e": 707,
+   "deltaCode": "outbound.record_event(\"queued\")"
+  },
+  "5.2.1": {
+   "s": 708,
+   "e": 708,
+   "deltaCode": "send_outbound_email(outbound, connectio…"
+  },
+  "5.2.2": {
+   "s": 709,
+   "e": 709,
+   "deltaCode": "if outbound.status == OutboundEmail.Sta…"
+  },
+  "5.2.3": {
+   "s": 710,
+   "e": 710
+  },
+  "5.2.4": {
+   "s": 711,
+   "e": 711,
+   "deltaCode": "else:"
+  },
+  "5.2.5": {
+   "s": 712,
+   "e": 712
+  },
+  "6": {
+   "s": 713,
+   "e": 714,
+   "fixed": true
+  },
+  "6.0": {
+   "s": 713,
+   "e": 714,
+   "fixed": true
+  },
+  "6.0.0": {
+   "s": 713,
+   "e": 713
+  },
+  "6.0.1": {
+   "s": 714,
+   "e": 714
+  },
+  "7": {
+   "s": 715,
+   "e": 715,
+   "fixed": true
+  },
+  "7.0": {
+   "s": 715,
+   "e": 715,
+   "fixed": true
+  },
+  "7.0.0": {
+   "s": 715,
+   "e": 715
+  }
+ }
+}

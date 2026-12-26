@@ -1,0 +1,4 @@
+      var rowAttr = opts.rowAttr || "data-field-row";
+      var idPrefix = opts.idPrefix || "field-show-";
+      var inputClass = opts.inputClass || "form-control";
+      var removeClass = opts.removeClass || "btn btn-sm btn-outline-danger";

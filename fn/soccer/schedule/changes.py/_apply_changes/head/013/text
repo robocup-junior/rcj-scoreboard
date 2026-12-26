@@ -1,0 +1,1 @@
+def _is_accepted(hit: _Hit):

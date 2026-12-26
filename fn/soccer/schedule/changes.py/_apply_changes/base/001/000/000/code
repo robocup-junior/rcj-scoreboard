@@ -1,0 +1,5 @@
+    # Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.
+    played = {p.match.pk for p in placements if _changes_played_record(p)}
+    # Red: a team in two places at once. Asked about, not refused (M-C4b), unless the red
+    # confirmation was posted back for it.
+    double_booked: dict[int, list[str]] = {}

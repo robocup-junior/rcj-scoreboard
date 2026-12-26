@@ -1,0 +1,17 @@
+                # Rounds from 2 on are paired by the host's setting; placing and publishing
+                # their matches stays manual. Done once the paired round has times.
+                add(
+                    "swiss_round_ready",
+                    5,
+                    title=f"Round {summary.current_round} is paired: schedule and publish its matches",
+                    hint=(
+                        f"{summary.unscheduled_count} match(es) without a time."
+                        if summary.unscheduled_count
+                        else ""
+                    ),
+                    url=reverse("tournament:stage_autoplace_confirm", kwargs=kw),
+                    cap=Cap.SCHEDULE_EDIT,
+                    required=True,
+                    due=None,
+                    done=not summary.unscheduled_count,
+                )

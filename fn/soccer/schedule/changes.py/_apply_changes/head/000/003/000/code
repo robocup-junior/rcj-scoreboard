@@ -1,0 +1,2 @@
+    errors: list[str] = []
+    hits: list[_Hit] = []

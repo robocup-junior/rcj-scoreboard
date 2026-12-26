@@ -1,0 +1,1 @@
+ids = _resolve_posted_selection(on_invalid) or return

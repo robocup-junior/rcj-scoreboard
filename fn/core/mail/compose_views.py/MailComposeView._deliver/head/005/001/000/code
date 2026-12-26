@@ -1,0 +1,14 @@
+                outbound = OutboundEmail.objects.create(
+                    **build_composed_email_fields(
+                        self.tournament,
+                        mailing,
+                        email,
+                        team=team,
+                        reviews=reviews,
+                        deadlines=deadlines,
+                        texts=texts,
+                        absolute=request.build_absolute_uri,
+                        open_pixel_request=request,
+                        kind=kind,
+                    )
+                )

@@ -1,0 +1,20 @@
+  function setupPage() {
+    var bar = document.querySelector(".page-actions");
+    if (!bar || !("IntersectionObserver" in window)) { return; }
+    var sentinel = document.createElement("div");
+    sentinel.className = "scroll-sentinel";
+    sentinel.setAttribute("aria-hidden", "true");
+    bar.parentNode.insertBefore(sentinel, bar);
+    var arrowEl = document.createElement("span");
+    arrowEl.className = "scroll-hint scroll-hint-page";
+    arrowEl.setAttribute("aria-hidden", "true");
+    arrowEl.textContent = "↓";
+    arrowEl.addEventListener("click", function () {
+      window.scrollBy({ top: window.innerHeight * 0.8, behavior: behavior() });
+    });
+    bar.insertBefore(arrowEl, bar.firstChild);
+    new IntersectionObserver(function (entries) {
+      var visible = entries[entries.length - 1].isIntersecting;
+      bar.classList.toggle("has-more-bottom", !visible);
+    }).observe(sentinel);
+  }

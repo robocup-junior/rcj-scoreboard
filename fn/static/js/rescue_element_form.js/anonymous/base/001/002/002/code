@@ -1,0 +1,6 @@
+  // An <img> src for an icon: a file or png as it is, an svg with its currentColor painted `ink`.
+  // An image never runs script, so whatever the file holds is drawn without being read here.
+  function imageSrc(icon, ink) {
+    if (icon.kind === "url" || icon.kind === "png") return icon.value;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(icon.value.replace(/currentColor/g, ink));
+  }

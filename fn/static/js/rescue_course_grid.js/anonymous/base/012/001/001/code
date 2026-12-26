@@ -1,0 +1,3 @@
+            const x = (gx - 1) / 2;
+            const y = (gy - 1) / 2;
+            host.appendChild(holes.has(x + "," + y) ? el("div") : tileNode(x, y, z));

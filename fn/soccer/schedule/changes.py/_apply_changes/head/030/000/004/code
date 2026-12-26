@@ -1,0 +1,4 @@
+                    slot_change[audit_key] = [
+                        "",
+                        " ".join(sorted(vals)) if kind == BEFORE_FEEDERS else vals[0],
+                    ]

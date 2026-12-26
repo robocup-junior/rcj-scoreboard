@@ -1,0 +1,1 @@
+c.disabled = !allowed(c)

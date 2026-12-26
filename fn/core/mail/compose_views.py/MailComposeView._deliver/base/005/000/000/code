@@ -1,0 +1,13 @@
+                outbound = self._queue_row(
+                    request,
+                    mailing,
+                    form,
+                    email,
+                    tracking_token,
+                    variables,
+                    click_map,
+                    subject_raw,
+                    html_raw,
+                    plain_raw,
+                    team=team,
+                )

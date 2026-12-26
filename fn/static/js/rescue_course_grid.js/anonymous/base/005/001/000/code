@@ -1,0 +1,1 @@
+      const start = doc.start ? [doc.start.x, doc.start.y, doc.start.z] : null;

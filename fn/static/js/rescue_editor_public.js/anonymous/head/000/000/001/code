@@ -1,0 +1,3 @@
+  const E = (root.RCJEditor = root.RCJEditor || {});
+  const P = E.place;
+  const GROUP = "My types";

@@ -1,0 +1,1 @@
+confirmed_soft_block = soft_confirmed[pk] if pk in soft_confirmed

@@ -1,0 +1,1 @@
+if target has matches and session key present: return redirect

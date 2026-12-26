@@ -1,0 +1,4 @@
+  function refreshAll() {
+    document.querySelectorAll("input[data-select-rows]").forEach(refresh);
+    updateBars();
+  }

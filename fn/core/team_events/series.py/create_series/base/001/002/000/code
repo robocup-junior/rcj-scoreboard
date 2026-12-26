@@ -1,0 +1,2 @@
+        if field is not None and field.tournament_id != tournament.pk:
+            raise TeamEventError(["Choose a location of this tournament."])

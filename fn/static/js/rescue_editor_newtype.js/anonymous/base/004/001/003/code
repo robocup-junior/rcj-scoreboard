@@ -1,0 +1,3 @@
+        o.classList.toggle("active", o.dataset.value === role);
+        o.setAttribute("aria-pressed", String(o.dataset.value === role));
+        o.disabled = !!o.dataset.value && !allowed(o);

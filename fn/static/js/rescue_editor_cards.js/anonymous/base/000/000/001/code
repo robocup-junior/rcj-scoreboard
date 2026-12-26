@@ -1,0 +1,4 @@
+  const E = (root.RCJEditor = root.RCJEditor || {});
+  const T = 100; // tile size in world units (rescue_editor_view.js)
+  const GAP = 10;
+  const Sel = E.selection;

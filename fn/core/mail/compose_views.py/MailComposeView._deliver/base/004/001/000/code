@@ -1,0 +1,15 @@
+                tracking_token = secrets.token_urlsafe(32)
+                variables = _build_variables(
+                    team,
+                    self.tournament,
+                    reviews.get(email.lower(), ""),
+                    (subject_raw, html_raw, plain_raw),
+                    deadlines,
+                )
+                portal_value, click_map = portal_link(
+                    team,
+                    tracking_token,
+                    (subject_raw, html_raw, plain_raw),
+                    request.build_absolute_uri,
+                )
+                variables["portal_url"] = portal_value

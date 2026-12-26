@@ -1,0 +1,4 @@
+  function init() {
+    document.querySelectorAll(SELECTOR).forEach(setup);
+    setupPage();
+  }

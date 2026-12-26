@@ -1,0 +1,1 @@
+on error, export snapshot as .json

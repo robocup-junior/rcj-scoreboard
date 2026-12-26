@@ -1,0 +1,1 @@
+        return kind in confirmed_kinds or (pk, kind) in accepted_problems

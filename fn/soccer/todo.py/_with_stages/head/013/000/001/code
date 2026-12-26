@@ -1,0 +1,14 @@
+        day = match.scheduled_start.astimezone(ctx.tz)
+        emit(
+            match.stage_id,
+            8,
+            key=f"league:{league.pk}:outside_dates:{match.pk}",
+            step="outside_dates",
+            title=f"{match.code} is outside the tournament dates",
+            hint=(
+                f"It is placed on {day:%a} {day.day} {day:%b}, which is not a tournament day. "
+                "Move it onto a tournament day on the calendar."
+            ),
+            url=match_url(match),
+            due=match.scheduled_start,
+        )

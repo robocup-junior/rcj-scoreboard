@@ -1,0 +1,1 @@
+    if (!box.matches || !box.matches('input[type="checkbox"]')) return;

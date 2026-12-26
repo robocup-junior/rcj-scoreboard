@@ -1,0 +1,5 @@
+  function render() {
+    holder.textContent = "";
+    fields.forEach(function (f, n) { holder.appendChild(row(f, n)); });
+    if (!fields.length) holder.appendChild(el("div", { class: "form-text mb-2", text: "No hand fields yet." }));
+  }

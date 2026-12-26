@@ -1,0 +1,3 @@
+            rest_short[placement.match.pk] = " and ".join(short).lower() + (
+                " teams" if len(short) > 1 else " team"
+            )

@@ -1,0 +1,1 @@
+            previous_importance = getattr(match, "previous_importance", match.importance_override)

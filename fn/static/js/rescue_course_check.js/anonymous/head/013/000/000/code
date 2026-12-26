@@ -1,0 +1,2 @@
+  // The course check page: the check list over this grid.
+  document.addEventListener("DOMContentLoaded", () => {

@@ -1,0 +1,3 @@
+        # Like the rest question: not asked again for a save that leaves the match where it is
+        # (re-staffing a match sitting on an event); a newly added referee is still checked.
+        moves = _moves_or_refields(placement)

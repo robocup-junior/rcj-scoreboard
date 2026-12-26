@@ -1,0 +1,4 @@
+      node.append(head, body);
+      c = { key, target: s, node, title, body };
+      x.addEventListener("click", () => close(c));
+      head.addEventListener("pointerdown", (ev) => { raise(c); drag(c, ev); });

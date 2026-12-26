@@ -1,0 +1,1 @@
+elif kind in RED_ASKED_KINDS: hits add _Hit(kind, error)

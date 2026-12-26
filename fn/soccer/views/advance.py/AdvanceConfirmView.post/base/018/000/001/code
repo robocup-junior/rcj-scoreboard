@@ -1,0 +1,2 @@
+            # What the Teams and Seeding steps would have left: seeds set by hand are kept.
+            save_team_selection(target, selected, actor=request.user)

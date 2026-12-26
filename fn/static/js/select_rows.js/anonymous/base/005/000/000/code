@@ -1,0 +1,2 @@
+    var clear = event.target.closest && event.target.closest("[data-bulk-clear]");
+    var bar = clear && clear.closest("[data-bulk-bar]");

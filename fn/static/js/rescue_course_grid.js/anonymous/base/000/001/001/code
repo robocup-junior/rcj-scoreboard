@@ -1,0 +1,13 @@
+  // A design as an <img> that fills its tile: its shapes drawn as an SVG image.
+  function designImage(design, tile) {
+    const img = el("img", "line-design");
+    img.alt = "";
+    const svg = E.draw.svg("svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 300 300", width: 300, height: 300 });
+    svg.appendChild(E.draw.design(design));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    const turns = [];
+    if (tile.mirror) turns.push("scaleX(-1)");
+    if (tile.rotation) turns.push("rotate(" + tile.rotation + "deg)");
+    if (turns.length) img.style.transform = turns.join(" ");
+    return img;
+  }

@@ -1,0 +1,2 @@
+            if ref.tournament_id != tournament.pk:
+                raise TeamEventError(["A referee outside this tournament cannot be added."])

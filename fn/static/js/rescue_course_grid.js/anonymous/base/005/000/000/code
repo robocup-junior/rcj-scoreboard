@@ -1,0 +1,2 @@
+      const here = D.elementsOn(doc, [x, y, z]);
+      const covered = here.map((e) => types[e.type]).find((t) => t && D.effect(t, "no_entry"));

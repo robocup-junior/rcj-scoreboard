@@ -1,0 +1,2 @@
+      fileUrl = fileInput.files && fileInput.files[0] ? URL.createObjectURL(fileInput.files[0]) : null;
+      showFileName();

@@ -1,0 +1,2 @@
+        sent = errors = unsent = 0
+        deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS

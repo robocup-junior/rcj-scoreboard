@@ -1,0 +1,14 @@
+            add(
+                "advance",
+                6,
+                title=f"Advance to {following.name}",
+                hint=(
+                    ""
+                    if done or not state.under_supply
+                    else "Fewer qualifiers than places: pick replacements on the Advance page."
+                ),
+                url=reverse("soccer:advance_preview", kwargs={**kw, "pk": following.pk}),
+                due=None if done else ctx.now,
+                done=done,
+                ready=True,
+            )

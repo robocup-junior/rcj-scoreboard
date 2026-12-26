@@ -1,0 +1,93 @@
+{
+ "path": "soccer/todo.py",
+ "blob": "290014073427e4a75f358f3dab6257dcbdb71fd5",
+ "s": 374,
+ "e": 389,
+ "sig": "def _with_stages(out, league, ctx, data, stages) -\u003e list[TodoItem]",
+ "lines": {
+  "0": {
+   "s": 375,
+   "e": 378
+  },
+  "0.0": {
+   "s": 375,
+   "e": 376
+  },
+  "0.0.0": {
+   "s": 375,
+   "e": 376
+  },
+  "0.1": {
+   "s": 377,
+   "e": 378
+  },
+  "0.1.0": {
+   "s": 377,
+   "e": 377
+  },
+  "0.1.1": {
+   "s": 378,
+   "e": 378
+  },
+  "1": {
+   "s": 379,
+   "e": 388,
+   "delta": [
+    "data.note_reviews",
+    "league",
+    "ctx"
+   ]
+  },
+  "1.0": {
+   "s": 379,
+   "e": 388,
+   "delta": [
+    "data.note_reviews",
+    "league",
+    "ctx"
+   ]
+  },
+  "1.0.0": {
+   "s": 379,
+   "e": 382,
+   "delta": [
+    "league",
+    "stages",
+    "ctx"
+   ]
+  },
+  "1.0.1": {
+   "s": 383,
+   "e": 386,
+   "delta": [
+    "data.note_reviews",
+    "league",
+    "ctx"
+   ]
+  },
+  "1.0.2": {
+   "s": 387,
+   "e": 388,
+   "delta": [
+    "league",
+    "stages",
+    "ctx"
+   ]
+  },
+  "2": {
+   "s": 389,
+   "e": 389,
+   "deltaCode": "return out"
+  },
+  "2.0": {
+   "s": 389,
+   "e": 389,
+   "deltaCode": "return out"
+  },
+  "2.0.0": {
+   "s": 389,
+   "e": 389,
+   "deltaCode": "return out"
+  }
+ }
+}

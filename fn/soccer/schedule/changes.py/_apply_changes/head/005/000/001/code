@@ -1,0 +1,8 @@
+            hits.append(
+                _Hit(
+                    pk,
+                    registry.SHORT_NOTICE,
+                    f"{match.code}: {registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(match))}",
+                    str(placement.start),
+                )
+            )

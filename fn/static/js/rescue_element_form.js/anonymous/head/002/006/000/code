@@ -1,0 +1,9 @@
+          });
+          box.appendChild(group);
+
+          if (field.kind === "choice") {
+            var ta = el("textarea", {
+              class: inputClass + " mb-2", rows: "3",
+              "aria-label": "Options of field " + (n + 1), placeholder: "One option per line",
+            });
+            ta.value = optsAsArray ? (field.options || []).join("\n") : (field.options || "");

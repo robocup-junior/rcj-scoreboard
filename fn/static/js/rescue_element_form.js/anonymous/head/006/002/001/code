@@ -1,0 +1,8 @@
+  // The icon now chosen as {kind: "svg" | "png" | "text" | "url", value}, or null for none.
+  function currentIcon() {
+    var choice = chosen("icon");
+    if (choice === "text") return textInput.value ? { kind: "text", value: textInput.value } : null;
+    if (choice === "upload") return fileUrl ? { kind: "url", value: fileUrl } : null;
+    var radio = form.querySelector('input[name="icon"]:checked');
+    return radio && radio.dataset.icon ? JSON.parse(radio.dataset.icon) : null;
+  }

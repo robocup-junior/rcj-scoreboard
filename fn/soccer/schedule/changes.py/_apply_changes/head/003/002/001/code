@@ -1,0 +1,1 @@
+                hits.append(_Hit(pk, kind, f"{match.code}: {error}", error))

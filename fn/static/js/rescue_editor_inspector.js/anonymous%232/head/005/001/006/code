@@ -1,0 +1,1 @@
+        if (again) { again.focus(); try { again.setSelectionRange(keep.at, keep.at); } catch (e) { /* a number box has no caret */ } }

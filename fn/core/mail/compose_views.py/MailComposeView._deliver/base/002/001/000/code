@@ -1,0 +1,3 @@
+            deadlines = _batch_deadlines(
+                found["recipients"].values(), self.tournament, (subject_raw, html_raw, plain_raw)
+            )

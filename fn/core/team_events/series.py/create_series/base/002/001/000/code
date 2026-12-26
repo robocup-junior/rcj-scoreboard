@@ -1,0 +1,2 @@
+        if plan.warnings and not confirm:
+            raise TeamEventNeedsConfirmation(plan.flat_warnings)

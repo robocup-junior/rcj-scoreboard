@@ -1,0 +1,1 @@
+        shown = {h.kind for h in open_hits}

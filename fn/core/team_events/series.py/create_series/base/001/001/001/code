@@ -1,0 +1,2 @@
+            if team.league.tournament_id != tournament.pk:
+                raise TeamEventError(["A team outside this tournament cannot be added."])

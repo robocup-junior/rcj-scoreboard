@@ -1,0 +1,11 @@
+        emit(
+            notice.stage.pk,
+            8,
+            key=notice.key,
+            covers=notice.pair_keys,
+            step=notice.kind,
+            title=notice.todo_title,
+            url=notice.url,
+            due=notice.due,
+            notice=notice,
+        )

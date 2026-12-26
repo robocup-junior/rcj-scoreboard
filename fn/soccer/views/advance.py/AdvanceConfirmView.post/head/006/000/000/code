@@ -1,0 +1,1 @@
+        except FixtureGenerationError as exc:

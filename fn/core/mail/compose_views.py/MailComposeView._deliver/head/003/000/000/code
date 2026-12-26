@@ -1,0 +1,1 @@
+            reviews = open_reviews(mailing.recipient_rule, self.tournament)

@@ -1,0 +1,4 @@
+  function chosen(name) {
+    var radio = form.querySelector('input[name="' + name + '"]:checked');
+    return radio ? radio.value : "";
+  }

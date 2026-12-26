@@ -1,0 +1,1 @@
+            hand_set = [e.team_id for e in current] != ranked_order(target, current)

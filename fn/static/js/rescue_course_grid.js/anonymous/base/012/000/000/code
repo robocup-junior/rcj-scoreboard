@@ -1,0 +1,2 @@
+          const tx = gx % 2 === 1;
+          const ty = gy % 2 === 1;

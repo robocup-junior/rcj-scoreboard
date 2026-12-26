@@ -1,0 +1,2 @@
+      const key = keyOf(s);
+      let c = cards.find((x) => x.key === key);

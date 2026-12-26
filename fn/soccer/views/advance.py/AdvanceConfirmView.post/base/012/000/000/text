@@ -1,0 +1,1 @@
+current, ids = active_entries(), fromkeys(selected)

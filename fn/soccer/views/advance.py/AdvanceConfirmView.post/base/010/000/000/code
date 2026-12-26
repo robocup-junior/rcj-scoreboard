@@ -1,0 +1,9 @@
+            # The same rule as the Teams step: start number would settle the tie unseen, so
+            # the host ticks "keep this order" (or picks other teams) first.
+            if (
+                plan is not None
+                and plan.snapshot is not None
+                and set(selected) == set(plan.suggested_ids)
+                and set(selected) != entered
+                and not request.POST.get("tie_ok")
+            ):

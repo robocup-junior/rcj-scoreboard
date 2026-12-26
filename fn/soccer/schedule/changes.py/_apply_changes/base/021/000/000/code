@@ -1,0 +1,3 @@
+            if placement.start != placement.match.scheduled_start and not is_five_minute_mark(
+                local
+            ):

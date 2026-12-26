@@ -1,0 +1,1 @@
+if plan has warnings and not confirm: throw

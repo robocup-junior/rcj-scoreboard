@@ -1,0 +1,1 @@
+add _Hit(SHORT_NOTICE, str(placement.start))  # hits, registry

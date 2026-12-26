@@ -1,0 +1,1 @@
+                return redirect(self.url("soccer:advance_preview"))

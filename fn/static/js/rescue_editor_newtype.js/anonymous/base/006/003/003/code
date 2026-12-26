@@ -1,0 +1,3 @@
+          const b = el("button", { type: "button", class: "btn btn-outline-secondary" + (f.kind === kind ? " active" : ""), "aria-pressed": String(f.kind === kind) }, text);
+          b.addEventListener("click", () => { f.kind = kind; renderFields(); });
+          kinds.appendChild(b);

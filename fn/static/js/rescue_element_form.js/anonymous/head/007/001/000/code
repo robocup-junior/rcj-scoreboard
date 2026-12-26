@@ -1,0 +1,3 @@
+  function refreshIcon() {
+    drawPreview(currentIcon());
+  }

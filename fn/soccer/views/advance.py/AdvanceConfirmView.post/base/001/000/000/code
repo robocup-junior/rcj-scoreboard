@@ -1,0 +1,4 @@
+        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
+        # The host's ticks decide who advances; a POST without the pick list takes the
+        # pre-ticked set.
+        selected = None

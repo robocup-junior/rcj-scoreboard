@@ -1,0 +1,18 @@
+        count = len(matches)
+        starts = [m.scheduled_start for m in matches if m.scheduled_start]
+        emit(
+            entry.stage_id,
+            9,
+            key=f"league:{league.pk}:withdrawn:{entry.pk}",
+            step="withdrawn_matches",
+            title=(
+                f"{entry.team.name} withdrew: {count} open match{'es' if count != 1 else ''} "
+                "need a decision"
+            ),
+            hint="Forfeit each match if the team might come back; reschedule the rounds if not.",
+            url=reverse(
+                "tournament:entry_list",
+                kwargs={"slug": slug, "abbrev": league.abbrev, "pk": entry.stage_id},
+            ),
+            due=min([now, *starts]),
+        )

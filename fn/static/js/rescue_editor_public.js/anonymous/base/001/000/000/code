@@ -1,0 +1,14 @@
+  function mount(ed, page, env, hooks) {
+    const form = page.querySelector("[data-builder-form]");
+    const token = () => form.querySelector("[name=csrfmiddlewaretoken]").value;
+    const button = (sel) => page.querySelector(sel);
+
+    // --- keep the name and the victims in the draft too ---------------------------
+    let timer = null;
+    form.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => ed.draftWrite(), 600);
+    });
+
+    // --- export -------------------------------------------------------------------------------------
+    button("[data-public-export]").addEventListener("click", () => {

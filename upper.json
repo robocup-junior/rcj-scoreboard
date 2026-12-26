@@ -1,0 +1,2484 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "Deepen modules, fix audit bugs, and prune redundant sweep tests"
+    }
+  ],
+  "intro": "This PR merges small modules into their owners, fixes bugs and repeated queries across the apps, and deletes many redundant tests.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "Deepen modules, fix audit bugs, and prune redundant sweep tests"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "# Deepen modules and prune redundant sweep tests\n\n## Overview\n\nThis branch simplifies interfaces and folds small pass-through modules into their owners across all six Django apps and the frontend. It also fixes verified bugs and N+1 queries from a full-repository audit and prunes redundant sweep tests with minimal coverage impact. No models or migrations were changed.\n\n## Measured impact\n\n| Metric | Baseline (`5c865fa98`) | After | Delta |\n|---|---:|---:|---:|\n| Total tracked code LOC (`.py`, `.html`, `.js`, `.css`) | 409,141 | 356,238 | -52,903 (-12.9%) |\n| Production Python (`.py`) | 843 files / 168,987 LOC | 785 files / 166,031 LOC | -58 files / -2,956 LOC |\n| Test Python (`.py`) | 860 files / 183,092 LOC | 768 files / 133,924 LOC | -92 files / -49,168 LOC (-26.9%) |\n| JavaScript (`static/js/`, non-vendor) | 154 files / 25,378 LOC | 113 files / 24,993 LOC | -41 files / -385 LOC |\n| CSS (`static/css/`, non-vendor) | 26 files / 4,775 LOC | 14 files / 4,741 LOC | -12 files / -34 LOC |\n| Templates (`templates/`) | 535 files / 26,914 LOC | 548 files / 26,549 LOC | +13 partials / -365 LOC |\n| Collected pytest tests (`-m \"\"`) | 6,727 | 4,078 | -2,649 (-39.4%) |\n| Full-suite line coverage (`core`, `soccer`, `rescue`, `documents`, `inspection`, `interviews`, `rcj_scoreboard`) | 96.29% (71,726 / 74,493) | 95.85% (71,403 / 74,493) | -0.43 pp |\n\n## Changes by area\n\n### Core\n- Consolidated `TournamentLockedPostMixin` (auto-wrapping `post()` via `__init_subclass__` with optional `locked_post_actions`) and `SiteAdminRequiredMixin` into `core/mixins.py`. This fixes 14 views that bypassed `lock_tournament` and 12 site-admin pages that showed a wrong 403 message.\n- Cached `self.__dict__[\"tournament\"]` inside `ensure_visible()`, which cuts one SQL query from every tournament view. Request-memoized `is_linked_to` and `staff_snapshot`, and added bulk `staff_snapshots_for`.\n- Extracted shared modules for seeded vocabularies (`core/seeded_vocab.py`), tournament CRUD (`core/web/crud.py`), CSV import flows (`core/csv_io.py`, `core/web/csv_import.py`), library copy actions (`core/web/library_copy.py`), sport-scoped hub tabs (`core/web/sport_tabs.py`), and form error formatting (`core/web/forms_rendering.py`).\n- Unified interval merging and painting (`core/calendar/availability.py`) across `core/referees/calendar.py`, `core/views/calendar.py`, and `soccer/schedule/table_swap.py`.\n- Folded 27 small modules across `core/ical/`, `core/people/`, `core/templatetags/`, `core/views/` (role setup, setup wizard), `core/notifications/`, `core/calendar/`, `core/backups/`, and `core/forms/` into their owners.\n- Removed dead modules (`scripts/regroup.py`, `core/sending_switch.py`, `core/retention_switch.py`, `core/publish/items.py`, `core/team_events/series.py`) and moved the test-only `RcjStubCommandView` from `core/views/` into `core/tests/test_rcj_contract.py`.\n- Fixed bugs in `core/mail/recipients.py`, `core/mail/template_views.py`, `core/notifications/outbox.py` (N+1 drain cache, case-insensitive lookup, subject truncation), `core/team_events/service.py`, `core/people/accommodation.py`, `core/people/service.py`, `core/setup/copy_tournament.py`, and `core/views/application_settings.py`.\n\n### Soccer\n- Trimmed `soccer/todo.py` and deleted `soccer/publish/todo.py` and `soccer/results/todo.py`.\n- Rewrote `soccer/schedule/changes.py` onto a data-driven `_Hit` pipeline and unified `run_swap`/`run_move` in `soccer/schedule/table_swap.py` under one lock and one preload.\n- Folded 7 small modules (`refplan/importance.py`, `schedule/forms.py`, `module_forms.py`, `api/ratelimit.py`, `results/gameplay.py`, `fixtures/errors.py`, `views/seeding.py`) into their owners.\n- Fixed bugs in `slot_checks.py`, `run_state.py`, `stage_ranking.py`, `public_schedule.py`, `refplan/apply.py`, `stages/plan.py`, `catigoal/planner.py`, and `match_edit.py`.\n\n### Rescue\n- Fixed the Line Entry placement bug (`rescue/maps/maze_placement.py`, `static/js/rescue_editor_place.js`), Course Check tran"
+    },
+    {
+      "id": "S3",
+      "name": "commit 8bf8b88",
+      "text": "refactor: deepen modules, fix bugs, and prune redundant sweep tests\n\nSimplifies module interfaces across all six apps and the frontend, fixes\nverified bugs and N+1 queries found during a full-repository audit, and\nprunes redundant sweep tests while keeping full-suite line coverage\nwithin 0.43 percentage points.\n\nChanges:\n- Core: unify TournamentLockedPostMixin (auto-wrapping post() via\n  __init_subclass__ with optional locked_post_actions) and\n  SiteAdminRequiredMixin in core/mixins.py; cache tournament lookup in\n  ensure_visible() and request-memoize staff_snapshot/is_linked_to;\n  extract shared helpers for seeded vocabularies, CRUD views, CSV\n  import views, library copying, sport tabs, form error formatting,\n  and interval painting; fold 27 small core modules into their parent\n  packages; remove dead code (scripts/regroup.py, core/sending_switch.py,\n  core/retention_switch.py, core/team_events/series.py) and move\n  core/views/rcj_stub.py into core/tests/test_rcj_contract.py.\n- Soccer: trim soccer/todo.py (removing soccer/publish/todo.py and\n  soccer/results/todo.py), rewrite schedule change application onto a\n  data-driven pipeline, unify run_swap/run_move onto a single lock and\n  preload, merge 7 single-caller soccer modules, and fix slot_checks,\n  knockout, bye-swap, and referee-plan bugs.\n- Rescue: fix the Line Entry placement bug, Course Check transform\n  order and hole-border walls, pure rescore in compute_v2, and the\n  elements_preview lock bypass; fix N+1 queries in rescore.plan,\n  elements/copies, and _unique_map_name; combine 9 rescue pass-through\n  modules and unify Line/Maze wall placement and editor forms.\n- Documents / inspection / interviews: share scoring and review helpers\n  in documents/scoring_views.py, split review overview and inspection\n  photo views out of large files, fix N+1 queries in interview\n  scheduling, inspection setup, and document graphs, and inline 12\n  single-purpose modules across those three apps.\n- Frontend and templates: add rcj.el/rcj.svg in static/js/rcj.js,\n  bundle 28 micro-behavior scripts into static/js/rcj-behaviors.js,\n  fold 10 small CSS files and 6 single-page JS scripts, deduplicate\n  tile geometry, hand-fields, location-league, and block-builder JS,\n  and extract shared template partials.\n- Tests: delete 102 redundant pure-sweep/migration/admin test files and\n  trim 330 mixed test files (6,727 -\u003e 4,078 collected tests, -39.4%).\n  All structural, security, audit, export, lock, consent, PostgreSQL,\n  and JS-in-Node guard suites stay intact. Full-suite line coverage\n  moved from 96.29% to 95.85% (-0.43 pp)."
+    },
+    {
+      "id": "S4",
+      "name": "comment added in _apply_changes",
+      "text": "Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.",
+      "fn": "soccer/schedule/changes.py\u0000_apply_changes"
+    },
+    {
+      "id": "S5",
+      "name": "comment added in _apply_changes",
+      "text": "the named ``(match pk, kind)`` pairs.",
+      "fn": "soccer/schedule/changes.py\u0000_apply_changes"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in anonymous",
+      "text": "Shared hand-fields editor used by element_type_edit.html and the public builder's \"New type\".",
+      "fn": "static/js/rescue_element_form.js\u0000anonymous"
+    },
+    {
+      "id": "S7",
+      "name": "comment added in anonymous#2",
+      "text": "Fill the card from what is selected now, keeping the cursor of a box being typed in.",
+      "fn": "static/js/rescue_editor_inspector.js\u0000anonymous#2"
+    },
+    {
+      "id": "S8",
+      "name": "doc comment of anonymous#2, added in this PR",
+      "text": "The info cards: clicking an element, a tile or a block with the Select tool opens a small card beside\nit on the map, showing what the inspector panels (rescue_editor_inspector.js) draw. A card is dragged\nby its title and closed by its x; a click outside the map closes them all. Several element cards can be\nopen to compare; a tile or block card is replaced by the next one. The card of a deleted element\ncloses, a card of another floor waits hidden until that floor is shown again.\nBrowser: window.RCJEditor.cards.",
+      "fn": "static/js/rescue_editor_inspector.js\u0000anonymous#2"
+    },
+    {
+      "id": "S9",
+      "name": "comment added in anonymous",
+      "text": "A design as an \u003cimg\u003e that fills its tile: its shapes drawn as an SVG image.",
+      "fn": "static/js/rescue_course_check.js\u0000anonymous"
+    },
+    {
+      "id": "S10",
+      "name": "comment added in anonymous",
+      "text": "The course check page: the check list over this grid.",
+      "fn": "static/js/rescue_course_check.js\u0000anonymous"
+    },
+    {
+      "id": "S11",
+      "name": "doc comment of anonymous, added in this PR",
+      "text": "The read-only grid of the course check page: a saved map document drawn as tiles (buttons the\nchecklist marks), walls and, for a Line map, the design on each placed tile. One floor at a time.\nIt reads the same document as the editor (rescue_editor_doc.js) and draws designs with\nrescue_editor_draw.js; it never changes a document.\nBrowser: window.RCJCourseGrid.",
+      "fn": "static/js/rescue_course_check.js\u0000anonymous"
+    },
+    {
+      "id": "S12",
+      "name": "comment added in anonymous",
+      "text": "`text` as an id nobody in `taken` has: \"my cone\" -\u003e \"my-cone\", \"my-cone-2\", ...",
+      "fn": "static/js/rescue_editor_public.js\u0000anonymous"
+    },
+    {
+      "id": "S13",
+      "name": "comment added in anonymous",
+      "text": "A role or effect with data-placements (rescue/elements/schema.py: the scope registries, drawn from\nthe server) is on only for those placements; off, its reason shows beside it.",
+      "fn": "static/js/rescue_editor_public.js\u0000anonymous"
+    },
+    {
+      "id": "S14",
+      "name": "doc comment of anonymous, changed in this PR",
+      "text": "\"New type\" on the public builder: the visitor makes an element type of their own (a name, where it\ngoes, a colour, the effects the algorithms read, hand fields to fill in on each one). It is not\nlinked to any rules, goes into the map's `types` (so into the export and the draft) and never to the\nserver. The form is rendered by templates/rescue/public/_new_type.html.\nBrowser: window.RCJEditor.newType.",
+      "fn": "static/js/rescue_editor_public.js\u0000anonymous"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "soccer/schedule/changes.py",
+      "fn": "_apply_changes"
+    },
+    {
+      "id": "F2",
+      "file": "soccer/todo.py",
+      "fn": "_with_stages"
+    },
+    {
+      "id": "F3",
+      "file": "static/js/rescue_element_form.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F4",
+      "file": "static/js/rescue_editor_cards.js",
+      "fn": "anonymous",
+      "status": "deleted"
+    },
+    {
+      "id": "F5",
+      "file": "static/js/rescue_editor_inspector.js",
+      "fn": "anonymous#2",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "static/js/rescue_editor_newtype.js",
+      "fn": "anonymous",
+      "status": "deleted"
+    },
+    {
+      "id": "F7",
+      "file": "static/js/rescue_course_check.js",
+      "fn": "anonymous",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "static/js/rescue_course_grid.js",
+      "fn": "anonymous",
+      "status": "deleted"
+    },
+    {
+      "id": "F9",
+      "file": "static/js/rescue_editor_public.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F10",
+      "file": "soccer/views/advance.py",
+      "fn": "AdvanceConfirmView.post"
+    },
+    {
+      "id": "F11",
+      "file": "core/mail/compose_views.py",
+      "fn": "MailComposeView._deliver"
+    },
+    {
+      "id": "F12",
+      "file": "soccer/todo.py",
+      "fn": "_stage_items"
+    },
+    {
+      "id": "F13",
+      "file": "static/js/scroll_hints.js",
+      "fn": "anonymous",
+      "status": "deleted"
+    },
+    {
+      "id": "F14",
+      "file": "core/team_events/series.py",
+      "fn": "create_series",
+      "status": "deleted"
+    },
+    {
+      "id": "F15",
+      "file": "static/js/select_rows.js",
+      "fn": "anonymous",
+      "status": "deleted"
+    }
+  ],
+  "misses": [
+    "no citation: \"These smaller fixes are visible in the diff:\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"fixes 14 views that bypassed  and 12 site-admin pa\" is not word for word in the sources or the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "This PR merges small modules into their owners, fixes bugs and repeated queries across the apps, and deletes many redundant tests.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "More writes now hold the tournament lock",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`TournamentLockedPostMixin` now lives in `core/mixins.py`, and it wraps any `post` that a subclass defines in the tournament row lock. A view can set `locked_post_actions` so that only those actions take the lock.",
+            "cites": [
+              {
+                "path": "core/mixins.py",
+                "start": 395,
+                "end": 443
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The five mail template POST views did not use this mixin, and only the edit view ran its `post` in a transaction.",
+            "cites": [
+              {
+                "path": "core/mail/template_views.py",
+                "start": 55,
+                "end": 177
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "All five views use the mixin, so a tournament that is found to be archived under the lock gets the archived response.",
+            "cites": [
+              {
+                "path": "core/mail/template_views.py",
+                "start": 55,
+                "end": 177
+              },
+              {
+                "path": "core/mixins.py",
+                "start": 395,
+                "end": 443
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description says that the change to these mixins covers \"12 site-admin pages that showed a wrong 403 message\". It also says that the change fixes 14 views that bypassed the lock. `SiteAdminRequiredMixin`, the gate for site admin pages, also moved into `core/mixins.py`.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              },
+              {
+                "path": "core/mixins.py",
+                "start": 444,
+                "end": 455
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Schedule changes collect problems as one list of hits",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`_apply_changes` now records each problem with a schedule change as a `_Hit`, which carries a kind, a match and a message. The PR description calls this \"a data-driven `_Hit` pipeline\".",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The function kept separate collections for played matches, double bookings, rest, short notice, test tables, blocked periods and off-grid times.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 8
+              },
+              {
+                "fn": "F1",
+                "entry": 10
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "All of these go into `hits`, including the off-grid and five-minute checks.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              },
+              {
+                "fn": "F1",
+                "entry": 7
+              },
+              {
+                "fn": "F1",
+                "entry": 10
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              },
+              {
+                "fn": "F1",
+                "entry": 12
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The placement state is now added only if the function owns the state or there is more than one placement.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "One helper accepted a problem if its kind was confirmed or was already in `accepted_problems`, and separate code gathered what was still open.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 13
+              },
+              {
+                "fn": "F1",
+                "entry": 14
+              },
+              {
+                "fn": "F1",
+                "entry": 15
+              },
+              {
+                "fn": "F1",
+                "entry": 16
+              },
+              {
+                "fn": "F1",
+                "entry": 17
+              },
+              {
+                "fn": "F1",
+                "entry": 18
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_is_accepted` treats `OFF_GRID` hits through `confirm_grid`, requires a confirmation for `RED_ASKED_KINDS`, and lets other kinds also pass if they were already accepted.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 13
+              },
+              {
+                "fn": "F1",
+                "entry": 14
+              },
+              {
+                "fn": "F1",
+                "entry": 19
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The warnings and the kinds shown in the confirmation error are now built from the open hits.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 20
+              },
+              {
+                "fn": "F1",
+                "entry": 21
+              },
+              {
+                "fn": "F1",
+                "entry": 22
+              },
+              {
+                "fn": "F1",
+                "entry": 23
+              },
+              {
+                "fn": "F1",
+                "entry": 24
+              },
+              {
+                "fn": "F1",
+                "entry": 25
+              },
+              {
+                "fn": "F1",
+                "entry": 26
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When the change is saved, the function groups the hits by match and builds `slot_change` (the values written to the change log) from them. The final note now uses `accepted_problems`, the duration and the importance override.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 29
+              },
+              {
+                "fn": "F1",
+                "entry": 32
+              },
+              {
+                "fn": "F1",
+                "entry": 33
+              },
+              {
+                "fn": "F1",
+                "entry": 34
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Soccer to-do items and advance confirmation are reorganised",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`_with_stages` no longer calls helpers such as `_clash_items` and `note_review_items`. It now adds those items itself through a local `emit` function, with `match_url` building the match links.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The function emits items for clashes, closed hours, rest predictions, notes, referee conflicts and publishing. It also emits items for withdrawn teams, untimed played matches and matches on outside dates.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 8
+              },
+              {
+                "fn": "F2",
+                "entry": 9
+              },
+              {
+                "fn": "F2",
+                "entry": 10
+              },
+              {
+                "fn": "F2",
+                "entry": 11
+              },
+              {
+                "fn": "F2",
+                "entry": 12
+              },
+              {
+                "fn": "F2",
+                "entry": 13
+              },
+              {
+                "fn": "F2",
+                "entry": 14
+              },
+              {
+                "fn": "F2",
+                "entry": 15
+              },
+              {
+                "fn": "F2",
+                "entry": 16
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_stage_items` now adds the publish and Swiss round items directly. Its `add` helper now takes `cap`, and its advance and place items run on top of that changed helper.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 4
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F12",
+                "entry": 5
+              },
+              {
+                "fn": "F12",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`AdvanceConfirmView.post` no longer resolves the posted team selection itself, including the check of the cut snapshot and the replacement confirmation. It now calls `_resolve_posted_selection`, saves and reports the result, and uses `_carry_context` when fixture generation needs confirmation.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "fn": "F10",
+                "entry": 4
+              },
+              {
+                "fn": "F10",
+                "entry": 5
+              },
+              {
+                "fn": "F10",
+                "entry": 6
+              },
+              {
+                "fn": "F10",
+                "entry": 7
+              },
+              {
+                "fn": "F10",
+                "entry": 8
+              },
+              {
+                "fn": "F10",
+                "entry": 9
+              },
+              {
+                "fn": "F10",
+                "entry": 10
+              },
+              {
+                "fn": "F10",
+                "entry": 11
+              },
+              {
+                "fn": "F10",
+                "entry": 12
+              },
+              {
+                "fn": "F10",
+                "entry": 13
+              },
+              {
+                "fn": "F10",
+                "entry": 14
+              },
+              {
+                "fn": "F10",
+                "entry": 15
+              },
+              {
+                "fn": "F10",
+                "entry": 16
+              },
+              {
+                "fn": "F10",
+                "entry": 17
+              },
+              {
+                "fn": "F10",
+                "entry": 18
+              },
+              {
+                "fn": "F10",
+                "entry": 21
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Composed and scheduled mail are built by one function",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The new function `build_composed_email_fields` renders the row for one recipient, and both `_deliver` and the scheduled mailing expansion use it.",
+            "cites": [
+              {
+                "path": "core/mail/views.py",
+                "start": 241,
+                "end": 291
+              },
+              {
+                "fn": "F11",
+                "entry": 3
+              },
+              {
+                "fn": "F11",
+                "entry": 4
+              },
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 555,
+                "end": 592
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_deliver` now prepares one list of targets for team contacts and other addresses.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "fn": "F11",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "Subjects were not cut to a length, and a scheduled mail to a non-team address had only the `tournament_name` and `open_reviews` variables.",
+            "cites": [
+              {
+                "path": "core/mail/views.py",
+                "start": 241,
+                "end": 291
+              },
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 555,
+                "end": 592
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "Subjects are cut to 255 characters, and that address also gets the team variables as empty strings.",
+            "cites": [
+              {
+                "path": "core/mail/views.py",
+                "start": 272,
+                "end": 291
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The outbox also reuses lookups within one batch through `_DrainCache`, and it compares the host's address without regard to case in the archive prompt check.",
+            "cites": [
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 203,
+                "end": 208
+              },
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 390,
+                "end": 432
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The rescue editor scripts are merged and share more code",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The hand-fields editor (the fields that are filled in by hand on each element) is now exposed as `window.RCJRescueFields` in `rescue_element_form.js`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The element form and the separate `rescue_editor_newtype.js` each built their own field rows.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 7
+              },
+              {
+                "fn": "F3",
+                "entry": 8
+              },
+              {
+                "fn": "F3",
+                "entry": 9
+              },
+              {
+                "fn": "F3",
+                "entry": 10
+              },
+              {
+                "fn": "F6",
+                "entry": 6
+              },
+              {
+                "fn": "F6",
+                "entry": 7
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The element form and the public builder's \"New type\" both mount the shared editor.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 6
+              },
+              {
+                "fn": "F9",
+                "entry": 20
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The \"New type\" code moved from its deleted file into `rescue_editor_public.js`.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 4
+              },
+              {
+                "fn": "F6",
+                "entry": 5
+              },
+              {
+                "fn": "F6",
+                "entry": 8
+              },
+              {
+                "fn": "F6",
+                "entry": 9
+              },
+              {
+                "fn": "F6",
+                "entry": 10
+              },
+              {
+                "fn": "F6",
+                "entry": 11
+              },
+              {
+                "fn": "F6",
+                "entry": 12
+              },
+              {
+                "fn": "F6",
+                "entry": 13
+              },
+              {
+                "fn": "F6",
+                "entry": 14
+              },
+              {
+                "fn": "F6",
+                "entry": 15
+              },
+              {
+                "fn": "F9",
+                "entry": 13
+              },
+              {
+                "fn": "F9",
+                "entry": 14
+              },
+              {
+                "fn": "F9",
+                "entry": 15
+              },
+              {
+                "fn": "F9",
+                "entry": 16
+              },
+              {
+                "fn": "F9",
+                "entry": 17
+              },
+              {
+                "fn": "F9",
+                "entry": 18
+              },
+              {
+                "fn": "F9",
+                "entry": 19
+              },
+              {
+                "fn": "F9",
+                "entry": 21
+              },
+              {
+                "fn": "F9",
+                "entry": 22
+              },
+              {
+                "fn": "F9",
+                "entry": 23
+              },
+              {
+                "fn": "F9",
+                "entry": 24
+              },
+              {
+                "fn": "F9",
+                "entry": 25
+              },
+              {
+                "fn": "F9",
+                "entry": 26
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The info cards moved from the deleted `rescue_editor_cards.js` into `rescue_editor_inspector.js`.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "fn": "F4",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 4
+              },
+              {
+                "fn": "F4",
+                "entry": 5
+              },
+              {
+                "fn": "F4",
+                "entry": 6
+              },
+              {
+                "fn": "F4",
+                "entry": 7
+              },
+              {
+                "fn": "F4",
+                "entry": 8
+              },
+              {
+                "fn": "F4",
+                "entry": 9
+              },
+              {
+                "fn": "F4",
+                "entry": 10
+              },
+              {
+                "fn": "F4",
+                "entry": 11
+              },
+              {
+                "fn": "F4",
+                "entry": 12
+              },
+              {
+                "fn": "F4",
+                "entry": 13
+              },
+              {
+                "fn": "F4",
+                "entry": 14
+              },
+              {
+                "fn": "F4",
+                "entry": 15
+              },
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F5",
+                "entry": 5
+              },
+              {
+                "fn": "F5",
+                "entry": 6
+              },
+              {
+                "fn": "F5",
+                "entry": 7
+              },
+              {
+                "fn": "F5",
+                "entry": 8
+              },
+              {
+                "fn": "F5",
+                "entry": 9
+              },
+              {
+                "fn": "F5",
+                "entry": 10
+              },
+              {
+                "fn": "F5",
+                "entry": 11
+              },
+              {
+                "fn": "F5",
+                "entry": 12
+              },
+              {
+                "fn": "F5",
+                "entry": 13
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The read-only course grid moved from the deleted `rescue_course_grid.js` into the new `rescue_course_check.js`. The new file also sets up the map check when the page loads.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              },
+              {
+                "fn": "F8",
+                "entry": 5
+              },
+              {
+                "fn": "F8",
+                "entry": 6
+              },
+              {
+                "fn": "F8",
+                "entry": 7
+              },
+              {
+                "fn": "F8",
+                "entry": 8
+              },
+              {
+                "fn": "F8",
+                "entry": 9
+              },
+              {
+                "fn": "F8",
+                "entry": 10
+              },
+              {
+                "fn": "F8",
+                "entry": 11
+              },
+              {
+                "fn": "F8",
+                "entry": 12
+              },
+              {
+                "fn": "F8",
+                "entry": 13
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 2
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F7",
+                "entry": 4
+              },
+              {
+                "fn": "F7",
+                "entry": 5
+              },
+              {
+                "fn": "F7",
+                "entry": 6
+              },
+              {
+                "fn": "F7",
+                "entry": 7
+              },
+              {
+                "fn": "F7",
+                "entry": 8
+              },
+              {
+                "fn": "F7",
+                "entry": 9
+              },
+              {
+                "fn": "F7",
+                "entry": 10
+              },
+              {
+                "fn": "F7",
+                "entry": 11
+              },
+              {
+                "fn": "F7",
+                "entry": 12
+              },
+              {
+                "fn": "F8",
+                "entry": 14
+              },
+              {
+                "fn": "F7",
+                "entry": 13
+              },
+              {
+                "fn": "F7",
+                "entry": 14
+              },
+              {
+                "fn": "F7",
+                "entry": 15
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Several pages do fewer queries, and some bugs are fixed",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`ensure_visible` now keeps the tournament it looked up, and `staff_snapshot` and `is_linked_to` now receive the request. The PR description says that the results are memoized per request.",
+            "cites": [
+              {
+                "path": "core/mixins.py",
+                "start": 68,
+                "end": 77
+              },
+              {
+                "path": "core/mixins.py",
+                "start": 96,
+                "end": 99
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The approver and enquiry code now loads staff roles for all candidate users with `staff_snapshots_for`.",
+            "cites": [
+              {
+                "path": "core/people/approvers.py",
+                "start": 172,
+                "end": 242
+              },
+              {
+                "path": "core/enquiries/access.py",
+                "start": 102,
+                "end": 110
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The diff also shows the following smaller fixes.",
+            "cites": [
+              {
+                "path": "core/mail/recipients.py",
+                "start": 48,
+                "end": 52
+              },
+              {
+                "path": "core/people/accommodation.py",
+                "start": 565,
+                "end": 572
+              },
+              {
+                "path": "core/calendar/busy.py",
+                "start": 142,
+                "end": 148
+              },
+              {
+                "path": "core/mixins.py",
+                "start": 384,
+                "end": 388
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Grouping mail recipients now tolerates a contact kind that has no list yet.",
+            "cites": [
+              {
+                "path": "core/mail/recipients.py",
+                "start": 48,
+                "end": 52
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The accommodation ranking now gives an unranked role a number instead of `None`.",
+            "cites": [
+              {
+                "path": "core/people/accommodation.py",
+                "start": 565,
+                "end": 572
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The calendar query now casts `slot_minutes` to an integer before multiplying it.",
+            "cites": [
+              {
+                "path": "core/calendar/busy.py",
+                "start": 142,
+                "end": 148
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The role-denied message no longer repeats a role name.",
+            "cites": [
+              {
+                "path": "core/mixins.py",
+                "start": 384,
+                "end": 388
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that every subclass of `TournamentLockedPostMixin` defines `post` or `locked_post` on itself, because `__init_subclass__` does not wrap a `post` inherited from an unrelated mixin.",
+            "cites": [
+              {
+                "path": "core/mixins.py",
+                "start": 427,
+                "end": 443
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `_is_accepted` asks for the same confirmations as the base code did, especially for red kinds and off-grid times.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 13
+              },
+              {
+                "fn": "F1",
+                "entry": 14
+              },
+              {
+                "fn": "F1",
+                "entry": 15
+              },
+              {
+                "fn": "F1",
+                "entry": 16
+              },
+              {
+                "fn": "F1",
+                "entry": 18
+              },
+              {
+                "fn": "F1",
+                "entry": 19
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that cached recipients and items in `_DrainCache` cannot go stale in a way that sends a mail which should be dropped during a long batch.",
+            "cites": [
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 390,
+                "end": 432
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Compare the moved course grid with the old one, because the early returns for element badges and tile designs are described differently.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 4
+              },
+              {
+                "fn": "F7",
+                "entry": 6
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              },
+              {
+                "fn": "F8",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check whether other tests still cover shared mailbox routing and sending a reply after the lock is released, because these tests were deleted.",
+            "cites": [
+              {
+                "path": "core/enquiries/tests/test_imap.py",
+                "start": 354,
+                "end": 358
+              },
+              {
+                "path": "core/enquiries/tests/test_reply.py",
+                "start": 28,
+                "end": 50
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The files `scroll_hints.js` and `select_rows.js` are deleted, and the commit message says that the PR will \"bundle 28 micro-behavior scripts into static/js/rcj-behaviors.js\".",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 1
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              },
+              {
+                "fn": "F13",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 2
+              },
+              {
+                "fn": "F15",
+                "entry": 3
+              },
+              {
+                "fn": "F15",
+                "entry": 4
+              },
+              {
+                "fn": "F15",
+                "entry": 5
+              },
+              {
+                "fn": "F15",
+                "entry": 6
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`create_series` is deleted with `core/team_events/series.py`, which the PR description lists among dead modules.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 4
+              },
+              {
+                "fn": "F14",
+                "entry": 5
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`SiteSettings.sends_mail` and `SiteSettings.deletes_data` replace the two switch modules, and `conftest.py` patches the new method.",
+            "cites": [
+              {
+                "path": "core/models/site.py",
+                "start": 52,
+                "end": 64
+              },
+              {
+                "path": "conftest.py",
+                "start": 73,
+                "end": 77
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Badge kinds and field types now share `ensure_seeded` and `unique_slug` from `core/seeded_vocab.py`.",
+            "cites": [
+              {
+                "path": "core/badges/kinds.py",
+                "start": 46,
+                "end": 66
+              },
+              {
+                "path": "core/fields/types.py",
+                "start": 47,
+                "end": 192
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "CSV helpers are now in `core/csv_io.py`, and both upload forms use `validate_upload_size`.",
+            "cites": [
+              {
+                "path": "core/csv_io.py",
+                "start": 1,
+                "end": 224
+              },
+              {
+                "path": "core/forms/team.py",
+                "start": 392,
+                "end": 393
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The calendar export providers are merged into `core/ical/providers.py`, which now calls `attach_labels` on events.",
+            "cites": [
+              {
+                "path": "core/ical/providers.py",
+                "start": 1,
+                "end": 148
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Role forms moved to `core/forms/roles.py`, and `ResponseTimesForm` moved into `core/forms/application_settings.py`.",
+            "cites": [
+              {
+                "path": "core/forms/roles.py",
+                "start": 1,
+                "end": 292
+              },
+              {
+                "path": "core/forms/application_settings.py",
+                "start": 75,
+                "end": 95
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The backup launch code moved into `core/backups/views.py`.",
+            "cites": [
+              {
+                "path": "core/backups/views.py",
+                "start": 30,
+                "end": 61
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says that no models or migrations changed, and that line coverage went from 96.29% to 95.85%.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "leftOut": [
+      "core/notifications/views.py",
+      "core/people/availability.py",
+      "core/people/builtin_roles.py",
+      "core/people/consent.py",
+      "core/people/csv_import.py",
+      "core/people/default_roles.py",
+      "core/people/grid.py",
+      "core/people/nav.py",
+      "core/people/notice_mail.py",
+      "core/people/role_tokens.py",
+      "core/people/service.py",
+      "core/people/wish_groups.py",
+      "core/publish/bar.py",
+      "core/publish/items.py",
+      "core/publish/state.py",
+      "core/referees/calendar.py",
+      "core/referees/csv_import.py",
+      "core/referees/windows.py",
+      "core/retention_switch.py",
+      "core/rule_graph/check.py",
+      "core/rule_graph/port_kinds.py",
+      "core/scopes.py",
+      "core/seeded_vocab.py",
+      "core/sending_switch.py",
+      "core/setup/breaks.py",
+      "core/setup/copy_tournament.py",
+      "core/setup/todo.py",
+      "core/shorturl.py",
+      "core/team_events/categories.py",
+      "core/team_events/plan.py",
+      "core/team_events/series.py",
+      "core/team_events/service.py",
+      "core/teams/contact_kinds.py",
+      "core/teams/contact_retention.py",
+      "core/teams/csv_import.py",
+      "core/templatetags/approval_tags.py",
+      "core/templatetags/artwork_tags.py",
+      "core/templatetags/form_extras.py",
+      "core/templatetags/publish_bar.py",
+      "core/templatetags/publish_reminder.py",
+      "core/templatetags/reach_tags.py",
+      "core/templatetags/saved_filter_extras.py",
+      "core/templatetags/team_tags.py",
+      "core/tests/test_access_matrix.py",
+      "core/tests/test_accommodation.py",
+      "core/tests/test_accommodation_change.py",
+      "core/tests/test_accommodation_rollback.py",
+      "core/tests/test_active_tournament.py",
+      "core/tests/test_activity_backfill.py",
+      "core/tests/test_activity_context.py",
+      "core/tests/test_activity_record_state.py",
+      "core/tests/test_activity_retained_filters.py",
+      "core/tests/test_activity_tags.py",
+      "core/tests/test_activity_views.py",
+      "core/tests/test_admin.py",
+      "core/tests/test_affiliation.py",
+      "core/tests/test_affiliation_views.py",
+      "core/tests/test_application_comments.py",
+      "core/tests/test_application_delete.py",
+      "core/tests/test_application_groups.py",
+      "core/tests/test_application_seen.py",
+      "core/tests/test_applications.py",
+      "core/tests/test_applications_decide.py",
+      "core/tests/test_approval_rules.py",
+      "core/tests/test_archive_delete_switch.py",
+      "core/tests/test_artwork_files_migration.py",
+      "core/tests/test_audience.py",
+      "core/tests/test_audience_tree.py",
+      "core/tests/test_auto_seed_views.py",
+      "core/tests/test_autoplace_views_confirm.py",
+      "core/tests/test_autoplace_views_entry_list.py",
+      "core/tests/test_autoplace_views_run.py",
+      "core/tests/test_availability_paint.py",
+      "core/tests/test_backup_nightly.py",
+      "core/tests/test_backups.py",
+      "core/tests/test_badges.py",
+      "core/tests/test_breadcrumb_trails.py",
+      "core/tests/test_breaks_setup.py",
+      "core/tests/test_calendar.py",
+      "core/tests/test_calendar_app.py",
+      "core/tests/test_calendar_batch_conflicts.py",
+      "core/tests/test_calendar_blocks.py",
+      "core/tests/test_calendar_default_day.py",
+      "core/tests/test_calendar_effective_hour_boundaries.py",
+      "core/tests/test_calendar_events.py",
+      "core/tests/test_calendar_list_refresh.py",
+      "core/tests/test_calendar_reminders.py",
+      "core/tests/test_caps_from_roles.py",
+      "core/tests/test_catigoal_import_views.py",
+      "core/tests/test_changelog.py",
+      "core/tests/test_concurrency.py",
+      "core/tests/test_consent_notice_mail.py",
+      "core/tests/test_crossapp_cleanup.py",
+      "core/tests/test_csv_import.py",
+      "core/tests/test_custom_contact_event_delivery.py",
+      "core/tests/test_dashboard_overview.py",
+      "core/tests/test_dashboard_public.py",
+      "core/tests/test_default_join_links.py",
+      "core/tests/test_default_roles.py",
+      "core/tests/test_display_formats.py",
+      "core/tests/test_error_pages.py",
+      "core/tests/test_event_categories.py",
+      "core/tests/test_event_category_publication.py",
+      "core/tests/test_event_clear_fields.py",
+      "core/tests/test_event_planner.py",
+      "core/tests/test_event_publish_cancellation.py",
+      "core/tests/test_event_published_readers.py",
+      "core/tests/test_event_venue_publication.py",
+      "core/tests/test_field_types.py",
+      "core/tests/test_fixture_generation_views.py",
+      "core/tests/test_fixture_hand_edits.py",
+      "core/tests/test_forbidden_page.py",
+      "core/tests/test_format_suggestion_views.py",
+      "core/tests/test_health.py",
+      "core/tests/test_home.py",
+      "core/tests/test_hours.py",
+      "core/tests/test_html_text.py",
+      "core/tests/test_ical_team_referee.py",
+      "core/tests/test_item_people.py",
+      "core/tests/test_join_existing_referee.py",
+      "core/tests/test_join_link_cards.py",
+      "core/tests/test_join_views.py",
+      "core/tests/test_landing.py",
+      "core/tests/test_league_calendar.py",
+      "core/tests/test_league_catalog.py",
+      "core/tests/test_league_forms.py",
+      "core/tests/test_league_public.py",
+      "core/tests/test_league_select.py",
+      "core/tests/test_league_stage_models.py",
+      "core/tests/test_league_views.py",
+      "core/tests/test_library_copy.py",
+      "core/tests/test_list_filters.py",
+      "core/tests/test_locations.py",
+      "core/tests/test_locations_page.py",
+      "core/tests/test_logging_filters.py",
+      "core/tests/test_mail.py",
+      "core/tests/test_mail_compose.py",
+      "core/tests/test_mail_links_base_url.py",
+      "core/tests/test_mail_recipients.py",
+      "core/tests/test_mail_templates.py",
+      "core/tests/test_mail_tournament_timezone.py",
+      "core/tests/test_mailing.py",
+      "core/tests/test_migration_0010_onsite.py",
+      "core/tests/test_mixins.py",
+      "core/tests/test_node_help.py",
+      "core/tests/test_notification_command_preview.py",
+      "core/tests/test_notification_final_reminder.py",
+      "core/tests/test_notification_follow_flow.py",
+      "core/tests/test_notification_follow_lookup.py",
+      "core/tests/test_notification_league_filters.py",
+      "core/tests/test_notification_queued_preview.py",
+      "core/tests/test_notification_reverted_reminder.py",
+      "core/tests/test_notification_review_regressions.py",
+      "core/tests/test_notification_settings_view.py",
+      "core/tests/test_notification_welcome_scope.py",
+      "core/tests/test_notifications_follow.py",
+      "core/tests/test_notifications_log.py",
+      "core/tests/test_notifications_optin.py",
+      "core/tests/test_notifications_outbox.py",
+      "core/tests/test_notifications_planner.py",
+      "core/tests/test_numbering.py",
+      "core/tests/test_one_busy_check.py",
+      "core/tests/test_onstage_roles.py",
+      "core/tests/test_organizer_request_views.py",
+      "core/tests/test_outgoing_mails.py",
+      "core/tests/test_overview_tiles.py",
+      "core/tests/test_page_actions.py",
+      "core/tests/test_pending_toasts.py",
+      "core/tests/test_people_grid_views.py",
+      "core/tests/test_people_step.py",
+      "core/tests/test_per_team_contact_kinds.py",
+      "core/tests/test_person_availability.py",
+      "core/tests/test_person_model.py",
+      "core/tests/test_person_page.py",
+      "core/tests/test_person_updates.py",
+      "core/tests/test_picklist.py",
+      "core/tests/test_picklist_progressive.py",
+      "core/tests/test_previous_release.py",
+      "core/tests/test_public_calendar.py",
+      "core/tests/test_publish_events_popup.py",
+      "core/tests/test_publish_pill.py",
+      "core/tests/test_rcj_contract.py",
+      "core/tests/test_referee_calendar.py",
+      "core/tests/test_referee_card.py",
+      "core/tests/test_referee_conflicts.py",
+      "core/tests/test_referee_forms.py",
+      "core/tests/test_referee_import_parser.py",
+      "core/tests/test_referee_import_parser_assignments.py",
+      "core/tests/test_referee_import_parser_shapes.py",
+      "core/tests/test_referee_import_views.py",
+      "core/tests/test_referee_import_views_contacts.py",
+      "core/tests/test_referee_import_views_overwrite.py",
+      "core/tests/test_referee_schedule.py",
+      "core/tests/test_referee_views.py",
+      "core/tests/test_regions.py",
+      "core/tests/test_registration.py",
+      "core/tests/test_regular_notifications.py",
+      "core/tests/test_reminders.py",
+      "core/tests/test_reminders_draft_rescue.py",
+      "core/tests/test_reminders_planner.py",
+      "core/tests/test_retract.py",
+      "core/tests/test_richtext.py",
+      "core/tests/test_role_assignment.py",
+      "core/tests/test_role_rules.py",
+      "core/tests/test_room_locations.py",
+      "core/tests/test_saved_filter_extras.py",
+      "core/tests/test_saved_filters.py",
+      "core/tests/test_scoring_nodes.py",
+      "core/tests/test_screens.py",
+      "core/tests/test_sending_switch.py",
+      "core/tests/test_setup_copy.py",
+      "core/tests/test_setup_copy_event_boundaries.py",
+      "core/tests/test_setup_copy_wizard_events.py",
+      "core/tests/test_setup_options_d1.py",
+      "core/tests/test_setup_reminder_minimum_removal.py",
+      "core/tests/test_setup_templates.py",
+      "core/tests/test_setup_todo_stage_plan.py",
+      "core/tests/test_setup_wizard.py",
+      "core/tests/test_sidebar.py",
+      "core/tests/test_sidebar_pins.py",
+      "core/tests/test_signs_pdf.py",
+      "core/tests/test_staff_roles.py",
+      "core/tests/test_stage_entry_forms.py",
+      "core/tests/test_stage_entry_late_team.py",
+      "core/tests/test_stage_entry_views.py",
+      "core/tests/test_stage_reset_label.py",
+      "core/tests/test_stage_views.py",
+      "core/tests/test_stageround.py",
+      "core/tests/test_table_type_views.py",
+      "core/tests/test_team_contact_messaging.py",
+      "core/tests/test_team_contacts_portals.py",
+      "core/tests/test_team_event_audience_deletion.py",
+      "core/tests/test_team_events.py",
+      "core/tests/test_team_events_calendar.py",
+      "core/tests/test_team_events_display.py",
+      "core/tests/test_team_events_notify.py",
+      "core/tests/test_team_events_publish.py",
+      "core/tests/test_team_field_stageentry_models.py",
+      "core/tests/test_team_import_views.py",
+      "core/tests/test_team_views.py",
+      "core/tests/test_time_window.py",
+      "core/tests/test_todo.py",
+      "core/tests/test_todo_views.py",
+      "core/tests/test_tournament_models.py",
+      "core/tests/test_tournament_views.py",
+      "core/tests/test_transition_time_zero.py",
+      "core/tests/test_ui_components.py",
+      "core/tests/test_venue_screen_pages.py",
+      "core/tests/test_visibility_matrix.py",
+      "core/tests/test_volunteer_checklist.py",
+      "core/tests/test_volunteer_csv_import.py",
+      "core/tests/test_volunteer_form.py",
+      "core/tests/test_volunteer_mail_texts.py",
+      "core/tests/test_volunteer_todo.py",
+      "core/tests/test_volunteer_todo_previous_release.py",
+      "core/tests/test_wizard_2a.py",
+      "core/tests/test_wizard_2b.py",
+      "core/tests/test_wizard_confirmation_save.py",
+      "core/tests/test_wizard_middleware.py",
+      "core/tests/test_wizard_navigation_save.py",
+      "core/tournament_urls.py",
+      "core/views/accommodation.py",
+      "core/views/application_retract.py",
+      "core/views/application_settings.py",
+      "core/views/applications.py",
+      "core/views/badge_pdfs.py",
+      "core/views/badge_setup.py",
+      "core/views/calendar.py",
+      "core/views/calendar_api.py",
+      "core/views/contact_kinds.py",
+      "core/views/event_categories.py",
+      "core/views/field_types.py",
+      "core/views/join.py",
+      "core/views/league.py",
+      "core/views/league_select.py",
+      "core/views/locations.py",
+      "core/views/onsite.py",
+      "core/views/outgoing_mails.py",
+      "core/views/people.py",
+      "core/views/people_import.py",
+      "core/views/person_page.py",
+      "core/views/qualifications.py",
+      "core/views/rcj_stub.py",
+      "core/views/referee.py",
+      "core/views/referee_import.py",
+      "core/views/registration.py",
+      "core/views/role_gates.py",
+      "core/views/role_requirements.py",
+      "core/views/role_setup.py",
+      "core/views/role_tabs.py",
+      "core/views/screens.py",
+      "core/views/setup_breaks.py",
+      "core/views/setup_reminders.py",
+      "core/views/setup_wizard.py",
+      "core/views/staff.py",
+      "core/views/stage.py",
+      "core/views/stage_entry.py",
+      "core/views/stage_series.py",
+      "core/views/team.py",
+      "core/views/team_event.py",
+      "core/views/team_event_confirm.py",
+      "core/views/team_event_people.py",
+      "core/views/team_event_publish.py",
+      "core/views/team_import.py",
+      "core/views/todo.py",
+      "core/views/tournament.py",
+      "core/views/volunteer_checklist.py",
+      "core/views/volunteer_form.py",
+      "core/views/volunteer_peers.py",
+      "core/web/actions.py",
+      "core/web/context_processors.py",
+      "core/web/crud.py",
+      "core/web/csv_import.py",
+      "core/web/forms_rendering.py",
+      "core/web/library_copy.py",
+      "core/web/nav.py",
+      "core/web/sport_tabs.py",
+      "documents/answer_images.py",
+      "documents/forms.py",
+      "documents/graphs/bundled.py",
+      "documents/graphs/library.py",
+      "documents/graphs/overall.py",
+      "documents/graphs/parts.py",
+      "documents/graphs/rubric.py",
+      "documents/graphs/tab.py",
+      "documents/graphs/urls.py",
+      "documents/graphs/views.py",
+      "documents/hub.py",
+      "documents/library/__init__.py",
+      "documents/library/legacy.py",
+      "documents/portal_api.py",
+      "documents/ranking_page.py",
+      "documents/review.py",
+      "documents/review_mail.py",
+      "documents/review_overview.py",
+      "documents/reviewers.py",
+      "documents/scoring.py",
+      "documents/scoring_views.py",
+      "documents/tests/test_add_document.py",
+      "documents/tests/test_answers_tab.py",
+      "documents/tests/test_auto_assign.py",
+      "documents/tests/test_auto_assign_review.py",
+      "documents/tests/test_document_kinds.py",
+      "documents/tests/test_documents_deadlines.py",
+      "documents/tests/test_documents_review.py",
+      "documents/tests/test_documents_setup.py",
+      "documents/tests/test_documents_submissions.py",
+      "documents/tests/test_documents_view.py",
+      "documents/tests/test_editor_flow.py",
+      "documents/tests/test_messages.py",
+      "documents/tests/test_migration_scoring_graph.py",
+      "documents/tests/test_models.py",
+      "documents/tests/test_my_reviews.py",
+      "documents/tests/test_portal.py",
+      "documents/tests/test_portal_drafts.py",
+      "documents/tests/test_portal_form.py",
+      "documents/tests/test_portal_layout.py",
+      "documents/tests/test_review.py",
+      "documents/tests/test_review_assignment_status.py",
+      "documents/tests/test_review_comments.py",
+      "documents/tests/test_review_config_roster.py",
+      "documents/tests/test_review_digest.py",
+      "documents/tests/test_review_files.py",
+      "documents/tests/test_review_navigation.py",
+      "documents/tests/test_review_offers.py",
+      "documents/tests/test_review_organiser.py",
+      "documents/tests/test_review_overview.py",
+      "documents/tests/test_review_page.py",
+      "documents/tests/test_review_resubmit.py",
+      "documents/tests/test_review_saves.py",
+      "documents/tests/test_review_todo.py",
+      "documents/tests/test_reviewer_roles_by_sport.py",
+      "documents/tests/test_scale_zero_answer.py",
+      "documents/tests/test_scope_and_sidebar.py",
+      "documents/tests/test_scoring.py",
+      "documents/tests/test_scoring_graph_pages.py",
+      "documents/tests/test_scoring_graphs_adopt.py",
+      "documents/tests/test_scoring_graphs_bundled.py",
+      "documents/tests/test_scoring_graphs_overall.py",
+      "documents/tests/test_sport_scoped_pages.py",
+      "documents/tests/test_team_access_filters.py",
+      "documents/tests/test_template_library.py",
+      "documents/tests/test_type_differences.py",
+      "documents/tests/test_types.py",
+      "documents/type_views.py",
+      "documents/types.py",
+      "documents/urls.py",
+      "inspection/checklist_views.py",
+      "inspection/checklists.py",
+      "inspection/editor.py",
+      "inspection/gate_views.py",
+      "inspection/hub.py",
+      "inspection/nav.py",
+      "inspection/notices.py",
+      "inspection/occasions.py",
+      "inspection/photo_slots.py",
+      "inspection/photo_views.py",
+      "inspection/points.py",
+      "inspection/setup_views.py",
+      "inspection/site_views.py",
+      "inspection/team_views.py",
+      "inspection/templates_lib.py",
+      "inspection/tests/test_checklists.py",
+      "inspection/tests/test_cleanup.py",
+      "inspection/tests/test_domain.py",
+      "inspection/tests/test_gate.py",
+      "inspection/tests/test_hub.py",
+      "inspection/tests/test_inspection_checklists_pages.py",
+      "inspection/tests/test_inspection_comparison.py",
+      "inspection/tests/test_inspection_decided_clauses.py",
+      "inspection/tests/test_inspection_entry_checklists.py",
+      "inspection/tests/test_inspection_pass_needs_answers.py",
+      "inspection/tests/test_inspection_photos.py",
+      "inspection/tests/test_library.py",
+      "inspection/tests/test_models.py",
+      "inspection/tests/test_photos.py",
+      "inspection/tests/test_points.py",
+      "inspection/tests/test_points_recorded.py",
+      "inspection/tests/test_setup_checklist_menu_order.py",
+      "inspection/tests/test_status.py",
+      "inspection/tests/test_status_parity.py",
+      "inspection/tests/test_team_page.py",
+      "inspection/urls.py",
+      "interviews/assignment_views.py",
+      "interviews/editor_views.py",
+      "interviews/forms.py",
+      "interviews/hub.py",
+      "interviews/models.py",
+      "interviews/ranking_page.py",
+      "interviews/rubric.py",
+      "interviews/schedule.py",
+      "interviews/schedule_views.py",
+      "interviews/score_views.py",
+      "interviews/scoring.py",
+      "interviews/site_views.py",
+      "interviews/status.py",
+      "interviews/team_views.py",
+      "interviews/templates_lib.py",
+      "interviews/tests/factories.py",
+      "interviews/tests/test_results.py",
+      "interviews/tests/test_schedule.py",
+      "interviews/tests/test_todo.py",
+      "interviews/urls.py",
+      "interviews/urls_interviewer.py",
+      "interviews/urls_organizer.py",
+      "interviews/urls_site.py",
+      "rcj_scoreboard/settings.py",
+      "rescue/calendar_moves.py",
+      "rescue/elements/copies.py",
+      "rescue/elements/embed.py",
+      "rescue/elements/library.py",
+      "rescue/elements/schema.py",
+      "rescue/elements/urls.py",
+      "rescue/elements/views.py",
+      "rescue/forms.py",
+      "rescue/judge/controls.py",
+      "rescue/judge/values.py",
+      "rescue/judging_line.py",
+      "rescue/judging_maze.py",
+      "rescue/judging_simulation.py",
+      "rescue/judging_views.py",
+      "rescue/maps/course_check.py",
+      "rescue/maps/elements.py",
+      "rescue/maps/floors.py",
+      "rescue/maps/line_placement.py",
+      "rescue/maps/line_route.py",
+      "rescue/maps/maze_linear.py",
+      "rescue/maps/maze_placement.py",
+      "rescue/maps/model.py",
+      "rescue/maps/path_checks.py",
+      "rescue/maps/taps.py",
+      "rescue/maps/targets_pdf.py",
+      "rescue/maps/tile_library/library.py",
+      "rescue/maps/tile_library/markers.py",
+      "rescue/maps/tile_library/stage_views.py",
+      "rescue/maps/tile_library/urls.py",
+      "rescue/maps/tile_library/views.py",
+      "rescue/public/views.py",
+      "rescue/rules/adapters/binds.py",
+      "rescue/rules/adapters/common.py",
+      "rescue/rules/adapters/maze.py",
+      "rescue/rules/library.py",
+      "rescue/rules/rescore.py",
+      "rescue/rules/service.py",
+      "rescue/rules/urls.py",
+      "rescue/rules/views.py",
+      "rescue/schedule_fit.py",
+      "rescue/technical_challenge.py",
+      "rescue/tests/test_bulk_status.py",
+      "rescue/tests/test_element_library.py",
+      "rescue/tests/test_element_schema.py",
+      "rescue/tests/test_icons_upload.py",
+      "rescue/tests/test_inspection_gate.py",
+      "rescue/tests/test_judge_log.py",
+      "rescue/tests/test_judge_values.py",
+      "rescue/tests/test_judging_line.py",
+      "rescue/tests/test_judging_maze.py",
+      "rescue/tests/test_judging_simulation.py",
+      "rescue/tests/test_layout.py",
+      "rescue/tests/test_league_provisioning.py",
+      "rescue/tests/test_line_neighbours.py",
+      "rescue/tests/test_map_builder_line.py",
+      "rescue/tests/test_map_builder_maze.py",
+      "rescue/tests/test_map_course_check.py",
+      "rescue/tests/test_map_editor_polish.py",
+      "rescue/tests/test_map_format.py",
+      "rescue/tests/test_map_rings.py",
+      "rescue/tests/test_maps_pdf.py",
+      "rescue/tests/test_maze_linear.py",
+      "rescue/tests/test_maze_map_editor.py",
+      "rescue/tests/test_migration_line_tiles_are_drawings.py",
+      "rescue/tests/test_migration_run_numbers.py",
+      "rescue/tests/test_migration_stage_element_types.py",
+      "rescue/tests/test_migration_stage_tile_copies.py",
+      "rescue/tests/test_models.py",
+      "rescue/tests/test_no_show.py",
+      "rescue/tests/test_palette_groups.py",
+      "rescue/tests/test_path_checks.py",
+      "rescue/tests/test_perfect.py",
+      "rescue/tests/test_public_builders.py",
+      "rescue/tests/test_publishing.py",
+      "rescue/tests/test_ranking.py",
+      "rescue/tests/test_ranking_defaults.py",
+      "rescue/tests/test_ranking_overall.py",
+      "rescue/tests/test_ranking_overrides.py",
+      "rescue/tests/test_rescore_on_purpose.py",
+      "rescue/tests/test_rules_graph_adapters.py",
+      "rescue/tests/test_rules_graph_catalogue.py",
+      "rescue/tests/test_rules_graph_check.py",
+      "rescue/tests/test_rules_graph_dryrun.py",
+      "rescue/tests/test_rules_graph_editor.py",
+      "rescue/tests/test_rules_graph_evaluate.py",
+      "rescue/tests/test_rules_graph_fields.py",
+      "rescue/tests/test_rules_graph_library.py",
+      "rescue/tests/test_rules_graph_limits.py",
+      "rescue/tests/test_rules_graph_storage.py",
+      "rescue/tests/test_rules_graph_summary.py",
+      "rescue/tests/test_rules_pages.py",
+      "rescue/tests/test_rules_service.py",
+      "rescue/tests/test_rules_unusable.py",
+      "rescue/tests/test_run_moves.py",
+      "rescue/tests/test_run_writes.py",
+      "rescue/tests/test_schedule_fit.py",
+      "rescue/tests/test_schedule_generator.py",
+      "rescue/tests/test_simulation_stage.py",
+      "rescue/tests/test_staff_access.py",
+      "rescue/tests/test_stage_status.py",
+      "rescue/tests/test_stage_tiles.py",
+      "rescue/tests/test_team_notes.py",
+      "rescue/tests/test_technical_challenge.py",
+      "rescue/tests/test_tile_connections.py",
+      "rescue/tests/test_tile_library.py",
+      "rescue/tests/test_tile_set_pdf.py",
+      "rescue/tests/test_views_maps.py",
+      "rescue/tests/test_views_runs.py",
+      "rescue/tests/test_views_schedule.py",
+      "rescue/tests/test_views_setup.py",
+      "rescue/urls.py",
+      "rescue/views/map_check.py",
+      "rescue/views/map_targets.py",
+      "rescue/views/maps.py",
+      "rescue/views/runs.py",
+      "rescue/views/schedule.py",
+      "rescue/views/setup.py",
+      "scripts/regroup.py",
+      "soccer/api/auth.py",
+      "soccer/api/ratelimit.py",
+      "soccer/api/views.py",
+      "soccer/calendar/mover.py",
+      "soccer/calendar/moves.py",
+      "soccer/catigoal/planner.py",
+      "soccer/catigoal/replay.py",
+      "soccer/fixtures/__init__.py",
+      "soccer/fixtures/common.py",
+      "soccer/fixtures/edits.py",
+      "soccer/fixtures/errors.py",
+      "soccer/fixtures/proposal.py",
+      "soccer/fixtures/resolve.py",
+      "soccer/fixtures/round_robin.py",
+      "soccer/fixtures/single_elim.py",
+      "soccer/fixtures/swiss.py",
+      "soccer/forms.py",
+      "soccer/models/__init__.py",
+      "soccer/module_forms.py",
+      "soccer/publish/todo.py",
+      "soccer/referees/experience.py",
+      "soccer/refplan/apply.py",
+      "soccer/refplan/importance.py",
+      "soccer/results/award_ranking.py",
+      "soccer/results/gameplay.py",
+      "soccer/results/overall.py",
+      "soccer/results/place_overrides.py",
+      "soccer/results/stage_ranking.py",
+      "soccer/results/todo.py",
+      "soccer/schedule/changes.py",
+      "soccer/schedule/forms.py",
+      "soccer/schedule/occupancy.py",
+      "soccer/schedule/problems.py",
+      "soccer/schedule/ripple.py",
+      "soccer/schedule/slot_checks.py",
+      "soccer/schedule/table_swap.py",
+      "soccer/services/advance.py",
+      "soccer/services/auto_seed.py",
+      "soccer/services/stage_source.py",
+      "soccer/stages/plan.py",
+      "soccer/stages/run_state.py",
+      "soccer/stages/series.py",
+      "soccer/tests/conftest.py",
+      "soccer/tests/test_admin.py",
+      "soccer/tests/test_advance_no_group.py",
+      "soccer/tests/test_advance_stage.py",
+      "soccer/tests/test_advance_wizard.py",
+      "soccer/tests/test_affiliation_import_confirm.py",
+      "soccer/tests/test_api_guard.py",
+      "soccer/tests/test_api_match_detail.py",
+      "soccer/tests/test_api_match_result.py",
+      "soccer/tests/test_api_match_result_locks.py",
+      "soccer/tests/test_api_ratelimit_keys.py",
+      "soccer/tests/test_auto_seed.py",
+      "soccer/tests/test_autoplace.py",
+      "soccer/tests/test_autoplace_dependencies.py",
+      "soccer/tests/test_autoplace_referees.py",
+      "soccer/tests/test_autoplace_rest.py",
+      "soccer/tests/test_award_ranking.py",
+      "soccer/tests/test_breaks.py",
+      "soccer/tests/test_calendar_moves.py",
+      "soccer/tests/test_calendar_moves_shift.py",
+      "soccer/tests/test_catigoal_committer.py",
+      "soccer/tests/test_catigoal_events.py",
+      "soccer/tests/test_catigoal_parsing.py",
+      "soccer/tests/test_catigoal_planner.py",
+      "soccer/tests/test_conflict_alert_recipient_scope.py",
+      "soccer/tests/test_dangerously_close_threshold.py",
+      "soccer/tests/test_display_views.py",
+      "soccer/tests/test_duration_change_notices.py",
+      "soccer/tests/test_event_block_scheduling.py",
+      "soccer/tests/test_final_after_semis.py",
+      "soccer/tests/test_fixture_proposal.py",
+      "soccer/tests/test_fixtures_dispatcher.py",
+      "soccer/tests/test_fixtures_resolve.py",
+      "soccer/tests/test_fixtures_single_elim.py",
+      "soccer/tests/test_format_suggestions.py",
+      "soccer/tests/test_freeze_clock.py",
+      "soccer/tests/test_grid.py",
+      "soccer/tests/test_import_catigoal_command.py",
+      "soccer/tests/test_inspection_activity_removed_with.py",
+      "soccer/tests/test_inspection_blocking.py",
+      "soccer/tests/test_inspection_gate.py",
+      "soccer/tests/test_inspection_housekeeping.py",
+      "soccer/tests/test_inspection_pregame.py",
+      "soccer/tests/test_inspection_rules.py",
+      "soccer/tests/test_manual_effective_hours.py",
+      "soccer/tests/test_match_edit_view.py",
+      "soccer/tests/test_match_identifier_uniqueness.py",
+      "soccer/tests/test_match_models.py",
+      "soccer/tests/test_match_numbers.py",
+      "soccer/tests/test_match_results_entry.py",
+      "soccer/tests/test_match_results_entry_row.py",
+      "soccer/tests/test_modules.py",
+      "soccer/tests/test_placeholder_labels.py",
+      "soccer/tests/test_proposal_planned.py",
+      "soccer/tests/test_publishing.py",
+      "soccer/tests/test_ranking.py",
+      "soccer/tests/test_ranking_page.py",
+      "soccer/tests/test_referee_role.py",
+      "soccer/tests/test_referee_role_results.py",
+      "soccer/tests/test_refplan_flow.py",
+      "soccer/tests/test_refplan_model.py",
+      "soccer/tests/test_refplan_page_load.py",
+      "soccer/tests/test_replay_catigoal.py",
+      "soccer/tests/test_ripple.py",
+      "soccer/tests/test_round_robin_fixtures.py",
+      "soccer/tests/test_round_robin_legs.py",
+      "soccer/tests/test_run_state.py",
+      "soccer/tests/test_schedule_changes.py",
+      "soccer/tests/test_schedule_locking.py",
+      "soccer/tests/test_schedule_views.py",
+      "soccer/tests/test_scheduling.py",
+      "soccer/tests/test_score_display.py",
+      "soccer/tests/test_seed_demo_command.py",
+      "soccer/tests/test_soccer_stage_config_models.py",
+      "soccer/tests/test_stage_fixtures_page.py",
+      "soccer/tests/test_stage_plan.py",
+      "soccer/tests/test_stage_series.py",
+      "soccer/tests/test_stage_series_form.py",
+      "soccer/tests/test_standings.py",
+      "soccer/tests/test_swiss_fixtures.py",
+      "soccer/tests/test_swiss_planned.py",
+      "soccer/tests/test_table_order.py",
+      "soccer/tests/test_table_transfer_default_hours.py",
+      "soccer/tests/test_team_reach.py",
+      "soccer/tests/test_test_tables.py",
+      "soccer/tests/test_tiebreak_order.py",
+      "soccer/tests/test_time_inputs.py",
+      "soccer/tests/test_todo_results_navigation.py",
+      "soccer/tests/test_up_next.py",
+      "soccer/todo.py",
+      "soccer/views/advance.py",
+      "soccer/views/autoplace.py",
+      "soccer/views/award_ranking.py",
+      "soccer/views/inspection.py",
+      "soccer/views/match_edit.py",
+      "soccer/views/overall_results.py",
+      "soccer/views/public_schedule.py",
+      "soccer/views/rest_clashes.py",
+      "soccer/views/ripple.py",
+      "soccer/views/seeding.py",
+      "soccer/views/team_notes.py",
+      "static/css/badges.css",
+      "static/css/calendar_app.css",
+      "static/css/calendar_export.css",
+      "static/css/dashboard.css",
+      "static/css/locations.css",
+      "static/css/rcj-components.css",
+      "static/css/rcj-elements.css",
+      "static/css/rcj-map-editors.css",
+      "static/css/rcj-pages.css",
+      "static/css/rescue_element_form.css",
+      "static/css/rescue_tile_editor.css",
+      "static/css/soccer-scheduling.css",
+      "static/css/standings_pdf.css",
+      "static/css/tile_export.css",
+      "static/css/todo.css",
+      "static/css/tournament_settings.css",
+      "static/js/add_events.js",
+      "static/js/auto-submit.js",
+      "static/js/availability.js",
+      "static/js/badges.js",
+      "static/js/builder_common.js",
+      "static/js/cabinet_picker.js",
+      "static/js/calendar_core.js",
+      "static/js/calendar_grid.js",
+      "static/js/calendar_range.js",
+      "static/js/camera.js",
+      "static/js/cards_remember.js",
+      "static/js/checklist_delete.js",
+      "static/js/confirm_forms.js",
+      "static/js/copy_link.js",
+      "static/js/datetime_open_month.js",
+      "static/js/deadline_shortcuts.js",
+      "static/js/dialogs.js",
+      "static/js/document_builder.js",
+      "static/js/document_hub.js",
+      "static/js/enquiry_assignment.js",
+      "static/js/error_summary.js",
+      "static/js/event_labels.js",
+      "static/js/inspection_comparison.js",
+      "static/js/interview_door.js",
+      "static/js/join_leagues.js",
+      "static/js/league_type_toggle.js",
+      "static/js/location_saved.js",
+      "static/js/locations_add.js",
+      "static/js/locations_leagues.js",
+      "static/js/locations_page.js",
+      "static/js/match_results_entry.js",
+      "static/js/popover_details.js",
+      "static/js/portal_upload.js",
+      "static/js/publish_reminder.js",
+      "static/js/rcj-behaviors.js",
+      "static/js/rcj.js",
+      "static/js/referee_card.js",
+      "static/js/rescue_bulk_status.js",
+      "static/js/rescue_cognitive_rings.js",
+      "static/js/rescue_course_check.js",
+      "static/js/rescue_course_grid.js",
+      "static/js/rescue_editor_cards.js",
+      "static/js/rescue_editor_checks.js",
+      "static/js/rescue_editor_core.js",
+      "static/js/rescue_editor_draw.js",
+      "static/js/rescue_editor_inspector.js",
+      "static/js/rescue_editor_line.js",
+      "static/js/rescue_editor_newtype.js",
+      "static/js/rescue_editor_palette.js",
+      "static/js/rescue_editor_place.js",
+      "static/js/rescue_editor_public.js",
+      "static/js/rescue_editor_view.js",
+      "static/js/rescue_element_form.js",
+      "static/js/rescue_generator.js",
+      "static/js/rescue_judge_line.js",
+      "static/js/rescue_judge_maze.js",
+      "static/js/rescue_map_history.js",
+      "static/js/rescue_runs.js",
+      "static/js/rescue_tile_editor.js",
+      "static/js/rescue_tile_geom.js",
+      "static/js/rescue_tile_links.js",
+      "static/js/reveal_when.js",
+      "static/js/review_builder.js",
+      "static/js/role_mark.js",
+      "static/js/row-link.js",
+      "static/js/rule_graph_canvas.js",
+      "static/js/rule_graph_palette.js",
+      "static/js/rule_graph_ports.js",
+      "static/js/rule_graph_resize.js",
+      "static/js/rule_graph_view.js",
+      "static/js/saved_filters.js",
+      "static/js/scroll-keep.js",
+      "static/js/scroll_hints.js",
+      "static/js/select_rows.js",
+      "static/js/submit_once.js",
+      "static/js/todo_filter.js",
+      "static/js/todo_review.js",
+      "static/js/venue_marquee.js",
+      "templates/_library_row_actions.html",
+      "templates/_publish_reminder.html",
+      "templates/_saved_filter_bar.html",
+      "templates/activity/_record_cell.html",
+      "templates/activity/list.html",
+      "templates/badges/preview.html",
+      "templates/badges/setup.html",
+      "templates/base.html",
+      "templates/calendar/_component.html",
+      "templates/calendar/_export.html",
+      "templates/calendar/screen.html",
+      "templates/crud/_import_row_notes.html",
+      "templates/crud/confirm_reassign_delete.html",
+      "templates/crud/import_preview_base.html",
+      "templates/documents/_conflict_dialog.html",
+      "templates/documents/_review_bar.html",
+      "templates/documents/_review_submitted_alert.html",
+      "templates/documents/_type_list.html",
+      "templates/documents/editor.html",
+      "templates/documents/hub.html",
+      "templates/documents/review_form.html",
+      "templates/enquiries/detail.html",
+      "templates/field/type_delete.html",
+      "templates/inspection/_checklist_delete.html",
+      "templates/inspection/_checklist_editor.html",
+      "templates/inspection/_checklist_list.html",
+      "templates/inspection/team_record.html",
+      "templates/interviews/score_form.html",
+      "templates/interviews/templates.html",
+      "templates/league/form.html",
+      "templates/locations/add.html",
+      "templates/locations/page.html",
+      "templates/locations/saved.html",
+      "templates/people/_accept_dialog.html",
+      "templates/people/_application_panels.html",
+      "templates/people/_approval_actions.html",
+      "templates/people/_referee_card.html",
+      "templates/people/applications.html",
+      "templates/people/import_preview.html",
+      "templates/people/import_upload.html",
+      "templates/referee/import_preview.html",
+      "templates/referee/import_upload.html",
+      "templates/rescue/_map_builder.html",
+      "templates/rescue/_rule_set_list.html",
+      "templates/rescue/_tile_bulk_bar.html",
+      "templates/rescue/_tile_editor.html",
+      "templates/rescue/_tile_export_dialog.html",
+      "templates/rescue/_tile_table.html",
+      "templates/rescue/course_check.html",
+      "templates/rescue/element_type_edit.html",
+      "templates/rescue/line_map_editor.html",
+      "templates/rescue/map_editor.html",
+      "templates/rescue/run.html",
+      "templates/rescue/run_note_review.html",
+      "templates/rescue/run_overview.html",
+      "templates/rescue/stage_tiles.html",
+      "templates/rescue/tile_design_edit.html",
+      "templates/rescue/tile_library.html",
+      "templates/rule_graph/editor.html",
+      "templates/screens/_form_page.html",
+      "templates/screens/tv_form.html",
+      "templates/soccer/_match_edit_meta.html",
+      "templates/soccer/_match_results_entry_meta.html",
+      "templates/soccer/advance/_base.html",
+      "templates/soccer/advance/confirm_teams.html",
+      "templates/soccer/advance/placement.html",
+      "templates/soccer/advance/preview.html",
+      "templates/soccer/advance/report.html",
+      "templates/soccer/advance/seeding.html",
+      "templates/soccer/inspection/_module_fields.html",
+      "templates/soccer/inspection/module_edit.html",
+      "templates/soccer/inspection/modules.html",
+      "templates/soccer/match_edit.html",
+      "templates/soccer/match_note_review.html",
+      "templates/soccer/progress.html",
+      "templates/standings_pdf/export.html",
+      "templates/standings_pdf/signs.html",
+      "templates/team/_table.html",
+      "templates/team/contact_kind_delete.html",
+      "templates/team/import_preview.html",
+      "templates/team/list.html",
+      "templates/team/list_all.html",
+      "templates/team_events/add_events.html",
+      "templates/team_events/category_delete.html",
+      "templates/todo/_list.html",
+      "templates/tournament/_dashboard_approvals.html",
+      "templates/tournament/_dashboard_todo.html",
+      "templates/tournament/_settings_fields.html",
+      "templates/tournament/_todo_filter_controls.html",
+      "templates/tournament/dashboard.html",
+      "tests/test_urls.py"
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.70961
+  }
+}

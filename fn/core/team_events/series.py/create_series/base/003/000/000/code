@@ -1,0 +1,1 @@
+        for index, (team, slot_start, slot_end) in enumerate(plan.slots):

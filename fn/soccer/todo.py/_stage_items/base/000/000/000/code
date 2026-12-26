@@ -1,0 +1,4 @@
+    summary = data.summaries.get(stage.pk)
+    config = getattr(stage, "soccer_config", None)
+    seeded = config is not None and config.seed_source_stage_id is not None
+    kw = {"slug": ctx.tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}

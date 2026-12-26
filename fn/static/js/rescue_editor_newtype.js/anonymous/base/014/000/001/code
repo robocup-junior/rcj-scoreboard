@@ -1,0 +1,7 @@
+      const type = {
+        id: slug(title, taken), name: title, group: GROUP, league: ed.doc.league, icon: null, placement, role,
+        colour: colour.value, link: null, effects, fields: hand, source: "", hash: "",
+      };
+      ed.edit("new type", (d) => { P.addType(d, type); });
+      ed.arm(type.id);
+      name.value = "";

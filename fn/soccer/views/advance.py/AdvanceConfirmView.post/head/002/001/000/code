@@ -1,0 +1,4 @@
+        seeded = active_entries(target)
+        report.seeded_count = len(seeded)
+        report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded]
+        plan = preflight.plan

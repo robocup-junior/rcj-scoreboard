@@ -1,0 +1,4 @@
+    out.extend(_clash_items(league, stages, ctx, data))
+    out.extend(_closed_hours_items(league, stages, ctx, data))
+    out.extend(_rest_prediction_items(league, stages, ctx, data))
+    out.extend(_publish_next_round_items(league, stages, ctx, data))

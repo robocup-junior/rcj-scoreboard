@@ -1,0 +1,20 @@
+        add(
+            "publish",
+            3,
+            title=(
+                f"The schedule of {unpublished} match{'es' if unpublished != 1 else ''} in {stage.name} "
+                f"{'is' if unpublished == 1 else 'are'} not published yet"
+                if unpublished
+                else f"All matches in {stage.name} are published"
+            ),
+            hint=(
+                "Teams and the public cannot see the times and fields of internal matches. "
+                "Results and standings are public already. Optional: publish when ready."
+            ),
+            url=reverse("soccer:stage_publish", kwargs=kw),
+            cap=Cap.SCHEDULE_EDIT,
+            required=False,
+            due=early_due,
+            done=summary is None or not unpublished,
+            ready=summary is not None,
+        )

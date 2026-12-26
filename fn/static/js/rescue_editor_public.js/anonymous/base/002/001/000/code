@@ -1,0 +1,5 @@
+    });
+
+    // --- import -------------------------------------------------------------------------------------
+    const file = button("[data-public-file]");
+    button("[data-public-import]").addEventListener("click", () => file.click());

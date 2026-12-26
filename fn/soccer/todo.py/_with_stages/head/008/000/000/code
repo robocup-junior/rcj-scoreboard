@@ -1,0 +1,2 @@
+    out.extend(_publish_next_round_items(league, stages, ctx, data))
+    out.extend(_overall_results_items(league, stages, ctx, data))

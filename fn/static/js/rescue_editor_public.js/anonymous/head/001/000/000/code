@@ -1,0 +1,7 @@
+  // `text` as an id nobody in `taken` has: "my cone" -> "my-cone", "my-cone-2", ...
+  function slug(text, taken) {
+    const base = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "type";
+    let id = base;
+    for (let n = 2; taken.has(id); n += 1) id = base + "-" + n;
+    return id;
+  }

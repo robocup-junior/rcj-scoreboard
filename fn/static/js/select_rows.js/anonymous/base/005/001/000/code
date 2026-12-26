@@ -1,0 +1,6 @@
+    var name = bar.getAttribute("data-bulk-bar");
+    document.querySelectorAll('input[type="checkbox"][name="' + name + '"]:checked').forEach(function (box) {
+      box.checked = false;
+    });
+    refreshAll();
+    var header = document.querySelector('input[data-select-rows="' + name + '"]');

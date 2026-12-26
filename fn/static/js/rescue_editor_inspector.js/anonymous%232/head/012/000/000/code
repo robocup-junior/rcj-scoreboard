@@ -1,0 +1,13 @@
+    });
+    const showFloor = () => cards.forEach((c) => { c.node.hidden = floorOf(c.target) !== ed.floor; });
+    ed.on("change", () => {
+      cards.slice().forEach((c) => { if (!refresh(c)) close(c); });
+      showFloor();
+    });
+    ed.on("floor", showFloor);
+    document.addEventListener("pointerdown", (ev) => {
+      if (cards.length && !stage.contains(ev.target)) closeAll();
+    });
+
+    ed.cards = { closeAll, count: () => cards.length };
+  }

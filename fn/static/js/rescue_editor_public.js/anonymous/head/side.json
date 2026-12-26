@@ -1,0 +1,601 @@
+{
+ "path": "static/js/rescue_editor_public.js",
+ "blob": "f2e845f8de8905b5a500168886d31db0c3fbe45b",
+ "s": 9,
+ "e": 121,
+ "sig": "const anonymous = (root) =\u003e",
+ "lines": {
+  "0": {
+   "s": 10,
+   "e": 14,
+   "delta": [
+    "E.place",
+    "root.RCJEditor",
+    "use strict"
+   ]
+  },
+  "0.0": {
+   "s": 10,
+   "e": 14,
+   "delta": [
+    "E.place",
+    "root.RCJEditor",
+    "use strict"
+   ]
+  },
+  "0.0.0": {
+   "s": 10,
+   "e": 10,
+   "delta": [
+    "use strict"
+   ]
+  },
+  "0.0.1": {
+   "s": 12,
+   "e": 14,
+   "delta": [
+    "E.place",
+    "root.RCJEditor"
+   ]
+  },
+  "1": {
+   "s": 16,
+   "e": 22,
+   "delta": [
+    "base",
+    "my cone",
+    "my-cone"
+   ]
+  },
+  "1.0": {
+   "s": 16,
+   "e": 22,
+   "delta": [
+    "base",
+    "my cone",
+    "my-cone"
+   ]
+  },
+  "1.0.0": {
+   "s": 16,
+   "e": 22,
+   "delta": [
+    "base",
+    "my cone",
+    "my-cone"
+   ]
+  },
+  "10": {
+   "s": 89,
+   "e": 100,
+   "delta": [
+    "field.key",
+    "f.show",
+    "f.kind"
+   ]
+  },
+  "10.0": {
+   "s": 89,
+   "e": 90,
+   "deltaCode": "const keys = new Set();…"
+  },
+  "10.0.0": {
+   "s": 89,
+   "e": 90,
+   "deltaCode": "const keys = new Set();…"
+  },
+  "10.1": {
+   "s": 91,
+   "e": 91,
+   "deltaCode": "for (const f of fields) {"
+  },
+  "10.1.0": {
+   "s": 91,
+   "e": 91,
+   "deltaCode": "for (const f of fields) {"
+  },
+  "10.2": {
+   "s": 92,
+   "e": 93,
+   "deltaCode": "const label = f.label.trim();…"
+  },
+  "10.2.0": {
+   "s": 92,
+   "e": 92,
+   "deltaCode": "const label = f.label.trim();"
+  },
+  "10.2.1": {
+   "s": 93,
+   "e": 93,
+   "deltaCode": "if (!label) return fail(\"Give every fie…"
+  },
+  "10.3": {
+   "s": 94,
+   "e": 95,
+   "delta": [
+    "field.key",
+    "f.show",
+    "f.kind"
+   ]
+  },
+  "10.3.0": {
+   "s": 94,
+   "e": 95,
+   "delta": [
+    "field.key",
+    "f.show",
+    "f.kind"
+   ]
+  },
+  "10.4": {
+   "s": 96,
+   "e": 98,
+   "delta": [
+    "field.options",
+    "f.kind",
+    "\\n"
+   ]
+  },
+  "10.4.0": {
+   "s": 96,
+   "e": 96,
+   "delta": [
+    "f.kind"
+   ]
+  },
+  "10.4.1": {
+   "s": 97,
+   "e": 97,
+   "delta": [
+    "\\n"
+   ]
+  },
+  "10.4.2": {
+   "s": 98,
+   "e": 98,
+   "delta": [
+    "field.options.length",
+    "label",
+    "The field "
+   ]
+  },
+  "10.5": {
+   "s": 100,
+   "e": 100,
+   "deltaCode": "hand.push(field);"
+  },
+  "10.5.0": {
+   "s": 100,
+   "e": 100,
+   "deltaCode": "hand.push(field);"
+  },
+  "11": {
+   "s": 102,
+   "e": 115,
+   "delta": [
+    "box.open",
+    "name.value",
+    "colour.value"
+   ]
+  },
+  "11.0": {
+   "s": 102,
+   "e": 112,
+   "delta": [
+    "name.value",
+    "colour.value",
+    "ed.doc.league"
+   ]
+  },
+  "11.0.0": {
+   "s": 102,
+   "e": 105,
+   "delta": [
+    "c.checked",
+    "c.dataset.ntEffect",
+    "ed.env.library"
+   ]
+  },
+  "11.0.1": {
+   "s": 106,
+   "e": 112,
+   "delta": [
+    "name.value",
+    "colour.value",
+    "ed.doc.league"
+   ]
+  },
+  "11.1": {
+   "s": 113,
+   "e": 115,
+   "delta": [
+    "box.open"
+   ]
+  },
+  "11.1.0": {
+   "s": 113,
+   "e": 115,
+   "delta": [
+    "box.open"
+   ]
+  },
+  "12": {
+   "s": 116,
+   "e": 118,
+   "deltaCode": "});…"
+  },
+  "12.0": {
+   "s": 116,
+   "e": 118,
+   "deltaCode": "});…"
+  },
+  "12.0.0": {
+   "s": 116,
+   "e": 118,
+   "deltaCode": "});…"
+  },
+  "13": {
+   "s": 120,
+   "e": 120,
+   "deltaCode": "E.newType = { mount };"
+  },
+  "13.0": {
+   "s": 120,
+   "e": 120,
+   "deltaCode": "E.newType = { mount };"
+  },
+  "13.0.0": {
+   "s": 120,
+   "e": 120,
+   "deltaCode": "E.newType = { mount };"
+  },
+  "2": {
+   "s": 24,
+   "e": 37,
+   "delta": [
+    "[data-new-type]",
+    "name",
+    "[data-nt-name]"
+   ]
+  },
+  "2.0": {
+   "s": 24,
+   "e": 37,
+   "delta": [
+    "[data-new-type]",
+    "name",
+    "[data-nt-name]"
+   ]
+  },
+  "2.0.0": {
+   "s": 24,
+   "e": 37,
+   "delta": [
+    "[data-new-type]",
+    "name",
+    "[data-nt-name]"
+   ]
+  },
+  "3": {
+   "s": 37,
+   "e": 40,
+   "delta": [
+    "error.hidden",
+    "error.textContent"
+   ]
+  },
+  "3.0": {
+   "s": 37,
+   "e": 40,
+   "delta": [
+    "error.hidden",
+    "error.textContent"
+   ]
+  },
+  "3.0.0": {
+   "s": 37,
+   "e": 37,
+   "deltaCode": "function fail(text) {"
+  },
+  "3.0.1": {
+   "s": 38,
+   "e": 39,
+   "delta": [
+    "error.hidden",
+    "error.textContent",
+    "text"
+   ]
+  },
+  "3.0.2": {
+   "s": 40,
+   "e": 40,
+   "deltaCode": "return false;"
+  },
+  "4": {
+   "s": 41,
+   "e": 46,
+   "delta": [
+    "o.dataset.placements"
+   ]
+  },
+  "4.0": {
+   "s": 41,
+   "e": 46,
+   "delta": [
+    "o.dataset.placements"
+   ]
+  },
+  "4.0.0": {
+   "s": 41,
+   "e": 46,
+   "delta": [
+    "o.dataset.placements"
+   ]
+  },
+  "5": {
+   "s": 47,
+   "e": 58,
+   "delta": [
+    "reason.hidden",
+    "c.checked",
+    "o.disabled"
+   ]
+  },
+  "5.0": {
+   "s": 47,
+   "e": 47,
+   "deltaCode": "function showRole() {"
+  },
+  "5.0.0": {
+   "s": 47,
+   "e": 47,
+   "deltaCode": "function showRole() {"
+  },
+  "5.1": {
+   "s": 48,
+   "e": 48,
+   "delta": [
+    "o.dataset.value"
+   ]
+  },
+  "5.1.0": {
+   "s": 48,
+   "e": 48,
+   "delta": [
+    "o.dataset.value"
+   ]
+  },
+  "5.1.1": {
+   "s": 48,
+   "e": 48,
+   "delta": [
+    "o.dataset.value"
+   ]
+  },
+  "5.2": {
+   "s": 49,
+   "e": 52,
+   "delta": [
+    "o.disabled",
+    "o.dataset.value",
+    "aria-pressed"
+   ]
+  },
+  "5.2.0": {
+   "s": 49,
+   "e": 49,
+   "deltaCode": "roles.forEach((o) =\u003e {"
+  },
+  "5.2.1": {
+   "s": 50,
+   "e": 52,
+   "delta": [
+    "o.disabled",
+    "o.dataset.value",
+    "aria-pressed"
+   ]
+  },
+  "5.3": {
+   "s": 54,
+   "e": 54,
+   "deltaCode": "effectBoxes.forEach((c) =\u003e {"
+  },
+  "5.3.0": {
+   "s": 54,
+   "e": 54,
+   "deltaCode": "effectBoxes.forEach((c) =\u003e {"
+  },
+  "5.4": {
+   "s": 55,
+   "e": 56,
+   "delta": [
+    "c.checked",
+    "c.disabled"
+   ]
+  },
+  "5.4.0": {
+   "s": 55,
+   "e": 55,
+   "deltaCode": "c.disabled = !allowed(c);"
+  },
+  "5.4.1": {
+   "s": 56,
+   "e": 56,
+   "delta": [
+    "c.checked"
+   ]
+  },
+  "5.4.2": {
+   "s": 56,
+   "e": 56,
+   "delta": [
+    "c.disabled"
+   ]
+  },
+  "5.5": {
+   "s": 57,
+   "e": 58,
+   "delta": [
+    "querySelector",
+    "div",
+    "[data-nt-reason]"
+   ]
+  },
+  "5.5.0": {
+   "s": 57,
+   "e": 57,
+   "delta": [
+    "querySelector"
+   ]
+  },
+  "5.5.1": {
+   "s": 58,
+   "e": 58,
+   "delta": [
+    "c.disabled",
+    "reason.hidden"
+   ]
+  },
+  "5.5.2": {
+   "s": 58,
+   "e": 58,
+   "deltaCode": "if (reason) reason.hidden = !c.disabled;"
+  },
+  "6": {
+   "s": 60,
+   "e": 69,
+   "delta": [
+    "b.dataset.value",
+    "role",
+    "placement"
+   ]
+  },
+  "6.0": {
+   "s": 60,
+   "e": 62,
+   "delta": [
+    "b.dataset.value",
+    "role"
+   ]
+  },
+  "6.0.0": {
+   "s": 60,
+   "e": 62,
+   "delta": [
+    "b.dataset.value"
+   ]
+  },
+  "6.1": {
+   "s": 63,
+   "e": 69,
+   "delta": [
+    "b.dataset.value",
+    "active",
+    "aria-pressed"
+   ]
+  },
+  "6.1.0": {
+   "s": 63,
+   "e": 63,
+   "named": true,
+   "plain": true,
+   "delta": [
+    "click"
+   ]
+  },
+  "6.1.1": {
+   "s": 64,
+   "e": 69,
+   "delta": [
+    "b.dataset.value",
+    "aria-pressed"
+   ]
+  },
+  "7": {
+   "s": 70,
+   "e": 83,
+   "delta": [
+    "addButton",
+    "[data-nt-add-field]",
+    "fields"
+   ]
+  },
+  "7.0": {
+   "s": 70,
+   "e": 83,
+   "delta": [
+    "addButton",
+    "[data-nt-add-field]",
+    "fields"
+   ]
+  },
+  "7.0.0": {
+   "s": 70,
+   "e": 83,
+   "delta": [
+    "addButton",
+    "[data-nt-add-field]",
+    "fields"
+   ]
+  },
+  "8": {
+   "s": 84,
+   "e": 84,
+   "delta": [
+    "addEventListener"
+   ]
+  },
+  "8.0": {
+   "s": 84,
+   "e": 84,
+   "delta": [
+    "addEventListener"
+   ]
+  },
+  "8.0.0": {
+   "s": 84,
+   "e": 84,
+   "named": true,
+   "plain": true,
+   "delta": [
+    "[data-nt-create]",
+    "click"
+   ]
+  },
+  "9": {
+   "s": 85,
+   "e": 88,
+   "delta": [
+    "error.hidden",
+    " + title + "
+   ]
+  },
+  "9.0": {
+   "s": 85,
+   "e": 88,
+   "delta": [
+    "error.hidden",
+    " + title + "
+   ]
+  },
+  "9.0.0": {
+   "s": 85,
+   "e": 86,
+   "delta": [
+    "error.hidden"
+   ]
+  },
+  "9.0.1": {
+   "s": 87,
+   "e": 87,
+   "deltaCode": "if (!title) return fail(\"Give the type …"
+  },
+  "9.0.2": {
+   "s": 88,
+   "e": 88,
+   "delta": [
+    " + title + "
+   ]
+  }
+ }
+}

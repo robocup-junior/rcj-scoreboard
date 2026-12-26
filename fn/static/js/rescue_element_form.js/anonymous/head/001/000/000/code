@@ -1,0 +1,3 @@
+  // Shared hand-fields editor used by element_type_edit.html and the public builder's "New type".
+  window.RCJRescueFields = {
+    mount: function (opts) {

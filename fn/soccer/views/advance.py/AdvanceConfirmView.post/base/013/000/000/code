@@ -1,0 +1,5 @@
+        if (
+            current
+            and set(ids) != {e.team_id for e in current}
+            and not request.POST.get("confirm_replace")
+        ):

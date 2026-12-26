@@ -1,0 +1,3 @@
+                grid_confirmed.setdefault(
+                    placement.match.pk, f"{local:%H:%M:%S %Z} is not on the 5-minute grid"
+                )

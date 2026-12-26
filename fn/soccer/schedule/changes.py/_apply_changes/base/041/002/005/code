@@ -1,0 +1,4 @@
+                slot_change["importance_override"] = [
+                    str(previous_importance),
+                    str(match.importance_override),
+                ]

@@ -1,0 +1,4 @@
+      const node = document.createElement("div");
+      node.className = "med-card";
+      node.setAttribute("role", "dialog");
+      node.dataset.card = s.kind;

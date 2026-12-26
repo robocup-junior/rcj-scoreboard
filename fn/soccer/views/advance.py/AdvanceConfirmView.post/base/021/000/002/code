@@ -1,0 +1,11 @@
+            return self.render_to_response(
+                self.get_context_data(
+                    fill_confirm=confirmation,
+                    chosen=ids,
+                    omit_selection=not request.POST.get("selection"),
+                    tie_ok=request.POST.get("tie_ok", ""),
+                    cut_token=request.POST.get("confirmed_cut_token", ""),
+                    next_url=self.url("soccer:advance_confirm"),
+                    back_url=self.url("soccer:advance_preview"),
+                )
+            )

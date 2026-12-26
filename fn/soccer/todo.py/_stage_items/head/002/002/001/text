@@ -1,0 +1,1 @@
+add publish_changes, hint, url=reverse(...) + urlencode(stage), done=False, ready=True

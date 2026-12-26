@@ -1,0 +1,2 @@
+    out.extend(_played_untimed_items(league, stages, ctx, data))
+    out.extend(_outside_dates_items(league, stages, ctx, data))

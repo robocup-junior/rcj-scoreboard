@@ -1,0 +1,2 @@
+        const field = { key: slug(label, keys), label, kind: f.kind, show_on_map: f.show };
+        keys.add(field.key);

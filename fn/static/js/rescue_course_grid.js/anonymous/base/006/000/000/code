@@ -1,0 +1,1 @@
+      const badges = el("span", "maze-badges");

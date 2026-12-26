@@ -1,0 +1,1 @@
+        root.rcjConfirm("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost.", fresh, "Start a new map", { danger: true });

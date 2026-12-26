@@ -1,0 +1,1 @@
+            for (_team_pk, email), team in found["recipients"].items():

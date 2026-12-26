@@ -1,0 +1,2 @@
+        kwargs.setdefault("cap", Cap.SCHEDULE_EDIT)
+        kwargs.setdefault("required", True)

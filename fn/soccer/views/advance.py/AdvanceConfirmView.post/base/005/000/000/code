@@ -1,0 +1,5 @@
+                messages.warning(
+                    request,
+                    "Qualification at the cut line was decided by start number. Review the "
+                    "tied teams and click Advance again to confirm.",
+                )

@@ -1,0 +1,1 @@
+        root.rcjConfirm("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo.", open, "Open the file", { danger: true });

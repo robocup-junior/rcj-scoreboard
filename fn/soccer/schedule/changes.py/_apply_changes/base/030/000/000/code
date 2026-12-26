@@ -1,0 +1,7 @@
+        # Carry what was confirmed before as well, so confirming again does not re-ask it.
+        raise ScheduleChangeError(
+            warnings,
+            needs_confirm=True,
+            confirm_kinds=shown | (set(confirmed_kinds) & CONFIRMABLE_KINDS),
+            level=registry.level_of(shown),
+        )

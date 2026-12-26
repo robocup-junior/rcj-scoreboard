@@ -1,0 +1,6 @@
+                messages.warning(
+                    request,
+                    "Some teams are level at the cut line. Start number put the ticked ones "
+                    "ahead. Tick the teams you want, or choose to keep this order, then press "
+                    "the button again.",
+                )

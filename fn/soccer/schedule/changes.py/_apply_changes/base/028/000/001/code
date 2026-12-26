@@ -1,0 +1,32 @@
+        warnings = (
+            [f"{by_pk[pk].code}: {registry.sentence(PLAYED_MATCH)}" for pk in sorted(open_played)]
+            + [f"{by_pk[pk].code}: {line}" for pk, lines in open_double.items() for line in lines]
+            + [
+                f"{by_pk[pk].code}: {registry.sentence(BLOCKED_PERIOD, label=label)}"
+                for pk, label in open_blocked.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: {registry.sentence(SOFT_BLOCK, label=label)}"
+                for pk, label in open_soft.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: "
+                f"{registry.sentence(TEAM_REST, who=who, minutes=rest_minutes(by_pk[pk]))}"
+                for pk, who in open_rest.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: {registry.sentence(TEST_TABLE, name=name)}"
+                for pk, name in open_test.items()
+            ]
+            + [
+                f"{by_pk[pk].code}: "
+                f"{registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(by_pk[pk]))}"
+                for pk in sorted(open_soon)
+            ]
+            + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
+            + [
+                f"{by_pk[pk].code}: {registry.sentence(TEAM_EVENT_OVERLAP, what=what)}"
+                for pk, what in open_events.items()
+            ]
+            + sorted({message for messages in open_feeders.values() for message in messages})
+        )

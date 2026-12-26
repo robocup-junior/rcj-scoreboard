@@ -1,0 +1,4 @@
+    grid_confirmed = {}
+    event_confirmed = {}
+    soft_confirmed = {}
+    test_confirmed = {}

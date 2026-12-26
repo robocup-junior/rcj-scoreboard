@@ -1,0 +1,1 @@
+        if (input.type === "radio") { // a role that is off falls back to "No role"

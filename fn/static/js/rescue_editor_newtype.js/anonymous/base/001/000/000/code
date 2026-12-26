@@ -1,0 +1,14 @@
+  function mount(ed, page) {
+    const box = page.querySelector("[data-new-type]");
+    const name = box.querySelector("[data-nt-name]");
+    const colour = box.querySelector("[data-nt-colour]");
+    const holder = box.querySelector("[data-nt-fields]");
+    const error = box.querySelector("[data-nt-error]");
+    const placements = Array.from(box.querySelectorAll("[data-nt-placement] button"));
+    const roles = Array.from(box.querySelectorAll("[data-nt-role] button"));
+    const effectBoxes = Array.from(box.querySelectorAll("[data-nt-effect]"));
+    let placement = "icon";
+    let role = "";
+    let fields = [];
+
+    function fail(text) {

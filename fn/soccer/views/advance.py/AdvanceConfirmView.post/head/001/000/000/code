@@ -1,0 +1,3 @@
+        ids, response = self._resolve_posted_selection(
+            preflight, on_invalid=lambda msg: self._fail(report, "seed", msg)
+        )

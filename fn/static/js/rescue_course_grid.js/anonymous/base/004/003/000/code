@@ -1,0 +1,2 @@
+        node.dataset.checkTile = key;
+        node.appendChild(designImage(doc.tile_set.designs[tile.design], tile));

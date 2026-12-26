@@ -1,0 +1,4 @@
+        const mark = el("span", "maze-mark is-badge");
+        mark.style.setProperty("--swatch", t.colour);
+        mark.textContent = E.draw.initials(t.name) + (D.whereOf(e) ? " " + D.whereOf(e)[0].toUpperCase() : "");
+        mark.title = t.name;

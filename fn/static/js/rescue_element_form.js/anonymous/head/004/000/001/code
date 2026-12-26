@@ -1,0 +1,4 @@
+      return {
+        render: render,
+        reset: function () { fields.length = 0; render(); },
+      };

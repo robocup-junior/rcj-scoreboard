@@ -1,0 +1,3 @@
+  const E = (root.RCJEditor = root.RCJEditor || {});
+  const D = E.doc;
+  const MAX_BYTES = 4000000; // what the server reads a file up to (rescue/maps/format.py MAX_BYTES)

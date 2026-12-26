@@ -1,0 +1,2 @@
+        from core.mail.recipients import open_reviews
+        from core.mail.views import build_composed_email_fields

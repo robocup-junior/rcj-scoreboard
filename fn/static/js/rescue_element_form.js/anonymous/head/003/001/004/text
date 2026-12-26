@@ -1,0 +1,1 @@
+fresh.options = "" if !optsAsArray

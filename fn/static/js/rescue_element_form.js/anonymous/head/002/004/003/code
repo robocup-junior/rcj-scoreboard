@@ -1,0 +1,1 @@
+              if (k[0] === "choice" && field.options == null) field.options = optsAsArray ? [] : "";

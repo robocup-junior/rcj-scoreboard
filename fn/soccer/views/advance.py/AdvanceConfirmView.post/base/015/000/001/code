@@ -1,0 +1,1 @@
+                names.update({c.team.pk: c.team.name for c in plan_now.choices})

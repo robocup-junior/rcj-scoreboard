@@ -1,0 +1,1 @@
+add "publish_changes" 3, hint, url=reverse if changed_count != 0

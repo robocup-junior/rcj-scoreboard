@@ -1,0 +1,2 @@
+      error.hidden = true;
+      const title = name.value.trim();

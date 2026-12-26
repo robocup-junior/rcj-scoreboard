@@ -1,0 +1,1 @@
+confirmed_blocked_period = confirmed[pk] if pk in confirmed, slot_change

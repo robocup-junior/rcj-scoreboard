@@ -1,0 +1,2 @@
+        current = active_entries(target)
+        ids = [int(i) for i in dict.fromkeys(selected)]

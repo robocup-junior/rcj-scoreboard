@@ -1,0 +1,1 @@
+add swiss_round, done=not summary.rounds_left  # +"waits_for"

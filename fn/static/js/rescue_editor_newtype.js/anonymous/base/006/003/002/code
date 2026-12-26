@@ -1,0 +1,1 @@
+        KINDS.forEach(([kind, text]) => {

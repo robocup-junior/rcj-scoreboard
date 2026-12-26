@@ -1,0 +1,1 @@
+        if done or (state is not None and state.is_eligible):

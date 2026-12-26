@@ -1,0 +1,2 @@
+        if hit.kind == OFF_GRID:
+            return confirm_grid or OFF_GRID in confirmed_kinds

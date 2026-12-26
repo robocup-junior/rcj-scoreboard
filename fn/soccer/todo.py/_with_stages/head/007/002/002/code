@@ -1,0 +1,2 @@
+            if match.stage_id not in stage_index:
+                continue

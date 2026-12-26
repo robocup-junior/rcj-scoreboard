@@ -1,0 +1,1 @@
+      return r.x0 === r.x1 && r.y0 === r.y1 ? panels.tilePanel([r.x0, r.y0, s.z]) : panels.regionPanel(r);

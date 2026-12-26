@@ -1,0 +1,3 @@
+      host.classList.add("is-readonly");
+      host.style.gridTemplateColumns = "var(--edge) repeat(" + width + ", var(--tile) var(--edge))";
+      host.style.gridTemplateRows = "var(--edge) repeat(" + length + ", var(--tile) var(--edge))";

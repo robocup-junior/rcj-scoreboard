@@ -1,0 +1,15 @@
+    }
+
+    function close(c) {
+      c.node.remove();
+      cards.splice(cards.indexOf(c), 1);
+    }
+
+    function closeAll() {
+      cards.slice().forEach(close);
+    }
+
+    function raise(c) {
+      top += 1;
+      c.node.style.zIndex = String(top);
+    }

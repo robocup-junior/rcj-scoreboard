@@ -1,0 +1,1 @@
+      if (el.scrollBy) { el.scrollBy({ left: by[0], top: by[1], behavior: behavior() }); }

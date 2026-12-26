@@ -1,0 +1,1 @@
+            if plan.snapshot is not None and confirm_cut != plan.snapshot:

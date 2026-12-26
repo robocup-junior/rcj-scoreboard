@@ -1,0 +1,1 @@
+        unpublished = summary.unpublished_count if summary else 0

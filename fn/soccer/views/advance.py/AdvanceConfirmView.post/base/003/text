@@ -1,0 +1,1 @@
+plan = selection_plan() or return AutoSeedError exc

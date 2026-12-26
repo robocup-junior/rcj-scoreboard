@@ -1,0 +1,4 @@
+      var name = bar.getAttribute("data-bulk-bar");
+      var n = document.querySelectorAll('input[type="checkbox"][name="' + name + '"]:checked').length;
+      bar.hidden = n === 0;
+      bar.querySelectorAll("[data-bulk-count]").forEach(function (el) { el.textContent = n + " selected"; });

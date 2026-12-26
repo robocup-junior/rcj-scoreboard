@@ -1,0 +1,1 @@
+    outside_dates = {m.pk for m in data.outside_dates}

@@ -1,0 +1,1 @@
+def emit(stage_id, offset, *, key, step, title, hint, url, cap, required, due, **extra):

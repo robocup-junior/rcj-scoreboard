@@ -1,0 +1,30 @@
+        add(
+            "generate_fixtures",
+            2,
+            title=f"Generate fixtures for {stage.name}",
+            hint="" if (entries or summary) else "Add teams first.",
+            url=reverse("tournament:stage_generate_fixtures_confirm", kwargs=kw),
+            cap=Cap.SCHEDULE_EDIT,
+            required=True,
+            due=early_due,
+            done=summary is not None,
+            ready=bool(entries or summary),
+            waits_for=f"teams are added to {stage.name}",
+        )
+        add(
+            "autoplace",
+            3,
+            title=f"Schedule {stage.name} on the calendar",
+            hint=(
+                f"{summary.unscheduled_count} match(es) without a time."
+                if summary and summary.unscheduled_count
+                else ("" if summary else "Generate fixtures first.")
+            ),
+            url=reverse("tournament:stage_autoplace_confirm", kwargs=kw),
+            cap=Cap.SCHEDULE_EDIT,
+            required=True,
+            due=early_due,
+            done=summary is not None and not summary.unscheduled_count,
+            ready=summary is not None,
+            waits_for=f"fixtures are generated for {stage.name}",
+        )

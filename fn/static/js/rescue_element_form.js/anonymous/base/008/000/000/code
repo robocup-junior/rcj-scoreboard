@@ -1,0 +1,11 @@
+  function row(field, n) {
+    var box = el("div", { class: "border rounded p-2 mb-2", "data-field-row": "" });
+    if (known.indexOf(field.kind) < 0) {
+      box.appendChild(el("span", { text: (field.label || field.key) + " (a kind of field this site does not edit)", class: "me-3" }));
+    } else {
+      var label = el("input", { type: "text", class: "form-control", maxlength: "200", "aria-label": "Field " + (n + 1) + " name", placeholder: "Name of the field" });
+      label.value = field.label || "";
+      label.addEventListener("input", function () { field.label = label.value; save(); });
+      box.appendChild(el("div", { class: "mb-2" }, [label]));
+      var group = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Kind of field " + (n + 1) });
+      KINDS.forEach(function (k) {

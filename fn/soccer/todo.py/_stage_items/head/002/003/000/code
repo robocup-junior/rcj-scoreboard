@@ -1,0 +1,23 @@
+        outstanding = summary.outstanding_count if summary else 0
+        add(
+            "enter_results",
+            4,
+            title=f"Enter results for {stage.name}",
+            hint=(
+                f"{outstanding} match(es) still to score."
+                if outstanding
+                else ("" if summary else "Generate fixtures first.")
+            ),
+            # Open on this league's unscored matches, not the whole tournament (W-23).
+            url=(
+                reverse("soccer:results_entry", kwargs={"slug": ctx.tournament.slug})
+                + "?"
+                + urlencode({"league": league.abbrev, "unscored": "1"})
+            ),
+            cap=Cap.RESULTS_ENTER,
+            due=summary.oldest_unscored_start if summary else None,
+            done=summary is not None and not outstanding,
+            ready=summary is not None,
+            waits_for=f"fixtures are generated for {stage.name}",
+            during_event=True,
+        )

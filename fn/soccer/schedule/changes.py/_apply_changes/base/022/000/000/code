@@ -1,0 +1,3 @@
+    # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
+    # the named ``(match pk, kind)`` pairs. A confirmed below-minimum-rest warning never waves a blocked period.
+    def _accepted(kind, pk):

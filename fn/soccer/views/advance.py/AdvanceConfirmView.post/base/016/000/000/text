@@ -1,0 +1,1 @@
+hand_set = team_id order != ranked_order()

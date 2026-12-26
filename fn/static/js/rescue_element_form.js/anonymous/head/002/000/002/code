@@ -1,0 +1,2 @@
+      var showKey = opts.showKey || "show_on_map";
+      var optsAsArray = opts.optionsAsArray !== false;

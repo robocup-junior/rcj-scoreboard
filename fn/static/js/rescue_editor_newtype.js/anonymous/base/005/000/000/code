@@ -1,0 +1,2 @@
+    }
+    roles.forEach((b) => b.addEventListener("click", () => { role = b.dataset.value; showRole(); }));

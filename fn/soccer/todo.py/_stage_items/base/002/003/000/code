@@ -1,0 +1,1 @@
+        outstanding = summary.outstanding_count if summary else 0

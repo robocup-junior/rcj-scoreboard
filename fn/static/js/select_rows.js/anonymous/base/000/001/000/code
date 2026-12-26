@@ -1,0 +1,9 @@
+  function rowsOf(header) {
+    var table = header.closest("table");
+    if (!table) return [];
+    var name = header.getAttribute("data-select-rows");
+    return Array.prototype.filter.call(
+      table.querySelectorAll('tbody input[type="checkbox"][name="' + name + '"]'),
+      function (box) { return !box.disabled && !box.closest("[hidden]"); }
+    );
+  }

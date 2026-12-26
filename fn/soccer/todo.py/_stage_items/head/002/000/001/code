@@ -1,0 +1,10 @@
+            add(
+                "add_teams",
+                1,
+                title=f"Add teams to {stage.name}",
+                hint=f"{entries} team{'s' if entries != 1 else ''} entered.",
+                url=reverse("tournament:entry_list", kwargs=kw),
+                cap=Cap.LEAGUE_CONFIGURE,
+                due=early_due,
+                done=bool(entries or summary),
+            )

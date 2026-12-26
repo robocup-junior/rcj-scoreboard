@@ -1,0 +1,1 @@
+          if (!field.options.length) return fail("The field " + label + " needs at least one option, one per line.");

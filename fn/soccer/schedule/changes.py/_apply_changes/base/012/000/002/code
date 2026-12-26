@@ -1,0 +1,1 @@
+            confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)

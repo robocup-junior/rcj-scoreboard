@@ -1,0 +1,2 @@
+    var table = box.closest("table");
+    var header = table && table.querySelector('input[data-select-rows="' + box.name + '"]');

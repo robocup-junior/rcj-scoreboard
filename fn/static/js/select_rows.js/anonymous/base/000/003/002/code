@@ -1,0 +1,2 @@
+      document.querySelectorAll('[data-bulk-hint="' + name + '"]').forEach(function (el) { el.hidden = n > 0; });
+      bar.dispatchEvent(new CustomEvent("bulk:change", { bubbles: true, detail: { count: n } }));

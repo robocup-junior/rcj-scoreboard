@@ -1,0 +1,4 @@
+      const focus = document.activeElement && c.node.contains(document.activeElement) ? document.activeElement : null;
+      const keep = focus && focus.matches("input") ? { name: focus.getAttribute("aria-label"), at: focus.selectionStart } : null;
+      const title = body.querySelector(".inspector-title");
+      c.title.replaceChildren(title || "");

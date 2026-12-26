@@ -1,0 +1,12 @@
+  // A chosen file wins on the server, so another icon choice (or typed characters) lets go of the file.
+  function letGoOfFile(e) {
+    var other = (e.target.name === "icon" && e.target.value !== "upload") || e.target === textInput;
+    if (other && fileInput) {
+      fileInput.value = "";
+      fileUrl = null;
+      showFileName();
+    }
+    refreshIcon();
+  }
+  form.addEventListener("change", letGoOfFile);
+  form.addEventListener("input", letGoOfFile);

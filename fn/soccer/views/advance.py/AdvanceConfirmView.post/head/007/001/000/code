@@ -1,0 +1,2 @@
+        # A bracket planned ahead was filled by label: say which planned rows went or changed.
+        if isinstance(generated, GeneratedBracket) and (notes := generated.notes()):
