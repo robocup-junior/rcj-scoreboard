@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements
+from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
 from rescue.maps.path_checks import line_path_problems
@@ -230,6 +231,61 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
     return found
 
 
+def _value_words(value) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ", ".join(map(str, value))
+    return str(value) if value != "" else "empty"
+
+
+def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
+    """What a changed element type left for the organizer (:func:`rescue.elements.embed.
+    update_embedded`): elements that share a place because their tile had none free (Must fix), and
+    values that were reset (a Note, until the organizer changes or keeps the value)."""
+    found, held = [], {}
+    for e in map_model.ordered(doc["elements"]):
+        t = types[e["type"]]
+        key = map_model.tile_key(e["tile"])
+        where = f"{t['name']} on {_tile_label(*e['tile'])}"
+        spot = e.get("wall") or e.get("corner")
+        # one element per edge or corner of a tile, one of each type elsewhere on it
+        first = held.setdefault((key, spot or e["type"]), e)
+        if first is not e:
+            place = (
+                "tile"
+                if not spot
+                else f"{spot} {t['placement'] if spot in map_format.CORNERS else 'edge'}"
+            )
+            found.append(
+                MapProblem(
+                    MUST,
+                    "stacked",
+                    f"{where} shares the {place} with {types[first['type']]['name']}: move or "
+                    "remove one.",
+                    tile=key,
+                    element=e["id"],
+                    tiles=(key,),
+                )
+            )
+        if reset := e.get("reset"):
+            labels = {f["key"]: f["label"] for f in t["fields"]}
+            values = "; ".join(
+                f"{labels.get(k, k)} is now {_value_words(v)}" for k, v in reset.items()
+            )
+            found.append(
+                MapProblem(
+                    NOTE,
+                    "value-reset",
+                    f"{where}: the element type changed, so {values}.",
+                    tile=key,
+                    element=e["id"],
+                    tiles=(key,),
+                )
+            )
+    return found
+
+
 def _unreachable(doc: dict) -> list[MapProblem]:
     reachable = analyse(doc).reachable
     lost = [
@@ -277,6 +333,7 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
                 )
             )
     found += _victims(doc, types) + _cognitive(doc, types) + _entry(doc, types)
+    found += _type_updates(doc, types)
     if layout is not None and graph is not None:
         found += _removed_inputs(doc, graph)
         found += _rules_todo(layout, graph)
@@ -339,7 +396,7 @@ def _line_with_layout(doc: dict, layout: dict, graph: dict) -> list[MapProblem]:
 def check_line(doc: dict, layout: dict | None, graph: dict | None) -> list[MapProblem]:
     """The problems of a Line map document, Must fix first: no start tile, the route (the path
     checks), the victims of the last stretch and what the rules and the tile set do not have."""
-    found = _geometry(doc) + line_path_problems(doc)
+    found = _geometry(doc) + line_path_problems(doc) + _type_updates(doc, map_model.types(doc))
     if layout is not None and graph is not None:
         found += _line_victims(doc, layout) + _line_with_layout(doc, layout, graph)
     return _sorted(found)

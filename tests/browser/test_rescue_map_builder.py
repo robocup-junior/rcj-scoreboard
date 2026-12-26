@@ -43,6 +43,20 @@ def maze(host_page, smoke, **kwargs):
     return host_page, map_
 
 
+# --- checks -------------------------------------------------------------------------------------
+
+
+def test_keep_value_drops_the_note_of_a_reset_value(host_page, smoke):
+    definition = maze_document(placed=[("checkpoint", 1, 0, 0, None, {"size": "small"})])
+    definition["elements"][-1]["reset"] = {"size": "small"}
+    stage = _maze_stage(smoke.tournament)
+    map_ = RescueMazeMapFactory(stage=stage, definition=definition)
+    open_editor(host_page, stage, map_)
+    host_page.locator('[data-fix="value-reset"]').click()
+    expect(host_page.locator('[data-code="value-reset"]')).to_have_count(0)
+    assert "reset" not in doc(host_page)["elements"][-1]
+
+
 # --- walls --------------------------------------------------------------------------------------
 
 

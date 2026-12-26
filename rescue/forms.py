@@ -19,6 +19,7 @@ from rescue.constants import (
     RESCUE_LEAGUE_TYPE_STANDARD,
     RESCUE_STAGE_TYPE_CHOICES,
 )
+from rescue.elements import embed
 from rescue.elements.schema import role_tiles
 from rescue.judge.models import RunSignature
 from rescue.maps import format as map_format
@@ -279,6 +280,7 @@ class RescueMapEditorForm(_MapEditorForm):
                     "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
                 }
             )
+            document = embed.up_to_date(document, self.instance.stage)
             document["path"] = line_route.path_summary(document["route"]["passages"])
             document = map_format.read(document)
         except MapFormatError as exc:
@@ -362,6 +364,7 @@ class RescueMazeMapEditorForm(_MapEditorForm):
                     "league_type": cleaned["league_type"],
                 }
             )
+            document = embed.up_to_date(document, self.instance.stage)
         except MapFormatError as exc:
             self.add_error("definition_json", str(exc))
             return cleaned

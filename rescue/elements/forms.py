@@ -34,13 +34,14 @@ import json
 import re
 
 from django import forms
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 from core.web.widgets import PickList
-from rescue.elements import icons, icons_upload, library
+from rescue.elements import embed, icons, icons_upload, library
 from rescue.elements.schema import (
     EFFECTS,
     FIELD_SCOPE,
+    MAX_TEXT,
     PLACEMENTS,
     ROLES,
     ElementTypeError,
@@ -123,6 +124,10 @@ def _hand_fields(raw: str) -> list[dict]:
             if isinstance(options, str):
                 options = options.splitlines()
             field["options"] = [o.strip() for o in options if isinstance(o, str) and o.strip()]
+            if any(len(o) > MAX_TEXT for o in field["options"]):  # a map could not hold it
+                raise forms.ValidationError(f"An option has at most {MAX_TEXT} characters.")
+        elif row["kind"] == "number":  # the page has no boxes for the range: keep the stored one
+            field |= {k: row[k] for k in ("min", "max") if row.get(k) is not None}
         fields.append(field)
     return fields
 
@@ -460,7 +465,9 @@ class ElementTypeForm(forms.Form):
                 self.add_error("name", "A type with this name is already in this group.")
         return data
 
+    @transaction.atomic
     def save(self) -> RescueElementType:
+        """Store the type; a stage's type also goes into its maps without judged runs."""
         self.row.set_document(self.cleaned_doc)
         if (
             self.row.pk
@@ -473,4 +480,6 @@ class ElementTypeForm(forms.Form):
         except IntegrityError:  # two saves of the same name at once
             self.add_error("name", "A type with this name is already in this group.")
             raise
+        if self.row.stage_id:
+            embed.update_stage_maps(self.row.stage, [self.row])
         return self.row

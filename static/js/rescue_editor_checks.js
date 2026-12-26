@@ -7,7 +7,8 @@
  *   - a button selects the problem on the map and highlights its tiles;
  *   - an obvious problem has a Fix button, and the card a Fix all: remove a victim with no wall (or turn
  *     it to a wall that exists), clear a link the rule set doesn't have, snap a cognitive target's
- *     state to its rings. A fix is one undoable step.
+ *     state to its rings. A fix is one undoable step. A value a type update reset has "Keep value"
+ *     instead, which only drops the note (Fix all leaves it: a person looks at each).
  *
  * Browser: window.RCJEditor.checks.
  */
@@ -72,6 +73,12 @@
       });
       return did;
     },
+    "value-reset": (doc, p) => {
+      const e = doc.elements.find((x) => x.id === p.element);
+      if (!e || !e.reset) return false;
+      delete e.reset;
+      return true;
+    },
     "input-removed": (doc, p) => {
       const e = doc.elements.find((x) => x.id === p.element);
       const t = e && doc.types.find((x) => x.id === e.type);
@@ -118,7 +125,7 @@
     }
 
     function fixAll() {
-      const list = problems.filter((p) => FIXES[p.code]);
+      const list = problems.filter((p) => FIXABLE.includes(p.code));
       let n = 0;
       ed.edit("fix all", (d) => {
         list.forEach((p) => { if (FIXES[p.code](d, p, ed.env)) n += 1; });
@@ -135,12 +142,12 @@
         const select$ = p.li.querySelector("[data-select-tile]");
         if (select$) select$.addEventListener("click", () => select(p));
         if (FIXES[p.code] && !ed.locked) {
-          const b = el("button", { type: "button", class: "btn btn-sm", "data-fix": p.code }, "Fix");
+          const b = el("button", { type: "button", class: "btn btn-sm", "data-fix": p.code }, p.code === "value-reset" ? "Keep value" : "Fix");
           b.addEventListener("click", () => fixOne(p));
           p.li.appendChild(b);
         }
       });
-      const fixable = problems.filter((p) => FIXES[p.code] && !ed.locked);
+      const fixable = problems.filter((p) => FIXABLE.includes(p.code) && !ed.locked);
       const head = cards.querySelector("#map-checks-title");
       if (head && fixable.length > 1) {
         const all = el("button", { type: "button", class: "btn btn-sm ms-3", "data-fix-all": "" }, "Fix all (" + fixable.length + ")");

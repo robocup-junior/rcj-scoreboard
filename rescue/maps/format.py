@@ -28,13 +28,16 @@ floor. Sides are ``north``, ``east``, ``south``, ``west``; corners ``ne``, ``se`
                 ``west`` the edge left of it, so every edge has one name. The border (and the edges
                 round a hole) is implicit and never stored. Line: walls may be drawn on any edge
                 (the evacuation zone is just walls, D80).
-    elements    [{id, type, tile: [x, y, z], wall?, corner?, attrs}]  what the organizer set on a
+    elements    [{id, type, tile: [x, y, z], wall?, corner?, attrs, reset?}]  what the organizer set on a
                 placement, never what is computed (the linear / floating kind of a tile is not
                 stored). ``wall`` (north, east, south, west) for a type placed on a wall,
                 ``corner`` (ne, se, sw, nw) for a type placed in a corner; icon and fill placements
                 have neither. A floor change is an element of the built-in type ``floor_change``:
                 ``attrs.to`` is the target floor, the same x, y there is its partner (derived).
                 Ids are stable (``<type>@x,y,z#<wall, corner or n>``), never reused for another type.
+                ``reset`` ({field: value}) marks the values a type update put there because the old
+                ones no longer fit (:func:`rescue.elements.embed.update_embedded`); an entry is
+                dropped on read once ``attrs`` holds something else.
     -- Line only --
     tiles       [{x, y, z, design, rotation: 0 | 90 | 180 | 270, mirror}]  every placed tile
     tile_set    {id, designs: {<design id>: {name?, kind, role, shapes, edges, links, paths,
@@ -301,37 +304,41 @@ def _walls(data, size, holes):
     return [seen[k] for k in sorted(seen, key=lambda k: (k[0], k[1], k[2], k[3] != "north"))]
 
 
+def attr_problem(field, value) -> str | None:
+    """Why ``value`` does not fit the hand field ``field`` (a predicate, "must be ..."), or None.
+    A field of a kind this site lacks takes any value."""
+    kind = field["kind"]
+    if kind == "choice" and value not in field["options"]:
+        return f"must be one of {', '.join(field['options'])}"
+    if kind == "number" and (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not field.get("min", float("-inf")) <= value <= field.get("max", float("inf"))
+    ):
+        return "must be a number in range"
+    if kind == "tick" and not isinstance(value, bool):
+        return "must be yes or no"
+    if kind == "text" and not isinstance(value, str):
+        return "must be text"
+    if kind == "rings":
+        colours, count = field["rings"]["colours"], field["rings"]["count"]
+        if (
+            not isinstance(value, list)
+            or len(value) != count
+            or any(r not in colours for r in value)
+        ):
+            return f"must be {count} rings, each one of {', '.join(colours)}"
+    return None
+
+
 def _check_attrs(element, element_type, where):
     """The attributes of a placement against the hand fields its type declares (a key the type does
-    not declare, and a field of a kind this site lacks, is kept as it is)."""
+    not declare is kept as it is)."""
     declared = {f["key"]: f for f in element_type["fields"]}
     for key, value in element["attrs"].items():
         field = declared.get(key)
-        if field is None:
-            continue
-        kind = field["kind"]
-        if kind == "choice" and value not in field["options"]:
-            raise MapFormatError(f"{where}: {key} must be one of {', '.join(field['options'])}.")
-        if kind == "number" and (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not field.get("min", float("-inf")) <= value <= field.get("max", float("inf"))
-        ):
-            raise MapFormatError(f"{where}: {key} must be a number in range.")
-        if kind == "tick" and not isinstance(value, bool):
-            raise MapFormatError(f"{where}: {key} must be yes or no.")
-        if kind == "text" and not isinstance(value, str):
-            raise MapFormatError(f"{where}: {key} must be text.")
-        if kind == "rings":
-            colours, count = field["rings"]["colours"], field["rings"]["count"]
-            if (
-                not isinstance(value, list)
-                or len(value) != count
-                or any(r not in colours for r in value)
-            ):
-                raise MapFormatError(
-                    f"{where}: {key} must be {count} rings, each one of {', '.join(colours)}."
-                )
+        if field is not None and (problem := attr_problem(field, value)):
+            raise MapFormatError(f"{where}: {key} {problem}.")
 
 
 def _elements(data, size, types, holes):
@@ -362,6 +369,14 @@ def _elements(data, size, types, holes):
             )
         element["attrs"] = _attrs(raw.get("attrs"), f"Element {id_}")
         _check_attrs(element, element_type, f"Element {id_}")
+        # a value a type update put there stays marked until the organizer changes or keeps it
+        reset = {
+            key: value
+            for key, value in _attrs(raw.get("reset"), f"Element {id_}: reset").items()
+            if element["attrs"].get(key) == value
+        }
+        if reset:
+            element["reset"] = reset
         if type_id == schema.FLOOR_CHANGE:
             to = element["attrs"].get("to")
             where = f"The floor change at {_name(spot)}"

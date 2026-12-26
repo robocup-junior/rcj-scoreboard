@@ -16,6 +16,7 @@ from rescue.elements.forms import ElementTypeForm
 from rescue.elements.schema import ElementTypeError, content_hash, validate_type
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
+from rescue.maps.checks import check_line
 from rescue.models import RescueElementType, RescueRun
 from rescue.rules import library as rule_library
 from rescue.rules import rescore
@@ -136,7 +137,7 @@ def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_
     assert other.pk in {r.source_id for r in mine(stage)}
 
 
-def test_update_from_library_replaces_the_copy_keeps_its_id_and_changes_no_map():
+def test_update_from_library_replaces_the_copy_and_keeps_its_id():
     stage = _run_stage()
     copy = mine(stage).get(name="Ramp")
     doc = embed.embed(line_doc(["h* h"]), [embed.embedded(copy)])
@@ -228,7 +229,7 @@ def test_embedding_stamps_the_source_and_hash_and_refuses_built_ins_and_the_othe
     assert doc["types"] != out["types"]  # the document given is not changed
 
 
-def test_a_map_lists_the_types_whose_source_changed_and_takes_them_unless_it_is_locked():
+def test_a_map_lists_the_types_whose_source_changed_and_takes_them():
     source = {**seed_types("line")["ramp"]}
     doc = embed.embed(line_doc(["h* h"]), [{**source, "source": "stage:1"}])
     assert embed.diff_embedded(doc, {"stage:1": source}) == []
@@ -251,8 +252,6 @@ def test_a_map_lists_the_types_whose_source_changed_and_takes_them_unless_it_is_
         content_hash(new),
     )
     assert embed.diff_embedded(updated, {"stage:1": new}) == []
-    with pytest.raises(embed.MapLocked):
-        embed.update_embedded(doc, "ramp", new, locked=True)
     with pytest.raises(ValueError, match="no type nope"):
         embed.update_embedded(doc, "nope", new)
 
@@ -613,6 +612,171 @@ def test_a_maze_builder_has_a_map_and_an_element_types_tab_only(client):
         assert [t["label"] for t in tabs] == ["Map", "Element types"]
 
 
+# --- a changed type reaches the stage's maps ----------------------------------------------------
+
+
+def own_type(stage, **changes):
+    """A type of the stage's own, ``Gate``: an icon unless ``changes`` say otherwise."""
+    row = RescueElementType(stage=stage, league="line")
+    doc = {"id": "gate", "name": "Gate", "league": "line", "placement": "icon"} | changes
+    row.set_document(validate_type(doc))
+    row.save()
+    return row
+
+
+def stored(map_):
+    map_.refresh_from_db()
+    return map_format.read(map_.definition)
+
+
+def type_of(doc, type_id="gate"):
+    return next(t for t in doc["types"] if t["id"] == type_id)
+
+
+def test_saving_a_type_updates_the_unlocked_maps_and_refuses_a_builder_page_opened_before(client):
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    gate = own_type(stage)
+    doc = line_doc(["h* h"], extra_types=[embed.embedded(gate)])  # in the palette, placed nowhere
+    open_map = RescueMapFactory(stage=stage, definition=doc, is_finished=True)
+    locked = RescueMapFactory(stage=stage, definition=doc)
+    RescueRunFactory(stage=stage, map=locked, status=RescueRun.Status.SCORED)
+    editor = stage_url("rescue:stage_map_editor", stage, map_pk=open_map.pk)
+    page = client.get(editor)
+
+    edit = stage_url(
+        "rescue:stage_map_element_type_edit", stage, map_pk=open_map.pk, element=gate.pk
+    )
+    data = {"name": "Arch", "group": "", "placement": "icon", "colour": "#000000"}
+    assert client.post(edit, data).status_code == 302
+
+    now = type_of(stored(open_map))
+    assert (now["name"], now["colour"]) == ("Arch", "#000000")
+    assert open_map.is_finished  # nothing on the field changed
+    assert stored(locked) == doc
+    entry = LogEntry.objects.filter(
+        content_type__model="rescuemap", object_pk=str(open_map.pk)
+    ).latest("timestamp")
+    assert entry.actor is not None and entry.additional_data["type_changes"][0]["id"] == "gate"
+    offered = client.get(editor).context["map_document"]
+    assert type_of(offered)["name"] == "Arch"
+
+    form = page.context["form"]
+    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
+    assert client.post(editor, post).status_code == 409
+    assert type_of(stored(open_map))["name"] == "Arch"
+
+
+def test_a_save_takes_newer_types_and_keeps_what_the_map_changed_in_its_copy(client):
+    """A page that never met a conflict: a new map, or a restored draft."""
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    gate = own_type(stage)
+    arch = own_type(stage, id="arch", name="Arch", link={"input": "in_ramp"})
+    old = line_doc(["h* h"], extra_types=[embed.embedded(gate), embed.embedded(arch)])
+    type_of(old, "arch")["link"] = None  # unlinked on this map only
+    map_ = RescueMapFactory(stage=stage, definition=old)
+    changed(gate, colour="#000000")  # behind the map's back: nothing updated it
+    editor = stage_url("rescue:stage_map_editor", stage, map_pk=map_.pk)
+    form = client.get(editor).context["form"]
+    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(old)}
+    assert client.post(editor, post).status_code == 302
+    after = stored(map_)
+    assert type_of(after)["colour"] == "#000000" and type_of(after, "arch")["link"] is None
+
+
+def test_a_copy_brought_from_another_stage_counts_as_this_stages_type_of_that_id():
+    stage = _run_stage()
+    gate = own_type(stage)
+    foreign = {**embed.embedded(gate), "source": "stage:999999"}  # as Save As leaves it
+    map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[foreign]))
+    changed(gate, colour="#000000")
+    assert embed.update_stage_maps(stage, [gate]) == 1
+    assert type_of(stored(map_))["colour"] == "#000000"
+
+
+@pytest.mark.parametrize(
+    ("placement", "key", "spots"),
+    [("wall", "wall", map_format.SIDES), ("corner", "corner", map_format.CORNERS)],
+)
+def test_a_type_moved_to_an_edge_or_corner_takes_free_ones_and_shares_on_a_full_tile(
+    placement, key, spots
+):
+    stage = _run_stage()
+    types = [own_type(stage, id=f"t{n}", name=f"T{n}") for n in range(5)]
+    doc = line_doc(
+        ["h* h"],
+        {(0, 0): {"t0": True}, (1, 0): {t.document["id"]: True for t in types}},
+        extra_types=[embed.embedded(t) for t in types],
+    )
+    map_ = RescueMapFactory(stage=stage, definition=doc, is_finished=True)
+    for row in types:
+        changed(row, placement=placement)
+    assert embed.update_stage_maps(stage, types) == 1
+
+    after = stored(map_)
+    assert not map_.is_finished  # elements moved: the field needs checking again
+    assert [e["id"] for e in after["elements"]] == [e["id"] for e in doc["elements"]]
+    full = [e[key] for e in after["elements"] if e["tile"] == [1, 0, 0]]
+    assert set(full[:4]) == set(spots) and full[4] in spots
+    (stacked,) = [p for p in check_line(after, None, None) if p.code == "stacked"]
+    assert (stacked.level, stacked.element) == ("must", after["elements"][-1]["id"])
+
+    for row in types:  # and back onto the tile: no edge or corner stays behind
+        changed(row, placement="icon")
+    embed.update_stage_maps(stage, types)
+    assert not any(key in e for e in stored(map_)["elements"])
+
+
+def test_a_value_the_type_no_longer_takes_is_reset_and_named_until_the_organizer_deals_with_it():
+    stage = _run_stage()
+    field = {"key": "size", "label": "Size", "kind": "choice", "options": ["small", "big"]}
+    gate = own_type(stage, fields=[field])
+    doc = line_doc(["h* h"], {(1, 0): {"gate": True}}, extra_types=[embed.embedded(gate)])
+    doc["elements"][0]["attrs"] = {"size": "big"}
+    map_ = RescueMapFactory(stage=stage, definition=doc)
+    changed(gate, fields=[{**field, "options": ["small", "medium"]}])
+    embed.update_stage_maps(stage, [gate])
+
+    after = stored(map_)  # and the note is part of the stored map
+    (element,) = after["elements"]
+    assert element["attrs"] == element["reset"] == {"size": "small"}
+    (note,) = [p for p in check_line(after, None, None) if p.code == "value-reset"]
+    assert (note.level, note.element) == ("note", element["id"])
+    assert note.message == "Gate on (2, 1): the element type changed, so Size is now small."
+
+    element["attrs"]["size"] = "medium"  # the organizer picks another value
+    assert "reset" not in map_format.read(after)["elements"][0]
+
+
+def test_saving_a_type_on_its_form_keeps_a_number_fields_range():
+    stage = _run_stage()
+    count = {"key": "count", "label": "Count", "kind": "number", "min": 1, "show_on_map": False}
+    gate = own_type(stage, fields=[count])
+    form = form_for(gate, colour="#000000", fields_json=json.dumps([count]))
+    assert form.is_valid(), form.errors
+    assert form.save().document["fields"] == [count]
+
+
+def test_update_from_the_site_library_reaches_the_maps_one_type_or_all_at_once(client):
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    ramp = mine(stage).get(name="Ramp")
+    map_ = RescueMapFactory(
+        stage=stage, definition=embed.embed(line_doc(["h* h"]), [embed.embedded(ramp)])
+    )
+    page = stage_url("rescue:stage_map_element_types", stage, map_pk=map_.pk)
+    for colour, data in (
+        ("#111111", {"action": "update", "type": ramp.pk}),
+        ("#222222", {"action": "sync"}),
+    ):
+        changed(ramp.source, colour=colour)
+        assert client.post(page, data).status_code == 302
+        assert type_of(stored(map_), "ramp")["colour"] == colour
+
+
 # --- re-scoring a locked map's types ----------------------------------------------------------
 
 
@@ -676,6 +840,15 @@ def test_a_locked_maps_types_change_only_through_the_rescore_step_which_is_audit
     assert entry.additional_data["reason"] == "The gate ends a stretch"
     assert entry.additional_data["type_changes"][0]["id"] == "gate"
     assert entry.actor is not None and embed.rescore_candidates(stage) == []
+
+
+def test_rescoring_a_locked_map_moves_a_placed_type_onto_an_edge():
+    stage = _run_stage()
+    gate, map_, _run = _locked_map_with_a_gate_that_does_not_end_a_stretch(stage)
+    changed(gate, placement="wall")
+    assert embed.update_stage_maps(stage, [gate]) == 0  # judged runs: only re-scoring may
+    assert embed.save_updated_types(map_, user=UserFactory(), reason="r")
+    assert all(e["wall"] for e in stored(map_)["elements"])
 
 
 @pytest.mark.sweep
