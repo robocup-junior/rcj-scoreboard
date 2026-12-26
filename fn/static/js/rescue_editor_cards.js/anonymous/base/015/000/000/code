@@ -1,1 +1,1 @@
-  E.cards = { mount };
+      cards.forEach((c) => { if (c.target.kind === "region") refresh(c); });

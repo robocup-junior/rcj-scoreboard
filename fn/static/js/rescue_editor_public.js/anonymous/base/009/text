@@ -1,1 +1,1 @@
-render(url, extra, name):
+download posted snapshot as name, return if !res.ok

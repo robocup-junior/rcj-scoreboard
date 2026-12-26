@@ -1,1 +1,1 @@
-confirmed_team_overlap = join team_lines from double_booked
+confirmed_short_notice = placement.start if pk in soon

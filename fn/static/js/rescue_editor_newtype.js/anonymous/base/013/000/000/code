@@ -1,1 +1,4 @@
-        hand.push(field);
+      const taken = new Set(ed.doc.types.map((t) => t.id));
+      (ed.env.library || []).forEach((g) => g.types.forEach((t) => taken.add(t.id)));
+      const effects = {};
+      box.querySelectorAll("[data-nt-effect]").forEach((c) => { effects[c.dataset.ntEffect] = c.checked; });

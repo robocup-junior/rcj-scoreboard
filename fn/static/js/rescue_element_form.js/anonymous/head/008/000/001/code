@@ -1,2 +1,4 @@
-      var on = input.dataset.placements.split(" ").indexOf(placement) >= 0;
-      input.disabled = !on;
+      return {
+        render: render,
+        reset: function () { fields.length = 0; render(); },
+      };

@@ -1,1 +1,1 @@
-log_change(match, start, field, slot_change)
+if match.pk in flagged: note accepted_problems

@@ -1,1 +1,1 @@
-define refreshIcon and showFileName
+on opts.addButton click, push fresh field

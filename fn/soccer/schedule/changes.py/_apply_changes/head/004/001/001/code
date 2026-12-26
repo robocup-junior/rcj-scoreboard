@@ -1,0 +1,2 @@
+                # The host accepted this one (a ripple's "leave flagged"): it passes, logged.
+                flagged.setdefault(pk, []).append(kind)

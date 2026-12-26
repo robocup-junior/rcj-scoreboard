@@ -1,1 +1,1 @@
-confirmed_team_rest = rest_confirmed[pk]
+confirmed_soft_block = soft_confirmed[pk]

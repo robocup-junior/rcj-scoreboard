@@ -1,15 +1,1 @@
-            match = placement.match
-            # Tournament/match locks serialize schedule writers. CAS also protects
-            # against result writers, which deliberately do not take the tournament lock.
-            updated = Match.objects.filter(
-                pk=match.pk,
-                version=match.version,
-                status__in=(Match.Status.SCHEDULED, Match.Status.COMPLETED),
-            ).update(
-                scheduled_start=placement.start,
-                field=placement.field,
-                duration=match.duration,
-                importance_override=match.importance_override,
-                version=match.version + 1,
-                updated_at=timezone.now(),
-            )
+        for placement in placements:

@@ -1,1 +1,1 @@
-window.RCJRescueFields.mount(addButton, onChange)
+applyScope = toggle inputs per placement

@@ -1,1 +1,1 @@
-update match if version unchanged, else throw
+for each placement:

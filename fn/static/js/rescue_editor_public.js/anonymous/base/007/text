@@ -1,1 +1,1 @@
-apply answer.document, confirming if ed.dirty()
+on blank map request: load hooks.blank, confirm

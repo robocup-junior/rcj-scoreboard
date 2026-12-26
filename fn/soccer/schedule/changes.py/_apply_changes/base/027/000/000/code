@@ -1,12 +1,1 @@
-    if (
-        open_blocked
-        or open_rest
-        or open_grid
-        or open_double
-        or open_events
-        or open_soft
-        or open_test
-        or open_soon
-        or open_played
-        or open_feeders
-    ):
+    current_double_kinds = {kind for found in double_booked.values() for kind, _msg in found}

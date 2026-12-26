@@ -1,1 +1,2 @@
-        for kind, error in placement_problems(placement, state, allow_unconfigured_field=True):
+        match = placement.match
+        pk = match.pk

@@ -1,1 +1,1 @@
-note accepted_problems, duration, importance_override
+slot_change = audit_value of match_hits by _AUDIT_KEY

@@ -1,1 +1,9 @@
-    return placements
+            log_change(
+                match,
+                action=LogEntry.Action.UPDATE,
+                changes={
+                    "scheduled_start": [str(match.scheduled_start), str(placement.start)],
+                    "field": [str(match.field_id), str(placement.field.pk)],
+                    **slot_change,
+                },
+            )

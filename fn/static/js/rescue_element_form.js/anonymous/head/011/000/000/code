@@ -1,2 +1,2 @@
-  var fields;
-  try { fields = JSON.parse(store.value || "[]"); } catch (e) { fields = []; }
+  // Where the marker of each placement sits on the example tile (the map's own places): x, y, radius.
+  var AT = { icon: [50, 50, 18], fill: [50, 50, 18], wall: [50, 19, 15], corner: [78, 22, 13] };

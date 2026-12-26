@@ -1,1 +1,1 @@
-      for (const f of fields) {
+        const label = f.label.trim();

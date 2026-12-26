@@ -1,1 +1,1 @@
-warnings = _messages(PLAYED_MATCH), open_red, others
+return h.message for each in matched

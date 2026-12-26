@@ -1,2 +1,8 @@
-    open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
-    open_double = {}
+    open_test = {pk: name for pk, name in test_confirmed.items() if not _accepted(TEST_TABLE, pk)}
+    open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
+    open_feeders = {
+        pk: messages
+        for pk, messages in feeder_confirmed.items()
+        if not _accepted(BEFORE_FEEDERS, pk)
+    }
+    open_played = {pk for pk in played if not _accepted(PLAYED_MATCH, pk)}

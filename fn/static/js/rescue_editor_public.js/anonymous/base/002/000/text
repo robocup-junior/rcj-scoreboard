@@ -1,1 +1,1 @@
-on error, export snapshot as .json
+on export: download snapshot as .json

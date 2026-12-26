@@ -1,1 +1,1 @@
-open_red = RED_ASKED_KINDS messages of open_hits by pk
+if open_hits = hits not _is_accepted:

@@ -1,1 +1,1 @@
-if hit.kind == OFF_GRID, for confirm_grid: return
+def _is_accepted(hit) -> bool:  # _Hit

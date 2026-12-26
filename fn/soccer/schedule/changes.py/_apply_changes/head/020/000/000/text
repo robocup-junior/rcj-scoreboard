@@ -1,1 +1,1 @@
-matched = open_hits of kind
+def _messages(kind, *, by_pk_sorted):

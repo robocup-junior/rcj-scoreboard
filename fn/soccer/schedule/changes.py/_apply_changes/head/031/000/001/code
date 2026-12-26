@@ -1,1 +1,1 @@
-                slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
+            for kind, audit_key in _AUDIT_KEY.items():

@@ -1,1 +1,0 @@
-hits add _Hit(TEST_TABLE, name) if other test field

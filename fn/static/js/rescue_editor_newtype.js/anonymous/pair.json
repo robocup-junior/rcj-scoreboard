@@ -5,7 +5,8 @@
  "status": "deleted",
  "fallbacks": [],
  "ruleMisses": [
-  "base P3: line 24 (\"if choice without field.options: return…\") says \"without\", which compares with the other version; describe only this code as it is"
+  "base P3: the lines for 47..49 drop \"without\" from the earlier version (\"if choice without field.options: return fail\"); keep them",
+  "base P3: kept the earlier \"if choice without field.options: return…\""
  ],
  "added": [],
  "deleted": [
@@ -165,9 +166,9 @@
  "p2b": {},
  "aligned": [],
  "stats": {
-  "calls": 6,
-  "cached": 1,
-  "frozen": 0,
-  "cost": 0.15402799999999997
+  "calls": 4,
+  "cached": 0,
+  "frozen": 88,
+  "cost": 0.07680400000000001
  }
 }

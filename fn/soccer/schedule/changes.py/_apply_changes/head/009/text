@@ -1,1 +1,1 @@
-for each placement:
+hits add _Hit(BEFORE_FEEDERS, msg) per pk, feeder_msgs

@@ -1,15 +1,1 @@
-        shown = {
-            kind
-            for kind, found in (
-                (BLOCKED_PERIOD, open_blocked),
-                (TEAM_REST, open_rest),
-                (OFF_GRID, open_grid),
-                (registry.SHORT_NOTICE, open_soon),
-                (TEAM_EVENT_OVERLAP, open_events),
-                (SOFT_BLOCK, open_soft),
-                (TEST_TABLE, open_test),
-                (PLAYED_MATCH, played),
-                (BEFORE_FEEDERS, open_feeders),
-            )
-            if found
-        } | current_double_kinds
+        by_pk = {p.match.pk: p.match for p in placements}

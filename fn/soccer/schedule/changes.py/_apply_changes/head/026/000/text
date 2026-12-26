@@ -1,1 +1,1 @@
-hits_by_pk = group _Hit entries of hits by h.pk
+if persist:

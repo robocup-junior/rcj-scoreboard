@@ -1,1 +1,9 @@
-            hits.append(_Hit(pk, OFF_GRID, f"{match.code}: {grid_label}.", grid_label))
+            label = ", ".join(_block_label(b, tz) for b in overlaps)
+            hits.append(
+                _Hit(
+                    pk,
+                    BLOCKED_PERIOD,
+                    f"{match.code}: {registry.sentence(BLOCKED_PERIOD, label=label)}",
+                    label,
+                )
+            )

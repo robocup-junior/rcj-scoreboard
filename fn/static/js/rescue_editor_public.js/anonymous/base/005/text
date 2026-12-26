@@ -1,1 +1,1 @@
-answer = post to env.checkUrl, on failure return
+if !answer.ok or league differs: return

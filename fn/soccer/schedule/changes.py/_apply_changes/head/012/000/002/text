@@ -1,1 +1,1 @@
-local = placement.start.astimezone(tz)
+add TEAM_EVENT_OVERLAP hit of event_overlaps  # what, hits, _Hit

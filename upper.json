@@ -7,7 +7,7 @@
       "text": "Deepen modules, fix audit bugs, and prune redundant sweep tests"
     }
   ],
-  "intro": "This PR merges small modules into their owners, fixes bugs and repeated queries across the apps, and deletes many redundant tests.",
+  "intro": "This PR merges small modules into their owners, fixes audited bugs and repeated queries, and removes redundant tests.",
   "sources": [
     {
       "id": "S1",
@@ -21,71 +21,76 @@
     },
     {
       "id": "S3",
+      "name": "commit a1fc6b1",
+      "text": "fix: drop dangling availability.js tag and truncate before free_name check\n\nRemoves the leftover `{% static 'js/availability.js' %}` tag in\n`templates/people/_availability_times.html` after folding that behavior\ninto `static/js/rcj-behaviors.js`, preventing a manifest staticfiles 500\nwhen DEBUG is False. Also truncates `name` to `max_length` before\nchecking `used` in `core.web.library_copy.free_name` so long names\nwhose truncated prefix already exists still get a numeric suffix."
+    },
+    {
+      "id": "S4",
       "name": "commit 8bf8b88",
       "text": "refactor: deepen modules, fix bugs, and prune redundant sweep tests\n\nSimplifies module interfaces across all six apps and the frontend, fixes\nverified bugs and N+1 queries found during a full-repository audit, and\nprunes redundant sweep tests while keeping full-suite line coverage\nwithin 0.43 percentage points.\n\nChanges:\n- Core: unify TournamentLockedPostMixin (auto-wrapping post() via\n  __init_subclass__ with optional locked_post_actions) and\n  SiteAdminRequiredMixin in core/mixins.py; cache tournament lookup in\n  ensure_visible() and request-memoize staff_snapshot/is_linked_to;\n  extract shared helpers for seeded vocabularies, CRUD views, CSV\n  import views, library copying, sport tabs, form error formatting,\n  and interval painting; fold 27 small core modules into their parent\n  packages; remove dead code (scripts/regroup.py, core/sending_switch.py,\n  core/retention_switch.py, core/team_events/series.py) and move\n  core/views/rcj_stub.py into core/tests/test_rcj_contract.py.\n- Soccer: trim soccer/todo.py (removing soccer/publish/todo.py and\n  soccer/results/todo.py), rewrite schedule change application onto a\n  data-driven pipeline, unify run_swap/run_move onto a single lock and\n  preload, merge 7 single-caller soccer modules, and fix slot_checks,\n  knockout, bye-swap, and referee-plan bugs.\n- Rescue: fix the Line Entry placement bug, Course Check transform\n  order and hole-border walls, pure rescore in compute_v2, and the\n  elements_preview lock bypass; fix N+1 queries in rescore.plan,\n  elements/copies, and _unique_map_name; combine 9 rescue pass-through\n  modules and unify Line/Maze wall placement and editor forms.\n- Documents / inspection / interviews: share scoring and review helpers\n  in documents/scoring_views.py, split review overview and inspection\n  photo views out of large files, fix N+1 queries in interview\n  scheduling, inspection setup, and document graphs, and inline 12\n  single-purpose modules across those three apps.\n- Frontend and templates: add rcj.el/rcj.svg in static/js/rcj.js,\n  bundle 28 micro-behavior scripts into static/js/rcj-behaviors.js,\n  fold 10 small CSS files and 6 single-page JS scripts, deduplicate\n  tile geometry, hand-fields, location-league, and block-builder JS,\n  and extract shared template partials.\n- Tests: delete 102 redundant pure-sweep/migration/admin test files and\n  trim 330 mixed test files (6,727 -\u003e 4,078 collected tests, -39.4%).\n  All structural, security, audit, export, lock, consent, PostgreSQL,\n  and JS-in-Node guard suites stay intact. Full-suite line coverage\n  moved from 96.29% to 95.85% (-0.43 pp)."
     },
     {
-      "id": "S4",
+      "id": "S5",
       "name": "comment added in _apply_changes",
       "text": "Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.",
       "fn": "soccer/schedule/changes.py\u0000_apply_changes"
     },
     {
-      "id": "S5",
+      "id": "S6",
       "name": "comment added in _apply_changes",
       "text": "the named ``(match pk, kind)`` pairs.",
       "fn": "soccer/schedule/changes.py\u0000_apply_changes"
     },
     {
-      "id": "S6",
+      "id": "S7",
       "name": "comment added in anonymous",
       "text": "Shared hand-fields editor used by element_type_edit.html and the public builder's \"New type\".",
       "fn": "static/js/rescue_element_form.js\u0000anonymous"
     },
     {
-      "id": "S7",
+      "id": "S8",
       "name": "comment added in anonymous#2",
       "text": "Fill the card from what is selected now, keeping the cursor of a box being typed in.",
       "fn": "static/js/rescue_editor_inspector.js\u0000anonymous#2"
     },
     {
-      "id": "S8",
+      "id": "S9",
       "name": "doc comment of anonymous#2, added in this PR",
       "text": "The info cards: clicking an element, a tile or a block with the Select tool opens a small card beside\nit on the map, showing what the inspector panels (rescue_editor_inspector.js) draw. A card is dragged\nby its title and closed by its x; a click outside the map closes them all. Several element cards can be\nopen to compare; a tile or block card is replaced by the next one. The card of a deleted element\ncloses, a card of another floor waits hidden until that floor is shown again.\nBrowser: window.RCJEditor.cards.",
       "fn": "static/js/rescue_editor_inspector.js\u0000anonymous#2"
     },
     {
-      "id": "S9",
+      "id": "S10",
       "name": "comment added in anonymous",
       "text": "A design as an \u003cimg\u003e that fills its tile: its shapes drawn as an SVG image.",
       "fn": "static/js/rescue_course_check.js\u0000anonymous"
     },
     {
-      "id": "S10",
+      "id": "S11",
       "name": "comment added in anonymous",
       "text": "The course check page: the check list over this grid.",
       "fn": "static/js/rescue_course_check.js\u0000anonymous"
     },
     {
-      "id": "S11",
+      "id": "S12",
       "name": "doc comment of anonymous, added in this PR",
       "text": "The read-only grid of the course check page: a saved map document drawn as tiles (buttons the\nchecklist marks), walls and, for a Line map, the design on each placed tile. One floor at a time.\nIt reads the same document as the editor (rescue_editor_doc.js) and draws designs with\nrescue_editor_draw.js; it never changes a document.\nBrowser: window.RCJCourseGrid.",
       "fn": "static/js/rescue_course_check.js\u0000anonymous"
     },
     {
-      "id": "S12",
+      "id": "S13",
       "name": "comment added in anonymous",
       "text": "`text` as an id nobody in `taken` has: \"my cone\" -\u003e \"my-cone\", \"my-cone-2\", ...",
       "fn": "static/js/rescue_editor_public.js\u0000anonymous"
     },
     {
-      "id": "S13",
+      "id": "S14",
       "name": "comment added in anonymous",
       "text": "A role or effect with data-placements (rescue/elements/schema.py: the scope registries, drawn from\nthe server) is on only for those placements; off, its reason shows beside it.",
       "fn": "static/js/rescue_editor_public.js\u0000anonymous"
     },
     {
-      "id": "S14",
+      "id": "S15",
       "name": "doc comment of anonymous, changed in this PR",
       "text": "\"New type\" on the public builder: the visitor makes an element type of their own (a name, where it\ngoes, a colour, the effects the algorithms read, hand fields to fill in on each one). It is not\nlinked to any rules, goes into the map's `types` (so into the export and the draft) and never to the\nserver. The form is rendered by templates/rescue/public/_new_type.html.\nBrowser: window.RCJEditor.newType.",
       "fn": "static/js/rescue_editor_public.js\u0000anonymous"
@@ -177,18 +182,16 @@
     }
   ],
   "misses": [
-    "no citation: \"These smaller fixes are visible in the diff:\" — end it with the level-1 entries, diff lines or sources it rests on",
-    "the quote \"fixes 14 views that bypassed  and 12 site-admin pa\" is not word for word in the sources or the code"
+    "`confirmed_*` is not in the code",
+    "no citation: \"This explanation does not cover the code of the many files whose diffs\" — end it with the level-1 entries, diff lines or sources it rests on",
+    "the quote \"This fixes 14 views that bypassed  and 12 site-adm\" is not word for word in the sources or the code"
   ],
   "kind": "summary",
   "summary": {
     "intro": {
       "kind": "text",
-      "text": "This PR merges small modules into their owners, fixes bugs and repeated queries across the apps, and deletes many redundant tests.",
+      "text": "This PR merges small modules into their owners, fixes audited bugs and repeated queries, and removes redundant tests.",
       "cites": [
-        {
-          "source": "S1"
-        },
         {
           "source": "S2"
         }
@@ -197,60 +200,76 @@
     "sections": [
       {
         "kind": "theme",
-        "heading": "More writes now hold the tournament lock",
+        "heading": "A view with its own `post` still takes the tournament lock",
         "lines": [
           {
             "kind": "text",
-            "text": "`TournamentLockedPostMixin` now lives in `core/mixins.py`, and it wraps any `post` that a subclass defines in the tournament row lock. A view can set `locked_post_actions` so that only those actions take the lock.",
+            "text": "`TournamentLockedPostMixin`, which runs a POST while holding the tournament's database row lock, now lives in `core/mixins.py`. It wraps any `post` that a subclass defines, and `locked_post_actions` can limit the lock to certain `action` values.",
             "cites": [
               {
                 "path": "core/mixins.py",
-                "start": 395,
-                "end": 443
+                "start": 381,
+                "end": 458
+              },
+              {
+                "path": "core/mixins.py",
+                "start": 381,
+                "end": 458
               }
             ]
           },
           {
             "kind": "before",
-            "text": "The five mail template POST views did not use this mixin, and only the edit view ran its `post` in a transaction.",
+            "text": "A subclass with its own `post` shadowed the mixin, so it had to name that method `locked_post`.",
             "cites": [
               {
-                "path": "core/mail/template_views.py",
-                "start": 55,
-                "end": 177
+                "path": "core/mixins.py",
+                "start": 381,
+                "end": 458
               }
             ]
           },
           {
             "kind": "now",
-            "text": "All five views use the mixin, so a tournament that is found to be archived under the lock gets the archived response.",
+            "text": "The subclass can use either name and still gets the lock.",
             "cites": [
               {
-                "path": "core/mail/template_views.py",
-                "start": 55,
-                "end": 177
-              },
-              {
                 "path": "core/mixins.py",
-                "start": 395,
-                "end": 443
+                "start": 381,
+                "end": 458
               }
             ]
           },
           {
             "kind": "text",
-            "text": "The PR description says that the change to these mixins covers \"12 site-admin pages that showed a wrong 403 message\". It also says that the change fixes 14 views that bypassed the lock. `SiteAdminRequiredMixin`, the gate for site admin pages, also moved into `core/mixins.py`.",
+            "text": "The mail template create, save, edit and delete views now use this mixin. `SiteAdminRequiredMixin` also moves into `core/mixins.py`. The authors say that this fixes \"14 views that bypassed\" the lock and \"12 site-admin pages that showed a wrong 403 message\".",
             "cites": [
               {
-                "source": "S2"
-              },
-              {
-                "source": "S2"
+                "path": "core/mail/template_views.py",
+                "start": 55,
+                "end": 179
               },
               {
                 "path": "core/mixins.py",
-                "start": 444,
-                "end": 455
+                "start": 381,
+                "end": 458
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`ensure_visible()` now stores the tournament it finds, and the staff and link lookups receive the request. The PR description says this caching saves queries.",
+            "cites": [
+              {
+                "path": "core/mixins.py",
+                "start": 68,
+                "end": 99
+              },
+              {
+                "source": "S2"
               }
             ]
           }
@@ -258,32 +277,118 @@
       },
       {
         "kind": "theme",
-        "heading": "Schedule changes collect problems as one list of hits",
+        "heading": "Composed and scheduled mail build e-mails the same way",
         "lines": [
           {
             "kind": "text",
-            "text": "`_apply_changes` now records each problem with a schedule change as a `_Hit`, which carries a kind, a match and a message. The PR description calls this \"a data-driven `_Hit` pipeline\".",
+            "text": "A new function, `build_composed_email_fields`, renders one recipient's `OutboundEmail` fields. The compose view and the scheduled mailing expansion both call it. The compose view now loops over one list of team and other addresses.",
             "cites": [
               {
-                "fn": "F1",
-                "entry": 0
+                "path": "core/mail/views.py",
+                "start": 241,
+                "end": 291
               },
               {
-                "fn": "F1",
-                "entry": 3
-              },
-              {
-                "fn": "F1",
+                "fn": "F11",
                 "entry": 4
               },
               {
-                "source": "S2"
+                "path": "core/notifications/outbox.py",
+                "start": 576,
+                "end": 593
+              },
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 2
+              },
+              {
+                "fn": "F11",
+                "entry": 3
               }
             ]
           },
           {
             "kind": "before",
-            "text": "The function kept separate collections for played matches, double bookings, rest, short notice, test tables, blocked periods and off-grid times.",
+            "text": "Subjects were not cut to a length, and a scheduled mail to a non-team address received only `tournament_name` and `open_reviews`.",
+            "cites": [
+              {
+                "path": "core/mail/views.py",
+                "start": 241,
+                "end": 291
+              },
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 576,
+                "end": 593
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "Subjects are cut to 255 characters, and such a mail also receives empty team, league, deadline and portal values.",
+            "cites": [
+              {
+                "path": "core/mail/views.py",
+                "start": 241,
+                "end": 291
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "One `drain()` batch (a run that sends queued mail) now reuses settings, audience and items per tournament. The archive prompt now matches the host's address without regard to case. `drain()` and the sending page now ask `SiteSettings.sends_mail()`.",
+            "cites": [
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 390,
+                "end": 432
+              },
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 203,
+                "end": 207
+              },
+              {
+                "path": "core/models/site.py",
+                "start": 56,
+                "end": 64
+              },
+              {
+                "path": "core/notifications/outbox.py",
+                "start": 643,
+                "end": 647
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When the compose form is shown again, it reads the posted recipient rule once through `_posted_rule`, including the review limit. Grouping contacts by kind now accepts a kind that has no list yet.",
+            "cites": [
+              {
+                "path": "core/mail/compose_views.py",
+                "start": 434,
+                "end": 525
+              },
+              {
+                "path": "core/mail/recipients.py",
+                "start": 48,
+                "end": 52
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Schedule changes collect every problem as a `_Hit`",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`_apply_changes` now records each finding as a `_Hit` in one list, instead of filling a separate collection for each kind. Feeder, test-table, team-event, block and off-grid findings go into the same list. It adds placements to its shared state when it owns that state or there are several placements.",
             "cites": [
               {
                 "fn": "F1",
@@ -292,6 +397,14 @@
               {
                 "fn": "F1",
                 "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
               },
               {
                 "fn": "F1",
@@ -312,56 +425,20 @@
               {
                 "fn": "F1",
                 "entry": 11
-              }
-            ]
-          },
-          {
-            "kind": "now",
-            "text": "All of these go into `hits`, including the off-grid and five-minute checks.",
-            "cites": [
-              {
-                "fn": "F1",
-                "entry": 3
-              },
-              {
-                "fn": "F1",
-                "entry": 4
-              },
-              {
-                "fn": "F1",
-                "entry": 5
-              },
-              {
-                "fn": "F1",
-                "entry": 7
-              },
-              {
-                "fn": "F1",
-                "entry": 10
-              },
-              {
-                "fn": "F1",
-                "entry": 11
               },
               {
                 "fn": "F1",
                 "entry": 12
+              },
+              {
+                "fn": "F1",
+                "entry": 5
               }
             ]
           },
           {
             "kind": "text",
-            "text": "The placement state is now added only if the function owns the state or there is more than one placement.",
-            "cites": [
-              {
-                "fn": "F1",
-                "entry": 5
-              }
-            ]
-          },
-          {
-            "kind": "before",
-            "text": "One helper accepted a problem if its kind was confirmed or was already in `accepted_problems`, and separate code gathered what was still open.",
+            "text": "`_is_accepted` decides which hits still need confirmation. Off-grid hits follow `confirm_grid`, kinds in `RED_ASKED_KINDS` must be confirmed now, and other kinds may also have been accepted earlier. The open hits then produce the error, the warnings and the kinds to confirm.",
             "cites": [
               {
                 "fn": "F1",
@@ -369,7 +446,15 @@
               },
               {
                 "fn": "F1",
+                "entry": 13
+              },
+              {
+                "fn": "F1",
                 "entry": 14
+              },
+              {
+                "fn": "F1",
+                "entry": 20
               },
               {
                 "fn": "F1",
@@ -386,34 +471,10 @@
               {
                 "fn": "F1",
                 "entry": 18
-              }
-            ]
-          },
-          {
-            "kind": "now",
-            "text": "`_is_accepted` treats `OFF_GRID` hits through `confirm_grid`, requires a confirmation for `RED_ASKED_KINDS`, and lets other kinds also pass if they were already accepted.",
-            "cites": [
-              {
-                "fn": "F1",
-                "entry": 13
-              },
-              {
-                "fn": "F1",
-                "entry": 14
               },
               {
                 "fn": "F1",
                 "entry": 19
-              }
-            ]
-          },
-          {
-            "kind": "text",
-            "text": "The warnings and the kinds shown in the confirmation error are now built from the open hits.",
-            "cites": [
-              {
-                "fn": "F1",
-                "entry": 20
               },
               {
                 "fn": "F1",
@@ -438,20 +499,20 @@
               {
                 "fn": "F1",
                 "entry": 26
+              },
+              {
+                "fn": "F1",
+                "entry": 27
               }
             ]
           },
           {
             "kind": "text",
-            "text": "When the change is saved, the function groups the hits by match and builds `slot_change` (the values written to the change log) from them. The final note now uses `accepted_problems`, the duration and the importance override.",
+            "text": "On saving, each match's hits are grouped and turned into audit values through `_AUDIT_KEY`. The log note now passes `accepted_problems`, the duration and the importance override.",
             "cites": [
               {
                 "fn": "F1",
-                "entry": 29
-              },
-              {
-                "fn": "F1",
-                "entry": 32
+                "entry": 30
               },
               {
                 "fn": "F1",
@@ -460,6 +521,10 @@
               {
                 "fn": "F1",
                 "entry": 34
+              },
+              {
+                "fn": "F1",
+                "entry": 35
               }
             ]
           }
@@ -467,23 +532,15 @@
       },
       {
         "kind": "theme",
-        "heading": "Soccer to-do items and advance confirmation are reorganised",
+        "heading": "Soccer to-do items and advancing are reorganised",
         "lines": [
           {
             "kind": "text",
-            "text": "`_with_stages` no longer calls helpers such as `_clash_items` and `note_review_items`. It now adds those items itself through a local `emit` function, with `match_url` building the match links.",
+            "text": "`_with_stages` now builds all cross-stage to-do items through a local `emit` helper. It emits clashes, closed hours, rest predictions, notes, conflicts, publishing, withdrawn teams, untimed results and matches outside the dates. `_stage_items` now adds the publish-changes and Swiss-round items itself. Its \"advance\" and shared-place items read the same, but the code under them changed. The PR description says `soccer/publish/todo.py` and `soccer/results/todo.py` are deleted.",
             "cites": [
               {
                 "fn": "F2",
                 "entry": 0
-              },
-              {
-                "fn": "F2",
-                "entry": 1
-              },
-              {
-                "fn": "F2",
-                "entry": 2
               },
               {
                 "fn": "F2",
@@ -504,13 +561,15 @@
               {
                 "fn": "F2",
                 "entry": 7
-              }
-            ]
-          },
-          {
-            "kind": "text",
-            "text": "The function emits items for clashes, closed hours, rest predictions, notes, referee conflicts and publishing. It also emits items for withdrawn teams, untimed played matches and matches on outside dates.",
-            "cites": [
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
               {
                 "fn": "F2",
                 "entry": 8
@@ -546,13 +605,11 @@
               {
                 "fn": "F2",
                 "entry": 16
-              }
-            ]
-          },
-          {
-            "kind": "text",
-            "text": "`_stage_items` now adds the publish and Swiss round items directly. Its `add` helper now takes `cap`, and its advance and place items run on top of that changed helper.",
-            "cites": [
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
               {
                 "fn": "F12",
                 "entry": 2
@@ -563,21 +620,20 @@
               },
               {
                 "fn": "F12",
-                "entry": 0
-              },
-              {
-                "fn": "F12",
                 "entry": 5
               },
               {
                 "fn": "F12",
                 "entry": 6
+              },
+              {
+                "source": "S2"
               }
             ]
           },
           {
             "kind": "text",
-            "text": "`AdvanceConfirmView.post` no longer resolves the posted team selection itself, including the check of the cut snapshot and the replacement confirmation. It now calls `_resolve_posted_selection`, saves and reports the result, and uses `_carry_context` when fixture generation needs confirmation.",
+            "text": "`AdvanceConfirmView.post` now gets the chosen teams from `_resolve_posted_selection`. It then saves and reports them against the suggested teams, and it passes them to `_carry_context` when filling needs confirmation.",
             "cites": [
               {
                 "fn": "F10",
@@ -661,102 +717,11 @@
       },
       {
         "kind": "theme",
-        "heading": "Composed and scheduled mail are built by one function",
+        "heading": "Rescue editor scripts are merged and share one field editor",
         "lines": [
           {
             "kind": "text",
-            "text": "The new function `build_composed_email_fields` renders the row for one recipient, and both `_deliver` and the scheduled mailing expansion use it.",
-            "cites": [
-              {
-                "path": "core/mail/views.py",
-                "start": 241,
-                "end": 291
-              },
-              {
-                "fn": "F11",
-                "entry": 3
-              },
-              {
-                "fn": "F11",
-                "entry": 4
-              },
-              {
-                "path": "core/notifications/outbox.py",
-                "start": 555,
-                "end": 592
-              }
-            ]
-          },
-          {
-            "kind": "text",
-            "text": "`_deliver` now prepares one list of targets for team contacts and other addresses.",
-            "cites": [
-              {
-                "fn": "F11",
-                "entry": 0
-              },
-              {
-                "fn": "F11",
-                "entry": 2
-              },
-              {
-                "fn": "F11",
-                "entry": 3
-              }
-            ]
-          },
-          {
-            "kind": "before",
-            "text": "Subjects were not cut to a length, and a scheduled mail to a non-team address had only the `tournament_name` and `open_reviews` variables.",
-            "cites": [
-              {
-                "path": "core/mail/views.py",
-                "start": 241,
-                "end": 291
-              },
-              {
-                "path": "core/notifications/outbox.py",
-                "start": 555,
-                "end": 592
-              }
-            ]
-          },
-          {
-            "kind": "now",
-            "text": "Subjects are cut to 255 characters, and that address also gets the team variables as empty strings.",
-            "cites": [
-              {
-                "path": "core/mail/views.py",
-                "start": 272,
-                "end": 291
-              }
-            ]
-          },
-          {
-            "kind": "text",
-            "text": "The outbox also reuses lookups within one batch through `_DrainCache`, and it compares the host's address without regard to case in the archive prompt check.",
-            "cites": [
-              {
-                "path": "core/notifications/outbox.py",
-                "start": 203,
-                "end": 208
-              },
-              {
-                "path": "core/notifications/outbox.py",
-                "start": 390,
-                "end": 432
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "kind": "theme",
-        "heading": "The rescue editor scripts are merged and share more code",
-        "lines": [
-          {
-            "kind": "text",
-            "text": "The hand-fields editor (the fields that are filled in by hand on each element) is now exposed as `window.RCJRescueFields` in `rescue_element_form.js`.",
+            "text": "The hand-field editor is now `window.RCJRescueFields`, and the element type page mounts it. The public \"New type\" form moves from `rescue_editor_newtype.js` into `rescue_editor_public.js` and uses the same editor.",
             "cites": [
               {
                 "fn": "F3",
@@ -765,13 +730,7 @@
               {
                 "fn": "F3",
                 "entry": 6
-              }
-            ]
-          },
-          {
-            "kind": "before",
-            "text": "The element form and the separate `rescue_editor_newtype.js` each built their own field rows.",
-            "cites": [
+              },
               {
                 "fn": "F3",
                 "entry": 7
@@ -788,34 +747,6 @@
                 "fn": "F3",
                 "entry": 10
               },
-              {
-                "fn": "F6",
-                "entry": 6
-              },
-              {
-                "fn": "F6",
-                "entry": 7
-              }
-            ]
-          },
-          {
-            "kind": "now",
-            "text": "The element form and the public builder's \"New type\" both mount the shared editor.",
-            "cites": [
-              {
-                "fn": "F3",
-                "entry": 6
-              },
-              {
-                "fn": "F9",
-                "entry": 20
-              }
-            ]
-          },
-          {
-            "kind": "text",
-            "text": "The \"New type\" code moved from its deleted file into `rescue_editor_public.js`.",
-            "cites": [
               {
                 "fn": "F6",
                 "entry": 0
@@ -839,6 +770,14 @@
               {
                 "fn": "F6",
                 "entry": 5
+              },
+              {
+                "fn": "F6",
+                "entry": 6
+              },
+              {
+                "fn": "F6",
+                "entry": 7
               },
               {
                 "fn": "F6",
@@ -869,8 +808,8 @@
                 "entry": 14
               },
               {
-                "fn": "F6",
-                "entry": 15
+                "fn": "F9",
+                "entry": 12
               },
               {
                 "fn": "F9",
@@ -902,6 +841,10 @@
               },
               {
                 "fn": "F9",
+                "entry": 20
+              },
+              {
+                "fn": "F9",
                 "entry": 21
               },
               {
@@ -919,16 +862,12 @@
               {
                 "fn": "F9",
                 "entry": 25
-              },
-              {
-                "fn": "F9",
-                "entry": 26
               }
             ]
           },
           {
             "kind": "text",
-            "text": "The info cards moved from the deleted `rescue_editor_cards.js` into `rescue_editor_inspector.js`.",
+            "text": "The info cards move from `rescue_editor_cards.js` into `rescue_editor_inspector.js`.",
             "cites": [
               {
                 "fn": "F4",
@@ -995,6 +934,14 @@
                 "entry": 15
               },
               {
+                "fn": "F4",
+                "entry": 16
+              },
+              {
+                "fn": "F4",
+                "entry": 17
+              },
+              {
                 "fn": "F5",
                 "entry": 0
               },
@@ -1054,65 +1001,9 @@
           },
           {
             "kind": "text",
-            "text": "The read-only course grid moved from the deleted `rescue_course_grid.js` into the new `rescue_course_check.js`. The new file also sets up the map check when the page loads.",
+            "text": "The read-only course grid moves from `rescue_course_grid.js` into `rescue_course_check.js`.",
             "cites": [
               {
-                "fn": "F8",
-                "entry": 0
-              },
-              {
-                "fn": "F8",
-                "entry": 1
-              },
-              {
-                "fn": "F8",
-                "entry": 2
-              },
-              {
-                "fn": "F8",
-                "entry": 3
-              },
-              {
-                "fn": "F8",
-                "entry": 4
-              },
-              {
-                "fn": "F8",
-                "entry": 5
-              },
-              {
-                "fn": "F8",
-                "entry": 6
-              },
-              {
-                "fn": "F8",
-                "entry": 7
-              },
-              {
-                "fn": "F8",
-                "entry": 8
-              },
-              {
-                "fn": "F8",
-                "entry": 9
-              },
-              {
-                "fn": "F8",
-                "entry": 10
-              },
-              {
-                "fn": "F8",
-                "entry": 11
-              },
-              {
-                "fn": "F8",
-                "entry": 12
-              },
-              {
-                "fn": "F8",
-                "entry": 13
-              },
-              {
                 "fn": "F7",
                 "entry": 0
               },
@@ -1163,10 +1054,6 @@
               {
                 "fn": "F7",
                 "entry": 12
-              },
-              {
-                "fn": "F8",
-                "entry": 14
               },
               {
                 "fn": "F7",
@@ -1179,6 +1066,66 @@
               {
                 "fn": "F7",
                 "entry": 15
+              },
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F8",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 3
+              },
+              {
+                "fn": "F8",
+                "entry": 4
+              },
+              {
+                "fn": "F8",
+                "entry": 5
+              },
+              {
+                "fn": "F8",
+                "entry": 6
+              },
+              {
+                "fn": "F8",
+                "entry": 7
+              },
+              {
+                "fn": "F8",
+                "entry": 8
+              },
+              {
+                "fn": "F8",
+                "entry": 9
+              },
+              {
+                "fn": "F8",
+                "entry": 10
+              },
+              {
+                "fn": "F8",
+                "entry": 11
+              },
+              {
+                "fn": "F8",
+                "entry": 12
+              },
+              {
+                "fn": "F8",
+                "entry": 13
+              },
+              {
+                "fn": "F8",
+                "entry": 14
               }
             ]
           }
@@ -1186,110 +1133,73 @@
       },
       {
         "kind": "theme",
-        "heading": "Several pages do fewer queries, and some bugs are fixed",
+        "heading": "Small modules are folded and some queries are batched",
         "lines": [
           {
             "kind": "text",
-            "text": "`ensure_visible` now keeps the tournament it looked up, and `staff_snapshot` and `is_linked_to` now receive the request. The PR description says that the results are memoized per request.",
+            "text": "The three core calendar export modules are now functions in `core/ical/providers.py`. The venue and team event exports now also call `attach_labels`.",
             "cites": [
               {
-                "path": "core/mixins.py",
-                "start": 68,
-                "end": 77
+                "path": "core/ical/providers.py",
+                "start": 12,
+                "end": 146
               },
               {
-                "path": "core/mixins.py",
-                "start": 96,
-                "end": 99
-              },
-              {
-                "source": "S2"
+                "path": "core/ical/providers.py",
+                "start": 12,
+                "end": 146
               }
             ]
           },
           {
             "kind": "text",
-            "text": "The approver and enquiry code now loads staff roles for all candidate users with `staff_snapshots_for`.",
+            "text": "The backup launch code moves into the backup views. The role forms move to `core/forms/roles.py`. CSV parsing and upload checks are gathered in `core/csv_io.py`.",
             "cites": [
+              {
+                "path": "core/backups/views.py",
+                "start": 20,
+                "end": 60
+              },
+              {
+                "path": "core/forms/roles.py",
+                "start": 1,
+                "end": 292
+              },
+              {
+                "path": "core/csv_io.py",
+                "start": 1,
+                "end": 224
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "Badge kinds and field types now share seeding and slug helpers from `core.seeded_vocab`. A new `usage_by_row` counts field type use in two grouped queries. Approver and enquiry code now loads staff roles for all candidates with `staff_snapshots_for`.",
+            "cites": [
+              {
+                "path": "core/badges/kinds.py",
+                "start": 46,
+                "end": 66
+              },
+              {
+                "path": "core/fields/types.py",
+                "start": 47,
+                "end": 66
+              },
+              {
+                "path": "core/fields/types.py",
+                "start": 142,
+                "end": 158
+              },
               {
                 "path": "core/people/approvers.py",
                 "start": 172,
-                "end": 242
+                "end": 195
               },
               {
                 "path": "core/enquiries/access.py",
                 "start": 102,
                 "end": 110
-              }
-            ]
-          },
-          {
-            "kind": "text",
-            "text": "The diff also shows the following smaller fixes.",
-            "cites": [
-              {
-                "path": "core/mail/recipients.py",
-                "start": 48,
-                "end": 52
-              },
-              {
-                "path": "core/people/accommodation.py",
-                "start": 565,
-                "end": 572
-              },
-              {
-                "path": "core/calendar/busy.py",
-                "start": 142,
-                "end": 148
-              },
-              {
-                "path": "core/mixins.py",
-                "start": 384,
-                "end": 388
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "Grouping mail recipients now tolerates a contact kind that has no list yet.",
-            "cites": [
-              {
-                "path": "core/mail/recipients.py",
-                "start": 48,
-                "end": 52
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "The accommodation ranking now gives an unranked role a number instead of `None`.",
-            "cites": [
-              {
-                "path": "core/people/accommodation.py",
-                "start": 565,
-                "end": 572
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "The calendar query now casts `slot_minutes` to an integer before multiplying it.",
-            "cites": [
-              {
-                "path": "core/calendar/busy.py",
-                "start": 142,
-                "end": 148
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "The role-denied message no longer repeats a role name.",
-            "cites": [
-              {
-                "path": "core/mixins.py",
-                "start": 384,
-                "end": 388
               }
             ]
           }
@@ -1301,48 +1211,43 @@
         "lines": [
           {
             "kind": "item",
-            "text": "Check that every subclass of `TournamentLockedPostMixin` defines `post` or `locked_post` on itself, because `__init_subclass__` does not wrap a `post` inherited from an unrelated mixin.",
+            "text": "Check that no view gets a `post` from a class outside the `TournamentLockedPostMixin` subclasses that comes earlier in its method order, because `__init_subclass__` wraps only a subclass's own `post`.",
             "cites": [
               {
                 "path": "core/mixins.py",
-                "start": 427,
-                "end": 443
+                "start": 381,
+                "end": 458
               }
             ]
           },
           {
             "kind": "item",
-            "text": "Check that `_is_accepted` asks for the same confirmations as the base code did, especially for red kinds and off-grid times.",
+            "text": "Check that `VolunteerAskView` still hides private tournaments now that its `dispatch` override, which called `ensure_visible` first, is gone.",
+            "cites": [
+              {
+                "path": "core/enquiries/public_views.py",
+                "start": 109,
+                "end": 112
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `_AUDIT_KEY` and `accepted_problems` record every confirmation value and note that the old code recorded.",
             "cites": [
               {
                 "fn": "F1",
-                "entry": 13
+                "entry": 34
               },
               {
                 "fn": "F1",
-                "entry": 14
-              },
-              {
-                "fn": "F1",
-                "entry": 15
-              },
-              {
-                "fn": "F1",
-                "entry": 16
-              },
-              {
-                "fn": "F1",
-                "entry": 18
-              },
-              {
-                "fn": "F1",
-                "entry": 19
+                "entry": 35
               }
             ]
           },
           {
             "kind": "item",
-            "text": "Check that cached recipients and items in `_DrainCache` cannot go stale in a way that sends a mail which should be dropped during a long batch.",
+            "text": "Check that settings, audience and items cached for a whole `drain()` batch cannot let an outdated mail go out.",
             "cites": [
               {
                 "path": "core/notifications/outbox.py",
@@ -1353,39 +1258,17 @@
           },
           {
             "kind": "item",
-            "text": "Compare the moved course grid with the old one, because the early returns for element badges and tile designs are described differently.",
+            "text": "Check that `ensure_seeded` still writes audit entries marked as seeds, and that `unique_slug` produces acceptable keys for long names.",
             "cites": [
               {
-                "fn": "F7",
-                "entry": 4
+                "path": "core/badges/kinds.py",
+                "start": 46,
+                "end": 66
               },
               {
-                "fn": "F7",
-                "entry": 6
-              },
-              {
-                "fn": "F8",
-                "entry": 4
-              },
-              {
-                "fn": "F8",
-                "entry": 6
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "Check whether other tests still cover shared mailbox routing and sending a reply after the lock is released, because these tests were deleted.",
-            "cites": [
-              {
-                "path": "core/enquiries/tests/test_imap.py",
-                "start": 354,
-                "end": 358
-              },
-              {
-                "path": "core/enquiries/tests/test_reply.py",
-                "start": 28,
-                "end": 50
+                "path": "core/fields/types.py",
+                "start": 176,
+                "end": 190
               }
             ]
           }
@@ -1397,7 +1280,34 @@
         "lines": [
           {
             "kind": "item",
-            "text": "The files `scroll_hints.js` and `select_rows.js` are deleted, and the commit message says that the PR will \"bundle 28 micro-behavior scripts into static/js/rcj-behaviors.js\".",
+            "text": "The reminder editor's view and context builders are in the new file `core/notifications/reminder_views.py`.",
+            "cites": [
+              {
+                "path": "core/notifications/reminder_views.py",
+                "start": 1,
+                "end": 261
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`ResponseTimesForm` moves into `core/forms/application_settings.py`, and the application list's tab and grouping helpers are in `core/people/applications.py`.",
+            "cites": [
+              {
+                "path": "core/forms/application_settings.py",
+                "start": 78,
+                "end": 94
+              },
+              {
+                "path": "core/people/applications.py",
+                "start": 852,
+                "end": 900
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`scroll_hints.js` and `select_rows.js` are deleted, and the PR description says small behaviour scripts are bundled into `static/js/rcj-behaviors.js`.",
             "cites": [
               {
                 "fn": "F13",
@@ -1444,13 +1354,13 @@
                 "entry": 6
               },
               {
-                "source": "S3"
+                "source": "S2"
               }
             ]
           },
           {
             "kind": "item",
-            "text": "`create_series` is deleted with `core/team_events/series.py`, which the PR description lists among dead modules.",
+            "text": "`create_series` is deleted with `core/team_events/series.py`, which the authors call a dead module.",
             "cites": [
               {
                 "fn": "F14",
@@ -1483,96 +1393,82 @@
           },
           {
             "kind": "item",
-            "text": "`SiteSettings.sends_mail` and `SiteSettings.deletes_data` replace the two switch modules, and `conftest.py` patches the new method.",
+            "text": "`busy.py` now casts `round__slot_minutes` to an integer before it computes the slot length.",
             "cites": [
               {
-                "path": "core/models/site.py",
-                "start": 52,
-                "end": 64
+                "path": "core/calendar/busy.py",
+                "start": 144,
+                "end": 147
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A role with no rank now sorts after the ranked roles when the accommodation code picks the nearest role.",
+            "cites": [
+              {
+                "path": "core/people/accommodation.py",
+                "start": 565,
+                "end": 572
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`apply_day_windows` is added, `paint` now accepts more point types, and the default playing hours move to `core/calendar/hours.py`.",
+            "cites": [
+              {
+                "path": "core/calendar/availability.py",
+                "start": 35,
+                "end": 112
               },
+              {
+                "path": "core/calendar/hours.py",
+                "start": 32,
+                "end": 34
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The test fixture and the admin now use the new `SiteSettings` class methods.",
+            "cites": [
               {
                 "path": "conftest.py",
                 "start": 73,
                 "end": 77
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "Badge kinds and field types now share `ensure_seeded` and `unique_slug` from `core/seeded_vocab.py`.",
-            "cites": [
-              {
-                "path": "core/badges/kinds.py",
-                "start": 46,
-                "end": 66
               },
               {
-                "path": "core/fields/types.py",
-                "start": 47,
-                "end": 192
+                "path": "core/admin.py",
+                "start": 115,
+                "end": 117
               }
             ]
           },
           {
             "kind": "item",
-            "text": "CSV helpers are now in `core/csv_io.py`, and both upload forms use `validate_upload_size`.",
-            "cites": [
-              {
-                "path": "core/csv_io.py",
-                "start": 1,
-                "end": 224
-              },
-              {
-                "path": "core/forms/team.py",
-                "start": 392,
-                "end": 393
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "The calendar export providers are merged into `core/ical/providers.py`, which now calls `attach_labels` on events.",
-            "cites": [
-              {
-                "path": "core/ical/providers.py",
-                "start": 1,
-                "end": 148
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "Role forms moved to `core/forms/roles.py`, and `ResponseTimesForm` moved into `core/forms/application_settings.py`.",
-            "cites": [
-              {
-                "path": "core/forms/roles.py",
-                "start": 1,
-                "end": 292
-              },
-              {
-                "path": "core/forms/application_settings.py",
-                "start": 75,
-                "end": 95
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "The backup launch code moved into `core/backups/views.py`.",
-            "cites": [
-              {
-                "path": "core/backups/views.py",
-                "start": 30,
-                "end": 61
-              }
-            ]
-          },
-          {
-            "kind": "item",
-            "text": "The PR description says that no models or migrations changed, and that line coverage went from 96.29% to 95.85%.",
+            "text": "The authors report that collected tests drop from 6,727 to 4,078, and that line coverage moves from 96.29% to 95.85%.",
             "cites": [
               {
                 "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The authors state that no models or migrations were changed.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A commit message reports fixes for a leftover `availability.js` script tag and for name truncation in `free_name`.",
+            "cites": [
+              {
+                "source": "S3"
               }
             ]
           }
@@ -2418,6 +2314,7 @@
       "templates/people/_accept_dialog.html",
       "templates/people/_application_panels.html",
       "templates/people/_approval_actions.html",
+      "templates/people/_availability_times.html",
       "templates/people/_referee_card.html",
       "templates/people/applications.html",
       "templates/people/import_preview.html",
@@ -2479,6 +2376,6 @@
     "calls": 2,
     "cached": 0,
     "frozen": 0,
-    "cost": 0.70961
+    "cost": 0.717746
   }
 }

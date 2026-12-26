@@ -1,1 +1,0 @@
-        if placement.field.is_test and placement.field.pk != match.field_id:

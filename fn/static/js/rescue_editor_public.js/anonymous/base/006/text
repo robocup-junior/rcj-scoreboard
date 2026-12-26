@@ -1,1 +1,1 @@
-if !answer.ok or league differs: return
+apply answer.document, confirming if ed.dirty()

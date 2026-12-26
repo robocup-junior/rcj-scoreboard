@@ -1,1 +1,1 @@
-confirmed_soft_block = soft_confirmed[pk] if present
+confirmed_blocked_period = confirmed[pk] if present, slot_change

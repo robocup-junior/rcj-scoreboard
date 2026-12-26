@@ -1,1 +1,1 @@
-showFileName = show chosen file name
+on opts.addButton click:

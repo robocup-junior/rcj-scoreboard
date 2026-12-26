@@ -1,1 +1,1 @@
-on error: reopen selection, refresh region cards
+on ed.why, s = ed.selection:

@@ -1,3 +1,1 @@
-      const body = new FormData();
-      body.append("csrfmiddlewaretoken", token());
-      body.append("definition_json", await picked.text());
+      if (!answer.ok) {

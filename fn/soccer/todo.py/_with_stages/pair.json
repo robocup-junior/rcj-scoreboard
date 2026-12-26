@@ -3,10 +3,7 @@
  "fn": "_with_stages",
  "rule3": "fn",
  "fallbacks": [],
- "ruleMisses": [
-  "head s31: hides what changed inside a line: show starts and scheduled_start; stage_id and 9; need a decision; hint and url (the new value, in place, e.g. as the argument it is)",
-  "head s35: hides what changed inside a line: show day and scheduled_start; 8; url and match_url (the new value, in place, e.g. as the argument it is)"
- ],
+ "ruleMisses": [],
  "added": [
   173,
   174,
@@ -998,9 +995,9 @@
  },
  "aligned": [],
  "stats": {
-  "calls": 10,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.20815
+  "frozen": 86,
+  "cost": 0
  }
 }

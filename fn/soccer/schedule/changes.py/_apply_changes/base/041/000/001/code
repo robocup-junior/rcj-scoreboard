@@ -1,1 +1,4 @@
-                slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
+                slot_change["confirmed_before_feeders"] = [
+                    "",
+                    " ".join(sorted(feeder_confirmed[match.pk])),
+                ]

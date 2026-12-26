@@ -1,1 +1,1 @@
-sort placement_problems into flagged, hits _Hit, errors
+if _changes_played_record: add _Hit(PLAYED_MATCH, text)

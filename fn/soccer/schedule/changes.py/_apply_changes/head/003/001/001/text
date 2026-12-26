@@ -1,1 +1,1 @@
-add kind to flagged[pk]
+hits add _Hit(PLAYED_MATCH, text)

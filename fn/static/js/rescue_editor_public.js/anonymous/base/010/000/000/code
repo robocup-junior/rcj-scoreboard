@@ -1,4 +1,11 @@
-      const body = new FormData();
-      body.append("csrfmiddlewaretoken", token());
-      body.append("definition_json", JSON.stringify(ed.snapshot()));
-      Object.keys(extra).forEach((k) => body.append(k, extra[k]));
+    }
+    button("[data-public-png]").addEventListener("click", () => {
+      render(env.pngUrl, { floor: ed.floor }, fileName(ed.snapshot().name) + "-floor-" + (ed.floor + 1) + ".png");
+    });
+    const targets = button("[data-public-targets]");
+    if (targets) {
+      targets.addEventListener("click", () => render(env.targetsUrl, {}, fileName(ed.snapshot().name) + "-cognitive-targets.pdf"));
+    }
+
+    E.newType.mount(ed, page);
+  }

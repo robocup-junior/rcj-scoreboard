@@ -1,1 +1,4 @@
-        ed.say("This file can't be opened: " + answer.error, true);
+        ed.replace(answer.document, "import");
+        ed.markSaved();
+        ed.draftWrite();
+        ed.say("Opened " + (answer.document.name || picked.name) + ".");

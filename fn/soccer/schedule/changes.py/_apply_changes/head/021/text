@@ -1,1 +1,1 @@
-return h.message for each in matched
+matched = open_hits of kind, sorted if by_pk_sorted

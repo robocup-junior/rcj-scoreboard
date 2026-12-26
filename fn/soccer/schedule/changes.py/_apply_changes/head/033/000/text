@@ -1,1 +1,1 @@
-return placements
+log_change(match, start, field, slot_change)

@@ -1,1 +1,1 @@
-open_blocked, open_rest, others = entries not _accepted
+open_blocked, open_rest = entries not _accepted

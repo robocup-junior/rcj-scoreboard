@@ -1,1 +1,2 @@
-        moves = _moves_or_refields(placement)
+        match = placement.match
+        pk = match.pk

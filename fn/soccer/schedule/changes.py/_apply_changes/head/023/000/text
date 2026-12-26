@@ -1,1 +1,1 @@
-shown = h.kind for open_hits
+warnings = _messages(PLAYED_MATCH), other open_hits, open_red

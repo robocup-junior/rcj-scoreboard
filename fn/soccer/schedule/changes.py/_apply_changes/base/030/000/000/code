@@ -1,7 +1,15 @@
-        # Carry what was confirmed before as well, so confirming again does not re-ask it.
-        raise ScheduleChangeError(
-            warnings,
-            needs_confirm=True,
-            confirm_kinds=shown | (set(confirmed_kinds) & CONFIRMABLE_KINDS),
-            level=registry.level_of(shown),
-        )
+        shown = {
+            kind
+            for kind, found in (
+                (BLOCKED_PERIOD, open_blocked),
+                (TEAM_REST, open_rest),
+                (OFF_GRID, open_grid),
+                (registry.SHORT_NOTICE, open_soon),
+                (TEAM_EVENT_OVERLAP, open_events),
+                (SOFT_BLOCK, open_soft),
+                (TEST_TABLE, open_test),
+                (PLAYED_MATCH, played),
+                (BEFORE_FEEDERS, open_feeders),
+            )
+            if found
+        } | current_double_kinds

@@ -1,1 +1,0 @@
-            if team_lines := [h.audit_value for h in match_hits if h.kind == TEAM_OVERLAP]:

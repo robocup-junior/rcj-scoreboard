@@ -1,1 +1,1 @@
-for each placement:
+tz = ZoneInfo(timezone of placements[0])

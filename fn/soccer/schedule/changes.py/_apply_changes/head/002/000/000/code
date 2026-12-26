@@ -1,2 +1,1 @@
-        match = placement.match
-        pk = match.pk
+    for placement in placements:

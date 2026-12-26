@@ -1,2 +1,7 @@
-  // Where the marker of each placement sits on the example tile (the map's own places): x, y, radius.
-  var AT = { icon: [50, 50, 18], fill: [50, 50, 18], wall: [50, 19, 15], corner: [78, 22, 13] };
+      function render() {
+        holder.textContent = "";
+        fields.forEach(function (f, n) { holder.appendChild(row(f, n)); });
+        if (!fields.length && opts.emptyText) {
+          holder.appendChild(el("div", { class: "form-text mb-2", text: opts.emptyText }));
+        }
+      }

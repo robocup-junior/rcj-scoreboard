@@ -1,1 +1,1 @@
-    if open_hits := [h for h in hits if not _is_accepted(h)]:
+        return hit.kind in confirmed_kinds or (hit.pk, hit.kind) in accepted_problems

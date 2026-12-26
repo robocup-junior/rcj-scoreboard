@@ -1,1 +1,1 @@
-    for placement in placements:
+    tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)

@@ -1,1 +1,1 @@
-        grid_label = off_grid_label(placement, state) if check_grid else None
+        moves = _moves_or_refields(placement)

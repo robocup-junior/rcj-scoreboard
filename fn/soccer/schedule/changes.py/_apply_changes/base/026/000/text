@@ -1,1 +1,1 @@
-current_double_kinds = kinds in double_booked
+for pk, found in double_booked:

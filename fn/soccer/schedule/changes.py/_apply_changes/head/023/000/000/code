@@ -1,1 +1,12 @@
-        shown = {h.kind for h in open_hits}
+        warnings = (
+            _messages(PLAYED_MATCH, by_pk_sorted=True)
+            + [line for lines in open_red.values() for line in sorted(lines)]
+            + _messages(BLOCKED_PERIOD)
+            + _messages(SOFT_BLOCK)
+            + _messages(TEAM_REST)
+            + _messages(TEST_TABLE)
+            + _messages(registry.SHORT_NOTICE, by_pk_sorted=True)
+            + _messages(OFF_GRID)
+            + _messages(TEAM_EVENT_OVERLAP)
+            + sorted({h.message for h in open_hits if h.kind == BEFORE_FEEDERS})
+        )

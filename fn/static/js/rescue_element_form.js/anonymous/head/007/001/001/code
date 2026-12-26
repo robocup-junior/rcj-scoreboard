@@ -1,3 +1,1 @@
-  function showFileName() {
-    if (fileName) fileName.textContent = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0].name : "";
-  }
+        opts.addButton.addEventListener("click", function () {

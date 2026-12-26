@@ -3,9 +3,7 @@
  "fn": "anonymous",
  "rule3": "fn",
  "fallbacks": [],
- "ruleMisses": [
-  "base s49: hides what changed inside a line: show el and createElement; node and setAttribute (the old value, in place, e.g. as the argument it is)"
- ],
+ "ruleMisses": [],
  "added": [
   11,
   12,
@@ -410,9 +408,9 @@
  },
  "aligned": [],
  "stats": {
-  "calls": 13,
-  "cached": 3,
-  "frozen": 0,
-  "cost": 0.4335379999999999
+  "calls": 3,
+  "cached": 0,
+  "frozen": 222,
+  "cost": 0.067422
  }
 }

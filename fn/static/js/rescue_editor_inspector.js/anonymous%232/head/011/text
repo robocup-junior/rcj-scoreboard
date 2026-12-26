@@ -1,1 +1,1 @@
-on error: clear ed.why, open ed.selection, refresh
+on ed.why: open ed.selection, refresh region cards

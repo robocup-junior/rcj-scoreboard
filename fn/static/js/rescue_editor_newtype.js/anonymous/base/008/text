@@ -1,1 +1,1 @@
-on submit:
+return fail if title missing or taken

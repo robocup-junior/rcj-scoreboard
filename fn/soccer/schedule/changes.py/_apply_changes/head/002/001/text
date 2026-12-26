@@ -1,1 +1,0 @@
-if _changes_played_record: hits add _Hit(PLAYED_MATCH, text)

@@ -1,1 +1,1 @@
-add type, reset form, announce title
+render form, expose E.newType = { mount }

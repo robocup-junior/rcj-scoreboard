@@ -1,1 +1,2 @@
-    for pk, found in double_booked.items():
+    open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
+    open_double = {}

@@ -1,1 +1,1 @@
-confirmed_short_notice = placement.start if pk in soon
+confirmed_team_rest = rest_confirmed[pk] if pk in rest_confirmed

@@ -1,1 +1,1 @@
-        open_red: dict[int, set[str]] = {}
+    if open_hits := [h for h in hits if not _is_accepted(h)]:

@@ -1,1 +1,1 @@
-            team_lines = [m for k, m in double_booked.get(match.pk, ()) if k == TEAM_OVERLAP]
+            if match.pk in soon:

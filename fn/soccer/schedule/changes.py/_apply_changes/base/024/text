@@ -1,1 +1,1 @@
-gather open entries not _accepted, unconfirmed grid
+open_blocked, open_rest, open_test = not _accepted

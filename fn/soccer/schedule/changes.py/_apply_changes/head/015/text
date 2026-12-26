@@ -1,1 +1,1 @@
-if hit.kind in RED_ASKED_KINDS: return kind confirmed
+if hit.kind == OFF_GRID: return for confirm_grid

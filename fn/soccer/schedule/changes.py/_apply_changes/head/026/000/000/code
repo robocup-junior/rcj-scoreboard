@@ -1,1 +1,1 @@
-        hits_by_pk: dict[int, list[_Hit]] = {}
+    if persist:

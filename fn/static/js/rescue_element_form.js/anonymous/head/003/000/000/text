@@ -1,1 +1,1 @@
-render = rebuild rows or show emptyText
+row = box with rowAttr, edit KNOWN_KINDS

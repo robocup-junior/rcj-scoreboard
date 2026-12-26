@@ -1,1 +1,1 @@
-                slot_change["confirmed_red"] = ["", ", ".join(other_red)]
+                slot_change["confirmed_team_overlap"] = ["", " ".join(team_lines)]

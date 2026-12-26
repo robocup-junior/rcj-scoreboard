@@ -1,6 +1,15 @@
-  // --- link values: only the chosen input's groups show ---------------------------------------
-  function showLinkValues() {
-    var picked = form.querySelector('input[name="link_input"]:checked');
-    var value = picked ? picked.value : "";
-    var any = false;
-    form.querySelectorAll("[data-link-values]").forEach(function (box) {
+            });
+            box.appendChild(ta);
+          }
+
+          var tick = el("input", { type: "checkbox", class: "form-check-input", id: idPrefix + n });
+          tick.checked = !!field[showKey];
+          tick.addEventListener("change", function () { field[showKey] = tick.checked; onChange(); });
+          box.appendChild(el("div", { class: "form-check d-inline-block me-3" },
+            tick, el("label", { class: "form-check-label", for: idPrefix + n, text: "Show on the map" })));
+        }
+        var remove = el("button", { type: "button", class: removeClass, text: "Remove" });
+        remove.addEventListener("click", function () { fields.splice(n, 1); onChange(); render(); });
+        box.appendChild(remove);
+        return box;
+      }

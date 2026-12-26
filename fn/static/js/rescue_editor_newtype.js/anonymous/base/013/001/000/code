@@ -1,0 +1,4 @@
+      fields = [];
+      renderFields();
+      box.open = false;
+      ed.say(title + " is on this map's list now. Pick a tile, wall or corner to place it.");

@@ -3,18 +3,7 @@
  "fn": "_apply_changes",
  "rule3": "fn",
  "fallbacks": [],
- "ruleMisses": [
-  "base s22: hides what changed inside a line: show grid_confirmed; event_confirmed (the old value, in place, e.g. as the argument it is)",
-  "base s47: the code under it removed _accepted, open_blocked, confirmed, open_rest, rest_confirmed, open_events; name at least 2 of them",
-  "base s57: over 45 characters",
-  "base s58: uses \"open_\", which is not in the code; write real names, or plain lower-case words; hides what changed inside a line: show BLOCKED_PERIOD and open_blocked (the old value, in place, e.g. as the argument it is)",
-  "head s22: hides what changed inside a line: show hits and _Hit; registry and SHORT_NOTICE (the new value, in place, e.g. as the argument it is); the code under it added hits, _Hit; name at least 2 of them",
-  "head s35: hides what changed inside a line: show what; hits and _Hit; what (the new value, in place, e.g. as the argument it is); the code under it added hits, _Hit; name at least 2 of them",
-  "head s78: hides what changed inside a line: show BEFORE_FEEDERS and 0 (the new value, in place, e.g. as the argument it is)",
-  "base P3: line 30 (\"open_blocked, open_rest, others = entri…\") assigns \"others\", which the code under it does not assign; use the real name or plain words",
-  "base P2: line 39 (\"confirmed_red = join other_red, not _m\") the code under it removed double_booked; name at least 1 of them",
-  "head P2: line 0 (\"init state if owns_state, hits, tz = Zo…\") drops the operator of changed code \"state is None\": write \"x is None\" or \"no x\""
- ],
+ "ruleMisses": [],
  "added": [
   68,
   69,
@@ -733,21 +722,11 @@
   "455": 477,
   "457": 479
  },
- "aligned": [
-  "base L1: placement_problems",
-  "head L1: team_event_overlaps",
-  "base L1: slot_change",
-  "base L1: importance_override",
-  "base L2: _fresh_changes",
-  "base L2: _build_preload",
-  "head L2: short_notice",
-  "head L2: team_event_overlaps",
-  "base L2: slot_change"
- ],
+ "aligned": [],
  "stats": {
-  "calls": 16,
+  "calls": 7,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.93354
+  "frozen": 368,
+  "cost": 0.2112
  }
 }

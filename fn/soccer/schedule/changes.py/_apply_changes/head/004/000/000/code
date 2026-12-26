@@ -1,1 +1,1 @@
-        if slot_changes(placement) and (short := rest_shortfalls(placement, state)):
+        for kind, error in placement_problems(placement, state, allow_unconfigured_field=True):

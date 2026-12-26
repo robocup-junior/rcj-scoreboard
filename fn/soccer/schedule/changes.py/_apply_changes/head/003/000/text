@@ -1,1 +1,1 @@
-for kind, error in placement_problems(placement):
+pk = placement.match.pk

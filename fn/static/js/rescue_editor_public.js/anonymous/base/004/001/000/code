@@ -1,1 +1,2 @@
-      if (picked.size > MAX_BYTES) {
+      let answer;
+      try {

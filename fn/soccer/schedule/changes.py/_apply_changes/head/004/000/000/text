@@ -1,1 +1,1 @@
-if slot_changes and short = rest_shortfalls:
+for kind, error in placement_problems(placement):

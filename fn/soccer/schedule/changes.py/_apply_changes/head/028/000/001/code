@@ -1,4 +1,0 @@
-            if not updated:
-                raise ScheduleChangeError(
-                    [f"{match.code} changed. Reload before trying again."], stale=True
-                )

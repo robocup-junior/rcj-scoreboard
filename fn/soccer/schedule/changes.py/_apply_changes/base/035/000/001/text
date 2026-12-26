@@ -1,1 +1,1 @@
-confirmed_soft_block = soft_confirmed[pk]
+if match.pk in confirmed:

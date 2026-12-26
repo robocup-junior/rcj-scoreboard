@@ -1,1 +1,1 @@
-open(), confirming first if ed.dirty()
+fresh = load blank map from hooks.blank

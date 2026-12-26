@@ -4,9 +4,8 @@
  "rule3": "fn",
  "fallbacks": [],
  "ruleMisses": [
-  "base s19: hides what changed inside a line: show  if reported else ; cap and SCHEDULE_EDIT; waits_for (the old value, in place, e.g. as the argument it is); the code under it removed \" if reported else \"; name at least 1 of them",
-  "head s10: over 45 characters; uses \"(...)\" over changed code; name what changed instead",
-  "head s16: the code under it added \"waits_for\"; name at least 1 of them"
+  "head s10: over 45 characters; drops \"done\", \"ready\" from the earlier version; keep them",
+  "head s10: kept the earlier \"add publish_changes, hint, url=reverse(…\""
  ],
  "added": [
   173,
@@ -1138,9 +1137,9 @@
  },
  "aligned": [],
  "stats": {
-  "calls": 10,
-  "cached": 1,
-  "frozen": 0,
-  "cost": 0.24526599999999998
+  "calls": 3,
+  "cached": 0,
+  "frozen": 104,
+  "cost": 0.03232
  }
 }

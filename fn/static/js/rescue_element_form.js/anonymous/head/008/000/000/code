@@ -1,4 +1,1 @@
-  // --- what the placement allows: an effect or role with data-placements is off elsewhere -------
-  function applyScope() {
-    var placement = chosen("placement") || "icon";
-    form.querySelectorAll("[data-placements]").forEach(function (input) {
+      render();

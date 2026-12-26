@@ -1,1 +1,1 @@
-        for placement in placements:
+    if persist:

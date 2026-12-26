@@ -1,2 +1,1 @@
-        const res = await fetch(env.checkUrl, { method: "POST", body, credentials: "same-origin" });
-        answer = await res.json();
+        ed.say("This is a " + answer.document.league + " map. Open the " + answer.document.league + " builder for it.", true);

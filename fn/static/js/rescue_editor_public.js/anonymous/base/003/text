@@ -1,1 +1,1 @@
-addEventListener for error:
+if no file or over MAX_BYTES: return

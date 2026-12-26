@@ -3,15 +3,7 @@
  "fn": "AdvanceConfirmView.post",
  "rule3": "fn",
  "fallbacks": [],
- "ruleMisses": [
-  "base s4: hides what changed inside a line: show confirm_cut and _deserialize_cut_snapshot; selected and None (the old value, in place, e.g. as the argument it is); the code under it removed confirm_cut, _deserialize_cut_snapshot, \"confirmed_cut_token\", selected; name at least 2 of them",
-  "base s20: hides what changed inside a line: show plan and None; plan and snapshot; selected and suggested_ids; selected and entered (the old value, in place, e.g. as the argument it is); the code under it removed selected, \"keep this order\", entered, \"tie_ok\"; name at least 2 of them",
-  "base s29: hides what changed inside a line: show render_to_response and get_context_data; omit_selection and POST (the old value, in place, e.g. as the argument it is)",
-  "base s35: drops the operator of changed code \"plan is not None\": write \"x is not None\" or \"x if set\", not a bare \"x None\"; drops the operator of changed code \"plan.snapshot is not None\": write \"x is not None\" or \"x if set\", not a bare \"x None\"; hides what changed inside a line: show selected (the old value, in place, e.g. as the argument it is); the code under it removed selected; name at least 1 of them",
-  "head s4: hides what changed inside a line: show _resolve_posted_selection and on_invalid (the new value, in place, e.g. as the argument it is)",
-  "head s11: drops the operator of changed code \"plan is not None\": write \"x is not None\" or \"x if set\", not a bare \"x None\"",
-  "base P2: line 11 (\"return redirect(self.url()), messages.w…\") the code under it removed \"the button again.\"; name at least 1 of them"
- ],
+ "ruleMisses": [],
  "added": [
   18,
   26,
@@ -509,9 +501,9 @@
  },
  "aligned": [],
  "stats": {
-  "calls": 15,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.44136200000000003
+  "frozen": 130,
+  "cost": 0
  }
 }

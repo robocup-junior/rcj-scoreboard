@@ -1,8 +1,9 @@
+            who = " and ".join(short).lower() + (" teams" if len(short) > 1 else " team")
             hits.append(
                 _Hit(
                     pk,
-                    registry.SHORT_NOTICE,
-                    f"{match.code}: {registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(match))}",
-                    str(placement.start),
+                    TEAM_REST,
+                    f"{match.code}: {registry.sentence(TEAM_REST, who=who, minutes=rest_minutes(match))}",
+                    who,
                 )
             )

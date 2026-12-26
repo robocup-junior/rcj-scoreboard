@@ -1,1 +1,1 @@
-hits add OFF_GRID _Hit, 5-min if not grid_label
+hits add _Hit for TEAM_EVENT_OVERLAP and blocks, team_event_overlaps

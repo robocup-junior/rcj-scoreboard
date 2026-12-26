@@ -1,1 +1,2 @@
-    box.querySelector("[data-nt-create]").addEventListener("click", () => {
+      error.hidden = true;
+      const title = name.value.trim();

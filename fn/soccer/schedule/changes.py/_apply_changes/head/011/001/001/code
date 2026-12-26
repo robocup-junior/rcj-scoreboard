@@ -1,9 +1,10 @@
-            label = ", ".join(_block_label(b, tz) for b in overlaps)
+            # Only when the match moves onto the table: a match already there is left alone.
+            name = placement.field.name
             hits.append(
                 _Hit(
                     pk,
-                    BLOCKED_PERIOD,
-                    f"{match.code}: {registry.sentence(BLOCKED_PERIOD, label=label)}",
-                    label,
+                    TEST_TABLE,
+                    f"{match.code}: {registry.sentence(TEST_TABLE, name=name)}",
+                    name,
                 )
             )

@@ -5,7 +5,7 @@
  "prompts": "445b17582110",
  "rule3": "fn",
  "base": "5c865fa98d8f36adbc27d73db82799a799882889",
- "head": "8bf8b880287fe017f0d848d584a77c6f61f49de1",
+ "head": "a1fc6b1f4475cd79cf37ea25234e38c0e1eed8b0",
  "pr": {
   "host": "github.com",
   "owner": "robocup-junior",
@@ -18597,15 +18597,15 @@
    "reason": "a test (--tests builds tests too)"
   },
   {
-   "name": "_block_items",
-   "file": "core/tests/test_accommodation_change.py",
+   "name": "RcjStubCommandView._answer",
+   "file": "core/tests/test_rcj_contract.py",
    "status": "changed",
    "changed": 0,
    "reason": "a test (--tests builds tests too)"
   },
   {
-   "name": "RcjStubCommandView._answer",
-   "file": "core/tests/test_rcj_contract.py",
+   "name": "_block_items",
+   "file": "core/tests/test_accommodation_change.py",
    "status": "changed",
    "changed": 0,
    "reason": "a test (--tests builds tests too)"
@@ -19437,6 +19437,13 @@
    "reason": "over --max-fns"
   },
   {
+   "name": "free_name",
+   "file": "core/web/library_copy.py",
+   "status": "new",
+   "changed": 20,
+   "reason": "over --max-fns"
+  },
+  {
    "name": "SiteLibraryListMixin.resolve_site_list",
    "file": "core/web/library_copy.py",
    "status": "new",
@@ -19496,13 +19503,6 @@
    "name": "FieldTypeDeleteView.post",
    "file": "core/views/field_types.py",
    "status": "deleted",
-   "changed": 19,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "free_name",
-   "file": "core/web/library_copy.py",
-   "status": "new",
    "changed": 19,
    "reason": "over --max-fns"
   },
@@ -20340,8 +20340,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "mail_notice_change",
-   "file": "core/people/consent.py",
+   "name": "artwork_link",
+   "file": "core/templatetags/form_extras.py",
    "status": "changed",
    "changed": 11,
    "reason": "over --max-fns"
@@ -20361,8 +20361,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "artwork_link",
-   "file": "core/templatetags/form_extras.py",
+   "name": "mail_notice_change",
+   "file": "core/people/consent.py",
    "status": "changed",
    "changed": 11,
    "reason": "over --max-fns"
@@ -20508,15 +20508,15 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "confirm_conditions_post",
-   "file": "inspection/occasions.py",
+   "name": "docs_managers",
+   "file": "documents/scoring_views.py",
    "status": "changed",
    "changed": 10,
    "reason": "over --max-fns"
   },
   {
-   "name": "docs_managers",
-   "file": "documents/scoring_views.py",
+   "name": "confirm_conditions_post",
+   "file": "inspection/occasions.py",
    "status": "changed",
    "changed": 10,
    "reason": "over --max-fns"
@@ -20907,6 +20907,13 @@
    "reason": "over --max-fns"
   },
   {
+   "name": "gained_warnings",
+   "file": "core/people/role_tokens.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
    "name": "RescueRunJudgeMazeView._context",
    "file": "rescue/judging_views.py",
    "status": "changed",
@@ -20923,13 +20930,6 @@
   {
    "name": "failure_reason",
    "file": "core/csv_io.py",
-   "status": "changed",
-   "changed": 8,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "gained_warnings",
-   "file": "core/people/role_tokens.py",
    "status": "changed",
    "changed": 8,
    "reason": "over --max-fns"
@@ -21229,13 +21229,6 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "targets_of",
-   "file": "rescue/maps/targets_pdf.py",
-   "status": "changed",
-   "changed": 7,
-   "reason": "over --max-fns"
-  },
-  {
    "name": "AnswerImageView.get",
    "file": "documents/portal_api.py",
    "status": "changed",
@@ -21245,6 +21238,13 @@
   {
    "name": "TournamentLockedPostMixin.post",
    "file": "core/mixins.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "targets_of",
+   "file": "rescue/maps/targets_pdf.py",
    "status": "changed",
    "changed": 7,
    "reason": "over --max-fns"
@@ -21488,15 +21488,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "copy_in_library",
-   "file": "inspection/checklists.py",
-   "status": "changed",
-   "changed": 6,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "seen",
-   "file": "core/templatetags/form_extras.py",
+   "name": "PhotoUploadView.post",
+   "file": "inspection/photo_views.py",
    "status": "changed",
    "changed": 6,
    "reason": "over --max-fns"
@@ -21509,8 +21502,15 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "PhotoUploadView.post",
-   "file": "inspection/photo_views.py",
+   "name": "copy_in_library",
+   "file": "inspection/checklists.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "seen",
+   "file": "core/templatetags/form_extras.py",
    "status": "changed",
    "changed": 6,
    "reason": "over --max-fns"
@@ -21768,8 +21768,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "publish_reminder",
-   "file": "core/templatetags/publish_bar.py",
+   "name": "form_error_text",
+   "file": "core/web/forms_rendering.py",
    "status": "changed",
    "changed": 5,
    "reason": "over --max-fns"
@@ -21782,15 +21782,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "notices_for_league",
-   "file": "inspection/checklists.py",
-   "status": "changed",
-   "changed": 5,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "form_error_text",
-   "file": "core/web/forms_rendering.py",
+   "name": "publish_reminder",
+   "file": "core/templatetags/publish_bar.py",
    "status": "changed",
    "changed": 5,
    "reason": "over --max-fns"
@@ -21798,6 +21791,13 @@
   {
    "name": "notify_reopen_request",
    "file": "documents/scoring_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "notices_for_league",
+   "file": "inspection/checklists.py",
    "status": "changed",
    "changed": 5,
    "reason": "over --max-fns"
@@ -22188,8 +22188,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "team_visible",
-   "file": "core/ical/providers.py",
+   "name": "PhotoServeView.get",
+   "file": "inspection/photo_views.py",
    "status": "changed",
    "changed": 4,
    "reason": "over --max-fns"
@@ -22202,22 +22202,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "PhotoServeView.get",
-   "file": "inspection/photo_views.py",
-   "status": "changed",
-   "changed": 4,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_spawn",
-   "file": "core/backups/views.py",
-   "status": "changed",
-   "changed": 4,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "save_review_item",
-   "file": "documents/scoring_views.py",
+   "name": "team_visible",
+   "file": "core/ical/providers.py",
    "status": "changed",
    "changed": 4,
    "reason": "over --max-fns"
@@ -22232,6 +22218,20 @@
   {
    "name": "NotificationRemindersView.locked_post",
    "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "save_review_item",
+   "file": "documents/scoring_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_spawn",
+   "file": "core/backups/views.py",
    "status": "changed",
    "changed": 4,
    "reason": "over --max-fns"
@@ -22594,15 +22594,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "tiles",
-   "file": "rescue/views/map_check.py",
-   "status": "changed",
-   "changed": 3,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "start_manual_backup",
-   "file": "core/backups/views.py",
+   "name": "copy_to_tournament",
+   "file": "inspection/checklists.py",
    "status": "changed",
    "changed": 3,
    "reason": "over --max-fns"
@@ -22615,13 +22608,6 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "RescueSimulationJudgeView._context",
-   "file": "rescue/judging_views.py",
-   "status": "changed",
-   "changed": 3,
-   "reason": "over --max-fns"
-  },
-  {
    "name": "counting_scores_qs",
    "file": "interviews/status.py",
    "status": "changed",
@@ -22629,21 +22615,7 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "close_stuck_runs",
-   "file": "core/backups/views.py",
-   "status": "changed",
-   "changed": 3,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "upgrade_blocks",
-   "file": "documents/library/__init__.py",
-   "status": "changed",
-   "changed": 3,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "copy_to_tournament",
+   "name": "copy_one",
    "file": "inspection/checklists.py",
    "status": "changed",
    "changed": 3,
@@ -22657,8 +22629,36 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "copy_one",
-   "file": "inspection/checklists.py",
+   "name": "close_stuck_runs",
+   "file": "core/backups/views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "start_manual_backup",
+   "file": "core/backups/views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "upgrade_blocks",
+   "file": "documents/library/__init__.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueSimulationJudgeView._context",
+   "file": "rescue/judging_views.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "tiles",
+   "file": "rescue/views/map_check.py",
    "status": "changed",
    "changed": 3,
    "reason": "over --max-fns"
@@ -23784,27 +23784,6 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "draft_changed",
-   "file": "documents/scoring_views.py",
-   "status": "changed",
-   "changed": 2,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "SetupRemindersView._read",
-   "file": "core/views/setup_wizard.py",
-   "status": "changed",
-   "changed": 2,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "RescueSimulationJudgeView._locked_response",
-   "file": "rescue/judging_views.py",
-   "status": "changed",
-   "changed": 2,
-   "reason": "over --max-fns"
-  },
-  {
    "name": "apply",
    "file": "rescue/views/map_check.py",
    "status": "changed",
@@ -23819,15 +23798,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "_serialize_cut_snapshot",
-   "file": "soccer/services/auto_seed.py",
-   "status": "changed",
-   "changed": 2,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "attach_role_summaries",
-   "file": "core/people/role_tokens.py",
+   "name": "SetupRemindersView._read",
+   "file": "core/views/setup_wizard.py",
    "status": "changed",
    "changed": 2,
    "reason": "over --max-fns"
@@ -23840,8 +23812,36 @@
    "reason": "over --max-fns"
   },
   {
+   "name": "RescueSimulationJudgeView._locked_response",
+   "file": "rescue/judging_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
    "name": "first_wish_sport",
    "file": "core/people/applications.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "attach_role_summaries",
+   "file": "core/people/role_tokens.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "draft_changed",
+   "file": "documents/scoring_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_serialize_cut_snapshot",
+   "file": "soccer/services/auto_seed.py",
    "status": "changed",
    "changed": 2,
    "reason": "over --max-fns"
@@ -23994,13 +23994,6 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "_upgrade_question",
-   "file": "documents/library/__init__.py",
-   "status": "changed",
-   "changed": 1,
-   "reason": "over --max-fns"
-  },
-  {
    "name": "RescueSimulationJudgeView._score",
    "file": "rescue/judging_views.py",
    "status": "changed",
@@ -24029,6 +24022,13 @@
    "reason": "over --max-fns"
   },
   {
+   "name": "_upgrade_question",
+   "file": "documents/library/__init__.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
    "name": "RoleRulesGate.edits_requirements",
    "file": "core/views/role_setup.py",
    "status": "changed",
@@ -24043,148 +24043,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "_picker_rows",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "ReviewOverviewView._columns",
-   "file": "documents/review_overview.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "slot_blocks",
-   "file": "inspection/photo_slots.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_custom_name",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_setup_summary",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "VolunteerRoleForm.__init__",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_fixed",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "reminder_context",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
    "name": "LeagueSelectView.get_context_data",
    "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_PickerRow.name",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_totals_row",
-   "file": "documents/review_overview.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "contains_nul",
-   "file": "core/csv_io.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_with_usage",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_decimal",
-   "file": "documents/review_overview.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_PickerRow.note",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "RolesPageGate.has_required_role",
-   "file": "core/views/role_setup.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_plan_text",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "library_rows",
-   "file": "inspection/checklists.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "VolunteerRoleCreateForm.clean",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_event_rules",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "RoleRulesGate.get_form_class",
-   "file": "core/views/role_setup.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24197,7 +24057,56 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "LeagueSelectView._create_ticked",
+   "name": "ReviewOverviewView._columns",
+   "file": "documents/review_overview.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RoleRulesGate.get_form_class",
+   "file": "core/views/role_setup.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RoleEditGate.has_required_role",
+   "file": "core/views/role_setup.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SetupRemindersView.get",
+   "file": "core/views/setup_wizard.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RoleRequirementsMixin.requirements",
+   "file": "core/views/role_setup.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerRoleCreateForm.__init__",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "reminder_reset_text",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PickerRow.addable",
    "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
@@ -24211,22 +24120,85 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "missing_required",
-   "file": "documents/scoring_views.py",
+   "name": "window_warning",
+   "file": "core/referees/windows.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "numbered",
-   "file": "inspection/photo_slots.py",
+   "name": "_PickerRow.note",
+   "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "SimulationJudgeForm.clean_seconds",
-   "file": "rescue/judging_views.py",
+   "name": "ReviewOverviewView.get",
+   "file": "documents/review_overview.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_in_use",
+   "file": "core/views/league_select.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SiteAdminRequiredMixin.test_func",
+   "file": "core/mixins.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "swap_changes",
+   "file": "soccer/schedule/changes.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_event_rules",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "reminder_defaults",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_midnight_hint",
+   "file": "core/referees/windows.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "library_rows",
+   "file": "inspection/checklists.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerRoleCreateForm.clean_name",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_with_usage",
+   "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24239,15 +24211,113 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "RoleEditGate.has_required_role",
+   "name": "_PickerRow.also_called",
+   "file": "core/views/league_select.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SimulationJudgeForm.clean_minutes",
+   "file": "rescue/judging_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SimulationJudgeForm.clean_seconds",
+   "file": "rescue/judging_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerRoleCreateForm.clean",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ShiftMinutesForm.clean_minutes",
+   "file": "soccer/views/ripple.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_set_event_times",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_custom_name",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RolesPageGate.has_required_role",
    "file": "core/views/role_setup.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "RoleRequirementsMixin.get_context_data",
-   "file": "core/views/role_setup.py",
+   "name": "swap_match_slots_check",
+   "file": "soccer/schedule/changes.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "VolunteerRoleForm.__init__",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_listed_events",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_builtin_name",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_totals_row",
+   "file": "documents/review_overview.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_tournament_rules",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LeagueSelectView._create_ticked",
+   "file": "core/views/league_select.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LeagueSelectView._template_ticks",
+   "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24260,8 +24330,50 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "LeagueSelectView._template_ticks",
+   "name": "_picker_rows",
    "file": "core/views/league_select.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PickerRow.disabled",
+   "file": "core/views/league_select.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "summarize",
+   "file": "core/csv_io.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ResponseTimesForm.__init__",
+   "file": "core/forms/application_settings.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LeagueSelectView._removal_to_confirm",
+   "file": "core/views/league_select.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "LeagueSelectView._delete_unticked",
+   "file": "core/views/league_select.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_wants_json",
+   "file": "inspection/photo_views.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24281,29 +24393,15 @@
    "reason": "over --max-fns"
   },
   {
+   "name": "_AcceptanceTextMixin.token_values",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
    "name": "PhotoUploadView.shown_label",
    "file": "inspection/photo_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "SiteAdminRequiredMixin.test_func",
-   "file": "core/mixins.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_set_event_times",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "summarize",
-   "file": "core/csv_io.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24316,36 +24414,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "reminder_defaults",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_AcceptanceTextMixin._add_acceptance_text",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "LeagueSelectView._removal_to_confirm",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
    "name": "_reset_token",
    "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "parse_windows",
-   "file": "core/referees/windows.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24358,6 +24428,20 @@
    "reason": "over --max-fns"
   },
   {
+   "name": "ResponseTimesForm.rows",
+   "file": "core/forms/application_settings.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_fixed",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
    "name": "RescueSimulationJudgeView._initial_from_run",
    "file": "rescue/judging_views.py",
    "status": "changed",
@@ -24365,120 +24449,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "SimulationJudgeForm.clean_minutes",
-   "file": "rescue/judging_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_in_use",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "ShiftMinutesForm.clean_minutes",
-   "file": "soccer/views/ripple.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "VolunteerRoleCreateForm.save",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "reminder_reset_text",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "windows_to_iso",
-   "file": "core/referees/windows.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "LeagueSelectView._delete_unticked",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_PickerRow.abbrev",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_AcceptanceTextMixin.token_values",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "SetupRemindersView.get",
-   "file": "core/views/setup_wizard.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "NotificationSettingsForm.clean_batch_minutes",
-   "file": "core/notifications/views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_wants_json",
-   "file": "inspection/photo_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "swap_match_slots_check",
-   "file": "soccer/schedule/changes.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "swap_changes",
-   "file": "soccer/schedule/changes.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "photo_context",
+   "name": "slot_blocks",
    "file": "inspection/photo_slots.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "ResponseTimesForm.__init__",
-   "file": "core/forms/application_settings.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_builtin_name",
-   "file": "core/forms/roles.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24491,15 +24463,50 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "RoleRulesForm.__init__",
+   "name": "VolunteerRoleForm.clean",
    "file": "core/forms/roles.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "window_warning",
+   "name": "windows_to_iso",
    "file": "core/referees/windows.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "photo_context",
+   "file": "inspection/photo_slots.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "parse_windows",
+   "file": "core/referees/windows.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_AcceptanceTextMixin._add_acceptance_text",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "windows_from_iso",
+   "file": "core/referees/windows.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_setup_summary",
+   "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24512,63 +24519,28 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "VolunteerRoleCreateForm.clean_name",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_PickerRow.disabled",
-   "file": "core/views/league_select.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_listed_events",
+   "name": "_plan_text",
    "file": "core/notifications/reminder_views.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "ResponseTimesForm.rows",
-   "file": "core/forms/application_settings.py",
+   "name": "NotificationSettingsForm.clean_batch_minutes",
+   "file": "core/notifications/views.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "SiteAdminRequiredMixin.handle_no_permission",
-   "file": "core/mixins.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_midnight_hint",
-   "file": "core/referees/windows.py",
+   "name": "_PickerRow.abbrev",
+   "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
    "name": "RolesPageGate.get_context_data",
-   "file": "core/views/role_setup.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_TournamentPinnedForm.__init__",
-   "file": "core/forms/roles.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "RoleRequirementsMixin.requirements",
    "file": "core/views/role_setup.py",
    "status": "changed",
    "changed": 0,
@@ -24582,8 +24554,22 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "_PickerRow.addable",
-   "file": "core/views/league_select.py",
+   "name": "_decimal",
+   "file": "documents/review_overview.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "SiteAdminRequiredMixin.handle_no_permission",
+   "file": "core/mixins.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "numbered",
+   "file": "inspection/photo_slots.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24591,20 +24577,6 @@
   {
    "name": "PhotoDeleteView.post",
    "file": "inspection/photo_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "_tournament_rules",
-   "file": "core/notifications/reminder_views.py",
-   "status": "changed",
-   "changed": 0,
-   "reason": "over --max-fns"
-  },
-  {
-   "name": "VolunteerRoleForm.clean",
-   "file": "core/forms/roles.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24624,8 +24596,8 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "windows_from_iso",
-   "file": "core/referees/windows.py",
+   "name": "LeagueSelectView._template_label",
+   "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -24638,29 +24610,57 @@
    "reason": "over --max-fns"
   },
   {
-   "name": "VolunteerRoleCreateForm.__init__",
+   "name": "RoleRulesForm.__init__",
    "file": "core/forms/roles.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "_PickerRow.also_called",
+   "name": "_TournamentPinnedForm.__init__",
+   "file": "core/forms/roles.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RoleRequirementsMixin.get_context_data",
+   "file": "core/views/role_setup.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_PickerRow.name",
    "file": "core/views/league_select.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "LeagueSelectView._template_label",
-   "file": "core/views/league_select.py",
+   "name": "VolunteerRoleCreateForm.save",
+   "file": "core/forms/roles.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
   },
   {
-   "name": "ReviewOverviewView.get",
-   "file": "documents/review_overview.py",
+   "name": "missing_required",
+   "file": "documents/scoring_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "reminder_context",
+   "file": "core/notifications/reminder_views.py",
+   "status": "changed",
+   "changed": 0,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "contains_nul",
+   "file": "core/csv_io.py",
    "status": "changed",
    "changed": 0,
    "reason": "over --max-fns"
@@ -27606,6 +27606,10 @@
    "lines": 2
   },
   {
+   "file": "templates/people/_availability_times.html",
+   "lines": 3
+  },
+  {
    "file": "templates/people/_referee_card.html",
    "lines": 1
   },
@@ -27822,9 +27826,9 @@
    "lines": 1
   }
  ],
- "calls": 136,
- "cached": 119,
- "frozen": 0,
- "cost": 4.408174000000001,
- "created": "2026-12-26T09:41:52Z"
+ "calls": 37,
+ "cached": 0,
+ "frozen": 1726,
+ "cost": 1.383632,
+ "created": "2026-12-26T10:07:14Z"
 }

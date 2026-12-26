@@ -1,1 +1,1 @@
-            return [h.message for h in matched]
+            matched = [h for h in open_hits if h.kind == kind]

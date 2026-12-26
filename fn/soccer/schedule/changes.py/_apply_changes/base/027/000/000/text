@@ -1,1 +1,1 @@
-if open_blocked or open_rest or other open:
+current_double_kinds = kinds in double_booked

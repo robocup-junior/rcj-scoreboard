@@ -1,1 +1,12 @@
-  if (!holder || !store) return;
+  // --- a typed or chosen value picks the radio that names it ----------------------------------
+  function picks(selector, radioName, value, when) {
+    var input = form.querySelector(selector);
+    if (!input) return;
+    input.addEventListener(when, function () {
+      var radio = form.querySelector('input[name="' + radioName + '"][value="' + value + '"]');
+      if (radio && input.value) radio.checked = true;
+    });
+  }
+  picks('input[name="icon_text"]', "icon", "text", "input");
+  picks('input[name="icon_file"]', "icon", "upload", "change");
+  picks('input[name="colour_custom"]', "colour", "custom", "input");

@@ -1,1 +1,1 @@
-slot_change = audit_value of match_hits by _AUDIT_KEY
+match_hits = hits_by_pk.get(match.pk, ())

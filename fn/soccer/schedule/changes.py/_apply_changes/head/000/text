@@ -1,1 +1,1 @@
-init state if owns_state, hits, tz = ZoneInfo of [0]  # state is None
+init state if owns_state, as state is None

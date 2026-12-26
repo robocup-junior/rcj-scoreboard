@@ -1,1 +1,2 @@
-        return hit.kind in confirmed_kinds or (hit.pk, hit.kind) in accepted_problems
+        if hit.kind in RED_ASKED_KINDS:
+            return hit.kind in confirmed_kinds

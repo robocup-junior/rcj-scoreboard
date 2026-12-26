@@ -1,1 +1,1 @@
-on error, load blank map from hooks.blank
+render(url, extra, name):

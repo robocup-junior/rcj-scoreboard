@@ -1,1 +1,1 @@
-if slot_changes and overlaps = blocked_overlaps:
+if field is_test and pk != match.field_id:

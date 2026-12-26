@@ -1,0 +1,1 @@
+        if not grid_label and check_five_minutes and placement.start != match.scheduled_start:

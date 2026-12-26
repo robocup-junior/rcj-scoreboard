@@ -1,1 +1,1 @@
-show rows or emptyText, addButton pushes fresh
+row = box with rowAttr, edit KNOWN_KINDS:

@@ -1,3 +1,6 @@
-  // --- hand fields -----------------------------------------------------------------------------
-  var holder = form.querySelector("[data-fields-editor]");
-  var store = form.querySelector('input[name="fields_json"]');
+  // --- link values: only the chosen input's groups show ---------------------------------------
+  function showLinkValues() {
+    var picked = form.querySelector('input[name="link_input"]:checked');
+    var value = picked ? picked.value : "";
+    var any = false;
+    form.querySelectorAll("[data-link-values]").forEach(function (box) {

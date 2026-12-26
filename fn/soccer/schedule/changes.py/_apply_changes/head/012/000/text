@@ -1,1 +1,1 @@
-grid_label = off-grid label, per enabled checks
+hits add TEAM_EVENT_OVERLAP _Hit if event overlaps, team_event_overlaps

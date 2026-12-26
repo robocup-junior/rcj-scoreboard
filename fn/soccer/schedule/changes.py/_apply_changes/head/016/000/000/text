@@ -1,1 +1,1 @@
-return hit kind confirmed or accepted
+if hit.kind in RED_ASKED_KINDS: return hit.kind in confirmed_kinds

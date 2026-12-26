@@ -1,1 +1,1 @@
-open_grid = unconfirmed grid_confirmed
+filter others by not _accepted

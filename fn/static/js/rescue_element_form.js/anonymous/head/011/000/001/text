@@ -1,1 +1,1 @@
-fields = parse store.value or []
+drawPreview = paint placement, colour, icon

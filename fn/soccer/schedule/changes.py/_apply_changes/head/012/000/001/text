@@ -1,1 +1,1 @@
-if not grid_label, check_five_minutes, moved:
+if event_overlaps = team_event_overlaps(moves):

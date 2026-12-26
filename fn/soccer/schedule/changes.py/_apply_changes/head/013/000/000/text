@@ -1,1 +1,1 @@
-def _is_accepted(hit) -> bool:  # _Hit
+grid_label = off_grid_label() if check_grid

@@ -1,2 +1,1 @@
-      let answer;
-      try {
+      if (answer.document.league !== ed.doc.league) {

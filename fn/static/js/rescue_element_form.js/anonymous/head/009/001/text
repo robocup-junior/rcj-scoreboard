@@ -1,1 +1,1 @@
-show newGroup box when __new__ picked
+if !form: return

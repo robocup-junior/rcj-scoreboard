@@ -1,1 +1,1 @@
-hits add TEAM_EVENT_OVERLAP _Hit if event overlaps, team_event_overlaps
+pk = placement.match.pk

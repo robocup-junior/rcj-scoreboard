@@ -1,1 +1,1 @@
-                slot_change["confirmed_short_notice"] = ["", str(placement.start)]
+                slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]

@@ -1,3 +1,1 @@
-  function refreshIcon() {
-    drawPreview(currentIcon());
-  }
+      if (opts.addButton) {

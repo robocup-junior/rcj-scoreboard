@@ -1,1 +1,1 @@
-body = form with token, definition_json
+if not answer.ok:

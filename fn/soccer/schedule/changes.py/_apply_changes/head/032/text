@@ -1,1 +1,1 @@
-log_change(match, start, field, slot_change)
+note accepted_problems, duration, importance_override

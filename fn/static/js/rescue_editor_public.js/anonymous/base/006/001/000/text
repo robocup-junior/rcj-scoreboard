@@ -1,1 +1,1 @@
-if answer.document.league differs from ed.doc.league:
+if ed.dirty():

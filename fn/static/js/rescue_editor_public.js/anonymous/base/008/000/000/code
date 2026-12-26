@@ -1,1 +1,1 @@
-    button("[data-public-new]").addEventListener("click", () => {
+    async function render(url, extra, name) {

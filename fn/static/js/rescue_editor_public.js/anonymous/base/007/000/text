@@ -1,1 +1,1 @@
-open = apply answer.document
+on blank map request:

@@ -1,1 +1,1 @@
-for f of fields:
+if no trimmed label: return fail

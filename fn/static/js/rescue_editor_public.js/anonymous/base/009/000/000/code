@@ -1,1 +1,4 @@
-    async function render(url, extra, name) {
+      const body = new FormData();
+      body.append("csrfmiddlewaretoken", token());
+      body.append("definition_json", JSON.stringify(ed.snapshot()));
+      Object.keys(extra).forEach((k) => body.append(k, extra[k]));

@@ -1,1 +1,1 @@
-state.add_placement() if owns_state or len(placements) > 1
+hits add _Hit(SHORT_NOTICE, str(placement.start)) if short, short_notice

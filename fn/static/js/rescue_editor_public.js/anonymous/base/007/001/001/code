@@ -1,1 +1,4 @@
-        root.rcjConfirm("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo.", open, "Open the file", { danger: true });
+        ed.draftDrop();
+        ed.replace(D.clone(hooks.blank), "new map");
+        ed.markSaved();
+        ed.say("A new map.");

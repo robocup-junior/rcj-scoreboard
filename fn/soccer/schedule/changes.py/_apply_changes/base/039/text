@@ -1,1 +1,1 @@
-confirmed_red = join other_red, not _m  # −double_booked
+confirmed_team_overlap = team_lines of double_booked

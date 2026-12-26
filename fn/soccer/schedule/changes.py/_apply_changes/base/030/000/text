@@ -1,1 +1,1 @@
-throw ScheduleChangeError needing confirm
+shown = found, BLOCKED_PERIOD if open_blocked | current_double_kinds

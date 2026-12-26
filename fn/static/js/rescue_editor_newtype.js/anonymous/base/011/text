@@ -1,1 +1,1 @@
-for f of fields:
+return fail if label or field.options missing

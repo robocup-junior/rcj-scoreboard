@@ -1,1 +1,9 @@
-            local = placement.start.astimezone(tz)
+            what = "; ".join(event_overlaps)
+            hits.append(
+                _Hit(
+                    pk,
+                    TEAM_EVENT_OVERLAP,
+                    f"{match.code}: {registry.sentence(TEAM_EVENT_OVERLAP, what=what)}",
+                    what,
+                )
+            )

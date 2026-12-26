@@ -1,3 +1,1 @@
-            other_red = sorted(
-                {k for k, _m in double_booked.get(match.pk, ()) if k != TEAM_OVERLAP}
-            )
+            team_lines = [m for k, m in double_booked.get(match.pk, ()) if k == TEAM_OVERLAP]

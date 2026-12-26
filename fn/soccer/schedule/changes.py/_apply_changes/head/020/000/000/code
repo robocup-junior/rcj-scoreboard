@@ -1,1 +1,1 @@
-            matched = [h for h in open_hits if h.kind == kind]
+        def _messages(kind, *, by_pk_sorted=False):

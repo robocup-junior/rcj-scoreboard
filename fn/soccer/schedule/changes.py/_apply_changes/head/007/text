@@ -1,1 +1,1 @@
-throw if errors
+state.add_placement() if owns_state or placements > 1

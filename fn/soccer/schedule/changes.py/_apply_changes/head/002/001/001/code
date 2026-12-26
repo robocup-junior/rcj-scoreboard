@@ -1,3 +1,0 @@
-            # Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.
-            text = registry.sentence(PLAYED_MATCH)
-            hits.append(_Hit(pk, PLAYED_MATCH, f"{match.code}: {text}", text))
