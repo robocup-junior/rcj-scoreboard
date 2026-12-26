@@ -30,7 +30,7 @@ from inspection.status import rows
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from interviews.scoring import counting_scores_qs
 from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
-from soccer.tests.factories import MatchFactory, report_match
+from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 
 pytestmark = pytest.mark.django_db
 
@@ -251,11 +251,8 @@ def test_podiums_show_shared_places_only_once_the_ranking_is_published(host_clie
     tournament = league.tournament
     _dates(tournament, -3, -2)
     LeagueInspectionFactory(league=league)
-    # Swiss rounds never paired do not hold the podium back: the public ranking shows too.
-    stage = StageFactory(league=league, stage_type="swiss")
-    match = report_match(
-        MatchFactory(stage=stage, stage_round=StageRoundFactory(stage=stage, index=1)), 1, 1
-    )
+    stage = StageFactory(league=league)
+    match = report_match(MatchFactory(stage=stage), 1, 1)
     for team in (match.home_team, match.away_team):
         StageEntryFactory(stage=stage, team=team)
 
@@ -269,11 +266,15 @@ def test_podiums_show_shared_places_only_once_the_ranking_is_published(host_clie
     # A daily check has no total for the whole tournament.
     assert "Inspection cleared" not in [ring.label for ring in found]
 
-    # A stage added after publishing is no final ranking until it is played out.
-    later = StageFactory(league=league)
-    for team in (match.home_team, match.away_team):
+    # A stage added after publishing is no final ranking until it is played out: here the first
+    # of two Swiss rounds is.
+    later = StageFactory(league=league, stage_type="swiss")
+    SoccerStageConfigFactory(stage=later, swiss_rounds=2)
+    teams = {"home_team": match.home_team, "away_team": match.away_team}
+    for team in teams.values():
         StageEntryFactory(stage=later, team=team)
-    MatchFactory(stage=later, home_team=match.home_team, away_team=match.away_team)
+    first = StageRoundFactory(stage=later, index=1, paired_at=timezone.now())
+    report_match(MatchFactory(stage=later, stage_round=first, **teams), 1, 0)
     assert _dashboard(host_client, tournament).context["podiums"] == []
 
 

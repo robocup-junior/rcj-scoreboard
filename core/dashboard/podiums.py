@@ -7,8 +7,8 @@ from soccer.results.stage_ranking import FinalRanking, stage_ranking
 
 def _soccer_places(league, todo_ctx) -> list:
     """The last stage's ranking with the published place changes: what visitors see. A stage
-    added after publishing is not the final ranking until its matches are played, as on the
-    public league page; Swiss rounds that were never paired do not count."""
+    added after publishing is not the final ranking until it is played out (every Swiss
+    round too), as on the public league page."""
     if league.final_ranking_published_at is None:
         return []
     stages = todo_ctx.stages_by_league.get(league.pk)
@@ -16,7 +16,7 @@ def _soccer_places(league, todo_ctx) -> list:
         return []
     last = stages[-1]
     summary = todo_ctx.data["soccer"].summaries.get(last.pk)
-    if summary is None or not summary.round_reported:
+    if summary is None or not summary.is_complete:
         return []
     last.league = league
     shown = place_overrides.shown_for(last, frozenset())
