@@ -12,18 +12,16 @@ makes the file); the same file is checked against the JavaScript port in ``tests
 import json
 import random
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from core.rule_graph.evaluate import evaluate
 from rescue.elements.seeds import seed_types
-from rescue.maps import legacy_editor
+from rescue.judge.rows import maze_victims
+from rescue.judge.values import build_values
 from rescue.maps.maze_linear import analyse, recalculate
 from rescue.rules import library
-from rescue.rules.adapters import maze
-from rescue.rules.adapters.binds import inputs_by_binds
-from rescue.run_writes import InvalidJudgeLog
+from rescue.rules.models import RescueRuleSet
 from rescue.tests.maze_map_editor_helpers import maze_document
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "maze_linear.json").read_text("utf-8"))
@@ -239,13 +237,6 @@ def doc_of(floors, elevators=None, placed=()):
     )
 
 
-@pytest.mark.sweep
-def test_the_editor_gets_isLinear_from_the_walls():
-    shown = legacy_editor.to_editor(doc_of([OPEN_5x5]))
-    assert shown["cells"]["5,5,0"]["isLinear"] is False
-    assert shown["cells"]["1,3,0"]["isLinear"] is True
-
-
 def own_rows(doc, keys, mark, z=0):
     return [
         "".join(mark if f"{x},{y},{z}" in keys else "." for x in range(doc["size"]["width"]))
@@ -318,31 +309,10 @@ def test_a_floor_change_leads_both_ways_and_a_chain_of_walls_continues_through_i
     assert [e["type"] for e in doc["elements"]] == ["start", "floor_change"]
 
 
-def test_the_maze_adapter_reads_a_victims_tile_type_from_the_walls_not_from_the_judge():
-    # next to the outer wall, and in the middle
-    document = doc_of([OPEN_5x5], placed=[("phi", 0, 2, 0, "north"), ("phi", 2, 2, 0, "north")])
-    payload = {
-        "tiles": {
-            "1,5,0": {"scored_victims": {"top": True}},
-            "5,5,0": {"scored_victims": {"top": True}},
-        }
-    }
-    values, log = maze.observe(SimpleNamespace(definition=document), payload)
-    assert [row["tile"] for row in values["maze.victims"]] == ["linear", "floating"]
-    assert log["tiles"]["1,5,0"] == {"scored_victims": {"top": True}}
-    with pytest.raises(
-        InvalidJudgeLog
-    ):  # the judge's old per-tile tick is no longer a thing to send
-        maze.observe(
-            SimpleNamespace(definition=document),
-            {"tiles": {"1,5,0": {"is_linear": True}}},
-        )
-
-
 MAZE_2026 = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Maze 2026"
+    if e["name"] == "Rescue Maze 2027"
 )
 
 
@@ -365,12 +335,13 @@ def test_a_victim_pays_by_the_tile_type_the_walls_give(victim, key, score):
     else:
         attrs = {"rings": list(victim)}
         placed = ("cognitive", (x - 1) // 2, (y - 1) // 2, 0, "north", attrs)
-    payload = {"tiles": {key: {"scored_victims": {"top": True}}}}
-    values, _log = maze.observe(
-        SimpleNamespace(definition=doc_of([OPEN_5x5], placed=[placed])), payload
+    document = doc_of([OPEN_5x5], placed=[placed])
+    (row,) = maze_victims(document)
+    layout = RescueRuleSet(definition=MAZE_2026, layout={}).effective_layout()
+    values = build_values(
+        layout, MAZE_2026, document, {"in_victims": {row["id"]: {"scored": True}}}
     )
-    result = evaluate(MAZE_2026, inputs_by_binds(MAZE_2026, values))
-    assert result.score == score
+    assert evaluate(MAZE_2026, values).score == score
 
 
 ANALYSIS_CASES = json.loads(

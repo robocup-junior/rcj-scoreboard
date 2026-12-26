@@ -1,28 +1,22 @@
 """Judge input to run values: each row source, map and judge fields, limits, the element types an
-organizer adds, the controls' rules, and parity with the old adapters (the oracle until they go)."""
+organizer adds and the controls' rules."""
 
 import copy
 import json
-import random
-from types import SimpleNamespace
 
 import pytest
 
 from core.rule_graph.evaluate import evaluate
+from rescue.judge.rows import Placed, line_stretches
 from rescue.judge.values import build_values
 from rescue.maps import format as map_format
-from rescue.maps import legacy_editor, line_route
-from rescue.maps import model as map_model
 from rescue.models import RescueRun
 from rescue.rules import library, service
-from rescue.rules.adapters import line, maze, simulation
-from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.line_map_helpers import (
-    DESIGNS,
     ZONE_MARKS,
     ZONE_ROWS,
     ZONE_WALLS,
@@ -35,8 +29,8 @@ ENTRIES = {
     e["name"]: e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 }
-LINE, ENTRY = ENTRIES["Rescue Line 2026"], ENTRIES["Rescue Line Entry 2026"]
-MAZE, SIM = ENTRIES["Rescue Maze 2026"], ENTRIES["Rescue Simulation 2026"]
+LINE, ENTRY = ENTRIES["Rescue Line 2027"], ENTRIES["Rescue Line Entry 2026"]
+MAZE, SIM = ENTRIES["Rescue Maze 2027"], ENTRIES["Rescue Simulation 2027"]
 
 
 def layout_of(graph):
@@ -65,9 +59,11 @@ def test_stretches_and_the_last_stretch_come_from_the_path_and_the_lack_of_progr
         LINE,
         line_map(),
         {"in_stretches": {"cp:2": {"lop": 2}}, "list1": {"last": {"lop": 1}}},
+        controls={"reached": {"cp:1": True, "cp:2": True}},
     )
     assert values["in_stretches"] == [{"tiles": 1, "lop": 0}, {"tiles": 3, "lop": 2}]
-    assert values["list1"] == [{"tiles": 0, "lop": 1}]
+    # the course ends on the second checkpoint: nothing after it, whatever the field's Lowest is
+    assert values["list1"] == [{"tiles": 0, "lop": 1, "_void": ("tiles",)}]
 
 
 @pytest.mark.sweep
@@ -205,7 +201,7 @@ def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
         (LINE, line_map(), {"in_exit": 1}, None),  # a tick is true or false
         (LINE, line_map(), {"in_order": [{"kind": "dead"}] * 2}, None),  # the map has 1 dead victim
         (LINE, line_map(), {"in_order": [{"kind": "angel"}]}, None),  # not an option
-        (LINE, line_map(), {}, 301),  # past the Time limit (300)
+        (LINE, line_map(), {}, 481),  # past the Time limit (480)
         (SIM, None, {"in_score": -1001}, None),  # under the lowest score
         (SIM, None, {"in_time": 5}, None),  # the clock is not typed
     ],
@@ -294,6 +290,7 @@ REACHED = {
 def lops(controls, layout_change=None, entered=1):
     layout = layout_of(LINE)
     layout["controls"] = {"reached": copy.deepcopy(REACHED)}
+    layout["score_rules"] = []  # the starter's own rule would raise the entry too
     if layout_change:
         layout_change(layout["controls"]["reached"])
     inputs = {"in_stretches": {"cp:1": {"lop": entered}}}
@@ -322,6 +319,36 @@ def test_a_set_rule_beats_what_was_entered_and_any_add_and_the_result_is_clamped
     assert lops({"reached": {"cp:1": False}}, take_away) == [0, 0]  # not below the lowest
 
 
+def _an_at_least_rule_raises_the_entry_to_its_number_and_never_lowers_it():
+    def raise_to_three(control):
+        control["when"][1]["do"] = [
+            {"op": "at_least", "input": "in_stretches", "field": "lop", "value": 3}
+        ]
+
+    no = {"reached": {"cp:1": False}}
+    assert lops(no, raise_to_three, entered=1) == [3, 0]
+    assert lops(no, raise_to_three, entered=4) == [4, 0]  # more than that stays
+    assert lops({"reached": {"cp:1": True}}, raise_to_three, entered=1) == [1, 0]  # Yes: entry
+    assert lops({"reached": {"cp:1": None}}, raise_to_three, entered=4) == [4, 0]  # Undo: entry
+
+    def add_then_raise(control):  # adds first, then the floor, then a set wins over both
+        raise_to_three(control)
+        control["when"][1]["do"].insert(
+            0, {"op": "add", "input": "in_stretches", "field": "lop", "n": 1}
+        )
+
+    assert lops(no, add_then_raise, entered=1) == [3, 0]  # 1 + 1 = 2, raised to 3
+    assert lops(no, add_then_raise, entered=4) == [5, 0]  # 4 + 1 = 5 is above the floor
+
+    def raise_and_set(control):
+        add_then_raise(control)
+        control["when"][1]["do"].append(
+            {"op": "set", "input": "in_stretches", "field": "lop", "value": 2}
+        )
+
+    assert lops(no, raise_and_set, entered=4) == [2, 0]
+
+
 def test_a_control_that_fills_a_tick_field_sets_it_from_its_value():
     layout = layout_of(ENTRY)
     layout["controls"] = {
@@ -333,276 +360,182 @@ def test_a_control_that_fills_a_tick_field_sets_it_from_its_value():
     assert [r["reached"] for r in values["in_stretches"]] == [True, False]
 
 
+A_LINE_STRETCH_COUNTS_ITS_TILES_ONLY_WHEN_THE_JUDGE_SAID_IT_WAS_REACHED_CASES = [
+    ({}, False, []),  # nothing answered: nothing counts
+    ({"cp:1": False}, False, []),
+    ({"cp:1": True}, False, ["cp:1"]),
+    ({"cp:1": True}, True, ["cp:1", "last"]),  # the last stretch counts by the exit tick
+]
+
+
+def _a_line_stretch_counts_its_tiles_only_when_the_judge_said_it_was_reached(
+    answers, exit_, counted
+):
+    layout = layout_of(LINE)
+    layout["inputs"]["list1"] = {
+        "enter": "panel",
+        "rows": "last_stretch",
+        "fields": {"tiles": "map", "lop": "judge"},
+    }
+    doc = line_doc(["h* h h h h"], {(1, 0): {"checkpoint": True}, (2, 0): {"checkpoint": True}})
+    values = build_values(layout, LINE, doc, {"in_exit": exit_}, controls={"reached": answers})
+    rows = dict(zip(["cp:1", "cp:2"], values["in_stretches"], strict=False))
+    rows["last"] = values["list1"][0]
+    assert sorted(k for k, r in rows.items() if r["tiles"]) == sorted(counted)
+
+
+def last_stretch_tiles(graph, doc, inputs, controls) -> int:
+    layout = layout_of(graph)
+    layout["inputs"]["list1"] = {
+        "enter": "panel",
+        "rows": "last_stretch",
+        "fields": {"tiles": "map", "lop": "judge"},
+    }
+    return build_values(layout, graph, doc, inputs, controls=controls)["list1"][0]["tiles"]
+
+
+REACHED_THE_END_COUNTS_THE_LAST_STRETCH_ONLY_ON_A_MAP_WITHOUT_A_ZONE_CASES = [
+    ({}, True),
+    ({"zone_entrance": "south"}, False),
+]
+
+
+def _reached_the_end_counts_the_last_stretch_only_on_a_map_without_a_zone(zone, counts):
+    doc = line_doc(["h* h h h"], {(0, 0): zone, (1, 0): {"checkpoint": True}})
+    answered = {"finished": {"last": True}}
+    assert bool(last_stretch_tiles(LINE, doc, {}, answered)) is counts
+    assert not last_stretch_tiles(LINE, doc, {}, {"finished": {"last": False}})
+
+
+def _an_exit_tick_not_bound_as_the_exit_counts_when_the_zone_exit_type_links_it():
+    graph = copy.deepcopy(LINE)
+    next(n for n in graph["nodes"] if n["id"] == "in_exit")["binds"] = ""
+    doc = line_doc(
+        ["h* h h h"],
+        {(0, 0): {"zone_entrance": "south"}, (2, 0): {"zone_exit": "south"}},
+    )
+    assert not last_stretch_tiles(graph, doc, {"in_exit": True}, {})
+    for kind in doc["types"]:
+        if kind["id"] == "zone_exit":
+            kind["link"] = {"input": "in_exit", "values": {}}
+    assert last_stretch_tiles(graph, doc, {"in_exit": True}, {})
+
+
+def _an_unanswered_stretch_scores_nothing_although_the_field_wants_one_tile_at_least():
+    start = evaluate(LINE, build_values(layout_of(LINE), LINE, line_map(), {}))
+    assert start.score == 5  # showed up, nothing else
+
+
+def _an_empty_path_gives_the_last_stretch_no_tiles_not_minus_one():
+    empty = line_map()
+    empty["route"] = {**empty["route"], "passages": []}
+    assert line_stretches(empty)[-1]["tiles"] == 0
+
+
+# --- score rules and the facts they read --------------------------------------------------------
+
+
+def rule(if_, op, input_id, scope, number, field=None):
+    return {
+        "id": "r",
+        "if": if_,
+        "op": op,
+        "input": input_id,
+        **({"field": field} if field else {}),
+        "n" if op == "add" else "value": number,
+        "scope": scope,
+    }
+
+
+def _a_score_rule_reads_the_stretch_that_holds_the_zone_and_the_answer_of_its_row():
+    definition = line_doc(
+        ZONE_ROWS,
+        {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS},
+        walls=ZONE_WALLS,
+    )
+    layout = layout_of(ENTRY)
+    layout["score_rules"] = [
+        rule({"is": {"map": "zone"}, "value": "yes"}, "add", "in_stretches", "stretch", 1, "lop"),
+        rule(
+            {"is": {"answer": "reached"}, "value": "no"}, "set", "in_stretches", "stretch", 6, "lop"
+        ),
+    ]
+    inputs = {"in_stretches": {"cp:1": {"lop": 1}, "cp:2": {"lop": 2}}}
+
+    def lops(controls):
+        values = build_values(layout, ENTRY, definition, inputs, controls=controls, entry=True)
+        return [r["lop"] for r in values["in_stretches"]]
+
+    assert lops({}) == [1, 3]  # only the second stretch holds the zone
+    assert lops({"reached": {"cp:1": False}}) == [
+        6,
+        3,
+    ]  # the answer is read at the row's own stretch
+
+
+def _a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer():
+    layout = layout_of(SIM)
+    layout["controls"] = {"ok": {"label": "Ok", "kind": "yesno", "per": "run"}}
+    layout["score_rules"] = [
+        rule({"is": {"run": "clock"}, "value": "yes"}, "add", "in_score", "run", 1),
+        rule({"cmp": {"run": "left"}, "op": "≥", "n": 500}, "add", "in_score", "run", 10),
+        rule({"is": {"answer": "ok"}, "value": "yes"}, "add", "in_score", "run", 100),
+    ]
+
+    def score(**kwargs):
+        return build_values(layout, SIM, None, {"in_score": 40}, **kwargs)["in_score"]
+
+    assert score() == 50  # the clock has not started: the whole 600 seconds are left
+    assert score(clock=65) == 50  # 535 seconds left
+    assert score(clock=105) == 40  # 495
+    assert score(clock_running=True) == 51
+    assert score(controls={"ok": {"run": True}}) == 150
+
+
+def _a_score_rule_reads_the_round_number_from_the_round_name_in_a_run_row_and_a_tile_row():
+    layout = layout_of(SIM)
+    layout["score_rules"] = [
+        rule({"cmp": {"run": "round"}, "op": "=", "n": 2}, "add", "in_score", "run", 5)
+    ]
+
+    def score(name):
+        return build_values(layout, SIM, None, {"in_score": 0}, round_name=name)["in_score"]
+
+    assert (score("Round 2"), score("R2 final"), score("Round 3"), score("")) == (5, 5, 0, 0)
+
+    maze = layout_of(MAZE)
+    maze["score_rules"] = [
+        rule({"cmp": {"run": "round"}, "op": "=", "n": 4}, "add", "in_lop", "tile", 1)
+    ]
+    definition = maze_map(("blue", 1, 0, 0))
+    inputs = {"in_blue": {"blue@1,0,0#0": {"visits": 1}}}
+    for name, expected in (("Round 4", 1), ("Round 1", 0)):
+        values = build_values(maze, MAZE, definition, inputs, round_name=name)
+        assert values["in_lop"] == expected
+
+
+def _a_tile_rule_reads_the_tile_kind_and_the_tiles_the_judge_entered_rows_for():
+    definition = maze_map(("blue", 1, 0, 0), ("black", 0, 1, 0))
+    layout = layout_of(MAZE)
+    layout["controls"] = {"seen": {"label": "Seen", "kind": "yesno", "per": "tile"}}
+    layout["score_rules"] = [
+        rule({"is": {"map": "kind"}, "value": "blue"}, "add", "in_lop", "tile", 2),
+        rule({"is": {"answer": "seen"}, "value": "yes"}, "add", "in_misid", "tile", 1),
+    ]
+    inputs = {"in_blue": {"blue@1,0,0#0": {"visits": 1}}}
+
+    def counts(controls=None):
+        values = build_values(layout, MAZE, definition, inputs, controls=controls)
+        return values["in_lop"], values["in_misid"]
+
+    assert counts() == (2, 0)  # the blue tile has rows; the black one has none
+    assert counts({"seen": {"0,1,0": True}}) == (2, 1)  # an answered tile is a row too
+    assert build_values(layout, MAZE, definition, {})["in_lop"] == 0
+
+
 def test_a_control_the_layout_does_not_have_is_refused():
     with pytest.raises(InvalidJudgeLog):
         build_values(layout_of(LINE), LINE, line_map(), {}, controls={"nope": {"cp:1": True}})
-
-
-# --- parity with the old adapters ------------------------------------------------------------
-
-
-def line_definition(rng, entry):
-    """A random Line map: 3-9 straight tiles with random items and checkpoints, ending at the goal
-    or at a dead end (then every tile is driven over again, the other way)."""
-    count = rng.randint(3, 9)
-    designs, elements, row = {}, {}, []
-    for x in range(count):
-        counts = (rng.choice([0, 0, 1]), rng.choice([0, 0, 1, 2]), rng.choice([0, 0, 1]))
-        name = "s{}{}{}".format(*counts)  # a design is its counts
-        designs[name] = {
-            **DESIGNS["h"],
-            "links": [
-                {"input": f"in_{kind}", "count": n}
-                for kind, n in zip(("gap", "intersection", "seesaw"), counts, strict=True)
-                if n
-            ],
-        }
-        things = {
-            "obstacle": rng.choice([0, 0, 1, 2]),
-            "speedbump": rng.choice([0, 0, 1, 2]),
-            "ramp": rng.random() < 0.3 or 0,
-            "checkpoint": rng.random() < 0.25 or 0,
-        }
-        elements[x, 0] = {t: n for t, n in things.items() if n}
-        row.append(name + ("*" if x == 0 else ""))
-    row.append(rng.choice(["dead_w", "goal"]))
-    # an evacuation zone below the course: the row under it, walled off, the entrance on the
-    # start tile above its first cell
-    elements[0, 0] = {**elements.get((0, 0), {}), "zone_entrance": "south"}
-    below = ["."] * len(row)
-    walls = [(x, 1, "north") for x in range(1, len(row))]
-    doc = line_doc([" ".join(row), " ".join(below)], elements, walls=walls, extra_designs=designs)
-    doc["victims"] = {"live": rng.randint(0, 3), "dead": rng.randint(0, 2)}
-    return doc
-
-
-def line_run(rng, definition, entry, graph):
-    """A random Line payload for the old adapter and the same run as v2 inputs."""
-    path = line.build_line_path_tiles(definition, entry_rules=entry)
-    passages = definition["route"]["passages"]
-    visit_of = {
-        p["n"]: (map_model.tile_key(p["tile"]), d)
-        for p, d in zip(passages, line_route.directions(passages), strict=True)
-    }
-    row_of = {  # the item names of the old path and the rows of the new one
-        step["index"]: {it["item"]: it for it in step["items"]}
-        for step in map_model.line_path(definition, entry=entry)
-    }
-    done = {
-        str(step["index"]): [it["item"] for it in step["items"] if rng.random() < 0.5]
-        for step in path
-    }
-    done = {k: v for k, v in done.items() if v}
-    sections = line.checkpoint_count(path) + 1
-    lops = [rng.choice([0, 0, 1, 2, 5]) for _ in range(sections)]
-    live, dead = definition["victims"]["live"], definition["victims"]["dead"]
-    order = [{"victimType": "LIVE", "zoneType": rng.choice(["RED", "GREEN"])} for _ in range(live)]
-    order += [{"victimType": "DEAD", "zoneType": rng.choice(["RED", "GREEN"])} for _ in range(dead)]
-    rng.shuffle(order)
-    order = order[: rng.randint(0, len(order))]
-    payload = {
-        "tiles": done,
-        "LoPs": lops,
-        "rescueOrder": order,
-        "exitBonus": rng.random() < 0.5,
-        "showedUp": rng.random() < 0.5,
-    }
-
-    inputs = {}
-    for position, names in done.items():
-        key, visit = visit_of[int(position)]
-        for name in names:
-            if name != "checkpoint":
-                item = row_of[int(position)][name]
-                inputs.setdefault(item["input"], {})[
-                    f"{item['type'] or item['input']}@{key}#{visit}"
-                ] = True
-    reached, last = {}, 0
-    for step in path:
-        for it in step["items"]:
-            if it["item"] == "checkpoint":
-                last += 1
-                reached[f"cp:{last}"] = "checkpoint" in done.get(str(step["index"]), ())
-    stretch_fields = {
-        f["key"]
-        for n in graph["nodes"]
-        if n["id"] == "in_stretches"
-        for f in n["settings"]["fields"]
-    }
-    inputs["in_stretches"] = {
-        f"cp:{n}": {
-            "lop": lops[n - 1],
-            **({"reached": reached[f"cp:{n}"]} if "reached" in stretch_fields else {}),
-        }
-        for n in range(1, sections)
-    }
-    inputs["in_last" if entry else "list1"] = {"last": {"lop": lops[-1]}}
-    zone = entry
-    inputs["in_order"] = [
-        {"kind": o["victimType"].lower(), **({"zone": o["zoneType"].lower()} if zone else {})}
-        for o in order
-    ]
-    inputs["in_exit"] = payload["exitBonus"]
-    if entry:
-        inputs["in_showed"] = payload["showedUp"]
-    return payload, inputs
-
-
-def same_result(graph, old_values, new_values, scores):
-    old, new = evaluate(graph, old_values), evaluate(graph, new_values)
-    assert (new.score, new.raw_score, new.breakdown) == (old.score, old.raw_score, old.breakdown)
-    scores.add(new.score)
-
-
-SEEDS = range(24)  # the default run; the sweep runs 120 (each seed is ~25 ms)
-
-
-def _line_oracle(name, seeds):
-    graph = ENTRIES[name]
-    entry = "Entry" in name
-    oracle = copy.deepcopy(graph)
-    for node in oracle["nodes"]:
-        if (
-            node["id"] == "list1"
-        ):  # unbound in the bundled graph; the starter feeds it the last stretch
-            node["binds"] = "line.last_stretch"
-    layout = layout_of(graph)
-    scores = set()
-    for seed in seeds:
-        rng = random.Random(seed)
-        definition = line_definition(rng, entry)
-        payload, inputs = line_run(rng, definition, entry, graph)
-        old, _ = line.observe(SimpleNamespace(definition=definition), payload, entry=entry)
-        new = build_values(layout, graph, definition, inputs, entry=entry)
-        same_result(oracle, inputs_by_binds(oracle, old), new, scores)
-    assert len(scores) > len(seeds) // 6  # the runs differ: the comparison is not vacuous
-
-
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
-def test_line_values_score_as_the_old_adapter_does(name):
-    """24 random maps and runs, each scored by both paths through the real graph."""
-    _line_oracle(name, SEEDS)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
-def test_line_values_score_as_the_old_adapter_does_on_120_runs(name):
-    _line_oracle(name, range(120))
-
-
-def maze_definition(rng):
-    placed = []
-    for x in range(3):
-        for y in range(2):
-            kind = rng.random()
-            if kind < 0.25:
-                placed.append(
-                    (rng.choice(["checkpoint", "speedbump", "ramp", "blue", "black"]), x, y, 0)
-                )
-            elif kind < 0.7:
-                for edge in rng.sample(["north", "east", "south", "west"], rng.randint(1, 3)):
-                    marker = rng.choice(["phi", "psi", "omega", "cognitive"])
-                    attrs = (
-                        {"rings": [rng.choice("KRYGB") for _ in range(5)]}
-                        if marker == "cognitive"
-                        else {}
-                    )
-                    placed.append((marker, x, y, 0, edge, attrs))
-    walls = set()
-    for _ in range(rng.randint(2, 10)):
-        x, y = rng.choice([0, 1, 2, 3]), rng.choice([0, 1])
-        if 0 < x < 3:  # the border is implicit
-            walls.add((x, y, 0, "west"))
-    return maze_document(size=(3, 2, 1), walls=sorted(walls), placed=placed)
-
-
-def own(key):
-    """The document's tile key of an editor cell key."""
-    x, y, z = (int(part) for part in key.split(","))
-    return f"{(x - 1) // 2},{(y - 1) // 2},{z}"
-
-
-def maze_run(rng, definition):
-    payload, inputs = {"tiles": {}}, {}
-    for key, cell in definition["cells"].items():
-        if not cell.get("isTile"):
-            continue
-        t = cell["tile"]
-        events = payload["tiles"].setdefault(key, {})
-        for flag, node in (
-            ("checkpoint", "in_checkpoint"),
-            ("speedbump", "in_speedbump"),
-            ("ramp", "in_ramp"),
-            ("steps", "in_steps"),
-        ):
-            if t.get(flag):
-                events[f"scored_{flag}"] = rng.random() < 0.5
-                kind = "stair" if flag == "steps" else flag  # the library's id for it
-                inputs.setdefault(node, {})[f"{kind}@{own(key)}#0"] = events[f"scored_{flag}"]
-        if t.get("blue"):
-            events["blue_visits"] = rng.randint(0, 3)
-            inputs.setdefault("in_blue", {})[f"blue@{own(key)}#0"] = {
-                "visits": events["blue_visits"]
-            }
-        for edge, marker in (t.get("victims") or {}).items():
-            if marker == "None":
-                continue
-            scored, kits = rng.random() < 0.6, rng.randint(0, 3)
-            events.setdefault("scored_victims", {})[edge] = scored
-            events.setdefault("rescue_kits", {})[edge] = kits
-            side = legacy_editor.SIDE[edge]
-            inputs.setdefault("in_victims", {})[f"{marker}@{own(key)}#{side}"] = {
-                "scored": scored,
-                "kits": kits,
-            }
-    payload |= {
-        "LoPs": rng.randint(0, 4),
-        "misidentification": rng.randint(0, 3),
-        "exitBonus": rng.random() < 0.5,
-    }
-    inputs |= {
-        "in_lop": payload["LoPs"],
-        "in_misid": payload["misidentification"],
-        "in_exit": payload["exitBonus"],
-    }
-    return payload, inputs
-
-
-def _maze_oracle(seeds):
-    layout = layout_of(MAZE)
-    scores = set()
-    for seed in seeds:
-        rng = random.Random(seed)
-        definition = maze_definition(rng)
-        payload, inputs = maze_run(rng, legacy_editor.to_editor(definition))
-        old, _ = maze.observe(SimpleNamespace(definition=definition), payload)
-        new = build_values(layout, MAZE, definition, inputs)
-        same_result(MAZE, inputs_by_binds(MAZE, old), new, scores)
-    assert len(scores) > len(seeds) // 6  # the runs differ: the comparison is not vacuous
-
-
-def test_maze_values_score_as_the_old_adapter_does():
-    """24 random mazes and runs, each scored by both paths through the real graph."""
-    _maze_oracle(SEEDS)
-
-
-@pytest.mark.sweep
-def test_maze_values_score_as_the_old_adapter_does_on_120_runs():
-    _maze_oracle(range(120))
-
-
-@pytest.mark.sweep
-def test_simulation_values_score_as_the_old_adapter_does():
-    layout = layout_of(SIM)
-    scores = set()
-    for seed in range(120):
-        rng = random.Random(seed)
-        score, minutes, seconds = rng.randint(-1000, 900), rng.randint(0, 9), rng.randint(0, 59)
-        old, _ = simulation.observe(None, {"score": score, "minutes": minutes, "seconds": seconds})
-        clock = min(minutes * 60 + seconds, 600)
-        new = build_values(layout, SIM, None, {"in_score": score}, clock=clock)
-        same_result(SIM, inputs_by_binds(SIM, old), new, scores)
-    assert len(scores) > 20  # the runs differ: the comparison is not vacuous
 
 
 # --- the service ----------------------------------------------------------------------------
@@ -628,11 +561,90 @@ def test_compute_from_inputs_scores_under_the_current_version_and_stores_a_v2_lo
     assert fields["judge_log"]["earned"] == {"score": fields["score"], "time_seconds": 120}
     assert fields["judge_log"]["breakdown"]
     assert fields["time_seconds"] == 120
-    # the old path scores the same run alike (the oracle graph feeds the last stretch too)
-    oracle = copy.deepcopy(rule_set.definition)
-    next(n for n in oracle["nodes"] if n["id"] == "list1")["binds"] = "line.last_stretch"
-    payload = {"LoPs": [1, 0, 0], "exitBonus": True}
-    assert service.compute(run, payload, oracle)["score"] == fields["score"]
     with pytest.raises(InvalidJudgeLog):
         service.compute_from_inputs(run, {"v": 2, "inputs": {"in_stretches": {"cp:9": {}}}})
     assert run.status == RescueRun.Status.PENDING  # nothing was written
+    # an answer to a question that scores nothing is kept and does not refuse the log
+    log = {"v": 2, "controls": {"ctl_1": {"run": True}}, "clock": {"seconds": 60}}
+    assert service.compute_from_inputs(run, log)["judge_log"]["controls"] == log["controls"]
+
+
+A_TILE_RULE_ON_A_LIST_FIELD_REACHES_THE_ROWS_OF_A_TILE_THE_JUDGE_ENTERED_CASES = [(1, 3), (0, 0)]
+
+
+def _a_tile_rule_on_a_list_field_reaches_the_rows_of_a_tile_the_judge_entered(visits, expect):
+    layout = layout_of(MAZE)
+    blue = {"is": {"map": "kind"}, "value": "blue"}
+    layout["score_rules"] = [
+        {"id": "a", "if": blue, "op": "add", "input": "in_blue", "field": "visits", "n": 2}
+        | {"scope": "tile"}
+    ]
+    inputs = {"in_blue": {"blue@1,0,0#0": {"visits": visits}}}  # 0: entered, then taken back
+    values = build_values(layout, MAZE, maze_map(("blue", 1, 0, 0)), inputs)
+    assert values["in_blue"] == [{"visits": expect}]
+
+
+def _with_exit_gate(graph):
+    """The Entry graph as it was: the last stretch counts only with the exit tick."""
+    gated = copy.deepcopy(graph)
+    gated["nodes"] += [
+        {"id": "zero", "type": "number", "settings": {"value": "0"}},
+        {"id": "gate", "type": "if", "settings": {}},
+    ]
+    wire = next(e for e in gated["links"] if e["from"]["node"] == "t_last.out")
+    total, wire["to"] = wire["to"], {"node": "gate", "port": "then"}
+    gated["links"] += [
+        {"id": "g1", "from": {"node": "zero", "port": "value"}, "type": "number"}
+        | {"to": {"node": "gate", "port": "else"}},
+        {"id": "g2", "from": {"node": "in_exit", "port": "value"}, "type": "yesno"}
+        | {"to": {"node": "gate", "port": "condition"}},
+        {"id": "g3", "from": {"node": "gate", "port": "out"}, "to": total, "type": "number"},
+    ]
+    return gated
+
+
+def _entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_before():
+    def total(graph, doc, inputs, controls=None):
+        values = build_values(layout_of(ENTRY), graph, doc, inputs, controls=controls, entry=True)
+        return evaluate(graph, values).score
+
+    checkpoint = {(1, 0): {"checkpoint": True}}
+    flat = line_doc(["h* h h h"], checkpoint)
+    yes = {"finished": {"last": True}}
+    assert total(ENTRY, flat, {}, yes) > total(ENTRY, flat, {})
+    zoned = line_doc(["h* h h h"], checkpoint | {(0, 0): {"zone_entrance": "south"}})
+    for exit_ in (False, True):
+        inputs = {"in_exit": exit_}
+        assert total(ENTRY, zoned, inputs) == total(_with_exit_gate(ENTRY), zoned, inputs)
+
+
+def _a_zone_door_the_route_drives_over_twice_gives_one_row():
+    doc = line_doc(
+        ["h* h h h"], {(0, 0): {"zone_entrance": "south"}, (2, 0): {"zone_exit": "south"}}
+    )
+    placed = Placed("line", doc, {})
+    item = {"input": "out", "type": "zone_exit", "count": 1}
+    placed._path = [{"key": "2,0,0", "items": [{**item, "direction": d}]} for d in (1, 2)]
+    assert [r["id"] for r in placed.of_input("out")] == ["zone_exit@2,0,0#1"]
+
+
+def test_the_last_stretch_and_the_exit_count_only_what_the_judge_answered():
+    for case in A_LINE_STRETCH_COUNTS_ITS_TILES_ONLY_WHEN_THE_JUDGE_SAID_IT_WAS_REACHED_CASES:
+        _a_line_stretch_counts_its_tiles_only_when_the_judge_said_it_was_reached(*case)
+    for case in REACHED_THE_END_COUNTS_THE_LAST_STRETCH_ONLY_ON_A_MAP_WITHOUT_A_ZONE_CASES:
+        _reached_the_end_counts_the_last_stretch_only_on_a_map_without_a_zone(*case)
+    _an_exit_tick_not_bound_as_the_exit_counts_when_the_zone_exit_type_links_it()
+    _an_unanswered_stretch_scores_nothing_although_the_field_wants_one_tile_at_least()
+    _an_empty_path_gives_the_last_stretch_no_tiles_not_minus_one()
+    _entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_before()
+    _a_zone_door_the_route_drives_over_twice_gives_one_row()
+
+
+def test_score_rules_read_the_map_the_run_and_the_answers():
+    _an_at_least_rule_raises_the_entry_to_its_number_and_never_lowers_it()
+    _a_score_rule_reads_the_stretch_that_holds_the_zone_and_the_answer_of_its_row()
+    _a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer()
+    _a_score_rule_reads_the_round_number_from_the_round_name_in_a_run_row_and_a_tile_row()
+    _a_tile_rule_reads_the_tile_kind_and_the_tiles_the_judge_entered_rows_for()
+    for case in A_TILE_RULE_ON_A_LIST_FIELD_REACHES_THE_ROWS_OF_A_TILE_THE_JUDGE_ENTERED_CASES:
+        _a_tile_rule_on_a_list_field_reaches_the_rows_of_a_tile_the_judge_entered(*case)

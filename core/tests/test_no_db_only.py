@@ -124,6 +124,8 @@ WRITERS: dict[str, str] = {
     "rescue.RescueElementType": "rescue:stage_map_element_type_edit",
     "rescue.RescueTileDesign": "rescue_tiles:library_edit",
     "rescue.RescueStageRules": "rescue:stage_rules",
+    "rescue.RescueJudgeScreen": "rescue:stage_judge_screen_data",  # the designer's Save
+    "rescue.RunSignature": "rescue:stage_run_judge_sign",  # the judge's and the captain's signature
     "rescue.RescueOverallOverride": "rescue:ranking_overall",
 }
 

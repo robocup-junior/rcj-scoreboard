@@ -29,7 +29,7 @@ pytestmark = pytest.mark.django_db
 MAZE_GRAPH = next(
     e["definition"]
     for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
-    if e["name"] == "Rescue Maze 2026"
+    if e["name"] == "Rescue Maze 2027"
 )
 HARMED, STABLE, FAKE = list("BYYYY"), list("GYYYY"), list("BBYYY")
 
@@ -200,11 +200,11 @@ def test_the_page_hands_the_browser_the_document_the_rules_inputs_and_the_librar
     host_client, tournament
 ):
     stage = _maze_stage(tournament)
-    use_rule_set(stage, "Rescue Maze 2026")
+    use_rule_set(stage, "Rescue Maze 2027")
     _stage, map_, _url, resp = maze_page(host_client, tournament, stage=stage)
     env = resp.context["builder_environment"]
     assert (env["league"], env["ruleSet"], env["locked"]) == ("maze", True, False)
-    assert env["ruleSetName"].startswith("Rescue Maze 2026")
+    assert env["ruleSetName"].startswith("Rescue Maze 2027")
     assert resp.context["map_document"]["name"] == map_.name
     victims = env["inputs"]["in_victims"]
     assert {f["key"]: f["source"] for f in victims["fields"]} == {

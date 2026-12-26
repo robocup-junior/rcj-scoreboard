@@ -362,9 +362,7 @@ CAPABILITIES = {
     "rescue:stage_technical_challenge": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_map_save_as": CapabilityRule(Cap.TOURNAMENT_MAPS_COPY, "league"),
     "rescue:stage_maps_pdf": CapabilityRule(Cap.LEAGUE_CONFIGURE, "league"),
-    "rescue:stage_run_judge_line": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_judge_simulation": CapabilityRule(Cap.RESULTS_ENTER, "league"),
-    "rescue:stage_run_judge_maze": CapabilityRule(Cap.RESULTS_ENTER, "league"),
     "rescue:stage_run_inspection_confirm": CapabilityRule(Cap.RESULTS_ENTER, "league"),
 }
 
@@ -688,8 +686,8 @@ EXCEPTIONS: dict[str, Rule] = {
         lambda c, w: True, "any signed-in user who can see this tournament, for their own sidebar"
     ),
     "tournament:my_matches": Rule(
-        lambda c, w: c.referee_linked,
-        "the caller is a referee of this tournament (404 for everyone else, organizers too)",
+        lambda c, w: c.referee_linked or "rescue.judge" in c.roles,
+        "the caller is a referee or holds the Rescue judge role (404 for everyone else, organizers too)",
         denied=Outcome.NOT_FOUND,
         get_only=True,
     ),

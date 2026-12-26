@@ -51,6 +51,7 @@ from rescue.forms import (
     RescueScheduleGeneratorForm,
 )
 from rescue.inspection_gate import KIND
+from rescue.judge import signing
 from rescue.models import RescueRound, RescueRun
 from rescue.rules import rescore
 from rescue.rules.service import time_limit
@@ -188,8 +189,10 @@ class RescueRunsView(
         blocks = KIND.blocks(page.object_list)
         seated = people.run_people(self.tournament, [run.pk for run in page.object_list])
         busy = plan.double_booked(self.tournament)
+        disputed = signing.disputed_ids(page.object_list)
         for run in page.object_list:
             run.status_pill = STATUS_PILL[run.status]
+            run.disputed = run.pk in disputed
             run.rescored = rescore.after_signing(run)
             clearance = blocks.get(run.pk, [None])[0]
             run.inspection_pill = (

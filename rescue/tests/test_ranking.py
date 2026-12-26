@@ -154,9 +154,12 @@ def test_compute_ranking_mean_uses_actual_game_count_not_best_n(world):
     team = TeamFactory(league=stage.league)
     _played_run(stage=stage, team=team, score=100, normalization_group="G1")
     config = RescueRankingConfig(count_mode=RescueRankingConfig.Counting.MEAN, best_n=20)
+    # a run being judged and never scored is not a run of 0 points
+    _played_run(stage=stage, team=team, status=RescueRun.Status.RUNNING, score=0)
 
     rows, _, _ = compute_ranking(stage, config=config)
     assert rows[0].final_score == Decimal(1)  # mean of [1.0], not 1.0/20
+    assert len(rows[0].games) == 1
 
 
 @pytest.mark.sweep

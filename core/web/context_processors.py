@@ -409,7 +409,9 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         )
         and any(league.league_type == League.Type.RESCUE for league in leagues),
         "nav_my_matches_url": (
-            reverse("tournament:my_matches", kwargs={"slug": slug}) if is_referee else None
+            reverse("tournament:my_matches", kwargs={"slug": slug})
+            if is_referee or JUDGE in snapshot.grants
+            else None
         ),
         "nav_my_reviews_url": (
             reverse("documents:my_reviews", kwargs={"slug": slug}) if is_reviewer else None

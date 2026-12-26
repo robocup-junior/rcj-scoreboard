@@ -19,7 +19,9 @@ from rescue.tests.views_helpers import _rescue_league
 pytestmark = pytest.mark.django_db(transaction=True)
 
 BEFORE = [("rescue", "0003_run_numbers")]
+#: The rules 0004 labels a Line stage's tiles with, as of then.
 LINE, ENTRY = "Rescue Line 2026", "Rescue Line Entry 2026"
+NEW_LINE = "Rescue Line 2027"  # 0009 adds it to the library tiles labelled LINE
 GAP = [{"input": "in_gap", "count": 1}]
 ACROSS = {"kind": "line", "colour": "#000000", "width": 15, "points": [[0, 150], [300, 150]]}
 
@@ -53,6 +55,9 @@ def test_stages_that_exist_get_their_tiles_and_the_tags_become_labels_and_it_goe
             definition=graph_model.empty_graph("line", "My rules"),
         )
         StageRules.objects.filter(stage_id=stages["OWN"].pk).update(rule_set=mine)
+        library[LINE] = RuleSet.objects.create(
+            name=LINE, league_type="line", year=2026, definition=library[NEW_LINE].definition
+        )
         for name, tags, links in (
             ("Gap", [LINE, ENTRY], GAP),
             ("Entry only", [ENTRY], []),
@@ -65,7 +70,7 @@ def test_stages_that_exist_get_their_tiles_and_the_tags_become_labels_and_it_goe
 
         migrate(latest)
         assert {t.name: t.labels for t in RescueTileDesign.objects.filter(stage=None)} == {
-            "Gap": [LINE, ENTRY],
+            "Gap": [LINE, ENTRY, NEW_LINE],
             "Entry only": [ENTRY],
             "Untagged": [],
         }

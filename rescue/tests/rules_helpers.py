@@ -19,7 +19,7 @@ from rescue.tests.views_helpers import (
     _run_stage,
 )
 
-PAYLOAD = {"tiles": {"1": ["checkpoint"], "4": ["checkpoint"]}, "LoPs": [0, 0]}
+PAYLOAD = {"v": 2, "inputs": {}, "clock": {"seconds": 60}}
 
 
 def small_rules() -> dict:
@@ -60,6 +60,8 @@ def scored_run(stage, payload=PAYLOAD):
     )
     for name, value in score_run(run, payload).items():
         setattr(run, name, value)
+    if run.judge_log.get("v") == 2:  # a judged run is a submitted one
+        run.judge_log["submitted"] = {"by": {"id": 0}, "at": "2026-12-17T10:00:00+00:00"}
     run.status = RescueRun.Status.SCORED
     run.save()
     return run

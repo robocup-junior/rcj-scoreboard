@@ -341,6 +341,11 @@ TAGS: dict[str, Tags] = {
     "rescue.RescueRuleSetVersion": _none(SETUP, "a frozen snapshot of a rule set"),
     "rescue.RescueElementType": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueStageRules": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueJudgeScreen": Tags(SETUP, leagues=("stage__league_id",)),
+    "rescue.RescueJudgeScreenTemplate": _none(
+        SETUP,
+        "a judge screen template (site library or a tournament's own), shared by the stages that copy it",
+    ),
     "rescue.RescueTileDesign": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueMap": Tags(SETUP, leagues=("stage__league_id",)),
     "rescue.RescueRunCounter": Tags(GAMEPLAY, leagues=("stage__league_id",)),
@@ -350,6 +355,9 @@ TAGS: dict[str, Tags] = {
         leagues=("run__stage__league_id",),
         teams=("run__team_id",),
         fields=("run__field_id",),
+    ),
+    "rescue.RunSignature": Tags(
+        GAMEPLAY, leagues=("run__stage__league_id",), teams=("run__team_id",)
     ),
     "rescue.RunNoteReview": Tags(
         GAMEPLAY,

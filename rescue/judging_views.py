@@ -1,14 +1,10 @@
-"""Shared plumbing of the Rescue judge views.
+"""Plumbing of the Rescue Simulation judge page (typed score and time, spec D50).
 
-:class:`JudgeRunViewBase` is the common base of
-:class:`rescue.judging_line.RescueRunJudgeLineView`,
-:class:`rescue.judging_maze.RescueRunJudgeMazeView` and
-:class:`rescue.judging_simulation.RescueSimulationJudgeView`.
+:class:`JudgeRunViewBase` is the base of :class:`rescue.judging_simulation.RescueSimulationJudgeView`.
+Line and Maze runs are judged on the pages of :mod:`rescue.judge`.
 """
 
 from __future__ import annotations
-
-import json
 
 from django.contrib import messages
 from django.db import transaction
@@ -22,7 +18,7 @@ from core.people.seats import JUDGE
 from core.roles import Cap
 from inspection.rules import block_message
 from rescue.inspection_gate import KIND
-from rescue.models import MAP_STAGE_TYPES, RescueRun, RunPerson
+from rescue.models import RescueRun, RunPerson
 from rescue.rules.service import NoRuleSet, RulesCannotScore, score_run
 from rescue.run_writes import (
     LOCKED_JUDGE_RUN_STATUSES,
@@ -37,7 +33,7 @@ from rescue.views.guards import _require_rescue_stage
 
 
 class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
-    """Shared GET/POST plumbing of the Line, Maze and Simulation judge views.
+    """GET/POST plumbing of the Simulation judge view.
 
     Result staff (``Cap.RESULTS_ENTER``) and the judge seated on the run get in (``StageScopedMixin``,
     run looked up scoped to the resolved stage), with the ``LOCKED_JUDGE_RUN_STATUSES`` guard of
@@ -83,24 +79,9 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             run_pk=run.pk,
         )
 
-    def _lacks_map(self, run):
-        """A Line or Maze run with no map yet: there is nothing to judge it on."""
-        return self.stage_type in MAP_STAGE_TYPES and run.map_id is None
-
     def get(self, request, *args, **kwargs):
         stage = self._get_stage()
         run = get_object_or_404(RescueRun, pk=self.kwargs["run_pk"], stage=stage)
-        if self._lacks_map(run):
-            return render(
-                request,
-                "rescue/judge_no_map.html",
-                self._run_context(
-                    stage,
-                    run,
-                    can_assign_map=self.holds(Cap.SCHEDULE_EDIT),
-                    stage_has_maps=stage.rescue_maps.exists(),
-                ),
-            )
         return render(request, self.template_name, self._context(stage, run))
 
     def post(self, request, *args, **kwargs):
@@ -116,9 +97,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                     return self._judge_redirect(stage, run)
                 if request.POST.get("no_show") == "1":
                     return self._save_no_show(request, stage, run)
-                if self._lacks_map(run):
-                    messages.error(request, "This run has no map yet, so it cannot be scored.")
-                    return self._judge_redirect(stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
             if not posted_token_matches(token_for(locked.run), request.POST, "version"):
@@ -131,8 +109,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         draft = request.POST
         if "no_show" in draft:
             values = {"Status": "No show"}
-        elif "judge_log_json" in draft:
-            values = {"Judge log": draft["judge_log_json"]}
         else:
             values = {key.title(): draft.get(key) for key in ("score", "minutes", "seconds")}
         return render(
@@ -145,14 +121,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     def _locked_response(self, request, stage, run):
         messages.error(request, "This run is locked and can no longer be judged.")
         return self._judge_redirect(stage, run)
-
-    def _load_payload(self, request):
-        """The posted judge log as a dict, or ``None`` if it is not a JSON object."""
-        try:
-            payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except TypeError, ValueError:
-            return None
-        return payload if isinstance(payload, dict) else None
 
     def _score_with_rules(self, request, stage, run, payload):
         """Score ``run`` with its stage's rule set and save it; a refused payload or a stage

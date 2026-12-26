@@ -23,8 +23,9 @@ from rescue.forms import RescueMapEditorForm, RescueMazeMapEditorForm
 from rescue.map_render import render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
 from rescue.maps import line_zone, targets_pdf
+from rescue.maps import model as map_model
 from rescue.maps.elements import MAZE
-from rescue.views.map_elements import public_builder_context, public_cards, with_routes
+from rescue.views.map_elements import public_builder_context, public_cards
 from rescue.views.map_targets import targets_of
 
 #: The largest document a POST here is read from, in characters (a 100 by 100 map is well under it).
@@ -124,7 +125,7 @@ class CheckView(_CheckedPost):
         return JsonResponse({"ok": False, "error": text})
 
     def answer(self, request, document):
-        return JsonResponse({"ok": True, "document": with_routes(document)})
+        return JsonResponse({"ok": True, "document": map_model.with_routes(document)})
 
 
 def _attachment(content: bytes, content_type: str, name: str) -> HttpResponse:

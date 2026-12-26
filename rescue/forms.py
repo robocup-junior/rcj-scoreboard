@@ -20,6 +20,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_CHOICES,
 )
 from rescue.elements.schema import role_tiles
+from rescue.judge.models import RunSignature
 from rescue.maps import format as map_format
 from rescue.maps import line_route
 from rescue.maps import model as map_model
@@ -36,7 +37,9 @@ from rescue.models import (
 )
 from rescue.run_writes import (
     CLEARING_STATUSES,
+    change_team,
     clear_no_show,
+    is_submitted,
     plan_status,
     set_no_show,
     status_change,
@@ -419,6 +422,12 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
         if status == RescueRun.Status.NO_SHOW:
             # A team that did not come has no result, whatever the form carried.
             cleaned["score"] = cleaned["time_seconds"] = 0
+        elif self.instance.status == RescueRun.Status.NO_SHOW and (
+            "time_seconds" not in self.changed_data
+        ):
+            # The no-show's time is the run limit, not a result of its own: leaving the no-show
+            # starts from none.
+            cleaned["time_seconds"] = 0
         has_result = cleaned.get("score") or cleaned.get("time_seconds")
         moved = status and "status" in self.changed_data
         if moved:
@@ -429,6 +438,8 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
                 cleaned.get("score") or 0,
                 cleaned.get("time_seconds") or 0,
             )
+            if probe.status == RescueRun.Status.NO_SHOW and "time_seconds" in self.changed_data:
+                probe.judge_log = {}  # a typed time is a result: a wrong No show, a run of 0
             refusal, _wipes = plan_status(probe, status)
             if refusal:
                 self.add_error("status", refusal[:1].upper() + refusal[1:] + ".")
@@ -449,12 +460,46 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
         if "status" in self.changed_data:
             # Leave the data consistent for the state moved to, as the bulk action does (a result
             # cleared in the form but not the raw score or judge log, the no-show marker).
+            # A score cleared to have the run judged again is not one to keep.
+            if (
+                self.stage.stage_type in MAP_STAGE_TYPES
+                and self.initial.get("status") == RescueRun.Status.SCORED
+                and self.instance.status == RescueRun.Status.RUNNING
+                and (self.instance.score or self.instance.time_seconds)
+            ):
+                _keep_typed_score(self.stage, self.instance)
             status_change(self.instance, self.instance.status, save=False)
         elif self.instance.status == RescueRun.Status.NO_SHOW:
-            set_no_show(self.instance, save=False)  # ``clean`` has already zeroed score and time
+            set_no_show(self.instance, save=False)  # ``clean`` has already zeroed the score
         else:
             clear_no_show(self.instance)
+        if self.instance.pk and "team" in self.changed_data and not is_submitted(self.instance):
+            change_team(self.instance)
+        # The captain signed for the score that stood then; a new one needs their answer again.
+        if (
+            self.instance.pk
+            and not is_submitted(self.instance)
+            and {"score", "time_seconds", "adjustment"} & set(self.changed_data)
+        ):
+            RunSignature.withdraw(
+                self.instance,
+                "The score was changed on the run page",
+                role=RunSignature.Role.CAPTAIN,
+            )
         return super().save(commit=commit)
+
+
+def _keep_typed_score(stage, run) -> None:
+    """A Scored run staff move back to Running keeps its typed score on the judge pages."""
+    from rescue.judge import bundle, flow
+    from rescue.rules.service import NoRuleSet
+
+    try:
+        flow_inputs = bundle.flow_inputs(stage)
+    except NoRuleSet:
+        return
+    if flow.typed_score(run, flow_inputs):
+        run.judge_log = {**(run.judge_log or {}), "hand_scored": True}
 
 
 #: Schedule-mode choices for the generator (the names are the source CMS's, ``games_bulk.js``):

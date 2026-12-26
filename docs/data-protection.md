@@ -411,7 +411,8 @@ every submitted interview score with its comments, interviewer name and the team
 interview result. For a review or score marked as a conflict of interest the copy
 includes the reason the reviewer or interviewer gave, and it says when one was
 unassigned. The owner decided on 2026-12-16 and 2026-12-17 that judging is part of the
-competition record. Drafts and scores or reviews not yet submitted stay out. A
+competition record. For a signed Rescue run the JSON snapshot holds the captain's
+answer (agrees or not) and comment, not the signature (image or typed name). Drafts and scores or reviews not yet submitted stay out. A
 handed-in file missing from storage is skipped and listed in the ZIP's README. The
 audit CSV lists actions, actor and object IDs, and changed field names. It leaves out
 record descriptions and field values, which may contain personal data even after

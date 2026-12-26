@@ -1,7 +1,13 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Schedule · {{ schedule_title }}</h2>
+{% if tabs %}{% page_tabs tabs label="My schedule" %}{% endif %}
+
+{% if tab == "rescue" %}
+{% include "referee/_rescue_runs.html" %}
+{% else %}
 
 {% for notice in conflict_notices %}
   <div class="alert alert-danger" role="alert" data-conflict-notice>{{ notice }}</div>
@@ -51,5 +57,6 @@
 {% endif %}
 {% if calendar_action_url %}
   {% include "ical/_personal_link.html" with cal=calendar action_url=calendar_action_url archived=tournament.is_archived heading="Subscribe" who="your" %}
+{% endif %}
 {% endif %}
 {% endblock %}

@@ -301,6 +301,12 @@ class RescueRun(models.Model):
                 kwargs["update_fields"] = list({*kwargs["update_fields"], "version", "updated_at"})
         super().save(*args, **kwargs)
 
+    def save_judge_draft(self):
+        """Store only ``judge_log``, without a new ``version``: a judge's draft is one write per
+        tap, and staff must still be able to save the run being judged (their saves re-read it
+        under the row lock, so none overwrites the draft)."""
+        super().save(update_fields=["judge_log"])
+
     @property
     def reference(self):
         return f"{self.number} · {self.code}"
@@ -723,6 +729,11 @@ class RescueElementType(models.Model):
         self.league, self.group, self.name = document["league"], document["group"], document["name"]
 
 
+from rescue.judge.models import (  # noqa: E402
+    RescueJudgeScreen,
+    RescueJudgeScreenTemplate,
+    RunSignature,
+)
 from rescue.rules.models import (  # noqa: E402
     RescueRuleSet,
     RescueRuleSetVersion,
@@ -790,6 +801,20 @@ for _model, _path, _options in (
     (RescueRuleSet, "tournament", {"unscoped_rows": True}),
     (RescueRuleSetVersion, "rule_set__tournament", {"unscoped_rows": True}),
     (RescueStageRules, "stage__league__tournament", {}),
+    (RescueJudgeScreen, "stage__league__tournament", {}),
+    # The drawn signature is a binary image: the entry says who signed, not the bytes.
+    (
+        RunSignature,
+        "run__stage__league__tournament",
+        {
+            "exclude_fields": ["image"],
+            "mask_fields": ["comment", "cannot_sign_reason", "withdrawn_reason"],
+            "mask_callable": "core.activity.audit.redact_for_audit",
+        },
+    ),
+    # NULL tournament: the site library of judge screen templates, which is not audited (as the
+    # rule set library).
+    (RescueJudgeScreenTemplate, "tournament", {"unscoped_rows": True}),
     (RescueOverallOverride, "league__tournament", {}),
     # NULL stage: the site element library, which is not audited (as the rule set library).
     (

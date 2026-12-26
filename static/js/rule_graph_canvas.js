@@ -10,7 +10,8 @@
 //                                nearest free spot to the middle of the view
 //   RuleGraph.tidy()             put every node in its column (left to right), one undo step, then fit the view
 //                                (the toolbar's [data-rg-tidy]); nothing is ever moved without being asked
-//   RuleGraph.say(text, bad)     write to the live region beside the canvas
+//   RuleGraph.say(text, bad)     write to the live region beside the canvas (RuleGraph.hint, when a page sets it, is the text it starts with)
+//   RuleGraph.confirmRemove      a page may set function(nodeIds, go): Delete asks it before removing nodes (it calls go() to remove)
 // A click selects a node or link (Shift/Ctrl/Cmd adds to the selection, a click on the empty canvas
 // clears it). It calls RuleGraph.open(kind, id) on a double click or Enter, and removes the selection
 // (a node with its links, never the Final score) on Delete or Backspace, with an Undo toast that puts
@@ -41,7 +42,7 @@
   var plural = RG.plural;
   var SPREAD = 14; // how many 30 px steps away from the wanted spot a free one is looked for
   var KEPT = "The final score node cannot be removed";
-  var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them, or press C on a node (or the toolbar's Connect). " +
+  var HINT = RG.hint || "Drag from an output port (right of a node) to an input port (left of another) to wire them, or press C on a node (or the toolbar's Connect). " +
     "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.";
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
@@ -872,6 +873,16 @@
       if (kept) say(KEPT, true);
       return;
     }
+    var go = function () { removed(graph, nodes, links, nodeCount, linkCount, kept); };
+    if (nodeCount && RG.confirmRemove) RG.confirmRemove(Object.keys(nodes), go);
+    else go();
+  }
+
+  // An Undo toast is about the graph on show: another one loaded on this editor takes it away.
+  var undoToasts = [];
+  RG.on("load", function () { undoToasts.splice(0).forEach(function (toast) { toast.remove(); }); });
+
+  function removed(graph, nodes, links, nodeCount, linkCount, kept) {
     var name = nodeCount === 1 ? nodeName(Object.keys(nodes)[0]) : "";
     var gone = {
       nodes: JSON.parse(JSON.stringify(graph.nodes.filter(function (n) { return nodes[n.id]; }))),
@@ -891,7 +902,7 @@
     var text = "Removed " + parts.join(" and ") + ".";
     say(kept ? text + " " + KEPT + "." : text);
     if (window.rcjToast) {
-      window.rcjToast(text, { level: "success", undo: function () {
+      var toast = window.rcjToast(text, { level: "success", undo: function () {
         // Only what was removed comes back; edits made since stay.
         RG.update(function (g) {
           gone.nodes.forEach(function (n) { if (!findNode(g, n.id)) g.nodes.push(n); });
@@ -902,6 +913,7 @@
         });
         say("Put back.");
       } });
+      undoToasts.push(toast);
     }
   }
 
@@ -943,6 +955,12 @@
   var tidy = document.querySelector("[data-rg-tidy]");
   if (tidy) tidy.addEventListener("click", function () { RG.tidy(); });
   RG.on("change", render);
+  RG.on("load", function () {
+    separated = false;
+    render();
+    if (layout(RG.state.graph)) RG.update(function () {});
+    RG.view.fit(false);
+  });
   RG.on("problems", function () { render(); separate(); });
   RG.on("select", applySelection);
   canvas.setAttribute("role", "group");

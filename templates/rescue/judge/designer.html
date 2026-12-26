@@ -1,0 +1,116 @@
+{% extends base_template|default:"tournament/_base_tournament.html" %}
+{% load static picklist_tags %}
+{# The judge screen designer, one page in two modes. Stage: a stage's own screen (extends the tournament frame). Library (mode == "library", base_template is the site frame): a site library template, its facts in a header card. static/js/judge/designer*.js draw the tabs (Screen, Blocks, Flow), the cards and the live preview (judge/renderer.js) from #jd-data; the server draws the rest. #}
+{% block page_title %}{% if mode == "library" %}{{ template.name }} · Judge screen templates · {% else %}{{ stage.name }} · Judge screen · {% endif %}{% endblock %}
+{% block topbar_crumbs_extra %}{% if mode != "library" %}<span class="sep">/</span><span class="cur">Judge screen</span>{% endif %}{% endblock %}
+{% block tournament_heading %}{% if mode == "library" %}{{ template.name }}{% else %}{{ stage.name }} &middot; Judge screen{% endif %}{% endblock %}
+
+{% block tournament_content %}
+{% if not rule_set or not design %}
+{% if mode == "library" %}
+<p class="mb-3"><a class="link-secondary" href="{{ list_url }}">&larr; Judge screen templates</a></p>
+<div class="alert alert-warning" role="status">The site has no scoring rules for {{ template.get_league_type_display }}{% if template.variant %} ({{ template.variant }}){% endif %} yet, so this template cannot be drawn. Add a default rule set for it in the rule library first.</div>
+{% else %}
+<div class="alert alert-warning" role="status">This stage has no scoring rules yet, so it has no judge screen. <a class="alert-link" href="{{ rules_url }}">Choose a rule set on the Rules page</a> first.</div>
+{% endif %}
+{% else %}
+<link rel="stylesheet" href="{% static 'css/rescue-judge.css' %}">
+<link rel="stylesheet" href="{% static 'css/rescue-designer.css' %}">
+<link rel="stylesheet" href="{% static 'css/rule_graph.css' %}">
+<link rel="stylesheet" href="{% static 'css/rescue-designer-blocks.css' %}">
+<div class="jd" data-jd data-mode="{{ mode|default:'stage' }}" data-template="{{ template.name|default:'' }}">
+  {% if mode == "library" %}
+  <p class="mb-3"><a class="link-secondary" href="{{ list_url }}">&larr; Judge screen templates</a></p>
+  <div class="panel jd-facts-card">
+    <div class="panel-head"><div class="panel-title">Template</div></div>
+    <p class="card-intro">{{ template.screens.count }} stage{{ template.screens.count|pluralize }} {{ template.screens.count|pluralize:"uses,use" }} this template. Saving never changes a stage's judge screen; each stage offers “Update available”. A template links nothing: any link is cleared when you save.</p>
+    <div class="panel-body jd-facts" id="jd-facts"></div>
+  </div>
+  {% else %}
+  <div class="meta-row jd-meta">
+    <span class="pill mute" title="The scoring rules this screen is built for">Rules: {{ rule_set.name }}</span>
+  </div>
+  {% endif %}
+  {% if update_available %}
+  <div class="alert alert-info jd-update" role="status">
+    <strong>Update available</strong> · {{ template.name }} changed in the library.
+    <details class="d-inline"><summary class="d-inline">See what changed</summary>
+      <ul class="mb-1 mt-1">{% for line in changes %}<li>{{ line }}</li>{% empty %}<li>Only links or settings changed.</li>{% endfor %}</ul>
+    </details>
+    {% if not tournament.is_archived %}
+    <form method="post" class="d-inline" data-confirm="Replaces this judge screen with the template's. Changes you have not saved are lost. Its score actions write through to the score rules{% if design.shared_with %} and to {{ design.shared_with|join:', ' }}, which score with them{% endif %}." data-confirm-label="Update the judge screen">
+      {% csrf_token %}<input type="hidden" name="action" value="update">
+      <input type="hidden" name="token_screen" value="{{ design.tokens.screen }}"><input type="hidden" name="token_rules" value="{{ design.tokens.rules }}">
+      <button type="submit" class="btn btn-sm btn-primary">Update…</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="alert" id="jd-notice" hidden></div>
+  <div class="alert alert-warning" id="jd-rescore" role="status" hidden></div>
+
+  <div class="jd-tabrow">
+    <nav class="page-tabs" role="tablist" aria-label="Judge screen">
+      <button type="button" role="tab" class="page-tab active" id="jd-tab-screen" data-tab="screen" aria-controls="jd-panel-screen" aria-selected="true">Screen</button>
+      <button type="button" role="tab" class="page-tab" id="jd-tab-blocks" data-tab="blocks" aria-controls="jd-panel-blocks" aria-selected="false" tabindex="-1">Blocks</button>
+      <button type="button" role="tab" class="page-tab" id="jd-tab-flow" data-tab="flow" aria-controls="jd-panel-flow" aria-selected="false" tabindex="-1">Flow</button>
+    </nav>
+    <p class="jd-say" id="jd-say" role="status" aria-live="polite"></p>
+  </div>
+  <div class="map-editor-topbar jd-topbar" id="jd-topbar" role="toolbar" aria-label="Judge screen actions">
+    {% if mode == "library" or not tournament.is_archived %}
+    <div class="builder-actions" data-jd-edit>
+      <button type="button" class="btn btn-sm jd-icon" id="jd-undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>&#8630;</button>
+      <button type="button" class="btn btn-sm jd-icon" id="jd-redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled>&#8631;</button>
+    </div>
+    {% if mode != "library" %}
+    {% if map_choices %}{% picklist "map" map_choices selected=map_value single=True popover="Map" label="Map" rows=8 submit=False id="jd-map" %}{% else %}<span class="pill mute" title="This stage has no map yet: the preview draws the template's sample">Map: template sample</span>{% endif %}
+    {% endif %}
+    {% picklist "template" template_choices selected=template_value single=True popover="Template" label="Template" rows=10 submit=False id="jd-template" %}
+    <button type="button" class="btn btn-primary btn-sm" id="jd-save" data-jd-edit disabled>{% if mode == "library" %}Save template{% else %}Save judge screen{% endif %}</button>
+    {% if mode == "library" %}<a class="btn btn-sm" href="{{ list_url }}">Back to the templates</a>{% endif %}
+    <p class="map-editor-status jd-status" id="jd-status" role="status"></p>
+    {% else %}
+    <p class="map-editor-status jd-status" id="jd-status" role="status"><span class="pill mute">Archived: read only</span></p>
+    <button type="button" class="btn" id="jd-undo" hidden></button><button type="button" class="btn" id="jd-redo" hidden></button><button type="button" class="btn" id="jd-save" hidden></button>
+    {% endif %}
+  </div>
+  <div class="jd-panel" id="jd-panel-screen" role="tabpanel" aria-labelledby="jd-tab-screen"></div>
+  <div class="jd-panel" id="jd-panel-blocks" role="tabpanel" aria-labelledby="jd-tab-blocks" hidden></div>
+  <div class="jd-panel" id="jd-panel-flow" role="tabpanel" aria-labelledby="jd-tab-flow" data-scripts='["{% static 'js/rule_graph_editor.js' %}", "{% static 'js/rule_graph_resize.js' %}", "{% static 'js/rule_graph_view.js' %}", "{% static 'js/rule_graph_ports.js' %}", "{% static 'js/rule_graph_canvas.js' %}", "{% static 'js/rule_graph_select.js' %}", "{% static 'js/rule_graph_palette.js' %}", "{% static 'js/rule_graph_dialogs.js' %}"]' hidden></div>
+  <div class="jd-cards" id="jd-cards"></div>
+</div>
+{{ design|json_script:"jd-data" }}
+<script src="{% static 'js/judge/model.js' %}"></script>
+<script src="{% static 'js/judge/flow_eval.js' %}"></script>
+<script src="{% static 'js/judge/renderer_ui.js' %}"></script>
+<script src="{% static 'js/judge/renderer.js' %}"></script>
+<script src="{% static 'js/judge/renderer_blocks.js' %}"></script>
+<script src="{% static 'js/judge/renderer_start.js' %}"></script>
+<script src="{% static 'js/judge/renderer_scoring.js' %}"></script>
+<script src="{% static 'js/judge/renderer_review.js' %}"></script>
+<script src="{% static 'js/judge/renderer_try.js' %}"></script>
+<script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
+<script src="{% static 'js/rescue_editor_doc.js' %}"></script>
+<script src="{% static 'js/rescue_editor_route.js' %}"></script>
+<script src="{% static 'js/rescue_editor_draw.js' %}"></script>
+<script src="{% static 'js/rescue_editor_picture.js' %}"></script>
+<script src="{% static 'js/judge/map_view.js' %}"></script>
+<script src="{% static 'js/judge/designer_flow_model.js' %}"></script>
+<script src="{% static 'js/judge/designer_model.js' %}"></script>
+<script src="{% static 'js/judge/designer_layouts.js' %}"></script>
+<script src="{% static 'js/judge/designer_blocks_ui.js' %}"></script>
+<script src="{% static 'js/judge/designer_inspector.js' %}"></script>
+<script src="{% static 'js/judge/designer_cards.js' %}"></script>
+<script src="{% static 'js/judge/designer_reveal.js' %}"></script>
+<script src="{% static 'js/judge/designer_facts.js' %}"></script>
+<script src="{% static 'js/judge/designer_grid.js' %}"></script>
+<script src="{% static 'js/judge/designer_block_ops.js' %}"></script>
+<script src="{% static 'js/judge/designer_block_inspector.js' %}"></script>
+<script src="{% static 'js/judge/designer_blocks.js' %}"></script>
+<script src="{% static 'js/judge/designer_flow_graph.js' %}"></script>
+<script src="{% static 'js/judge/designer_flow.js' %}"></script>
+<script src="{% static 'js/judge/designer.js' %}"></script>
+{% endif %}
+{% endblock %}

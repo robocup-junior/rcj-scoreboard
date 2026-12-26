@@ -16,7 +16,6 @@ def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
         "inputs": {"in_exit": True},
         "controls": {},
         "events": [],
-        "signatures": {},
     }
 
 
@@ -29,6 +28,7 @@ def test_a_log_is_cleaned_to_its_sections_with_the_missing_ones_empty():
         {"v": 2, "inputs": []},
         {"v": 2, "events": {}},
         {"v": 2, "events": [1]},
+        {"v": 2, "start": {"checks": "ok"}},
         {"v": 2, "clock": {"seconds": -1}},
         {"v": 2, "clock": {"seconds": True}},
         {"v": 2, "clock": {"seconds": 1.5}},
@@ -41,7 +41,12 @@ def test_a_log_that_is_not_one_is_refused(raw):
         log.clean(raw)
 
 
-def test_a_control_may_be_unset():
+def test_a_control_may_be_unset_and_the_servers_own_sections_are_dropped_and_carried_over():
     assert log.clean({"v": 2, "controls": {"reached": {"cp:1": None}}})["controls"]["reached"] == {
         "cp:1": None
     }
+    sent = {"v": 2, "submitted": {"by": "me"}, "reopened": [], "signatures": {"judge": "x"}}
+    assert set(log.clean(sent)) == {"v", "start", "clock", "inputs", "controls", "events"}
+    stored = {"v": 2, "submitted": {"by": 7}, "reopened": [{"reason": "r"}], "inputs": {}}
+    assert log.server_part(stored) == {"submitted": {"by": 7}, "reopened": [{"reason": "r"}]}
+    assert log.server_part({"LoPs": []}) == {}

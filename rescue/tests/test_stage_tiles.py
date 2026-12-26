@@ -25,7 +25,7 @@ from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
 
-LINE, ENTRY = "Rescue Line 2026", "Rescue Line Entry 2026"
+LINE, ENTRY = "Rescue Line 2027", "Rescue Line Entry 2026"
 ACROSS = {
     "kind": "line",
     "colour": "#000000",
@@ -116,8 +116,22 @@ def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles(world
     assert len(names(stage)) == 3
     assert not entries(RescueTileDesign).exists()
     summary = entries(RescueStageRules, changes__has_key="tiles").get()
-    assert "3 tiles copied from the site library (Rescue Line 2026)" in str(summary.changes)
+    assert "3 tiles copied from the site library (Rescue Line 2027)" in str(summary.changes)
     assert summary.additional_data["tournament_id"] == stage.league.tournament_id
+
+
+@pytest.mark.sweep
+def test_a_league_that_started_with_the_2026_rules_gets_tiles_from_a_fresh_library(world):
+    """A new stage takes its league's first stage's label, which may be a rule set no longer
+    bundled: the tiles loaded from the bundle carry it too."""
+    first = main_stage(world)
+    for link in RescueStageRules.objects.filter(stage__league=first.league):
+        link.tile_label = "Rescue Line 2026"
+        link.save(update_fields=["tile_label"])
+    library.load_bundled()
+    second = _run_stage(league=first.league, name="Final")
+    assert len(names(second)) == 82
+    assert stage_tiles.stage_label(second) == "Rescue Line 2026"
 
 
 # --- links the rules lack (11) ------------------------------------------------------------------
@@ -275,7 +289,7 @@ def test_editing_a_tile_changes_neither_a_saved_map_nor_the_library_nor_another_
     other_gap = mine(other).get(name="Gap")
     map_definition = json.loads(json.dumps(map_.definition))
     edit = page("map_tile_edit", stage, map_, tile=gap.pk)
-    response = edit_post(client, edit, new_labels="Fresh, Rescue Line 2026", link_inputs=[])
+    response = edit_post(client, edit, new_labels="Fresh, Rescue Line 2027", link_inputs=[])
     assert response.status_code == 302 and response["Location"] == url
     gap.refresh_from_db()
     assert (gap.name, gap.links, gap.labels, gap.edited) == ("Edited", [], [LINE, "Fresh"], True)

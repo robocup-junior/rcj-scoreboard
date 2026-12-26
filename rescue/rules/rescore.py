@@ -4,8 +4,9 @@ Nothing re-scores by itself: editing or switching a rule set leaves stored score
 Rules card offers two ways in, both ending on the same confirm page and the same :func:`apply`:
 
 - "Re-score with the current rules": the runs scored with other rules than the current ones. A
-  run with no judge log (imported, or typed in by hand), a signed or no show run, and a run
-  whose score or time was corrected by hand after judging are listed and left as they are.
+  run with no judge log (imported, or typed in by hand), one whose judge entries were never
+  submitted, a signed or no show run, and a run whose score or time was corrected by hand after
+  judging are listed and left as they are.
 - "Re-score judged runs" (on purpose, to correct a rules mistake): every judged run of the stage,
   or the runs ticked on the Runs page, whatever rule version they were scored with. The host may
   include signed runs and runs corrected by hand. A no show run and a run with no judge log are
@@ -31,13 +32,14 @@ from rescue.rules.models import version_hash
 from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
+    clock_input_of,
     compute,
     compute_from_inputs,
     rule_set_for,
     stored_payload,
     unusable_reason,
 )
-from rescue.run_writes import InvalidJudgeLog
+from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog, bare_log, is_submitted
 
 #: The longest reason a host may give for re-scoring.
 REASON_MAX = 500
@@ -66,8 +68,12 @@ class Row:
 
 
 def _runs(stage):
-    runs = RescueRun.objects.filter(stage=stage).select_related("team", "map", "rule_version")
-    return runs.exclude(status__in=RescueRun.UNPLAYED_STATUSES).order_by("start_time", "id")
+    runs = RescueRun.objects.filter(stage=stage).select_related(
+        "team", "map", "round", "rule_version"
+    )
+    # A run being judged (Running) has no result yet: its score stays until the judge submits it.
+    unplayed = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.RUNNING)
+    return runs.exclude(status__in=unplayed).order_by("start_time", "id")
 
 
 def stale_count(stage) -> int:
@@ -117,6 +123,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     runs = _runs(stage)
     if run_ids is not None:
         runs = runs.filter(pk__in=run_ids)
+    clock_input = clock_input_of(stage.pk, rule_set.definition)  # once for every run
     rows = []
     for run in runs:
         if run.status == RescueRun.Status.NO_SHOW:
@@ -125,13 +132,22 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             continue
         log = run.judge_log or {}
         v2 = judge_log.is_v2(log)
-        payload = log if v2 else stored_payload(run)
+        by_hand = log.get("hand_scored")  # Submit kept what staff typed: the log scores nothing
+        payload = None if by_hand else stored_payload(run)
         if payload is None:
             if run.score or run.time_seconds:
-                rows.append(Row(run, None, "No judge log: scored by hand or imported"))
+                why = (
+                    "Judged on a retired judge page: kept"
+                    if bare_log(log) not in ({}, NO_SHOW_LOG) and not by_hand
+                    else "No judge log: scored by hand or imported"
+                )
+                rows.append(Row(run, None, why))
             continue
         stale = not (run.rule_version_id and run.rule_version.content_hash == current)
         if not stale and not on_purpose:
+            continue
+        if v2 and not is_submitted(run):  # a draft is not what the score was made from
+            rows.append(Row(run, None, "Judge entries not submitted: kept"))
             continue
         if run.status == RescueRun.Status.SIGNED and not include_signed:
             rows.append(Row(run, None, "Signed: kept unless signed runs are included"))
@@ -146,9 +162,9 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log)
+                compute_from_inputs(run, log, clock_input=clock_input)
                 if v2
-                else compute(run, payload, rule_set.definition, stored=True)
+                else compute(run, payload, rule_set.definition)
             )
         except InvalidJudgeLog:
             rows.append(Row(run, None, "Its judge log no longer fits the map"))
@@ -205,8 +221,16 @@ def apply(stage, *, user, reason, **options) -> int:
 
 def after_signing(run) -> dict | None:
     """The last "re-scored after signing" entry of a signed run's judge log (None: not re-scored
-    since it was signed)."""
+    since it was signed; a reopened run signed again starts afresh)."""
     if run.status != RescueRun.Status.SIGNED:
         return None
-    entries = (run.judge_log or {}).get("rescored", [])
-    return next((e for e in reversed(entries) if e.get("after_signing")), None)
+    log = run.judge_log or {}
+    signed_at = (log.get("submitted") or {}).get("at", "")
+    return next(
+        (
+            e
+            for e in reversed(log.get("rescored", []))
+            if e.get("after_signing") and e["at"] > signed_at
+        ),
+        None,
+    )

@@ -61,7 +61,7 @@ def test_a_new_run_stage_gets_its_tournament_copy_of_the_default_rules(plain):
     stage = plain
     rule_set = rule_set_for(stage)
     assert rule_set.tournament == stage.league.tournament
-    assert rule_set.source.is_library and rule_set.name == "Rescue Line 2026"
+    assert rule_set.source.is_library and rule_set.name == "Rescue Line 2027"
     assert ensure_stage_rules(stage).rule_set == rule_set
     assert RescueRuleSet.objects.filter(tournament=stage.league.tournament).count() == 1
 
@@ -239,3 +239,9 @@ def test_a_tournament_with_an_empty_rescue_league_can_be_deleted(client, plain):
     resp = client.post(f"/t/{tournament.slug}/delete/", {"confirm_slug": tournament.slug})
     assert resp["Location"] == "/"
     assert not Tournament.objects.filter(pk=tournament.pk).exists()
+
+
+@pytest.mark.sweep
+def test_a_new_stage_takes_the_rule_set_of_its_leagues_first_stage(small):
+    second = _run_stage(league=small.league)
+    assert rule_set_for(second) == rule_set_for(small)

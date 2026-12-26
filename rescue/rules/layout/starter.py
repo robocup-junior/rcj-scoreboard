@@ -64,8 +64,84 @@ def _unbound_rows(node: dict, graph: dict) -> str:
     return "added"
 
 
+#: The lack of progress of a stretch whose checkpoint was not reached, until an organizer changes the rule.
+NOT_REACHED_LOP = 3
+
+
+def _round_controls(graph: dict, inputs: dict) -> dict:
+    """The Line judge's round control (spec D18, D36): *Checkpoint reached* (Yes goes on to the
+    next stretch, which the screen's flow does; No fills the graph's own *reached* field, or its
+    lack of progress is raised by a score rule, see :func:`_round_rules`). Only for a graph with
+    Line stretches."""
+    rounds = _round_inputs(inputs)
+    if not rounds:
+        return {}
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    fills = next(
+        ({"input": i, "field": "reached"} for i in rounds if "reached" in _field_keys(nodes[i])),
+        None,
+    )
+    return {
+        model.CHECKPOINT: {
+            "label": "Checkpoint reached",
+            "kind": "yesno",
+            "per": "round",
+            "checkpoint": True,  # the stretch's own question: the judge screen's round dots follow it
+            "fills": fills,
+        },
+        model.FINISHED: {
+            "label": "Reached the end",
+            "kind": "yesno",
+            "per": "round",
+            "fills": None,
+        },
+    }
+
+
+def _round_inputs(inputs: dict) -> list[str]:
+    return [i for i, e in inputs.items() if e.get("rows") in ("stretches", "last_stretch")]
+
+
+def _round_rules(graph: dict, inputs: dict) -> list[dict]:
+    """*Checkpoint reached* = No raises the lack of progress of its own stretch to at least 3 (an
+    organizer may change it to "set N" or "add N") unless the graph has its own *reached* field,
+    which the control fills."""
+    rounds = _round_inputs(inputs)
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    if any("reached" in _field_keys(nodes[i]) for i in rounds):
+        return []
+    return [
+        {
+            "id": f"reached-no-{i}",
+            "if": {"is": {"answer": "reached"}, "value": "no"},
+            "op": "at_least",
+            "input": i,
+            "field": "lop",
+            "value": NOT_REACHED_LOP,
+            "scope": "stretch",
+        }
+        for i in rounds
+        if "lop" in _field_keys(nodes[i])
+    ]
+
+
 def starter(graph: dict) -> dict:
     """The layout of ``graph`` as a deep, valid document. Never reads anything stored."""
+    inputs = starter_inputs(graph)
+    return model.canonical(
+        {
+            "format": model.FORMAT,
+            "version": model.VERSION,
+            "graph_hash": model.graph_hash(graph),
+            "controls": _round_controls(graph, inputs),
+            "score_rules": _round_rules(graph, inputs),
+            "inputs": inputs,
+        }
+    )
+
+
+def starter_inputs(graph: dict) -> dict:
+    """How each input of ``graph`` is entered when nothing says otherwise."""
     inputs: dict[str, dict] = {}
     for node in graph["nodes"]:
         kind, bind = node.get("type"), node.get("binds") or ""
@@ -94,13 +170,4 @@ def starter(graph: dict) -> dict:
                     inputs[node["id"]] = {"enter": "derived", "derived": DERIVED_BINDS[bind]}
                 else:
                     inputs[node["id"]] = {"enter": "panel"}
-    return model.canonical(
-        {
-            "format": model.FORMAT,
-            "version": model.VERSION,
-            "graph_hash": model.graph_hash(graph),
-            "controls": {},
-            "inputs": inputs,
-            "pages": {},
-        }
-    )
+    return inputs

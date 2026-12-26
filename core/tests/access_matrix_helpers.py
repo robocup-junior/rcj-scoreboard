@@ -105,6 +105,8 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_SIMULATION,
     RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 )
+from rescue.judge import screen
+from rescue.judge.models import RescueJudgeScreenTemplate
 from rescue.maps.tile_library.drawing import EMPTY as EMPTY_DRAWING
 from rescue.models import RescueElementType, RescueTileDesign
 from rescue.rules.models import RescueStageRules
@@ -353,6 +355,7 @@ class World:
     screen_config: object
     rule_set: object  # the line stage's Rescue rule set (the tournament's copy)
     site_rule_set: object  # the site library rule set that copy was made from
+    site_judge_template: object  # a template of the site judge screen library
     site_tile: object  # a design of the site Line tile library
     stage_tile: object  # a tile of the line stage's own tile set
     element_type: object  # the tournament's copy of a Line element type
@@ -383,6 +386,12 @@ def _screens(tournament, leagues) -> dict:
     group.configs.set([config])
     screen = Screen.objects.create(tournament=tournament, name="Hall left", group=group)
     return {"screen": screen, "screen_group": group, "screen_config": config}
+
+
+def _run_with_photos(stage, rescue_map, team):
+    PhotoFactory(robot=None, team=team)
+    PhotoFactory(robot=RobotFactory(team=team, number=1))
+    return RescueRunFactory(stage=stage, map=rescue_map, team=team)
 
 
 def build_world(public: bool) -> World:
@@ -458,7 +467,8 @@ def build_world(public: bool) -> World:
         entry={SOCCER: so_entry, RESCUE: StageEntryFactory(stage=line, team=rl_team)},
         team={SOCCER: so_team, RESCUE: rl_team},
         run={
-            RESCUE_STAGE_TYPE_LINE: RescueRunFactory(stage=line, map=line_map),
+            # The judge pages' photo routes answer 404 for a team without a photo.
+            RESCUE_STAGE_TYPE_LINE: _run_with_photos(line, line_map, rl_team),
             RESCUE_STAGE_TYPE_MAZE: RescueRunFactory(stage=maze, map=maze_map),
             RESCUE_STAGE_TYPE_SIMULATION: RescueRunFactory(stage=simulation),
         },
@@ -534,6 +544,9 @@ def build_world(public: bool) -> World:
         **_screens(tournament, [so, rl]),
         rule_set=line_rules,
         site_rule_set=line_rules.source,
+        site_judge_template=RescueJudgeScreenTemplate.objects.create(
+            name="Judge screen", league_type="line", year=2026, layout=screen.empty()
+        ),
         element_type=line_element,
         site_element=line_element.source,
         site_tile=RescueTileDesign.objects.create(
@@ -589,8 +602,6 @@ _PK_KINDS = [
 ]
 # Rescue views that only accept one kind of stage; every other stage is the sport's first one.
 _STAGE_KIND = {
-    "rescue:stage_run_judge_line": RESCUE_STAGE_TYPE_LINE,
-    "rescue:stage_run_judge_maze": RESCUE_STAGE_TYPE_MAZE,
     "rescue:stage_run_judge_simulation": RESCUE_STAGE_TYPE_SIMULATION,
     "rescue:stage_technical_challenge": RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE,
 }

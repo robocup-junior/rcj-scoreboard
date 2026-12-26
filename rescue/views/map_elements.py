@@ -12,6 +12,7 @@ from rescue.elements.schema import BUILTIN_TYPES, FLOOR_CHANGE
 from rescue.elements.seeds import seed_types
 from rescue.judge.perfect import MaximumScoreError, maximum_score
 from rescue.maps import format as map_format
+from rescue.maps import model as map_model
 from rescue.maps.checks import RULES_TODO, check_line, check_maze
 from rescue.maps.elements import LINE, MAZE
 from rescue.maps.path_checks import maze_path_problems
@@ -159,17 +160,6 @@ def _fresh(doc: dict) -> bool:
     return not doc["elements"] and all(t["id"] in BUILTIN_TYPES for t in doc["types"])
 
 
-def with_routes(doc: dict) -> dict:
-    """The document for the page: a Line design also carries the ``routes`` the browser walks (the
-    ways through the tile, worked out from its shapes); the server derives them again on every read."""
-    if doc["league"] != LINE:
-        return doc
-    out = copy.deepcopy(doc)
-    for design in out["tile_set"]["designs"].values():
-        design["routes"] = connections.design_routes(connections.document_design(design))
-    return out
-
-
 def _inputs(layout, graph) -> dict:
     """``{input id: {"name", "fields": [{key, label, kind, options, source}]}}`` of the rule set's
     inputs: what the editor draws a linked type's map-side fields from (``source`` ``map``: the
@@ -224,7 +214,7 @@ def _page_document(document: dict, library: dict) -> dict:
         document = copy.deepcopy(document)
         have = {t["id"] for t in document["types"]}
         document["types"] += [copy.deepcopy(t) for t in library["defaults"] if t["id"] not in have]
-    return with_routes(document)
+    return map_model.with_routes(document)
 
 
 def maze_builder_context(stage, document, *, map_row, locked) -> dict:

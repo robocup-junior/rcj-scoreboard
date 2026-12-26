@@ -38,6 +38,11 @@
   // ---- open and close ------------------------------------------------------------------------
   RG.on("open", function (target) {
     if (target.kind !== "node" && target.kind !== "link") return;
+    // the server builds no pop-up for a page that says it is read only (an archived tournament)
+    if (canvas && canvas.hasAttribute("data-rg-readonly")) {
+      if (RG.say) RG.say("This is read only: nothing can be changed.", true);
+      return;
+    }
     var mine = ++ticket;
     opened[target.kind + ":" + target.id] = mine;
     var values = target.kind === "node" ? { node: target.id, mode: target.mode || "" } : { link: target.id };
@@ -45,20 +50,45 @@
       if (mine !== ticket) return;
       current = { kind: target.kind, id: target.id };
       shown = mine;
-      body.innerHTML = html;
-      var slot = body.querySelector("[data-rg-help-slot]");
-      var tip = slot && RG.helpTip ? RG.helpTip(slot.dataset.rgHelpSlot) : null;
-      if (slot && tip) slot.replaceWith(tip);
-      if (!dialog.open) dialog.showModal();
-      initPicklists(body);
-      applyVisibility();
-      focusFirst(target.field);
+      fill(html, target.field);
     }).catch(function (error) {
       if (mine === ticket && window.rcj && window.rcj.dialog) {
         window.rcj.dialog.info({ title: "That did not work", body: error.message, action: "OK" });
       }
     });
   });
+
+  function fill(html, field) {
+    body.innerHTML = html;
+    var slot = body.querySelector("[data-rg-help-slot]");
+    var tip = slot && RG.helpTip ? RG.helpTip(slot.dataset.rgHelpSlot) : null;
+    if (slot && tip) slot.replaceWith(tip);
+    if (!dialog.open) dialog.showModal();
+    initPicklists(body);
+    applyVisibility();
+    focusFirst(field);
+  }
+
+  // A field marked data-refresh (a page's field that changes what the others offer: the Flow tab's action, source
+  // and target) has the server draw the node's form again from what is typed so far.
+  dialog.addEventListener("picklist:change", function (event) {
+    var wrap = event.target.closest("[data-refresh]");
+    var root = form();
+    if (!wrap || !root || root.dataset.kind !== "node") return;
+    redraw(root, wrap.dataset.field);
+  });
+
+  function redraw(root, field) {
+    var mine = ticket, sent = readValues(root);
+    RG.post("node_form", { node: root.dataset.node, values: sent }).then(function (html) {
+      if (mine !== ticket || form() !== root || root.hasAttribute("data-applying")) return;
+      // something was chosen while this was on its way: the answer would put it back
+      if (JSON.stringify(readValues(root)) !== JSON.stringify(sent)) redraw(root, field);
+      else fill(html, field);
+    }).catch(function (error) {
+      showErrors(root, { "": error.message });
+    });
+  }
 
   // Forget the pop-up; focus goes back to its element (``restore``), unless it is wanted elsewhere.
   function release(restore) {
@@ -205,6 +235,7 @@
     var values = { values: readValues(root) };
     values[isNode ? "node" : "link"] = id;
     var key = (isNode ? "node:" : "link:") + id;
+    root.setAttribute("data-applying", ""); // a redraw of this form still on its way is stale now
     var token = shown; // the pop-up this Apply came from
     RG.post("apply", values).then(function (result) {
       // A pop-up of the same item opened since is editing from the draft: this late answer is stale.
@@ -212,6 +243,7 @@
       var onScreen = root.isConnected; // else the user closed this pop-up
       clearErrors(root);
       if (!result.ok) {
+        root.removeAttribute("data-applying");
         showErrors(root, result.errors || {});
         return;
       }
@@ -230,6 +262,7 @@
       }
       if (onScreen) closeDialog();
     }).catch(function (error) {
+      root.removeAttribute("data-applying");
       showErrors(root, { "": error.message });
     });
   });
@@ -245,15 +278,20 @@
     var node = RG.state.graph.nodes.filter(function (n) { return n.id === id; })[0];
     var gone = RG.state.graph.links.filter(function (l) { return l.from.node === id || l.to.node === id; }).length;
     var name = (node && node.label) || id;
-    confirmRemove(button, "Remove “" + name + "”" + (gone ? " and its " + gone + " link" + (gone === 1 ? "" : "s") : "") + "?",
-      "Remove node", function () {
-        RG.update(function (graph) {
-          graph.nodes = graph.nodes.filter(function (n) { return n.id !== id; });
-          graph.links = graph.links.filter(function (l) { return l.from.node !== id && l.to.node !== id; });
-        });
-        RG.select(null);
-        current = null;
+    var remove = function () {
+      RG.update(function (graph) {
+        graph.nodes = graph.nodes.filter(function (n) { return n.id !== id; });
+        graph.links = graph.links.filter(function (l) { return l.from.node !== id && l.to.node !== id; });
       });
+      RG.select(null);
+      current = null;
+    };
+    if (RG.confirmRemove) { // the page decides what Remove asks (as for Delete on the canvas)
+      RG.confirmRemove([id], function () { remove(); closeDialog(); canvas.focus(); });
+      return;
+    }
+    confirmRemove(button, "Remove “" + name + "”" + (gone ? " and its " + gone + " link" + (gone === 1 ? "" : "s") : "") + "?",
+      "Remove node", remove);
   }
 
   function removeLink(id, button) {

@@ -127,6 +127,7 @@
 
   document.addEventListener("keydown", function (ev) {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== "z") return;
+    if (canvas.hasAttribute("data-rg-host-undo")) return; // the page keeps one undo history for everything it edits
     var t = ev.target;
     if (!(t === document.body || (t.closest && t.closest("#rg-canvas-card")))) return;
     if (t.closest && t.closest("input, textarea, select, dialog, [contenteditable]")) return;
