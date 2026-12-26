@@ -1,0 +1,54 @@
+{% load ui %}{% comment %}
+  "Needs you" (core.dashboard.needs): one line each for waiting applications, the open setup
+  wizard and the archive reminder, then the most urgent needed to-dos; the full list is below.
+{% endcomment %}
+<div class="dash-needs">
+  {% card title="Needs you" id="needs" heading=2 flush=True %}
+    {% card_pills %}{% if needs.needed %}<span class="pill warn">{{ needs.needed }} needed</span>{% endif %}{% endcard_pills %}
+    <ul class="dash-needs-list">
+      {% if applications_waiting %}
+        <li data-applications-waiting>
+          <a href="{% url 'tournament:applications' slug=tournament.slug %}">{{ applications_waiting }} volunteer application{{ applications_waiting|pluralize }} waiting</a>
+        </li>
+      {% elif decidable_requests %}
+        <li data-applications-waiting>
+          <a href="#decide">{{ decidable_requests|length }} volunteer application{{ decidable_requests|length|pluralize }} waiting</a>
+        </li>
+      {% endif %}
+      {% if wizard_open and not tournament.is_archived %}
+        <li id="wizard-banner">
+          <span><strong>Setup wizard incomplete</strong>: {{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (skipped steps count)</span>
+          <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="open">
+            <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
+          </form>
+        </li>
+      {% endif %}
+      {% if dates_in_past and not tournament.is_archived and "tournament.settings" in caps %}
+        {# The daily approval digest goes on until the tournament is archived. #}
+        <li data-archive-reminder>
+          <span>This tournament ended on {{ tournament.end_date|date:"j F Y" }}. Archive it to stop daily approval digests.</span>
+          <a class="btn btn-sm" href="{% url 'tournament:archive' slug=tournament.slug %}">Archive…</a>
+        </li>
+      {% endif %}
+      {% for row in needs.rows %}
+        <li data-needs-todo>
+          {% if row.item.url %}<a href="{{ row.item.url }}">{{ row.item.title }}</a>{% else %}<span>{{ row.item.title }}</span>{% endif %}
+          <span class="dash-needs-meta">
+            {% for code, name in row.item.tags %}<span class="pill mute" title="{{ name }}">{{ code }}</span>{% endfor %}
+            {% if row.due_text %}<span class="muted">{{ row.due_text }}</span>{% endif %}
+          </span>
+        </li>
+      {% endfor %}
+      {% if not needs.rows and not applications_waiting and not decidable_requests %}{% if not wizard_open or tournament.is_archived %}
+        {% if not dates_in_past or tournament.is_archived or "tournament.settings" not in caps %}
+          <li class="muted">Nothing needs you right now.</li>
+        {% endif %}
+      {% endif %}{% endif %}
+    </ul>
+    {% if todo_panel %}
+      <p class="dash-more"><a href="#todo-dashboard" data-open-todos>All {% if needs.open %}{{ needs.open }} {% endif %}to-do{{ needs.open|pluralize }}</a></p>
+    {% endif %}
+  {% endcard %}
+</div>

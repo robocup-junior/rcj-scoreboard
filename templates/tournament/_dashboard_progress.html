@@ -1,0 +1,28 @@
+{% load document_tags ui %}{% comment %}
+  The progress rings (core.dashboard.progress). Counts are as of the page load.
+{% endcomment %}
+<div class="dash-progress">
+  {% card title=progress_title id="progress" heading=2 flush=True %}
+    <p class="dash-note">Counts as of the last reload, {{ as_of|date:"D j M H:i T" }}.</p>
+    <ul class="dash-rings">
+      {% for ring in rings %}
+        <li>
+          <a class="dash-ring" href="{{ ring.url }}">
+            <svg viewBox="0 0 36 36" role="img" aria-label="{{ ring.done }}{% if ring.total is not None %} of {{ ring.total }}{% endif %}">
+              <circle class="dash-ring-track" cx="18" cy="18" r="15.9155"/>
+              {% if ring.total %}<circle class="dash-ring-arc{% if ring.complete %} is-complete{% endif %}" cx="18" cy="18" r="15.9155" stroke-dasharray="{{ ring.percent }} 100" transform="rotate(-90 18 18)"/>{% endif %}
+              {% if ring.total is None %}
+                <text class="dash-ring-done" x="18" y="20.5">{{ ring.done }}</text>
+              {% else %}
+                <text class="dash-ring-done" x="18" y="18.5">{{ ring.done }}</text>
+                <text class="dash-ring-total" x="18" y="25">of {{ ring.total }}</text>
+              {% endif %}
+            </svg>
+            <span class="dash-ring-label">{{ ring.label }}</span>
+            <span class="dash-ring-note">{{ ring.note }}{% if ring.deadline %} {% deadline_label ring.deadline.default_deadline ring.deadline tournament %}{% endif %}</span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endcard %}
+</div>

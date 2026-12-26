@@ -57,8 +57,9 @@ def _rescue(subleague="line"):
     }
 
 
-def _dashboard_url(tournament):
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+def _leagues_url(tournament):
+    """Choose leagues: the list hosts reorder, edit, delete and add leagues on."""
+    return reverse("tournament:league_select", kwargs={"slug": tournament.slug})
 
 
 def _create_url(tournament):
@@ -66,22 +67,22 @@ def _create_url(tournament):
 
 
 def _row_html(html, league):
-    """The dashboard row of ``league`` (up to the next row)."""
+    """The list row of ``league`` (up to the next row)."""
     return html.split(f'data-pk="{league.pk}"', 1)[1].split("data-pk=", 1)[0]
 
 
-# --- dashboard -------------------------------------------------------------
+# --- the list of leagues ---------------------------------------------------
 
 
 @pytest.mark.sweep
-def test_dashboard_lists_leagues_in_order_and_offers_controls_to_hosts(
+def test_choose_leagues_lists_leagues_in_order_with_their_controls(
     client_for, public_tournament, league
 ):
     tournament = public_tournament
-    dashboard = _dashboard_url(tournament)
+    leagues_url = _leagues_url(tournament)
     host = client_for("host")
     assert host.get(reverse("tournament:league_list", kwargs={"slug": tournament.slug})).url == (
-        dashboard
+        reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
     )
 
     TeamFactory(league=league)
@@ -89,19 +90,16 @@ def test_dashboard_lists_leagues_in_order_and_offers_controls_to_hosts(
     for abbrev, name, order in [("Z", "Zed", 1003), ("A", "Alpha", 1001), ("M", "Mid", 1002)]:
         LeagueFactory(tournament=tournament, abbrev=abbrev, name=name, order=order)
 
-    for role, manage in (("soccer.committee", False), ("host", True)):
-        page = client_for(role).get(dashboard).content.decode()
-        panel = page.split('id="leagues-card"', 1)[1].split("</section>", 1)[0]
-        assert _league_url("league_detail", league) in panel, role
-        for name in ("league_create", "league_select", "league_reorder"):
-            url = reverse(f"tournament:{name}", kwargs={"slug": tournament.slug})
-            assert (url in panel) is manage, (role, name)
-        assert (_league_url("league_edit", league) in panel) is manage, role
-        assert (_league_url("league_delete", free) in panel) is manage, role
-        assert panel.index("Alpha") < panel.index("Mid") < panel.index("Zed"), role
+    page = host.get(leagues_url).content.decode()
+    panel = page.split('id="your-leagues"', 1)[1].split("</section>", 1)[0]
+    for name in ("league_create", "league_reorder"):
+        assert reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}) in page, name
+    assert _league_url("league_detail", league) in panel
+    assert _league_url("league_edit", league) in panel
+    assert _league_url("league_delete", free) in panel
+    assert panel.index("Alpha") < panel.index("Mid") < panel.index("Zed")
 
     # Delete is off, with the reason, while a league has teams.
-    page = host.get(dashboard).content.decode()
     busy = _row_html(page, league)
     assert re.search(r"<button[^>]*disabled[^>]*>Delete</button>", busy)
     assert "In use: 1 team." in busy
@@ -252,7 +250,7 @@ def test_the_add_league_form_offers_standard_leagues_once(host_client, tournamen
     assert tournament.leagues.count() == 1
     # The page it was refused on saves the host's own league and returns to ``next``.
     assert 'type="hidden" name="template"' not in response.content.decode()
-    back = _dashboard_url(tournament)
+    back = _leagues_url(tournament)
     response = host_client.post(f"{create}?next={back}", _soccer(name="Junior Cup", abbrev="JC"))
     assert response["Location"] == back
     own = tournament.leagues.get(abbrev="JC")
@@ -304,7 +302,7 @@ def test_edit_a_league(host_client, league):
 
 def test_delete_a_league(host_client, league):
     tournament = league.tournament
-    back = _dashboard_url(tournament)
+    back = _leagues_url(tournament)
 
     # With teams it is refused.
     team = TeamFactory(league=league)

@@ -1,0 +1,26 @@
+{% load ui %}{% comment %}
+  One day of the tournament in hours (core.dashboard.schedule.day_view). Today's past hours fold.
+{% endcomment %}
+{% card title="Schedule" id="schedule" heading=2 flush=True %}
+  {% card_actions %}{% if "schedule.view" in caps %}<a class="btn btn-sm" href="{% url 'tournament:calendar' slug=tournament.slug %}">Open calendar</a>{% endif %}{% endcard_actions %}
+  <nav class="dash-days" aria-label="Tournament days">
+    {% for d in day_view.days %}
+      <a class="btn btn-sm{% if d.selected %} active{% endif %}" href="?day={{ d.date|date:'Y-m-d' }}#schedule"{% if d.selected %} aria-current="true"{% endif %}>{{ d.date|date:"D j M" }}{% if d.today %} · today{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <p class="dash-note">All times {{ tournament.timezone }} ({{ day_view.zone }}).</p>
+  {% if day_view.bands %}
+    <div class="dash-day" style="--dash-cols: {{ day_view.columns|length }}">
+      <div class="dash-hour dash-heads" aria-hidden="true"><span></span>{% for label in day_view.columns %}<span>{{ label }}</span>{% endfor %}</div>
+      {% if day_view.past %}
+        <details class="dash-past">
+          <summary>Earlier today, {{ day_view.past_hours }}</summary>
+          {% for band in day_view.past %}{% include "tournament/_dashboard_band.html" %}{% endfor %}
+        </details>
+      {% endif %}
+      {% for band in day_view.bands %}{% include "tournament/_dashboard_band.html" %}{% endfor %}
+    </div>
+  {% else %}
+    <p class="dash-empty">Nothing is published for {{ day_view.day|date:"D j M" }}.{% if "schedule.view" in caps %} <a href="{% url 'tournament:calendar' slug=tournament.slug %}">Open the calendar</a>.{% endif %}</p>
+  {% endif %}
+{% endcard %}

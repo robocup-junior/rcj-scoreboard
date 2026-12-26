@@ -19,6 +19,7 @@ from core.backups.health import current_health
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
 from core.changelog.loader import latest_release
+from core.dashboard.context import timeline_context
 from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
@@ -78,7 +79,6 @@ from core.teams.contact_retention import (
 from core.teams.contacts import linked_teams
 from core.views.application_panels import mark_rows
 from core.views.join import join_link_context
-from core.views.league import dashboard_leagues
 from core.views.venue_screen import share_links
 from core.views.volunteer_form import volunteer_link
 from core.web.crud import (
@@ -105,8 +105,6 @@ from core.web.saved_filters import (
 )
 from core.web.widgets import league_label
 
-#: How many upcoming calendar items the staff dashboard lists.
-NEXT_EVENTS = 5
 #: The League filter's row for the to-dos of the whole tournament.
 NO_LEAGUE = "none"
 
@@ -123,6 +121,8 @@ def todo_filter_spec(leagues) -> FilterSpec:
             "wide": lambda raw: raw if raw == "off" else None,
         },
         multi=frozenset({"league"}),
+        # The schedule's day tab stays through a change of the filter.
+        carry=("day",),
     )
 
 
@@ -238,17 +238,8 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         ctx["todo_panel"], ctx["todo_filter"] = (
-            self._todo_panel() if self.has_staff_role else (None, None)
+            self._todo_panel() if self.has_staff_role or not public_view else (None, None)
         )
-        if not public_view:
-            manage = (
-                not self.tournament.is_archived
-                and Cap.TOURNAMENT_LEAGUES_MANAGE in self.staff.caps()
-            )
-            ctx["manage_leagues"] = manage
-            ctx["leagues"] = dashboard_leagues(self.tournament, manage=manage)
-            ctx["next_events"], ctx["events_more"] = self._next_events()
-            ctx["team_total"] = sum(league.team_count for league in ctx["leagues"])
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -287,18 +278,28 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         # VA-03: someone who already holds a role has no use for "Request to volunteer".
         ctx["can_request_to_volunteer"] = not self.staff.has_role
         ctx["notify"] = self.staff_notify_toggle()
+        if not public_view:
+            todo_ctx, todos = self._todos
+            ctx["league_total"] = len(todo_ctx.leagues)
+            ctx["team_total"] = sum(todo_ctx.team_counts.values())
+            # The volunteer to-dos the box's applications line already counts.
+            said_above = ()
+            if ctx.get("applications_waiting"):
+                said_above = ("applications", "held", "changes")
+            elif ctx.get("decidable_requests"):
+                said_above = ("applications", "held")
+            ctx.update(
+                timeline_context(
+                    self.tournament,
+                    request=self.request,
+                    staff=self.staff,
+                    todo_ctx=todo_ctx,
+                    todos=todos,
+                    said_above=said_above,
+                    wizard_line=bool(ctx.get("wizard_open")),
+                )
+            )
         return ctx
-
-    def _next_events(self):
-        """The next published calendar items that have not ended (``NEXT_EVENTS`` of them), and
-        how many more there are."""
-        from core.team_events.display import public_events
-
-        now = timezone.now()
-        coming = [event for event in public_events(self.tournament) if event.ends_at > now]
-        # The published times replace the draft times used to order the query.
-        coming.sort(key=lambda event: (event.starts_at, event.pk))
-        return coming[:NEXT_EVENTS], max(len(coming) - NEXT_EVENTS, 0)
 
     def _public_context(self):
         """The hero's status and sport chips, and the league cards with their public page."""
@@ -373,13 +374,16 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         (``?todo=volunteers``) shows every volunteer to-do, whatever the League filter and the
         switch say.
 
-        The list leaves the dashboard when every item is done and no filter is on.
+        The list leaves the dashboard when every item is done and no filter is on. It is folded
+        unless a filter is on: "Needs you" above it names what is urgent.
         """
         todo_ctx = TodoContext.load(self.tournament, staff=self.staff, user=self.request.user)
         started = todo_ctx.now >= todo_ctx.event_start
         grouped = tournament_todo(self.tournament, staff=self.staff, ctx=todo_ctx)
         items = [item for league_items in grouped.values() for item in league_items]
         visible = visible_items(items, self.staff)
+        # The timeline reads the unfiltered list and what was loaded for it.
+        self._todos = todo_ctx, visible
         tagged = {pk for item in visible for pk in item.league_ids}
         offered = [
             league
@@ -447,8 +451,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         )
         if (panel.empty or panel.all_done) and not state.values:
             return None, todo_filter
-        # The card is open while something is needed from the viewer or a filter is on.
-        todo_filter["collapsed"] = not panel.needed_count and not state.values
+        todo_filter["collapsed"] = not state.values
         return panel, todo_filter
 
     def staff_notify_toggle(self):
