@@ -41,7 +41,8 @@ so the ZIP does not hold them:
   marked as a conflict of interest has its conflict time and reason; a
   review whose reviewer was unassigned has its unassigned time, and an
   interview score whose interviewer is no longer assigned has unassigned
-  set to true. Neither counts toward results. It omits drafts, scores and
+  set to true. Neither counts toward results. For a signed Rescue run it has
+  the captain's answer and comment, not the signature. It omits drafts, scores and
   reviews not yet submitted, account and contact details, other uploaded
   files and access tokens.
 
