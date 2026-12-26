@@ -3,6 +3,7 @@
 ## 2026-12-24
 
 ### Added
+- **Navigation** Press Ctrl K (⌘K on a Mac) to jump to any page, match, run, team or person, and check volunteers in. It replaces the Jump to box.
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.
 - **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.

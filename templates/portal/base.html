@@ -6,7 +6,6 @@
 {% block nav_toggle %}{% endblock %}
 {% block sidebar %}{% endblock %}
 {% block topbar_crumbs %}{% endblock %}
-{% block topbar_jump %}{% endblock %}
 {% block topbar_extra %}{% endblock %}
 
 {% block title %}{% block portal_title %}{% endblock %}{{ team.name }} · Team Portal{% endblock %}
@@ -21,9 +20,10 @@
       <h1>{{ team.name }}</h1>
       <p>{{ team.league.name }}</p>
     </div>
-    {% if not view_as_team %}<a class="btn btn-outline-secondary" href="{% url 'core:home' %}">← Your teams</a>{% endif %}
+    {% if not view_as_team %}<a class="btn btn-outline-secondary" href="{% url 'core:home' %}" data-jump-page="Your teams">← Your teams</a>{% endif %}
   </header>
-  {% page_tabs tabs label="Team portal" %}
+  {# The Ctrl K overlay lists these links: the portal has no sidebar. #}
+  <div data-jump-pages="{{ team.name }}">{% page_tabs tabs label="Team portal" %}</div>
   {% block portal_content %}{% endblock %}
 </div>
 {% endblock %}

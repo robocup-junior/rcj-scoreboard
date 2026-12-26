@@ -64,26 +64,7 @@
         {% endblock %}
 
         {% if request.user.is_authenticated %}
-          {% block topbar_jump %}
-            {% if nav_show_results_desk or nav_jump_runs %}
-              {% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug as jump_url %}
-              <form class="kbar" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
-                    action="{{ jump_url }}"
-                    {% if nav_show_results_desk and nav_jump_runs %}data-popup-url="{{ jump_url }}?popup=1&amp;code=__CODE__" data-jump-target="{{ nav_jump_target }}"
-                    {% elif nav_show_results_desk %}data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}"{% endif %}>
-                {# A POST-rendered page's URL may be POST-only; a miss then falls back to the grid. #}
-                {% if request.method == "GET" %}
-                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                {% endif %}
-                <span class="kbar-prefix" aria-hidden="true">Jump to</span>
-                <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
-                       aria-label="{{ nav_jump_target|capfirst }} number{% if nav_jump_runs %} or code{% endif %}" required data-kbar-input>
-                {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
-                <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
-                <button type="submit">Go</button>
-              </form>
-            {% endif %}
-          {% endblock %}
+          {% include "_jump_button.html" %}
           {# The full email, so a shared device shows which account is signed in (#243). #}
           {# The title names the account when the email is truncated or hidden (narrow bar). #}
           <div class="topbar-account" title="{{ request.user.email }}">
@@ -108,17 +89,8 @@
       {% block sidebar %}
       {% if request.user.is_authenticated and not nav_hide_sidebar %}
         <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="Primary navigation">
-          {% if nav_jump_runs %}
-            {# The top bar has no room for Jump to on phones. #}
-            <form class="kbar side-jump" role="search" aria-label="Jump to {{ nav_jump_target }}" method="get"
-                  action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
-              {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
-              <span class="kbar-prefix" aria-hidden="true">Jump to</span>
-              <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
-                     aria-label="{{ nav_jump_target|capfirst }} number or code" required>
-              <button type="submit">Go</button>
-            </form>
-          {% endif %}
+          {# The top bar has no room for its button on phones. #}
+          {% include "_jump_button.html" with side=True %}
           <div class="side-scroll">
             {% include "_sidebar.html" %}
           </div>
@@ -174,7 +146,7 @@
     <script src="{% static 'js/rcj.js' %}" defer></script>
     <script src="{% static 'js/scroll-keep.js' %}" defer></script>
     {% if nav_show_results_desk %}
-      {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
+      {# The match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
       {# home score, away score, Save; the close button comes last in the DOM. #}
       <dialog id="match-popup" class="match-popup" aria-labelledby="match-popup-title">
         <h2 id="match-popup-title" class="match-popup-title" tabindex="-1">Match</h2>
@@ -197,6 +169,9 @@
     <script src="{% static 'js/confirm_forms.js' %}" defer></script>
     <script src="{% static 'js/copy_link.js' %}" defer></script>
     <script src="{% static 'js/kbar.js' %}" defer></script>
+    {% if request.user.is_authenticated %}
+      <script src="{% static 'js/jump_overlay.js' %}" defer></script>
+    {% endif %}
     <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/deadline_local.js' %}" defer></script>
     <script src="{% static 'js/error_summary.js' %}" defer></script>
@@ -212,6 +187,7 @@
     <script src="{% static 'js/people.js' %}" defer></script>
     <script src="{% static 'js/popover_details.js' %}" defer></script>
     <script src="{% static 'js/role_mark.js' %}" defer></script>
+    {% if request.user.is_authenticated %}{% include "_jump.html" %}{% endif %}
     {% include "_dialog.html" %}
   </body>
 </html>

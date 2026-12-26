@@ -1,21 +1,19 @@
-"""Results entry: the jump-to-match resolver and the top-bar Jump box."""
+"""Results entry: the jump-to-match resolver behind the results page's own field."""
 
 import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory
-from core.web.nav import jump_target
 from soccer.tests.factories import MatchFactory
 from soccer.tests.match_results_entry_helpers import _edit_url, _entry_row_url, _grid_url
 from soccer.tests.match_results_entry_helpers import match as match
 from tests.facets import cases, facet
-from tests.helpers import get_home
 
 pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
 
 
-# Top-bar "Jump to…" box: a GET to the same resolver the grid's jump field POSTs to.
+# A GET to the resolver the grid's field POSTs to (old links).
 
 
 def _jump_url(tournament):
@@ -84,108 +82,11 @@ def facet_jump_number_with_no_match_says_so(scorer_client, tournament, stage):
     assert _message_texts(response) == ["There is no match 99 in this tournament."]
 
 
-def _topbar_of(response):
-    return _topbar_of_content(response.content.decode())
-
-
-def _topbar_of_content(content):
-    return content.split('<header class="topbar">', 1)[1].split("</header>", 1)[0]
-
-
-def _topbar(client, url):
-    return _topbar_of(client.get(url))
-
-
-def facet_topbar_jump_form_for_scorers_in_a_tournament(scorer_client, tournament):
-    dashboard = f"/t/{tournament.slug}/"
-    topbar = _topbar(scorer_client, dashboard)
-
-    assert f'action="{_jump_url(tournament)}"' in topbar
-    assert 'method="get"' in topbar
-    assert 'name="code"' in topbar
-    assert f'name="next" value="{dashboard}"' in topbar
-    assert 'aria-label="Match number"' in topbar
-    assert "coming soon" not in topbar
-
-
-def facet_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament, league):
-    # A page re-rendered by a POST may sit on a POST-only URL; a miss goes to the grid.
-    url = reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
-    response = host_client.post(url, {"group": "", "count": ""})  # nothing to add: shown again
-    topbar = _topbar_of(response)
-
-    assert response.status_code == 400
-    assert f'action="{_jump_url(tournament)}"' in topbar
-    assert 'name="next"' not in topbar
-
-
-def facet_topbar_jump_hidden_outside_a_tournament(scorer_client, tournament):
-    topbar = _topbar_of(get_home(scorer_client))
-
-    assert "kbar" not in topbar
-    assert "Jump to" not in topbar
-
-
-# ``viewer`` exercises the scorer gate; ``anon`` is a sanity check (never saw the box).
-def facet_topbar_jump_hidden_for_non_scorers(client_for, public_tournament, role):
-    topbar = _topbar(client_for(role), f"/t/{public_tournament.slug}/")
-
-    assert "kbar" not in topbar
-    assert _jump_url(public_tournament) not in topbar
-
-
-def facet_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
-    scorer_client, tournament
-):
-    # The top-bar box is hidden on phones, so the page keeps its own field. Both open the popup.
-    topbar = _topbar(scorer_client, _grid_url(tournament))
+def facet_grid_keeps_its_own_field_and_it_opens_the_popup(scorer_client, tournament):
     content = scorer_client.get(_grid_url(tournament)).content.decode()
 
-    assert "kbar" in topbar
-    assert "data-kbar-input" in topbar
-    template = _entry_row_url(tournament, "__CODE__")
-    assert f'data-popup-url="{template}"' in topbar
-    assert content.count(f'data-popup-url="{template}"') == 2  # top-bar box + in-page field
+    assert f'data-popup-url="{_entry_row_url(tournament, "__CODE__")}"' in content
     assert 'id="mre-jump-code"' in content
-
-
-def facet_jump_opens_the_judge_screen_for_the_run_type(host_client, tournament, kind):
-    from rescue.tests.factories import RescueRunFactory
-    from rescue.tests.views_helpers import _judge_url, _run_stage
-
-    stage = _run_stage(tournament, stage_type=kind)
-    run = RescueRunFactory(stage=stage, **({"map": None} if kind == "simulation" else {}))
-    response = _jump(host_client, tournament, code=f"#{run.number}")
-    assert response["Location"] == _judge_url(stage, run)
-
-
-@pytest.mark.parametrize(
-    ("matches", "runs", "target"),
-    [(True, False, "match"), (False, True, "run"), (True, True, "match or run")],
-)
-def test_the_jump_box_names_what_it_finds(matches, runs, target):
-    assert jump_target(matches=matches, runs=runs) == target
-
-
-def facet_judge_can_only_jump_to_their_own_runs(client, tournament, stage, field):
-    from rescue.models import RunPerson
-    from rescue.tests.factories import RescueRunFactory
-    from rescue.tests.views_helpers import _judge_url, _run_stage, _staff
-
-    judge = _staff(tournament, "rescue.judge")
-    rescue = _run_stage(tournament)
-    seated, other = RescueRunFactory.create_batch(2, stage=rescue)
-    RunPerson.objects.create(run=seated, user=judge)
-    match = MatchFactory(stage=stage)
-    client.force_login(judge)
-
-    def jump_to(run):
-        return _jump(client, tournament, code=str(getattr(run, field)).lower())["Location"]
-
-    assert jump_to(seated) == _judge_url(rescue, seated)
-    dashboard = reverse("tournament:dashboard", args=[tournament.slug])
-    assert jump_to(other) == dashboard
-    assert _jump(client, tournament, code=match.number)["Location"] == dashboard
 
 
 @pytest.mark.django_db
@@ -225,36 +126,7 @@ def test_scenarios(request, tournament):
         facet_jump_number_with_no_match_says_so(
             scorer_client=get("scorer_client"), tournament=tournament, stage=get("stage")
         )
-    with facet(request, tournament) as get:  # topbar_jump_form_for_scorers_in_a_tournament
-        facet_topbar_jump_form_for_scorers_in_a_tournament(
+    with facet(request, tournament) as get:  # grid_keeps_its_own_field_and_it_opens_the_popup
+        facet_grid_keeps_its_own_field_and_it_opens_the_popup(
             scorer_client=get("scorer_client"), tournament=tournament
         )
-    with facet(request, tournament) as get:  # topbar_jump_skips_next_on_a_post_rendered_page
-        facet_topbar_jump_skips_next_on_a_post_rendered_page(
-            host_client=get("host_client"), tournament=tournament, league=get("league")
-        )
-    with facet(request, tournament) as get:  # topbar_jump_hidden_outside_a_tournament
-        facet_topbar_jump_hidden_outside_a_tournament(
-            scorer_client=get("scorer_client"), tournament=tournament
-        )
-    for p0 in cases("role", ["viewer", "anon"]):
-        with facet(request, tournament) as get:  # topbar_jump_hidden_for_non_scorers
-            facet_topbar_jump_hidden_for_non_scorers(
-                client_for=get("client_for"), public_tournament=get("public_tournament"), **p0
-            )
-    with facet(
-        request, tournament
-    ) as get:  # grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup
-        facet_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
-            scorer_client=get("scorer_client"), tournament=tournament
-        )
-    for p0 in cases("kind", ["line", "maze", "simulation"]):
-        with facet(request, tournament) as get:  # jump_opens_the_judge_screen_for_the_run_type
-            facet_jump_opens_the_judge_screen_for_the_run_type(
-                host_client=get("host_client"), tournament=tournament, **p0
-            )
-    for p0 in cases("field", ["number", "code"]):
-        with facet(request, tournament) as get:  # judge_can_only_jump_to_their_own_runs
-            facet_judge_can_only_jump_to_their_own_runs(
-                client=get("client"), tournament=tournament, stage=get("stage"), **p0
-            )

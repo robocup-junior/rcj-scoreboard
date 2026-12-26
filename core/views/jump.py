@@ -1,52 +1,74 @@
-"""The top-bar number and code lookup shared by soccer results and Rescue judging."""
+"""The Ctrl K overlay's data (``core.web.jump_search``) and the results grid's number lookup."""
+
+import json
 
 from django.contrib import messages
-from django.db.models import Q
-from django.http import Http404, JsonResponse
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_variables
 from django.views.generic import View
 
-from core.mixins import RoleRequiredMixin
-from core.people.seats import JUDGE
+from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin
 from core.roles import Cap, Sport
-from core.scopes import leagues_for
-from core.web.nav import jump_target, safe_next_url
-from rescue.judge.schedule import judge_url
-from rescue.models import RUN_STAGE_TYPES, RescueRun
-from soccer.match_numbers import find_match, parse_number
+from core.web import jump_search
+from core.web.nav import safe_next_url
+from soccer.match_numbers import find_match
+
+
+def _private_json(data):
+    response = JsonResponse(data)
+    # Names of people, many of them minors: nothing keeps a copy.
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _body(request) -> dict:
+    try:
+        data = json.loads(request.body)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+class JumpStateView(LoginRequiredMixin, View):
+    """GET: what the overlay lists before the user types (``?t=`` the tournament the page is
+    in). POST: a place the user went to, for the account's recent places."""
+
+    def get(self, request):
+        state = jump_search.open_state(
+            request, request.GET.get("t"), with_sidebar=bool(request.GET.get("nav"))
+        )
+        return _private_json(state)
+
+    def post(self, request):
+        jump_search.record(request, _body(request))
+        return HttpResponse(status=204)
+
+
+class JumpSearchView(LoginRequiredVisibleMixin, View):
+    """Matches, runs, teams and people of the tournament. A POST, so the typed text (a name)
+    stays out of access logs; it writes nothing."""
+
+    allow_when_archived = True
+
+    # Keeps the name out of an error report's local variables, here and in every call below.
+    @method_decorator(sensitive_variables())
+    def post(self, request, **kwargs):
+        q = _body(request).get("q")
+        q = q.strip() if isinstance(q, str) else ""
+        items = jump_search.search(request, self.tournament, q) if 0 < len(q) <= 100 else []
+        return _private_json({"results": items})
 
 
 class JumpView(RoleRequiredMixin, View):
-    """Keep the original soccer URL for bookmarks and the results grid's POST."""
+    """The results grid's "Enter result for match #" (and old links to it): soccer only."""
 
     allow_when_archived = True  # Lookup and redirect only.
 
     def has_required_role(self, user, tournament):
-        self.soccer = Cap.RESULTS_ENTER in self.staff.caps(sport=Sport.SOCCER)
-        self.rescue = Cap.RESULTS_ENTER in self.staff.caps(sport=Sport.RESCUE)
-        self.judge = JUDGE in self.staff.grants
-        return self.soccer or self.rescue or self.judge
-
-    def _run_url(self, ref):
-        runs = RescueRun.objects.filter(
-            tournament=self.tournament,
-            stage__stage_type__in=RUN_STAGE_TYPES,
-        ).select_related("stage__league")
-        number = parse_number(ref)
-        runs = runs.filter(number=number) if number is not None else runs.filter(code__iexact=ref)
-        # Like JudgeRunViewBase: results access in the run's league, or (with the judge role)
-        # a seat on the run. Anything else is "no run", not the judge page's 403.
-        allowed = Q(
-            stage__league__in=leagues_for(
-                self.request.user, self.tournament, Cap.RESULTS_ENTER, Sport.RESCUE
-            )
-        )
-        if self.judge:
-            allowed |= Q(people__user=self.request.user, people__role=JUDGE)
-        run = runs.filter(allowed).distinct().first()
-        if not run:
-            return None
-        return judge_url(run)
+        return Cap.RESULTS_ENTER in self.staff.caps(sport=Sport.SOCCER)
 
     def get(self, request, *args, **kwargs):
         return self._jump(request, request.GET)
@@ -56,24 +78,11 @@ class JumpView(RoleRequiredMixin, View):
 
     def _jump(self, request, params):
         ref = (params.get("number") or params.get("code") or "").strip()
-        popup = params.get("popup") == "1"
-        if ref and (self.rescue or self.judge) and (url := self._run_url(ref)):
-            return JsonResponse({"run": url}) if popup else redirect(url)
-        if self.soccer and ref:
-            match = find_match(self.tournament, ref)
-            if match and match.number is not None:
-                if popup:
-                    return redirect(self.url("soccer:match_entry_row", ref=match.number))
-                return redirect(self.url("soccer:match_edit", number=match.number))
-        if popup:
-            raise Http404
-        runs = (self.rescue or self.judge) and (
-            not self.soccer or self.tournament.leagues.filter(league_type=Sport.RESCUE).exists()
-        )
-        kind = jump_target(matches=self.soccer, runs=runs)
-        if not ref:
-            messages.error(request, f"Enter a {kind} number.")
+        match = find_match(self.tournament, ref) if ref else None
+        if match and match.number is not None:
+            return redirect(self.url("soccer:match_edit", number=match.number))
+        if ref:
+            messages.error(request, f"There is no match {ref} in this tournament.")
         else:
-            messages.error(request, f"There is no {kind} {ref} in this tournament.")
-        fallback = "soccer:results_entry" if self.soccer else "tournament:dashboard"
-        return redirect(safe_next_url(request) or self.url(fallback))
+            messages.error(request, "Enter a match number.")
+        return redirect(safe_next_url(request) or self.url("soccer:results_entry"))

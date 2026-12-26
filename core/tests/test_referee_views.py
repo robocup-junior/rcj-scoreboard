@@ -139,7 +139,7 @@ def test_the_referee_pages_for_staff(host_client, tour, referee, window, rated):
     assert f"?by=people&amp;referee={referee.pk}" in page
     assert "Add a window" not in page and "availability/new" not in page
     assert 'value="None"' not in page
-    # Below the top bar, whose match-code jump always carries its own ``next``.
+    # Below the top bar.
     assert 'name="next"' not in page.split("</header>", 1)[1]
     assert 'name="first_name"' in page  # the person's own form is the page
     assert "data-referee-card" in page  # with the Referee card in it
