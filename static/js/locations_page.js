@@ -35,50 +35,19 @@
 
   const off = (node, hidden) => { node.hidden = hidden; };
 
-  /* Tick ``ticked`` in a group's leagues drop-down and name them on its button. */
-  function setLeagues(fs, ticked) {
-    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.checked = ticked.includes(box.value);
-    const list = fs.querySelector('[data-picklist]');
-    if (list && list.picklist) list.picklist.set(ticked);
-    leagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
-  }
-
-  /* The Type pick list (one per group, [data-loc-type]; only the group's own is shown and sent)
-     and the leagues drop-down follow the group. */
   const typeValue = () => (el.typeRow.querySelector('[data-loc-type]:not([hidden]) input[type="radio"]:checked') || {}).value || '';
   function setGroup(group, type, picked, writable) {
-    const typed = TYPED.includes(group);
-    off(el.typeRow, !typed);
-    for (const box of $$('[data-loc-type]')) {
-      const mine = box.dataset.locType === group;
-      const radios = [...box.querySelectorAll('input[type="radio"]')];
-      box.hidden = !mine;
-      for (const r of radios) r.disabled = !mine || !writable;
-      if (!mine || !radios.length) continue;
-      const want = type && radios.some((r) => r.value === type) ? type : radios[0].value;
-      for (const r of radios) r.checked = r.value === want;
-      const list = box.querySelector('[data-picklist]');
-      if (list && list.picklist) list.picklist.refresh();
-    }
-    for (const fs of $$('[data-loc-leagues]')) {
-      const mine = fs.dataset.locLeagues === group;
-      fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
-      if (!mine) continue;
-      const allowed = new Set((DATA.writableLeagues[group] || []).map(String));
-      for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.disabled = !writable || !allowed.has(box.value);
-      setLeagues(fs, (picked || []).map(String));
-    }
-    $$('[data-loc-typed-only]').forEach((n) => off(n, !typed));
-    $$('[data-loc-soccer-only]').forEach((n) => off(n, group !== 'soccer'));
+    leagues.setGroup({
+      root: card, typeRow: el.typeRow, group, type, picked, writable,
+      writableLeagues: DATA.writableLeagues, typedGroups: TYPED,
+    });
   }
 
   /* Reset: the leagues set to the chosen soccer type ("Other" ticks none), as the old field form
      did (LF-05). */
   function tickTypeLeagues() {
     if ((LOC[el.pk.value] || {}).group !== 'soccer') return;
-    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);
-    const fs = form.querySelector('[data-loc-leagues="soccer"]');
-    setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
+    leagues.tickSoccerLeagues(form.querySelector('[data-loc-leagues="soccer"]'), DATA.leagueTypes, typeValue());
   }
 
   function showError(text) { el.error.textContent = text || ''; el.error.hidden = !text; }

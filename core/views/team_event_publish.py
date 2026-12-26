@@ -7,8 +7,9 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.concurrency import Stale, check_token, check_tokens
+from core.ids import parse_pk
 from core.models import TeamEvent
 from core.roles import Cap
 from core.team_events.display import scope_q
@@ -20,7 +21,7 @@ from core.team_events.writes import (
     location_warning,
     publish_events,
 )
-from core.views.team_event import _archived, _EventAccessMixin, _EventObjectMixin
+from core.views.team_event import _EventAccessMixin, _EventObjectMixin
 
 
 class TeamEventPublishView(_EventAccessMixin, View):
@@ -36,11 +37,12 @@ class TeamEventPublishView(_EventAccessMixin, View):
         events = self.event_queryset()
         data = self.request.GET if self.request.method != "POST" else self.request.POST
         series, league, one = data.get("series"), data.get("league"), data.get("event")
-        if one and one.isdigit():  # the edit screen's "Publish the change"
-            events = events.filter(pk=int(one))
+        if (one_pk := parse_pk(one)) is not None:  # the edit screen's "Publish the change"
+            events = events.filter(pk=one_pk)
         if series:
             events = events.filter(series=series)
-        league_row = self.tournament.leagues.filter(pk=league).first() if league else None
+        league_pk = parse_pk(league)
+        league_row = self.tournament.leagues.filter(pk=league_pk).first() if league_pk else None
         if league_row is not None:
             events = events.filter(scope_q(league=league_row)).distinct()
         # Publishing in bulk stays with the caller's own leagues (``may_publish``).
@@ -145,8 +147,6 @@ class TeamEventPublishView(_EventAccessMixin, View):
                     )
         except Stale as exc:
             return self.plain_page(request, status=409, error=str(exc))
-        except TournamentArchived as exc:
-            return _archived(request, exc)
         except TeamEventError as exc:
             return self.plain_page(request, status=400, error=" ".join(exc.errors))
         text = f"Published {len(changed)} calendar item(s) and {match_result.changed if match_result else 0} match(es)."
@@ -177,8 +177,6 @@ class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
         except Stale as exc:
             messages.error(request, str(exc))
             return page
-        except TournamentArchived as exc:
-            return _archived(request, exc)
         if done:
             messages.success(
                 request,

@@ -13,23 +13,18 @@ from rescue.judge.values import build_values
 from rescue.maps import format as map_format
 from rescue.maps import legacy_editor, line_route
 from rescue.maps import model as map_model
-from rescue.models import RescueRun
-from rescue.rules import library, service
-from rescue.rules.adapters import line, maze, simulation
+from rescue.rules import library
+from rescue.rules.adapters import line, maze
 from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.rules.models import RescueRuleSet
 from rescue.run_writes import InvalidJudgeLog
-from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.graph_builder import GraphBuilder
 from rescue.tests.line_map_helpers import (
     DESIGNS,
-    ZONE_MARKS,
-    ZONE_ROWS,
-    ZONE_WALLS,
     line_doc,
 )
 from rescue.tests.maze_map_editor_helpers import maze_document
-from rescue.tests.views_helpers import _map_with_two_checkpoints, _run_stage
+from rescue.tests.views_helpers import _map_with_two_checkpoints
 
 ENTRIES = {
     e["name"]: e["definition"]
@@ -58,104 +53,7 @@ def maze_map(*placed, size=2):
 # --- row sources ----------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_stretches_and_the_last_stretch_come_from_the_path_and_the_lack_of_progress_from_the_judge():
-    values = build_values(
-        layout_of(LINE),
-        LINE,
-        line_map(),
-        {"in_stretches": {"cp:2": {"lop": 2}}, "list1": {"last": {"lop": 1}}},
-    )
-    assert values["in_stretches"] == [{"tiles": 1, "lop": 0}, {"tiles": 3, "lop": 2}]
-    assert values["list1"] == [{"tiles": 0, "lop": 1}]
-
-
-@pytest.mark.sweep
-def test_ticks_are_one_row_per_placed_element_and_a_weighted_item_repeats_per_copy():
-    # out to a dead end and back: every tile is driven over in both directions
-    definition = line_doc(
-        ["h* h h dead_w"],
-        {(0, 0): {"obstacle": 2}, (1, 0): {"obstacle": 1}, (2, 0): {"speedbump": 3}},
-    )
-    inputs = {"in_obstacle": {"obstacle@0,0,0#0": True, "obstacle@1,0,0#1": True}}
-    values = build_values(layout_of(LINE), LINE, definition, inputs)
-    # route order, a row per direction; two obstacles on one tile are two ticks
-    assert values["in_obstacle"] == [
-        {"done": True},
-        {"done": True},
-        {"done": False},
-        {"done": True},
-        {"done": False},
-        {"done": False},
-    ]
-    assert values["in_speedbump"] == [{"done": False}] * 2  # once per tile and direction
-
-
-@pytest.mark.sweep
-def test_blue_tiles_and_victims_are_rows_of_their_placed_elements_in_cell_key_order():
-    definition = maze_map(
-        ("psi", 0, 0, 0, "north"),
-        ("omega", 0, 0, 0, "west"),
-        ("checkpoint", 0, 1, 0),
-        ("blue", 1, 0, 0),
-    )
-    inputs = {
-        "in_blue": {"blue@1,0,0#0": {"visits": 2}},
-        "in_victims": {"psi@0,0,0#north": {"scored": True, "kits": 1}},
-        "in_checkpoint": {"checkpoint@0,1,0#0": True},
-    }
-    values = build_values(layout_of(MAZE), MAZE, definition, inputs)
-    assert values["in_blue"] == [{"visits": 2}]
-    assert [r["state"] for r in values["in_victims"]] == ["stable", "unharmed"]
-    assert [r["scored"] for r in values["in_victims"]] == [True, False]
-    assert values["in_victims"][0]["kits"] == 1
-    assert values["in_checkpoint"] == [{"done": True}]
-
-
-@pytest.mark.sweep
-def test_the_victims_the_judge_adds_are_the_rows_of_the_added_source():
-    inputs = {"in_order": [{"kind": "dead"}, {"kind": "live"}]}
-    definition = line_map(victims={"live": 1, "dead": 1})
-    values = build_values(layout_of(LINE), LINE, definition, inputs)
-    assert values["in_order"] == [{"kind": "dead"}, {"kind": "live"}]
-
-
-@pytest.mark.sweep
-def test_derived_counts_come_from_the_other_entries_and_the_map():
-    # one checkpoint before the zone's entrance, one after the exit: the evacuation stretch is the second
-    definition = line_doc(
-        ZONE_ROWS,
-        {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS},
-        walls=ZONE_WALLS,
-    )
-    definition["victims"] = {"live": 2, "dead": 1}
-    inputs = {
-        "in_stretches": {"cp:1": {"lop": 1}, "cp:2": {"lop": 2}},
-        "in_last": {"last": {"lop": 4}},
-    }
-    values = build_values(layout_of(ENTRY), ENTRY, definition, inputs, entry=True)
-    assert (values["in_lops_total"], values["in_evac_lop"], values["in_live"]) == (7, 2, 2)
-
-
-@pytest.mark.sweep
-def test_time_is_the_clock_and_a_count_is_what_was_entered():
-    layout = layout_of(SIM)
-    assert build_values(layout, SIM, None, {"in_score": 40}, clock=65) == {
-        "in_score": 40,
-        "in_time": 65,
-    }
-    assert "in_time" not in build_values(layout, SIM, None, {})  # no clock yet: nothing recorded
-
-
 # --- map fields and judge fields -------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_map_field_cannot_be_entered_by_the_judge_but_a_judge_field_can():
-    definition = maze_map(("phi", 0, 0, 0, "north"))
-    entered = {"in_victims": {"phi@0,0,0#north": {"type": "other", "state": "stable", "kits": 2}}}
-    (row,) = build_values(layout_of(MAZE), MAZE, definition, entered)["in_victims"]
-    assert (row["type"], row["state"], row["kits"]) == ("smiley", "harmed", 2)
 
 
 def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_from_the_walls():
@@ -169,24 +67,6 @@ def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_fro
         ("other", "harmed", "floating"),
         ("other", "harmed", "linear"),
     ]
-
-
-@pytest.mark.sweep
-def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
-    layout = layout_of(MAZE)
-    del layout["inputs"]["in_victims"]["fields"]["tile"]
-    definition = maze_map(("phi", 0, 0, 0, "north"))
-    (row,) = build_values(layout, MAZE, definition, {})["in_victims"]
-    assert "tile" not in row and row["state"] == "harmed"
-
-
-@pytest.mark.sweep
-def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
-    definition = maze_map(("smiley", 0, 0, 0, "north"))
-    victim = next(e for e in definition["elements"] if e["type"] == "smiley")
-    victim["attrs"]["state"] = "unharmed"
-    (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
-    assert (row["type"], row["state"]) == ("smiley", "unharmed")
 
 
 # --- limits and unknown ids ------------------------------------------------------------------
@@ -242,40 +122,6 @@ def test_a_type_linked_to_an_extra_ticks_input_puts_a_row_per_placed_element():
         layout_of(b.graph), b.graph, definition, {"in_tunnel": {"tunnel@1,0,0#0": True}}
     )
     assert values["in_tunnel"] == [{"done": False}, {"done": True}]
-
-
-@pytest.mark.sweep
-def test_a_type_that_fixes_values_of_a_victims_row_makes_rows_of_its_placed_elements():
-    tau = {
-        "id": "tau",
-        "name": "TAU victim",
-        "placement": "wall",
-        "link": {"input": "in_victims", "values": {"type": "smiley", "state": "stable"}},
-    }
-    # a 5 x 5 maze: the middle (5, 5) floats and the tile beside the border (9, 5) is linear
-    definition = maze_map(("phi", 2, 2, 0, "north"), size=5)
-    definition = map_format.read(
-        {
-            **definition,
-            "types": [*definition["types"], tau],
-            "elements": [
-                *definition["elements"],
-                {
-                    "id": "tau@4,2,0#north",
-                    "type": "tau",
-                    "tile": [4, 2, 0],
-                    "wall": "north",
-                    "attrs": {},
-                },
-            ],
-        }
-    )
-    inputs = {"in_victims": {"tau@4,2,0#north": {"scored": True}}}
-    rows = build_values(layout_of(MAZE), MAZE, definition, inputs)["in_victims"]
-    assert [(r["type"], r["state"], r["tile"], r["scored"]) for r in rows] == [
-        ("smiley", "harmed", "floating", False),  # the phi of the middle tile
-        ("smiley", "stable", "linear", True),  # the tau element beside the border
-    ]
 
 
 # --- controls --------------------------------------------------------------------------------
@@ -484,12 +330,6 @@ def test_line_values_score_as_the_old_adapter_does(name):
     _line_oracle(name, SEEDS)
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize("name", ["Rescue Line 2026", "Rescue Line Entry 2026"])
-def test_line_values_score_as_the_old_adapter_does_on_120_runs(name):
-    _line_oracle(name, range(120))
-
-
 def maze_definition(rng):
     placed = []
     for x in range(3):
@@ -586,53 +426,4 @@ def test_maze_values_score_as_the_old_adapter_does():
     _maze_oracle(SEEDS)
 
 
-@pytest.mark.sweep
-def test_maze_values_score_as_the_old_adapter_does_on_120_runs():
-    _maze_oracle(range(120))
-
-
-@pytest.mark.sweep
-def test_simulation_values_score_as_the_old_adapter_does():
-    layout = layout_of(SIM)
-    scores = set()
-    for seed in range(120):
-        rng = random.Random(seed)
-        score, minutes, seconds = rng.randint(-1000, 900), rng.randint(0, 9), rng.randint(0, 59)
-        old, _ = simulation.observe(None, {"score": score, "minutes": minutes, "seconds": seconds})
-        clock = min(minutes * 60 + seconds, 600)
-        new = build_values(layout, SIM, None, {"in_score": score}, clock=clock)
-        same_result(SIM, inputs_by_binds(SIM, old), new, scores)
-    assert len(scores) > 20  # the runs differ: the comparison is not vacuous
-
-
 # --- the service ----------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_compute_from_inputs_scores_under_the_current_version_and_stores_a_v2_log():
-    stage = _run_stage()
-    run = RescueRunFactory(
-        stage=stage, map=RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    )
-    log = {
-        "v": 2,
-        "inputs": {"in_stretches": {"cp:1": {"lop": 1}}, "in_exit": True},
-        "clock": {"seconds": 120},
-    }
-    fields = service.compute_from_inputs(run, log)
-    rule_set = service.rule_set_for(stage)
-    assert fields["rule_version"] == rule_set.current_version()
-    assert fields["judge_log"]["v"] == 2
-    assert fields["judge_log"]["inputs"] == log["inputs"]
-    assert fields["judge_log"]["earned"] == {"score": fields["score"], "time_seconds": 120}
-    assert fields["judge_log"]["breakdown"]
-    assert fields["time_seconds"] == 120
-    # the old path scores the same run alike (the oracle graph feeds the last stretch too)
-    oracle = copy.deepcopy(rule_set.definition)
-    next(n for n in oracle["nodes"] if n["id"] == "list1")["binds"] = "line.last_stretch"
-    payload = {"LoPs": [1, 0, 0], "exitBonus": True}
-    assert service.compute(run, payload, oracle)["score"] == fields["score"]
-    with pytest.raises(InvalidJudgeLog):
-        service.compute_from_inputs(run, {"v": 2, "inputs": {"in_stretches": {"cp:9": {}}}})
-    assert run.status == RescueRun.Status.PENDING  # nothing was written

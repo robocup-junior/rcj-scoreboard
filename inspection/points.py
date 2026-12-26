@@ -63,7 +63,7 @@ def clean_robots(raw) -> int:
     return number
 
 
-def checklist_choices(tournament, league) -> list[ChecklistTemplate]:
+def checklist_choices(tournament, league, *, checklists=None) -> list[ChecklistTemplate]:
     """The checklists a point of ``league`` can use: every live checklist of the tournament, of
     every sport. The league's own sport comes first, with the league's own kind on top (the
     checklists seeded from the rulebook checklist of the league's catalog entry,
@@ -74,7 +74,9 @@ def checklist_choices(tournament, league) -> list[ChecklistTemplate]:
     own = entry.inspection_category if entry is not None else ""
     sport_names = dict(League.Type.choices)
     choices = (
-        ChecklistTemplate.objects.filter(tournament=tournament, archived=False)
+        checklists
+        if checklists is not None
+        else ChecklistTemplate.objects.filter(tournament=tournament, archived=False)
         .annotate(current_number=Max("versions__number"))
         .order_by("name", "pk")
     )
@@ -88,31 +90,45 @@ def checklist_choices(tournament, league) -> list[ChecklistTemplate]:
     return sorted(choices, key=part)
 
 
-def checklist_menu(tournament, league) -> list[tuple[str, list[tuple[int, str]]]]:
+def checklist_menu(
+    tournament, league, *, checklists=None
+) -> list[tuple[str, list[tuple[int, str]]]]:
     """``checklist_choices`` as the grouped choices of the point's pick list: one group per
     sport, in the same order."""
     sport_names = dict(League.Type.choices)
     return [
         (sport_names.get(sport, sport), [(c.pk, checklist_label(c)) for c in rows])
-        for sport, rows in groupby(checklist_choices(tournament, league), key=attrgetter("sport"))
+        for sport, rows in groupby(
+            checklist_choices(tournament, league, checklists=checklists), key=attrgetter("sport")
+        )
     ]
 
 
-def default_checklist(tournament, league) -> int | None:
+def default_checklist(tournament, league, *, checklists=None) -> int | None:
     """The checklist the add row starts on: the league's own "<League> checklist", else the
     first checklist copied from the rulebook checklist of the league's catalog entry; ``None``
     when neither exists (the host picks)."""
+    own_name = f"{league.name} checklist"
+    entry = catalog_entry_for(league)
+    category = entry.inspection_category if entry is not None else ""
+    if checklists is not None:
+        own = next((c for c in checklists if c.name == own_name), None)
+        if own is not None:
+            return own.pk
+        if not category:
+            return None
+        matches = [c.pk for c in checklists if c.template_key == category]
+        return min(matches) if matches else None
     own = ChecklistTemplate.objects.filter(
-        tournament=tournament, name=f"{league.name} checklist", archived=False
+        tournament=tournament, name=own_name, archived=False
     ).first()
     if own is not None:
         return own.pk
-    entry = catalog_entry_for(league)
-    if entry is None or not entry.inspection_category:
+    if not category:
         return None
     return (
         ChecklistTemplate.objects.filter(
-            tournament=tournament, template_key=entry.inspection_category, archived=False
+            tournament=tournament, template_key=category, archived=False
         )
         .order_by("pk")
         .values_list("pk", flat=True)

@@ -5,16 +5,17 @@ missing one; a signed-out caller gets the sign-in page for both (``core.sign_in`
 answer tells whether a private tournament exists.
 """
 
-from functools import cached_property
+from functools import cached_property, wraps
 
-from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.functional import SimpleLazyObject
 
-from core.archive import TournamentArchived
+from core.archive import TournamentArchived, lock_tournament
 from core.models import League, RegionAdmin, Stage, Tournament
 from core.people.models import Person
 from core.roles import ROLES, Cap
@@ -66,13 +67,15 @@ class TournamentScopedMixin:
     def ensure_visible(self, request) -> None:
         # By slug, not ``self.tournament``: a missing slug must answer like a private one.
         visible = tournaments_visible_to(request.user, request)
-        if not visible.filter(slug=self.kwargs.get("slug")).exists():
+        tournament = visible.filter(slug=self.kwargs.get("slug")).first()
+        if tournament is None:
             raise not_shown(request)
+        self.__dict__["tournament"] = tournament
 
     @cached_property
     def staff(self) -> StaffSnapshot:
         """The caller's roles here, loaded once per request (see ``core.scopes``)."""
-        return staff_snapshot(self.request.user, self.tournament)
+        return staff_snapshot(self.request.user, self.tournament, request=self.request)
 
     @cached_property
     def has_staff_role(self) -> bool:
@@ -92,7 +95,7 @@ class TournamentScopedMixin:
     def public_caller(self) -> bool:
         """No role or link here (``core.scopes.is_linked_to``): the caller is the public, who
         opens only ``PUBLIC_PAGES``."""
-        return not is_linked_to(self.request.user, self.tournament.slug)
+        return not is_linked_to(self.request.user, self.tournament.slug, request=self.request)
 
     def url_kwargs(self) -> dict:
         return {"slug": self.tournament.slug}
@@ -377,9 +380,78 @@ class CapabilityRequiredMixin(RoleRequiredMixin):
         cap = self.required_cap(self.request.method)
         league = self.capability_league()
         sport = league.league_type if league is not None else self.capability_sport
-        names = [r.label for r in ROLES.values() if cap in r.caps and sport in (None, r.sport)]
+        names = list(
+            dict.fromkeys(
+                r.label for r in ROLES.values() if cap in r.caps and sport in (None, r.sport)
+            )
+        )
         holders = f"{', '.join(names)} and organizers" if names else "organizers"
         return role_denied_message(holders, self.tournament)
+
+
+def _run_under_tournament_lock(view, request, handler, *args, **kwargs):
+    actions = getattr(view, "locked_post_actions", None)
+    if actions is not None and request.POST.get("action") not in actions:
+        return handler(request, *args, **kwargs)
+    if getattr(view, "_tournament_locked", False):
+        return handler(request, *args, **kwargs)
+    with transaction.atomic():
+        try:
+            view.tournament = lock_tournament(view.tournament.pk)
+        except TournamentArchived as exc:
+            return archived_response(request, exc.tournament)
+        view._tournament_locked = True
+        try:
+            return handler(request, *args, **kwargs)
+        finally:
+            view._tournament_locked = False
+
+
+def _wrap_locked_post(raw):
+    @wraps(raw)
+    def wrapped(self, request, *args, **kwargs):
+        return _run_under_tournament_lock(
+            self, request, lambda req, *a, **kw: raw(self, req, *a, **kw), *args, **kwargs
+        )
+
+    wrapped._locks_tournament = True
+    return wrapped
+
+
+class TournamentLockedPostMixin:
+    """POST runs under the tournament row lock (``core.archive.lock_tournament``).
+
+    Dispatch's ``archive_lock`` check runs before the lock, so an archive that commits
+    in between is only seen on the locked row: it still answers 423, nothing written.
+
+    Subclasses may define either ``locked_post`` or ``post``; ``__init_subclass__`` wraps
+    any subclass ``post`` automatically so defining ``post`` can never silently drop the lock.
+    """
+
+    locked_post_actions: tuple[str, ...] | None = None
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if "post" in cls.__dict__ and not getattr(cls.__dict__["post"], "_locks_tournament", False):
+            cls.post = _wrap_locked_post(cls.__dict__["post"])
+
+    def post(self, request, *args, **kwargs):
+        handler = getattr(self, "locked_post", None) or super().post
+        return _run_under_tournament_lock(self, request, handler, *args, **kwargs)
+
+
+class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Login + ``request.user.is_superuser`` gate for site-wide admin pages."""
+
+    denied_message = "Only site admins can open this page."
+
+    def test_func(self):
+        return self.request.user.is_superuser
+
+    def handle_no_permission(self):
+        if self.request.user.is_authenticated:
+            raise SiteAdminDenied(self.denied_message)
+        return super().handle_no_permission()
 
 
 class RegionAdminRequiredMixin(LoginRequiredMixin):

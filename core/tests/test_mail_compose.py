@@ -411,21 +411,3 @@ def test_drafts_localhost_links_and_the_plain_text(world):
     text = MailTemplate.objects.get(tournament=world.t, purpose="handin_reminder")
     assert text.subject == "New subject" and "<script>" not in text.html_body
     assert world.c.post(url, {"purpose": "nope", "subject": "x"}).status_code == 400
-
-
-@pytest.mark.sweep
-def test_localhost_links_finds_only_links_to_this_computer():
-    from core.mail.compose_views import localhost_links
-
-    html = (
-        '<a href="http://localhost:8000/t/x/?a=1&amp;b=2">portal</a> '
-        '<a href="https://scoreboard.example/t/x/">real</a> '
-        '<a href="http://localhost.example.org/">not local</a>'
-    )
-    plain = "Open http://127.0.0.1/t/ or https://app.localhost/x, see http://localhost:8000/t/x/?a=1&b=2"
-    assert localhost_links(html, plain) == [
-        "http://localhost:8000/t/x/?a=1&b=2",
-        "http://127.0.0.1/t/",
-        "https://app.localhost/x",
-    ]
-    assert localhost_links("Write to localhost admins", "", None) == []

@@ -7,14 +7,11 @@ answers ``{missing: [...]}`` (400) or ``{submitted_at, next_url}``. Only the int
 is assigned to opens and writes their own score; a submitted score is final until an organizer
 reopens it."""
 
-import json
-
-from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -26,23 +23,25 @@ from core.models import PendingToast, Team
 from core.roles import Cap
 from core.web.context_processors import my_interviews_url
 from documents.conflicts import conflict_reasons
-from documents.review import (
+from documents.review_todo import next_unfinished
+from documents.scoring_views import (
+    AskReopenMixin,
+    DeclareConflictMixin,
     ReviewRejected,
+    docs_managers,
     draft_changed,
     draft_is_current,
+    json_object_body,
     missing_required,
-    review_revisions,
     save_draft_item,
+    scoring_form_context,
 )
-from documents.review_mail import docs_managers
-from documents.review_todo import neighbours, next_unfinished
 from interviews.interviewer import interview_cards, interview_sports, rows_for, score_url
 from interviews.models import Interview, InterviewAssignment, InterviewBlock, InterviewScore
 
 NOT_ASSIGNED_MESSAGE = "You are not assigned to interview this team."
 CONFLICT_DECLARED_MESSAGE = "You declared a conflict with this team."
 SUBMITTED_MESSAGE = "This score was submitted. Ask an organizer to reopen it."
-REASON_MAX_LENGTH = 300
 
 
 def _my_interviews_url(tournament) -> str:
@@ -148,11 +147,6 @@ class ScoreFormView(_ScoreMixin, View):
             interview=self.interview, team=self.team, interviewer=request.user
         ).first() or InterviewScore(interview=self.interview, team=self.team)
         todo = rows_for(request.user, self.interview)
-        before, after = neighbours(todo, self.team.pk)
-        unfinished = next_unfinished(todo, after_team_id=self.team.pk)
-        questions = [
-            {**row, "value": score.scores.get(str(row["question"].id), "")} for row in self.rows()
-        ]
         return render(
             request,
             "interviews/score_form.html",
@@ -161,15 +155,8 @@ class ScoreFormView(_ScoreMixin, View):
                 "league": self.interview.league,
                 "interview": self.interview,
                 "team": self.team,
-                "review": score,
-                "review_revisions": review_revisions(score),
-                "questions": questions,
-                "scored": sum(1 for row in questions if row["value"] != ""),
-                "total_questions": len(questions),
+                **scoring_form_context(todo, self.team.pk, self.rows(), score),
                 "back_url": _my_interviews_url(self.tournament),
-                "prev_url": before.url if before else None,
-                "next_url": after.url if after else None,
-                "next_unfinished_url": unfinished.url if unfinished else None,
                 "save_url": self.score_page("score_save"),
                 "submit_url": self.score_page("score_submit"),
                 "conflict_url": self.score_page("score_conflict"),
@@ -205,11 +192,8 @@ class ScoreSaveView(_ScoreWriteView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(score, rows):
-            try:
-                body = json.loads(request.body)
-            except ValueError:
-                body = None
-            if not isinstance(body, dict):
+            body = json_object_body(request)
+            if body is None:
                 raise ReviewRejected("Could not read the request.")
             block_ids = {row["block"].id for row in rows}
             return save_draft_item(request, body, score, rows, block_ids)
@@ -224,11 +208,8 @@ class ScoreSubmitView(_ScoreWriteView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         def apply(score, rows):
-            try:
-                body = json.loads(request.body or b"{}")
-            except ValueError:
-                body = None
-            if not isinstance(body, dict) or not draft_is_current(request, score, body):
+            body = json_object_body(request, default_empty=True)
+            if body is None or not draft_is_current(request, score, body):
                 return draft_changed()
             missing = missing_required(score, rows)
             if missing:
@@ -247,58 +228,49 @@ class ScoreSubmitView(_ScoreWriteView):
         return self.write(apply)
 
 
-class ScoreConflictView(_ScoreMixin, View):
+class ScoreConflictView(DeclareConflictMixin, _ScoreMixin, View):
     """The interviewer declares a conflict with the team: it leaves their list, their score
     stops counting, and only an organizer can clear it."""
 
-    http_method_names = ["post"]
+    def form_url(self, team) -> str:
+        return self.score_page("score")
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
+    def todo_list_url(self) -> str:
+        return _my_interviews_url(self.tournament)
+
+    def check_conflict_target(self, request):
         self.check_assigned(declared_ok=True)
-        reason = request.POST.get("reason", "").strip()
-        if not reason or len(reason) > REASON_MAX_LENGTH:
-            messages.error(request, f"Say why in at most {REASON_MAX_LENGTH} characters.")
-            return redirect(self.score_page("score"))
-        score, _created = InterviewScore.objects.select_for_update().get_or_create(
+        return self.team, lambda: InterviewScore.objects.select_for_update().get_or_create(
             interview=self.interview, team=self.team, interviewer=request.user
         )
-        if not score.conflict_declared_at:
-            score.conflict_declared_at = timezone.now()
-            score.conflict_reason = reason
-            score.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
-        messages.success(request, f"Conflict declared. {self.team.name} is off your list.")
-        return redirect(_my_interviews_url(self.tournament))
 
 
-class ScoreAskReopenView(_ScoreMixin, View):
+class ScoreAskReopenView(AskReopenMixin, _ScoreMixin, View):
     """The interviewer asks the organizers to reopen their submitted score: an in-app notice to
     each organizer, once until it is reopened."""
 
-    http_method_names = ["post"]
+    record_noun = "score"
 
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
+    def form_url(self, team) -> str:
+        return self.score_page("score")
+
+    def check_reopen_target(self, request):
         self.check_assigned()
-        back = redirect(self.score_page("score"))
-        score = (
-            InterviewScore.objects.select_for_update()
-            .filter(interview=self.interview, team=self.team, interviewer=request.user)
-            .first()
+        return (
+            self.team,
+            lambda: (
+                InterviewScore.objects.select_for_update()
+                .filter(interview=self.interview, team=self.team, interviewer=request.user)
+                .first()
+            ),
         )
-        if score is None or not score.submitted_at:
-            messages.info(request, "Only a submitted score can be reopened.")
-            return back
-        if score.reopen_requested_at is None:
-            score.reopen_requested_at = timezone.now()
-            score.save(update_fields=["reopen_requested_at", "updated_at"])
-            text = (
-                f"{request.user.email} asks to reopen their interview score of "
-                f"{self.team.name} ({self.interview.league.abbrev})."
-            )
-            PendingToast.objects.bulk_create(
-                PendingToast(recipient=user, level=PendingToast.Level.INFO, text=text)
-                for user in docs_managers(self.interview.league, Cap.INTERVIEWS_CONFIGURE)
-            )
-        messages.success(request, "Organizers were told.")
-        return back
+
+    def notify_reopen_request(self, record, team):
+        text = (
+            f"{self.request.user.email} asks to reopen their interview score of "
+            f"{team.name} ({self.interview.league.abbrev})."
+        )
+        PendingToast.objects.bulk_create(
+            PendingToast(recipient=user, level=PendingToast.Level.INFO, text=text)
+            for user in docs_managers(self.interview.league, Cap.INTERVIEWS_CONFIGURE)
+        )

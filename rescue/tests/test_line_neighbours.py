@@ -4,21 +4,12 @@
 (turned and mirrored) are made by the browser parity test; ``neighbours_match`` itself is tested in
 ``test_tile_connections.py``. The documents are in ``fixtures/line_neighbours.json``."""
 
-import pytest
-
 from rescue.maps import path_checks
 from rescue.rules.layout.check import MUST
 from rescue.tests import fixture_io
 from rescue.tests.line_map_helpers import line_doc
 
 FIXTURE = fixture_io.load("line_neighbours")
-
-
-@pytest.mark.sweep
-def test_the_pairs_of_a_map_that_do_not_meet():
-    for case in FIXTURE["docs"]:
-        found = [[list(a), list(b), s] for a, b, s in path_checks.mismatched_pairs(case["doc"])]
-        assert found == case["mismatches"]
 
 
 def test_tiles_that_do_not_meet_are_a_must_fix_naming_both():

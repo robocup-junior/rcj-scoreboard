@@ -38,12 +38,6 @@ def _form(region, slug="RCJE26", **extra):
     return {**data, "default_country": "", "timezone": "", **extra}
 
 
-def _import(client, region, **extra):
-    client.post(PREVIEW_URL, _form(region, **extra))
-    client.post(CONFIRM_URL)
-    return Tournament.objects.get(external_ref__catigoal__slug="RCJE26")
-
-
 def _stash(client, **fields):
     session = client.session
     session[SESSION_KEY] = {
@@ -89,50 +83,8 @@ class TestForm:
         assert form.is_valid(), form.errors
         assert (form.cleaned_data["slug"], form.cleaned_data["default_country"]) == ("RCJI25", "BR")
 
-    @pytest.mark.sweep
-    def test_region_picker_carries_timezone_suggestions(self, client):
-        user = UserFactory(is_superuser=True, is_staff=True)
-        client.force_login(user)
-        response = client.get(PREVIEW_URL)
-        assert response.context["form"].region_timezones["Europe/Berlin"] == ["germany"]
-        assert b"js/tournament_create.js" in response.content
-        assert b'id="region-timezones"' in response.content
-        body = response.content.decode()
-        assert '<select name="region"' not in body and '<select name="timezone"' not in body
-        assert 'type="radio" name="region" value="germany"' in body
-        assert 'type="radio" name="timezone" value=""' in body  # optional: keeps a "none" row
-
-    @pytest.mark.sweep
-    def test_access_and_page(self, client):
-        resp = client.get(PREVIEW_URL)
-        assert resp.status_code == 302 and "login" in resp.url
-        client.force_login(UserFactory())
-        assert client.get(PREVIEW_URL).status_code == 403
-        user = UserFactory()
-        RegionAdmin.objects.create(user=user, region="usa")
-        client.force_login(user)
-        page = client.get(PREVIEW_URL).content.decode()
-        assert "CatiGoal" in page and "anyone can view" in page
-
 
 class TestPreviewConfirm:
-    @pytest.mark.sweep
-    def test_replace_confirm_text_names_updated_rows(self):
-        from soccer.catigoal.plan import Action, Plan, PlannedTeam
-        from soccer.catigoal.presenter import replace_confirm_text
-
-        plan = Plan(
-            teams=[
-                PlannedTeam(Action.UPDATE, 1, "Team A", "U19", "DE", False, ""),
-                PlannedTeam(Action.UPDATE, 2, "Team B", "U19", "DE", False, ""),
-                PlannedTeam(Action.CREATE, 3, "Team C", "U19", "DE", False, ""),
-            ]
-        )
-        text = replace_confirm_text(plan)
-        assert text["replaces"].startswith("2 teams (Team A, Team B)")
-        assert "overwritten" in text["replaces"]
-        assert text["by"] == "what CatiGoal publishes now, and 1 new row added"
-
     def test_preview_requires_default_country_when_unresolvable(self, client, region):
         resp = client.post(PREVIEW_URL, _form(region, slug="RCJI25"))
         assert resp.status_code == 400

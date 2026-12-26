@@ -13,6 +13,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 
+from core.models import League
 from core.people.models import Person, Role, RoleAssignment
 from core.people.service import (
     assignable_roles,
@@ -278,3 +279,50 @@ def merge_into_builtin(role, key: str, *, by) -> list[tuple]:
     granted = [(person, [key] if _grant_staff(person, key, by) else []) for person in holders]
     role.delete()
     return granted
+
+
+def attach_role_summaries(people, options):
+    """Attach ``assigned_tokens`` and ``role_summary`` to each person in one pass."""
+    tokens = assigned_tokens(people)
+    for person in people:
+        person.assigned_tokens = tokens[person.pk]
+        person.role_summary = [
+            option.label for option in options if option.token in person.assigned_tokens
+        ]
+
+
+def grid_groups(leagues, options, *, league_type="", people=()) -> list:
+    """Grid column groups: general roles, sport-wide roles, then leagues with roles."""
+    held = {token for person in people for token in person.assigned_tokens}
+    hide_others = league_type in League.Type.values
+    return [
+        group
+        for group in group_options(options, leagues)
+        if (group.league is None and not group.sport)
+        or any(option.builtin for option in group.options)
+        or not hide_others
+        or (group.league and group.league.league_type == league_type)
+        or any(option.token in held for option in group.options)
+    ]
+
+
+def gained_warnings(tournament, people, held) -> list[str]:
+    """Warnings for roles each of ``people`` newly holds compared to ``held``."""
+    from django.db.models import Q
+
+    from core.people.role_rules import role_warnings
+
+    after = assigned_tokens(people)
+    gained = {person.pk: after[person.pk] - held[person.pk] for person in people}
+    if not any(gained.values()):
+        return []
+    pks = {int(token) for tokens in gained.values() for token in tokens if token.isdigit()}
+    keys = {token for tokens in gained.values() for token in tokens if not token.isdigit()}
+    roles = list(
+        Role.objects.filter(tournament=tournament).filter(Q(pk__in=pks) | Q(permission__in=keys))
+    )
+    notes = []
+    for person in people:
+        own = [role for role in roles if (role.permission or str(role.pk)) in gained[person.pk]]
+        notes += [f"{person.full_name}: {text}" for text in role_warnings(person, own)]
+    return notes

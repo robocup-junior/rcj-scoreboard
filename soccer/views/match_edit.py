@@ -21,12 +21,11 @@ from django.views.generic import View
 
 from core.activity.audit import log_change
 from core.archive import lock_tournament
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
+from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, TournamentLockedPostMixin
 from core.models import League
 from core.roles import Cap, Sport
-from inspection.gate_views import confirm_conditions_post
-from inspection.notices import notices_for_league
+from inspection.checklists import notices_for_league
+from inspection.occasions import confirm_conditions_post
 from inspection.rules import block_message
 from soccer.forms import MatchResultForm, MatchTeamsForm
 from soccer.inspection_gate import KIND
@@ -302,7 +301,9 @@ class MatchEditView(MatchEditAccessMixin, View):
         form.initial.update({k: v for k, v in user_submission.items() if k != form.token_field})
         other_editor, other_timestamp = self._last_editor_info(current, request.user)
         # The clock of the press that lost the race goes along with "Keep mine" only.
-        device_time = parse_device_time(request.POST.get("device_submitted_at"))
+        device_time = parse_device_time(
+            request.POST.get("device_submitted_at") or request.POST.get("my_device_submitted_at")
+        )
         context = self.get_context_data(
             match=current,
             form=form,
@@ -516,11 +517,6 @@ class MatchRefereeAssignView(_RefereeAssignmentView):
             )
         except ConflictNeedsConfirmation as exc:
             return self.render_confirm(request, match, exc, role)
-        except PlayedNeedsConfirmation:
-            raise  # the red step is rendered by post()
-        except AssignmentError as exc:
-            messages.error(request, str(exc))
-            return None
         messages.success(request, f"Assigned {referee} to {match.code}.")
         for warning in assignment_warnings(match, referee):
             messages.warning(request, warning)

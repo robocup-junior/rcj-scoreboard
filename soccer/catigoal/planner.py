@@ -162,7 +162,9 @@ def plan_matches(feed, stages, params):
             group=group_name_to_int(m.group_name),
             referees=m.referees,
         )
-        if m.team2_id is None:
+        if m.team1_id is None or m.team2_id is None:
+            if m.team1_id is None:
+                base["home_team_cid"], base["away_team_cid"] = m.team2_id, None
             bye = dict(home_goals=10, away_goals=0, home_points=params.points_win, away_points=0)
             matches.append(PlannedMatch(is_bye=True, status="completed", **bye, **base))
             continue

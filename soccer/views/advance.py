@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
-from django.urls import NoReverseMatch, reverse
+from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
@@ -23,7 +23,7 @@ from core.models import Team
 from core.roles import Cap
 from core.web.actions import SessionReportMixin, StageActionView, StageReportView
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, FillNeedsConfirmation, generate_fixtures
-from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket
 from soccer.models import Match
 from soccer.results.scoring import counted_note_context
@@ -40,12 +40,12 @@ from soccer.services.advance import (
 )
 from soccer.services.auto_seed import (
     AutoSeedError,
-    selection_plan,
+    _deserialize_cut_snapshot,
+    _serialize_cut_snapshot,
 )
 from soccer.stages.run_state import IneligibilityReason as Reason
 from soccer.views.fixture_preview import confirmed_kinds, fill_confirm_context, parse_edits
 from soccer.views.fixtures import StageGenerateFixturesView, build_plan, generated_match_count
-from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
 
 
 @dataclass
@@ -155,31 +155,59 @@ class AdvancePreviewView(_WizardView, TemplateView):
         return ctx
 
 
-class AdvanceTeamsView(_WizardView, TemplateView):
-    """Saves the ticked teams (the stage's entries, seeded by the ranking) and goes on."""
+class _SelectionPostMixin:
+    """Shared selection-parsing, tie-at-cut confirmation, and replace-teams confirmation for
+    ``AdvanceTeamsView`` (wizard step) and ``AdvanceConfirmView`` (one-click advance)."""
 
     http_method_names = ["post", "options"]
-    step = "teams"
     template_name = "soccer/advance/confirm_teams.html"
+    confirm_url_name = ""
+    confirm_label = ""
+    use_cut_token_without_selection = False
+    tie_button_phrase = "Next"
 
-    def post(self, request, *args, **kwargs):
-        state, redirected = self.ready()
-        if redirected:
-            return redirected
-        preview = self.url("soccer:advance_preview")
+    def _carry_context(self, ids: list[int], **extra) -> dict:
+        ctx = {
+            "chosen": ids,
+            "tie_ok": self.request.POST.get("tie_ok", ""),
+            "cut_token": self.request.POST.get("confirmed_cut_token", ""),
+            "next_url": self.url(self.confirm_url_name),
+            "back_url": self.url("soccer:advance_preview"),
+            **extra,
+        }
+        if self.use_cut_token_without_selection:
+            ctx.setdefault("omit_selection", not self.request.POST.get("selection"))
+        if self.confirm_label and "fill_confirm" not in extra:
+            ctx["confirm_label"] = self.confirm_label
+        return ctx
+
+    def _resolve_posted_selection(self, state: AdvanceState, *, on_invalid):
+        request = self.request
         plan = state.plan
-        if request.POST.get("selection"):
+        has_selection = bool(request.POST.get("selection"))
+        if has_selection:
             try:
                 selected = [int(v) for v in request.POST.getlist("advance")]
             except ValueError:
-                messages.error(request, "A ticked team is not a valid team id.")
-                return redirect(preview)
+                return None, on_invalid("A ticked team is not a valid team id.")
         else:
+            if self.use_cut_token_without_selection:
+                confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
+                if plan.snapshot is not None and confirm_cut != plan.snapshot:
+                    messages.warning(
+                        request,
+                        "Qualification at the cut line was decided by start number. Review the "
+                        "tied teams and click Advance again to confirm.",
+                    )
+                    return None, redirect(self.url("soccer:advance_preview"))
             selected = plan.suggested_ids
-        # Start number would settle the tie unseen: the host says so, or ticks differently.
-        entered = {e.team_id for e in active_entries(self.stage)}
+
+        current = active_entries(self.stage)
+        entered = {e.team_id for e in current}
         if (
-            plan.snapshot is not None
+            (has_selection or not self.use_cut_token_without_selection)
+            and plan is not None
+            and plan.snapshot is not None
             and set(selected) == set(plan.suggested_ids)
             and set(selected) != entered
             and not request.POST.get("tie_ok")
@@ -187,34 +215,48 @@ class AdvanceTeamsView(_WizardView, TemplateView):
             messages.warning(
                 request,
                 "Some teams are level at the cut line. Start number put the ticked ones ahead. "
-                "Tick the teams you want, or choose to keep this order, then press Next.",
+                f"Tick the teams you want, or choose to keep this order, then press {self.tie_button_phrase}.",
             )
-            return redirect(preview)
-        current = active_entries(self.stage)
+            return None, redirect(self.url("soccer:advance_preview"))
+
         ids = [int(i) for i in dict.fromkeys(selected)]
-        if (
-            current
-            and set(ids) != {e.team_id for e in current}
-            and not request.POST.get("confirm_replace")
-        ):
-            # The stage already has teams: say which go and which come before writing.
-            names = {c.team.pk: c.team.name for c in plan.choices}
+        if current and set(ids) != entered and not request.POST.get("confirm_replace"):
+            names = {t.pk: t.name for t in Team.objects.filter(pk__in=ids)}
+            if plan is not None:
+                names.update({c.team.pk: c.team.name for c in plan.choices})
             hand_set = [e.team_id for e in current] != ranked_order(self.stage, current)
-            return self.render_to_response(
+            return None, self.render_to_response(
                 self.get_context_data(
                     replace_confirm=_teams_change_text(state.source, current, ids, names, hand_set),
-                    chosen=ids,
-                    tie_ok=request.POST.get("tie_ok", ""),
-                    cut_token=request.POST.get("confirmed_cut_token", ""),
-                    next_url=self.url("soccer:advance_teams"),
-                    back_url=self.url("soccer:advance_preview"),
+                    **self._carry_context(ids),
                 )
             )
-        try:
-            saved = save_team_selection(self.stage, selected, actor=request.user)
-        except AutoSeedError as exc:
-            messages.error(request, str(exc))
+        return ids, None
+
+
+class AdvanceTeamsView(_SelectionPostMixin, _WizardView, TemplateView):
+    """Saves the ticked teams (the stage's entries, seeded by the ranking) and goes on."""
+
+    step = "teams"
+    confirm_url_name = "soccer:advance_teams"
+
+    def post(self, request, *args, **kwargs):
+        state, redirected = self.ready()
+        if redirected:
+            return redirected
+        preview = self.url("soccer:advance_preview")
+
+        def _invalid(msg):
+            messages.error(request, msg)
             return redirect(preview)
+
+        ids, response = self._resolve_posted_selection(state, on_invalid=_invalid)
+        if response is not None:
+            return response
+        try:
+            saved = save_team_selection(self.stage, ids, actor=request.user)
+        except AutoSeedError as exc:
+            return _invalid(str(exc))
         if saved.changed:
             messages.success(
                 request,
@@ -235,7 +277,7 @@ def _seed_list(pairs) -> str:
     return shown + (f", and {more} more" if more > 0 else "")
 
 
-def _reset_seeds_text(entries, by_rank, rank) -> dict:
+def _reset_seeds_text(entries, by_rank) -> dict:
     """What "Use the ranking order again" overwrites and the numbers that replace it."""
     new_seed = {team_id: n for n, team_id in enumerate(by_rank, start=1)}
     changed = [e for e in entries if e.seed != new_seed[e.team_id]]
@@ -316,7 +358,7 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             rows=rows,
             differs=any(r["differs"] for r in rows),
             entries_token=_entries_token(entries),
-            reset_confirm=_reset_seeds_text(entries, by_rank, rank),
+            reset_confirm=_reset_seeds_text(entries, by_rank),
         )
         return ctx
 
@@ -373,12 +415,19 @@ class AdvanceSeedingView(_WizardView, TemplateView):
 
 
 class AdvanceConfirmView(
-    CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, SessionReportMixin, TemplateView
+    _SelectionPostMixin,
+    CapabilityRequiredMixin,
+    SoccerStageMixin,
+    StageScopedMixin,
+    SessionReportMixin,
+    TemplateView,
 ):
-    http_method_names = ["post", "options"]
-    template_name = "soccer/advance/confirm_teams.html"
     session_key_prefix = _REPORT_PREFIX
     required_caps = Cap.SCHEDULE_EDIT
+    confirm_url_name = "soccer:advance_confirm"
+    confirm_label = "Yes, replace the teams, seed and generate"
+    use_cut_token_without_selection = True
+    tie_button_phrase = "the button again"
 
     def post(self, request, *args, **kwargs):
         target = self.stage
@@ -398,90 +447,21 @@ class AdvanceConfirmView(
         if not preflight.is_eligible:
             return self._fail(report, "seed", preflight.reason_copy)
 
-        confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
-        # The host's ticks decide who advances; a POST without the pick list takes the
-        # pre-ticked set.
-        selected = None
-        if not request.POST.get("selection"):
-            # No pick list posted: the host did not change the pre-ticked set (a tie at the
-            # cut still needs its confirmation below).
-            try:
-                plan = selection_plan(target, preflight.source)
-            except AutoSeedError as exc:
-                return self._fail(report, "seed", str(exc))
-            if plan.snapshot is not None and confirm_cut != plan.snapshot:
-                messages.warning(
-                    request,
-                    "Qualification at the cut line was decided by start number. Review the "
-                    "tied teams and click Advance again to confirm.",
-                )
-                return redirect(self.url("soccer:advance_preview"))
-            selected = plan.suggested_ids
-        else:
-            try:
-                selected = [int(v) for v in request.POST.getlist("advance")]
-            except ValueError:
-                return self._fail(report, "seed", "A ticked team is not a valid team id.")
-            plan = preflight.plan
-            entered = {e.team_id for e in active_entries(target)}
-            # The same rule as the Teams step: start number would settle the tie unseen, so
-            # the host ticks "keep this order" (or picks other teams) first.
-            if (
-                plan is not None
-                and plan.snapshot is not None
-                and set(selected) == set(plan.suggested_ids)
-                and set(selected) != entered
-                and not request.POST.get("tie_ok")
-            ):
-                messages.warning(
-                    request,
-                    "Some teams are level at the cut line. Start number put the ticked ones "
-                    "ahead. Tick the teams you want, or choose to keep this order, then press "
-                    "the button again.",
-                )
-                return redirect(self.url("soccer:advance_preview"))
-        current = active_entries(target)
-        ids = [int(i) for i in dict.fromkeys(selected)]
-        if (
-            current
-            and set(ids) != {e.team_id for e in current}
-            and not request.POST.get("confirm_replace")
-        ):
-            # Skipping the steps still replaces the teams already entered: say which go and
-            # which come before writing anything.
-            plan_now = preflight.plan
-            names = {t.pk: t.name for t in Team.objects.filter(pk__in=ids)}
-            if plan_now is not None:
-                names.update({c.team.pk: c.team.name for c in plan_now.choices})
-            hand_set = [e.team_id for e in current] != ranked_order(target, current)
-            return self.render_to_response(
-                self.get_context_data(
-                    replace_confirm=_teams_change_text(
-                        preflight.source, current, ids, names, hand_set
-                    ),
-                    chosen=ids,
-                    omit_selection=not request.POST.get("selection"),
-                    tie_ok=request.POST.get("tie_ok", ""),
-                    cut_token=request.POST.get("confirmed_cut_token", ""),
-                    next_url=self.url("soccer:advance_confirm"),
-                    back_url=self.url("soccer:advance_preview"),
-                    confirm_label="Yes, replace the teams, seed and generate",
-                )
-            )
+        ids, response = self._resolve_posted_selection(
+            preflight, on_invalid=lambda msg: self._fail(report, "seed", msg)
+        )
+        if response is not None:
+            return response
         try:
             # What the Teams and Seeding steps would have left: seeds set by hand are kept.
-            save_team_selection(target, selected, actor=request.user)
+            save_team_selection(target, ids, actor=request.user)
         except AutoSeedError as exc:
             return self._fail(report, "seed", str(exc))
         seeded = active_entries(target)
         report.seeded_count = len(seeded)
         report.seeded = [{"seed": e.seed, "team": e.team.name} for e in seeded]
         plan = preflight.plan
-        if (
-            plan is not None
-            and plan.snapshot is not None
-            and set(selected) == set(plan.suggested_ids)
-        ):
+        if plan is not None and plan.snapshot is not None and set(ids) == set(plan.suggested_ids):
             report.tied_at_cut_names = [team.name for team in plan.tied_run]
 
         try:
@@ -500,12 +480,7 @@ class AdvanceConfirmView(
             return self.render_to_response(
                 self.get_context_data(
                     fill_confirm=confirmation,
-                    chosen=ids,
-                    omit_selection=not request.POST.get("selection"),
-                    tie_ok=request.POST.get("tie_ok", ""),
-                    cut_token=request.POST.get("confirmed_cut_token", ""),
-                    next_url=self.url("soccer:advance_confirm"),
-                    back_url=self.url("soccer:advance_preview"),
+                    **self._carry_context(ids),
                 )
             )
         except FixtureGenerationError as exc:
@@ -643,14 +618,6 @@ class AdvanceGenerateView(_Wizard, StageGenerateFixturesView):
         return redirect(self.url("soccer:advance_placement"))
 
 
-def _optional_url(name: str, **kwargs) -> str:
-    """A link into a part of the app that may not be installed yet (the calendar)."""
-    try:
-        return reverse(name, kwargs=kwargs)
-    except NoReverseMatch:
-        return ""
-
-
 class AdvancePlacementView(_WizardView, TemplateView):
     """Step 5, Placement: hands over to the existing placement tools. Planned times are kept;
     without them the tools are offered and auto-place is only the suggested one."""
@@ -668,6 +635,6 @@ class AdvancePlacementView(_WizardView, TemplateView):
                 kwargs={"slug": self.tournament.slug, "abbrev": self.league.abbrev},
             ),
             progress_url=self.url("soccer:stage_progress"),
-            calendar_url=_optional_url("tournament:calendar", slug=self.tournament.slug),
+            calendar_url=reverse("tournament:calendar", kwargs={"slug": self.tournament.slug}),
         )
         return ctx

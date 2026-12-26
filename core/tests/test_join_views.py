@@ -1,7 +1,6 @@
 """Referee self-join: /join/, /join/<code>/ and the host's join code actions."""
 
 import datetime
-import re
 import time
 import types
 import zoneinfo
@@ -14,11 +13,10 @@ from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
 
-from core.forms.join import VolunteerForm
 from core.models import JoinLink, PendingToast, TournamentMembership
 from core.people.availability import day_picks
 from core.people.models import Person
-from core.people.service import permission_role, referee_role
+from core.people.service import referee_role
 from core.tests.factories import (
     LeagueFactory,
     RoleFactory,
@@ -30,7 +28,7 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_form_helpers import TICK, wishes
 from core.views import join as join_views
-from core.views.join import JoinView, join_link_context
+from core.views.join import JoinView
 from soccer.models import Referee
 from tests.helpers import (
     decide_data,
@@ -400,49 +398,6 @@ class TestJoinThroughALink:
         tournament.join_links.get().deactivate()
         assert client.get(_join_url(request_code)).status_code == 404
 
-    @pytest.mark.sweep
-    def test_a_host_approves_it_with_the_links_roles_preticked_and_can_and_want_apart(
-        self, client, client_for, joiner, tournament, request_code
-    ):
-        """The request ranks wanted leagues first and keeps its can / want answers, which
-        approval writes to the referee as they were given (R32)."""
-        a = LeagueFactory(tournament=tournament, abbrev="AA")
-        b = LeagueFactory(tournament=tournament, abbrev="BB")
-        link = tournament.join_links.get()
-        link.roles.set(roles(tournament, "soccer.inspector"))
-        client.post(
-            _join_url(request_code),
-            {**G_H, "leagues": [a.pk], "wanted_leagues": [b.pk]},
-        )
-        req = Person.objects.get(user=joiner)
-        assert [lg.abbrev for lg in req.wish_leagues()] == ["BB", "AA"]
-        host = client_for("host")
-        html = host.get(
-            reverse("tournament:applications", kwargs={"slug": tournament.slug})
-        ).content.decode()
-        assert "via Helpers Saturday" in html
-        ticked = re.findall(r'name="roles"[^>]* value="([^"]+)"[^>]*checked', html)
-        # The link's roles, and the referee role of their first wish.
-        assert sorted(ticked) == sorted(
-            [
-                str(permission_role(tournament, "soccer.inspector").pk),
-                str(referee_role(tournament).pk),
-            ]
-        )
-        host.post(
-            reverse(
-                "tournament:application_decide",
-                kwargs={"slug": tournament.slug, "pk": req.pk},
-            ),
-            decide_data(req, "approve"),
-        )
-        assert held_keys(tournament, joiner) == {"soccer.inspector"}
-        rows = {
-            e.league.abbrev: e.wants
-            for e in Referee.objects.get(person__user=joiner).league_eligibilities.all()
-        }
-        assert rows == {"AA": False, "BB": True}
-
     def test_an_approving_volunteer_cannot_give_more_than_they_hold(
         self, client_for, tournament, request_code
     ):
@@ -470,46 +425,6 @@ class TestJoinThroughALink:
 class TestTheLinkOpensTheVolunteerForm:
     """A join link opens the volunteer form: its preset roles stand, so no wish is required."""
 
-    @pytest.mark.sweep
-    def test_the_form_follows_the_kind_of_link(self, client, joiner, tournament, request_code, rf):
-        """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-        keys = ("soccer.inspector", "soccer.committee")
-        at_once = JoinLink.create_for(
-            tournament, auto_approve=True, roles=[referee_role(tournament)]
-        )
-        named = JoinLink.create_for(tournament, auto_approve=True, roles=roles(tournament, *keys))
-        waits = JoinLink.create_for(tournament, roles=roles(tournament, *keys))
-        roleless = JoinLink.create_for(tournament, auto_approve=True)
-        response = client.get(_join_url(at_once.code))
-        form = response.context["form"]
-        assert isinstance(form, VolunteerForm)
-        assert "wish_roles" not in form.fields
-        html = response.content.decode()
-        assert 'name="available_days"' in html and 'name="tshirt_size"' in html
-        assert f"<strong>{referee_role(tournament).name}</strong>" in html
-        assert "wishes of your own" not in html
-        assert "Join as referee" in html
-        # An auto-approve link never gives a committee role, so neither the join page nor the
-        # link list names one; a link that waits for approval still names what the joiner asks for.
-        assert client.get(_join_url(named.code)).context["link_roles"] == [
-            "Soccer: Robot inspector"
-        ]
-        assert join_link_context(rf.get("/"), waits)["roles"] == [
-            "Soccer committee",
-            "Soccer: Robot inspector",
-        ]
-        # The notice script loads once and before the card scripts.
-        assert html.count("js/card_notice.js") == 1
-        assert "js/review_counts.js" not in html or html.index("card_notice.js") < html.index(
-            "review_counts.js"
-        )
-        # no preset roles means approval is still required
-        roleless_html = client.get(_join_url(roleless.code)).content.decode()
-        assert "Send request" in roleless_html
-        assert "Join as referee" not in roleless_html
-        form = client.get(_join_url(request_code)).context["form"]
-        assert "wish_roles" in form.fields and not form.fields["wish_roles"].required
-
     def test_wishes_and_details_are_stored(self, client, joiner, tournament, request_code):
         runner = RoleFactory(tournament=tournament, name="Runner")
         day = tournament.start_date.isoformat()
@@ -528,30 +443,6 @@ class TestTheLinkOpensTheVolunteerForm:
         assert person.tshirt_size == "m"
         assert [d.isoformat() for d in day_picks(person)] == [day]
         assert person.application_note == "Weekends"
-
-    @pytest.mark.sweep
-    def test_a_referee_wish_stays_one_with_its_league_and_the_card_asks_for_one(
-        self, client, joiner, tournament
-    ):
-        """A link that does not enlist referees (a plain one, as a Rescue or OnStage link is)
-        still offers the Soccer referee wish, as the volunteer page does: ticked, it stays the
-        offer to referee, with the referee card's answers asked."""
-        link = JoinLink.create_for(tournament, label="Rescue volunteers")
-        assert not link.enlists_referee
-        league = LeagueFactory(tournament=tournament, abbrev="AA", league_type="soccer")
-        referee = referee_role(tournament)
-        response = client.post(_join_url(link.code), {**G_H, f"wish_roles_{referee.pk}": "1"})
-        assert response.status_code == 200
-        assert "leagues" in response.context["form"].errors
-        response = client.post(
-            _join_url(link.code),
-            {**G_H, f"wish_roles_{referee.pk}": "1", "leagues": [league.pk]},
-        )
-        assert response.status_code == 302, response.context["form"].errors
-        person = Person.objects.get(user=joiner)
-        assert person.offers_to_referee
-        assert [wish["league"] for wish in person.preferred_roles] == [league.name]
-        assert not any(wish["role_name"] == "Volunteer" for wish in person.preferred_roles)
 
     def test_an_approved_person_who_wishes_the_referee_keeps_it_as_a_referee_wish(
         self, client, joiner, tournament

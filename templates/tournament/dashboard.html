@@ -45,6 +45,5 @@
 {% endif %}{% endblock %}
 
 {% block tournament_content %}
-<link rel="stylesheet" href="{% static 'css/dashboard.css' %}">
 {% if public_view %}{% include "tournament/_dashboard_public.html" %}{% else %}{% include "tournament/_dashboard_staff.html" %}{% endif %}
 {% endblock %}

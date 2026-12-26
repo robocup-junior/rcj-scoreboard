@@ -1,4 +1,4 @@
-{% load saved_filter_extras %}{# Filter bar for the Referees and Teams lists (#263). Needs state, chips, count_label and controls (a template name); next_url is optional; other_raw (the raw values of a second bar on the page, FilterState.raw) rides along as hidden inputs. With live=1 the bar applies on change and typing, updates in place (auto-submit.js, tab_swap.js) and has no Filter button but a <noscript> one. #}
+{% load form_extras %}{# Filter bar for the Referees and Teams lists (#263). Needs state, chips, count_label and controls (a template name); next_url is optional; other_raw (the raw values of a second bar on the page, FilterState.raw) rides along as hidden inputs. With live=1 the bar applies on change and typing, updates in place (auto-submit.js, tab_swap.js) and has no Filter button but a <noscript> one. #}
 {# The form submits every field, so an emptied control reads as cleared; chip links do the same. #}
 <div class="fbar{% if state.restored %} restored{% endif %}">
   {% if state.restored or chips %}

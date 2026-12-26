@@ -3,10 +3,24 @@ the Status tab, the team page and the progress on the Interviews tab."""
 
 from decimal import Decimal
 
-from documents.graphs.rubric import scores_for_interview
+from django.db.models import Count, Exists, OuterRef
+
 from documents.scoring import is_scored, question_top
 from interviews.models import InterviewAssignment, InterviewScore
-from interviews.scoring import counting_scores_qs
+
+
+def counting_scores_qs(interview):
+    """Submitted, non-conflicted scores whose interviewer is still assigned to the team."""
+    assigned = InterviewAssignment.objects.filter(
+        interview=interview, team=OuterRef("team"), interviewer=OuterRef("interviewer")
+    )
+    return InterviewScore.objects.filter(
+        Exists(assigned),
+        interview=interview,
+        submitted_at__isnull=False,
+        conflict_declared_at__isnull=True,
+    )
+
 
 STATES = {
     "not_started": "Not started",
@@ -23,7 +37,12 @@ def state_of(score) -> str:
         return "not_started"
     if score.conflict_declared_at:
         return "conflict"
-    return "submitted" if score.submitted_at else "in_progress"
+    if score.submitted_at:
+        return "submitted"
+    has_work = any(is_scored(v) for v in (score.scores or {}).values()) or any(
+        (c or "").strip() for c in (score.comments or {}).values()
+    )
+    return "in_progress" if has_work else "not_started"
 
 
 def blocks_of(interview) -> list:
@@ -44,13 +63,36 @@ def total_of(score, blocks) -> Decimal | None:
     return sum(values, Decimal(0)) if values else None
 
 
+def counting_scores_by_interview(interviews) -> dict[int, int]:
+    """Batched count of submitted, non-conflicted, still-assigned scores per interview."""
+    ids = [i.pk for i in interviews]
+    if not ids:
+        return {}
+    assigned = InterviewAssignment.objects.filter(
+        interview=OuterRef("interview"),
+        team=OuterRef("team"),
+        interviewer=OuterRef("interviewer"),
+    )
+    return dict(
+        InterviewScore.objects.filter(
+            Exists(assigned),
+            interview_id__in=ids,
+            submitted_at__isnull=False,
+            conflict_declared_at__isnull=True,
+        )
+        .values_list("interview_id")
+        .annotate(n=Count("pk"))
+        .order_by()
+    )
+
+
 def progress(interview) -> tuple[int, int]:
     """``(counting scores, expected scores)``: expected is teams x interviewers per team."""
     teams = interview.league.teams.count()
     return counting_scores_qs(interview).count(), teams * interview.interviewers_per_team
 
 
-def team_rows(interview) -> list[dict]:
+def team_rows(interview, *, evaluation=None) -> list[dict]:
     """A row per team of the league: its assigned interviewers with state and total, and the
     team's result (``scores_for_interview``)."""
     blocks = blocks_of(interview)
@@ -62,7 +104,9 @@ def team_rows(interview) -> list[dict]:
         "interviewer"
     ):
         assigned.setdefault(row.team_id, []).append(row.interviewer)
-    results = scores_for_interview(interview)
+    from documents.graphs.rubric import scores_for_interview
+
+    results = scores_for_interview(interview, evaluation=evaluation)
     rows = []
     for team in interview.league.teams.order_by("name"):
         entries = []

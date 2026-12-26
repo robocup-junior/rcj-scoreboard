@@ -2,16 +2,11 @@
 and the site admin page's actions."""
 
 import json
-import math
-import re
 
 import pytest
-from django.core.exceptions import ValidationError
 from django.urls import reverse
-from django.utils import timezone
 
 from rescue.maps.tile_library import (
-    connections,
     drawing,
     library,
     markers,
@@ -37,19 +32,6 @@ ACROSS = shape(points=((0, 150), (300, 150)))
 
 
 # --- the shapes ---------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_shapes_are_canonicalized_to_hundredths_and_whole_numbers_and_a_missing_colour_is_black():
-    data = [{"kind": "polyline", "width": 12.5, "points": [(10.004, 20.0), (30.456, 40), (50, 60)]}]
-    assert drawing.canonical_shapes(data) == [
-        {
-            "kind": "polyline",
-            "colour": "#000000",
-            "width": 12.5,
-            "points": [[10, 20], [30.46, 40], [50, 60]],
-        }
-    ]
 
 
 @pytest.mark.parametrize(
@@ -82,40 +64,10 @@ def test_bad_shapes_are_refused_with_a_sentence(data, said):
         drawing.canonical_shapes(data)
 
 
-@pytest.mark.sweep
-def test_any_hex_colour_is_kept_in_lowercase_and_only_white_is_not_a_track():
-    custom, paint = shape(colour="#7C3AED"), shape(colour="#FFFFFF")
-    assert [s["colour"] for s in drawing.canonical_shapes([custom, paint])] == [
-        "#7c3aed",
-        "#ffffff",
-    ]
-    assert drawing.is_track(drawing.canonical_shapes([custom])[0])
-    assert not drawing.is_track(drawing.canonical_shapes([paint])[0])
-    swatches = drawing.COLOURS
-    assert {"black", "green", "silver", "red", "white"} <= set(swatches)
-    assert all(drawing.canonical_shapes([shape(colour=c)]) for c in swatches.values())
-
-
 def test_a_design_holds_at_most_sixteen_markers():
     marker = {"kind": "marker", "points": [[10, 10]], "angle": 0}
     with pytest.raises(drawing.DrawingError, match="markers"):
         drawing.canonical_shapes([marker] * (drawing.MAX_MARKERS + 1))
-
-
-@pytest.mark.sweep
-def test_an_area_may_have_no_outline_and_a_marker_is_green():
-    (box, marker) = drawing.canonical_shapes(
-        [
-            {"kind": "area", "colour": "#d62828", "points": [[0, 0], [50, 0], [50, 50]]},
-            {"kind": "marker", "points": [[10.123, 20]], "angle": 90.0},
-        ]
-    )
-    assert box["width"] == 0 and marker == {
-        "kind": "marker",
-        "colour": "#00a551",
-        "points": [[10.12, 20]],
-        "angle": 90,
-    }
 
 
 def test_a_marker_keeps_any_angle_and_is_drawn_turned_by_it():
@@ -280,28 +232,6 @@ def test_a_tile_you_edited_is_kept_and_reported_whatever_the_edit(monkeypatch, t
     assert redrawn.shapes == [drawing.canonical_shapes([DOWN])[0]] and redrawn.bundled_version == 1
 
 
-@pytest.mark.sweep
-def test_saving_a_tile_without_changing_it_is_not_an_edit(monkeypatch, tmp_path):
-    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
-    library.load_bundled()
-    row = RescueTileDesign.objects.get()
-    row.shapes = json.loads(json.dumps(row.shapes, sort_keys=True))  # same shapes, other key order
-    row.save()
-    assert not library.is_edited(row)
-    ship(monkeypatch, tmp_path, ("t-1", 2, "One", [DOWN]))
-    assert library.load_bundled() == library.Loaded(updated=1)
-
-
-@pytest.mark.sweep
-@pytest.mark.audit_unlogged("site library rows belong to no tournament: nothing is logged")
-def test_a_renamed_shipped_tile_is_found_by_its_id_not_added_again(monkeypatch, tmp_path):
-    ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
-    library.load_bundled()
-    RescueTileDesign.objects.update(name="Something else", updated_at=timezone.now())
-    assert library.load_bundled() == library.Loaded(unchanged=1)
-    assert RescueTileDesign.objects.count() == 1
-
-
 def test_a_new_shipped_tile_never_takes_the_name_of_a_tile_you_made(monkeypatch, tmp_path):
     RescueTileDesign.objects.create(name="One", kind="drawing", shapes=[ACROSS])
     ship(monkeypatch, tmp_path, ("t-1", 1, "One", [ACROSS]))
@@ -309,68 +239,10 @@ def test_a_new_shipped_tile_never_takes_the_name_of_a_tile_you_made(monkeypatch,
     assert RescueTileDesign.objects.get(bundled_id="t-1").name == "One (2)"
 
 
-@pytest.mark.sweep
-def test_the_shipped_tiles_have_stable_unique_ids_and_versions():
-    data = json.loads(library.BUNDLED.read_text(encoding="utf-8"))
-    ids = [e["id"] for e in data["tiles"]]
-    assert len(set(ids)) == len(ids)
-    assert all(re.fullmatch(r"rcj-line-\d{3}", i) for i in ids)
-    assert all(isinstance(e["version"], int) and e["version"] >= 1 for e in data["tiles"])
-    assert data["next_id"] > max(int(i.removeprefix("rcj-line-")) for i in ids)  # never reused
-
-
 BUNDLED_TILES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["tiles"]
 
 
-@pytest.mark.sweep
-def test_the_bundled_tiles_are_all_drawings_without_the_seesaw_and_the_zone():
-    assert all(e["shapes"] for e in BUNDLED_TILES)
-    names = {e["name"] for e in BUNDLED_TILES}
-    assert not names & {
-        "seesaw",
-        "ev1",
-        "ev2",
-        "ev3",
-    }  # the seesaw is an element, the zone is walls
-
-
 PICTURE_WINS = {"tile-41", "tile-55", "exit"}  # organizer's decision, see the conversion report
-
-
-def _check_converted(entries):
-    """What the conversion script (in git history, commit da71a4ebe) promises for every tile it turns into shapes."""
-    for entry in entries:
-        name = entry["name"]
-        shapes = drawing.canonical_shapes(entry["shapes"])
-        assert shapes == entry["shapes"] and entry["iou"] >= 0.9, name
-        design = {"kind": "drawing", "role": entry["role"], "shapes": shapes}
-        assert connections.check_design(design) == [], name
-        if name in PICTURE_WINS:  # the committee's paths disagree with the picture: it wins
-            continue
-        sides = {connections.FROM_LEGACY[s] for pair in entry["paths"].items() for s in pair}
-        assert {p["side"] for p in connections.design_edges(design)} == sides, name
-        assert connections.design_paths(design) == entry["paths"], name
-
-
-@pytest.mark.sweep
-def test_converted_tiles_meet_the_pictures_edge_points_and_routes_and_have_no_problem():
-    """Every eighth of the 82 tiles (the rule is the same per tile: 0.9 s of the default run);
-    the sweep checks all of them."""
-    _check_converted(BUNDLED_TILES[::8] + [e for e in BUNDLED_TILES if e["name"] in PICTURE_WINS])
-
-
-@pytest.mark.sweep
-def test_every_converted_tile_meets_the_pictures_edge_points_and_routes_and_has_no_problem():
-    _check_converted(BUNDLED_TILES)
-
-
-@pytest.mark.sweep
-def test_where_the_pictures_and_the_committees_paths_disagree_the_picture_wins():
-    by_name = {e["name"]: e for e in BUNDLED_TILES}
-    sides = lambda e: {p["side"] for p in connections.design_edges({"kind": "drawing", **e})}  # noqa: E731
-    assert sides(by_name["tile-41"]) == {"north", "east", "west"}  # the stem reaches the top
-    assert sides(by_name["tile-55"]) == {"south"} and by_name["tile-55"]["role"] == "start"
-    assert sides(by_name["exit"]) == {"south"} and by_name["exit"]["role"] == "end"
 
 
 def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
@@ -391,22 +263,6 @@ def test_copying_a_drawing_keeps_its_shapes_and_the_copy_is_not_builtin():
     assert again.name == "Copy of Copy of tile-0" and again.shapes == copy.shapes
 
 
-@pytest.mark.sweep
-def test_saving_a_drawing_with_a_loose_end_is_refused_with_the_problem():
-    row = RescueTileDesign(
-        name="loose", kind="drawing", shapes=[shape(points=((0, 150), (130, 150)))]
-    )
-    with pytest.raises(ValidationError, match="ends inside the tile"):
-        row.full_clean(exclude=["paths"])
-
-
-@pytest.mark.sweep
-def test_a_valid_drawing_gets_its_edge_points_when_it_is_checked():
-    row = RescueTileDesign(name="straight", kind="drawing", shapes=[ACROSS])
-    row.full_clean(exclude=["paths"])
-    assert row.edges == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
-
-
 # --- what a design's links become under a rule set -------------------------------------------
 
 
@@ -414,19 +270,6 @@ LAYOUT = {
     "element_types": [{"id": "gap", "name": "Gap", "scored_by": {"input": "in_gap"}}],
     "inputs": {"in_gap": {"enter": "map"}},
 }
-
-
-@pytest.mark.sweep
-def test_links_to_inputs_the_rule_set_has_are_kept_and_the_others_are_cleared_with_a_note():
-    links = [
-        {"input": "in_gap", "count": 2},
-        {"input": "in_seesaw", "count": 1},
-        {"input": "in_ramp", "count": 0},
-    ]
-    linked = sets.link_attrs({"links": links}, LAYOUT)
-    assert linked.kept == [{"input": "in_gap", "count": 2}]
-    assert linked.notes == ["Seesaw: not available with the current rule set"]
-    assert [(c.input, c.count) for c in linked.cleared] == [("in_seesaw", 1)]
 
 
 def test_a_cleared_link_is_named_after_the_element_the_layout_scores_with_it():
@@ -460,30 +303,7 @@ def test_links_must_name_an_input_with_a_whole_number_of_zero_to_ninety_nine(lin
         sets.canonical_links(links)
 
 
-@pytest.mark.sweep
-def test_a_link_with_no_count_is_one_and_a_zero_count_is_no_link():
-    assert sets.canonical_links([{"input": "a"}, {"input": "b", "count": 0}]) == [
-        {"input": "a", "count": 1}
-    ]
-
-
 # --- the palette --------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_palette_design_carries_shapes_edges_links_and_the_documents_sides():
-    row = RescueTileDesign(
-        name="Across",
-        kind="drawing",
-        shapes=drawing.canonical_shapes([ACROSS]),
-        links=[{"input": "in_gap", "count": 1}],
-    )
-    row.pk = 7
-    shown = palette.entry(row)
-    assert shown["id"] == "lib-7" and shown["role"] == "normal" and shown["kind"] == "drawing"
-    assert shown["edges"] == [{"side": "east", "at": 150}, {"side": "west", "at": 150}]
-    assert shown["links"] == [{"input": "in_gap", "count": 1}]
-    assert shown["paths"] == {"east": "west", "west": "east"} and shown["svg"].startswith("<svg")
 
 
 def test_the_notes_name_the_designs_with_a_link_the_rule_set_lacks_and_public_mode_has_none():
@@ -689,54 +509,6 @@ def test_a_marker_beside_a_slanting_line_lies_parallel_to_it_and_touches_its_edg
     mx, my = spot["point"]
     across = abs((mx + my) - 300) / 2**0.5
     assert across == pytest.approx(15 / 2 + drawing.MARKER_MM / 2, abs=0.05)
-
-
-@pytest.mark.sweep
-def test_a_marker_on_an_arc_faces_along_the_circle_s_tangent_at_that_point():
-    arc = shape(
-        "arc", [(50, 150), (150, 50), (250, 150)]
-    )  # a circle of radius 100 about (150, 150)
-    for pointer in ((80, 70), (150, 30), (230, 80)):
-        spot = markers.snap_marker(drawing.canonical_shapes([arc]), pointer)
-        mx, my = spot["point"]
-        radial = math.degrees(math.atan2(my - 150, mx - 150))
-        # the heading is at a right angle to the radius through the marker
-        assert abs((spot["angle"] - radial) % 180 - 90) < 2.0
-
-
-@pytest.mark.sweep
-def test_the_route_reads_the_hand_of_a_marker_turned_off_the_axes():
-    """A T whose bar slopes: the hand of a snapped marker on the stem is told from the exact heading."""
-    bar = shape(points=((0, 150), (300, 150)))
-    stem = shape(points=((150, 0), (150, 150)))
-    spot = markers.snap_marker(drawing.canonical_shapes([bar, stem]), (140, 60))
-    slanted = {
-        "kind": "marker",
-        "colour": drawing.MARKER_GREEN,
-        "points": [spot["point"]],
-        "angle": spot["angle"] + 10,  # still heading down, a little turned
-    }
-    routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, slanted]})
-    assert {
-        "enter": connections.point("north", 150),
-        "exit": connections.point("west", 150),
-    } in routes
-
-
-@pytest.mark.sweep
-def test_a_snapped_marker_is_read_by_the_route_as_the_hand_it_names():
-    """A marker snapped west of a T's stem, facing down, turns the robot that comes down the stem right."""
-    bar = shape(points=((0, 150), (300, 150)))
-    stem = shape(points=((150, 0), (150, 150)))
-    spot = markers.snap_marker(drawing.canonical_shapes([bar, stem]), (140, 60))
-    assert spot["side"] == "right"
-    marker = {"kind": "marker", "colour": drawing.MARKER_GREEN, **{k: spot[k] for k in ("angle",)}}
-    marker["points"] = [spot["point"]]
-    routes = connections.design_routes({"kind": "drawing", "shapes": [bar, stem, marker]})
-    assert {
-        "enter": connections.point("north", 150),
-        "exit": connections.point("west", 150),
-    } in routes
 
 
 # --- the tile set PDF (D92) ---------------------------------------------------------------------

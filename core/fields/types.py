@@ -1,33 +1,21 @@
-"""Field types (LF-01, TP-10, TP-11): the rows, the lookups and the one delete rule.
-
-A type belongs to a group: soccer fields or rescue fields (rooms and other locations have no
-type). A tournament starts with Soccer 1v1, Soccer 2v2, Line and Maze (``ensure``: when it is
-created, in the migrations for existing ones, and wherever the types are written). These four
-are built in (``BUILT_IN``): never renamed or deleted. The organizers add, rename and delete
-their own types under Fields; a field or league points to its type by the type's ``code``.
-"Other" is the built-in soccer catch-all and has no row. The standard league list
-(``core.league_catalog``) stays in the code and names a type by code; ``ensure_code`` puts a
-missing standard type back when a catalog league needs it.
-"""
+"""Field types (LF-01, TP-10, TP-11): the rows, the lookups and the one delete rule."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.db.models import Count
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from django.utils.text import slugify
 
 from core.activity.audit import seed_context
 from core.models import OTHER_TABLE_TYPE, Field, FieldType, League, Tournament
+from core.seeded_vocab import clean_vocab_name, ensure_seeded, unique_slug
 
 SOCCER = FieldType.Group.SOCCER
 RESCUE = FieldType.Group.RESCUE
 
-#: The types a tournament starts with: code, name, group. The soccer codes are the ones the
-#: scheduler's and the catalog's rules name (1v1, 2v2); the rescue codes match the rescue stage
-#: types (line, maze).
 SEED = (
     ("1v1", "Soccer 1v1", SOCCER),
     ("2v2", "Soccer 2v2", SOCCER),
@@ -35,7 +23,6 @@ SEED = (
     ("maze", "Maze", RESCUE),
 )
 OTHER_LABEL = "Other"
-#: The seeded types: built in, so their name stays and they are never deleted.
 BUILT_IN = frozenset(code for code, _name, _group in SEED)
 
 
@@ -43,24 +30,31 @@ class FieldTypeError(Exception):
     """A change that cannot be made; the message is shown to the organizer."""
 
 
-def _seed_row(tournament, code: str) -> FieldType:
+def _seed_row(tournament_id: int, code: str) -> FieldType:
     for order, (seed_code, name, group) in enumerate(SEED):
         if seed_code == code:
             return FieldType(
-                tournament=tournament, code=code, name=name, group=group, order=order * 10
+                tournament_id=tournament_id, code=code, name=name, group=group, order=order * 10
             )
     raise KeyError(code)
 
 
+def seed_rows(tournament_id: int) -> list[FieldType]:
+    return [_seed_row(tournament_id, code) for code, _n, _g in SEED]
+
+
 def ensure(tournament) -> None:
-    """Give the tournament its seeded types when it has none; never touches existing rows.
-    A write: a tournament's creation and the POST paths that change types call it. Each row is
-    saved on its own, so each reaches the audit log, marked as a seed (``source: system``)."""
-    if FieldType.objects.filter(tournament=tournament).exists():
+    """Give the tournament its seeded types when it has none; never touches existing rows."""
+    ensure_seeded(FieldType, tournament, seed_rows, "field_types")
+
+
+def ensure_code(tournament, code: str) -> None:
+    """Make sure the seeded type ``code`` has a row."""
+    if code not in BUILT_IN:
         return
-    with transaction.atomic(), seed_context("field_types"):
-        for code, _name, _group in SEED:
-            row = _seed_row(tournament, code)
+    if not FieldType.objects.filter(tournament=tournament, code=code).exists():
+        row = _seed_row(tournament.pk, code)
+        with seed_context("field_types"):
             FieldType.objects.get_or_create(
                 tournament=tournament,
                 code=code,
@@ -68,23 +62,8 @@ def ensure(tournament) -> None:
             )
 
 
-def ensure_code(tournament, code: str) -> None:
-    """Make sure the seeded type ``code`` has a row (a catalog league or a new field names it).
-    A type that is not a seed is not created here."""
-    if code not in {c for c, _n, _g in SEED}:
-        return
-    if not FieldType.objects.filter(tournament=tournament, code=code).exists():
-        with seed_context("field_types"):
-            _seed_row(tournament, code).save()
-
-
 def types_of(tournament, group: str | None = None) -> list[FieldType]:
-    """The tournament's types (of ``group``, when given). Reading never writes: a tournament with
-    no stored rows (one made outside the app) is shown the seed as unsaved rows, which
-    ``ensure`` stores."""
-    rows = list(FieldType.objects.filter(tournament=tournament))
-    if not rows:
-        rows = [_seed_row(tournament, code) for code, _n, _g in SEED]
+    rows = list(FieldType.objects.filter(tournament=tournament)) or seed_rows(tournament.pk)
     return [r for r in rows if group is None or r.group == group]
 
 
@@ -98,8 +77,6 @@ def label_map(tournament_or_id) -> dict[str, str]:
 
 
 def choices(tournament, group: str = SOCCER) -> list[tuple[str, str]]:
-    """``[(code, name)]`` for a select of a ``group`` field: its types in order, then Other for
-    soccer."""
     out = [(t.code, t.name) for t in types_of(tournament, group)]
     if group == SOCCER:
         out.append((OTHER_TABLE_TYPE, OTHER_LABEL))
@@ -107,8 +84,6 @@ def choices(tournament, group: str = SOCCER) -> list[tuple[str, str]]:
 
 
 def default_for(league) -> str:
-    """The type a new field opened from ``league``'s page starts with: the league's own type,
-    for a rescue league the type of its discipline (Maze for the maze leagues, else Line)."""
     if league.league_type == League.Type.RESCUE:
         config = getattr(league, "rescue_config", None)
         subleague = getattr(config, "subleague", "") or ""
@@ -117,7 +92,6 @@ def default_for(league) -> str:
 
 
 def label_for(field) -> str:
-    """The type name shown for ``field`` (a code no row has shows as the code itself)."""
     labels = getattr(field, "_field_type_labels", None)
     if labels is None:
         labels = field._field_type_labels = label_map(field.tournament_id)
@@ -125,8 +99,6 @@ def label_for(field) -> str:
 
 
 def attach_labels(fields) -> list:
-    """Read each tournament's type names once for a list of fields (one query, not one per
-    field). Returns the list."""
     fields = list(fields)
     maps: dict[int, dict[str, str]] = {}
     for f in fields:
@@ -166,20 +138,36 @@ def use_of(row: FieldType) -> Use:
     )
 
 
+def usage_by_row(tournament) -> dict[tuple[str, str], Use]:
+    """``{(group, code): Use}`` for all field types of ``tournament`` in 2 grouped queries."""
+    field_counts = {
+        (g, code): n
+        for g, code, n in Field.objects.filter(tournament=tournament)
+        .values_list("group", "table_type")
+        .annotate(n=Count("pk"))
+    }
+    league_counts = dict(
+        League.objects.filter(tournament=tournament)
+        .values_list("table_type")
+        .annotate(n=Count("pk"))
+    )
+    keys = set(field_counts) | {(g, code) for g in FieldType.Group.values for code in league_counts}
+    return {
+        (g, code): Use(fields=field_counts.get((g, code), 0), leagues=league_counts.get(code, 0))
+        for g, code in keys
+    }
+
+
 def _clean_name(tournament, name: str, *, exclude=None) -> str:
-    name = (name or "").strip()
-    if not name:
-        raise FieldTypeError("A field type needs a name.")
-    if name.casefold() == OTHER_LABEL.casefold():
-        raise FieldTypeError('"Other" is always there; choose another name.')
-    taken = FieldType.objects.filter(tournament=tournament)
-    if exclude is not None:
-        taken = taken.exclude(pk=exclude.pk)
-    if any(
-        existing.casefold() == name.casefold() for existing in taken.values_list("name", flat=True)
-    ):
-        raise FieldTypeError(f'There is already a field type "{name}".')
-    return name
+    return clean_vocab_name(
+        name,
+        FieldType.objects.filter(tournament=tournament),
+        error_cls=FieldTypeError,
+        blank_msg="A field type needs a name.",
+        dup_msg='There is already a field type "{name}".',
+        exclude_pk=exclude.pk if exclude is not None else None,
+        reserved=((OTHER_LABEL, '"Other" is always there; choose another name.'),),
+    )
 
 
 def add_type(tournament, name: str, group: str = SOCCER) -> FieldType:
@@ -187,15 +175,16 @@ def add_type(tournament, name: str, group: str = SOCCER) -> FieldType:
     if group not in FieldType.Group.values:
         raise FieldTypeError("Choose soccer or rescue for the new field type.")
     name = _clean_name(tournament, name)
-    base = (slugify(name) or "type")[:18]
-    code, n = base, 1
-    taken = set(FieldType.objects.filter(tournament=tournament).values_list("code", flat=True))
-    while code in taken or code == OTHER_TABLE_TYPE:
-        n += 1
-        code = f"{base}-{n}"
-    order = (
-        max((t.order for t in FieldType.objects.filter(tournament=tournament)), default=-10) + 10
+    existing = list(FieldType.objects.filter(tournament=tournament))
+    code = unique_slug(
+        name,
+        {t.code for t in existing},
+        max_length=20,
+        fallback="type",
+        sep="-",
+        reserved={OTHER_TABLE_TYPE},
     )
+    order = max((t.order for t in existing), default=-10) + 10
     return FieldType.objects.create(
         tournament=tournament, code=code, name=name, group=group, order=order
     )
@@ -215,15 +204,10 @@ def rename_type(row: FieldType, name: str) -> bool:
 
 
 def move_targets(row: FieldType) -> list[tuple[str, str]]:
-    """Where the fields and leagues of ``row`` may go when it is deleted: the other types of its
-    group (and Other for soccer)."""
     return [(c, n) for c, n in choices(row.tournament, row.group) if c != row.code]
 
 
 def delete_type(row: FieldType, *, move_to: str | None = None) -> int:
-    """Delete ``row``. Fields and leagues of this type move to ``move_to`` (another type of the
-    same group, or "other" for soccer); in use without a place to move to is refused. Returns the
-    rows moved. Each moved row is saved on its own (audit)."""
     if row.code in BUILT_IN:
         raise FieldTypeError(f"{row.name} is built in and cannot be deleted.")
     use = use_of(row)
@@ -248,7 +232,6 @@ def delete_type(row: FieldType, *, move_to: str | None = None) -> int:
             field.save(update_fields=["table_type"])
             moved += 1
         for league in League.objects.filter(tournament_id=row.tournament_id, table_type=row.code):
-            # A league's type is optional: "Other" means none.
             league.table_type = "" if move_to == OTHER_TABLE_TYPE else move_to
             league.save(update_fields=["table_type"])
             moved += 1

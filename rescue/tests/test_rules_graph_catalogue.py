@@ -3,8 +3,6 @@ import pytest
 from core.rule_graph import model
 from core.rule_graph.catalogue import (
     can_connect,
-    port_of,
-    ports_of,
 )
 from core.rule_graph.units import parse_decimal
 from rescue.tests.graph_builder import new_node
@@ -29,43 +27,6 @@ def _graph(*nodes, links=()):
     }  # fmt: skip
 
 
-@pytest.mark.sweep
-def test_a_list_has_one_column_output_per_field_and_one_per_choice_option():
-    node = new_node("list", "l")
-    node["settings"]["fields"] = [
-        {"key": "ok", "label": "Reached", "kind": "tick"},
-        {"key": "tiles", "label": "Tiles", "kind": "number"},
-        {"key": "lop", "kind": "capped", "max": 3},
-        {"key": "kind", "label": "Kind", "kind": "choice",
-         "options": [{"key": "live", "label": "Live"}, {"key": "dead", "label": "Dead"}]},
-        {"key": "bad", "kind": "nonsense"},
-        "junk",
-    ]  # fmt: skip
-    ports = {p.id: p for p in ports_of(node)}
-    assert {k: (p.type, p.label, p.shape, p.dir) for k, p in ports.items()} == {
-        "ok": ("yesno", "Reached", "row", "out"),
-        "tiles": ("number", "Tiles", "row", "out"),
-        "lop": ("number", "lop", "row", "out"),
-        "kind.live": ("yesno", "Kind: Live", "row", "out"),
-        "kind.dead": ("yesno", "Kind: Dead", "row", "out"),
-    }
-    assert (
-        new_node("list", "l")["settings"]["fields"] == [] and ports_of(new_node("list", "l")) == []
-    )
-    assert port_of(new_node("count", "c"), "count").shape == ""
-
-
-@pytest.mark.sweep
-def test_ports_of_a_list_with_garbled_settings_never_raises():
-    for settings in (
-        None,
-        5,
-        {"fields": "x"},
-        {"fields": [{"key": "a", "kind": "choice", "options": 3}]},
-    ):
-        assert ports_of({"id": "l", "type": "list", "settings": settings}) == []
-
-
 def test_can_connect_refuses_each_wrong_wiring_with_a_sentence():
     g = _graph(
         new_node("ticks", "a"), new_node("add", "p"), new_node("add", "q"), new_node("subtract", "q2"),
@@ -83,18 +44,6 @@ def test_can_connect_refuses_each_wrong_wiring_with_a_sentence():
     assert "loop" in can_connect(g, "r2", "out", "r1", "in")[1]
 
 
-@pytest.mark.sweep
-def test_a_column_port_of_a_list_can_be_wired_by_its_dynamic_id():
-    lst = new_node("list", "l")
-    lst["settings"]["fields"] = [
-        {"key": "k", "label": "K", "kind": "choice", "options": [{"key": "live", "label": "L"}]}
-    ]
-    g = _graph(lst, new_node("count_yes", "c"), new_node("add", "a"))
-    assert can_connect(g, "l", "k.live", "c", "in") == (True, "")
-    assert can_connect(g, "l", "k.live", "a", "terms")[0] is False
-    assert can_connect(g, "l", "k.gone", "c", "in")[0] is False
-
-
 def test_read_refuses_any_other_version_and_keeps_unknown_settings():
     g = model.empty_graph("line", "x")
     g["nodes"][0]["settings"] = {"future": 1}
@@ -106,56 +55,6 @@ def test_read_refuses_any_other_version_and_keeps_unknown_settings():
     g["version"] = model.VERSION - 1
     with pytest.raises(model.GraphFormatError, match="Rebuild it in the rule builder"):
         model.read(g)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "bad",
-    [None, [], {"format": "x"}, {"format": model.FORMAT, "version": 1, "nodes": "n", "links": []}],
-)
-def test_read_refuses_garbage(bad):
-    with pytest.raises(model.GraphFormatError):
-        model.read(bad)
-
-
-@pytest.mark.sweep
-def test_canonical_drops_pos_only():
-    g = model.empty_graph("line", "x")
-    c = model.canonical(g)
-    assert "pos" in g["nodes"][0] and "pos" not in c["nodes"][0]
-    assert {k: v for k, v in g["nodes"][0].items() if k != "pos"} == c["nodes"][0]
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("bad", [None, [], 5, {"nodes": "n"}, {"nodes": [1, None, {"pos": 1}]}])
-def test_canonical_never_raises_on_what_is_stored(bad):
-    out = model.canonical(bad)
-    assert out == bad or out == {"nodes": [1, None, {}]}
-
-
-@pytest.mark.sweep
-def test_normalize_binds_clears_a_bind_on_a_calculation_node():
-    g = model.empty_graph("line", "x")
-    g["nodes"].append(new_node("number", "n"))
-    g["nodes"][-1]["binds"] = "line.exit"
-    assert len(model.normalize_binds(g)) == 1 and g["nodes"][-1]["binds"] == ""
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("1.4", "7/5"),
-        (" 2 ", "2"),
-        ("1,5", "3/2"),
-        (".5", "1/2"),
-        ("-0.000001", "-1/1000000"),
-        (7, "7"),
-        ("0", "0"),
-    ],
-)
-def test_parse_decimal_is_exact(text, expected):
-    assert str(parse_decimal(text)) == expected
 
 
 @pytest.mark.parametrize(

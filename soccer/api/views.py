@@ -17,11 +17,10 @@ from prometheus_client import Counter
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.ratelimit import client_ip
-from inspection.notices import notices_for_league
+from inspection.checklists import notices_for_league
 from inspection.rules import block_message
 from inspection.service import robots_per_team
-from soccer.api.auth import authenticate_capability_token
-from soccer.api.ratelimit import ADDRESS_RATE, capability_token_key
+from soccer.api.auth import ADDRESS_RATE, authenticate_capability_token, capability_token_key
 from soccer.api.reconcile import parse_actual_modules, side_team, try_reconcile_actual_modules
 from soccer.inspection_gate import KIND
 from soccer.models import Match, MatchCapabilityToken, Module, ResultSubmission

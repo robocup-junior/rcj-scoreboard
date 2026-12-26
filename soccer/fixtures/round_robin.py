@@ -5,13 +5,13 @@ import logging
 from django.db import transaction
 
 from soccer.fixtures.common import (
+    FixtureGenerationError,
     actor_context,
     assert_no_existing_matches,
     group_sort_key,
     lock_stage,
 )
 from soccer.fixtures.edits import commit_review, review
-from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
     ProposedMatch,

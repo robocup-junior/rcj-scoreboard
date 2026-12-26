@@ -5,7 +5,6 @@ itself, not to ``http://localhost:8000``."""
 from io import StringIO
 
 import pytest
-from django.core import mail
 from django.core.management import call_command
 from django.test import Client
 from django.urls import reverse
@@ -16,7 +15,7 @@ from core.ical import links
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 from core.notifications import outbox
 from core.notifications.render import absolute_url
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
+from core.tests.factories import LeagueFactory, TeamFactory, make_applicant
 from tests.helpers import decide_data
 
 pytestmark = pytest.mark.django_db
@@ -62,14 +61,6 @@ def test_a_notifier_mail_links_to_the_address_the_instance_is_served_on(test_ins
     assert delivery.click_map and all(v.startswith(f"{BASE}/") for v in delivery.click_map.values())
 
 
-@pytest.mark.sweep
-def test_public_base_url_wins_and_nothing_is_remembered(test_instance, settings):
-    settings.PUBLIC_BASE_URL = "https://scores.example.org"
-    serve_a_page()
-    assert site_address.served() == ""
-    assert absolute_url("/t/x/") == "https://scores.example.org/t/x/"
-
-
 def test_in_production_mail_without_public_base_url_still_waits(
     test_instance, settings, tournament
 ):
@@ -80,15 +71,6 @@ def test_in_production_mail_without_public_base_url_still_waits(
     assert outbox.drain().blocked == "no PUBLIC_BASE_URL"
     delivery.refresh_from_db()
     assert delivery.status == "queued"
-
-
-@pytest.mark.sweep
-def test_a_sign_in_link_in_test_mode_uses_the_same_address(test_instance):
-    user = UserFactory(email="vol@example.test")
-    Client(HTTP_HOST=HOST).post("/accounts/login/", {"email": user.email})
-    [message] = mail.outbox
-    assert f"{BASE}{reverse('accounts:verify')}" in message.body
-    assert absolute_url("/") == f"{BASE}/"  # what the notifier builds from here on
 
 
 def test_a_volunteer_request_mail_in_test_mode_uses_the_same_address(

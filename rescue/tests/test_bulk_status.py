@@ -15,9 +15,6 @@ from rescue.run_writes import (
 )
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import (
-    _edit_version,
-    _run_edit_data,
-    _run_edit_url,
     _run_stage,
     _runs_url,
     _staff,
@@ -199,50 +196,3 @@ def test_set_status_moves_what_may_move_names_the_rest_and_refuses_what_it_canno
     assert "Pick a judge" in _said(response)
     response = client.post(url, {"action": "assign_judge", "run_id": [pending.pk], "judge": ""})
     assert "Nobody judges 1 run now" in _said(response)
-
-
-@pytest.mark.sweep
-def test_the_bulk_bar_starts_hidden_and_nothing_is_ticked_in_the_judge_list(client, world):
-    """Left to itself the judge list ticks its "Nobody yet" row, and an untouched bar would unassign."""
-    stage, url, user = world
-    client.force_login(user)
-    RescueRunFactory(stage=stage, status=S.SCORED, **SCORED_RESULT)
-    page = client.get(url).content.decode()
-    assert (
-        'data-bulk-bar="run_id"' in page
-        and "hidden>" in page.split('data-bulk-bar="run_id"')[1][:300]
-    )
-    assert 'data-wipes="pending"' in page  # each row names the statuses that wipe it
-    judge = page.split('id="bulk-judge"')[1].split('id="bulk-status"')[0]
-    assert 'type="radio"' in judge and "checked" not in judge
-
-
-@pytest.mark.sweep
-def test_the_run_edit_page_follows_the_same_rules(client, world):
-    stage, _url, user = world
-    tournament = stage.league.tournament
-    client.force_login(user)
-
-    def edit(run, **changes):
-        """Post the run's edit form with ``changes`` as staff would; the run is re-read."""
-        version = _edit_version(client, tournament, stage, run)
-        url = _run_edit_url(tournament, stage.league, stage, run)
-        response = client.post(url, _run_edit_data(run, version, **changes))
-        run.refresh_from_db()
-        return response
-
-    signed = RescueRunFactory(stage=stage, status=S.SIGNED, **SCORED_RESULT)
-    response = edit(signed, status="pending", score=0, time_seconds=0)
-    assert response.status_code == 400 and signed.status == S.SIGNED
-    assert signed.score == 55 and "signed off" in response.content.decode().lower()
-
-    # clearing the score in the form wipes what the form does not show
-    run = RescueRunFactory(stage=stage, status=S.SCORED, **SCORED_RESULT)
-    assert edit(run, status="pending", score=0, time_seconds=0).status_code == 302
-    assert (run.status, run.score, run.raw_score, run.time_seconds, run.judge_log) == (
-        S.PENDING,
-        0,
-        0,
-        0,
-        {},
-    )

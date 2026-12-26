@@ -42,9 +42,8 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.generic import View
 
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import TokenFormMixin
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
 

@@ -332,11 +332,18 @@ def referee_role(tournament) -> Role:
     """The tournament's built-in referee role (``is_referee``, no league, no permission set),
     created when missing."""
     role = Role.objects.filter(tournament=tournament, is_referee=True, league=None).first()
-    if role is None:
-        role = Role.objects.create(
-            tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
-        )
-    return role
+    if role is not None:
+        return role
+    try:
+        with transaction.atomic():
+            return Role.objects.create(
+                tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
+            )
+    except IntegrityError:
+        role = Role.objects.filter(tournament=tournament, is_referee=True, league=None).first()
+        if role is None:
+            raise
+        return role
 
 
 # -- the referee add-on ---------------------------------------------------------------

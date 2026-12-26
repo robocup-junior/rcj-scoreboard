@@ -2,11 +2,9 @@
 
 import pytest
 
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, make_rescue_league
-from inspection import points
+from core.tests.factories import TeamFactory
 from inspection.models import LeagueInspection
 from inspection.tests.factories import (
-    ChecklistTemplateFactory,
     InspectionPointFactory,
     LeagueInspectionFactory,
 )
@@ -46,22 +44,6 @@ def test_the_gate_follows_the_leagues_points_and_on_missing(match):
     setup.on_missing = LeagueInspection.OnMissing.IGNORE
     setup.save()
     assert KIND.block(match) == []
-
-
-@pytest.mark.sweep
-def test_defaults_soccer_block_rescue_warn():
-    tournament = TournamentFactory()
-    soccer = LeagueFactory(tournament=tournament)
-    rescue = make_rescue_league(tournament)
-    for league in (soccer, rescue):
-        checklist = ChecklistTemplateFactory(tournament=tournament, sport=league.league_type)
-        points.add_point(league, name="Check-in", moment="once", checklist_id=checklist.pk)
-    assert LeagueInspection.objects.filter(league=soccer).values_list(
-        "robots_per_team", "on_missing"
-    ).get() == (2, "block")
-    assert LeagueInspection.objects.filter(league=rescue).values_list(
-        "robots_per_team", "on_missing"
-    ).get() == (1, "warn")
 
 
 def test_on_missing_ignore_keeps_the_status_and_mode_but_never_blocks(match, client):

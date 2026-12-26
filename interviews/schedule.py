@@ -254,8 +254,15 @@ def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list, d
     pools: dict[tuple, list] = defaultdict(list)
     mixing_in_league: Counter = Counter()
     unplaced, kept, teams_by_id = [], [], {}
+    league_ids = {interview.league_id for interview in interviews}
+    teams_by_league: dict[int, list] = defaultdict(list)
+    if league_ids:
+        from core.models import Team
+
+        for team in Team.objects.filter(league_id__in=league_ids).order_by("name", "pk"):
+            teams_by_league[team.league_id].append(team)
     for interview in interviews:
-        teams = list(interview.league.teams.order_by("name", "pk"))
+        teams = teams_by_league[interview.league_id]
         if not teams:
             unplaced.append((interview.name, "no teams in league"))
         # An interview is its own pool unless it mixes; two mixing interviews of one league never
@@ -345,14 +352,25 @@ def _windows(tournament, rooms, days, start, end) -> dict[int, list[Span]]:
 def _scheduled(interviews) -> dict[tuple[int, int], bool]:
     """``{(interview id, team id): published}`` for each team that already has a scheduled (not
     cancelled) calendar item of the interview, draft or published."""
-    return {
-        (interview.pk, team.pk): event.published_at is not None
-        for interview in interviews
-        for event in interview.calendar_items.filter(
-            status=TeamEvent.Status.SCHEDULED
-        ).prefetch_related("teams")
-        for team in event.teams.all()
-    }
+    interview_ids = [i.pk for i in interviews]
+    if not interview_ids:
+        return {}
+    links = Interview.calendar_items.through.objects.filter(
+        interview_id__in=interview_ids,
+        teamevent__status=TeamEvent.Status.SCHEDULED,
+    ).values_list("interview_id", "teamevent_id", "teamevent__published_at")
+    by_event: dict[int, list[tuple[int, bool]]] = defaultdict(list)
+    for interview_id, event_id, published_at in links:
+        by_event[event_id].append((interview_id, published_at is not None))
+    if not by_event:
+        return {}
+    out: dict[tuple[int, int], bool] = {}
+    for event_id, team_id in TeamEvent.teams.through.objects.filter(
+        teamevent_id__in=by_event
+    ).values_list("teamevent_id", "team_id"):
+        for interview_id, published in by_event[event_id]:
+            out[(interview_id, team_id)] = published
+    return out
 
 
 def _assigned(interviews) -> dict[tuple[int, int], list]:

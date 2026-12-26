@@ -29,7 +29,6 @@
       </div>
     {% endfor %}
   {% endcard %}
-  <script src="{% static 'js/dialogs.js' %}"></script>
 {% endif %}
 {% if liftable_vetoes %}
   {% card title="Vetoes you can lift" count=liftable_vetoes|length id="vetoed" heading=2 flush=True %}

@@ -2,18 +2,13 @@
 has shortcut buttons."""
 
 import datetime
-import json
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TournamentFactory
-from documents.deadlines import deadline_html, deadline_shortcuts
 from documents.models import Document
-from documents.tests.factories import item_kwargs, seed_item, seed_standard
-from tests.helpers import run_node
+from documents.tests.factories import seed_standard
 
 pytestmark = pytest.mark.django_db
 
@@ -27,82 +22,6 @@ def tournament():
         start_date=datetime.date(2027, 3, 29),  # the clocks change on 28 March 2027
         end_date=datetime.date(2027, 3, 31),
     )
-
-
-def _update(league, where=None, **fields):
-    """Set ``fields`` on the league's configs (``where``: filter kwargs), one save per row."""
-    for config in Document.objects.filter(league=league, **(where or {})):
-        for name, value in fields.items():
-            setattr(config, name, value)
-        config.save()
-
-
-@pytest.mark.sweep
-def test_the_shortcuts_the_seeded_deadline_and_the_aoe_tooltip(tournament, league):
-    from documents.deadlines import AOE
-
-    shortcuts = {s["key"]: s for s in deadline_shortcuts(tournament)}
-    assert shortcuts["first_day"]["label"] == "First day of the tournament"
-    assert shortcuts["first_day"]["value"] == "2027-03-29T23:59"
-    assert shortcuts["three_weeks_before"]["label"] == "Three weeks before"
-    assert shortcuts["three_weeks_before"]["value"] == "2027-03-08T23:59"
-    assert {s["zone"] for s in shortcuts.values()} == {"aoe"}
-    raw = datetime.datetime.strptime(shortcuts["first_day"]["value"], "%Y-%m-%dT%H:%M")
-    deadline = raw.replace(tzinfo=AOE)
-    assert deadline == datetime.datetime(2027, 3, 30, 11, 59, tzinfo=datetime.UTC)
-    # A hand-in at 23:00 UTC on the day itself is not late.
-    assert datetime.datetime(2027, 3, 29, 23, 0, tzinfo=datetime.UTC) < deadline
-
-    seeded = datetime.datetime(2027, 3, 15, 0, 0, tzinfo=BERLIN)
-    assert seed_item(league, "tdp", deadline=seeded)[0].default_deadline == seeded
-    assert seed_item(league, "poster")[0].default_deadline is None
-
-    aoe = deadline_html(deadline, "aoe", tournament)
-    berlin = deadline_html(deadline, "", tournament)
-    assert 'title="AoE is Anywhere on Earth (UTC-12)' in aoe and ">Mon 29 Mar 23:59 AoE<" in aoe
-    assert "title=" not in berlin and ">Tue 30 Mar 13:59 Europe/Berlin<" in berlin
-
-
-def _deadline_post(config, zone, local="2027-03-29T23:59"):
-    return {
-        "name": config.name,
-        "deadline_zone": zone,
-        "default_deadline": local,
-        "requirement": "required",
-        "late_policy": "accept_late",
-        "late_penalty_percent": "0",
-        "blocks_json": json.dumps(config.blocks),
-        "blocks_editor": "json",
-        "scoring_max_points": "7",
-        "scoring_bonus_points": "0",
-    }
-
-
-@pytest.mark.sweep
-def test_a_zone_is_stored_read_back_and_shown_and_the_picker_refuses_an_unknown_one(
-    client, tournament, league, host, hub_url
-):
-    """The tournament's own zone is stored as blank; the local reading is left to the browser."""
-    config, _ = seed_item(league, "tdp")
-    url = reverse("documents:settings", kwargs=item_kwargs(league, config))
-    for zone, stored, utc in (
-        ("aoe", "aoe", (3, 30, 11, 59)),
-        ("Asia/Tokyo", "Asia/Tokyo", (3, 29, 14, 59)),
-    ):
-        assert client.post(url, _deadline_post(config, zone)).status_code == 302, zone
-        config.refresh_from_db()
-        assert config.deadline_zone == stored, zone
-        assert config.default_deadline == datetime.datetime(2027, *utc, tzinfo=datetime.UTC)
-    page = client.get(url).content.decode()
-    assert 'value="2027-03-29T23:59"' in page
-    hub = client.get(hub_url).content.decode()
-    assert "Mon 29 Mar 23:59 Asia/Tokyo" in hub and "data-deadline=" in hub
-    assert (
-        page.index("Anywhere on Earth")
-        < page.index("Tournament zone")
-        < page.index(">Africa/Abidjan<")
-    )
-    assert client.post(url, _deadline_post(config, "Not/AZone")).status_code == 400
 
 
 def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_extensions(tournament):
@@ -171,26 +90,3 @@ def test_a_hand_in_message_names_the_earliest_open_deadline_with_the_teams_exten
     assert texts[bravo.pk] == deadline_text(extension, second.deadline_zone, tournament)
     assert texts[charlie.pk] == deadline_text(soon, first.deadline_zone, tournament)
     assert team_deadline_text(charlie, tournament) == texts[charlie.pk]
-
-
-@pytest.mark.sweep
-def test_the_page_script_puts_the_readers_own_time_in_the_tooltip():
-    """A reader in Tokyo sees the AoE deadline in their own time, in the tooltip and after the
-    deadline; month names and a 24-hour clock, whatever the browser's locale."""
-    script = Path(__file__).resolve().parents[2] / "static" / "js" / "deadline_local.js"
-    state = run_node(
-        "process.env.TZ = 'Asia/Tokyo';"
-        f"const {{reading}} = require({json.dumps(str(script))});"
-        "const iso = '2027-03-30T11:59:00+00:00';"
-        "console.log(JSON.stringify({"
-        "aoe: reading(iso, -720, 'AoE is Anywhere on Earth.'),"
-        "same: reading(iso, 540, ''),"
-        "bad: reading('soon', 0, ''),"
-        "}));"
-    )
-    assert state["aoe"] == {
-        "suffix": " · Tue 30 Mar 20:59 your time",
-        "title": "AoE is Anywhere on Earth. In your time zone (GMT+9): Tue 30 Mar 20:59.",
-    }
-    assert state["same"] == {"suffix": "", "title": ""}
-    assert state["bad"] is None

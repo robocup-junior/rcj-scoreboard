@@ -8,7 +8,6 @@
 (function () {
   'use strict';
 
-  var NS = 'http://www.w3.org/2000/svg';
   var SIZE = 300, PAD = 12, GRID = 10, MAX_GRID = 50, MARKER = 25, MIN_STEP = 2.5, EDGE_MAGNET = 4;
   var MAX_POINTS = 500, MAX_SHAPES = 500, MAX_MARKERS = 16, MAX_HISTORY = 200;
   var GREEN = '#00a551', BLACK = '#000000';
@@ -25,30 +24,13 @@
   };
   var WORD = { north: 'top', east: 'right', south: 'bottom', west: 'left' };
 
-  function svgEl(name, attrs, parent) {
-    var node = document.createElementNS(NS, name);
-    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
-    if (parent) { parent.appendChild(node); }
-    return node;
-  }
+  var svgEl = window.rcj.svg;
   function round2(v) { return Math.round(v * 100) / 100; }
   function round1(v) { return Math.round(v * 10) / 10; }
   function clamp(v) { return Math.max(0, Math.min(SIZE, v)); }
   function same(a, b) { return a[0] === b[0] && a[1] === b[1]; }
 
-  var arcGeom = window.RCJTileGeom.arcGeom, polyline = window.RCJTileGeom.polyline;
-  function shapeD(s) {
-    var p = s.points, d = 'M' + p[0][0] + ' ' + p[0][1];
-    if (s.kind === 'area') {
-      return d + p.slice(1).map(function (q) { return 'L' + q[0] + ' ' + q[1]; }).join('') + 'Z';
-    }
-    if (s.kind !== 'arc') {
-      return d + p.slice(1).map(function (q) { return 'L' + q[0] + ' ' + q[1]; }).join('');
-    }
-    var g = arcGeom(p[0], p[1], p[2]);
-    return d + 'A' + g.r + ' ' + g.r + ' 0 ' + (g.large ? 1 : 0) + ' ' + (g.clockwise ? 1 : 0) +
-      ' ' + p[2][0] + ' ' + p[2][1];
-  }
+  var arcGeom = window.RCJTileGeom.arcGeom, polyline = window.RCJTileGeom.polyline, shapeD = window.RCJTileGeom.shapeD;
   function segDist(p, a, b) {
     var dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
     var t = len ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len)) : 0;
@@ -592,4 +574,21 @@
   }
 
   document.querySelectorAll('[data-tile-editor]').forEach(init);
+})();
+
+/* The Links list of a tile's edit page: a link's count box shows only while its input is picked.
+ * The server renders the boxes of unpicked links hidden; this adds and removes them as the pick
+ * list changes (its rows are checkboxes named link_inputs). */
+(function () {
+  document.querySelectorAll('form').forEach(function (form) {
+    var boxes = form.querySelectorAll('[data-count-for]');
+    if (!boxes.length) { return; }
+    form.addEventListener('change', function (e) {
+      var tick = e.target;
+      if (!tick || tick.name !== 'link_inputs') { return; }
+      boxes.forEach(function (box) {
+        if (box.dataset.countFor === tick.value) { box.hidden = !tick.checked; }
+      });
+    });
+  });
 })();

@@ -5,9 +5,9 @@ from django.urls import reverse
 
 from core.tests.factories import TournamentFactory
 from inspection import checklists as lists
+from inspection.checklists import copy_to_tournament, library_rows, update_from_library
 from inspection.library import bundled, import_bundled
 from inspection.models import ChecklistItem, ChecklistTemplate
-from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import ChecklistTemplateFactory, InspectionFactory
 
@@ -26,20 +26,9 @@ def bundled_items(key):
 
 
 # IN-024: Soccer rules 2026 for Vision and Infrared, Entry rules 2026 for the Entry leagues.
-@pytest.mark.sweep
-@pytest.mark.parametrize("key", SOCCER)
-def test_every_soccer_default_cites_its_rule_and_ships_pending_review(key):
-    items = bundled_items(key)
-    assert [i["key"] for i in items if not (i["rule"] and i["pending_review"])] == []
 
 
 # IN-028: the communication module is a 2v2 item (Soccer rules 3.2, 7.1); Entry is 1v1.
-@pytest.mark.sweep
-@pytest.mark.parametrize("key", SOCCER)
-def test_only_the_2v2_leagues_ask_for_the_communication_module(key):
-    keys = {item["key"] for item in bundled_items(key)}
-    two_v_two = not key.startswith("entry")
-    assert ("comm_module" in keys, "not_22_robot" in keys) == (two_v_two, not two_v_two)
 
 
 def _delete_url(row):

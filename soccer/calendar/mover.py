@@ -40,7 +40,6 @@ from soccer.schedule.changes import (
     KEEP_SLOT,
     ScheduleChange,
     ScheduleChangeError,
-    change_schedule,
     resolve_match,
 )
 from soccer.schedule.timing import league_slot
@@ -355,19 +354,11 @@ def shift(api, request, body, minutes):
             return _ask_shift(
                 result, minutes, api.tournament.timezone, published, note=ripple.CHANGED_NOTE
             )
-        changes = [
-            ScheduleChange(m, selection[m.pk], datetime.datetime.fromisoformat(start), m.field)
-            for m in matches
-            for pk, _version, start, _field in data["moves"]
-            if pk == m.pk
-        ]
-        change_schedule(
-            changes,
+        changes = ripple.apply_moves(
+            data,
+            {m.pk: m for m in matches},
             actor=request.user,
-            accepted_problems={(pk, kind) for pk, kind in data["accepted"]},
-            expected_versions=dict(data["watched"]),
-            check_grid=True,
-            confirm_grid=data.get("confirm_grid", False),
+            version_for=lambda m: selection[m.pk],
         )
     except ScheduleChangeError as exc:
         return refuse(exc.errors, stale=exc.stale)

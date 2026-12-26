@@ -1,5 +1,4 @@
 {% load static picklist_tags form_extras %}
-<link rel="stylesheet" href="{% static 'css/calendar_export.css' %}">
 <dialog id="cal2-export" aria-labelledby="cal2-export-title" data-tournament="{{ tournament.name }}">
   <h3 id="cal2-export-title">Print / Export</h3>
   <p class="cal2-muted">{% if readonly %}The selection starts with the day shown on the calendar.{% else %}This calendar includes unpublished items. Change the calendar filters first to include hidden or dimmed items.{% endif %}</p>

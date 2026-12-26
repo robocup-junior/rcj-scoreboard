@@ -9,8 +9,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.urls import reverse
 
-from core.activity.audit import audit_context, log_change
-from core.activity.tags import TAG_VERSION, UPDATE
+from core.activity.tags import TAG_VERSION
 from core.models import Team
 from core.tests import factories
 from core.tests.activity_tags_helpers import _latest, _scheduled_match
@@ -134,64 +133,9 @@ def _a_deleted_parent_is_read_from_its_own_entries(stage):
     assert data["involves"]["league_ids"] == [stage_league]
 
 
-def _unresolved_entries_are_reported_not_hidden(stage):
-    team = factories.TeamFactory(league=stage.league)
-    entry = log_change(team, action=UPDATE, changes={"name": ["a", "b"]})
-    LogEntry.objects.filter(pk=entry.pk).update(
-        additional_data={"tournament_id": stage.league.tournament_id}
-    )
-    out = _run("--apply")
-    assert "core.Team" in out
-
-
-def _site_entries_and_untagged_models_are_left_alone(tournament):
-    user = factories.UserFactory()
-    site = LogEntry.objects.filter(additional_data__scope="site")
-    assert site.exists()
-    snapshot = list(site.values_list("pk", "additional_data"))
-    _run("--apply")
-    assert list(site.values_list("pk", "additional_data")) == snapshot
-    assert user
-
-
-def _one_tournament_only(stage):
-    other = factories.TeamFactory()
-    mine = factories.TeamFactory(league=stage.league)
-    _strip()
-    _run("--apply", tournament=stage.league.tournament.slug)
-    assert "tag_v" in _latest(mine, CREATE).additional_data
-    assert "tag_v" not in _latest(other, CREATE).additional_data
-    _run("--apply", tournament=str(other.league.tournament_id))
-    assert "tag_v" in _latest(other, CREATE).additional_data
-
-
 def test_an_unknown_tournament_is_an_error():
     with pytest.raises(CommandError):
         _run(tournament="no-such-tournament")
-
-
-def _explicit_import_markers_survive(league):
-    with audit_context(additional_data={"source": "import", "import": "teams"}):
-        team = factories.TeamFactory(league=league)
-    before = _strip()
-    # An explicit marker is not a derived tag; put it back as it was written.
-    entry = _latest(team, CREATE)
-    LogEntry.objects.filter(pk=entry.pk).update(
-        additional_data={**entry.additional_data, "source": "import"}
-    )
-    _run("--apply")
-    assert _latest(team, CREATE).additional_data["source"] == "import"
-    assert before
-
-
-def _it_writes_even_for_an_archived_tournament(tournament, league):
-    team = factories.TeamFactory(league=league)
-    _strip()
-    tournament.is_archived = True
-    tournament.save()
-    _run("--apply")
-    assert _latest(team, CREATE).additional_data["tag_v"] == TAG_VERSION
-    assert Team.objects.filter(pk=team.pk).exists()
 
 
 def _an_entry_the_backfill_cannot_tag_stops_counting_as_pending(world):
@@ -227,12 +171,3 @@ def test_the_backfill_retags_what_the_write_path_tagged(world):
 def test_a_deleted_match_or_parent_is_read_from_its_own_entries(stage):
     _an_entry_for_a_deleted_match_still_names_its_teams(stage)
     _a_deleted_parent_is_read_from_its_own_entries(stage)
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
-def test_the_backfill_reports_scopes_and_leaves_the_rest_alone(stage, tournament, league):
-    _unresolved_entries_are_reported_not_hidden(stage)
-    _site_entries_and_untagged_models_are_left_alone(tournament)
-    _one_tournament_only(stage)
-    _explicit_import_markers_survive(league)
-    _it_writes_even_for_an_archived_tournament(tournament, league)

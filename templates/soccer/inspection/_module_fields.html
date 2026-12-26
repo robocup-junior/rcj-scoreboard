@@ -1,0 +1,18 @@
+{% load form_extras %}
+<div>
+  <label class="form-label" for="{{ form.mac_address.id_for_label }}">MAC address</label>
+  {% if show_scan %}<div class="d-flex gap-1 align-items-center text-nowrap">{% endif %}
+  {% if form.mac_address.errors %}{{ form.mac_address|render_with_error_aria }}{% else %}{{ form.mac_address }}{% endif %}
+  {% if show_scan %}<span data-mac-scan-slot="{{ form.mac_address.id_for_label }}" data-mac-scan-class="btn-outline-secondary"></span></div>{% endif %}
+  {% include "soccer/inspection/_module_field_errors.html" with field=form.mac_address %}
+</div>
+<div>
+  <label class="form-label" for="{{ form.team.id_for_label }}">Team</label>
+  {{ form.team }}
+  {% include "soccer/inspection/_module_field_errors.html" with field=form.team %}
+</div>
+<div>
+  <label class="form-label" for="{{ form.label.id_for_label }}">Label or robot number</label>
+  {{ form.label }}
+  {% include "soccer/inspection/_module_field_errors.html" with field=form.label %}
+</div>

@@ -16,7 +16,6 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import CreateView, TemplateView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.ready_displays import (
     NEXT_MATCHES,
     ROOM_DOORS,
@@ -27,7 +26,7 @@ from core.calendar.ready_displays import (
 from core.calendar.screen import pages
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import HiddenReadyDisplay, League, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.roles import Cap
 from core.scopes import leagues_for

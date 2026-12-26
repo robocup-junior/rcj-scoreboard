@@ -1,7 +1,7 @@
 from django import forms
 from django.conf import settings
 
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
 from core.models import OrganizerRequest, Tournament

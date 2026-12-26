@@ -94,6 +94,60 @@ class SchedulingState:
         for ref, _role in placement.assignments:
             self.ref_occupancy.setdefault(ref.id, []).append(span)
 
+    def remove_match(self, match: Match):
+        """Temporarily remove ``match`` from occupancy and match lists; returns a restore token."""
+        span = None
+        ref_ids: list[int] = []
+        if match.scheduled_start is not None:
+            span = (match.scheduled_start, match.scheduled_start + effective_match_duration(match))
+            if match.field_id is not None:
+                _pop_span(self.field_occupancy, match.field_id, span)
+            for tid in (match.home_team_id, match.away_team_id):
+                if tid is not None:
+                    _pop_span(self.team_occupancy, tid, span)
+            ref_ids = [row.referee_id for row in match.match_referees.all()]
+            for ref_id in ref_ids:
+                _pop_span(self.ref_occupancy, ref_id, span)
+        fixed = [m for m in self.fixed_matches if m.pk == match.pk]
+        deps = [m for m in self.dependency_matches if m.pk == match.pk]
+        if fixed:
+            self.fixed_matches = [m for m in self.fixed_matches if m.pk != match.pk]
+        if deps:
+            self.dependency_matches = [m for m in self.dependency_matches if m.pk != match.pk]
+        return (match, span, ref_ids, fixed, deps)
+
+    def restore_match(self, token) -> None:
+        """Undo ``remove_match`` when a proposed move did not persist."""
+        match, span, ref_ids, fixed, deps = token
+        if span is not None:
+            if match.field_id is not None:
+                self.field_occupancy.setdefault(match.field_id, []).append(span)
+            for tid in (match.home_team_id, match.away_team_id):
+                if tid is not None:
+                    self.team_occupancy.setdefault(tid, []).append(span)
+            for ref_id in ref_ids:
+                self.ref_occupancy.setdefault(ref_id, []).append(span)
+        self.fixed_matches.extend(fixed)
+        self.dependency_matches.extend(deps)
+
+    def commit_placement(self, placement: PlannedPlacement) -> None:
+        """Record a persisted placement in occupancy and match lists for subsequent checks."""
+        from copy import copy
+
+        self.add_placement(placement)
+        updated = copy(placement.match)
+        updated.scheduled_start = placement.start
+        updated.field = placement.field
+        updated.field_id = placement.field.pk
+        self.fixed_matches.append(updated)
+        self.dependency_matches.append(updated)
+
+
+def _pop_span(bucket: dict[int, list[Interval]], key: int, span: Interval) -> None:
+    spans = bucket.get(key)
+    if spans and span in spans:
+        spans.remove(span)
+
 
 def team_busy(state, team_id) -> list[Interval]:
     """Every busy interval of a team: its matches and its team events."""

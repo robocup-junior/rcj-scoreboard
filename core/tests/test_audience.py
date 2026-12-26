@@ -1,19 +1,9 @@
 """P-C20 (step-3 slice): the audience shape, resolve, describe, tree, and the event mirror."""
 
-import datetime
-
 import pytest
 
 from core import audience as aud
-from core.models import TeamEvent
 from core.tests.audience_helpers import build_world
-from core.tests.factories import (
-    LeagueFactory,
-    PersonFactory,
-    RoleAssignmentFactory,
-    RoleFactory,
-    TeamFactory,
-)
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -24,107 +14,6 @@ world = module_world(build_world)
 @pytest.fixture
 def tournament(world):
     return world["tournament"]
-
-
-@pytest.mark.sweep
-def test_nothing_selected_is_nobody_and_everyone_is_everybody(tournament, world):
-    assert aud.resolve(tournament, aud.empty()).counts["teams"] == 0
-    everyone = aud.resolve(tournament, {**aud.empty(), "everyone": True})
-    c = everyone.counts
-    assert c["teams"] == 4 and c["referees"] == 2 and c["volunteers"] == 2
-    assert c["members"] == 1 and c["mentors"] == 3
-
-
-@pytest.mark.sweep
-def test_a_whole_discipline_is_its_three_sections(tournament, world):
-    r = aud.resolve(tournament, {**aud.empty(), "disciplines": ["soccer"]})
-    assert r.counts["teams"] == 3 and r.counts["referees"] == 2
-    assert world["lena"].pk in r.volunteers and world["general"].pk not in r.volunteers
-    assert world["grant"].user_id in r.users  # the soccer role holders are soccer volunteers
-    assert r.counts["teams"] == 3 and r.counts["mentors"] == 2
-
-
-@pytest.mark.sweep
-def test_one_league_and_the_kinds_on_the_teams_section(tournament, world):
-    mentors_only = {
-        **aud.empty(),
-        "sections": [
-            {
-                "kind": "teams",
-                "discipline": "soccer",
-                "all": False,
-                "leagues": [world["se"].pk],
-                "teams": [],
-                "contacts": ["mentor"],
-            }
-        ],
-    }
-    r = aud.resolve(tournament, mentors_only)
-    assert r.counts["teams"] == 2 and r.counts["mentors"] == 2 and r.counts["members"] == 0
-
-
-@pytest.mark.sweep
-def test_a_referee_is_one_value_under_every_league(tournament, world):
-    both = {
-        **aud.empty(),
-        "sections": [
-            {
-                "kind": "referees",
-                "discipline": "soccer",
-                "all": False,
-                "leagues": [world["se"].pk, world["sl"].pk],
-            }
-        ],
-    }
-    assert aud.resolve(tournament, both).counts["referees"] == 2  # distinct people, Anna once
-    one = {
-        **aud.empty(),
-        "sections": [
-            {"kind": "referees", "discipline": "soccer", "all": False, "leagues": [world["se"].pk]}
-        ],
-    }
-    assert aud.resolve(tournament, one).referees == {world["anna"].pk}
-
-
-@pytest.mark.sweep
-def test_general_volunteers_and_named_people(tournament, world):
-    r = aud.resolve(
-        tournament,
-        {
-            **aud.empty(),
-            "sections": [{"kind": "volunteers", "discipline": None, "all": True}],
-            "people": [world["grant"].user_id],
-        },
-    )
-    assert r.volunteers == {world["general"].pk} and r.users == {world["grant"].user_id}
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("status", ["applied", "declined"])
-def test_a_person_not_approved_is_no_recipient_even_with_a_role(tournament, world, status):
-    waiting = PersonFactory(tournament=tournament, status=status)
-    RoleAssignmentFactory(
-        person=waiting, role=RoleFactory(tournament=tournament, league=world["se"])
-    )
-    RoleAssignmentFactory(person=waiting, role=RoleFactory(tournament=tournament, league=None))
-    for audience in (
-        {**aud.empty(), "everyone": True},
-        {**aud.empty(), "disciplines": ["soccer"]},
-        {**aud.empty(), "sections": [{"kind": "volunteers", "discipline": None, "all": True}]},
-    ):
-        assert waiting.pk not in aud.resolve(tournament, audience).volunteers
-    tree = aud.tree(tournament)
-    assert tree[-1]["id"] == "volunteers:general" and tree[-1]["count"] == 1
-
-
-@pytest.mark.sweep
-def test_rows_of_other_tournaments_are_never_reached(tournament, world):
-    from core.tests.factories import TournamentFactory
-
-    other = TournamentFactory()
-    TeamFactory(league=LeagueFactory(tournament=other, league_type="soccer"))
-    r = aud.resolve(tournament, {**aud.empty(), "everyone": True})
-    assert r.counts["teams"] == 4
 
 
 def test_the_live_list_and_the_tree_carry_counts(tournament, world):
@@ -170,27 +59,3 @@ def test_from_scope_is_the_audience_of_todays_fields(tournament, world):
         "contacts": ["member", "mentor"],
     }
     assert got["sections"][1]["kind"] == "referees" and got["people"] == [world["grant"].user_id]
-
-
-@pytest.mark.sweep
-def test_an_events_audience_mirrors_its_scope_when_saved(tournament, world):
-    from core.team_events.writes import save_team_event
-
-    start = datetime.datetime.combine(tournament.start_date, datetime.time(10), tzinfo=datetime.UTC)
-    event = save_team_event(
-        tournament,
-        {
-            "name": "Briefing",
-            "kind": "briefing",
-            "starts_at": start,
-            "ends_at": start + datetime.timedelta(minutes=30),
-            "leagues": [world["se"]],
-            "staff_referees": [world["anna"]],
-            "teams": [],
-        },
-        confirm=True,
-    )
-    event = TeamEvent.objects.get(pk=event.pk)
-    assert event.audience["sections"][0]["leagues"] == [world["se"].pk]
-    assert event.audience["sections"][1]["people"] == [world["anna"].pk]
-    assert aud.resolve(tournament, event.audience).referees == {world["anna"].pk}

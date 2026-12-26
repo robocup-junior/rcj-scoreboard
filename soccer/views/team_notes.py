@@ -3,8 +3,7 @@
 
 from django.views.generic import View
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from inspection.team_notes import NoteReviewMixin
 from soccer.inspection_gate import KIND

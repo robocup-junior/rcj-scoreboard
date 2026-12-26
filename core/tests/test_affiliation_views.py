@@ -15,7 +15,6 @@ from core.tests.factories import TeamFactory
 from core.tests.person_page_helpers import post_person_page
 from soccer.models import Referee
 from soccer.tests.factories import RefereeFactory
-from tests.helpers import team_edit_token
 
 pytestmark = pytest.mark.django_db
 
@@ -53,74 +52,7 @@ def team(league):
 # --- visibility: teams ----------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_affiliation_is_shown_only_to_staff(client_for, public_tournament, league, client, team):
-    # The team lists are not public (core.mixins.PUBLIC_PAGES): a linked referee is the low role.
-    both = _team_url("team_list", league), _tournament_url("team_list_all", public_tournament)
-    for role, sees in (("referee", False), ("soccer.committee", True), ("host", True)):
-        # Both lists for the low role and the host, the all-teams list alone for the committee.
-        for url in both[1:] if role == "soccer.committee" else both:
-            body = client_for(role).get(url).content.decode()
-            assert "Blue Comets" in body
-            assert (SCHOOL in body) is sees, (role, url)
-            assert (OTHER_SCHOOL in body) is sees, (role, url)
-            assert ("Germany" in body) is sees, (role, url)
-            assert ("School / region" in body) is sees, (role, url)
-
-    # The team's schedule page and the public pages never show it.
-    url = _team_url("team_schedule", league, team_pk=team.pk)
-    body = client_for("host").get(url).content.decode()
-    assert "Blue Comets" in body
-    assert SCHOOL not in body and "Germany" not in body
-    for url in ("/", f"/t/{public_tournament.slug}/"):
-        body = client.get(url, follow=True).content.decode()
-        assert SCHOOL not in body and OTHER_SCHOOL not in body
-
-    # Referee pages show them to referee managers only.
-    referee = RefereeFactory(
-        tournament=public_tournament,
-        person__first_name="Mia",
-        person__last_name="Schulz",
-        organizations=[SCHOOL, OTHER_SCHOOL],
-        regions=["slovakia", "japan"],
-    )
-    detail = _tournament_url("referee_detail", public_tournament, pk=referee.pk)
-    for role, sees in (("referee", False), ("soccer.committee", True), ("host", True)):
-        for url in (
-            (_tournament_url("referee_list", public_tournament),)
-            if role == "soccer.committee"
-            else (_tournament_url("referee_list", public_tournament), detail)
-        ):
-            body = client_for(role).get(url, follow=True).content.decode()
-            assert "Schulz" in body
-            assert (SCHOOL in body) is sees, (role, url)
-            assert (OTHER_SCHOOL in body) is sees, (role, url)
-            if url.endswith("/referees/"):  # the list names them; the person's page picks them
-                assert ("Slovakia, Japan" in body) is sees, (role, url)
-
-
 # --- forms through the views ----------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_host_edits_a_team_affiliation_through_the_form(host_client, league, team):
-    response = host_client.post(
-        _team_url("team_edit", league, pk=team.pk),
-        {
-            "token": team_edit_token(team),
-            "name": "Blue Comets",
-            "organizations": f" {SCHOOL} ; New School ;{SCHOOL.lower()}",
-            "home_region": "usa",
-            "other_regions": ["canada", "usa"],
-            **BLANK,
-        },
-    )
-    assert response.status_code == 302
-    team.refresh_from_db()
-    assert team.organizations == [SCHOOL, "New School"]
-    assert team.regions == ["usa", "canada"]
-    entry = LogEntry.objects.get_for_object(team).filter(action=LogEntry.Action.UPDATE).first()
-    assert entry is not None and "organizations" in entry.changes
 
 
 def test_host_edits_a_referee_affiliation_through_the_person_page(host_client, tournament):

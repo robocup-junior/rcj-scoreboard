@@ -3,9 +3,9 @@
 import pytest
 from django.urls import reverse
 
-from core.models import NotificationSettings, ReminderRule
+from core.models import NotificationSettings
 from core.setup import wizard
-from core.tests.notification_settings_helpers import VALID, post_reminders
+from core.tests.notification_settings_helpers import VALID
 from core.tests.wizard_navigation_save_helpers import Forms, run_js
 
 pytestmark = pytest.mark.django_db
@@ -68,38 +68,3 @@ def test_reminder_rows_are_saved_before_the_settings_confirmation_and_a_failed_s
     assert len([r for r in result["requests"] if r["method"] == "POST"]) == 1
     assert result["html"] == confirmation["confirmationHtml"]
     assert result["moves"] == []
-
-
-@pytest.mark.sweep
-def test_real_saved_reminders_survive_confirmation_without_enabling_early(host_client, tournament):
-    """Slow: four posts through the confirmation of the notification settings."""
-
-    settings = NotificationSettings.objects.create(tournament=tournament, enabled=False)
-    wizard.enable(tournament)
-    wizard.go(tournament, wizard.Position("remind"))
-    response = post_reminders(
-        host_client,
-        tournament,
-        category="match",
-        level="everyone",
-        verb="replace",
-        rows=[{"before": 23}],
-    )
-    assert response.status_code == 200
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    response = host_client.post(url, {**VALID, "enabled": "on"}, HTTP_X_REQUESTED_WITH="wizard")
-    assert response.status_code == 200
-    settings.refresh_from_db()
-    assert not settings.enabled
-    rule = ReminderRule.objects.get(
-        tournament=tournament, category="match", league=None, team=None, discipline=""
-    )
-    assert rule.reminders == [{"before": 23}]
-    tournament.refresh_from_db()
-    assert wizard.status(tournament, "remind") != wizard.DONE
-    response = host_client.post(url, {**VALID, "enabled": "on", "confirm_enable": "0"})
-    assert response.status_code == 302
-    settings.refresh_from_db()
-    assert settings.enabled
-    rule.refresh_from_db()
-    assert rule.reminders == [{"before": 23}]

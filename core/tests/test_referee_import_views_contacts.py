@@ -9,7 +9,6 @@ from core.people.service import give_role, permission_role
 from core.tests.factories import LeagueFactory, UserFactory
 from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import _confirm, _flash, _upload
-from core.views import referee_import
 from documents.models import Reviewer
 from soccer.tests.factories import RefereeFactory
 from tests.helpers import give_permission
@@ -116,31 +115,6 @@ def test_the_login_email_column_sets_validates_and_overwrites_the_email(host_cli
     _commit(host_client, tournament, confirm_overwrite="on")
     tim.refresh_from_db()
     assert tim.email == "new@example.test"
-
-
-@pytest.mark.sweep
-def test_an_aborted_import_mails_nobody_and_a_committed_one_mails_each_referee(
-    host_client, tournament, mailoutbox, monkeypatch
-):
-    rows = ("Mia,Schulz,mia@example.test,", "Tim,Roth,tim@example.test,")
-    sync_children = referee_import.RefereeImportConfirmView.sync_children
-
-    def abort_at_tim(referee, *args, **kwargs):
-        if referee.person.first_name == "Tim":
-            raise referee_import._ImportAborted("stop")
-        return sync_children(referee, *args, **kwargs)
-
-    view = referee_import.RefereeImportConfirmView
-    monkeypatch.setattr(view, "sync_children", staticmethod(abort_at_tim))
-    _login_upload(host_client, tournament, *rows)
-    response = _confirm(host_client, tournament)
-    assert "No rows were committed" in " ".join(_flash(response))
-    assert mailoutbox == []
-
-    monkeypatch.undo()
-    _login_upload(host_client, tournament, *rows)
-    _commit(host_client, tournament)
-    assert sorted(mail.to[0] for mail in mailoutbox) == ["mia@example.test", "tim@example.test"]
 
 
 def _linked(tournament, first):

@@ -6,7 +6,6 @@
   People come from is Slot manager (js/reveal_when.js; without the script it is always shown).
 {% endcomment %}
 {% load static ui %}
-<link rel="stylesheet" href="{% static 'css/tournament_settings.css' %}">
 <div class="settings-cards">
 {% for title, fields in form.sections %}
   {% with sid="settings-"|add:title|slugify %}
@@ -62,4 +61,3 @@
 {% endfor %}
 </div>
 <script src="{% static 'js/setup_options.js' %}" defer></script>
-<script src="{% static 'js/reveal_when.js' %}" defer></script>

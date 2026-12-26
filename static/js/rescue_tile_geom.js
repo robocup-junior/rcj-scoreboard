@@ -36,6 +36,19 @@
     return out;
   }
 
+  function shapeD(s) {
+    var p = s.points, d = 'M' + p[0][0] + ' ' + p[0][1];
+    if (s.kind === 'arc') {
+      var g = arcGeom(p[0], p[1], p[2]);
+      if (g) {
+        return d + 'A' + g.r + ' ' + g.r + ' 0 ' + (g.large ? 1 : 0) + ' ' +
+          (g.clockwise ? 1 : 0) + ' ' + p[2][0] + ' ' + p[2][1];
+      }
+    }
+    d += p.slice(1).map(function (q) { return 'L' + q[0] + ' ' + q[1]; }).join('');
+    return s.kind === 'area' ? d + 'Z' : d;
+  }
+
   function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
   function cross(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
   function near(p, a, b) {
@@ -106,6 +119,7 @@
     var best = null;
     lines.forEach(function (l) {
       for (var i = 1; i < l[1].length; i++) {
+        if (dist(l[1][i - 1], l[1][i]) === 0) continue;
         var q = near(p, l[1][i - 1], l[1][i]), gap = dist(p, q) - l[0].width / 2;
         if (!best || gap < best.gap) { best = { gap: gap, near: q, a: l[1][i - 1], b: l[1][i], shape: l[0] }; }
       }
@@ -134,5 +148,5 @@
     return p.map(function (v) { return round2(Math.round(v / size) * size); });
   }
 
-  window.RCJTileGeom = { arcGeom: arcGeom, polyline: polyline, snapMarker: snapMarker, snapToGrid: snapToGrid };
+  window.RCJTileGeom = { arcGeom: arcGeom, polyline: polyline, shapeD: shapeD, snapMarker: snapMarker, snapToGrid: snapToGrid };
 })();

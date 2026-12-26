@@ -11,10 +11,10 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.hours import day_label, tournament_days
 from core.forms.onsite import CheckinPointForm
-from core.mixins import CapabilityRequiredMixin
+from core.ids import parse_pk as _int
+from core.mixins import CapabilityRequiredMixin, SiteAdminRequiredMixin, TournamentLockedPostMixin
 from core.people.models import Person, in_leagues
 from core.people.onsite import (
     OnsiteRefused,
@@ -35,7 +35,6 @@ from core.people.onsite import (
 )
 from core.people.onsite_models import CheckinPoint
 from core.roles import Cap
-from core.shorturl import SiteAdminRequiredMixin
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -57,13 +56,6 @@ SHOW = {
     "arrived": ("Arrived", lambda row: row.arrived),
     "no_voucher": ("No voucher of the day", lambda row: row.voucher is None),
 }
-
-
-def _int(value) -> int | None:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
 
 
 def _errors(form) -> str:

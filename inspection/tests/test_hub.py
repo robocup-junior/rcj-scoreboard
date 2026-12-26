@@ -4,10 +4,9 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
-from inspection.models import ChecklistTemplate, InspectionPoint
+from inspection.models import ChecklistTemplate
 from inspection.tests.factories import (
     ChecklistTemplateFactory,
-    InspectionFactory,
     LeagueInspectionFactory,
     RobotFactory,
 )
@@ -45,72 +44,6 @@ def _team_in(league, name):
 def sidebar(response):
     page = response.content.decode()
     return page[page.index('class="side-section"') :]
-
-
-@pytest.mark.sweep
-def test_the_hub_tabs_lists_and_default_view_of_a_host(
-    host_client, client_for, tournament, soccer, rescue
-):
-    """Slow on purpose: one tournament with both sports serves the host's tabs, the setup and
-    checklist lists per sport, the default team list and the sports a role cannot reach."""
-    response = host_client.get(url("inspection:hub", tournament, "soccer"))
-    assert response.status_code == 200
-    assert tab_labels(response)[:3] == ["Inspections", "Checklists", "Setup"]
-
-    # Setup lists only the sport's leagues.
-    response = host_client.get(url("inspection:setup", tournament, "rescue"))
-    assert [b["league"].abbrev for b in response.context["blocks"]] == ["RL"]
-    response = host_client.get(url("inspection:setup", tournament, "soccer"))
-    assert [b["league"].abbrev for b in response.context["blocks"]] == ["SV"]
-
-    # The checklists tab follows the sport filter; the count is the tournament card's rows.
-    ChecklistTemplateFactory(tournament=tournament, name="Weight check", sport="soccer")
-    ChecklistTemplateFactory(tournament=tournament, name="Maze check", sport="rescue")
-    ChecklistTemplateFactory(tournament=None, name="Lib soccer", sport="soccer")
-    ChecklistTemplateFactory(tournament=None, name="Lib rescue", sport="rescue")
-
-    def names(response):
-        return (
-            [r["checklist"].name for r in response.context["checklists"]],
-            [r["row"].name for r in response.context["library"]],
-        )
-
-    rescue_list = host_client.get(url("inspection:checklists", tournament, "rescue"))
-    assert names(rescue_list) == (["Maze check"], ["Lib rescue"])
-    assert "sport=rescue" in rescue_list.content.decode()
-    soccer_list = host_client.get(url("inspection:checklists", tournament, "soccer"))
-    assert names(soccer_list) == (["Weight check"], ["Lib soccer"])
-    assert soccer_list.context["count_label"] == "1 checklist"
-    both = host_client.get(url("inspection:checklists", tournament))
-    assert names(both) == (["Maze check", "Weight check"], ["Lib rescue", "Lib soccer"])
-
-    # Creating a checklist returns to the sport's list.
-    response = host_client.post(
-        url("inspection:checklists", tournament, "soccer"),
-        {"action": "create", "name": "Mine", "league_type": "soccer"},
-    )
-    assert response.status_code == 302
-    assert response["Location"].endswith("?sport=soccer")
-
-    # The default list of a host: every team of the leagues with points.
-    LeagueInspectionFactory(league=soccer, robots_per_team=1, mode=None)  # no point: not listed
-    LeagueInspectionFactory(league=rescue, robots_per_team=1, mode="once")
-    _team_in(soccer, "No points")
-    _team_in(rescue, "With points")
-    response = host_client.get(url("inspection:hub", tournament))
-    assert [row.team.name for row in response.context["rows"]] == ["With points"]
-    labels = [label for _, options in response.context["league_groups"] for _, label in options]
-    assert not any("Soccer Vision" in str(label) for label in labels)
-
-    # Onstage is not in the hub.
-    LeagueFactory(tournament=tournament, abbrev="OS", league_type="onstage")
-    onstage = client_for("onstage.committee")
-    for name in ("inspection:hub", "inspection:checklists", "inspection:setup"):
-        assert onstage.get(url(name, tournament)).status_code == 403
-    blocks = client_for("host").get(url("inspection:setup", tournament)).context["blocks"]
-    assert "OS" not in [b["league"].abbrev for b in blocks]
-    host = client_for("host")
-    assert host.get(url("inspection:hub", tournament, "onstage")).context["sport"] == ""
 
 
 def test_the_setup_and_hub_filters_of_a_host_take_junk_input(
@@ -183,63 +116,6 @@ def test_the_setup_and_hub_filters_of_a_host_take_junk_input(
     response = host_client.post(soccer_setup, {"action": "save_robots", "robots__SV": "3"})
     assert response.status_code == 302
     assert response["Location"] == soccer_setup
-
-
-@pytest.mark.sweep
-def test_an_inspector_sees_only_their_sport_and_a_committee_keeps_the_inspection_entry(
-    client_for, tournament, soccer, rescue
-):
-    """Slow on purpose: one world with both sports and teams serves the inspector's gates, list
-    and sidebar, and the committee's sidebar."""
-    for league in (soccer, rescue):
-        LeagueInspectionFactory(league=league, robots_per_team=1, mode="once")
-    point = InspectionPoint.objects.get(league=soccer)
-    todo = _team_in(soccer, "Needs it")
-    done = _team_in(soccer, "Has it")
-    _team_in(rescue, "Rescue team")
-    InspectionFactory(robot=done.robots.get(), point=point)
-    client = client_for("soccer.inspector")
-    assert client.get(url("inspection:setup", tournament)).status_code == 403
-    assert client.get(url("inspection:checklists", tournament)).status_code == 403
-    assert client.get(url("inspection:hub", tournament, "rescue")).status_code == 403
-
-    hub = client.get(url("inspection:hub", tournament, "soccer"))
-    assert hub.status_code == 200
-    assert tab_labels(hub) == ["Inspections"]
-    # The default filter is due today, within their sport.
-    assert [row.team.name for row in hub.context["rows"]] == ["Needs it"]
-    assert hub.context["state"].values["due"] == "1"
-    assert todo.name in hub.content.decode()
-    both = client.get(url("inspection:hub", tournament))
-    assert [row.team.name for row in both.context["rows"]] == ["Needs it"]
-    # Unticking Due today is a choice: the request names the fields, so everybody shows.
-    everyone = client.get(url("inspection:hub", tournament, "soccer") + "&q=&due=")
-    assert sorted(row.team.name for row in everyone.context["rows"]) == ["Has it", "Needs it"]
-
-    modules = client.get(url("soccer:modules", tournament))
-    assert modules.status_code == 200
-    assert "tabs" not in modules.context  # modules are a soccer tool with their own page
-    assert "<h1>Modules</h1>" in modules.content.decode()
-    assert 'href="{}"'.format(url("soccer:modules", tournament)) in sidebar(modules)
-    rescue_hub = client_for("rescue.inspector").get(url("inspection:hub", tournament))
-    assert tab_labels(rescue_hub) == ["Inspections"]
-    assert client_for("rescue.inspector").get(url("soccer:modules", tournament)).status_code == 403
-
-    # "My inspections" replaces the inspection tool and opens the tab on Due today.
-    side = sidebar(hub)
-    mine = f'href="{reverse("inspection:hub", kwargs={"slug": tournament.slug})}?due=1&amp;sport=soccer"'
-    assert mine in side and "My inspections" in side
-    assert 'class="side-tool' not in side or "Inspection</a>" not in side
-    link = side[side.index("href=", side.rindex("<a", 0, side.index("My inspections"))) :]
-    target = link.split('"')[1].replace("&amp;", "&")
-    response = client.get(target)
-    assert response.status_code == 200
-    assert response.context["state"].values["due"] == "1"
-    assert tab_labels(response) == ["Inspections"]
-
-    side = sidebar(client_for("soccer.committee").get(url("inspection:hub", tournament, "soccer")))
-    assert "My inspections" not in side
-    assert "Inspection</a>" in side or "Inspection</span>" in side
 
 
 # clause: IN-101

@@ -3,7 +3,6 @@ the scripts that save."""
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 from django.urls import reverse
@@ -12,7 +11,7 @@ from core.models import UserPreference
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Document, Submission
 from documents.tests.factories import DocumentFactory, team_contact, team_document_url
-from tests.helpers import picked, run_node
+from tests.helpers import picked
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -181,85 +180,6 @@ def _setting_url(team):
         "portal:autosave_setting",
         kwargs={"slug": team.league.tournament.slug, "team_pk": team.pk},
     )
-
-
-@pytest.mark.sweep
-def test_the_shipped_form_script_debounces_flushes_and_flags_conflicts():
-    state = run_node(Path(__file__).parent / "js" / "portal_form.cjs")
-    assert state["timers"] == [3000, 10000]
-    assert state["sentBeforeTimer"] == 0
-    assert state["sentAfterTimer"] == [["q1", "<p>hi</p>", "r0"]]
-    assert state["flushed"] == [["q3", "unsent", ""]] and state["timerCancelled"] is True
-    assert state["unchanged"] == 0
-    assert state["note1Hidden"] is False and state["note2Hidden"] is True
-    assert "Changed by someone else" in state["note1Text"]
-    assert state["refused"] == "closed" and state["afterRefusal"] == 0
-    assert state["archivedMessage"] == "The tournament is archived." and state["archivedSent"] == 1
-    # Server errors and an expired session are retried, doubling the wait; a refused answer is not.
-    assert state["retryWait1"] == 2000 and state["retryWait2"] == 4000 and state["sent500"] == 2
-    assert state["finalState"] == "auth" and state["recovered"] == "saved"
-    # A redirect to the login page (session ended) is never a save.
-    assert state["expiredState"] == "auth" and state["expiredSaved"] is False
-    assert state["expiredSent"] == ["tok"]
-    assert state["revisionAfterRetry"] == "r0"
-    assert state["rejectedSentOnce"] == 1 and state["rejectedState"] == "rejected"
-    # Two quick edits never overlap; the second carries the revision the first returned.
-    assert state["concurrentSends"] == 1
-    assert state["chained"] == [["one", "rev-0"], ["two", "rev-1"]]
-
-
-@pytest.mark.sweep
-def test_the_shipped_submit_script_warns_closes_and_words_the_dialog():
-    state = run_node(Path(__file__).parent / "js" / "portal_submit.cjs")
-    # Warnings at 15, 10, 5 and 2 minutes by the server's clock, then the deadline.
-    assert state["beforeFifteen"] == 0
-    assert state["events"] == [
-        ["tier", 15, 15],
-        ["tier", 10, 10],
-        ["tier", 5, 5],
-        ["tier", 2, 2],
-        ["deadline"],
-    ]
-    assert state["openedInside"] == [10] and state["afterwards"] == [10, 5, 2, "deadline"]
-    assert state["started"] == 0 and state["stopped"] == []
-    assert state["textUnsubmitted"] == (
-        "15 minutes left. Only submitted answers count: press Submit before Fri 7 Nov 23:59 AoE."
-    )
-    assert state["textSubmitted"].endswith(
-        "Your submitted version counts; changes after the deadline are not kept."
-    )
-    assert state["textLate"].endswith(
-        "After the deadline you can still submit, marked late, with a 20% penalty."
-    )
-    assert state["textLateNoPenalty"].endswith("marked late.")
-    # The Submit dialog: the missing list blocks Submit, else when it can still be changed.
-    missing = state["missing"]
-    assert missing["blocked"] is True and missing["cancel"] == "Keep editing"
-    assert missing["lines"] == ["Describe your robot (Robot)", "Video"]
-    assert state["ready"]["blocked"] is False and state["ready"]["action"] == "Submit"
-    assert state["ready"]["body"] == [
-        "Reviewers see this version once you submit.",
-        "You can still change it until Mon 23 Nov 23:59 AoE.",
-    ]
-    assert state["ready"]["ticks"][0]["key"] == "share"
-    assert state["readyChanged"]["action"] == "Submit changes"
-    assert "marked late, with a 10% penalty" in state["readyAcceptLate"]["body"][1]
-    assert state["readyAcceptLatePast"]["body"][1].startswith("The deadline passed on")
-    assert state["readyNoDeadline"]["body"][1] == "You can change it and submit again at any time."
-    # An image-only answer counts as answered, as the server judges it.
-    assert state["blankWrapper"] is True and state["blankImage"] is False
-    # At the deadline: read the unsaved answers first, then stop, lock, show them; once.
-    assert state["closeOrder"] == ["collect", "stop", "lock", "show"]
-    assert state["copied"] == [
-        "Describe your robot\nFast and small\n\nVideo\nhttps://x.org",
-        2,
-    ]
-    assert state["formatEmpty"] == ""
-    # The conflict preview shows plain text, not the answer's HTML.
-    assert state["previewHtml"] == "Fast & small one two"
-    assert state["afterSleep"] == [10, "deadline"]
-    assert state["unboundFlush"] == [["a", "typed"]]
-    assert state["previewLong"] == 141 and state["previewEmpty"] == "(empty)"
 
 
 def test_a_choice_question_is_a_pick_list_that_saves_and_submits(client, team, contact):

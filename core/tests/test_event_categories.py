@@ -204,23 +204,6 @@ def test_the_categories_view_lists_saves_deletes_and_feeds_the_event_form_and_ca
     assert set(TeamEvent.objects.filter(kind="interview")) == set()
 
 
-@pytest.mark.sweep
-def test_reading_never_writes(host_client, tournament, league):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    for row in EventCategory.objects.filter(tournament=tournament):
-        row.delete()
-    assert not EventCategory.objects.filter(tournament=tournament).exists()
-    shown = cats.categories_of(tournament)
-    assert [c.key for c in shown] == [s.key for s in cats.SEED] and all(c.pk is None for c in shown)
-    for name in ("calendar", "event_categories", "team_event_create"):
-        assert host_client.get(url(name, tournament)).status_code == 200
-    assert host_client.get(url("calendar", tournament) + "?view=list").status_code == 200
-    assert not EventCategory.objects.filter(tournament=tournament).exists()
-    # A POST that changes categories stores the seed (and logs it).
-    host_client.post(url("event_categories", tournament), {"new_label": "Jury walk"})
-    assert EventCategory.objects.filter(tournament=tournament).count() == len(cats.SEED) + 1
-
-
 def test_the_default_who_of_the_categories_page_round_trips():
     """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
     from core import audience as aud

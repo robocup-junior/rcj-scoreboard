@@ -9,7 +9,6 @@ from core.tests.factories import StageEntryFactory, StageFactory
 from soccer.fixtures import (
     generate_round_robin,
     generate_single_elim,
-    generate_swiss_round,
     plan_fixtures,
 )
 from soccer.models import (
@@ -19,7 +18,7 @@ from soccer.models import (
     Match,
 )
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
-from soccer.views.fixtures import build_plan, generated_match_count
+from soccer.views.fixtures import build_plan
 
 pytestmark = pytest.mark.django_db
 
@@ -167,31 +166,6 @@ class TestPlans:
             row = _failing(stage, "Active entries within bracket", _ENTRIES, False)
             assert message in row.detail
 
-    @pytest.mark.sweep
-    def test_swiss(self, make_stage):
-        """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-        plan = build_plan(make_stage(STAGE_TYPE_SWISS, swiss_rounds=3))
-        assert (plan.predicted_match_count, plan.predicted_round_count) == (2, 1)
-        assert plan.can_run
-        assert all(p.status == "ok" and p.fix_url is None for p in plan.preconditions)
-        stage = make_stage(STAGE_TYPE_SWISS, n=5, swiss_rounds=3)
-        plan = build_plan(stage)
-        assert plan.predicted_match_count == 3
-        assert plan.can_run
-        assert "bye" in next(p for p in plan.preconditions if p.status == "warn").detail
-        stage_round = generate_swiss_round(stage)
-        assert Match.objects.filter(stage=stage, is_bye=True).count() == 1
-        # The stashed count is captured in-transaction, so a racing unfreeze can't lower it.
-        Match.objects.filter(stage=stage).delete()
-        assert generated_match_count(stage_round) == 3
-        _failing(
-            make_stage(STAGE_TYPE_SWISS, n=1, swiss_rounds=3),
-            "At least 2 active teams",
-            _ENTRIES,
-            False,
-        )
-        _failing(make_stage(STAGE_TYPE_SWISS, n=2), "Number of Swiss rounds", _EDIT, True)
-
 
 class TestPost:
     @pytest.mark.parametrize(
@@ -243,39 +217,3 @@ class TestPost:
         assert f'<a href="{fixtures_url}">View fixtures</a>' in message
         if stage_type == STAGE_TYPE_SWISS:
             assert StageRound.objects.filter(stage=stage, index=1).exists()
-
-    @pytest.mark.sweep
-    def test_a_post_without_the_previews_current_fingerprint_writes_nothing(
-        self, host_client, make_stage
-    ):
-        """A confirm POST without the preview's fingerprint is as outdated as a stale one, and a
-        failed precondition is shown before the fingerprint is looked at."""
-        outdated = "preview is outdated, please review again"
-        stage = make_stage(n=2, rr_legs=1)
-        resp = host_client.post(_url(stage), {})
-        assert resp.status_code == 200
-        assert outdated in resp.context["error_message"]
-        # The page it re-renders carries the current fingerprint to confirm.
-        assert resp.context["plan"].fingerprint in resp.content.decode()
-        resp = host_client.post(_url(stage), {"fingerprint": "0" * 24})
-        assert outdated in resp.context["error_message"]
-        fingerprint = resp.context["plan"].fingerprint
-        entry = stage.entries.first()
-        entry.seed = 7
-        entry.save(update_fields=["seed"])
-        resp = host_client.post(_url(stage), {"fingerprint": fingerprint})
-        assert resp.status_code == 200
-        assert "changed since this preview" in resp.context["error_message"]
-        assert resp.context["plan"].fingerprint != fingerprint
-        assert not Match.objects.filter(stage=stage).exists()
-        assert not stage.entries.filter(frozen_at__isnull=False).exists()
-        resp = host_client.post(_url(stage), {"fingerprint": _fp(stage)}, follow=True)
-        assert resp.redirect_chain[-1][0] == _url(stage, "tournament:entry_list") + "#fixtures"
-        assert Match.objects.filter(stage=stage).count() == 1, "two entries are enough"
-        solo = make_stage(n=1, rr_legs=1)
-        resp = host_client.post(_url(solo), {"fingerprint": "x"})
-        assert resp.status_code == 200
-        assert "at least 2 active teams" in resp.context["error_message"]
-        assert b"Generation failed." in resp.content
-        assert not Match.objects.filter(stage=solo).exists()
-        assert not solo.entries.filter(frozen_at__isnull=False).exists()

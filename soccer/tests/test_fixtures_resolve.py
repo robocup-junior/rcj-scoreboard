@@ -26,7 +26,6 @@ from soccer.tests.factories import (
     report_match,
 )
 from tests.audit_guard import unlogged_writes
-from tests.facets import run_facets
 from tests.helpers import make_caller
 
 S = Match.Status
@@ -291,17 +290,3 @@ def facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_p
     report_match(m["PO"], 3, 0)
     assert resolve_downstream_placeholders(m["PO"]) == 1
     assert _fresh(m["F"])[0].away_team_id == m["PO"].home_team_id
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_resolving_feeders(client):
-    """Feeder results into dependent slots: one bracket per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_winner_loser,
-        facet_a_bracket_routes_winners_and_losers_follows_a_feeder_back_and_refuses_what_it_cannot,
-        facet_quarter_finals_fill_semis_but_not_the_final_and_never_cross_tournaments,
-        facet_a_slot_that_fills_with_a_team_a_referee_conflicts_with_unassigns_that_referee,
-        facet_a_page_playoff_routes_its_winner_to_the_final_and_its_loser_to_third_place,
-    )

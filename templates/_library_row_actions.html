@@ -1,0 +1,10 @@
+{% if row.copy %}
+  <span class="muted">Copied</span>{% if row.copy_url %} <a href="{{ row.copy_url }}">Open the copy</a>{% endif %}
+{% elif not is_archived %}
+  <form method="post" class="d-inline">{% csrf_token %}
+    <input type="hidden" name="action" value="{{ action_val|default:'copy' }}">
+    <input type="hidden" name="{{ field_name }}" value="{{ item_pk }}">
+    <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
+  </form>
+{% endif %}
+{% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}

@@ -13,7 +13,7 @@ from auditlog.models import LogEntry
 
 from core.activity.audit import audit_context, log_change
 from core.models import StageEntry, Team
-from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.fill_checks import FillNeedsConfirmation, fill_problems
 from soccer.fixtures.proposal import FixtureProposal, RosterRow, StaleProposal
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM

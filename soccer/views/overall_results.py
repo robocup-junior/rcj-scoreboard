@@ -6,6 +6,7 @@ from django.shortcuts import redirect
 from django.views.generic import View
 
 from core.archive import locks_tournament
+from core.ids import parse_pk
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
@@ -14,6 +15,7 @@ from core.mixins import (
 )
 from core.models import League
 from core.roles import Cap
+from core.web.nav import safe_next_url
 from soccer.results import overall as overall_results
 from soccer.results import place_overrides
 
@@ -25,10 +27,7 @@ class _PublishView(CapabilityRequiredMixin, LeagueScopedMixin, View):
         return self.request.POST.get("action") != "unpublish"
 
     def _back(self):
-        nxt = self.request.POST.get("next", "")
-        return redirect(
-            nxt if nxt.startswith("/") and not nxt.startswith("//") else self._default_back()
-        )
+        return redirect(safe_next_url(self.request) or self._default_back())
 
 
 class FinalRankingPublishView(_PublishView):
@@ -57,29 +56,46 @@ class FinalRankingPublishView(_PublishView):
         return self._back()
 
 
-class PlaceOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
-    """Set or reset a team's shown place in a stage's table, with a required reason."""
+class _StageOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+    """Shared base for stage standings place/qualify manual overrides."""
 
     required_caps = Cap.SCHEDULE_EDIT
     http_method_names = ["post", "options"]
+    reset_fn = None
+    reset_label = ""
 
     def _back(self):
         return redirect(self.url("soccer:stage_standings", pk=self.stage.pk))
 
+    def _apply_override(self, request, team, reason: str) -> None:
+        raise NotImplementedError
+
     @locks_tournament
     def post(self, request, *args, **kwargs):
-        try:
-            team = self.league.teams.get(pk=int(request.POST.get("team", "")))
-        except ValueError, self.league.teams.model.DoesNotExist:
+        team_pk = parse_pk(request.POST.get("team"))
+        team = self.league.teams.filter(pk=team_pk).first() if team_pk is not None else None
+        if team is None:
             messages.error(request, "Choose a team of this league. Nothing was changed.")
             return self._back()
         if request.POST.get("action") == "reset":
-            if place_overrides.reset_override(self.stage, team):
-                messages.success(request, f"{team.name} is back to the computed place.")
+            if self.reset_fn(self.stage, team):
+                messages.success(
+                    request, f"{team.name} is back to the computed {self.reset_label}."
+                )
             else:
                 messages.info(request, f"{team.name} was not overridden.")
             return self._back()
-        reason = request.POST.get("reason", "").strip()
+        self._apply_override(request, team, request.POST.get("reason", "").strip())
+        return self._back()
+
+
+class PlaceOverrideView(_StageOverrideView):
+    """Set or reset a team's shown place in a stage's table, with a required reason."""
+
+    reset_fn = staticmethod(place_overrides.reset_override)
+    reset_label = "place"
+
+    def _apply_override(self, request, team, reason: str) -> None:
         try:
             place = int(request.POST.get("place", "").strip())
         except ValueError:
@@ -93,32 +109,15 @@ class PlaceOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMi
         else:
             place_overrides.set_override(self.stage, team, place, reason, request.user)
             messages.success(request, f"{team.name} is shown in place {place} (overridden).")
-        return self._back()
 
 
-class QualifyOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, View):
+class QualifyOverrideView(_StageOverrideView):
     """Mark a team qualified or not against the computed cut, with a required reason, or reset."""
 
-    required_caps = Cap.SCHEDULE_EDIT
-    http_method_names = ["post", "options"]
+    reset_fn = staticmethod(place_overrides.reset_qualify)
+    reset_label = "cut"
 
-    def _back(self):
-        return redirect(self.url("soccer:stage_standings", pk=self.stage.pk))
-
-    @locks_tournament
-    def post(self, request, *args, **kwargs):
-        try:
-            team = self.league.teams.get(pk=int(request.POST.get("team", "")))
-        except ValueError, self.league.teams.model.DoesNotExist:
-            messages.error(request, "Choose a team of this league. Nothing was changed.")
-            return self._back()
-        if request.POST.get("action") == "reset":
-            if place_overrides.reset_qualify(self.stage, team):
-                messages.success(request, f"{team.name} is back to the computed cut.")
-            else:
-                messages.info(request, f"{team.name} was not overridden.")
-            return self._back()
-        reason = request.POST.get("reason", "").strip()
+    def _apply_override(self, request, team, reason: str) -> None:
         choice = request.POST.get("qualifies")
         if choice not in ("yes", "no"):
             messages.error(request, "Choose qualified or not qualified. Nothing was changed.")
@@ -131,4 +130,3 @@ class QualifyOverrideView(CapabilityRequiredMixin, SoccerStageMixin, StageScoped
                 f"{team.name} is marked {'qualified' if choice == 'yes' else 'not qualified'} "
                 "(overridden). Advance will pre-tick accordingly.",
             )
-        return self._back()

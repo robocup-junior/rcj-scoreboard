@@ -44,5 +44,16 @@
     });
   }
 
-  document.fonts.ready.then(slide);
+  function fitDoorSlots() {
+    for (const slot of document.querySelectorAll(".door-slot")) {
+      slot.style.removeProperty("font-size");
+      for (let size = 95; size >= 35 && slot.scrollHeight > slot.clientHeight; size -= 5) {
+        slot.style.fontSize = size + "%";
+      }
+    }
+  }
+
+  window.addEventListener("resize", fitDoorSlots);
+  document.fonts.ready.then(() => { slide(); fitDoorSlots(); });
+  fitDoorSlots();
 })();

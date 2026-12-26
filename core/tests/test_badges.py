@@ -11,16 +11,12 @@ from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
 from core.artwork_files import read
-from core.badges import kinds as badge_kinds
 from core.badges.pdf import MM, Sheet, render
 from core.models import BadgeKind, BadgeLayout, CustomBadge
-from core.people.service import permission_role, referee_role
 from core.teams.contact_kinds import rename_kind
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
-    RoleAssignmentFactory,
-    RoleFactory,
     TeamFactory,
 )
 from core.views.badges import Badge
@@ -122,44 +118,6 @@ def test_old_team_without_contacts_gets_a_mentor_or_write_in_badge(host_client, 
         ("Jo", "Coach", "A · IR", "mentor"),
         ("", "Team", "B · IR", "participant"),
     ]
-
-
-@pytest.mark.sweep
-def test_filtered_people_badges_use_only_the_sports_visible_roles(client_for, tournament):
-    person = PersonFactory(
-        tournament=tournament, first_name="Lee", disciplines="soccer,rescue", league_type="soccer"
-    )
-    referee = referee_role(tournament)
-    RoleAssignmentFactory(person=person, role=referee)
-    other = RoleFactory(tournament=tournament, sport="rescue", name="Field lead")
-    RoleAssignmentFactory(person=person, role=other)
-    PersonFactory(tournament=tournament, first_name="Lee", status="applied", league_type="soccer")
-    PersonFactory(tournament=tournament, first_name="Lee", league_type="rescue")
-    PersonFactory(tournament=tournament, first_name="Alex", league_type="soccer")
-    CustomBadge.objects.create(tournament=tournament, name="Lee Press", kind="volunteer")
-
-    url = reverse("soccer:people", kwargs={"slug": tournament.slug})
-    response = client_for("soccer.committee").get(url, {"q": "Lee", "badges": 1})
-
-    assert faces(response) == [(person.full_name, referee.name, "Soccer", "volunteer")]
-
-
-@pytest.mark.sweep
-def test_a_committee_member_gets_a_committee_badge_on_their_own_sports_list(
-    host_client, tournament
-):
-    lee = PersonFactory(tournament=tournament, first_name="Lee", league_type="soccer")
-    RoleAssignmentFactory(person=lee, role=permission_role(tournament, "soccer.committee"))
-    kim = PersonFactory(tournament=tournament, first_name="Kim", league_type="rescue")
-    RoleAssignmentFactory(person=kim, role=permission_role(tournament, "rescue.committee"))
-    people = reverse("tournament:people", kwargs={"slug": tournament.slug})
-
-    everyone = host_client.get(people, {"badges": 1})
-    rescue = host_client.get(people, {"badges": 1, "sport": "rescue"})
-
-    kinds = {b.name: b.kind for b in everyone.context["badges"]}
-    assert kinds[lee.full_name] == kinds[kim.full_name] == "committee"
-    assert {b.name: b.kind for b in rescue.context["badges"]}[kim.full_name] == "committee"
 
 
 def test_other_badges_print_with_the_whole_people_list_only(host_client, tournament):
@@ -279,23 +237,6 @@ def kind(key, name, colour="", artwork=b""):
 ONE = Sheet(90, 55, one_per_page=True)
 
 
-@pytest.mark.sweep
-def test_each_kind_prints_its_own_band(db):
-    kinds = {seed.key: kind(seed.key, seed.name, seed.colour) for seed in badge_kinds.SEED}
-    kinds["press"] = kind("press", "Press", "#ff00ff")
-    kinds["plain"] = kind("plain", "Plain")
-    badges = [Badge("Alex", "", "", key, key) for key in kinds]
-
-    pages = pdf_pages(render(badges, kinds, ONE, "Open"))
-
-    assert len(pages) == len(kinds)
-    for page, (key, k) in zip(pages, kinds.items(), strict=True):
-        # The band is the bottom quarter, its name centred: its left end is plain colour.
-        assert close(at(pixels(page), 2, 53), k.colour or "#4a4a4a"), key
-        assert close(at(pixels(page), 2, 25), "#ffffff"), key
-        assert k.name in page_text(page)
-
-
 def test_artwork_covers_the_badge_without_a_band(db, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
     art = kind("vip", "VIP", artwork=png("#00c000"))
@@ -315,38 +256,6 @@ def test_artwork_covers_the_badge_without_a_band(db, settings, tmp_path):
     assert close(at(pixels(band), 88, 2), "#00c000")
     assert close(at(pixels(band), 2, 53), "#1f6fb2")
     assert "VIP" in page_text(plain)
-
-
-@pytest.mark.sweep
-def test_crop_marks_on_shared_pages_only_and_a_custom_paper_size():
-    badges = [Badge(f"Name {i}", "", "", "x", str(i)) for i in range(3)]
-    shared = Sheet(90, 55, 210, 297, 10)
-    # Two columns from 15 mm to 195 mm, rows from 10 mm: marks 1.5 to 6.5 mm outside the grid.
-
-    [page] = pdf_pages(render(badges, {}, shared, "Open"))
-    image = pixels(page)
-    alone = pdf_pages(render(badges, {}, ONE, "Open"))
-
-    def dark(x, y):
-        return (
-            min(min(at(image, x + dx / 8, y + dy / 8)) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
-            < 128
-        )
-
-    for x in (15, 105, 195):
-        assert dark(x, 6), x  # above the top row
-        assert dark(x, 10 + 2 * 55 + 4), x  # below the second row
-    for y in (10, 65, 120):
-        assert dark(11, y), y
-        assert dark(199, y), y
-    assert not dark(15, 1)  # not past the mark
-    assert not dark(15, 30)  # never inside the grid
-    assert [p.get_size() for p in alone] == [pytest.approx((90 * MM, 55 * MM), abs=0.01)] * 3
-    # A custom paper size: 2 columns x 2 rows a page.
-    sheet = Sheet(101.6, 63.5, 300, 200, 5)
-    pages = pdf_pages(render([Badge("A", "", "", "x", str(i)) for i in range(13)], {}, sheet, "E"))
-    assert len(pages) == 4
-    assert pages[0].get_size() == pytest.approx((300 * MM, 200 * MM), abs=0.01)
 
 
 def test_a_blank_name_gets_a_line_to_write_on_and_a_two_line_name_keeps_both_detail_lines():

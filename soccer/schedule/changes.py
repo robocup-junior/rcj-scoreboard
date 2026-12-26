@@ -53,35 +53,20 @@ from soccer.schedule.warnings import (
     BEFORE_FEEDERS,
     BLOCKED_PERIOD,
     OFF_GRID,
-    OUTSIDE_TOURNAMENT_DATES,
-    OUTSIDE_WINDOW,
     PLAYED_MATCH,
-    REFEREE_CONFLICT,
-    REFEREE_OVERLAP,
     SOFT_BLOCK,
     TEAM_EVENT_OVERLAP,
     TEAM_OVERLAP,
     TEAM_REST,
     TEST_TABLE,
-    WRONG_LEAGUE_TABLE,
 )
 
 # Amber kinds (one "... anyway" button) and red kinds (the stronger button) a host may confirm.
 CONFIRMABLE_KINDS = registry.CONFIRMABLE_KINDS
 
 
-#: Red kinds a placement is asked about (never refused): the team clash and, since decision Q3
-#: (2026-11-05), what used to be refused. A same-table, same-time clash stays a swap.
-RED_ASKED_KINDS = frozenset(
-    {
-        TEAM_OVERLAP,
-        WRONG_LEAGUE_TABLE,
-        OUTSIDE_WINDOW,
-        OUTSIDE_TOURNAMENT_DATES,
-        REFEREE_OVERLAP,
-        REFEREE_CONFLICT,
-    }
-)
+#: Red kinds a placement is asked about (never refused): every red confirmable kind except PLAYED_MATCH.
+RED_ASKED_KINDS = registry.RED_CONFIRMABLE_KINDS - {PLAYED_MATCH}
 
 
 class ScheduleChangeError(Exception):
@@ -235,6 +220,27 @@ def short_notice(placement, now=None) -> bool:
     return now <= placement.start < now + threshold
 
 
+@dataclass(frozen=True)
+class _Hit:
+    pk: int
+    kind: str
+    message: str
+    audit_value: str
+
+
+_AUDIT_KEY = {
+    BLOCKED_PERIOD: "confirmed_blocked_period",
+    SOFT_BLOCK: "confirmed_soft_block",
+    TEAM_REST: "confirmed_team_rest",
+    TEST_TABLE: "confirmed_test_table",
+    registry.SHORT_NOTICE: "confirmed_short_notice",
+    OFF_GRID: "confirmed_off_grid",
+    TEAM_EVENT_OVERLAP: "confirmed_team_event",
+    PLAYED_MATCH: "confirmed_played_match",
+    BEFORE_FEEDERS: "confirmed_before_feeders",
+}
+
+
 def _apply_changes(
     changes,
     *,
@@ -244,57 +250,79 @@ def _apply_changes(
     accepted_problems=frozenset(),
     check_grid=False,
     check_five_minutes=False,
+    state=None,
 ):
     placements = _fresh_changes(changes)
-    state = _build_preload(
-        placements[0].match.stage,
-        exclude_match_ids=[p.match.pk for p in placements],
-        include_all_fields=True,
-    )
-    errors = []
-    rest_short = {}
-    soon = set()
+    owns_state = state is None
+    if owns_state:
+        state = _build_preload(
+            placements[0].match.stage,
+            exclude_match_ids=[p.match.pk for p in placements],
+            include_all_fields=True,
+        )
+    tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
     now = timezone.now()
+    errors: list[str] = []
+    hits: list[_Hit] = []
     flagged: dict[int, list[str]] = {}
-    # Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.
-    played = {p.match.pk for p in placements if _changes_played_record(p)}
-    # Red: a team in two places at once. Asked about, not refused (M-C4b), unless the red
-    # confirmation was posted back for it.
-    double_booked: dict[int, list[str]] = {}
+
     for placement in placements:
-        pk = placement.match.pk
+        match = placement.match
+        pk = match.pk
+        if _changes_played_record(placement):
+            # Red (W-3): a played match is moved or re-staffed. Never refused; its result stays.
+            text = registry.sentence(PLAYED_MATCH)
+            hits.append(_Hit(pk, PLAYED_MATCH, f"{match.code}: {text}", text))
         for kind, error in placement_problems(placement, state, allow_unconfigured_field=True):
             if kind is not None and (pk, kind) in accepted_problems:
                 # The host accepted this one (a ripple's "leave flagged"): it passes, logged.
                 flagged.setdefault(pk, []).append(kind)
             elif kind in RED_ASKED_KINDS:
-                double_booked.setdefault(pk, []).append((kind, error))
+                hits.append(_Hit(pk, kind, f"{match.code}: {error}", error))
             else:
-                errors.append(f"{placement.match.code}: {error}")
+                errors.append(f"{match.code}: {error}")
         if slot_changes(placement) and (short := rest_shortfalls(placement, state)):
-            rest_short[placement.match.pk] = " and ".join(short).lower() + (
-                " teams" if len(short) > 1 else " team"
+            who = " and ".join(short).lower() + (" teams" if len(short) > 1 else " team")
+            hits.append(
+                _Hit(
+                    pk,
+                    TEAM_REST,
+                    f"{match.code}: {registry.sentence(TEAM_REST, who=who, minutes=rest_minutes(match))}",
+                    who,
+                )
             )
         if short_notice(placement, now):
-            soon.add(pk)
-        state.add_placement(placement)
+            hits.append(
+                _Hit(
+                    pk,
+                    registry.SHORT_NOTICE,
+                    f"{match.code}: {registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(match))}",
+                    str(placement.start),
+                )
+            )
+        if owns_state or len(placements) > 1:
+            state.add_placement(placement)
     if errors:
         raise ScheduleChangeError(errors)
-    feeder_confirmed = _feeder_warnings(placements, state)
-    # Blocked time warns and allows: the host confirms, and the confirmation is logged.
-    tz = zoneinfo.ZoneInfo(placements[0].match.stage.league.tournament.timezone)
-    confirmed = {}
-    rest_confirmed = {}
-    grid_confirmed = {}
-    event_confirmed = {}
-    soft_confirmed = {}
-    test_confirmed = {}
+
+    for pk, feeder_msgs in _feeder_warnings(placements, state).items():
+        for msg in sorted(feeder_msgs):
+            hits.append(_Hit(pk, BEFORE_FEEDERS, msg, msg))
+
     for placement in placements:
-        if placement.field.is_test and placement.field.pk != placement.match.field_id:
+        match = placement.match
+        pk = match.pk
+        if placement.field.is_test and placement.field.pk != match.field_id:
             # Only when the match moves onto the table: a match already there is left alone.
-            test_confirmed[placement.match.pk] = placement.field.name
-        # Like the rest question: not asked again for a save that leaves the match where it is
-        # (re-staffing a match sitting on an event); a newly added referee is still checked.
+            name = placement.field.name
+            hits.append(
+                _Hit(
+                    pk,
+                    TEST_TABLE,
+                    f"{match.code}: {registry.sentence(TEST_TABLE, name=name)}",
+                    name,
+                )
+            )
         moves = _moves_or_refields(placement)
         if event_overlaps := team_event_overlaps(
             placement,
@@ -303,117 +331,77 @@ def _apply_changes(
             teams_and_table=moves,
             referees=moves or _staffing_changes(placement),
         ):
-            event_confirmed[placement.match.pk] = "; ".join(event_overlaps)
-        # Like the rest question: only asked when the match moves, changes slot length or is placed.
-        overlaps = blocked_overlaps(placement, state) if slot_changes(placement) else []
-        if overlaps:
-            confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in overlaps)
-        if (soft := soft_blocked_overlaps(placement, state)) and moves:
-            soft_confirmed[placement.match.pk] = ", ".join(_block_label(b, tz) for b in soft)
-    for pk, who in rest_short.items():
-        rest_confirmed[pk] = who
-    if check_grid:
-        for placement in placements:
-            if label := off_grid_label(placement, state):
-                grid_confirmed[placement.match.pk] = label
-    if check_five_minutes:
-        for placement in placements:
-            local = placement.start.astimezone(tz)
-            if placement.start != placement.match.scheduled_start and not is_five_minute_mark(
-                local
-            ):
-                grid_confirmed.setdefault(
-                    placement.match.pk, f"{local:%H:%M:%S %Z} is not on the 5-minute grid"
+            what = "; ".join(event_overlaps)
+            hits.append(
+                _Hit(
+                    pk,
+                    TEAM_EVENT_OVERLAP,
+                    f"{match.code}: {registry.sentence(TEAM_EVENT_OVERLAP, what=what)}",
+                    what,
                 )
+            )
+        if slot_changes(placement) and (overlaps := blocked_overlaps(placement, state)):
+            label = ", ".join(_block_label(b, tz) for b in overlaps)
+            hits.append(
+                _Hit(
+                    pk,
+                    BLOCKED_PERIOD,
+                    f"{match.code}: {registry.sentence(BLOCKED_PERIOD, label=label)}",
+                    label,
+                )
+            )
+        if moves and (soft := soft_blocked_overlaps(placement, state)):
+            label = ", ".join(_block_label(b, tz) for b in soft)
+            hits.append(
+                _Hit(
+                    pk,
+                    SOFT_BLOCK,
+                    f"{match.code}: {registry.sentence(SOFT_BLOCK, label=label)}",
+                    label,
+                )
+            )
+        grid_label = off_grid_label(placement, state) if check_grid else None
+        if not grid_label and check_five_minutes and placement.start != match.scheduled_start:
+            local = placement.start.astimezone(tz)
+            if not is_five_minute_mark(local):
+                grid_label = f"{local:%H:%M:%S %Z} is not on the 5-minute grid"
+        if grid_label:
+            hits.append(_Hit(pk, OFF_GRID, f"{match.code}: {grid_label}.", grid_label))
 
     # ``confirmed_kinds`` accepts the warning kinds the host saw; ``accepted_problems`` only
-    # the named ``(match pk, kind)`` pairs. A confirmed below-minimum-rest warning never waves a blocked period.
-    def _accepted(kind, pk):
-        return kind in confirmed_kinds or (pk, kind) in accepted_problems
+    # the named ``(match pk, kind)`` pairs.
+    def _is_accepted(hit: _Hit) -> bool:
+        if hit.kind == OFF_GRID:
+            return confirm_grid or OFF_GRID in confirmed_kinds
+        if hit.kind in RED_ASKED_KINDS:
+            return hit.kind in confirmed_kinds
+        return hit.kind in confirmed_kinds or (hit.pk, hit.kind) in accepted_problems
 
-    open_blocked = {
-        pk: label for pk, label in confirmed.items() if not _accepted(BLOCKED_PERIOD, pk)
-    }
-    open_rest = {pk: who for pk, who in rest_confirmed.items() if not _accepted(TEAM_REST, pk)}
-    open_events = {
-        pk: what for pk, what in event_confirmed.items() if not _accepted(TEAM_EVENT_OVERLAP, pk)
-    }
-    open_soft = {pk: label for pk, label in soft_confirmed.items() if not _accepted(SOFT_BLOCK, pk)}
-    open_test = {pk: name for pk, name in test_confirmed.items() if not _accepted(TEST_TABLE, pk)}
-    open_soon = {pk for pk in soon if not _accepted(registry.SHORT_NOTICE, pk)}
-    open_feeders = {
-        pk: messages
-        for pk, messages in feeder_confirmed.items()
-        if not _accepted(BEFORE_FEEDERS, pk)
-    }
-    open_played = {pk for pk in played if not _accepted(PLAYED_MATCH, pk)}
-    open_grid = {} if confirm_grid or OFF_GRID in confirmed_kinds else dict(grid_confirmed)
-    open_double = {}
-    for pk, found in double_booked.items():
-        lines = sorted({msg for kind, msg in found if kind not in confirmed_kinds})
-        if lines:
-            open_double[pk] = lines
-    current_double_kinds = {kind for found in double_booked.values() for kind, _msg in found}
-    if (
-        open_blocked
-        or open_rest
-        or open_grid
-        or open_double
-        or open_events
-        or open_soft
-        or open_test
-        or open_soon
-        or open_played
-        or open_feeders
-    ):
-        by_pk = {p.match.pk: p.match for p in placements}
+    if open_hits := [h for h in hits if not _is_accepted(h)]:
+        open_red: dict[int, set[str]] = {}
+        for h in open_hits:
+            if h.kind in RED_ASKED_KINDS:
+                open_red.setdefault(h.pk, set()).add(h.message)
+
+        def _messages(kind, *, by_pk_sorted=False):
+            matched = [h for h in open_hits if h.kind == kind]
+            if by_pk_sorted:
+                matched = sorted(matched, key=lambda h: h.pk)
+            return [h.message for h in matched]
+
         warnings = (
-            [f"{by_pk[pk].code}: {registry.sentence(PLAYED_MATCH)}" for pk in sorted(open_played)]
-            + [f"{by_pk[pk].code}: {line}" for pk, lines in open_double.items() for line in lines]
-            + [
-                f"{by_pk[pk].code}: {registry.sentence(BLOCKED_PERIOD, label=label)}"
-                for pk, label in open_blocked.items()
-            ]
-            + [
-                f"{by_pk[pk].code}: {registry.sentence(SOFT_BLOCK, label=label)}"
-                for pk, label in open_soft.items()
-            ]
-            + [
-                f"{by_pk[pk].code}: "
-                f"{registry.sentence(TEAM_REST, who=who, minutes=rest_minutes(by_pk[pk]))}"
-                for pk, who in open_rest.items()
-            ]
-            + [
-                f"{by_pk[pk].code}: {registry.sentence(TEST_TABLE, name=name)}"
-                for pk, name in open_test.items()
-            ]
-            + [
-                f"{by_pk[pk].code}: "
-                f"{registry.sentence(registry.SHORT_NOTICE, minutes=short_notice_minutes(by_pk[pk]))}"
-                for pk in sorted(open_soon)
-            ]
-            + [f"{by_pk[pk].code}: {label}." for pk, label in open_grid.items()]
-            + [
-                f"{by_pk[pk].code}: {registry.sentence(TEAM_EVENT_OVERLAP, what=what)}"
-                for pk, what in open_events.items()
-            ]
-            + sorted({message for messages in open_feeders.values() for message in messages})
+            _messages(PLAYED_MATCH, by_pk_sorted=True)
+            + [line for lines in open_red.values() for line in sorted(lines)]
+            + _messages(BLOCKED_PERIOD)
+            + _messages(SOFT_BLOCK)
+            + _messages(TEAM_REST)
+            + _messages(TEST_TABLE)
+            + _messages(registry.SHORT_NOTICE, by_pk_sorted=True)
+            + _messages(OFF_GRID)
+            + _messages(TEAM_EVENT_OVERLAP)
+            + sorted({h.message for h in open_hits if h.kind == BEFORE_FEEDERS})
         )
-        shown = {
-            kind
-            for kind, found in (
-                (BLOCKED_PERIOD, open_blocked),
-                (TEAM_REST, open_rest),
-                (OFF_GRID, open_grid),
-                (registry.SHORT_NOTICE, open_soon),
-                (TEAM_EVENT_OVERLAP, open_events),
-                (SOFT_BLOCK, open_soft),
-                (TEST_TABLE, open_test),
-                (PLAYED_MATCH, played),
-                (BEFORE_FEEDERS, open_feeders),
-            )
-            if found
-        } | current_double_kinds
+        shown = {h.kind for h in open_hits}
         # Carry what was confirmed before as well, so confirming again does not re-ask it.
         raise ScheduleChangeError(
             warnings,
@@ -422,6 +410,9 @@ def _apply_changes(
             level=registry.level_of(shown),
         )
     if persist:
+        hits_by_pk: dict[int, list[_Hit]] = {}
+        for h in hits:
+            hits_by_pk.setdefault(h.pk, []).append(h)
         for placement in placements:
             match = placement.match
             # Tournament/match locks serialize schedule writers. CAS also protects
@@ -456,38 +447,23 @@ def _apply_changes(
                 ]
             )
             log_bulk(added, action=LogEntry.Action.CREATE, changes_for=created_changes)
+            match_hits = hits_by_pk.get(match.pk, ())
             slot_change = {}
-            if match.pk in confirmed:
-                slot_change["confirmed_blocked_period"] = ["", confirmed[match.pk]]
-            if match.pk in soft_confirmed:
-                slot_change["confirmed_soft_block"] = ["", soft_confirmed[match.pk]]
-            if match.pk in rest_confirmed:
-                slot_change["confirmed_team_rest"] = ["", rest_confirmed[match.pk]]
-            if match.pk in soon:
-                slot_change["confirmed_short_notice"] = ["", str(placement.start)]
-            team_lines = [m for k, m in double_booked.get(match.pk, ()) if k == TEAM_OVERLAP]
-            if team_lines:
+            for kind, audit_key in _AUDIT_KEY.items():
+                vals = [h.audit_value for h in match_hits if h.kind == kind]
+                if vals:
+                    slot_change[audit_key] = [
+                        "",
+                        " ".join(sorted(vals)) if kind == BEFORE_FEEDERS else vals[0],
+                    ]
+            if team_lines := [h.audit_value for h in match_hits if h.kind == TEAM_OVERLAP]:
                 slot_change["confirmed_team_overlap"] = ["", " ".join(team_lines)]
-            other_red = sorted(
-                {k for k, _m in double_booked.get(match.pk, ()) if k != TEAM_OVERLAP}
-            )
-            if other_red:
+            if other_red := sorted(
+                {h.kind for h in match_hits if h.kind in RED_ASKED_KINDS and h.kind != TEAM_OVERLAP}
+            ):
                 slot_change["confirmed_red"] = ["", ", ".join(other_red)]
-            if match.pk in feeder_confirmed:
-                slot_change["confirmed_before_feeders"] = [
-                    "",
-                    " ".join(sorted(feeder_confirmed[match.pk])),
-                ]
             if match.pk in flagged:
                 slot_change["accepted_problems"] = ["", ", ".join(sorted(set(flagged[match.pk])))]
-            if match.pk in played:
-                slot_change["confirmed_played_match"] = ["", registry.sentence(PLAYED_MATCH)]
-            if match.pk in grid_confirmed:
-                slot_change["confirmed_off_grid"] = ["", grid_confirmed[match.pk]]
-            if match.pk in event_confirmed:
-                slot_change["confirmed_team_event"] = ["", event_confirmed[match.pk]]
-            if match.pk in test_confirmed:
-                slot_change["confirmed_test_table"] = ["", test_confirmed[match.pk]]
             previous = getattr(match, "previous_duration", match.duration)
             if previous != match.duration:
                 slot_change["duration"] = [str(previous), str(match.duration)]
@@ -635,6 +611,32 @@ def resolve_match(match, *, version, actor=None, confirmed_kinds=frozenset()):
             raise
 
 
+def swap_changes(a, b) -> list[ScheduleChange]:
+    """The two changes ``swap_match_slots`` makes: each match takes the other's slot."""
+    return [
+        ScheduleChange(
+            a, a.version, b.scheduled_start, b.field, duration=effective_match_duration(b)
+        ),
+        ScheduleChange(
+            b, b.version, a.scheduled_start, a.field, duration=effective_match_duration(a)
+        ),
+    ]
+
+
+def swap_match_slots_check(a, b) -> None:
+    """The refusals of ``swap_match_slots`` that need no schedule check (same match, another
+    tournament, a match with no slot). Raises ``ScheduleChangeError``."""
+    if a.pk == b.pk:
+        raise ScheduleChangeError(["Pick two different matches to swap."])
+    if a.stage.league.tournament_id != b.stage.league.tournament_id:
+        raise ScheduleChangeError(["Both matches must be in the same tournament."])
+    for match in (a, b):
+        if match.scheduled_start is None or match.field_id is None:
+            raise ScheduleChangeError(
+                [f"{match.code} has no slot yet, so there is nothing to swap."]
+            )
+
+
 def swap_match_slots(
     a,
     b,
@@ -658,24 +660,9 @@ def swap_match_slots(
     ``accepted_problems`` (``{(match pk, kind)}``) lets a host accept the hard clashes the
     calendar's red confirmation named (the same team in two places), as in ``change_schedule``.
     """
-    if a.pk == b.pk:
-        raise ScheduleChangeError(["Pick two different matches to swap."])
-    if a.stage.league.tournament_id != b.stage.league.tournament_id:
-        raise ScheduleChangeError(["Both matches must be in the same tournament."])
-    for match in (a, b):
-        if match.scheduled_start is None or match.field_id is None:
-            raise ScheduleChangeError(
-                [f"{match.code} has no slot yet, so there is nothing to swap."]
-            )
+    swap_match_slots_check(a, b)
     return change_schedule(
-        [
-            ScheduleChange(
-                a, a.version, b.scheduled_start, b.field, duration=effective_match_duration(b)
-            ),
-            ScheduleChange(
-                b, b.version, a.scheduled_start, a.field, duration=effective_match_duration(a)
-            ),
-        ],
+        swap_changes(a, b),
         actor=actor,
         persist=persist,
         confirmed_kinds=confirmed_kinds,

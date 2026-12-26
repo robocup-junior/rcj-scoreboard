@@ -20,7 +20,9 @@ def counting_documents(league, documents=None) -> list[Document]:
     """The documents of ``league`` that feed its ranking: on, scored and counting. ``documents``:
     the league's documents when the caller already has them (saves the query)."""
     if documents is None:
-        documents = Document.objects.on().filter(league=league)
+        documents = (
+            Document.objects.on().filter(league=league).prefetch_related("review_blocks__questions")
+        )
     return [
         d
         for d in sorted(documents, key=lambda d: (d.order, d.pk))

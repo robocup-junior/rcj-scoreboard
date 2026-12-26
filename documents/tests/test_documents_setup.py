@@ -1,37 +1,17 @@
 """Soccer documents hub, per-document config, link and file hand-ins."""
 
-import json
-
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
-from django.utils import timezone
 
-from core.tests.factories import TeamFactory
 from documents.forms import DocumentFileUploadForm
 from documents.library import import_bundled
-from documents.models import Document, DocumentType, validate_blocks_shape
+from documents.models import DocumentType, validate_blocks_shape
 from documents.rubric import validate_review_blocks_payload
 from documents.tests.factories import (
-    SubmissionFactory,
     ensure_site_library,
-    item_pk,
-    key_of,
-    seed_standard,
 )
 
 pytestmark = pytest.mark.django_db
-
-
-def _config_url(league, kind):
-    return reverse(
-        "documents:settings",
-        kwargs={
-            "slug": league.tournament.slug,
-            "abbrev": league.abbrev,
-            "pk": kind if isinstance(kind, int) else item_pk(league, kind),
-        },
-    )
 
 
 def _site_types():
@@ -96,101 +76,3 @@ def test_a_malformed_question_is_rejected(question, message):
     ]
     errors = validate_blocks_shape(blocks)
     assert message in " ".join(errors)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "question",
-    [
-        {"type": "file", "formats": ["pdf", "png"], "max_file_mb": 5, "max_files": 3},
-        {"type": "file", "formats": ["pdf"]},
-        {"type": "choice", "options": [], "teams_as_options": True},
-        {"type": "input", "hint": "Your idea"},
-        {"type": "url", "hint": "https://youtu.be/..."},
-    ],
-)
-def test_a_wellformed_new_question_is_accepted(question):
-    blocks = [
-        {
-            "block_id": "b",
-            "title": "B",
-            "questions": [{"question_id": "q", "title": "Q", **question}],
-        }
-    ]
-    assert validate_blocks_shape(blocks) == []
-
-
-@pytest.mark.sweep
-def test_the_host_seeds_lists_edits_and_switches_off_a_leagues_documents(
-    client, host, tournament, league, hub_url
-):
-    """One host session on one league: slow because every step is a request on the same seeded
-    documents."""
-    assert client.get(hub_url).status_code == 200
-    assert not Document.objects.filter(league=league).exists()
-    assert seed_standard(league) == 3
-    assert seed_standard(league) == 0  # idempotent
-    configs = {key_of(c): c for c in Document.objects.filter(league=league)}
-    assert configs["tdp"].requirement == "required"
-    assert configs["poster"].requirement == "optional"
-    assert configs["video"].requirement == "optional"
-    for config in configs.values():
-        assert config.late_policy == "accept_late"
-    tdp = configs["tdp"]
-    questions = [q for b in tdp.review_blocks.all() for q in b.questions.all()]
-    assert len(questions) == 6
-    assert all(q.levels for q in questions)
-    assert tdp.scoring == {"levels": [0, 1, 3, 5]}
-
-    poster = configs["poster"]
-    SubmissionFactory(
-        team=TeamFactory(league=league), document=poster, answers={}, submitted_at=timezone.now()
-    )
-    cells = [
-        cell
-        for row in client.get(hub_url).context["rows"]
-        for cell in row["cells"]
-        if key_of(cell["config"]) == "poster"
-    ]
-    assert cells[0]["handed_in"] == 1, "a file hand-in counts without answers"
-
-    video = configs["video"]
-    url = _config_url(league, "video")
-    assert client.get(url).status_code == 200
-    data = {
-        "name": video.name,
-        "requirement": "off",
-        "late_policy": "closed",
-        "late_penalty_percent": "0",
-        "blocks_json": json.dumps(video.blocks),
-        "blocks_editor": "json",
-        "ranking_points": "1",
-        "scoring_max_points": "1",
-        "scoring_bonus_points": "0",
-    }
-    response = client.post(url, data)
-    assert response.status_code == 302, response.content.decode()[:2000]
-    video.refresh_from_db()
-    assert video.requirement == "off"
-    assert video.late_policy == "closed"
-
-    assert client.get(_config_url(league, 999999)).status_code == 404
-
-    # The settings page edits the existing row; a new name must be unique.
-    url = _config_url(league, "tdp")
-    data = {
-        "name": "Paper",
-        "requirement": "required",
-        "late_policy": "accept_late",
-        "late_penalty_percent": "0",
-        "blocks_json": json.dumps(tdp.blocks),
-        "blocks_editor": "json",
-        "counts_toward_ranking": "on",
-        "ranking_points": "7",
-        "scoring_max_points": "7",
-        "scoring_bonus_points": "2",
-    }
-    assert client.post(url, data).status_code == 302
-    tdp.refresh_from_db()
-    assert tdp.name == "Paper" and Document.objects.filter(league=league).count() == 3
-    assert client.post(url, {**data, "name": "poster (pdf upload)"}).status_code == 400

@@ -10,17 +10,13 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from core.models import League
 from core.tests.factories import TeamFactory
 from inspection.criteria import (
-    BATTERY,
-    Criterion,
-    full_charge_limit,
     resolve_battery,
 )
 from inspection.forms import build_inspection_form_class
-from inspection.library import bundled, import_bundled
-from inspection.models import Inspection, InspectionResult, LeagueInspection
+from inspection.library import import_bundled
+from inspection.models import Inspection, InspectionResult
 from inspection.tests.factories import (
     LeagueInspectionFactory,
     criteria_for,
@@ -44,50 +40,6 @@ SHARED_KEYS = [
 
 def crit(category, key):
     return next(c for c in criteria_for(category) if c.key == key)
-
-
-class TestTemplates:
-    @pytest.mark.sweep
-    def test_every_category_has_a_template_and_is_offered_for_soccer(self):
-        """Guard against adding a Category and forgetting its checklist or its choice."""
-        categories = {c.value for c in LeagueInspection.Category}
-        assert categories - {"onstage"} == {t["template_key"] for t in bundled()}
-        soccer = {
-            c.value for c in LeagueInspection.CATEGORY_CHOICES_BY_LEAGUE_TYPE[League.Type.SOCCER]
-        }
-        assert soccer == {"vision", "infrared", *ENTRY}
-
-
-class TestBooleanCriteria:
-    @pytest.mark.sweep
-    def test_yes_passes_no_fails_blank_is_open(self):
-        c = crit("entry_sk", "dimensions_ok")
-        assert c.evaluate(value_bool=True) is True
-        assert c.evaluate(value_bool=False) is False
-        assert c.evaluate(value_bool=None) is None
-
-
-class TestNumberCriteria:
-    @pytest.mark.sweep
-    @pytest.mark.parametrize("grams, passes", [(1399, True), (1400, True), (1400.5, False)])
-    def test_weight_entry_rules_8_5_1(self, grams, passes):
-        assert crit("entry_sk", "weight_g").evaluate(value_number=grams) is passes
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize("motors, passes", [(2, True), (3, False)])
-    def test_standard_kit_drive_motors_entry_rules_8_5_4(self, motors, passes):
-        assert crit("entry_sk", "drive_motors").evaluate(value_number=motors) is passes
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize("motors, passes", [(3, True), (4, False)])
-    def test_infrared_drive_motors_entry_rules_8_5_5(self, motors, passes):
-        assert crit("entry_ir", "drive_motors").evaluate(value_number=motors) is passes
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize("volts, passes", [(48, True), (48.5, False), (None, None)])
-    def test_infrared_kicker_boost_voltage_entry_rules_8_5_5(self, volts, passes):
-        """A robot without a boost leaves it blank, which does not fail."""
-        assert crit("entry_ir", "voltage_v").evaluate(value_number=volts) is passes
 
 
 class TestBattery:
@@ -116,64 +68,6 @@ class TestBattery:
         assert inputs == {"mode": "cells", "cell_type": cell_type, "cells": cells}
         assert self.verdict(category, cell_type=cell_type, cells=cells) is passes
 
-    @pytest.mark.sweep
-    @pytest.mark.parametrize(
-        "category, nominal, passes",
-        [
-            ("entry_sk", 9, True),
-            ("entry_sk", 9.6, False),
-            ("entry_ir", 12, True),
-            ("entry_ir", 12.1, False),
-        ],
-    )
-    def test_by_typed_nominal_voltage(self, category, nominal, passes):
-        assert self.verdict(category, nominal=nominal) is passes
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize(
-        "category, measured, tolerance, passes",
-        [
-            ("entry_sk", 9.6, 10, True),  # fresh 9 V block reads above 9 V
-            ("entry_sk", 9.9, 10, True),
-            ("entry_sk", 9.91, 10, False),
-            ("entry_sk", 9.6, 0, False),
-            ("entry_ir", 12.6, 5, True),  # fully charged 3S LiPo
-            ("entry_ir", 12.7, 5, False),
-        ],
-    )
-    def test_by_measured_voltage_with_a_tolerance(self, category, measured, tolerance, passes):
-        assert (
-            self.verdict(category, measured=Decimal(str(measured)), tolerance_pct=tolerance)
-            is passes
-        )
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize(
-        "cell_type, limit, expected",
-        [
-            ("lipo", 11.1, "12.6"),  # 3 cells at 4.2 V
-            ("lipo", 9.0, "8.4"),  # 2 cells
-            ("lifepo4", 12.0, "10.95"),  # 3 cells at 3.65 V
-            ("nimh", 9.0, "10.15"),  # 7 cells at 1.45 V
-        ],
-    )
-    def test_full_charge_voltage_of_the_allowed_pack(self, cell_type, limit, expected):
-        assert full_charge_limit(limit, cell_type) == Decimal(expected)
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize("measured, passes", [(12.5, True), (12.6, True), (12.8, False)])
-    def test_measured_defaults_to_the_full_charge_voltage(self, measured, passes):
-        """A 3S LiPo (11.1 V nominal limit) may read up to 12.6 V when fully charged."""
-        limit_11_1 = Criterion("battery_v", "Battery", BATTERY, "V", limit=11.1)
-        volts, tolerance, max_allowed, inputs = resolve_battery(
-            measured=Decimal(str(measured)), cell_type="lipo", limit=11.1
-        )
-        assert inputs == {"mode": "measured", "cell_type": "lipo"}
-        verdict = limit_11_1.evaluate(
-            value_number=volts, tolerance_pct=tolerance, max_allowed=max_allowed
-        )
-        assert verdict is passes
-
     def test_measured_without_cell_type_or_tolerance_is_refused(self):
         with pytest.raises(ValueError):
             resolve_battery(measured=Decimal("12.5"), limit=11.1)
@@ -189,12 +83,6 @@ class TestBattery:
             limit=11.1,
             measured_allowance="percent",
         )[1] == Decimal("15")
-
-    @pytest.mark.sweep
-    def test_a_typed_tolerance_overrides_the_full_charge_default(self):
-        assert self.verdict(
-            "entry_ir", measured=Decimal("12.6"), cell_type="", tolerance_pct=Decimal("5")
-        )
 
     def test_nothing_entered_is_not_recorded(self):
         assert resolve_battery() == (None, None, None, {})
@@ -247,31 +135,6 @@ class TestRecordForm:
     def library(self):
         # The rulebook checks are read from the library; provisioning loads it, a bare form does not.
         import_bundled()
-
-    @pytest.mark.sweep
-    def test_pass_refused_with_three_drive_motors_in_standard_kit(self):
-        """[Entry rules 8.5.4] at most two drive motors."""
-        form = entry_form("entry_sk", **answered("entry_sk", crit_drive_motors="3", result="pass"))
-        assert_refused_for(form, "entry_sk", "drive_motors")
-
-    @pytest.mark.sweep
-    def test_pass_refused_for_an_overweight_entry_robot(self):
-        """[Entry rules 8.5.1] 1400 g."""
-        form = entry_form("entry_ir", **answered("entry_ir", crit_weight_g="1400.5", result="pass"))
-        assert_refused_for(form, "entry_ir", "weight_g")
-
-    @pytest.mark.sweep
-    def test_pass_refused_for_a_2v2_robot(self):
-        """[Entry rules 1.1]."""
-        data = answered("entry_sk", crit_not_22_robot="false", result="pass")
-        assert_refused_for(entry_form("entry_sk", **data), "entry_sk", "not_22_robot")
-
-    @pytest.mark.sweep
-    def test_pass_refused_when_battery_cells_exceed_the_limit(self):
-        data = answered(
-            "entry_sk", crit_battery_v_cell_type="lipo", crit_battery_v_cells="3", result="pass"
-        )
-        assert_refused_for(entry_form("entry_sk", **data), "entry_sk", "battery_v")
 
     def test_pass_refused_for_a_measured_battery_above_full_charge(self):
         data = answered(

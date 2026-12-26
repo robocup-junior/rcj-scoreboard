@@ -262,6 +262,5 @@
 {{ data|json_script:"cal-data" }}
 {% publish_words %}
 {{ page_state|json_script:"cal-state" }}
-<script src="{% static 'js/calendar_range.js' %}" defer></script>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>
 {% include "calendar/_scripts.html" %}

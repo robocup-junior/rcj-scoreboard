@@ -49,16 +49,6 @@ def open_hours_hint(hours, pitch, windows, start) -> str:
     return f"{hint} {reasons}" if reasons else hint
 
 
-def placement_conflicts(placement, state, *, allow_unconfigured_field=False):
-    """Report all hard conflicts, including the match's existing referee assignments."""
-    return [
-        message
-        for _kind, message in placement_problems(
-            placement, state, allow_unconfigured_field=allow_unconfigured_field
-        )
-    ]
-
-
 def placement_problems(placement, state, *, allow_unconfigured_field=False):
     """``(kind, message)`` per hard conflict. ``kind`` is a ``schedule_problems`` kind a host may
     accept (field, team or referee overlap, outside a window) or ``None`` for one that never is."""
@@ -162,8 +152,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                     registry.sentence(REFEREE_CONFLICT, referee=ref, conflict=conflict),
                 )
             )
-        elif ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
-            ref, match, start, duration, state, ignore_conflicts=confirmed
+        if ref.tournament_id != tournament.pk or not _ref_eligible_for_slot(
+            ref, match, start, duration, state, ignore_conflicts=True
         ):
             problems.append(
                 (

@@ -17,7 +17,7 @@ from core.models import Stage, StageEntry
 from soccer.fixtures.common import actor_context
 from soccer.fixtures.single_elim import is_planned_row
 from soccer.fixtures.swiss import discard_unpaired_rounds
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
+from soccer.models import Match
 from soccer.services.auto_seed import (
     AutoSeedError,
     ConfirmedCutSnapshot,
@@ -28,7 +28,7 @@ from soccer.services.auto_seed import (
     source_played_matches,
     source_ranking,
 )
-from soccer.stages.run_state import CutInfo
+from soccer.stages.run_state import CutInfo, target_block_reason
 from soccer.stages.run_state import IneligibilityReason as Reason
 
 
@@ -67,32 +67,8 @@ def advance_state(target: Stage) -> AdvanceState:
     source = config.seed_source_stage if config else None
     state = AdvanceState(source=source)
 
-    if config is None:
-        return state.block(Reason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig.")
-    if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        return state.block(Reason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set.")
-    if source is None:
-        return state.block(Reason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source.")
-    if source.league_id != target.league_id:
-        return state.block(
-            Reason.TARGET_SOURCE_INVARIANTS_BROKEN, "Source and target are in different leagues."
-        )
-    # A bracket planned ahead (rows without teams) is filled by Advance.
-    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
-        return state.block(
-            Reason.TARGET_HAS_MATCHES, "Target already has fixtures. Cannot re-advance."
-        )
-    if target.entries.filter(
-        status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
-    ).exists():
-        return state.block(
-            Reason.TARGET_HAS_PIPELINE_ENTRIES, "Target already has advanced/eliminated entries."
-        )
-    if target.entries.filter(frozen_at__isnull=False).exists():
-        return state.block(
-            Reason.TARGET_FROZEN,
-            "Target has locked teams. Delete all matches of the target stage first.",
-        )
+    if blocked := target_block_reason(target):
+        return state.block(*blocked)
 
     # Swiss rounds planned ahead and never paired are not outstanding: advancing drops them.
     state.blocking_count = (

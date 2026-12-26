@@ -105,15 +105,7 @@
           <td>{% if t.kind == "standard" %}Competition{% else %}{{ t.get_kind_display }}{% endif %}</td>
           <td>{{ t.year }}</td>
           <td class="d-flex flex-wrap gap-2">
-            {% if row.copy %}
-              <span class="muted">Copied</span> <a href="{{ row.copy_url }}">Open the copy</a>
-            {% elif not archived %}
-              <form method="post" class="d-inline">{% csrf_token %}
-                <input type="hidden" name="action" value="copy_library"><input type="hidden" name="rule_set" value="{{ t.pk }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
-              </form>
-            {% endif %}
-            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+            {% include "_library_row_actions.html" with row=row is_archived=archived action_val="copy_library" field_name="rule_set" item_pk=t.pk %}
           </td>
         </tr>
         {% endwith %}

@@ -25,7 +25,7 @@ class InterviewFactory(factory.django.DjangoModelFactory):
 
     @classmethod
     def _create(cls, model_class, *args, rubric=RUBRIC, **kwargs):
-        from interviews.rubric import sync_interview_rubric
+        from interviews.templates_lib import sync_interview_rubric
 
         interview = super()._create(model_class, *args, **kwargs)
         sync_interview_rubric(interview, rubric)

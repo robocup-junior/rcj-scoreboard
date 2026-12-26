@@ -59,50 +59,41 @@ def shown_for(stage: Stage, caps) -> dict[int, Shown]:
     }
 
 
+def _apply_shown(rows, shown: dict[int, Shown], **extra):
+    out = []
+    for row in rows:
+        over = shown.get(row.team.pk)
+        out.append(
+            row
+            if over is None
+            else replace(
+                row,
+                place=over.place,
+                shared=False,
+                overridden=True,
+                computed_place=row.place,
+                override_reason=over.reason,
+                **extra,
+            )
+        )
+    return out
+
+
 def apply_to_standings(rows, shown: dict[int, Shown]):
     """Standings rows with the overridden places in, in display order."""
     if not shown:
         return rows
-    out = []
-    for row in rows:
-        over = shown.get(row.team.pk)
-        if over is None:
-            out.append(row)
-            continue
-        out.append(
-            replace(
-                row,
-                place=over.place,
-                shared=False,
-                resolved_by_fallback=False,
-                overridden=True,
-                computed_place=row.place,
-                override_reason=over.reason,
-            )
-        )
-    return sorted(out, key=lambda r: (r.place, not r.overridden, r.rank))
+    return sorted(
+        _apply_shown(rows, shown, resolved_by_fallback=False),
+        key=lambda r: (r.place, not r.overridden, r.rank),
+    )
 
 
 def apply_to_ranking(ranking, shown: dict[int, Shown]):
     """A ``FinalRanking`` with the overridden places in, in display order."""
     if not shown or not ranking.rows:
         return ranking
-    rows = []
-    for row in ranking.rows:
-        over = shown.get(row.team.pk)
-        if over is None:
-            rows.append(row)
-            continue
-        rows.append(
-            replace(
-                row,
-                place=over.place,
-                shared=False,
-                overridden=True,
-                computed_place=row.place,
-                override_reason=over.reason,
-            )
-        )
+    rows = _apply_shown(ranking.rows, shown)
     rows.sort(key=lambda r: (r.place is not None, r.place or 0, not r.overridden))
     return replace(ranking, rows=rows)
 
@@ -124,31 +115,40 @@ def snapshot_for(league) -> dict | None:
     return {"stage": last.pk, "places": current_places(last.pk)}
 
 
-def _describe(team, place, reason):
-    return f"{team.name}: place {place} ({reason})"
-
-
-def set_override(stage: Stage, team, place: int, reason: str, user) -> PlaceOverride:
-    """Set or change the override; the reason is in the audit entry."""
+def _upsert_override(
+    model, stage: Stage, team, field_name: str, value, reason: str, user, label: str
+):
     reason = reason.strip()[:MAX_REASON]
-    existing = PlaceOverride.objects.filter(stage=stage, team=team).first()
-    with audit_context(additional_data={"override": _describe(team, place, reason)}):
+    existing = model.objects.filter(stage=stage, team=team).first()
+    with audit_context(additional_data={"override": f"{team.name}: {label} ({reason})"}):
         if existing is None:
-            return PlaceOverride.objects.create(
-                stage=stage, team=team, place=place, reason=reason, set_by=user
+            return model.objects.create(
+                stage=stage, team=team, **{field_name: value}, reason=reason, set_by=user
             )
-        existing.place, existing.reason, existing.set_by = place, reason, user
+        setattr(existing, field_name, value)
+        existing.reason, existing.set_by = reason, user
         existing.save()
         return existing
 
 
-def reset_override(stage: Stage, team) -> bool:
-    existing = PlaceOverride.objects.filter(stage=stage, team=team).first()
+def _delete_override(model, stage: Stage, team, label: str) -> bool:
+    existing = model.objects.filter(stage=stage, team=team).first()
     if existing is None:
         return False
-    with audit_context(additional_data={"override": f"reset {team.name} to computed"}):
+    with audit_context(additional_data={"override": f"reset {team.name}{label} to computed"}):
         existing.delete()
     return True
+
+
+def set_override(stage: Stage, team, place: int, reason: str, user) -> PlaceOverride:
+    """Set or change the override; the reason is in the audit entry."""
+    return _upsert_override(
+        PlaceOverride, stage, team, "place", place, reason, user, f"place {place}"
+    )
+
+
+def reset_override(stage: Stage, team) -> bool:
+    return _delete_override(PlaceOverride, stage, team, "")
 
 
 def leagues_with_unpublished_change(last_stage_ids: dict) -> set[int]:
@@ -222,25 +222,11 @@ def qualify_forced(stage: Stage) -> dict[int, bool]:
 
 
 def set_qualify(stage: Stage, team, qualifies: bool, reason: str, user) -> QualifyOverride:
-    reason = reason.strip()[:MAX_REASON]
     word = "qualified" if qualifies else "not qualified"
-    existing = QualifyOverride.objects.filter(stage=stage, team=team).first()
-    with audit_context(additional_data={"override": f"{team.name}: {word} ({reason})"}):
-        if existing is None:
-            return QualifyOverride.objects.create(
-                stage=stage, team=team, qualifies=qualifies, reason=reason, set_by=user
-            )
-        existing.qualifies, existing.reason, existing.set_by = qualifies, reason, user
-        existing.save()
-        return existing
+    return _upsert_override(
+        QualifyOverride, stage, team, "qualifies", qualifies, reason, user, word
+    )
 
 
 def reset_qualify(stage: Stage, team) -> bool:
-    existing = QualifyOverride.objects.filter(stage=stage, team=team).first()
-    if existing is None:
-        return False
-    with audit_context(
-        additional_data={"override": f"reset {team.name} qualification to computed"}
-    ):
-        existing.delete()
-    return True
+    return _delete_override(QualifyOverride, stage, team, " qualification")

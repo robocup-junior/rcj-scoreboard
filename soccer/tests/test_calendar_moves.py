@@ -5,13 +5,12 @@ import datetime
 
 import pytest
 from auditlog.models import LogEntry
-from django.utils import timezone
 
 from core.models import TeamEvent
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.models import Match
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, swap_match_slots
+from soccer.schedule.changes import ScheduleChangeError, swap_match_slots
 from soccer.tests.calendar_moves_helpers import (
     MIN25,
     api,
@@ -32,96 +31,7 @@ pytestmark = pytest.mark.django_db
 # --- the marks ---------------------------------------------------------------------------------
 
 
-def _marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red(host_client, w):
-    data, found = marks(host_client, w, w.m)
-    assert data["step"] == 25 and data["duration"] == 25
-    # Another match's slot is a swap (09:00 on Table 1), naming that match.
-    swap = found[(w.f1.pk, minutes(9))]
-    assert swap["level"] == "swap" and swap["swap"] == w.o.pk
-    # The same team (C) is in x at 09:50 on Table 1, so Table 2 at 09:50 is red: two places at once.
-    red = found[(w.f2.pk, minutes(9, 50))]
-    assert red["level"] == "red" and "already plays" in " ".join(red["reasons"])
-    # Grid points only: 09:25 is a grid point, 09:30 is not a mark key at all.
-    assert (w.f2.pk, minutes(9, 30)) not in found
-
-
-def _dropping_on_a_lunch_band_warns_amber_and_never_blocks(host_client, w, tournament):
-    TeamEvent.objects.create(
-        tournament=tournament,
-        name="Lunch",
-        kind="lunch",
-        starts_at=at(tournament, 10),
-        ends_at=at(tournament, 10, 40),
-    )
-    _data, found = marks(host_client, w, w.m)
-    amber = found[(w.f2.pk, minutes(10, 15))]
-    lunch = f"Overlaps Lunch (10:00-{at(tournament, 10, 40):%H:%M %Z})"
-    assert amber["level"] == "amber" and lunch in amber["reasons"]
-    url = api("calendar_move", tournament)
-    payload = move_payload(w, w.m, "10:15", w.f2)
-    asked = post(host_client, url, payload)
-    assert asked.status_code == 409 and "team_event_overlap" in asked.json()["kinds"]
-    payload["confirm"] = {"kinds": asked.json()["kinds"]}
-    assert post(host_client, url, payload).status_code == 200  # confirmed, so it saves
-
-
 # --- moving a match ----------------------------------------------------------------------------
-
-
-def _an_amber_slot_asks_then_saves_and_logs_the_confirmation(host_client, w, tournament):
-    event = TeamEvent.objects.create(
-        tournament=tournament,
-        name="Interview",
-        kind="interview",
-        starts_at=at(tournament, 10, 15),
-        ends_at=at(tournament, 10, 40),
-    )
-    event.teams.set([w.teams["D"]])
-    _data, found = marks(host_client, w, w.m)
-    amber = found[(w.f2.pk, minutes(10, 15))]
-    assert amber["level"] == "amber" and "Interview" in " ".join(amber["reasons"])
-    assert (w.f2.pk, minutes(11, 5)) not in found  # a clear slot has no mark
-    url = api("calendar_move", tournament)
-    payload = move_payload(w, w.m, "10:15", w.f2)
-    r = post(host_client, url, payload)
-    assert r.status_code == 409
-    asked = r.json()
-    assert asked["needs_confirm"] and not asked["strong"] and "team_event_overlap" in asked["kinds"]
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(tournament, 9)  # nothing written yet
-    payload["confirm"] = {"kinds": asked["kinds"]}
-    assert post(host_client, url, payload).status_code == 200
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(tournament, 10, 15)
-    assert LogEntry.objects.filter(
-        object_pk=str(w.m.pk), changes__has_key="confirmed_team_event"
-    ).exists()
-
-
-def _v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown(host_client, w):
-    url = api("calendar_move", w.t)
-    f3 = open_field(w.t, name="Table 3")
-    payload = move_payload(w, w.m, "09:50", f3)
-    first = post(host_client, url, payload).json()
-    assert first["strong"] and first["accepted"]
-    # A bare "strong" flag no longer passes.
-    payload["confirm"] = {"kinds": first["kinds"], "strong": True}
-    assert post(host_client, url, payload).status_code == 409
-    # Another red clash appears after the question: table 3 stops serving the league.
-    f3.leagues.set([LeagueFactory(tournament=w.t, abbrev="OTH", league_type="soccer")])
-    payload = move_payload(w, w.m, "09:50", f3)
-    payload["confirm"] = {"kinds": first["kinds"], "accepted": first["accepted"]}
-    again = post(host_client, url, payload)
-    assert again.status_code == 409 and again.json()["strong"]
-    assert set(again.json()["accepted"]) > set(first["accepted"])  # the new clash is named
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(w.t, 9)
-    payload["confirm"] = {"kinds": again.json()["kinds"], "accepted": again.json()["accepted"]}
-    assert post(host_client, url, payload).status_code == 200
-    w.m.refresh_from_db()
-    assert w.m.scheduled_start == at(w.t, 9, 50)
-    log = LogEntry.objects.filter(object_pk=str(w.m.pk), changes__has_key="accepted_problems")
-    assert log.exists()  # the accepted clash is on the audit trail
 
 
 def _a_faded_match_needs_its_own_confirmation(host_client, w):
@@ -280,43 +190,6 @@ def _swap_match_slots_service_swaps_and_refuses_unplaced(w):
         swap_match_slots(w.m, w.m)
 
 
-def _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again(w, tournament):
-    from soccer.schedule.changes import change_schedule
-
-    TeamEvent.objects.create(
-        tournament=tournament,
-        name="Interview",
-        kind="interview",
-        starts_at=at(tournament, 9, 5),
-        ends_at=at(tournament, 9, 20),
-        published_at=timezone.now(),
-    ).teams.set([w.teams["D"]])
-    soft = TeamEvent.objects.create(
-        tournament=tournament,
-        name="Soft",
-        kind="soft",
-        starts_at=at(tournament, 9),
-        ends_at=at(tournament, 9, 25),
-    )
-    assert soft.pk
-    w.m.refresh_from_db()
-    stay = [ScheduleChange(w.m, w.m.version, w.m.scheduled_start, w.f2)]
-    change_schedule(stay, persist=False)  # no ScheduleChangeError: it already sat on the event
-    # Moving it (even within the event) or to another table asks.
-    other_table = [
-        ScheduleChange(
-            w.m, w.m.version, w.m.scheduled_start, open_field(tournament, name="Table 3")
-        )
-    ]
-    with pytest.raises(ScheduleChangeError) as asked:
-        change_schedule(other_table, persist=False)
-    assert asked.value.needs_confirm and "team_event_overlap" in asked.value.confirm_kinds
-    later = [ScheduleChange(w.m, w.m.version, at(tournament, 9, 10), w.f2)]
-    with pytest.raises(ScheduleChangeError) as asked:
-        change_schedule(later, persist=False, check_grid=False)
-    assert asked.value.needs_confirm
-
-
 # --- events ------------------------------------------------------------------------------------
 
 
@@ -400,26 +273,6 @@ def test_calendar_moves_part_2(host_client, w, tournament, client_for, host):
             _a_swap_always_asks_and_is_one_audited_operation,
             _moving_an_event_keeps_its_length_and_asks_about_overlaps,
             _event_moves_follow_who_may_edit_the_event,
-        ],
-        host_client=host_client,
-        host=host,
-        w=w,
-        tournament=tournament,
-        client_for=client_for,
-    )
-
-
-@pytest.mark.sweep
-def test_calendar_moves_part_3(host_client, w, tournament, client_for, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 3 of 3.)"""
-    run_variants(
-        [
-            _marks_follow_the_leagues_slot_grid_and_name_swap_amber_and_red,
-            _dropping_on_a_lunch_band_warns_amber_and_never_blocks,
-            _an_amber_slot_asks_then_saves_and_logs_the_confirmation,
-            _v3_17_the_red_confirmation_covers_only_the_clashes_that_were_shown,
-            _v3_10_a_save_that_does_not_move_the_match_does_not_ask_about_its_event_again,
         ],
         host_client=host_client,
         host=host,

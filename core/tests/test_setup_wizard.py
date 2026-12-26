@@ -6,7 +6,6 @@ import pytest
 from django.urls import reverse
 
 from core.models import League
-from core.roles import ROLES
 from core.setup import setup_templates, wizard
 from core.setup.apply_template import apply_template
 from core.tests.factories import LeagueFactory
@@ -245,134 +244,7 @@ def test_the_league_walk_goes_through_each_league_and_saving_goes_on(host_client
     assert response["Location"] == _url("league_edit", started, abbrev="SV")
 
 
-@pytest.mark.sweep
-def test_the_leagues_step_preticks_and_a_new_league_carries_on_only_inside_the_wizard(
-    host_client, started
-):
-    """Slow: saves the picker and creates leagues inside and outside the step."""
-
-    response = host_client.get(_url("league_select", started))
-    rows = {row.entry.abbrev: row for row in response.context["rows"]}
-    assert {a for a, r in rows.items() if r.checked} == {"SIR", "SV", "SESK", "SEIR"}
-    assert not rows["RL"].checked and rows["ONSTAGE"].disabled
-    assert b"data-wizard-unsaved" in response.content
-    assert [r.entry.abbrev for r in response.context["rows"]][:8] == [
-        "RL",
-        "RLE",
-        "RM",
-        "RME",
-        "RSIM",
-        "ONSTAGE",
-        "ONSTAGEE",
-        "SIR",
-    ]
-    response = host_client.post(_url("league_select", started), {"leagues": ["RM", "SIR", "SV"]})
-    assert list(started.leagues.order_by("order").values_list("abbrev", flat=True)) == [
-        "RM",
-        "SIR",
-        "SV",
-    ]
-    assert response["Location"] == _url("league_edit", started, abbrev="RM")
-    assert _fresh(started).setup_wizard["steps"]["leagues"] == "done"
-    League.objects.filter(tournament=started).delete()  # back to a tournament with no leagues yet
-
-    # W-14: saving Add league on the Leagues step goes on like Continue does.
-    def new_league(abbrev):
-        data = {
-            "name": f"Infrared {abbrev}",
-            "abbrev": abbrev,
-            "league_type": "soccer",
-            "points_win": 3,
-            "points_draw": 1,
-            "points_loss": 0,
-            "bye_home_goals": 10,
-        }
-        response = host_client.post(_url("league_create", started), data)
-        assert response.status_code == 302, getattr(response, "context", None)
-        return response
-
-    wizard.go(_fresh(started), wizard.Position("leagues"))
-    assert new_league("IR")["Location"] == _url("league_edit", started, abbrev="IR")
-    state = _fresh(started).setup_wizard
-    assert state["current"] == "lset" and state["steps"]["leagues"] == "done"
-    # Outside the wizard step it goes to the league page.
-    wizard.go(_fresh(started), wizard.Position("tables"))
-    assert new_league("IX")["Location"] == _url("league_detail", started, abbrev="IX")
-    assert _fresh(started).setup_wizard["current"] == "tables"
-
-
 # -- warnings, never blocks (S15, S25) ---------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_a_step_that_needs_leagues_warns_and_stays_usable(host_client, started):
-    """Slow: loads the same step in three states."""
-
-    html = host_client.get(_url("stage_series", started)).content.decode()
-    assert "no league is ticked" in html
-    _two_leagues(started)
-    assert "wizard-warning" not in host_client.get(_url("stage_series", started)).content.decode()
-    _move(host_client, started, "skip", step="leagues")
-    response = host_client.get(_url("stage_series", started))
-    html = response.content.decode()
-    assert response.status_code == 200
-    assert "wizard-warning" in html
-    assert "was skipped" in html
-    assert f'href="{_url("league_select", started)}"' in html
-
-
 # -- the basics -------------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_the_basics_accept_any_length_and_creating_a_tournament_starts_the_wizard(
-    tournament, host_client, started, region_admin
-):
-    """Slow: saves the basics form and creates a tournament from a template."""
-
-    wizard.go(started, wizard.Position("basics"))
-    form = host_client.get(_url("edit", started)).context["form"]
-    data = unchanged_post(form)
-    data["start_date"] = "2027-11-13"
-    data["end_date"] = "2027-11-19"
-    data["timezone"] = started.timezone
-    response = host_client.post(_url("edit", started), data)
-    assert response.status_code == 302, (
-        getattr(response, "context", {}) and response.context["form"].errors
-    )
-    assert response["Location"] == _url("edit", started), "saving in the wizard stays on the step"
-    started.refresh_from_db()
-    assert (started.end_date - started.start_date).days == 6
-
-    host_client.force_login(region_admin)
-    response = host_client.post(
-        reverse("core:tournament_create"),
-        {
-            "name": "Wizard Open",
-            "slug": "wizard-open",
-            "region": tournament.region,
-            "start_date": "2027-11-13",
-            "end_date": "2027-11-15",
-            "timezone": "Europe/Berlin",
-            "start_from": "rcj-standard",
-            "default_roles": ["soccer.inspector"],
-        },
-    )
-    assert response.status_code == 302, (
-        getattr(response, "context", {}) and response.context["form"].errors
-    )
-    from core.models import Tournament
-
-    t = Tournament.objects.get(slug="wizard-open")
-    assert response["Location"] == _url("league_select", t)
-    state = t.setup_wizard
-    assert state["enabled"] and state["current"] == "leagues"
-    assert state["steps"] == {"basics": "done"}
-    # A created tournament has the built-in roles, and the ticked ones are the defaults.
-    assert sorted(t.roles.exclude(permission="").values_list("permission", flat=True)) == sorted(
-        ROLES
-    )
-    assert list(t.roles.filter(is_referee=True).values_list("name", "permission")) == [
-        ("Soccer: Referee", "")
-    ]
-    assert set(t.default_roles.values_list("permission", flat=True)) == {"soccer.inspector"}

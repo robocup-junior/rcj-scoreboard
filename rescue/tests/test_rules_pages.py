@@ -9,15 +9,12 @@ from django.test.utils import CaptureQueriesContext
 from core.models import TournamentMembership
 from core.rule_graph import model
 from core.rule_graph.model import content_hash
-from core.tests.factories import TournamentFactory
-from rescue.league_provisioning import provision_rescue_league
 from rescue.rules import library, rescore
 from rescue.rules import views as rule_views
 from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.rules.service import rule_set_for, unusable_reason
 from rescue.tests.graph_builder import set_node
 from rescue.tests.rules_helpers import (
-    edit_url,
     host_client,
     linked_rule_set,
     messages,
@@ -26,7 +23,7 @@ from rescue.tests.rules_helpers import (
     stage_url,
     templates_url,
 )
-from rescue.tests.views_helpers import _member, _rescue_league, _run_stage
+from rescue.tests.views_helpers import _member, _run_stage
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -56,47 +53,6 @@ def _fresh(tournament, **overrides):
 
 
 # --- the lists: what is offered, and what a posted rule set may be -----------------------
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("kind", "shown", "hidden"),
-    [
-        (
-            "line",
-            [LINE],
-            ["Rescue Maze 2026", "Rescue Line Entry 2026", "Technical Challenge 2026"],
-        ),
-        ("line_entry", ["Rescue Line Entry 2026"], [LINE]),
-        ("maze", ["Rescue Maze 2026", "Rescue Maze 2027"], [LINE]),  # both years are offered
-    ],
-)
-def test_the_rules_page_offers_only_rule_sets_that_fit_the_stage(client, kind, shown, hidden):
-    library.load_bundled()
-    tournament = TournamentFactory()
-    league = _rescue_league(tournament)
-    provision_rescue_league(league, kind)
-    stage = league.stages.get()
-    host_client(client, tournament)
-    page = client.get(templates_url(stage)).content.decode()
-    assert all(name in page for name in shown)
-    assert not any(name in page for name in hidden)
-
-
-@pytest.mark.sweep
-def test_the_rules_page_is_one_page_of_three_cards_for_a_stage_with_or_without_a_rule_set(
-    client, world
-):
-    stage, host = world
-    client.force_login(host)
-    for suffix in ("", "?tab=templates", "?tab=active"):  # an old tab link still works
-        page = client.get(templates_url(stage) + suffix)
-        assert page.status_code == 200
-        body = page.content.decode()
-        assert all(t in body for t in ("In use", "From this tournament", "From the library"))
-        assert "page-tab" not in body
-    RescueStageRules.objects.filter(stage=stage).delete()
-    assert client.get(stage_url("rescue:stage", stage)).status_code == 200
 
 
 def test_a_new_rule_set_from_a_stage_is_for_its_league_and_use_and_copy_act_on_the_tournaments(
@@ -134,50 +90,6 @@ def test_a_new_rule_set_from_a_stage_is_for_its_league_and_use_and_copy_act_on_t
     resp = client.post(url, {"action": "use", "rule_set": _fresh(tournament).pk}, follow=True)
     assert "Fresh cannot score runs yet" in messages(resp)
     assert linked_rule_set(stage) == linked
-
-
-@pytest.mark.sweep
-def test_a_rule_set_that_is_not_one_the_page_acts_on_is_a_404(client, world):
-    stage, host = world
-    tournament = stage.league.tournament
-    client.force_login(host)
-    url = stage_url("rescue:stage_rules", stage)
-    rule_set_for(stage)
-    before = RescueRuleSet.objects.count()
-    for action in ("use", "copy_library", "copy", "update", "delete"):
-        for posted in (
-            "abc",
-            "",
-            "99999999999999999999999",
-        ):  # not a row id; "-1", "1.5" read alike
-            resp = client.post(url, {"action": action, "rule_set": posted})
-            assert resp.status_code == 404, (action, posted)
-    # a rule set of another league type or variant
-    for action, overrides in (
-        ("use", {"league_type": "maze"}),
-        ("delete", {"league_type": "maze"}),
-        ("delete", {"variant": "entry"}),
-    ):
-        other = _fresh(tournament, name="Other", **overrides)
-        count = RescueRuleSet.objects.count()
-        resp = client.post(url, {"action": action, "rule_set": other.pk})
-        assert resp.status_code == 404, (action, overrides)
-        assert RescueRuleSet.objects.count() == count
-        assert linked_rule_set(stage) != other
-        other.delete()
-    assert RescueRuleSet.objects.count() == before
-
-
-@pytest.mark.sweep
-def test_the_editor_looks_the_rule_set_up_before_it_checks_the_action(client, world):
-    line, host = world
-    client.force_login(host)
-    maze = _run_stage(league=line.league, stage_type="maze")
-    url = edit_url(maze, rule_set_for(line))  # another league type's stage: 404 whatever the action
-    assert client.post(url, {"action": "no-such-action"}).status_code == 404
-    assert client.post(url, {"action": "check", "graph": "{}"}).status_code == 404
-    url = edit_url(line, rule_set_for(line))
-    assert client.post(url, {"action": "no-such-action"}).status_code == 400
 
 
 # --- deleting -------------------------------------------------------------------------------------

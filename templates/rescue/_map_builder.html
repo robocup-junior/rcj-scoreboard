@@ -173,12 +173,12 @@
 
 {% if "tournament.maps.copy" in caps %}{% include "rescue/_map_save_as_modal.html" %}{% endif %}
 <script src="{% static 'js/rescue_cognitive_rings.js' %}"></script>
-<script src="{% static 'js/rescue_map_history.js' %}"></script>
 <script src="{% static 'js/rescue_maze_linear.js' %}"></script>
 <script src="{% static 'js/rescue_editor_doc.js' %}"></script>
 <script src="{% static 'js/rescue_editor_place.js' %}"></script>
 <script src="{% static 'js/rescue_editor_line.js' %}"></script>
 <script src="{% static 'js/rescue_editor_route.js' %}"></script>
+<script src="{% static 'js/rescue_tile_geom.js' %}"></script>
 <script src="{% static 'js/rescue_editor_draw.js' %}"></script>
 <script src="{% static 'js/rescue_editor_core.js' %}"></script>
 <script src="{% static 'js/rescue_editor_selection.js' %}"></script>
@@ -187,12 +187,11 @@
 <script src="{% static 'js/rescue_editor_tools.js' %}"></script>
 <script src="{% static 'js/rescue_editor_keys.js' %}"></script>
 <script src="{% static 'js/rescue_editor_inspector.js' %}"></script>
-<script src="{% static 'js/rescue_editor_cards.js' %}"></script>
 <script src="{% static 'js/rescue_editor_palette.js' %}"></script>
 <script src="{% static 'js/rescue_editor_checks.js' %}"></script>
 <script src="{% static 'js/rescue_editor_draft.js' %}"></script>
 {% if public %}
-<script src="{% static 'js/rescue_editor_newtype.js' %}"></script>
+<script src="{% static 'js/rescue_element_form.js' %}"></script>
 <script src="{% static 'js/rescue_editor_public.js' %}"></script>
 {% endif %}
 <script src="{% static 'js/rescue_editor_builder.js' %}"></script>

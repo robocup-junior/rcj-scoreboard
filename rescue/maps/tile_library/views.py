@@ -19,8 +19,7 @@ from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
 from django.views.generic import FormView, TemplateView, View
 
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
+from core.mixins import SiteAdminRequiredMixin
 from core.web.saved_filters import (
     ONCE_PARAM,
     FilterSpec,
@@ -378,16 +377,6 @@ class DesignPreviewView(SiteAdminRequiredMixin, View):
 
     def post(self, request):
         return preview_response(request)
-
-
-class DesignCopyView(LibraryCopyView):
-    edit_route = "rescue_tiles:library_edit"
-
-    def rows(self):
-        return library.library_rows()
-
-    def copy(self, row):
-        return library.copy_in_library(row)
 
 
 class TileSetPdfView(SiteAdminRequiredMixin, View):

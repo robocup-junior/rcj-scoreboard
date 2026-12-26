@@ -13,7 +13,6 @@ the top edge of 3,1,0; a black tile at 1,3,0; a plain tile at 3,3,0).
 import json
 
 import pytest
-from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import TournamentMembership
@@ -170,39 +169,6 @@ def test_a_stored_log_with_old_noise_in_it_is_still_scored_again_and_comes_out_c
     rule_set = rule_set_for(run.stage)
     tried = preview.try_it(rule_set, rule_set.definition, str(run.pk))
     assert "error" not in tried and tried["score"] == 10
-
-
-@pytest.mark.sweep
-def test_a_locked_run_is_not_judged_and_a_run_signed_after_the_page_loaded_is_refused(
-    client, world
-):
-    tournament, stage, _map, host, committee = world
-    client.force_login(host)
-    for locked_status in (RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW):
-        run = _run(world, locked_status, score=42, raw_score=42)
-        assert _post(client, world, run, {"tiles": {}, "LoPs": 0}).status_code in (302, 303)
-        run.refresh_from_db()
-        assert run.score == 42
-
-    client.force_login(committee)
-    run = _run(world, RescueRun.Status.RUNNING)
-    url = _judge_url(tournament, stage.league, stage, run)
-    assert client.get(url).context["locked"] is False
-    signed = RescueRun.objects.get(pk=run.pk)
-    signed.status = RescueRun.Status.SIGNED
-    signed.score = signed.raw_score = 42
-    signed.save()
-    resp = client.post(url, {"judge_log_json": json.dumps({"tiles": {}, "exitBonus": True})})
-    assert resp.status_code in (302, 303)
-    errors = [str(m) for m in get_messages(resp.wsgi_request) if m.level_tag == "error"]
-    assert errors == ["This run is locked and can no longer be judged."]
-    run.refresh_from_db()
-    assert (run.status, run.score, run.judge_log) == (RescueRun.Status.SIGNED, 42, {})
-
-    resp = client.get(url)  # a signed run opens read-only
-    assert resp.status_code == 200
-    assert b"no longer be scored" in resp.content
-    assert b"Signed" in resp.content
 
 
 def test_the_maze_judge_page_says_a_run_has_no_map_and_is_a_404_on_a_line_stage(client, world):

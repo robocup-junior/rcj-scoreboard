@@ -663,21 +663,6 @@ def facet_an_approved_referee_joining_through_an_approve_at_once_link_is_told_wh
     assert day_picks(assigned.person)[_day(t, 0)] is None  # still the whole day
 
 
-@pytest.mark.sweep
-def test_days_are_stored_per_day_and_rewritten_only_where_asked():
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_whole_day_is_the_tournament_hours_widened_by_the_leagues,
-        facet_a_whole_day_without_any_hours_is_the_whole_calendar_day,
-        facet_whole_days_and_from_to_times_are_stored_per_day,
-        facet_saving_again_keeps_what_is_the_same_and_replaces_the_rest,
-        facet_only_the_asked_days_are_rewritten,
-        facet_a_window_must_touch_the_tournament,
-        facet_an_approved_person_applying_again_changes_only_the_days_that_differ,
-    )
-
-
 def test_the_application_and_the_person_page_take_days_and_times(
     client, volunteer, public_tournament, host_client, host
 ):

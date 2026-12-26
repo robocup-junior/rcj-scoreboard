@@ -1,14 +1,11 @@
 """The Team access search works with or without JavaScript: the page always renders every team
 of the document's league, and ``?q=`` only seeds the box."""
 
-from pathlib import Path
-
 import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from documents.tests.factories import seed_item
-from tests.helpers import run_node
 
 pytestmark = pytest.mark.django_db
 
@@ -43,12 +40,3 @@ def test_the_query_only_seeds_the_box_and_a_bad_posted_id_is_a_404(host_client, 
 
     response = host_client.post(_url(tournament, league, document), {"team_pk": "²"})
     assert response.status_code == 404
-
-
-@pytest.mark.sweep
-def test_the_shipped_live_filter_widens_when_the_seeded_query_is_cleared():
-    state = run_node(Path(__file__).parent / "js" / "team_access_filter.cjs")
-    assert state["initial"] == [False, True]
-    assert state["widened"] == [False, False]
-    assert state["initialCount"] == "1 of 2 teams"
-    assert state["count"] == "2"

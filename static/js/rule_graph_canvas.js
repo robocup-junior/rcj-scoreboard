@@ -75,19 +75,8 @@
   hint.textContent = HINT;
   canvas.parentNode.insertBefore(hint, canvas.nextSibling);
 
-  function div(cls, text) {
-    var e = document.createElement("div");
-    e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-
-  function span(cls, text, tag) {
-    var e = document.createElement(tag || "span");
-    e.className = cls;
-    e.textContent = text;
-    return e;
-  }
+  var div = function (cls, text) { return window.rcj.el("div", cls, text); };
+  var span = function (cls, text, tag) { return window.rcj.el(tag || "span", cls, text); };
 
   function say(text, bad) {
     hint.textContent = text;

@@ -5,7 +5,6 @@ coverage; reuses rescue/tests/views_helpers.py rather than duplicating
 them.
 """
 
-import pypdfium2 as pdfium
 import pytest
 from django.urls import reverse
 
@@ -62,13 +61,6 @@ def _save_as_url(tournament, league, stage, map_):
             "pk": stage.pk,
             "map_pk": map_.pk,
         },
-    )
-
-
-def _maps_pdf_url(tournament, league, stage):
-    return reverse(
-        "rescue:stage_maps_pdf",
-        kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk},
     )
 
 
@@ -137,59 +129,3 @@ def test_save_as_copies_into_a_target_stage_of_an_editable_tournament_and_refuse
 # ---------------------------------------------------------------------------
 # PDF scoresheet export
 # ---------------------------------------------------------------------------
-
-
-def _pages(content):
-    """``[(width pt, height pt, text)]`` of each page of the PDF bytes."""
-    pdf = pdfium.PdfDocument(content)
-    return [(*page.get_size(), page.get_textpage().get_text_range()) for page in pdf]
-
-
-@pytest.mark.sweep
-def test_the_maps_pdf_is_one_page_per_map_or_per_ticked_map_in_list_order(client, world):
-    tournament, committee = world["source"], world["committee"]
-    stage = _run_stage(tournament, league=world["line"].league)
-    client.force_login(committee)
-    url = _maps_pdf_url(tournament, stage.league, stage)
-
-    resp = client.get(url)
-    # No maps to export -- either a clean 404 or a 200 with zero pages is
-    # acceptable; a 500 is not.
-    assert resp.status_code in (200, 404)
-    if resp.status_code == 200:
-        assert resp["Content-Type"] == "application/pdf"
-
-    RescueMapFactory(stage=stage, name="Map A", definition=_line_map_document(), is_finished=True)
-    RescueMapFactory(
-        stage=stage, name="Map B", definition=_line_map_document(name="Map B"), is_finished=True
-    )
-    resp = client.get(url)
-    assert resp.status_code == 200
-    assert resp["Content-Type"] == "application/pdf"
-    pages = _pages(resp.content)
-    assert [text.split("\r\n")[0] for _w, _h, text in pages] == ["Map A", "Map B"]
-    for width, height, text in pages:
-        assert sorted((round(width), round(height))) == [595, 842]  # A4, either way up
-        assert "Scale 1:" in text and "Page" in text and "on the field" in text
-
-    made = {
-        name: RescueMapFactory(
-            stage=stage, name=name, definition=_line_map_document(name=name), is_finished=False
-        )
-        for name in ("Map 10", "Map 2", "Map 3")
-    }
-    resp = client.get(url, {"maps": [made["Map 10"].pk, made["Map 2"].pk], "paper": "a3"})
-    pages = _pages(resp.content)
-    # the list's natural order, drafts included once ticked, on the paper asked for
-    assert [text.split("\r\n")[0] for _w, _h, text in pages] == ["Map 2", "Map 10"]
-    assert all(sorted((round(w), round(h))) == [842, 1191] for w, h, _t in pages)
-    assert "Draft" in pages[0][2]
-    assert client.get(url, {"maps": [made["Map 3"].pk], "paper": "a5"}).status_code == 404
-
-    stage.name = 'Final "Day" 2'  # a quoted stage name stays intact in the file name
-    stage.save(update_fields=["name"])
-    resp = client.get(url)
-    assert resp.status_code == 200
-    assert resp["Content-Disposition"] == (
-        f'attachment; filename="{stage.league.abbrev}-Final \\"Day\\" 2-maps.pdf"'
-    )

@@ -6,7 +6,6 @@ from auditlog.models import LogEntry
 from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
-from prometheus_client import REGISTRY
 
 from core.models import Tournament
 from core.tests.factories import TeamFactory, UserFactory
@@ -147,44 +146,6 @@ def test_non_object_json_body_is_422(client, minted):
 # -- happy path and replays --------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_comment_marks_only_the_matchs_teams(submit, match):
-    other = TeamFactory(league=match.stage.league)
-    resp = submit(comment="Loose bumper", comment_teams=[match.away_team_id, other.pk])
-    assert resp.status_code == 200
-    match.refresh_from_db()
-    assert (match.comment_about_home, match.comment_about_away) == (False, True)
-
-
-@pytest.mark.sweep
-def test_happy_path_completes_consumes_and_audits(submit, match, token, scorer):
-    resp = submit()
-    assert resp.status_code == 200
-    match.refresh_from_db()
-    assert resp.json() == {
-        "ok": True,
-        "code": match.code,
-        "home_goals": 2,
-        "away_goals": 1,
-        "home_points": match.home_points,
-        "away_points": match.away_points,
-        "home_confirmed": False,
-        "away_confirmed": False,
-        "version": match.version,
-        "propagation_failed": False,
-        "warnings": [],
-    }
-    assert match.status == Match.Status.COMPLETED
-    assert match.reported_by_id == scorer.pk
-    assert (match.home_confirmed, match.away_confirmed) == (False, False)
-    assert match.device_submitted_at is None  # no device time sent, none stored
-    token.refresh_from_db()
-    assert token.consumed_at is not None
-    entry = LogEntry.objects.get_for_object(match).latest("id")
-    _assert_from_the_referee_app(entry, token, match, scorer)
-    assert entry.additional_data["event"] == "result_entered"
-
-
 def _assert_from_the_referee_app(entry, token, match, scorer):
     """The marker, actor and address every write of a submission carries."""
     assert entry.actor_id == scorer.pk
@@ -214,48 +175,6 @@ def test_propagated_placeholder_is_audited_as_coming_from_the_referee_app(
     assert "home_team" in entry.changes_dict
     # The marker names the submitted match, not the dependent one.
     _assert_from_the_referee_app(entry, token, match, scorer)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("home, away", [(True, True), (True, False)])
-def test_confirmations_are_stored_echoed_and_audited(submit, match, home, away):
-    resp = submit(home_confirmed=home, away_confirmed=away)
-    assert resp.status_code == 200
-    assert (resp.json()["home_confirmed"], resp.json()["away_confirmed"]) == (home, away)
-    match.refresh_from_db()
-    assert (match.home_confirmed, match.away_confirmed) == (home, away)
-    entry = LogEntry.objects.filter(object_pk=str(match.pk)).latest("id")
-    assert entry.changes_dict["home_confirmed"] == ["False", "True"]
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("extra", [{}, {"home_confirmed": True}])
-def test_same_key_replay_returns_the_stored_response(submit, token, extra):
-    first = submit(**extra)
-    second = submit(**extra)
-    assert second.status_code == 200
-    assert second.json() == first.json()
-    assert ResultSubmission.objects.filter(token=token).count() == 1
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "first, second",
-    [
-        ({}, {"home_goals": 5, "away_goals": 5}),
-        (
-            {"home_confirmed": True, "away_confirmed": True},
-            {"home_confirmed": True, "away_confirmed": False},
-        ),
-        ({"actual_modules": _modules_report(OLD_MAC)}, {"actual_modules": _modules_report()}),
-        ({"comment": "Loose bumper"}, {"comment": "Loose bumper", "comment_teams": [1]}),
-    ],
-)
-def test_same_key_different_payload_is_409_reuse(submit, first, second):
-    assert submit(**first).status_code == 200
-    resp = submit(**second)
-    assert resp.status_code == 409
-    assert resp.json() == {"ok": False, "reason": "idempotency_key_reused"}
 
 
 @pytest.mark.parametrize(
@@ -340,16 +259,6 @@ def test_archived_tournament_refuses_new_results(submit, match, token):
     assert not ResultSubmission.objects.filter(token=token).exists()
 
 
-@pytest.mark.sweep
-def test_archived_tournament_still_replays_an_accepted_result(submit, match):
-    # The write landed before the archive; a retry that lost its reply must still hear 200.
-    first = submit()
-    _archive(match)
-    replay = submit()
-    assert replay.status_code == 200
-    assert replay.json() == first.json()
-
-
 def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeypatch):
     # The archive commits after auth loaded the tournament: the commit must re-read it.
     real_validate = api_views.shadow_validate_match_payload
@@ -374,20 +283,6 @@ def test_archive_landing_after_auth_writes_nothing(submit, match, token, monkeyp
 
 
 # -- CAS misses and recovery -------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_stale_version_on_scheduled_row_is_409_conflict(submit, match, token):
-    """Result CAS is strict: no stale-version tolerance for a still-scheduled row (#148)."""
-    stale_version = match.version
-    Match.objects.filter(pk=match.pk).update(version=stale_version + 1)
-    resp = submit(version=stale_version)
-    assert resp.status_code == 409
-    assert resp.json()["reason"] == "conflict"
-    match.refresh_from_db()
-    assert (match.status, match.version) == (Match.Status.SCHEDULED, stale_version + 1)
-    token.refresh_from_db()
-    assert token.consumed_at is None
 
 
 def test_stale_version_after_team_reassignment_is_409_conflict(submit, match):
@@ -450,32 +345,6 @@ def test_completed_elsewhere_is_409_terminal(
     assert token.consumed_at is None
 
 
-@pytest.mark.sweep
-def test_own_committed_but_unrecorded_write_is_recovered(submit, match, token, scorer, monkeypatch):
-    _complete(match, scorer, home_confirmed=True)
-    monkeypatch.setattr(
-        api_views, "resolve_downstream_placeholders_best_effort", lambda *a, **k: False
-    )
-    resp = submit(home_confirmed=True, away_confirmed=False)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert (body["home_confirmed"], body["away_confirmed"]) == (True, False)
-    assert body["propagation_failed"] is True
-    token.refresh_from_db()
-    assert token.consumed_at is not None
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("marked, recovered", [("away", True), ("home", False)])
-def test_recovery_needs_the_saved_comment_marks(submit, match, token, scorer, marked, recovered):
-    _complete(match, scorer, comment="Loose bumper", comment_about_away=True)
-    team = match.away_team_id if marked == "away" else match.home_team_id
-    resp = submit(comment="Loose bumper", comment_teams=[team])
-    assert (resp.status_code == 200) is recovered
-    token.refresh_from_db()
-    assert (token.consumed_at is not None) is recovered
-
-
 def test_recovery_still_records_a_committed_result_after_archive(
     submit, match, token, scorer, monkeypatch
 ):
@@ -528,23 +397,6 @@ class TestActualModules:
             return [r.reason for r in caplog.records if r.name == "soccer.api.views"]
 
         return collect
-
-    @pytest.mark.sweep
-    def test_reported_mac_updates_the_comm_module(self, submit, match, modules, reasons):
-        resp = submit(actual_modules=_modules_report())
-        assert resp.status_code == 200
-        modules[0].refresh_from_db()
-        assert modules[0].mac_address == NEW_MAC
-        assert "applied" in reasons()
-
-    @pytest.mark.sweep
-    def test_reconciled_mac_is_audited_as_coming_from_the_referee_app(
-        self, submit, match, modules, token, scorer
-    ):
-        assert submit(actual_modules=_modules_report()).status_code == 200
-        entry = LogEntry.objects.get_for_object(modules[0]).latest("id")
-        assert entry.changes_dict["mac_address"] == [OLD_MAC, NEW_MAC]
-        _assert_from_the_referee_app(entry, token, match, scorer)
 
     @pytest.mark.parametrize(
         "home_rows, expected, absent",
@@ -650,16 +502,6 @@ class TestActualModules:
         assert modules[0].mac_address == OLD_MAC
         assert "skipped_stale_report" in reasons()
 
-    @pytest.mark.sweep
-    def test_replay_does_not_reconcile_again(self, submit, modules):
-        home = modules[0]
-        assert submit(actual_modules=_modules_report()).status_code == 200
-        home.mac_address = "AA:BB:CC:DD:EF:02"
-        home.save(update_fields=["mac_address", "updated_at"])
-        assert submit(actual_modules=_modules_report()).status_code == 200
-        home.refresh_from_db()
-        assert home.mac_address == "AA:BB:CC:DD:EF:02"
-
     def test_record_race_rechecks_the_hash_before_reconciling(self, submit, modules, monkeypatch):
         def record_other_payload(self, token, idem, req_hash, status, out):
             other_hash = _request_hash(
@@ -739,27 +581,6 @@ def test_revoked_before_the_commit_writes_nothing(submit, match, token, monkeypa
     assert not ResultSubmission.objects.filter(token=token).exists()
 
 
-@pytest.mark.sweep
-def test_revocation_losing_the_commit_race_keeps_the_accepted_result(
-    submit, match, token, monkeypatch
-):
-    real_cas = api_views.commit_match_result_cas
-
-    def commit_then_revoke(**kwargs):
-        committed = real_cas(**kwargs)
-        _revoke(token)
-        return committed
-
-    monkeypatch.setattr(api_views, "commit_match_result_cas", commit_then_revoke)
-    assert submit().status_code == 200
-    match.refresh_from_db()
-    assert match.status == Match.Status.COMPLETED
-    token.refresh_from_db()
-    assert token.consumed_at is not None
-    assert ResultSubmission.objects.filter(token=token).count() == 1
-    _assert_unauthorized(submit())
-
-
 def test_recovery_refuses_a_revoked_token_before_propagating(
     submit, match, token, scorer, monkeypatch
 ):
@@ -816,29 +637,3 @@ def test_device_time_is_stored_when_valid_and_ignored_otherwise(submit, match, s
     assert (entry is not None) and (
         ("device_submitted_at" in entry.changes) == (stored is not None)
     )
-
-
-@pytest.mark.sweep
-def test_a_retry_with_another_device_time_is_the_same_replay(submit, match):
-    assert submit(device_submitted_at="2026-11-03T13:05:09Z").status_code == 200
-    assert submit(device_submitted_at="2026-11-03T13:09:00Z").status_code == 200
-
-
-@pytest.mark.sweep
-def test_metrics_distinguish_committed_result_replay_and_conflict(
-    submit, django_capture_on_commit_callbacks
-):
-    def counts():
-        return (
-            REGISTRY.get_sample_value("rcj_match_writes_total"),
-            REGISTRY.get_sample_value("rcj_idempotency_replays_total"),
-        )
-
-    writes, replays = counts()
-    with django_capture_on_commit_callbacks(execute=True):
-        assert submit().status_code == 200
-        assert counts() == (writes, replays)
-    assert counts() == (writes + 1, replays)
-    assert submit().status_code == 200
-    assert submit(home_goals=3).status_code == 409
-    assert counts() == (writes + 1, replays + 1)

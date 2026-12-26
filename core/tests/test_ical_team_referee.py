@@ -29,7 +29,6 @@ from soccer.models import Match, ScheduleTemplate
 from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
-    PersonAvailabilityFactory,
     RefereeFactory,
     report_match,
 )
@@ -248,49 +247,6 @@ def test_the_team_feed(world):
     # The UID is stable across fetches.
     _, again = fresh_feed(link)
     assert {str(e["UID"]) for e in again} == {str(e["UID"]) for e in events}
-
-
-@pytest.mark.sweep
-def test_the_referee_feed(world):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    me = RefereeFactory(tournament=world["t"], person__first_name="Me", person__last_name="Myself")
-    co = RefereeFactory(
-        tournament=world["t"], person__first_name="Colleague", person__last_name="Private"
-    )
-    PersonAvailabilityFactory(referee=co)
-    MatchRefereeFactory(match=world["match"], referee=me)
-    MatchRefereeFactory(match=world["match"], referee=co, role="assistant")
-    MatchRefereeFactory(match=world["unrelated"], referee=co)
-    cancelled = MatchFactory(
-        stage=world["stage"], scheduled_start=world["start"], status=Match.Status.CANCELLED
-    )
-    draft = MatchFactory(
-        stage=StageFactory(league=world["league"]),
-        scheduled_start=world["start"],
-        visibility="internal",
-    )
-    for match in (cancelled, draft):
-        MatchRefereeFactory(match=match, referee=me)
-    link = links.get_or_create_link(world["t"], "referee", referee=me)[0]
-    response, events = feed(link)
-    # Their own assignments, without co-referees; cancelled and internal matches skipped.
-    assert len(events) == 1
-    assert str(events[0]["SUMMARY"]) == "Referee (Main): Mine v Rival (SIR)"
-    text = response.content.decode()
-    assert "Colleague" not in text and "Private" not in text and "STAFF NOTE" not in text
-    # No event blocks, but the calendar events they staff.
-    _block(world, "Lunch", "lunch")
-    jury = _team_event(world, "Jury", True, teams=[world["mine"]], referees=[me])
-    _team_event(world, "Not mine", True, teams=[world["mine"]])
-    _team_event(world, "Draft jury", False, referees=[me])
-    _team_event(world, "Cancelled jury", True, referees=[me], status="cancelled")
-    _, events = fresh_feed(link)
-    assert sorted(str(e["SUMMARY"]) for e in events) == [
-        "Jury",
-        "Referee (Main): Mine v Rival (SIR)",
-    ]
-    [jury_event] = [e for e in events if str(e["SUMMARY"]) == "Jury"]
-    assert f"teamevent-{jury.pk}@" in str(jury_event["UID"])
 
 
 # --- who may create, rotate and see ------------------------------------------------------

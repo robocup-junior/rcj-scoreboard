@@ -13,7 +13,7 @@ from django.db import transaction
 from core.league_catalog import catalog_entry_for
 from core.rule_graph import check as graph_check
 from core.rule_graph import dryrun
-from core.web.library_copy import library_copy_name
+from core.web.library_copy import library_copy_name, unlink_and_delete
 from documents.graphs import adopt, bundled
 from documents.models import RankingSettings, ScoringGraph
 
@@ -56,16 +56,9 @@ def load_bundled(only: str = "") -> int:
     return written
 
 
-@transaction.atomic
 def delete_row(row: ScoringGraph) -> int:
-    """Delete a library graph. The leagues' copies keep their graph and lose only their link (no
-    more "Update from library"). Returns how many."""
-    copies = list(row.copies.all())
-    for copy in copies:
-        copy.source = None
-        copy.save(update_fields=["source", "updated_at"])
-    row.delete()
-    return len(copies)
+    """Delete a library graph; tournament copies lose only their link."""
+    return unlink_and_delete(row)
 
 
 def kind_of(league) -> str:
@@ -146,8 +139,31 @@ def copy_to_league(row: ScoringGraph, league) -> ScoringGraph:
 
 
 def _own(league) -> ScoringGraph | None:
-    settings = RankingSettings.objects.filter(league=league).select_related("scoring_graph").first()
+    settings = (
+        RankingSettings.objects.filter(league=league)
+        .select_related("scoring_graph__source")
+        .first()
+    )
     return settings.scoring_graph if settings is not None else None
+
+
+def read_graphs(leagues) -> dict[int, ScoringGraph]:
+    """Batched ``read_graph`` for ``leagues``: fetches existing graphs with their ``source``
+    in one query, falling back to ``read_graph`` only for leagues without one yet."""
+    league_list = list(leagues)
+    if not league_list:
+        return {}
+    existing = {
+        s.league_id: s.scoring_graph
+        for s in RankingSettings.objects.filter(league__in=league_list).select_related(
+            "scoring_graph__source"
+        )
+        if s.scoring_graph_id is not None
+    }
+    return {
+        league.pk: existing[league.pk] if league.pk in existing else read_graph(league)
+        for league in league_list
+    }
 
 
 def ensure_graph(league) -> ScoringGraph:

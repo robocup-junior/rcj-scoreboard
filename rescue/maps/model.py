@@ -6,8 +6,9 @@ these functions, so the document's shape lives in one place.
 
 from __future__ import annotations
 
-from rescue.maps import floors, line_route, line_zone
+from rescue.elements.schema import floor_links  # noqa: F401
 from rescue.maps import format as map_format
+from rescue.maps import line_route, line_zone
 
 #: The item a passage over a tile with a stretch-ending element (the effect) has in a path.
 CHECKPOINT = line_route.CHECKPOINT
@@ -72,11 +73,6 @@ def evacuation_lop_index(doc: dict) -> int:
 def types(doc: dict) -> dict[str, dict]:
     """The element types a map document embeds, by id (the only source of truth for what a placement is)."""
     return {t["id"]: t for t in doc["types"]}
-
-
-def floor_links(doc: dict) -> dict[tuple[int, int, int], int]:
-    """Every tile that changes floor and the floor it leads to, partners included."""
-    return floors.floor_links(doc)
 
 
 def holes(doc: dict) -> set[tuple[int, int]]:

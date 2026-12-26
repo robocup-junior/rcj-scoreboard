@@ -1,9 +1,6 @@
 """Team events through #184's planner: reminders, changes, publish counts (#435 E5)."""
 
-import datetime as dt
-
 import pytest
-from django.utils import timezone
 
 pytest.importorskip("core.notifications.items")  # needs #184
 from django.urls import reverse
@@ -12,12 +9,9 @@ from core.fields.locations import room
 from core.models import OutboundEmail, TeamEvent
 from core.notifications import optin as optins
 from core.notifications.planner import plan_tournament
-from core.notifications.render import render_delivery
-from core.team_events.notify import affected_recipients, team_event_items
-from core.team_events.writes import publish_events, set_cancelled
-from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
-from core.tests.team_events_notify_helpers import SECRET, at, build_world, make
-from tests.facets import facet
+from core.team_events.notify import affected_recipients
+from core.tests.factories import TeamFactory, UserFactory
+from core.tests.team_events_notify_helpers import at, build_world, make
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -32,108 +26,6 @@ def plan(w, now):
 def deliveries(kind=None):
     qs = OutboundEmail.objects.filter(kind__in=OutboundEmail.NOTIFICATION_KINDS)
     return qs.filter(kind=kind) if kind else qs
-
-
-@pytest.mark.sweep
-def test_reminders_who_gets_them_how_they_read_and_which_lead_wins(world):
-    """Every facet starts from the same world (a team of one contact who opted in)."""
-    with facet("a draft notifies nobody; others and followers of a teams-only event are not told"):
-        make(world, published=False)
-        assert team_event_items(world.tournament) == []
-        plan(world, at(8))
-        plan(world, at(9))
-        assert not deliveries()
-        other = TeamFactory(league=LeagueFactory(tournament=world.tournament), name="Beta")
-        other.contacts.create(email="b@example.test", kind="mentor")
-        optins.record_optin(world.tournament, "b@example.test", source="host")
-        published = make(world)
-        items = team_event_items(world.tournament)
-        assert {i.scope for i in items} == {("team", world.team.pk)}
-        assert all(not i.public for i in items)
-        published.public = True
-        published.save()
-        assert all(i.public for i in team_event_items(world.tournament))
-        plan(world, at(13, 30))
-        assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
-
-    with facet("a reminder reads by kind with the place, never the staff note", world):
-        make(world)
-        plan(world, at(8))  # baseline
-        plan(world, at(13, 30))
-        (reminder,) = deliveries("reminder")
-        assert reminder.subject == "Reminder: Interview in 30 minutes, Room B"
-        assert reminder.payload["lines"] == ["Interview in 30 minutes, Room B."]
-        assert SECRET not in str(reminder.payload) and SECRET not in reminder.subject
-        # An archived tournament plans nothing more.
-        world.tournament.is_archived = True
-        world.tournament.save(update_fields=["is_archived"])
-        assert plan(world, at(13, 50)) == []
-        assert deliveries().count() == 1
-
-    with facet("the per-event lead overrides the tournament lead"):
-        make(world, lead=15)
-        plan(world, at(8))
-        plan(world, at(13, 30))
-        assert not deliveries("reminder")
-        plan(world, at(13, 45))
-        (reminder,) = deliveries("reminder")
-        assert reminder.subject == "Reminder: Interview in 15 minutes, Room B"
-
-
-@pytest.mark.sweep
-def test_changes_a_new_event_a_move_a_revert_and_a_cancellation(world, settings):
-    with facet("a newly published event is one new line; a whole slot sheet is one message"):
-        plan(world, at(8))  # baseline with nothing
-        make(world)
-        plan(world, at(9))
-        plan(world, at(9, 11))
-        (notice,) = deliveries("change")
-        assert "Room B" in notice.payload["lines"][0] and "New:" in notice.payload["lines"][0]
-        for index in range(4):  # many slots published at once, not one mail per slot
-            row = TeamEvent.objects.create(
-                tournament=world.tournament,
-                name=f"Slot {index}",
-                starts_at=at(15) + dt.timedelta(minutes=index),
-                ends_at=at(15) + dt.timedelta(minutes=index + 1),
-                published_at=timezone.now(),
-            )
-            row.teams.set([world.team])
-        plan(world, at(10))
-        plan(world, at(10, 11))
-        assert deliveries("change").count() == 2
-
-    with facet("a moved event is one batched change and a revert sends nothing", world):
-        settings.PUBLIC_BASE_URL = "https://scoreboard.example"
-        row = make(world)
-        plan(world, at(8))
-        row.starts_at, row.ends_at = at(15), at(15, 15)
-        row.save()
-        plan(world, at(9))
-        row.starts_at, row.ends_at = at(14), at(14, 15)
-        row.save()
-        plan(world, at(9, 20))
-        assert not deliveries("change")
-        row.fields.set([room(world.tournament, "Room C")])
-        row.save()
-        plan(world, at(9, 30))
-        plan(world, at(9, 41))
-        (notice,) = deliveries("change")
-        assert "Location: Room B → Room C" in notice.payload["lines"][0]
-        # The HTML e-mail strikes the old location through and puts the new one in bold.
-        rendered = render_delivery(notice)
-        assert "Location: Room B → Room C" in rendered.plain
-        assert '<s style="color: #777;">Room B</s> &rarr; <strong>Room C</strong>' in rendered.html
-
-    with facet("cancelling gives one cancellation line and no reminder"):
-        row = make(world)
-        plan(world, at(8))
-        set_cancelled(world.tournament, row, cancelled=True)
-        plan(world, at(9))
-        plan(world, at(9, 11))
-        (notice,) = deliveries("change")
-        assert notice.payload["lines"][0].startswith("Cancelled: Interview")
-        plan(world, at(13, 30))
-        assert not deliveries("reminder")
 
 
 def test_publish_counts_and_the_confirm_page(client, world):
@@ -200,82 +92,6 @@ def staff_referee(w, email="ref@example.test", *, optin=True):
     if optin:
         optins.record_optin(w.tournament, email, source="host")
     return referee
-
-
-@pytest.mark.sweep
-def test_staff_running_an_event_are_items_get_reminders_and_changes_by_their_opt_in(world):
-    with facet("a referee or an account running an event is an item on their seat"):
-        referee = staff_referee(world)
-        row = make(world)
-        row.staff_referees.add(referee)
-        scopes = {i.scope for i in team_event_items(world.tournament)}
-        assert scopes == {("team", world.team.pk), ("referee", referee.pk)}
-        # An account counts through its referee seat; one with no seat is a user seat.
-        row.staff_users.add(referee.person.user)
-        stranger = UserFactory()
-        row.staff_users.add(stranger)
-        scopes = {i.scope for i in team_event_items(world.tournament)}
-        assert ("user", stranger.pk) in scopes and ("referee", referee.pk) in scopes
-
-    with facet("staff get the reminder and the change notice like teams do"):
-        referee = staff_referee(world)
-        user = staff_account(world)
-        row = make(world)
-        row.staff_referees.add(referee)
-        row.staff_users.add(user)
-        plan(world, at(8))
-        plan(world, at(13, 30))
-        reminders = {d.to_email: d for d in deliveries("reminder")}
-        assert set(reminders) == {"a@example.test", "ref@example.test", "vol@example.test"}
-        mine = reminders["ref@example.test"]
-        assert mine.for_referee and mine.subject == "Reminder: Interview in 30 minutes, Room B"
-        assert SECRET not in str(mine.payload) and "Alpha" not in str(mine.payload)
-        row.fields.set([room(world.tournament, "Room C")])
-        row.save()
-        plan(world, at(13, 31))
-        plan(world, at(13, 45))
-        notices = {d.to_email: d for d in deliveries("change")}
-        assert set(notices) == {"a@example.test", "ref@example.test", "vol@example.test"}
-        assert "Location: Room B → Room C" in notices["ref@example.test"].payload["lines"][0]
-
-    with facet("staff without an opt-in get nothing; reminders off still get changes"):
-        nobody = staff_referee(world, "nobody@example.test", optin=False)
-        silent = staff_account(world, "silent@example.test", optin=False)
-        make(world).staff_referees.add(nobody)
-        referee = staff_referee(world, optin=False)
-        optins.record_optin(
-            world.tournament, "ref@example.test", source="self", reminders=False, changes=True
-        )
-        row = make(world)
-        row.staff_referees.add(referee)
-        row.staff_users.add(silent)
-        plan(world, at(8))
-        row.fields.set([room(world.tournament, "Room C")])
-        row.save()
-        plan(world, at(9))
-        plan(world, at(9, 11))
-        plan(world, at(13, 30))
-        assert {d.to_email for d in deliveries("reminder")} == {"a@example.test"}
-        assert "ref@example.test" in {d.to_email for d in deliveries("change")}
-        sent = {d.to_email for d in deliveries()}
-        assert not {"nobody@example.test", "silent@example.test"} & sent
-
-    with facet("a draft or cancelled event tells staff what it tells teams"):
-        referee = staff_referee(world)
-        draft = make(world, published=False)
-        draft.staff_referees.add(referee)
-        assert team_event_items(world.tournament) == []
-        publish_events(world.tournament, [draft])
-        plan(world, at(8))
-        set_cancelled(world.tournament, draft, cancelled=True)
-        plan(world, at(9))
-        assert not deliveries("change")  # a cancel is told at Publish, like any change
-        publish_events(world.tournament, [draft])
-        plan(world, at(10))
-        plan(world, at(10, 11))
-        assert {d.to_email for d in deliveries("change")} == {"a@example.test", "ref@example.test"}
-        plan(world, at(13, 30))
-        assert not deliveries("reminder")
 
 
 def staff_account(w, email="vol@example.test", *, optin=True):

@@ -7,7 +7,7 @@ from django import forms
 from core.concurrency import ModelForm
 from core.forms import PICTURE_EXTENSIONS
 from core.forms.datetime import localize_datetime_fields
-from core.models import League, Team, tournament_tz
+from core.models import Team, tournament_tz
 from core.richtext import sanitize_host_html
 from core.web.widgets import PickList
 from documents.deadlines import (
@@ -104,11 +104,9 @@ _ORDER_AFTER_DEADLINE = (
 def audience_choices(sports=None) -> list[tuple[str, str]]:
     """The "For" choices of a template: Everyone first, then the sports in the sidebar's order,
     limited to ``sports`` (None: all)."""
-    return [
-        (value, label)
-        for value, label in [("", "Everyone"), *League.Type.ordered_choices()]
-        if sports is None or value in sports
-    ]
+    from core.web.sport_tabs import audience_choices as _audience_choices
+
+    return _audience_choices(sports)
 
 
 def name_taken(league, name, *, exclude_pk=None):

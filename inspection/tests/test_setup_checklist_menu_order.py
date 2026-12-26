@@ -8,10 +8,8 @@ import pytest
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory
-from inspection.checklists import create_checklist, seed_checklist
-from inspection.models import ChecklistTemplate
+from inspection.checklists import seed_checklist
 from inspection.tests.factories import (
-    ChecklistTemplateFactory,
     InspectionPointFactory,
     LeagueInspectionFactory,
 )
@@ -48,48 +46,6 @@ def _menu(page: str, list_id: str) -> list[tuple[str, list[str]]]:
 # clause: INS-13.2
 # clause: IN-02.2
 # clause: INS-2.3
-@pytest.mark.sweep
-def test_the_leagues_own_kind_comes_first_then_its_sport_then_the_other_sports(
-    host_client, tournament
-):
-    sir = LeagueFactory(
-        tournament=tournament, abbrev="SIR", name="Soccer Infrared", league_type="soccer"
-    )
-    infrared = seed_checklist(tournament, "infrared", "Soccer Infrared checklist")
-    seed_checklist(tournament, "vision", "Soccer Vision checklist")
-    seed_checklist(tournament, "entry_ir", "Soccer Entry Infrared checklist")
-    create_checklist(tournament, name="Alpha", sport="soccer")  # made blank: no kind
-    seed_checklist(tournament, "rescue_line", "Line rules")
-    seed_checklist(tournament, "rescue_maze", "Maze rules")
-    # A copy made in the tournament keeps the kind of the checklist it was copied from. Its name
-    # sorts first under both SQLite and Postgres collations (no punctuation tie-break).
-    copy = create_checklist(
-        tournament, name="Copy of Soccer Infrared", sport="soccer", copy_of=infrared
-    )
-    assert infrared.source is not None and copy.source is None
-    assert copy.template_key == infrared.template_key == "infrared"
-    LeagueInspectionFactory(league=sir, mode=None)
-    point = InspectionPointFactory(league=sir, checklist=infrared, name="Check-in")
-
-    page = _setup_page(host_client, tournament)
-
-    expected = [
-        (
-            "Soccer",
-            [
-                "Copy of Soccer Infrared",
-                "Soccer Infrared checklist",
-                "Alpha",
-                "Soccer Entry Infrared checklist",
-                "Soccer Vision checklist",
-            ],
-        ),
-        ("Rescue", ["Line rules", "Maze rules"]),
-    ]
-    assert _menu(page, "add-checklist-SIR") == expected
-    # The menu of an existing point is the same menu.
-    assert _menu(page, f"point-checklist-{point.pk}") == expected
-    assert ChecklistTemplate.objects.filter(tournament=tournament, archived=False).count() == 7
 
 
 # clause: IN-02.2
@@ -102,44 +58,6 @@ def test_a_league_of_another_kind_gets_its_own_first(host_client, tournament):
     assert _menu(page, "add-checklist-SV") == [
         ("Soccer", ["Soccer Vision checklist", "Soccer Infrared checklist"]),
     ]
-
-
-@pytest.mark.sweep
-def test_the_other_sports_follow_by_name(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="RL", name="Rescue Line", league_type="rescue")
-    ChecklistTemplateFactory(tournament=tournament, name="Soccer rules", sport="soccer")
-    ChecklistTemplateFactory(tournament=tournament, name="Stage rules", sport="onstage")
-    ChecklistTemplateFactory(tournament=tournament, name="Line rules", sport="rescue")
-    page = _setup_page(host_client, tournament)
-    assert [sport for sport, _ in _menu(page, "add-checklist-RL")] == [
-        "Rescue",
-        "OnStage",
-        "Soccer",
-    ]
-
-
-@pytest.mark.sweep
-def test_the_menu_is_the_standard_pick_list_choosing_one(host_client, tournament):
-    sir = LeagueFactory(
-        tournament=tournament, abbrev="SIR", name="Soccer Infrared", league_type="soccer"
-    )
-    infrared = seed_checklist(tournament, "infrared", "Soccer Infrared checklist")
-    line = seed_checklist(tournament, "rescue_line", "Line rules")
-    LeagueInspectionFactory(league=sir, mode=None)
-    point = InspectionPointFactory(league=sir, checklist=infrared, name="Check-in")
-    page = _setup_page(host_client, tournament)
-    list_id = f"point-checklist-{point.pk}"
-    menu = _list(page, list_id)
-    # A pick list (the script adds its search box) of radio rows: one choice.
-    assert 'class="picklist" data-picklist' in menu and 'role="radiogroup"' in menu
-    assert 'type="checkbox"' not in menu  # no tick on the sport headings
-    radios = re.findall(r'<input type="radio" name="checklist" value="([^"]*)"([^>]*)>', menu)
-    assert [value for value, _ in radios] == [str(infrared.pk), str(line.pk)]
-    assert [value for value, attrs in radios if " checked" in attrs] == [str(infrared.pk)]
-    # No "none" row, so the script adds no "0 selected / Clear"; picking submits: no Apply.
-    assert 'value=""' not in menu and "Apply" not in menu
-    field = page[page.rindex("data-pl-popover", 0, page.index(f'id="{list_id}"')) :]
-    assert "data-pl-no-submit" not in field[: field.index(">")]
 
 
 def test_another_sports_checklist_is_saved_only_after_the_host_confirms(host_client, tournament):

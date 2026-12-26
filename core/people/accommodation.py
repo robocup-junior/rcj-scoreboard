@@ -564,7 +564,10 @@ class Ledger:
 
         def nearness(role):
             block = role.accommodation_block_id
-            return (chain.index(block) if block in chain else len(chain), self.rank.get(role.pk))
+            return (
+                chain.index(block) if block in chain else len(chain),
+                self.rank.get(role.pk, len(self.rank)),
+            )
 
         return min(roles, key=nearness).beds_loc_only
 

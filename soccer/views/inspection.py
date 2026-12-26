@@ -11,11 +11,12 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
+from core.ids import parse_pk
+from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, TournamentLockedPostMixin
 from core.models import League, Team
 from core.roles import Cap, Sport
 from core.web.crud import FormPageMixin
+from core.web.forms_rendering import form_error_text
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -31,9 +32,9 @@ from inspection.nav import team_url
 from inspection.service import (
     robots_per_team,
 )
-from inspection.team_views import form_error_text, scoped_robot
+from inspection.team_views import scoped_robot
+from soccer.forms import ModuleForm
 from soccer.models import Module
-from soccer.module_forms import ModuleForm
 from soccer.modules import MAC_PATTERN, MODULES_LIST, normalize_mac
 
 # The Assigned choices of the registry's filter bar.
@@ -167,11 +168,12 @@ class RobotModuleRegisterView(_RobotScopedMixin, View):
 
 class RobotModuleAttachView(_RobotScopedMixin, View):
     def write(self, request, *args, **kwargs):
-        if not request.POST.get("module_pk"):
+        module_pk = parse_pk(request.POST.get("module_pk"))
+        if module_pk is None:
             messages.error(request, "Pick a module to assign.")
             return self.redirect_to_robot()
         module = get_object_or_404(
-            Module, pk=request.POST.get("module_pk"), tournament=self.tournament, robot__isnull=True
+            Module, pk=module_pk, tournament=self.tournament, robot__isnull=True
         )
         module.robot = self.robot
         module.save()

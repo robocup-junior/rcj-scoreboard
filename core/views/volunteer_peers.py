@@ -10,9 +10,9 @@ from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.views.generic import View
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.mail.volunteer_texts import notify_grant
-from core.mixins import RoleRequiredMixin, archived_response
+from core.mixins import RoleRequiredMixin
 from core.models import User
 from core.people.peers import can_take_back, may_manage_peers, viewer_columns
 from core.people.service import (
@@ -51,8 +51,6 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 return self._apply(request)
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
         except ValidationError as exc:
             # The referee role stays while its referee has matches to play (take_role).
             return self._answer(request, " ".join(exc.messages), ok=False, status=400)

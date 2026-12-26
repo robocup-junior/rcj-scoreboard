@@ -12,10 +12,6 @@ class VolunteerChecklistView(LoginRequiredVisibleMixin, TemplateView):
 
     template_name = "people/volunteer_checklist.html"
 
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
-
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         rows = checklist(self.tournament, self.request.user)

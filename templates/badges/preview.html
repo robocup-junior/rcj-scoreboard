@@ -10,7 +10,6 @@
 {% endblock %}
 
 {% block tournament_content %}
-<link rel="stylesheet" href="{% static 'css/badges.css' %}">
 {% if badges %}
   <div class="panel badge-settings">
     <div class="badge-people">
@@ -40,7 +39,6 @@
     <output id="badge-count" aria-live="polite"></output>
   </div>
   <iframe class="badge-pdf" name="badge-pdf" title="Badge PDF"></iframe>
-  <script src="{% static 'js/badges.js' %}" defer></script>
 {% else %}
   <div class="panel"><div class="panel-empty">No badges to print. Check the filters on {{ back_label }}.</div></div>
 {% endif %}

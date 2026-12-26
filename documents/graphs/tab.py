@@ -140,8 +140,8 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
     @cached_property
     def item(self) -> ScoringGraph:
         """The league's own graph. A league from before graphs came with the league that has none
-        yet: a Save makes it (``ensure_graph``); a read only looks (``read_graph``)."""
-        if self.request.method == "POST":
+        yet: a Save makes it (``ensure_graph``); a read or preview POST only looks (``read_graph``)."""
+        if self.request.method == "POST" and self.request.POST.get("action") in WRITES:
             return library.ensure_graph(self.graph_league)
         return library.read_graph(self.graph_league)
 
@@ -226,13 +226,14 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         return ctx
 
 
-def _graph_text(league, own) -> str:
+def _graph_text(league, own, *, bound=None, parts=None) -> str:
     """Where the league's graph comes from, and whether the league changed it."""
     if own.source is None:
         return "Own graph (no library graph)"
     try:
-        same = graph_model.canonical(adopt.bind(own.definition, league)) == graph_model.canonical(
-            adopt.bind(own.source.definition, league)
+        own_bound = bound if bound is not None else adopt.bind(own.definition, league, parts)
+        same = graph_model.canonical(own_bound) == graph_model.canonical(
+            adopt.bind(own.source.definition, league, parts)
         )
     except graph_model.GraphFormatError:
         same = False
@@ -241,14 +242,15 @@ def _graph_text(league, own) -> str:
     )
 
 
-def _problem_count(league, own) -> int:
+def _problem_count(league, own, *, bound=None, parts=None) -> int:
     """The errors of the league's graph plus the notes about its parts."""
-    graph = adopt.bind(own.definition, league)
+    graph = bound if bound is not None else adopt.bind(own.definition, league, parts)
     try:
         found = errors(check(graph_model.read(graph)))
     except graph_model.GraphFormatError:
         return 1
-    notes = overall.part_problems(graph, overall.parts_of(league))
+    parts = parts if parts is not None else overall.parts_of(league)
+    notes = overall.part_problems(graph, parts)
     return len(found) + len(notes) + len(templates.unlinked_problems(graph, league))
 
 
@@ -263,15 +265,19 @@ class ScoringGraphListMixin(RankingPageMixin):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         shown = self.filtered(ctx)
-        own = {league.pk: library.read_graph(league) for league in shown}
-        ctx["cards"] = rows = [
-            {
-                "league": league,
-                "graph": _graph_text(league, own[league.pk]),
-                "problems": _problem_count(league, own[league.pk]),
-                "edit_url": self.graph_tab_url(league),
-            }
-            for league in shown
-        ]
+        own = library.read_graphs(shown)
+        rows = []
+        for league in shown:
+            parts = overall.parts_of(league)
+            bound = adopt.bind(own[league.pk].definition, league, parts)
+            rows.append(
+                {
+                    "league": league,
+                    "graph": _graph_text(league, own[league.pk], bound=bound, parts=parts),
+                    "problems": _problem_count(league, own[league.pk], bound=bound, parts=parts),
+                    "edit_url": self.graph_tab_url(league),
+                }
+            )
+        ctx["cards"] = rows
         ctx["rows"] = rows
         return ctx

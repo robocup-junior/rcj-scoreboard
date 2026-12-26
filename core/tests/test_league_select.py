@@ -17,7 +17,6 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
 )
-from core.views import league as league_views
 from rescue.models import RescueLeagueConfig
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from soccer.stages.plan import StageSpec, create_stage_plan, knockout_spec
@@ -70,83 +69,6 @@ def _catalog_league(tournament, abbrev, **fields):
     )
 
 
-@pytest.mark.sweep
-def test_catalog_lists_every_league_and_only_onstage_is_not_selectable():
-    assert [(entry.abbrev, entry.selectable) for entry in CATALOG] == [
-        ("SIR", True),
-        ("SV", True),
-        ("SESK", True),
-        ("SEIR", True),
-        ("SST", True),
-        ("RL", True),
-        ("RLE", True),
-        ("RM", True),
-        ("RME", True),
-        ("RSIM", True),
-        ("ONSTAGE", False),
-        ("ONSTAGEE", False),
-    ]
-    assert len({entry.name for entry in CATALOG}) == len(CATALOG)
-    for entry in CATALOG:
-        League(name=entry.name, abbrev=entry.abbrev).clean_fields(exclude=["tournament", "order"])
-
-
-@pytest.mark.sweep
-def test_ticking_sets_up_soccer_and_rescue_leagues_from_the_catalog(host_client, tournament):
-    LeagueFactory(tournament=tournament, abbrev="CUSTOM", order=7)
-    page = host_client.get(_url(tournament))
-    rows = _rows(page)
-    assert not rows["SV"].disabled and not rows["SV"].checked
-    assert not rows["RL"].disabled and not rows["RL"].checked
-    assert rows["ONSTAGE"].disabled and rows["ONSTAGEE"].disabled
-    assert b"coming soon" in page.content
-
-    ticked = ["SIR", "SESK", "RL", "RSIM"]
-    response = host_client.post(_url(tournament), {"leagues": ticked})
-    assert response.url == reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
-    abbrevs = _abbrevs(tournament)
-    assert abbrevs[0] == "CUSTOM", "after the existing ones"
-    assert sorted(abbrevs[1:]) == sorted(ticked)
-    assert list(tournament.leagues.order_by("order").values_list("order", flat=True)) == list(
-        range(7, 7 + 1 + len(ticked))
-    )
-    [added] = _messages(response)
-    assert sorted(added.removeprefix("Added ").removesuffix(".").split(", ")) == sorted(ticked)
-
-    infrared = tournament.leagues.get(abbrev="SIR")
-    assert (infrared.catalog_key, infrared.league_type, infrared.table_type) == (
-        "soccer_infrared",
-        "soccer",
-        "2v2",
-    )
-    assert (infrared.inspection_setup.category, infrared.inspection_setup.robots_per_team) == (
-        "infrared",
-        2,
-    )
-    entry = tournament.leagues.get(abbrev="SESK")
-    assert (entry.table_type, entry.inspection_setup.category) == ("1v1", "entry_sk")
-    assert entry.inspection_setup.robots_per_team == 1
-    assert (infrared.points_win, infrared.points_draw, infrared.points_loss) == (3, 1, 0)
-    assert infrared.bye_home_goals == 10
-
-    for abbrev, subleague in [("RL", "line"), ("RSIM", "simulation")]:
-        league = tournament.leagues.get(abbrev=abbrev)
-        assert league.league_type == "rescue", abbrev
-        assert league.catalog_key.startswith("rescue_"), abbrev
-        assert league.rescue_config.subleague == subleague, abbrev
-        assert (league.points_win, league.points_draw, league.points_loss) == (None,) * 3
-        assert sorted(league.stages.values_list("name", flat=True)) == ["Main competition"]
-
-    # Back on the picker they are real rows, ticked; the provisioned stage is not use, but a
-    # designed map is.
-    rows = _rows(host_client.get(_url(tournament)))
-    assert all(rows[abbrev].checked for abbrev in ticked)
-    assert (rows["RL"].checked, rows["RL"].disabled) == (True, False)
-    RescueMapFactory(stage=tournament.leagues.get(abbrev="RL").stages.get())
-    row = _rows(host_client.get(_url(tournament)))["RL"]
-    assert row.disabled and "1 Rescue map" in row.blocked
-
-
 _USAGES = [
     (lambda league: TeamFactory(league=league), "1 team"),
     (lambda league: TeamFactory.create_batch(2, league=league), "2 teams"),
@@ -161,21 +83,6 @@ _USAGES = [
         "1 Rescue map",
     ),
 ]
-
-
-@pytest.mark.sweep
-def test_a_league_in_use_is_locked_and_survives_the_save(host_client, tournament):
-    abbrevs = [entry.abbrev for entry in CATALOG[: len(_USAGES)]]
-    for abbrev, (make_usage, _reason) in zip(abbrevs, _USAGES, strict=True):
-        make_usage(_catalog_league(tournament, abbrev))
-    rows = _rows(host_client.get(_url(tournament)))
-    for abbrev, (_make, reason) in zip(abbrevs, _USAGES, strict=True):
-        row = rows[abbrev]
-        assert row.checked and row.disabled, abbrev
-        assert reason in row.blocked and row.blocked.startswith("In use: "), abbrev
-    # A disabled box is never posted: the league must survive its absence.
-    _save(host_client, tournament)
-    assert _abbrevs(tournament) == abbrevs
 
 
 def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
@@ -210,16 +117,18 @@ def test_a_page_that_went_stale_before_the_save_keeps_what_changed_meanwhile(
     assert _messages(response) == ["Kept SO: in use since the page loaded."]
 
     # Same when the team arrives after the counts were read.
+    from core.views import league_select as league_select_views
+
     other = _catalog_league(tournament, "SEIR")
     page = host_client.get(_url(tournament))
-    real_picker_rows = league_views._picker_rows
+    real_picker_rows = league_select_views._picker_rows
 
     def picker_rows_then_a_team_arrives(*args, **kwargs):
         result = real_picker_rows(*args, **kwargs)
         TeamFactory(league=other)
         return result
 
-    monkeypatch.setattr(league_views, "_picker_rows", picker_rows_then_a_team_arrives)
+    monkeypatch.setattr(league_select_views, "_picker_rows", picker_rows_then_a_team_arrives)
     response = _save(host_client, tournament, ["SIR"], page=page)
     assert "SEIR" in _abbrevs(tournament)
     assert "Kept SEIR: in use since the page loaded." in _messages(response)

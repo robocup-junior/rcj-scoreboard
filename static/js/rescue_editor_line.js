@@ -179,28 +179,9 @@
   // --- walls ----------------------------------------------------------------------------------
 
   // Whether a wall is drawn on the edge (the field's border is no wall of a Line map).
-  function hasWall(doc, x, y, z, side) {
-    if (D.isBorder(doc, x, y, z, side)) return false;
-    const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
-    return D.wallIndex(doc, wx, wy, wz, wside) >= 0;
-  }
-
-  // Set or clear the wall on the edge `side` of `tile`; whether anything changed. A wall goes on any
-  // edge but the border (the evacuation zone is just walls, D80).
-  function setWall(doc, tile, side, on) {
-    const [x, y, z] = D.spotOf(doc, tile);
-    if (!D.SIDES.includes(side)) throw new PlacementError("Choose a tile edge.");
-    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError("The outer edge of the map can't have a wall.");
-    if (hasWall(doc, x, y, z, side) === !!on) return false;
-    const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
-    if (on) {
-      doc.walls.push({ x: wx, y: wy, z: wz, side: wside });
-      D.sortWalls(doc);
-    } else {
-      doc.walls.splice(D.wallIndex(doc, wx, wy, wz, wside), 1);
-    }
-    return true;
-  }
+  const hasWall = (doc, x, y, z, side) => P.hasWall(doc, x, y, z, side, false);
+  const setWall = (doc, tile, side, on) =>
+    P.setWall(doc, tile, side, on, "The outer edge of the map can't have a wall.");
 
   E.line = {
     ops: {

@@ -14,7 +14,6 @@ from django.views import View
 from django.views.generic import ListView, RedirectView, TemplateView
 from django.views.generic.edit import UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.forms.referee import (
     RefereeConflictReasonForm,
     RefereePlanSettingsForm,
@@ -24,6 +23,7 @@ from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
+    TournamentLockedPostMixin,
     TournamentScopedMixin,
 )
 from core.notifications.optin import own_toggle

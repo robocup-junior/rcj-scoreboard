@@ -9,6 +9,7 @@ from core.affiliation import (
     clean_regions_fields,
 )
 from core.concurrency import ModelForm
+from core.csv_io import MAX_ROWS, validate_upload_size
 from core.ids import parse_pk
 from core.models import (
     ContactKind,
@@ -20,7 +21,6 @@ from core.models import (
 )
 from core.notifications import optin
 from core.teams import contact_kinds
-from core.teams.csv_import import MAX_ROWS
 from core.web.widgets import PickList
 
 
@@ -378,7 +378,7 @@ class TeamEditForm(TeamForm):
 
 
 class CsvUploadForm(forms.Form):
-    """Validates the upload only; the row cap is enforced by ``core.teams.csv_import.read_csv``."""
+    """Validates the upload only; the row cap is enforced by ``core.csv_io.read_csv``."""
 
     csv_file = forms.FileField(
         label="CSV file",
@@ -389,13 +389,7 @@ class CsvUploadForm(forms.Form):
     )
 
     def clean_csv_file(self):
-        f = self.cleaned_data["csv_file"]
-        if f.size > 1024 * 1024:
-            raise forms.ValidationError(
-                "File too large (max 1 MB). Got %(size)s bytes.",
-                params={"size": f.size},
-            )
-        return f
+        return validate_upload_size(self.cleaned_data["csv_file"])
 
 
 class TeamWithdrawForm(forms.Form):

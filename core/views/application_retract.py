@@ -12,10 +12,9 @@ from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 
 from core.activity.audit import audit_context
-from core.archive import TournamentArchived, lock_tournament
-from core.archive_views import TournamentLockedPostMixin
+from core.archive import lock_tournament
 from core.forms.retract import ApplicationDeleteForm, RetractRequestForm
-from core.mixins import LoginRequiredVisibleMixin, archived_response
+from core.mixins import LoginRequiredVisibleMixin, TournamentLockedPostMixin
 from core.models import ApplicationMarker, PendingToast
 from core.people.retract import (
     RetractRefused,
@@ -37,10 +36,6 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
     Shown and accepted only while the application may go (``retractable``, nothing ``helped``)."""
 
     template_name = "people/volunteer_retract.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
 
     def _back(self):
         return redirect("tournament:volunteer_form", slug=self.tournament.slug)
@@ -88,8 +83,6 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
         except RetractRefused as exc:
             messages.info(request, str(exc))
             return self._back()
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
         messages.success(
             request,
             "Your request to retract your application went to the organizers. They delete it; "

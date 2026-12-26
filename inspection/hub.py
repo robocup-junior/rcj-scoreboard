@@ -5,13 +5,10 @@ are in the hub."""
 import datetime
 
 from django.core.exceptions import PermissionDenied
-from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
-from core.mixins import CapabilityRequiredMixin
 from core.models import League
 from core.roles import Cap
-from core.scopes import leagues_for
 from core.web.picklists import league_filter_groups
 from core.web.saved_filters import (
     FilterSpec,
@@ -21,7 +18,7 @@ from core.web.saved_filters import (
     resolve_filters,
     sport_key,
 )
-from core.web.ui import tab_items
+from core.web.sport_tabs import SportScopeMixin, SportTabMixin
 from inspection.nav import (
     HUB_CAPS,
     HUB_SPORTS,
@@ -81,23 +78,7 @@ def hub_leagues(tournament, sport=""):
     return leagues.filter(league_type=sport) if sport else leagues
 
 
-def tab_bar(request, tournament, staff, sport, active):
-    """The items of ``{% page_tabs %}`` for the tabs the caller may open: the first for anyone
-    who inspects, the others need ``league.configure``."""
-
-    def holds(cap) -> bool:
-        return bool(sports_holding(staff, (cap,), [sport] if sport else HUB_SPORTS))
-
-    if holds(Cap.LEAGUE_CONFIGURE):
-        spec = list(INSPECTION_TABS)
-    elif any(holds(cap) for cap in HUB_CAPS):
-        spec = list(INSPECTION_TABS[:1])
-    else:
-        spec = []
-    return tab_items(request, spec, active, keep=("sport",), slug=tournament.slug)
-
-
-class InspectionScopeMixin(CapabilityRequiredMixin):
+class InspectionScopeMixin(SportScopeMixin):
     """The capability and ``?sport=`` every inspection page shares: the hub's tabs and the pages
     below them (checklist editor). The caller must hold the capability in a league of a hub
     sport, so a committee of a sport without inspection has no way in."""
@@ -105,47 +86,25 @@ class InspectionScopeMixin(CapabilityRequiredMixin):
     required_caps = Cap.LEAGUE_CONFIGURE
     #: Any of these opens the page; ``required_caps`` names it in the refusal.
     allowed_caps = (Cap.LEAGUE_CONFIGURE,)
+    allowed_sports = HUB_SPORTS
+    leagues_select_related = ("inspection_setup",)
 
     def has_required_role(self, user, tournament) -> bool:
         return bool(sports_holding(self.staff, self.allowed_caps))
 
-    @cached_property
-    def sport(self) -> str:
-        sport = self.request.GET.get("sport", "")
-        return sport if sport in HUB_SPORTS else ""
 
-    def leagues(self) -> list:
-        """The leagues the caller configures inspections in (of ``?sport=``); looked up once."""
-        return list(
-            leagues_for(
-                self.request.user, self.tournament, Cap.LEAGUE_CONFIGURE, self.sport or None
-            )
-            .filter(league_type__in=HUB_SPORTS)
-            .select_related("inspection_setup")
-            .order_by("order", "name")
-        )
-
-    def sport_query(self) -> str:
-        return f"?sport={self.sport}" if self.sport else ""
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tournament"] = self.tournament
-        ctx["sport"] = self.sport
-        return ctx
-
-
-class InspectionTabMixin(InspectionScopeMixin):
+class InspectionTabMixin(InspectionScopeMixin, SportTabMixin):
     """The tab bar every tab of the hub shares."""
 
     active_tab = "inspections"
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tabs"] = tab_bar(
-            self.request, self.tournament, self.staff, self.sport, self.active_tab
-        )
-        return ctx
+    def get_tabs(self):
+        sports = [self.sport] if self.sport else HUB_SPORTS
+        if sports_holding(self.staff, (Cap.LEAGUE_CONFIGURE,), sports):
+            return list(INSPECTION_TABS)
+        if sports_holding(self.staff, HUB_CAPS, sports):
+            return list(INSPECTION_TABS[:1])
+        return []
 
 
 class HubView(InspectionTabMixin, TemplateView):
@@ -156,7 +115,7 @@ class HubView(InspectionTabMixin, TemplateView):
     http_method_names = ["get", "head", "options"]
     allowed_caps = HUB_CAPS
 
-    def allowed_sports(self) -> list[str]:
+    def permitted_sports(self) -> list[str]:
         return sports_holding(self.staff, HUB_CAPS)
 
     def is_inspector(self) -> bool:
@@ -190,11 +149,11 @@ class HubView(InspectionTabMixin, TemplateView):
 
     def scan_sports(self) -> list[str]:
         """The sports of the page that read module QR codes."""
-        sports = [self.sport] if self.sport else self.allowed_sports()
+        sports = [self.sport] if self.sport else self.permitted_sports()
         return [sport for sport in sports if can_scan(sport)]
 
     def get(self, request, *args, **kwargs):
-        if self.sport and self.sport not in self.allowed_sports():
+        if self.sport and self.sport not in self.permitted_sports():
             raise PermissionDenied("You do not inspect robots of that sport.")
         return super().get(request, *args, **kwargs)
 

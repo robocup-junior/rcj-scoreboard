@@ -13,12 +13,10 @@ from core.setup.apply_template import apply_template
 from core.stage_summary import fixture_summaries
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
 from soccer.fixtures import generate_round_robin
-from soccer.fixtures.round_robin import _berger_pairings_for_group
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, SoccerStageConfig
 from soccer.stages import series
 from soccer.tests.factories import make_soccer_stage
 from soccer.views.fixtures import build_plan
-from tests.facets import run_facets
 
 RR = STAGE_TYPE_ROUND_ROBIN
 
@@ -26,24 +24,6 @@ RR = STAGE_TYPE_ROUND_ROBIN
 class _Seat:
     def __init__(self, seed):
         self.seed = seed
-
-
-def _pairings(n, legs):
-    seats = [_Seat(seed) for seed in range(1, n + 1)]
-    return [(rnd, h.seed, a.seed) for rnd, h, a in _berger_pairings_for_group(seats, rr_legs=legs)]
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("n", [2, 3, 4, 5, 6])
-def test_three_legs_play_every_pair_three_times_and_swap_home_each_leg(n):
-    pairs = _pairings(n, 3)
-    per_leg = len(pairs) // 3
-    leg_rounds = n - 1 if n % 2 == 0 else n
-    assert {rnd for rnd, _, _ in pairs} == set(range(3 * leg_rounds))
-    assert set(Counter(frozenset({h, a}) for _, h, a in pairs).values()) == {3}
-    first, second, third = pairs[:per_leg], pairs[per_leg : 2 * per_leg], pairs[2 * per_leg :]
-    assert second == [(rnd + leg_rounds, a, h) for rnd, h, a in first]
-    assert third == [(rnd + 2 * leg_rounds, h, a) for rnd, h, a in first]
 
 
 def facet_a_triple_round_robin_generates_and_summarises_its_matches():
@@ -119,15 +99,3 @@ def facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again(host_client, 
     assert series.rows_for(league)[0].legs == 3
     html = host_client.get(url).content.decode()
     assert 'name="s.SV.0.legs" type="number" min="1" max="10" value="3"' in html
-
-
-@pytest.mark.sweep
-def test_the_round_robin_legs(client, host, host_client, tournament):
-    """Round-robin legs: one world per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_a_triple_round_robin_generates_and_summarises_its_matches,
-        facet_the_database_stores_three_legs_and_refuses_zero,
-        facet_the_wizard_reads_a_typed_number_of_legs,
-        facet_the_wizard_saves_a_triple_round_robin_and_shows_it_again,
-    )

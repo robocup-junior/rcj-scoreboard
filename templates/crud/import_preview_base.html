@@ -1,0 +1,47 @@
+{% extends "tournament/_base_tournament.html" %}
+
+{% block tournament_content %}
+<h2 class="h4 mb-3">{% block preview_heading %}{% endblock %}</h2>
+
+<div class="mb-3">
+  {% block summary_badges %}
+    <span class="badge bg-success me-1">{{ summary.create }} new</span>
+    <span class="badge bg-warning text-dark me-1">{{ summary.update }} update{{ summary.update|pluralize }}</span>
+    <span class="badge bg-danger me-1">{{ summary.error }} error{{ summary.error|pluralize }}</span>
+    {% block extra_summary_badges %}{% endblock %}
+  {% endblock %}
+</div>
+
+{% block preview_alerts %}
+  {% for note in file_warnings %}
+    <div class="alert alert-warning" role="status">{{ note }}</div>
+  {% endfor %}
+  {% if has_errors %}
+    <div class="alert alert-danger" role="alert">
+      {% block error_banner_text %}Fix the errors in your CSV and re-upload. You cannot confirm an import with errors.{% endblock %}
+    </div>
+  {% endif %}
+  {% if confirm_error %}
+    <div class="alert alert-danger" role="alert">{{ confirm_error }}</div>
+  {% endif %}
+  {% block extra_alerts %}{% endblock %}
+{% endblock %}
+
+{% block preview_form_open %}{% endblock %}
+{% block preview_before_table %}{% endblock %}
+
+<div class="table-wrap">
+  <table class="table table-sm{% block table_extra_class %}{% endblock %}">
+    <thead>
+      {% block table_head %}{% endblock %}
+    </thead>
+    <tbody>
+      {% block table_body %}{% endblock %}
+    </tbody>
+  </table>
+</div>
+
+{% block preview_after_table %}{% endblock %}
+{% block preview_form_close %}{% endblock %}
+{% block preview_gate_script %}{% endblock %}
+{% endblock %}

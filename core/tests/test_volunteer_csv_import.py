@@ -382,7 +382,7 @@ def facet_non_utf8_file_is_rejected(tournament):
 def facet_row_cap_is_enforced(tournament, monkeypatch):
     rows = [{"first_name": f"A{i}", "last_name": "B"} for i in range(3)]
     with monkeypatch.context() as patch:
-        patch.setattr("core.teams.csv_import.MAX_ROWS", 2)
+        patch.setattr("core.csv_io.MAX_ROWS", 2)
         parsed = parse_volunteers_csv(_csv(*rows), tournament)
     assert parsed.rows == []
     assert "Too many rows (3)" in parsed.file_errors[0]

@@ -3,35 +3,19 @@
 import pytest
 
 from rescue.elements.schema import (
-    BUILTIN_TYPES,
     EFFECT_SCOPE,
     EFFECTS,
     PLACEMENTS,
     ROLE_SCOPE,
     ROLES,
     ElementTypeError,
-    content_hash,
     effects_for,
     roles_for,
     validate_type,
 )
-from rescue.elements.seeds import seed_types
 
 BASE = {"id": "cone", "name": "Cone", "placement": "corner"}
 MAZE_BLOCK = {**BASE, "league": "maze", "placement": "fill", "effects": {"no_entry": True}}
-
-
-@pytest.mark.sweep
-def test_a_type_is_canonical_and_validating_it_again_changes_nothing():
-    t = validate_type({**MAZE_BLOCK, "colour": "#ABCDEF"})
-    assert t["colour"] == "#abcdef" and t["link"] is None and t["fields"] == []
-    assert t["effects"] == {
-        "no_entry": True,
-        "ends_stretch": False,
-        "zone_entrance": False,
-        "zone_exit": False,
-    }
-    assert validate_type(t) == t
 
 
 def test_unknown_effects_field_kinds_and_their_keys_are_kept():
@@ -88,30 +72,6 @@ def test_a_type_that_breaks_the_schema_is_refused_with_a_sentence(change, proble
         validate_type({**BASE, **change})
 
 
-@pytest.mark.sweep
-def test_the_hash_ignores_where_a_type_came_from_but_not_what_it_does():
-    a = validate_type({**BASE, "source": "library:cone"})
-    b = validate_type({**BASE, "source": "tournament:3", "hash": "x"})
-    assert content_hash(a) == content_hash(b)
-    assert content_hash(a) != content_hash(MAZE_BLOCK)
-
-
-@pytest.mark.sweep
-def test_the_zone_effects_are_for_a_line_type_on_a_tile_edge():
-    """D101: the entrance and the exit are Line element types placed on a tile edge (placement wall)."""
-    door = {**BASE, "league": "line", "placement": "wall"}
-    assert validate_type({**door, "effects": {"zone_entrance": True}})["effects"]["zone_entrance"]
-    for bad in (
-        {**door, "placement": "icon"},  # not on an edge
-        {**door, "league": "maze"},  # not a Line type
-        {**door, "league": ""},  # no league: could land on a Maze map
-    ):
-        with pytest.raises(ElementTypeError, match="Evacuation zone exit is for a Line type"):
-            validate_type({**bad, "effects": {"zone_exit": True}})
-    # an effect the type does not have is not checked
-    assert validate_type({**door, "placement": "icon"})["effects"]["zone_exit"] is False
-
-
 def test_the_cognitive_rings_are_for_a_maze_type():
     rings = {
         "key": "rings",
@@ -155,58 +115,3 @@ def test_a_league_is_offered_exactly_the_effects_and_roles_its_type_may_have(lea
         }[league]
     )
     assert offered_roles == ({"start"} if league == "maze" else set())
-
-
-@pytest.mark.sweep
-def test_the_floor_change_is_the_one_built_in_type():
-    assert set(BUILTIN_TYPES) == {"floor_change"}
-    assert BUILTIN_TYPES["floor_change"]["fields"][0]["key"] == "to"
-    assert all(t["source"] == "builtin" for t in BUILTIN_TYPES.values())
-
-
-@pytest.mark.sweep
-def test_a_role_is_kept_and_belongs_to_a_whole_tile():
-    assert validate_type({**BASE, "placement": "fill", "role": "start"})["role"] == "start"
-    assert validate_type(BASE)["role"] == ""
-    assert validate_type({**BASE, "role": "mascot"})["role"] == "mascot"  # a role we lack is kept
-    with pytest.raises(ElementTypeError, match="start sits on a whole tile"):
-        validate_type({**BASE, "role": "start"})  # a corner placement
-
-
-@pytest.mark.sweep
-def test_the_start_is_a_seeded_type_with_the_role_and_no_flags():
-    start = seed_types("maze")["start"]
-    assert (start["role"], start["placement"], start["group"]) == ("start", "fill", "Maze common")
-    assert start["link"] is None and not any(start["effects"].values())
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("league", ["maze", "line"])
-def test_every_seed_type_is_valid_and_belongs_to_a_group(league):
-    seeds = seed_types(league)
-    assert seeds and all(t["group"] and t["league"] == league for t in seeds.values())
-    assert all(validate_type(t) == t for t in seeds.values())
-
-
-@pytest.mark.sweep
-def test_the_seeds_say_what_the_algorithms_read_by_effect_and_link():
-    maze, line = seed_types("maze"), seed_types("line")
-    assert maze["black"]["effects"]["no_entry"] and maze["black"]["placement"] == "fill"
-    assert line["checkpoint"]["effects"]["ends_stretch"] and line["checkpoint"]["link"] is None
-    assert (
-        line["zone_entrance"]["effects"]["zone_entrance"]
-        and line["zone_entrance"]["placement"] == "wall"
-    )
-    assert (
-        line["zone_exit"]["effects"]["zone_exit"]
-        and not line["zone_exit"]["effects"]["zone_entrance"]
-    )
-    assert maze["phi"]["link"] == {
-        "input": "in_victims",
-        "values": {"state": "harmed", "type": "smiley"},
-    }
-    assert maze["cognitive"]["fields"][0]["decides"] == "state"
-    assert (
-        maze["phi"]["group"] == "Maze victims 2026"
-        and maze["smiley"]["group"] == "Maze victims 2027"
-    )

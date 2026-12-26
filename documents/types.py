@@ -15,7 +15,8 @@ from operator import attrgetter
 from django.db import transaction
 
 from core.richtext import sanitize_host_html
-from core.web.library_copy import library_copy_name
+from core.web.library_copy import TemplateLibrary
+from core.web.library_copy import free_name as _free_name
 from documents.library import FIELDS as TEMPLATE_FIELDS
 from documents.models import Document, DocumentType, ReviewAssignment
 from documents.rubric import sync_review_blocks
@@ -40,49 +41,19 @@ def fill_team_options(blocks, league) -> list[dict]:
     return blocks
 
 
-@transaction.atomic
+_LIB = TemplateLibrary(DocumentType, TEMPLATE_FIELDS)
+
+
 def copy_to_tournament(site_types, tournament) -> list[DocumentType]:
-    """Editable copies of ``site_types`` for ``tournament``, linked to their source and carrying
-    its ``uid`` (so a document made from a copy still traces to the template)."""
-    copies = []
-    done = set(
-        DocumentType.objects.filter(tournament=tournament, source__isnull=False).values_list(
-            "source_id", flat=True
-        )
-    )
-    for site in site_types:
-        if site.pk in done:
-            continue
-        copy = DocumentType(tournament=tournament, source=site, uid=site.uid)
-        _take_from(copy, site)
-        copy.save()
-        copies.append(copy)
-    return copies
+    return _LIB.copy_to_tournament(tournament, site_types)
 
 
-def _take_from(copy: DocumentType, site: DocumentType) -> None:
-    for field in TEMPLATE_FIELDS:
-        setattr(copy, field, deepcopy(getattr(site, field)))
-
-
-@transaction.atomic
 def copy_in_library(site: DocumentType) -> DocumentType:
-    """A new site library template ``Copy of <name>`` with every setting, hand-in form and rubric
-    of ``site``. Linked to nothing: no tournament copy is a copy of it."""
-    taken = DocumentType.objects.filter(tournament__isnull=True).values_list("name", flat=True)
-    copy = DocumentType()
-    _take_from(copy, site)
-    copy.name = library_copy_name(taken, site.name, DocumentType._meta.get_field("name").max_length)
-    copy.save()
-    return copy
+    return _LIB.copy_in_library(site)
 
 
-@transaction.atomic
 def update_from_library(copy: DocumentType) -> None:
-    """Replace every setting of the tournament copy with its library template's current state.
-    Documents made from the copy are not touched."""
-    _take_from(copy, copy.source)
-    copy.save()
+    _LIB.update_from_library(copy)
 
 
 def _fields_of(type: DocumentType, league=None) -> dict:
@@ -115,16 +86,10 @@ def _blank_fields(name: str) -> dict:
 
 
 def free_name(league, name: str, *, exclude_pk=None) -> str:
-    """``name``, or ``name (2)``, ``name (3)`` and so on: the first that no document of ``league``
-    has (any case), not counting the document ``exclude_pk``."""
-    rows = Document.objects.filter(league=league).exclude(pk=exclude_pk)
-    taken = {n.lower() for n in rows.values_list("name", flat=True)}
-    candidate, n = name, 1
-    while candidate.lower() in taken:
-        n += 1
-        suffix = f" ({n})"
-        candidate = name[: Document._meta.get_field("name").max_length - len(suffix)] + suffix
-    return candidate
+    taken = (
+        Document.objects.filter(league=league).exclude(pk=exclude_pk).values_list("name", flat=True)
+    )
+    return _free_name(taken, name, Document._meta.get_field("name").max_length)
 
 
 def new_document(league, type=None, name=None, *, deadline=None) -> Document:

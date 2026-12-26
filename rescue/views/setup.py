@@ -9,12 +9,12 @@ from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
 from core.archive import lock_tournament
-from core.archive_views import TournamentLockedPostMixin
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    TournamentLockedPostMixin,
 )
 from core.models import Field, League
 from core.roles import Cap

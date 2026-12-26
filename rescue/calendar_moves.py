@@ -463,3 +463,65 @@ def shift(api, request, body, minutes):
 
 
 register_mover("run", Mover(move=move, unplace=unplace, shift=shift))
+
+
+def calendar_fit(stage, teams, fields):
+    """``fit(start, length, pairs)`` for ``stage``: the earliest start at or after ``start``
+    where every ``(team name, field name)`` of ``pairs`` is free for ``length``."""
+    from core.calendar.hours import TournamentHours, tournament_days
+    from core.team_events.models import AVOID
+    from core.team_events.plan import _busy
+    from core.team_events.planner import align_up
+    from core.team_events.service import labelled_events
+
+    league = stage.league
+    tournament = league.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    days = tournament_days(tournament)
+    end_of_days = tournament_span(days, tz)[1]
+    team_by_name = {t.name: t for t in teams}
+    field_by_name = {f.name: f for f in fields}
+    team_busy, field_busy = _busy(
+        tournament, [t.pk for t in team_by_name.values()], [f.pk for f in field_by_name.values()]
+    )
+    avoid = [
+        (event.starts_at, event.ends_at)
+        for event, league_id in labelled_events(tournament, AVOID)
+        if league_id in (None, league.pk)
+    ]
+    hours = TournamentHours(tournament, list(field_by_name.values()))
+    open_by_field = {}
+    for f in field_by_name.values():
+        windows = open_windows(hours, f, league, days, tz)
+        if windows is not None:
+            open_by_field[f.pk] = windows
+
+    def blocked_until(start, end, pairs):
+        for span_start, span_end in avoid:
+            if span_start < end and start < span_end:
+                return span_end
+        for team_name, field_name in pairs:
+            team, field = team_by_name[team_name], field_by_name[field_name]
+            for span_start, span_end in team_busy.get(team.pk, []) + field_busy.get(field.pk, []):
+                if span_start < end and start < span_end:
+                    return span_end
+            if field.pk in open_by_field:
+                windows = open_by_field[field.pk]
+                if not any(ws <= start and end <= we for ws, we in windows):
+                    return min((ws for ws, _ in windows if ws > start), default=end_of_days)
+        return None
+
+    def fit(start, length, pairs):
+        candidate = start
+        while candidate < end_of_days:
+            later = blocked_until(candidate, candidate + length, pairs)
+            if later is None:
+                return candidate
+            candidate = align_up(later, 5)
+        raise ValueError(
+            "The runs do not fit before the end of the tournament: "
+            f"no free time for {len(pairs)} run(s) of {int(length.total_seconds() // 60)} minutes "
+            f"from {start.astimezone(tz):%a %-d %b %H:%M %Z}."
+        )
+
+    return fit

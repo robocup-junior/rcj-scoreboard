@@ -31,7 +31,6 @@ from core.models import (
 from core.notifications.archive import drop_queued_mail
 from core.people.consent import NOTICE_MAX, NOTICE_TOO_LONG, clean_text, save_notice, site_notice
 from core.people.rejection_notice import lock_rejection_notices_for_archive
-from core.retention_switch import deletes_data
 from core.teams.contact_retention import NOTHING_DELETED, purge_kept_data
 from core.web.widgets import PickList
 from soccer.match_codes import MatchCodeTaken, renaming_matches
@@ -113,7 +112,7 @@ class TournamentModelAdmin(admin.ModelAdmin):
     )
 
     def get_form(self, request, obj=None, **kwargs):
-        if deletes_data():
+        if SiteSettings.deletes_data():
             archive_help = (
                 "Archiving makes the tournament read-only and deletes for good: the Discord "
                 "handles and phone numbers of team contacts who did not agree to keep them, the "

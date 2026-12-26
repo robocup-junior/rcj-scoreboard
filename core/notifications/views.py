@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -12,7 +13,6 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.decorators import method_decorator
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -20,11 +20,9 @@ from django.views.generic import TemplateView, UpdateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
-from core import sending_switch
 from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
-from core.archive_views import TournamentLockedPostMixin
-from core.concurrency import FORM_STALE, posted_token_matches
+from core.concurrency import ModelForm
 from core.ids import parse_pk
 from core.mail.views import _MailScopeMixin
 from core.mixins import (
@@ -32,31 +30,59 @@ from core.mixins import (
     LeagueScopedMixin,
     LoginRequiredVisibleMixin,
     PublicOrMemberMixin,
-    archived_response,
+    TournamentLockedPostMixin,
 )
 from core.models import (
     NotificationOptIn,
     NotificationSettings,
     NotifierStatus,
     OutboundEmail,
-    ReminderRule,
+    SiteSettings,
     Team,
     TeamFollow,
     tournament_tz,
 )
 from core.notifications import optin as optins
-from core.notifications import reminders
 from core.notifications.audience import audience, enable_counts, follows_on, has_extra_role
-from core.notifications.forms import NotificationSettingsForm
 from core.notifications.preview import Preview, preview
+from core.notifications.reminder_views import (
+    NotificationRemindersView,  # noqa: F401
+    plan_from_post,  # noqa: F401
+    reminder_context,
+)
 from core.people.models import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
 from core.teams.contacts import linked_teams
 from core.web.crud import FormPageMixin
+from core.web.nav import safe_next_url
 
 CONFIRM_FIELD = "confirm_enable"
 DUE_FIELD = "confirm_due"
+
+
+class NotificationSettingsForm(ModelForm):
+    class Meta:
+        model = NotificationSettings
+        fields = [
+            "enabled",
+            "reminders_enabled",
+            "changes_enabled",
+            "batch_minutes",
+            "email_unactivated_referees",
+            "public_follow_enabled",
+            "reply_to",
+        ]
+        labels = {
+            "reminders_enabled": "Reminders",
+            "changes_enabled": "Schedule change e-mails",
+        }
+
+    def clean_batch_minutes(self):
+        value = self.cleaned_data["batch_minutes"]
+        if not 0 <= value <= 60:
+            raise forms.ValidationError("Choose between 0 and 60 minutes.")
+        return value
 
 
 class NotificationSettingsView(
@@ -159,15 +185,13 @@ class NotificationSettingsView(
         ctx["notifier"] = status
         ctx["notifier_stale"] = status is None or status.is_stale()
         ctx["notifier_age"] = status.age_seconds() if status else None
-        ctx["sending_on"] = sending_switch.sends_mail()
+        ctx["sending_on"] = SiteSettings.sends_mail()
         ctx.update(reminder_context(self.tournament))
         return ctx
 
 
 def _safe_next(request, fallback: str) -> str:
-    target = request.POST.get("next", "")
-    ok = url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()})
-    return target if target and ok else fallback
+    return safe_next_url(request, post_only=True) or fallback
 
 
 class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
@@ -253,9 +277,33 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
         return redirect(_safe_next(request, self.url("tournament:dashboard")))
 
 
-@method_decorator(csrf_exempt, name="dispatch")
 @method_decorator(never_cache, name="dispatch")
-class NotifyManageView(View):
+class _TokenNotifyView(View):
+    """Shared token-gated notification GET/POST skeleton with 30/h POST rate limiting."""
+
+    template_name = ""
+
+    def get_record(self, token):
+        raise NotImplementedError
+
+    def render_get(self, request, record):
+        raise NotImplementedError
+
+    def handle_post(self, request, record):
+        raise NotImplementedError
+
+    def get(self, request, token):
+        return self.render_get(request, self.get_record(token))
+
+    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
+    def post(self, request, token):
+        if getattr(request, "limited", False):
+            return render(request, self.template_name, {"limited": True}, status=429)
+        return self.handle_post(request, self.get_record(token))
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class NotifyManageView(_TokenNotifyView):
     """``/notify/<token>/``: what one address receives; the token is the only credential.
 
     The page shows nothing about anyone else. A POST body ``List-Unsubscribe=One-Click``
@@ -265,24 +313,19 @@ class NotifyManageView(View):
 
     template_name = "notifications/manage.html"
 
-    def _optin(self, token):
+    def get_record(self, token):
         return (
             NotificationOptIn.objects.select_related("tournament")
             .filter(manage_token=token)
             .first()
         )
 
-    def get(self, request, token):
-        optin = self._optin(token)
+    def render_get(self, request, optin):
         if optin is None:
             return render(request, self.template_name, {"unknown": True})
         return render(request, self.template_name, {"optin": optin, "tournament": optin.tournament})
 
-    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
-    def post(self, request, token):
-        optin = self._optin(token)
-        if getattr(request, "limited", False):
-            return render(request, self.template_name, {"limited": True}, status=429)
+    def handle_post(self, request, optin):
         if optin is None:
             return render(request, self.template_name, {"unknown": True})
         body = request.POST
@@ -291,10 +334,10 @@ class NotifyManageView(View):
             if body.get("List-Unsubscribe") == "One-Click" or body.get("action") == "optout":
                 optins.opt_out(optin)
             else:
-                reminders, changes = bool(body.get("reminders")), bool(body.get("changes"))
+                reminders_on, changes = bool(body.get("reminders")), bool(body.get("changes"))
                 switching_on = (
                     not optin.active
-                    or (reminders and not optin.reminders)
+                    or (reminders_on and not optin.reminders)
                     or (changes and not optin.changes)
                 )
                 if archived and switching_on:
@@ -304,10 +347,10 @@ class NotifyManageView(View):
                         {"optin": optin, "tournament": optin.tournament, "archived_refused": True},
                         status=423,
                     )
-                if not reminders and not changes:
+                if not reminders_on and not changes:
                     optins.opt_out(optin)
                 else:
-                    optin.reminders, optin.changes = reminders, changes
+                    optin.reminders, optin.changes = reminders_on, changes
                     if not optin.active:  # they chose to switch it back on themselves
                         optins.forget_pending(optin)
                         optin.opted_out_at = None
@@ -369,7 +412,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
         ctx["email"] = email
         ctx["notifier"] = NotifierStatus.current()
         ctx["notifier_stale"] = ctx["notifier"] is None or ctx["notifier"].is_stale()
-        ctx["sending_on"] = sending_switch.sends_mail()
+        ctx["sending_on"] = SiteSettings.sends_mail()
         conf = NotificationSettings.objects.filter(tournament=self.tournament).first()
         ctx["conf"] = conf
         if not email:
@@ -535,10 +578,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             return
         stop = request.POST.get("action") == "stop"
         with transaction.atomic():
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
+            lock_tournament(self.tournament.pk)
             follow = TeamFollow.objects.filter(team=team, email__iexact=email).first()
             if stop:
                 if follow is not None and follow.unsubscribed_at is None:
@@ -608,25 +648,21 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             delivery.teams.add(team)
 
 
-@method_decorator(never_cache, name="dispatch")
-class NotifyConfirmView(View):
+class _FollowTokenView(_TokenNotifyView):
+    def get_record(self, token):
+        return TeamFollow.objects.select_related("team", "tournament").filter(token=token).first()
+
+    def render_get(self, request, follow):
+        return render(request, self.template_name, {"follow": follow})
+
+
+class NotifyConfirmView(_FollowTokenView):
     """``/notify/confirm/<token>/``: GET shows a button, POST confirms, so mail scanners that
     prefetch links cannot confirm for the person."""
 
     template_name = "notifications/confirm.html"
 
-    def _follow(self, token):
-        return TeamFollow.objects.select_related("team", "tournament").filter(token=token).first()
-
-    def get(self, request, token):
-        follow = self._follow(token)
-        return render(request, self.template_name, {"follow": follow})
-
-    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
-    def post(self, request, token):
-        follow = self._follow(token)
-        if getattr(request, "limited", False):
-            return render(request, self.template_name, {"limited": True}, status=429)
+    def handle_post(self, request, follow):
         if follow is None:
             return render(request, self.template_name, {"follow": None})
         if follow.tournament.is_archived or not follows_on(follow.tournament):
@@ -644,25 +680,14 @@ class NotifyConfirmView(View):
 
 
 @method_decorator(csrf_exempt, name="dispatch")
-@method_decorator(never_cache, name="dispatch")
-class NotifyFollowManageView(View):
+class NotifyFollowManageView(_FollowTokenView):
     """``/notify/follow/<token>/``: stop following. Works without login; a POST body
     ``List-Unsubscribe=One-Click`` is the RFC 8058 one-click. Allowed on archived
     tournaments (withdrawing consent always is)."""
 
     template_name = "notifications/follow_manage.html"
 
-    def _follow(self, token):
-        return TeamFollow.objects.select_related("team", "tournament").filter(token=token).first()
-
-    def get(self, request, token):
-        return render(request, self.template_name, {"follow": self._follow(token)})
-
-    @method_decorator(ratelimit(key=client_ip, rate="30/h", method="POST", block=False))
-    def post(self, request, token):
-        if getattr(request, "limited", False):
-            return render(request, self.template_name, {"limited": True}, status=429)
-        follow = self._follow(token)
+    def handle_post(self, request, follow):
         if follow is not None and follow.unsubscribed_at is None:
             follow.unsubscribed_at = timezone.now()
             follow.record("unsubscribed")
@@ -670,257 +695,3 @@ class NotifyFollowManageView(View):
         if request.POST.get("List-Unsubscribe") == "One-Click":
             return HttpResponse("Unsubscribed.", content_type="text/plain")
         return render(request, self.template_name, {"follow": follow, "done": True})
-
-
-# -- the tournament's reminders (S16, S26) on ReminderRule rows -----------------------------
-#
-# The editor of step 5 kept as it was drawn: one block per category at the tournament level,
-# the least a team may be sent (``minimum`` of the match rule) and fixed times of one-off
-# events (an item rule ``event:<pk>`` with ``{"at": ...}`` entries). The Reminders step's level
-# picker (P-S13b) replaces it.
-
-#: The categories the editor shows, with their titles: ``(category, title, hint)``.
-EDITOR_BLOCKS = (
-    (reminders.BRIEFING, "Referee briefing", "before the briefing"),
-    (reminders.SHIFT, "Referee shift", "before a shift starts"),
-    (reminders.MATCH, "Team match", "before each match (a team can set its own)"),
-)
-
-
-def _tournament_rules(tournament) -> dict:
-    """The tournament-level rule of each editor category: ``{category: ReminderRule}``."""
-    return {
-        rule.category: rule
-        for rule in ReminderRule.objects.filter(
-            tournament=tournament,
-            category__in=[kind for kind, _title, _hint in EDITOR_BLOCKS],
-            discipline="",
-            league=None,
-            team=None,
-            item_key="",
-        )
-    }
-
-
-def _event_rules(tournament) -> dict:
-    """The item rules of events: ``{event pk (str): ReminderRule}``."""
-    return {
-        rule.item_key.split(":", 1)[1]: rule
-        for rule in ReminderRule.objects.filter(
-            tournament=tournament, item_key__startswith="event:"
-        )
-    }
-
-
-def _befores(entries) -> list[int]:
-    return reminders.Effective(entries or [], None, []).befores
-
-
-def _fixed(entries) -> list:
-    return reminders.Effective(entries or [], None, []).fixed_times
-
-
-def _set_event_times(tournament, pk: str, times, rule, by) -> None:
-    """Replace the fixed times of event ``pk``; its times before the start stay."""
-    befores = _befores(rule.reminders) if rule is not None else []
-    if not times and not befores:
-        if rule is not None:
-            rule.delete()
-        return
-    ReminderRule.objects.update_or_create(
-        tournament=tournament,
-        category="",
-        discipline="",
-        league=None,
-        team=None,
-        item_key=f"event:{pk}",
-        defaults={"reminders": reminders.as_entries(befores, times), "set_by": by},
-    )
-
-
-class NotificationRemindersView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
-    """POST: the several reminders per category (S16), the minimum set teams cannot go below
-    (S26) and the fixed times of one-off events. ``action=defaults`` puts the suggested
-    reminders back and drops the fixed times.
-
-    Creates the settings row when there is none (notifications stay off until switched on on
-    the settings page).
-    """
-
-    required_caps = Cap.TOURNAMENT_SETTINGS
-    http_method_names = ["post"]
-
-    def locked_post(self, request, *args, **kwargs):
-        tournament = self.tournament
-        back = redirect(_safe_next(request, self.url("tournament:notification_settings")))
-        saved = _tournament_rules(tournament)
-        events = _event_rules(tournament)
-        if not posted_token_matches(_reset_token(tournament, saved, events), request.POST):
-            return render(
-                request,
-                "crud/conflict.html",
-                {"error": FORM_STALE, "latest_url": back.url},
-                status=409,
-            )
-        if request.POST.get("action") == "defaults":
-            plan = reminder_defaults()
-            message = "The default reminders are back."
-        else:
-            try:
-                plan = plan_from_post(request.POST, tournament)
-            except reminders.ReminderError as exc:
-                messages.error(request, f"Nothing was saved. {exc}")
-                return back
-            message = "Reminders saved."
-        with transaction.atomic():
-            if not NotificationSettings.objects.filter(tournament=tournament).exists():
-                NotificationSettings.objects.create(tournament=tournament)
-            if request.POST.get("action") == "defaults":
-                reminders.restore_suggested(tournament)
-            else:
-                for kind, _title, _hint in EDITOR_BLOCKS:
-                    ReminderRule.objects.update_or_create(
-                        tournament=tournament,
-                        category=kind,
-                        discipline="",
-                        league=None,
-                        team=None,
-                        item_key="",
-                        defaults={
-                            "reminders": reminders.as_entries(plan["offsets"].get(kind, [])),
-                            "minimum": reminders.as_entries(plan["minimum"].get(kind, [])),
-                            "set_by": request.user,
-                        },
-                    )
-            # Defaults drop every fixed time; a save replaces only the events it listed.
-            changed = events.keys() if plan["once"] is None else plan["once"].keys()
-            for pk in changed:
-                times = (plan["once"] or {}).get(pk, [])
-                _set_event_times(tournament, pk, times, events.get(pk), request.user)
-        messages.success(request, message)
-        return back
-
-
-def reminder_defaults() -> dict:
-    """The suggested reminders (the seed of ``core.notifications.reminders``), with no fixed times."""
-    return {
-        "offsets": {kind: list(before) for kind, (before, _floor) in reminders.SEED.items()},
-        "minimum": {
-            kind: list(floor) for kind, (_before, floor) in reminders.SEED.items() if floor
-        },
-        "once": None,  # every fixed time goes
-    }
-
-
-def _listed_events(tournament):
-    """The one-off events the editor lists (at most 40): no series, venue or briefing."""
-    from core.team_events.models import VENUE_KINDS, TeamEvent
-
-    return (
-        TeamEvent.objects.filter(tournament=tournament, series="")
-        .exclude(kind__in=[*VENUE_KINDS, TeamEvent.Kind.BRIEFING])
-        .order_by("starts_at")[:40]
-    )
-
-
-def _parse_times(post, name: str, tz) -> list:
-    """The ``datetime-local`` inputs ``name`` (tournament time) as aware datetimes."""
-    import datetime
-
-    found = set()
-    for raw in post.getlist(name):
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            value = datetime.datetime.fromisoformat(raw)
-        except ValueError as exc:
-            raise reminders.ReminderError(f"{raw!r} is not a date and time.") from exc
-        found.add(value.replace(tzinfo=tz) if value.tzinfo is None else value)
-    return sorted(found)
-
-
-def plan_from_post(post, tournament) -> dict:
-    """What a posted editor describes. ``offsets_<category>``, ``minimum_<category>`` (rows
-    of ``__value``/``__unit``) and ``once_<event pk>`` (datetime-local inputs, tournament
-    time) of the events the editor listed."""
-    from core.models import tournament_tz
-
-    offsets, floor = {}, {}
-    for kind, _title, _hint in EDITOR_BLOCKS:
-        offsets[kind] = reminders.parse_rows(post, f"offsets_{kind}")
-        low = reminders.parse_rows(post, f"minimum_{kind}")
-        if low:
-            floor[kind] = low
-    tz = tournament_tz(tournament)
-    once = {
-        str(event.pk): _parse_times(post, f"once_{event.pk}", tz)
-        for event in _listed_events(tournament)
-    }
-    return {"offsets": offsets, "minimum": floor, "once": once}
-
-
-def _plan_text(offsets: dict, floor: dict, fixed: int) -> str:
-    """Reminders in words: the times per category, the least a team may be sent, one-offs."""
-    parts = []
-    for kind, title, _hint in EDITOR_BLOCKS:
-        times = ", ".join(reminders.describe(m) for m in offsets.get(kind) or []) or "none"
-        parts.append(f"{title}: {times} before")
-    least = "; ".join(
-        f"{title} {', '.join(reminders.describe(m) for m in floor[kind])}"
-        for kind, title, _hint in EDITOR_BLOCKS
-        if floor.get(kind)
-    )
-    parts.append(f"least a team may be sent: {least or 'no minimum'}")
-    parts.append(
-        f"{fixed} fixed time{'s' if fixed != 1 else ''} for one-off calendar items"
-        if fixed
-        else "no fixed times for one-off calendar items"
-    )
-    return "; ".join(parts)
-
-
-def reminder_reset_text(saved, events) -> dict:
-    """What "Back to the suggested reminders" drops and what it puts in their place."""
-    defaults = reminder_defaults()
-    offsets = {kind: _befores(rule.reminders) for kind, rule in saved.items()}
-    floor = {kind: _befores(rule.minimum) for kind, rule in saved.items()}
-    fixed = sum(len(_fixed(rule.reminders)) for rule in events.values())
-    return {
-        "replaces": (
-            "nothing is saved yet, so only what you have typed on this page and not saved"
-            if not saved
-            else f"the saved reminders ({_plan_text(offsets, floor, fixed)}), "
-            "and anything typed on this page and not saved"
-        ),
-        "by": (
-            f"the suggested reminders ({_plan_text(defaults['offsets'], defaults['minimum'], 0)})"
-        ),
-    }
-
-
-def _reset_token(tournament, saved, events):
-    return reminders.edit_token(tournament, [*saved.values(), *events.values()])
-
-
-def reminder_context(tournament, conf=None) -> dict:
-    """What the Reminders panel shows (P-S13b'): the event categories (Match first), the
-    ``mode="where"`` tree of the levels, and whether anything is saved yet. Before anything is
-    saved the panel shows the suggested reminders."""
-    from core.forms.audience import AudienceField
-    from core.notifications import reminders_describe
-
-    saved = _tournament_rules(tournament)
-    events = _event_rules(tournament)
-    field = AudienceField(mode="where", required=False)
-    field.bind(tournament)
-    labels = reminders_describe.category_labels(tournament)
-    ordered = [reminders.MATCH, *(k for k in labels if k != reminders.MATCH)]
-    return {
-        "reminder_categories": [(k, labels[k]) for k in ordered if k in labels],
-        "reminder_tree": field.widget.render("level", [], {"id": "rem-level"}),
-        "reminders_unset": not saved,
-        "reminder_reset": reminder_reset_text(saved, events),
-        "reminder_reset_token": _reset_token(tournament, saved, events),
-        "reminder_units": [unit for unit, _ in reminders.UNITS],
-    }
