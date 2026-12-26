@@ -94,6 +94,8 @@ def test_the_page_lists_what_will_go_out_and_what_went_out_and_the_filters_narro
     theirs = html(world, league=other.pk)
     assert "own@example.test" not in theirs and "reminder 15 min before" not in theirs
     assert "ref@example.test" not in html(world, league=rescue.pk), "referee mail by sport"
+    elsewhere = LeagueFactory(league_type="soccer")
+    assert "ref@example.test" not in html(world, league=elsewhere.pk), "another tournament's league"
 
     # mail types and status: several values, a row with two types, a row's kind as its type
     stored(world, to_email="a@example.test", kind="reminder")

@@ -507,7 +507,7 @@ def test_a_new_application_shows_as_rows_the_committee_decides_on(
     assert page.redirect_chain[-1][0].startswith(page_url)
     assert html.count("data-field-update") >= 4 and "Go to the first" in html
     assert set(page.context["update_rows"]) == set(rows)
-    assert client_for("rescue.committee").get(page_url).status_code == 403
+    assert client_for("rescue.committee").get(page_url).status_code == 404
     assert referee.match_assignments.filter(match=match).exists(), "looking unassigned nothing"
 
     # Staff save the person's page as it stands, and the role is given again: no change.

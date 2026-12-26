@@ -17,7 +17,8 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
@@ -408,8 +409,15 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
 
     @cached_property
     def target(self) -> Person:
-        # Scoped to the URL tournament so a foreign pk 404s.
-        return get_object_or_404(self.tournament.people, pk=self.kwargs["pk"])
+        """The person of the URL, of this tournament only. A missing or foreign pk is a 404 for
+        those who see the application lists; anyone else gets the refusal a person of the
+        tournament would give them, so the answer does not say whose pk it is."""
+        person = self.tournament.people.filter(pk=self.kwargs["pk"]).first()
+        if person is None:
+            if Cap.STAFF_GRANT in self.staff.caps():
+                raise Http404
+            raise PermissionDenied(self.permission_denied_message())
+        return person
 
     @cached_property
     def decider(self) -> str | None:

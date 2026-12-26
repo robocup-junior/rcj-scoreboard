@@ -486,6 +486,25 @@ def test_a_failing_mailbox_does_not_stop_the_next_and_a_poison_mail_is_set_aside
         assert (row.last_error, row.last_fetched) == ("", 1), address  # the next run tried again
 
 
+def test_the_mailbox_page_names_only_the_other_readers_the_caller_may_see(server, tournament, host):
+    """A shared mailbox: a public tournament is named, a private one the caller has no link to
+    is only counted."""
+    public = TournamentFactory(name="Open Cup", is_public=True)
+    hidden = TournamentFactory(name="Secret Cup", is_public=False)
+    for one in (tournament, public, hidden):
+        _reads(one, ADDRESS)
+    server.box(ADDRESS, readers=(tournament, public, hidden))
+    client = Client()
+    client.force_login(host)
+
+    page = client.get(reverse("tournament:mail_enquiry_mailbox", args=[tournament.slug]))
+
+    html = page.content.decode()
+    assert "Open Cup" in html and "Secret Cup" not in html
+    assert [row.tournament for row in page.context["shared"]] == [public]
+    assert page.context["shared_hidden"] == 1
+
+
 def _with_allowlist(server, settings, address, ids):
     """A mailbox of ``address`` that one tournament reads, whose allowlist is made ``ids`` (None:
     absent); returns the fake box and that tournament's settings page."""

@@ -445,6 +445,20 @@ class TestWhoMayDecide:
         # Linked only to another tournament: this private one is a 404 to them.
         assert client.post(_decide_url(pending), decide_data(pending, "approve")).status_code == 404
 
+    def _case_a_missing_person_answers_like_a_refused_one_without_the_lists(
+        self, tournament, pending, host_client
+    ):
+        tournament.is_public = True
+        tournament.save(update_fields=["is_public"])
+        missing = Person.objects.order_by("-pk").first().pk + 1
+        outsider = self._as(tournament)
+        for name in ("application_decide", "application_comment", "application_rejection"):
+            here = outsider.post(_url(name, tournament, pk=pending.pk))
+            nowhere = outsider.post(_url(name, tournament, pk=missing))
+            assert (here.status_code, nowhere.status_code) == (403, 403), name
+            # Whoever sees the application lists is told the person is gone.
+            assert host_client.post(_url(name, tournament, pk=missing)).status_code == 404, name
+
     def _case_nobody_decides_their_own_request(self, tournament, pending):
         RefereeFactory(tournament=tournament, person=pending)  # referees decide (Q11)
         client = Client()
@@ -534,6 +548,12 @@ class TestWhoMayDecide:
         with facet("a volunteer of another tournament may not", tournament, pending):
             self._case_a_volunteer_of_another_tournament_may_not(
                 tournament=tournament, pending=pending
+            )
+        with facet(
+            "a missing person answers like a refused one without the lists", tournament, pending
+        ):
+            self._case_a_missing_person_answers_like_a_refused_one_without_the_lists(
+                tournament=tournament, pending=pending, host_client=host_client
             )
         with facet("nobody decides their own request", tournament, pending):
             self._case_nobody_decides_their_own_request(tournament=tournament, pending=pending)

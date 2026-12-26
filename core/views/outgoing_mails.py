@@ -27,7 +27,7 @@ from core.activity.audit import log_change
 from core.archive_views import TournamentLockedPostMixin
 from core.mail.models import Mailing, OutboundEmail
 from core.mail.views import _MailScopeMixin
-from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
+from core.models import NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
 from core.notifications.audience import audience
 from core.notifications.outbox import _expand
@@ -66,7 +66,9 @@ class _OutgoingScope(_MailScopeMixin):
 class Filters:
     """The page's filters, read once from ``GET``."""
 
-    def __init__(self, get, tz: ZoneInfo, now):
+    def __init__(self, get, tz: ZoneInfo, now, leagues):
+        """``leagues``: the leagues the page offers, the only ones a league filter may name."""
+        self.leagues = leagues
         self.team = _ints(get.getlist("team"))
         self.league = _ints(get.getlist("league"))
         self.category = {c for c in get.getlist("category") if c}
@@ -99,7 +101,7 @@ class Filters:
             qs = qs.filter(Q(team_id__in=self.team) | Q(teams__in=self.team))
         if self.league:
             sports = set(
-                League.objects.filter(pk__in=self.league).values_list("league_type", flat=True)
+                self.leagues.filter(pk__in=self.league).values_list("league_type", flat=True)
             )
             qs = qs.filter(
                 Q(team__league_id__in=self.league)
@@ -177,7 +179,7 @@ class OutgoingMailsView(_OutgoingScope, TemplateView):
         ctx = super().get_context_data(**kwargs)
         now = timezone.now()
         tz = tournament_tz(self.tournament)
-        f = Filters(self.request.GET, tz, now)
+        f = Filters(self.request.GET, tz, now, self.mail_leagues())
         scoped = self.scoped_emails()
 
         waiting = f.stored(scoped.filter(status__in=[Status.QUEUED, Status.SENDING])).order_by(
