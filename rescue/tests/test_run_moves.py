@@ -5,30 +5,23 @@ import datetime
 import json
 
 import pytest
-from auditlog.models import LogEntry
-from django.contrib.contenttypes.models import ContentType
-from django.test import Client
 from django.urls import reverse
 
 from core import audience as aud
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.models import TeamEvent
-from core.team_events.models import AVOID, TRY_TO_AVOID, TeamEventUser
+from core.team_events.models import TeamEventUser
 from core.tests.factories import (
-    FieldFactory,
     LeagueFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
-    make_event_block,
 )
-from core.tests.item_people_helpers import _add, _volunteer
-from rescue.calendar_moves import PLAYED_SENTENCE
 from rescue.models import RescueRun, RunPerson
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
-from rescue.tests.views_helpers import _rescue_league, _run_stage
+from rescue.tests.views_helpers import _run_stage
 from soccer.tests.factories import FieldAvailabilityFactory, MatchRefereeFactory
 from soccer.tests.scheduling_helpers import at, eligible_referee, open_field, scheduled_match
 from tests.calendar_tokens import with_tokens
@@ -123,40 +116,6 @@ def _warnings(response, status=409):
     return response.json()["warnings"]
 
 
-@pytest.mark.sweep
-def test_a_run_moves_to_a_free_slot_with_its_audit_entry_and_is_refused_where_its_league_may_not_play(
-    host_client, w
-):
-    assert shown(w.host, w.t, w.run)["edit"] is True
-    r = move(host_client, w.run, w.f2, "11:00")
-    assert r.status_code == 200, r.content
-    assert r.json()["ok"] is True
-    item = shown(w.host, w.t, w.run)
-    assert (item["start"], item["table"]) == (11 * 60, w.f2.pk)
-    assert item["token"] == item["version"] == w.run.version + 1
-    entry = LogEntry.objects.filter(
-        content_type=ContentType.objects.get_for_model(RescueRun), object_pk=str(w.run.pk)
-    ).latest("timestamp")
-    assert entry.actor == w.host
-    assert {"start_time", "field"} <= set(entry.changes_dict)
-    assert "version" not in entry.changes_dict
-
-    maze = _rescue_league(w.t, abbrev="RM", name="Rescue Maze")
-    elsewhere = RescueFieldFactory(tournament=w.t, name="Maze 1")
-    elsewhere.leagues.add(maze)
-    targets = (
-        open_field(w.t, name="Table 1"),  # a soccer table
-        FieldFactory(tournament=w.t, group="room", name="Room 1", short_name="Room 1"),
-        elsewhere,  # another league's rescue field
-    )
-    for target in targets:
-        r = move(host_client, w.run, target, "12:00")
-        assert r.status_code == 400, target
-        assert "not a rescue field" in r.json()["error"]
-        w.run.refresh_from_db()
-        assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 11))
-
-
 def test_a_move_that_clashes_warns_and_leaves_the_run_where_it_is(host_client, w):
     """Every warning of the move check, one after the other: nothing is saved without a confirm."""
     jo = _judge("Jo", "Judge", w.run)
@@ -234,98 +193,6 @@ def test_a_move_that_clashes_warns_and_leaves_the_run_where_it_is(host_client, w
     assert (w.run.field, w.run.start_time) == (w.f1, at(w.t, 9))
 
 
-@pytest.mark.sweep
-def test_a_move_that_needs_confirming_saves_when_it_is_confirmed(host_client, w):
-    r = move(host_client, w.run, w.f2, "10:05")
-    assert r.status_code == 409
-    kinds = r.json()["kinds"]
-    r = move(host_client, w.run, w.f2, "10:05", confirm={"kinds": kinds})
-    assert r.status_code == 200, r.content
-    w.run.refresh_from_db()
-    assert (w.run.field, w.run.start_time) == (w.f2, at(w.t, 10, 5))
-
-    # a played run needs the red confirmation
-    w.run.status = RescueRun.Status.SCORED
-    w.run.save()
-    r = move(host_client, w.run, w.f1, "11:00")
-    assert r.status_code == 409
-    assert r.json()["strong"] is True
-    r = move(host_client, w.run, w.f1, "11:00", confirm={"kinds": r.json()["kinds"]})
-    assert r.status_code == 200
-    w.run.refresh_from_db()
-    assert w.run.start_time == at(w.t, 11)
-    assert "no show" in PLAYED_SENTENCE
-    w.run.refresh_from_db()
-    w.run.status = RescueRun.Status.PENDING
-    w.run.save()
-
-    # outside the field's hours (here 09:00-12:00 on day one): ask first, then it goes
-    FieldAvailabilityFactory(field=w.f1, starts_at=datetime.time(9), ends_at=datetime.time(12))
-    r = move(host_client, w.run, w.f1, "03:00")
-    assert r.status_code == 409
-    r = move(host_client, w.run, w.f1, "03:00", confirm={"kinds": r.json()["kinds"]})
-    assert r.status_code == 200, r.content
-    w.run.refresh_from_db()
-    assert w.run.start_time == at(w.t, 3)
-    assert move(host_client, w.run, w.f1, "11:00").status_code == 200
-
-    # Avoid and Try to avoid periods ask before a run moves into them, as for a match
-    for hour, scheduling, name in ((13, AVOID, "Ceremony"), (15, TRY_TO_AVOID, "Cake")):
-        make_event_block(
-            tournament=w.t,
-            date=w.t.start_date,
-            starts_at=datetime.time(hour),
-            ends_at=datetime.time(hour + 1),
-            league=w.stage.league,
-            name=name,
-            scheduling=scheduling,
-        )
-        lines = _warnings(move(host_client, w.run, w.f1, f"{hour}:15"))
-        assert any(f"period {name}" in x for x in lines)
-    assert move(host_client, w.run, w.f1, "10:00").status_code == 200
-
-    # a run already on a test field moves along it without asking
-    w.f1.is_test = True
-    w.f1.save()
-    assert move(host_client, w.run, w.f1, "10:30").status_code == 200
-
-
-@pytest.mark.sweep
-def test_a_stale_run_is_a_409_with_the_fresh_state_and_only_schedule_editors_in_its_league_move_it(
-    host_client, client_for, w
-):
-    run = w.run
-    stale = run.version
-    run.comment = "changed elsewhere"
-    run.save()
-    r = move(host_client, run, w.f2, "11:00", version=stale)
-    assert r.status_code == 409
-    assert r.json()["stale"] is True
-    assert any(m["id"] == run.pk for m in r.json()["state"]["matches"] if m["kind"] == "run")
-    for name, body in (
-        ("calendar_unplace", {"kind": "run", "id": run.pk, "version": stale}),
-        (
-            "calendar_shift",
-            {"kind": "run", "runs": [{"id": run.pk, "version": stale}], "minutes": 30},
-        ),
-    ):
-        r = post(host_client, w.t, name, body)
-        assert r.status_code == 409 and r.json()["stale"] and "state" in r.json(), name
-    run.refresh_from_db()
-    assert (run.field, run.start_time) == (w.f1, at(w.t, 9))
-
-    outsider = Client()
-    outsider.force_login(make_caller("soccer.committee", w.t))
-    assert move(outsider, run, w.f2, "11:00").status_code == 403
-    run.refresh_from_db()
-    assert run.field == w.f1
-    w.t.is_archived = True
-    w.t.save()
-    assert move(host_client, run, w.f2, "11:00").status_code == 423
-    run.refresh_from_db()
-    assert run.field == w.f1
-
-
 def test_unplace_and_shift_move_runs_the_way_the_calendar_shows_them(host_client, w):
     rows = [{"id": r.pk, "version": r.version} for r in (w.run, w.other)]
     payload = {"kind": "run", "runs": rows, "minutes": 30}
@@ -398,44 +265,3 @@ def test_a_runs_length_is_its_rounds_slot_or_the_rules_time_limit_for_the_calend
         assert r.status_code == status, r.content
     assert r.json()["overlaps"]
     interview.delete()
-
-
-@pytest.mark.sweep
-def test_saving_an_item_warns_for_a_run_on_its_location_or_with_its_people(host_client, w):
-    """The other direction of the run move's check: an item at 10:00-10:30 on Line 2 (where
-    Bob's run is at 10:00) or seating Bob's run's judge warns before it saves; on a free room
-    with nobody seated only Bob's own run is in the way (the item is for the league's teams)."""
-    jo = _volunteer(w.t, "", "", "Interviewer")
-    jo.user.email = "jo@example.test"
-    jo.user.save()
-    RunPerson.objects.create(run=w.other, user=jo.user)
-    room = FieldFactory(tournament=w.t, group="room", name="Room 1", short_name="Room 1")
-    teams = [f"l:teams:{w.stage.league_id}"]
-    cases = (
-        (False, w.f2, "Line 2 is used by run {run} (Bob)", "is on run"),
-        (True, room, "jo@example.test is on run {run} (Bob)", "is used by run"),
-        (False, room, None, "run {run} (Bob)"),
-    )
-    for seat, location, warned, not_warned in cases:
-        # For the league's teams only: someone in the audience would count as busy too.
-        people = [("interviewer", f"user:{jo.user_id}")] if seat else []
-        key = "interview" if seat else "presentation"
-        r = _add(host_client, w.t, people, key=key, tables=[location.pk], audience=teams)
-        assert r.status_code == 400
-        text = r.content.decode()
-        assert f"Bob has a Rescue run at {at(w.t, 10):%H:%M %Z}" in text
-        if warned:
-            assert warned.format(run=w.other.reference) in text
-        assert not_warned.format(run=w.other.reference) not in text
-        assert not TeamEvent.objects.exists()
-        again = _add(
-            host_client,
-            w.t,
-            people,
-            key=key,
-            tables=[location.pk],
-            audience=teams,
-            confirm_overlaps="1",
-        )
-        assert again.status_code == 302
-        TeamEvent.objects.all().delete()

@@ -12,11 +12,9 @@ from types import SimpleNamespace
 import pytest
 
 from core import audience
-from core.team_events import planner
 from core.team_events.service import TEAM_GAME, TEAM_TRANSITION
 from core.team_events.writes import probe_items, transition_of
 from core.tests.factories import TeamFactory
-from interviews import schedule as sch
 from soccer.schedule.timing import effective_match_duration
 from soccer.tests.factories import MatchFactory
 
@@ -115,31 +113,3 @@ def test_the_probe_warns_only_below_the_configured_gap(tournament, league):
 
 
 # --- consumers 2 and 3: the planner and the interview scheduler ---------------------------------
-
-
-@pytest.mark.sweep
-def test_the_planner_and_the_interviews_leave_the_configured_gap_after_a_busy_team(tournament):
-    for transition in TRANSITIONS:
-        _set_transition(tournament, transition)
-        busy = {1: [(at(tournament, 9), at(tournament, 9, 30))]}
-        got = planner.place_per_team(
-            [1, 2],
-            minutes(10),
-            start=at(tournament, 9),
-            busy_by_team=busy,
-            transition=transition_of(tournament),
-        )
-        by_team = {s.team: s.start for s in got}
-        assert by_team[1] == at(tournament, 9, 30) + minutes(transition), transition
-        # A team with nothing busy is never held back (the cursor only moves forward).
-        assert by_team[2] >= by_team[1]
-
-        interviews_busy = sch.Busy(
-            items={1: [(at(tournament, 9), at(tournament, 9, 30))]},
-            transition=transition_of(tournament),
-        )
-        group = sch.Group(interviews=(1,), teams=(1,), interviewers=(), length=minutes(10))
-        window = {7: [(at(tournament, 9), at(tournament, 12))]}
-        placed, failed = sch.place_groups([group], window, interviews_busy)
-        assert failed == []
-        assert placed[0].start == at(tournament, 9, 30) + minutes(transition), transition

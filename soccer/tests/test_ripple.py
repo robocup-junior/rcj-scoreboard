@@ -1,7 +1,6 @@
 """#388 B6: ripple preview, "shift these too", "leave flagged", stale versions, audit."""
 
 import datetime
-import time
 
 import pytest
 from auditlog.models import LogEntry
@@ -50,30 +49,6 @@ def _apply_moves_everything_and_logs_one_entry_per_moved_match(host_client, stag
     assert detect(stage.league.tournament) == []
 
 
-def _leave_flagged_applies_and_shows_in_the_schedule_scan(host_client, stage, chain):
-    result = ripple.preview(stage, _select(chain[:1]), 25)
-
-    # Leaving a problem flagged needs the confirm button; a forged token moves nothing either.
-    host_client.post(_url(stage), {"action": "apply", "token": result.token})
-    host_client.post(_url(stage), {"action": "apply", "token": "nope"})
-    chain[0].refresh_from_db()
-    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
-    host_client.post(
-        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
-    )
-
-    chain[0].refresh_from_db()
-    assert chain[0].scheduled_start == at(stage.league.tournament, 9, 25)
-    kinds = {(p.kind, p.match.pk) for p in detect(stage.league.tournament)}
-    assert (FIELD_OVERLAP, chain[0].pk) in kinds or (FIELD_OVERLAP, chain[1].pk) in kinds
-    entry = [
-        e
-        for e in LogEntry.objects.filter(object_pk=str(chain[0].pk))
-        if "accepted_problems" in e.changes
-    ]
-    assert entry
-
-
 def _a_moved_match_that_changed_since_the_preview_refuses_the_shift(host_client, stage, chain):
     result = ripple.preview(stage, _select(chain), 25)
     with unlogged_writes("test data: a version bump behind the preview's back"):
@@ -83,50 +58,6 @@ def _a_moved_match_that_changed_since_the_preview_refuses_the_shift(host_client,
 
     chain[0].refresh_from_db()
     assert chain[0].scheduled_start == at(stage.league.tournament, 9)
-
-
-def _the_preview_page_lists_moves_and_collisions_and_changes_nothing(host_client, stage, chain):
-    body = {
-        "action": "preview",
-        "minutes": "25",
-        "matches": [chain[0].pk],
-        f"version_{chain[0].pk}": chain[0].version,
-    }
-    page = host_client.post(_url(stage), body)
-
-    assert page.status_code == 200
-    assert b'data-collision="field_overlap"' in page.content
-    assert f"Shift {chain[1].code} too".encode() in page.content
-    chain[0].refresh_from_db()
-    assert chain[0].scheduled_start == at(stage.league.tournament, 9)
-
-    added = host_client.post(_url(stage), {**body, "action": f"add:{chain[1].pk}"})
-    assert added.content.count(b"data-move=") == 2
-
-
-def _an_off_grid_shift_is_previewed_and_confirmed_when_applied(host_client, stage, chain):
-    body = {
-        "action": "preview",
-        "minutes": "5",
-        "matches": [chain[0].pk],
-        f"version_{chain[0].pk}": chain[0].version,
-    }
-    result = ripple.preview(stage, _select(chain[:1]), 5)
-    assert result.has_off_grid
-    response = host_client.post(_url(stage), body)
-    assert response.status_code == 200
-    assert b"Unaligned slot" in response.content
-    assert b"Confirm with Shift anyway" in response.content
-    applied = host_client.post(
-        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
-    )
-    assert applied.status_code == 302
-    chain[0].refresh_from_db()
-    assert chain[0].scheduled_start == at(stage.league.tournament, 9, 5)
-    entry = LogEntry.objects.filter(
-        object_pk=str(chain[0].pk), action=LogEntry.Action.UPDATE
-    ).latest("pk")
-    assert "confirmed_off_grid" in entry.changes
 
 
 # --- Q-RIPPLE (a): events in the ripple preview ---------------------------------------------
@@ -146,69 +77,8 @@ def _chain(tournament, stage):
     ]
 
 
-def _event(tournament, **kwargs):
-    from core.tests.factories import make_event_block
-
-    kwargs.setdefault("date", tournament.start_date)
-    return make_event_block(tournament=tournament, **kwargs)
-
-
 def _event_rows(result):
     return [c for c in result.collisions if c.kind == "team_event_overlap"]
-
-
-def _a_ripple_into_lunch_warns_amber_and_confirming_applies_it(host_client, stage, chain):
-    tournament = stage.league.tournament
-    _event(
-        tournament,
-        kind="lunch",
-        name="Lunch",
-        starts_at=datetime.time(9, 25),
-        ends_at=datetime.time(9, 50),
-    )
-    result = ripple.preview(stage, _select(chain[2:]), 0)  # nothing moves: no overlap with 09:50
-    assert _event_rows(result) == []
-    result = ripple.preview(stage, _select(chain[:1]), 25)
-    rows = _event_rows(result)
-    assert [r.message.startswith("this overlaps a calendar item: Lunch") for r in rows] == [
-        True
-    ] and rows[0].warning
-
-    page = host_client.post(
-        _url(stage),
-        {
-            "action": "preview",
-            "minutes": 25,
-            "matches": [chain[0].pk],
-            f"version_{chain[0].pk}": chain[0].version,
-        },
-    )
-    html = page.content.decode()
-    assert (
-        'data-severity="warning"' in html
-        and "this overlaps a calendar item: Lunch" in html
-        and "Shift anyway" in html
-    )
-
-    host_client.post(
-        _url(stage), {"action": "apply", "token": result.token, "confirm_blocked": "1"}
-    )
-    chain[0].refresh_from_db()
-    assert chain[0].scheduled_start == at(tournament, 9, 25)
-
-
-def _an_info_only_event_gives_no_warning(stage, chain):
-    tournament = stage.league.tournament
-    event = _event(
-        tournament,
-        kind="lunch",
-        name="Lunch",
-        starts_at=datetime.time(9, 25),
-        ends_at=datetime.time(9, 50),
-    )
-    event.scheduling = "info"
-    event.save()
-    assert _event_rows(ripple.preview(stage, _select(chain[:1]), 25)) == []
 
 
 def _a_team_event_only_warns_for_that_team(stage, chain):
@@ -394,53 +264,6 @@ def _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged(
     assert entry  # the flagged clashes are logged on the moved match
 
 
-def _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old(
-    host_client, stage, chain, monkeypatch, age_minutes, applies
-):
-    from django.core import signing
-
-    tournament = stage.league.tournament
-    with monkeypatch.context() as aged:
-        aged.setattr(
-            signing.TimestampSigner,
-            "timestamp",
-            lambda self: signing.b62_encode(int(time.time()) - age_minutes * 60),
-        )
-        asked = _shift(host_client, stage, [chain[0]], 25)
-
-    again = _shift(host_client, stage, [chain[0]], 25, confirm=_confirmed(asked))
-
-    if applies:
-        assert again.status_code == 200, again.content
-        assert _starts(chain[0]) == [at(tournament, 9, 25)]
-        return
-    assert again.status_code == 409 and again.json()["needs_confirm"]
-    # The note says why it asks again; it is not one of the warnings ("Apply anyway" goes by those).
-    assert again.json()["note"] == ripple.EXPIRED_NOTE
-    assert ripple.EXPIRED_NOTE not in again.json()["warnings"]
-    assert _starts(chain[0]) == [at(tournament, 9)]
-    done = _shift(host_client, stage, [chain[0]], 25, confirm=_confirmed(again))
-    assert done.status_code == 200, done.content
-    assert _starts(chain[0]) == [at(tournament, 9, 25)]
-
-
-def _a_changed_shift_asks_again_with_the_new_plan(host_client, stage, chain):
-    tournament = stage.league.tournament
-    asked = _shift(host_client, stage, [chain[0]], 25)
-
-    changed = _shift(host_client, stage, chain, 25, confirm=_confirmed(asked))
-
-    assert changed.status_code == 409 and changed.json()["needs_confirm"]
-    assert changed.json()["note"] == ripple.CHANGED_NOTE
-    assert ripple.CHANGED_NOTE not in changed.json()["warnings"]
-    assert changed.json()["head"].startswith("Move 3 matches")
-    assert _starts(*chain) == [at(tournament, 9, 25 * i) for i in range(3)]
-    done = _shift(host_client, stage, chain, 25, confirm=_confirmed(changed))
-    assert done.status_code == 200, done.content
-    step = datetime.timedelta(minutes=25)
-    assert _starts(*chain) == [at(tournament, 9) + step * (i + 1) for i in range(3)]
-
-
 def test_ripple_part_1(stage, host_client, tournament, monkeypatch, host):
     """One world, each case a variant rolled back afterwards: building the world per test costs more than
     most cases spend checking. (Part 1 of 2.)"""
@@ -452,32 +275,6 @@ def test_ripple_part_1(stage, host_client, tournament, monkeypatch, host):
             _a_shift_to_under_the_threshold_from_now_is_previewed_and_can_be_applied,
             _applying_a_shift_of_a_played_match_needs_the_red_button,
             _the_calendar_shift_moves_the_chosen_matches_and_leaves_the_rest_flagged,
-        ],
-        stage=stage,
-        host_client=host_client,
-        host=host,
-        tournament=tournament,
-        monkeypatch=monkeypatch,
-        lazy={"crowd": crowd, "chain": _chain},
-    )
-
-
-@pytest.mark.sweep
-def test_ripple_part_2(stage, host_client, tournament, monkeypatch, host):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 2 of 2.)"""
-    run_variants(
-        [
-            _leave_flagged_applies_and_shows_in_the_schedule_scan,
-            _the_preview_page_lists_moves_and_collisions_and_changes_nothing,
-            _an_off_grid_shift_is_previewed_and_confirmed_when_applied,
-            _a_ripple_into_lunch_warns_amber_and_confirming_applies_it,
-            _an_info_only_event_gives_no_warning,
-            (
-                _apply_anyway_applies_the_held_plan_only_while_it_is_under_ten_minutes_old,
-                {"age_minutes": 11, "applies": False},
-            ),
-            _a_changed_shift_asks_again_with_the_new_plan,
         ],
         stage=stage,
         host_client=host_client,

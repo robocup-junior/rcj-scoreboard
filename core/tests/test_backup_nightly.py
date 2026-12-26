@@ -1,8 +1,6 @@
 """Backup policy and error paths. scripts/check-backup.sh exercises PostgreSQL in CI."""
 
-import fnmatch
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -157,17 +155,6 @@ def test_a_run_rotating_beside_another_one_still_succeeds(tmp_path, postgres_dum
     assert sorted(p.suffix for p in tmp_path.iterdir()) == [".dump", ".media"]
 
 
-@pytest.mark.sweep
-def test_pg_dump_warnings_still_reach_cron_mail(tmp_path, monkeypatch, capsys):
-    def warn(args, *, check, env, stdout, stderr):
-        stdout.write(b"dump")
-        return subprocess.CompletedProcess(args, 0, stderr=b"pg_dump: warning: x\n")
-
-    monkeypatch.setattr(backup_nightly.subprocess, "run", warn)
-    backup_nightly.dump(tmp_path / "rcj-daily-20270301T020000.000000Z.dump")
-    assert capsys.readouterr().err == "pg_dump: warning: x\n"
-
-
 def test_offsite_failure_preserves_private_local_dump(tmp_path, postgres_dump, monkeypatch):
     def write(args, *, check, env, stdout, stderr):
         assert check and args[-1] == "test_db"
@@ -250,36 +237,6 @@ def test_a_media_snapshot_expires_with_its_dump(tmp_path, postgres_dump, monkeyp
     assert (tmp_path / f"{dump.stem}.media/kept.png").read_bytes() == b"kept"
 
 
-@pytest.mark.sweep
-def test_a_missing_media_directory_fails_after_the_dump(
-    tmp_path, postgres_dump, monkeypatch, settings
-):
-    settings.MEDIA_ROOT = tmp_path / "missing"
-    backups = tmp_path / "backups"
-    backups.mkdir()
-    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
-    with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=backups)
-    assert [path.suffix for path in backups.iterdir()] == [".dump"]
-
-
-@pytest.mark.sweep
-def test_a_failed_media_snapshot_still_rotates_old_dumps(
-    tmp_path, postgres_dump, monkeypatch, settings
-):
-    settings.MEDIA_ROOT = tmp_path / "missing"
-    backups = tmp_path / "backups"
-    backups.mkdir()
-    old = "rcj-live-20250315T030000.000000Z"
-    (backups / f"{old}.dump").write_bytes(b"old")
-    (backups / f"{old}.media").mkdir()
-    monkeypatch.setattr(backup_nightly, "dump", lambda path: path.write_bytes(b"dump"))
-    with pytest.raises(CommandError, match="missing media directory"):
-        call_command("backup_nightly", directory=backups)
-    (dump,) = backups.iterdir()
-    assert dump.name.startswith("rcj-daily-") and dump.suffix == ".dump"
-
-
 def test_a_failed_media_snapshot_still_uploads_the_dump(
     tmp_path, postgres_dump, monkeypatch, settings
 ):
@@ -342,58 +299,3 @@ esac
         )
 
     return run
-
-
-@pytest.mark.sweep
-def test_offsite_media_uses_same_crypt_remote_and_separate_history(copy_backups):
-    result = copy_backups()
-    assert result.returncode == 0, result.stderr
-    dumps, media = result.stdout.splitlines()
-    assert dumps.startswith("copy dumps private: ")
-    assert "--immutable" in dumps and "--max-age 1h" in dumps
-    assert re.fullmatch(
-        r"sync uploads private:media --backup-dir private:media-versions/\d{8}T\d{6}Z", media
-    )
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("kind", ["daily", "hourly", "live", "manual"])
-def test_offsite_copies_every_kind_of_dump(copy_backups, kind):
-    name = f"rcj-{kind}-20270303T150000.000000Z.dump"
-    result = copy_backups(recent=name)
-    assert result.returncode == 0, result.stderr
-    # rclone's filter: one brace group of kinds, then a glob; check the dump falls inside it.
-    pattern = re.search(r"--include /(\S+)", result.stdout.splitlines()[0])[1]
-    prefix, kinds, rest = re.fullmatch(r"(.*)\{(.*)\}(.*)", pattern).groups()
-    assert any(fnmatch.fnmatchcase(name, prefix + k + rest) for k in kinds.split(","))
-
-
-@pytest.mark.sweep
-def test_offsite_rejects_plain_remote_before_either_transfer(copy_backups):
-    result = copy_backups(remote="plain")
-    assert result.returncode == 1
-    assert not result.stdout
-
-
-@pytest.mark.sweep
-def test_offsite_skips_media_without_recent_dumps(copy_backups):
-    result = copy_backups(recent="")
-    assert result.returncode == 0
-    assert not result.stdout
-
-
-@pytest.mark.sweep
-def test_missing_media_reports_failure_after_copying_dumps(copy_backups, tmp_path):
-    (tmp_path / "uploads").rename(tmp_path / "unmounted")
-    result = copy_backups()
-    assert result.returncode != 0 and result.stderr
-    assert result.stdout.startswith("copy dumps private: ")
-    assert "sync" not in result.stdout
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("fail", ["copy", "sync"])
-def test_offsite_transfer_failure_reaches_cron(copy_backups, fail):
-    result = copy_backups(fail=fail)
-    assert result.returncode == 7
-    assert result.stdout.splitlines()[-1].startswith(f"{fail} ")

@@ -9,7 +9,6 @@ league of each catalog kind with *role keys* (``run#1``, ``document#2``, ``inter
 
 import copy
 import re
-from decimal import Decimal
 
 from core.league_catalog import BY_KEY, CATALOG
 from core.rule_graph import model
@@ -32,11 +31,6 @@ TEMPLATE_ROLE = re.compile(rf"^(document|interview)#({UID})$")
 def slug(text) -> str:
     """A readable node id fragment: ``stage:12`` -> ``stage_12``, ``run#1`` -> ``run_1``."""
     return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_") or "x"
-
-
-def number_text(value) -> str:
-    """A setting number as text without exponent or trailing zeros (``Decimal(80)`` -> ``80``)."""
-    return format(Decimal(str(value)).normalize(), "f")
 
 
 def new_graph(name: str) -> dict:

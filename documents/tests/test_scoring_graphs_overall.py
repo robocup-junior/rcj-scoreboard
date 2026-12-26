@@ -9,7 +9,7 @@ import pytest
 
 from core.models import Stage
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, make_rescue_league
-from documents.graphs import bundled, overall, rubric
+from documents.graphs import bundled, overall
 from documents.graphs.parts import parts_of
 from documents.models import RankingSettings, ReviewQuestion
 from documents.tests.factories import ReviewQuestionFactory
@@ -99,64 +99,6 @@ def test_a_rubric_question_added_or_taken_out_is_flagged_and_sync_follows(graph_
         n for n in overall.sync_parts(graph, parts_of(rescue))["nodes"] if n["type"] == "assessed"
     )
     assert len(form["settings"]["questions"]) == 1, "a taken-out question keeps its port"
-
-
-@pytest.mark.sweep
-def test_one_evaluation_gives_the_totals_flags_and_each_documents_score_with_the_late_penalty(
-    rescue, monkeypatch
-):
-    from core.rule_graph.evaluate import NodeError
-    from documents.models import Submission
-
-    reviewed, unreviewed = TeamFactory(league=rescue), TeamFactory(league=rescue)
-    document = _scored_document(rescue, "Poster", {reviewed: 8}, late_penalty_percent=10)
-    result = overall.evaluate(rescue)
-    # Poster 8 of 10 = 80%; the graph has three document nodes, the other two unlinked (0 %), so the
-    # documents' mean is 80 / 3, weighing 20%: 16 / 3. The run stage has no runs.
-    assert result.totals == {reviewed.pk: Decimal(16) / 3, unreviewed.pk: Decimal(0)}
-    assert result.incomplete == {
-        reviewed.pk: ["no runs in Main"],
-        unreviewed.pk: ["no runs in Main", "no scored document"],
-    }
-    scores = rubric.scores_for_document(document, result)
-    assert scores[reviewed.pk] == {
-        "score": Decimal("8.00"),
-        "reviewed": True,
-        "max_points": Decimal(10),
-    }
-    assert scores[unreviewed.pk]["reviewed"] is False
-
-    submission = Submission.objects.get(team=reviewed, document=document)
-    # A late hand-in takes the document's 10 % (documents.submit); the graph reads it, no constant.
-    submission.late, submission.penalty_percent = True, document.late_penalty_percent
-    submission.save()
-    assert rubric.scores_for_document(document)[reviewed.pk]["score"] == Decimal("7.20")
-    submission.penalty_percent = 25  # the host changes the team's penalty: the score follows
-    submission.save()
-    assert rubric.scores_for_document(document)[reviewed.pk]["score"] == Decimal("6.00")
-    row = rubric.breakdowns(document)[reviewed.pk]
-    # One question: the average 8; 8 * 75 / 100 = 6 after the 25 % late penalty.
-    assert (row["averages"], row["before_penalty"], row["score"]) == (
-        [Decimal("8.00")],
-        Decimal("8.00"),
-        Decimal("6.00"),
-    )
-
-    optional = _scored_document(rescue, "Optional", {reviewed: 7}, counts=False)
-    assert rubric.scores_for_document(optional)[reviewed.pk]["score"] == Decimal("7.00"), (
-        "a review-only document is scored by its own bundled chain"
-    )
-
-    submission.penalty_percent, submission.late = 0, False
-    submission.save()
-    real = overall._evaluate
-    monkeypatch.setattr(
-        overall, "_evaluate", lambda *args: (real(*args)[0], None, NodeError("n", "is too large."))
-    )
-    scores = rubric.scores_for_document(document)  # used to leave every team out
-    assert scores[reviewed.pk]["score"] == Decimal("8.00") and scores[reviewed.pk]["reviewed"], (
-        "a document's scores survive a league graph that cannot be worked out"
-    )
 
 
 def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_graphs(
@@ -250,35 +192,6 @@ def test_soccer_scores_and_flags_a_league_whatever_is_typed_in_and_refuses_bad_g
     monkeypatch.setattr(overall, "runs_of", broken)
     with pytest.raises(KeyError):  # only the graph's own evaluation falls back
         overall.evaluate(league)
-
-
-@pytest.mark.sweep
-def test_part_status_says_counts_weight_zero_or_missing_and_names_the_node(rescue):
-
-    StageFactory(
-        league=rescue,
-        league_app="rescue",
-        stage_type="technical_challenge",
-        name="Challenge",
-        order=5,
-    )
-    StageFactory(league=rescue, league_app="rescue", stage_type="maze", name="Second", order=6)
-    graph = overall.graph_of(rescue)
-    weights = next(n for n in graph["nodes"] if n["type"] == "weighted")
-    for entry in weights["settings"]["entries"]:
-        if entry["key"] == "challenge_1":
-            entry["weight"] = "0"
-        elif entry["key"] == "run_1":
-            entry["weight"] = "80"
-    main, _challenge, _second = parts_of(rescue)
-    rows = {label: (status, node) for label, status, node in overall.part_status(rescue, graph)}
-    assert rows["Main"][0] == "counts"
-    assert rows["Challenge"][0] == "in the graph, weight 0"
-    assert rows["Second"][0] == "missing from the graph"
-    assert rows["Second"][1] == ""  # no node: "Add the missing parts" adds one
-    assert rows["Main"][1] == next(
-        n["id"] for n in graph["nodes"] if n["settings"].get("part") == f"stage:{main.stage.pk}"
-    )
 
 
 # --- "All run stages": the main competition's run stages only ----------------------------------

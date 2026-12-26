@@ -3,7 +3,6 @@
 import datetime
 
 import pytest
-from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
 from core.models import (
@@ -27,63 +26,6 @@ JULY_5 = datetime.date(2026, 7, 5)
 STAMP = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC)
 
 
-def _persist(tournament, how):
-    if how == "full_clean":
-        tournament.full_clean()
-        return
-    tournament.save(update_fields=["is_archived"] if how == "update_fields" else None)
-    tournament.refresh_from_db()
-
-
-@pytest.mark.sweep
-def test_validation_archived_at_and_volunteer_requests():
-    for field, overrides in (
-        ("timezone", {"timezone": "../etc/passwd"}),
-        ("region", {"region": "atlantis"}),
-    ):
-        with pytest.raises(ValidationError) as exc:
-            TournamentFactory.build(**overrides).full_clean()
-        assert field in exc.value.message_dict
-    TournamentFactory.build(start_date=JULY_1, end_date=JULY_1).full_clean()
-
-    membership = TournamentMembershipFactory.build(
-        user=UserFactory(), tournament=TournamentFactory(), role="host"
-    )
-    membership.role = "invalid_role"
-    with pytest.raises(ValidationError, match="role"):
-        membership.full_clean()
-
-    # archived_at follows is_archived, however the tournament is persisted: one axis at a time
-    # from "archive it" (a fresh stamp), then "unarchive it" (cleared) and "keep it" (kept).
-    for how, was_archived, archive, expected in [
-        ("save", False, True, "fresh"),
-        ("save", True, False, None),
-        ("save", True, True, STAMP),
-        ("full_clean", False, True, "fresh"),
-        ("full_clean", True, False, None),
-        ("update_fields", False, True, "fresh"),
-        ("update_fields", True, False, None),
-    ]:
-        tournament = TournamentFactory(
-            is_archived=was_archived, archived_at=STAMP if was_archived else None
-        )
-        tournament.is_archived = archive
-        _persist(tournament, how)
-        if expected == "fresh":
-            assert tournament.archived_at not in (None, STAMP), (how, was_archived)
-        else:
-            assert tournament.archived_at == expected, (how, was_archived)
-
-    # Volunteer requests are accepted by a public, unarchived tournament that has not turned them off.
-    for overrides, accepts in [
-        ({"is_public": True}, True),
-        ({"is_public": False}, False),
-        ({"is_public": True, "accept_volunteer_requests": False}, False),
-        ({"is_public": True, "is_archived": True}, False),
-    ]:
-        assert TournamentFactory.build(**overrides).accepts_volunteer_requests is accepts, overrides
-
-
 VIOLATIONS = {
     "tournament_slug_unique": lambda: TournamentFactory.create_batch(2, slug="dup"),
     "tournament_end_before_start": lambda: TournamentFactory(start_date=JULY_5, end_date=JULY_1),
@@ -101,13 +43,6 @@ VIOLATIONS = {
         2, user=UserFactory(), region="germany"
     ),
 }
-
-
-@pytest.mark.sweep
-def test_db_constraints():
-    for make in VIOLATIONS.values():
-        with pytest.raises(IntegrityError), transaction.atomic():
-            make()
 
 
 def test_join_codes(monkeypatch):

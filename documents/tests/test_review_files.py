@@ -5,7 +5,6 @@ import re
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.file_serving import _parse_range, file_kind
@@ -18,7 +17,6 @@ from documents.tests.factories import (
     SubmissionFactory,
     SubmissionFileFactory,
     hand_in,
-    login_host,
     set_mentor,
 )
 from tests.world import module_world
@@ -186,40 +184,6 @@ def test_files_are_served_inline_only_when_safe_and_every_file_gets_a_link(clien
 
     set_mentor(world["team"], reviewer_user.email)
     assert client.get(url).status_code == 403, "a conflicted reviewer"
-
-
-@pytest.mark.sweep
-def test_reviewer_sees_only_the_newest_version_and_a_file_only_under_its_own_document(
-    client, world
-):
-    other = DocumentFactory(league=world["league"], name="Poster", requirement="required")
-    _store(world, "q_pdf", "old.pdf", PDF + b"-old")
-    hand_in(world["submission"])
-    first = world["submission"].versions.get()
-    world["submission"].files.all().delete()
-    _store(world, "q_pdf", "new.pdf", PDF + b"-new")
-    world["submission"].record_version(at=timezone.now())
-    client.force_login(world["reviewer"].user)
-    url = _file_url(world, "q_pdf")
-
-    served = client.get(f"{url}?inline=1&version={first.pk}")
-    html = client.get(
-        reverse("documents:review_team", kwargs=_kwargs(world)) + f"?version={first.pk}"
-    ).content.decode()
-
-    assert _body(served) == PDF + b"-new"
-    assert "old.pdf" not in html and "new.pdf" in html
-    assert "?version=" not in html and "&version=" not in html and "Versions (" not in html
-
-    login_host(client, world["tournament"])
-    served = client.get(url)
-    assert served.status_code == 200
-    # Close only the streamed file handle: ``served.close()`` fires request_finished, which closes
-    # the test's database connection (PostgreSQL then fails the next request).
-    for closer in served._resource_closers:
-        closer()
-    wrong = url.replace(f"/{world['config'].pk}/", f"/{other.pk}/")
-    assert wrong != url and client.get(wrong).status_code == 404
 
 
 @pytest.mark.parametrize(

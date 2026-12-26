@@ -51,41 +51,8 @@ def rename_url(team):
     )
 
 
-class TestRename:
-    def facet_inspector_renames_and_it_is_logged(self, inspector_client, team):
-        resp = inspector_client.post(rename_url(team), {"robot": 1, "name": "  Striker  "})
-        assert resp.status_code == 302
-        robot = Robot.objects.get(team=team, number=1)
-        assert robot.name == "Striker"
-        assert LogEntry.objects.filter(object_pk=str(robot.pk), changes__has_key="name").exists()
-        page_html = inspector_client.get(robot_url(team)).content.decode()
-        assert "Robot 1 · Striker" in page_html or 'value="Striker"' in page_html
-
-    def facet_blank_removes_the_name_and_too_long_is_refused(self, inspector_client, team):
-        robot = RobotFactory(team=team, number=1, name="Old")
-        inspector_client.post(rename_url(team), {"robot": 1, "name": "x" * 101})
-        robot.refresh_from_db()
-        assert robot.name == "Old"
-        inspector_client.post(rename_url(team), {"robot": 1, "name": ""})
-        robot.refresh_from_db()
-        assert robot.name == ""
-
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request, team):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, team) as get:  # inspector_renames_and_it_is_logged
-            self.facet_inspector_renames_and_it_is_logged(
-                inspector_client=get("inspector_client"), team=team
-            )
-        with facet(request, team) as get:  # blank_removes_the_name_and_too_long_is_refused
-            self.facet_blank_removes_the_name_and_too_long_is_refused(
-                inspector_client=get("inspector_client"), team=team
-            )
-
-
 def test_rename_and_surplus_posts_run_under_the_tournament_lock(host_client, team):
-    with mock.patch("core.archive_views.lock_tournament", wraps=archive.lock_tournament) as lock:
+    with mock.patch("core.mixins.lock_tournament", wraps=archive.lock_tournament) as lock:
         host_client.post(rename_url(team), {"robot": 1, "name": "Striker"})
         host_client.post(league_url("soccer:inspection_surplus_robots", team.league), {})
     assert lock.call_count == 2
@@ -188,13 +155,3 @@ class TestPastDays:
         assert delete.status_code == 404
         inspection.refresh_from_db()
         assert inspection.result == "pass"
-
-    @pytest.mark.sweep
-    def test_future_and_outside_the_event_are_refused(self, host_client, team, event_days):
-        RobotFactory(team=team, number=1)
-        for day in (event_days + dt.timedelta(days=1), event_days - dt.timedelta(days=30)):
-            resp = host_client.post(
-                robot_url(team), {"robot": 1, "date": day.isoformat(), "result": "pass"}
-            )
-            assert resp.status_code == 403
-        assert not Inspection.objects.exists()

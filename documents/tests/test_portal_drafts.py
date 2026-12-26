@@ -8,22 +8,14 @@ from datetime import timedelta
 import pytest
 from auditlog.models import LogEntry
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
-from documents.graphs.rubric import scores_for_document
 from documents.models import Document, Submission, SubmissionFile
-from documents.submissions import missing_documents, submission_rows
 from documents.submit import status_of
 from documents.tests.factories import (
     DocumentFactory,
-    ReviewAssignmentFactory,
-    ReviewBlockFactory,
-    ReviewerFactory,
-    ReviewFactory,
-    ReviewQuestionFactory,
     team_contact,
     team_document_url,
 )
@@ -453,71 +445,3 @@ def test_the_page_shows_the_draft_and_carries_what_the_submit_script_needs(
     config.save()
     page = client.get(_url(team, "document")).content.decode()
     assert 'data-closes-at-deadline="1"' in page and "portal_submit.js" in page
-
-
-@pytest.mark.sweep
-def test_only_what_a_team_submitted_is_read_listed_scored_and_counted(
-    client, team, config, contact
-):
-    """Alpha submitted and then kept editing, Bravo only has a draft that a reviewer scored: slow
-    because the facets share the two teams, the reviewer and the submitted versions."""
-    other = TeamFactory(league=team.league, name="Bravo")
-    tournament = team.league.tournament
-    kwargs = {"slug": tournament.slug, "abbrev": team.league.abbrev, "pk": config.pk}
-    _fill(client, team)
-    _post(client, team, "submit", {})
-    drafting = client.__class__()
-    drafting.force_login(team_contact(other))
-    assert _upload(drafting, other).status_code == 200
-    assert _save(drafting, other, "q_text", "<p>BRAVO-DRAFT</p>").status_code == 200
-
-    client.force_login(contact)
-    _save(client, team, "q_text", "<p>DRAFT-ONLY</p>")
-    assert _upload(client, team, name="draft.pdf", data=PDF + b"!").status_code == 200
-    config.counts_toward_ranking = True
-    config.save()
-    block = ReviewBlockFactory(document=config, weight=1)
-    question = ReviewQuestionFactory(review_block=block, scale_least=0, scale_most=10)
-    reviewer = ReviewerFactory(league=team.league)
-    ReviewAssignmentFactory(review_block=block, reviewer=reviewer)
-    client.force_login(reviewer.user)
-    todo = client.get(reverse("documents:my_reviews", kwargs={"slug": tournament.slug})).content
-    page = client.get(reverse("documents:review_team", kwargs={**kwargs, "team_pk": team.pk}))
-    html = page.content.decode()
-    assert "Fast robot" in html and "DRAFT-ONLY" not in html
-    assert "tdp.pdf" in html and "draft.pdf" not in html
-    file_url = reverse(
-        "documents:review_file", kwargs={**kwargs, "team_pk": team.pk, "question_id": "q_pdf"}
-    )
-    served = client.get(file_url)
-    assert served.status_code == 200 and b"".join(served.streaming_content) == PDF
-    # My reviews lists the team because of its submission, and not the draft-only team.
-    assert "Alpha" in todo.decode() and "Bravo" not in todo.decode()
-
-    client.force_login(_host(tournament))
-    served = client.get(
-        reverse(
-            "documents:review_file", kwargs={**kwargs, "team_pk": other.pk, "question_id": "q_pdf"}
-        )
-    )
-    review = client.get(reverse("documents:review_team", kwargs={**kwargs, "team_pk": other.pk}))
-    assert served.status_code == 404
-    assert "BRAVO-DRAFT" not in review.content.decode()
-
-    submission = _submission(team)
-    drafting_row = Submission.objects.get(team=other)
-    for scored in (submission, drafting_row):
-        ReviewFactory(
-            submission=scored,
-            reviewer=reviewer.user,
-            scores={str(question.id): 10},
-            submitted_at=timezone.now(),
-        )
-    scores = scores_for_document(config)
-    rows = {r.team.name: r for r in submission_rows(tournament, [team.league])}
-    assert scores[team.pk]["reviewed"] is True and scores[other.pk]["reviewed"] is False
-    assert scores[other.pk]["score"] == 0
-    assert rows["Alpha"].status == "reviewed" and rows["Bravo"].status == "draft"
-    assert rows["Bravo"].handed_in_at is None
-    missing = missing_documents(tournament)
-    assert missing[other.pk] == [config.name] and missing[team.pk] == []

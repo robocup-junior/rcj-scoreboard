@@ -2,7 +2,8 @@
 
 from django.urls import path
 
-from rescue.elements import views
+from core.web.library_copy import LibraryCopyView
+from rescue.elements import library, views
 
 NAMESPACES = {
     "rescue_elements": [
@@ -17,7 +18,11 @@ NAMESPACES = {
         ),
         path(
             "rescue-element-types/<int:pk>/copy/",
-            views.LibraryCopyTypeView.as_view(),
+            LibraryCopyView.as_view(
+                edit_route="rescue_elements:library_edit",
+                rows_fn=library.site_rows,
+                copy_fn=library.copy_in_library,
+            ),
             name="library_copy",
         ),
     ]

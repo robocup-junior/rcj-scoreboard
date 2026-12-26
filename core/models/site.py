@@ -51,3 +51,13 @@ class SiteSettings(models.Model):
     def save(self, *args, **kwargs):
         self.pk = SITE_SETTINGS_PK
         super().save(*args, **kwargs)
+
+    @classmethod
+    def sends_mail(cls) -> bool:
+        """Whether the outbox sends mail (``mail_sending_enabled``)."""
+        return cls.objects.filter(mail_sending_enabled=True).exists()
+
+    @classmethod
+    def deletes_data(cls) -> bool:
+        """Whether archiving deletes personal data (``archive_deletes_data``)."""
+        return cls.objects.filter(archive_deletes_data=True).exists()

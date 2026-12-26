@@ -196,32 +196,43 @@ def compute(run, payload: dict, graph: dict, *, stored: bool = False) -> dict:
     return _scored(run, graph, inputs_by_binds(graph, values), log)
 
 
-def compute_from_inputs(run, log: dict) -> dict:
-    """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
-    under the stage's current rule version and its frozen layout, which is returned as
-    ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
-    :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
-    Writes nothing."""
-    rule_set = rule_set_for(run.stage)
-    if reason := unusable_reason(rule_set.definition):
-        raise RulesCannotScore(run.stage, reason)
-    version = rule_set.current_version()
+def compute_v2(run, log: dict, graph: dict, layout_raw, *, entry: bool) -> dict:
+    """Pure v2 judge-log scoring against an already-loaded ``graph`` and ``layout_raw``; writes nothing."""
     try:
-        layout = layout_model.effective(version.definition, version.layout)
+        layout = layout_model.effective(graph, layout_raw)
     except layout_model.LayoutFormatError as error:
         raise RulesCannotScore(run.stage, error) from error
     cleaned = judge_log.clean(log)
     definition = _normalized_map(run)
     values = build_values(
         layout,
-        version.definition,
+        graph,
         definition,
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
         controls=cleaned["controls"],
+        entry=entry,
+    )
+    return _scored(run, graph, values, cleaned)
+
+
+def compute_from_inputs(run, log: dict) -> dict:
+    """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
+    under the stage's current rule version and its frozen layout, which is returned as
+    ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
+    :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map."""
+    rule_set = rule_set_for(run.stage)
+    if reason := unusable_reason(rule_set.definition):
+        raise RulesCannotScore(run.stage, reason)
+    version = rule_set.current_version()
+    fields = compute_v2(
+        run,
+        log,
+        version.definition,
+        version.layout,
         entry=wanted_variant(run.stage) == "entry",
     )
-    return {**_scored(run, version.definition, values, cleaned), "rule_version": version}
+    return {**fields, "rule_version": version}
 
 
 def _normalized_map(run) -> dict | None:

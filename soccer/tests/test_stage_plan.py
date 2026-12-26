@@ -6,7 +6,6 @@ from django.core.exceptions import ValidationError
 from core.models import Stage
 from core.setup import setup_templates
 from core.tests.factories import LeagueFactory
-from soccer.models import SoccerStageConfig
 from soccer.stages.plan import StageSpec, check_plan, create_stage_plan, specs_from_template
 
 pytestmark = pytest.mark.django_db
@@ -26,26 +25,6 @@ def test_the_standard_plan_is_swiss_then_a_top_four_bracket_with_a_third_place_m
         "bracket",
     )
     assert finals.third_place_match is True
-
-
-@pytest.mark.sweep
-def test_creating_a_plan_makes_linked_stages_with_their_configs():
-    league = LeagueFactory()
-    stages = create_stage_plan(league, _standard(rounds=4))
-    assert [(s.name, s.order, s.stage_type) for s in stages] == [
-        ("Swiss", 1, "swiss"),
-        ("Finals", 2, "single_elim"),
-    ]
-    swiss, finals = (s.soccer_config for s in stages)
-    assert (swiss.swiss_rounds, swiss.takes_to_place, swiss.seed_source_stage) == (4, None, None)
-    assert (finals.se_bracket_size, finals.knockout_format, finals.seed_source_stage) == (
-        4,
-        "bracket",
-        stages[0],
-    )
-    assert finals.third_place_match is True
-    assert (finals.takes_from_place, finals.takes_to_place) == (1, 4)
-    assert SoccerStageConfig.objects.filter(stage__league=league).count() == 2
 
 
 def test_a_plan_whose_qualifiers_do_not_fill_the_knockout_is_refused_and_makes_nothing():

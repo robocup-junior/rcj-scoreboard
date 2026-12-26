@@ -78,3 +78,43 @@ def and_choice(choices, pair):
 def get_item(mapping, key):
     """``mapping[key]`` or None, for a key a template builds (``rows|get_item:"wishes"``)."""
     return mapping.get(key) if mapping else None
+
+
+@register.filter
+def saved_when(saved_at, tz_name, now=None) -> str:
+    """When a saved filter was last changed: 'just now', 'from today, 18:40 CET', etc."""
+    import datetime
+    import zoneinfo
+
+    from django.utils import timezone
+
+    now = now or timezone.now()
+    if now - saved_at < datetime.timedelta(minutes=1):
+        return "just now"
+    tz = zoneinfo.ZoneInfo(tz_name) if tz_name else timezone.get_current_timezone()
+    local = saved_at.astimezone(tz)
+    days_ago = (now.astimezone(tz).date() - local.date()).days
+    day = "today" if days_ago == 0 else "yesterday" if days_ago == 1 else f"{local.day} {local:%b}"
+    return f"from {day}, {local:%H:%M %Z}"
+
+
+@register.filter
+def seen(person, tournament) -> str:
+    """The ``seen`` token a decide form on ``person`` posts."""
+    from core.people.approval import seen_state
+
+    return seen_state(person, tournament.approval_mode)
+
+
+@register.filter
+def artwork_link(value, tournament):
+    """``value`` as a link to ``tournament:artwork_file`` when it names a tournament artwork file."""
+    from django.urls import reverse
+    from django.utils.html import format_html
+
+    from core.artwork_files import owned
+
+    if tournament is None or not owned(value, tournament.pk):
+        return value
+    url = reverse("tournament:artwork_file", kwargs={"slug": tournament.slug, "file": value})
+    return format_html('<a href="{}" download>{}</a>', url, value)

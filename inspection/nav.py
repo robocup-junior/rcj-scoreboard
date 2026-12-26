@@ -30,13 +30,10 @@ INSPECTION_TAB_VIEWS = frozenset(name for _, _, name in INSPECTION_TABS)
 
 
 def sports_holding(staff, caps, sports=HUB_SPORTS) -> list[str]:
-    """The ``sports`` (the hub's by default) in which ``staff`` holds any of ``caps``; every one
-    for hosts and site admins."""
-    return [
-        sport
-        for sport in sports
-        if staff.everything or any(cap in staff.caps(None, sport) for cap in caps)
-    ]
+    """The ``sports`` (the hub's by default) in which ``staff`` holds any of ``caps``."""
+    from core.web.sport_tabs import sports_holding as _sports_holding
+
+    return _sports_holding(staff, caps, sports)
 
 
 def team_url(slug: str, team, robot: int | None = None, **query) -> str:

@@ -108,7 +108,6 @@
           {% include "tournament/_form_field.html" with field=update_form.sport %}
           {% include "tournament/_form_field.html" with field=update_form.assignee %}
           {{ update_form.assignee_scopes|json_script:"assignee-scopes" }}
-          <script src="{% static 'js/enquiry_assignment.js' %}" defer></script>
           <p class="form-text">A league enquiry is seen by the people who manage volunteers in that league, and by the organizers. A volunteer's question is seen by everyone who manages volunteers.</p>
           <button type="submit" name="action" value="update" class="btn btn-primary">Save</button>
         </form>

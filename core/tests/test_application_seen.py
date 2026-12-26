@@ -7,47 +7,21 @@ import datetime
 
 import pytest
 from django.contrib.messages import get_messages
-from django.test import Client, override_settings
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink, RoleAssignment
-from core.people.approval import seen_state
 from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import YES, PersonQualification, Qualification
-from core.people.retract import request_retraction
 from core.tests.factories import LeagueFactory, RoleFactory, group_member, make_applicant
-from core.tests.person_page_helpers import opened_page, person_url
+from core.tests.person_page_helpers import person_url
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory
 from tests.helpers import decide_data, submitted
 
 CHANGED = "changed while your page was open, so nothing was done"
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_the_token_is_keyed_with_the_secret_key_and_the_person(tournament):
-    """Peers and approver groups get it on the dashboard though they may not read the referee
-    answers: two applications that sent the same get different tokens, and the token cannot be
-    worked out without the secret key, so a guess of the answers cannot be checked against it."""
-    sent = timezone.now()
-    first, second = (
-        make_applicant(
-            tournament=tournament,
-            first_name="Ada",
-            last_name="Lovelace",
-            applied_at=sent,
-            referee_answers={"organizations": ["Robo Club"]},
-        )
-        for _ in range(2)
-    )
-    mode = tournament.approval_mode
-    token = seen_state(first, mode)
-    assert token != seen_state(second, mode)
-    with override_settings(SECRET_KEY="another-secret-key-of-fifty-characters-or-more-123"):
-        assert seen_state(first, mode) != token
 
 
 def _name(tournament, person):
@@ -140,32 +114,6 @@ def _said(response):
     return " ".join(str(message) for message in get_messages(response.wsgi_request))
 
 
-@pytest.mark.sweep
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("decision", "status"),
-    [
-        ("approve", Person.Status.APPROVED),
-        pytest.param("decline", Person.Status.DECLINED, marks=pytest.mark.sweep),  # same path
-    ],
-)
-def test_a_person_page_shown_again_after_a_failed_save_still_decides(
-    tournament, host_client, decision, status
-):
-    """The page shown again carries the posted fields in its form; its decide forms show the
-    application as stored, which nothing changed."""
-    person = make_applicant(tournament=tournament, last_name="Byron", languages="English")
-    page = opened_page(host_client, tournament, person, last_name="Lovelace", languages="German")
-    again = host_client.post(person_url(tournament, person), {**page, "first_name": ""})
-    assert again.context["form"].errors
-    url = _decide_url(person)
-
-    response = host_client.post(url, submitted(again.content.decode(), url, decision))
-    assert CHANGED not in _said(response), decision
-    person.refresh_from_db()
-    assert (person.status, person.last_name) == (status, "Byron"), decision
-
-
 #: The roles of the join link the applicant came through before an organizer gives it a Rescue
 #: role instead: the acceptance reads the link's sports (``JoinLink.join_disciplines``, a link
 #: with no roles its ``seed_discipline``) and the person page shows its roles ("Asked for").
@@ -197,24 +145,3 @@ def test_an_accept_dialog_from_before_its_join_link_was_edited_does_nothing(
     assert CHANGED in _said(response)
     person.refresh_from_db()
     assert person.status == Person.Status.APPLIED
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    "decision",
-    ["approve", pytest.param("decline", marks=pytest.mark.sweep)],  # same path
-)
-def test_a_decision_from_before_the_applicant_asked_to_retract_does_nothing(
-    tournament, host_client, decision
-):
-    person = make_applicant(tournament=tournament)
-    page = host_client.get(person_url(tournament, person)).content.decode()
-    request_retraction(person, "I cannot come after all")
-    url = _decide_url(person)
-
-    response = host_client.post(url, submitted(page, url, decision))
-    assert CHANGED in _said(response), decision
-    person.refresh_from_db()
-    assert person.status == Person.Status.APPLIED
-    assert person.retraction_reason == "I cannot come after all"

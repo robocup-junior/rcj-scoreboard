@@ -91,8 +91,6 @@ def seed_checklist(tournament, template_key: str, name: str = "") -> ChecklistTe
     empty checklist. Raises ``KeyError`` for an unknown category and ``ValueError`` when the
     tournament already has a checklist of that name.
     """
-    from inspection.templates_lib import copy_one
-
     sport = SPORT_OF[template_key]
     row = ensure_library_row(template_key)
     name = name or (row.name if row else default_name(template_key))
@@ -220,11 +218,84 @@ def create_checklist(tournament, *, name, sport, copy_of=None):
 
 def copy_name(tournament, original: ChecklistTemplate) -> str:
     """ "<name without ' checklist'> (copy)", numbered when that is taken."""
+    from core.web.library_copy import free_name
+
     base = original.name.removesuffix(" checklist")
-    name, n = f"{base} (copy)", 2
-    while _name_taken(tournament, name):
-        name, n = f"{base} (copy {n})", n + 1
-    return name
+    taken = ChecklistTemplate.objects.filter(tournament=tournament).values_list("name", flat=True)
+    return free_name(
+        taken, base, ChecklistTemplate._meta.get_field("name").max_length, copy_suffix=True
+    )
+
+
+def library_rows():
+    """The site rows, in list order."""
+    return ChecklistTemplate.objects.filter(tournament__isnull=True, archived=False).order_by(
+        "sport", "name"
+    )
+
+
+def copy_one(site, tournament, name: str) -> ChecklistTemplate:
+    """A copy of ``site`` in ``tournament`` called ``name``, linked to its source."""
+    return copy_checklist(site, tournament, name, link=site)
+
+
+@transaction.atomic
+def copy_to_tournament(site_rows, tournament) -> list[ChecklistTemplate]:
+    """An editable copy of each of ``site_rows`` in ``tournament``, linked to its source."""
+    copies = []
+    for site in site_rows:
+        try:
+            name = _free_name(tournament, site.name)
+        except ValueError:
+            name = copy_name(tournament, site)
+        copies.append(copy_one(site, tournament, name))
+    return copies
+
+
+def copy_in_library(site: ChecklistTemplate) -> ChecklistTemplate:
+    """A new library row ``Copy of <name>`` (unique in its sport) with the items and photo slots."""
+    from core.web.library_copy import library_copy_name
+
+    taken = library_rows().filter(sport=site.sport).values_list("name", flat=True)
+    name = library_copy_name(taken, site.name, ChecklistTemplate._meta.get_field("name").max_length)
+    return copy_checklist(site, None, name, template_key="")
+
+
+@transaction.atomic
+def update_from_library(copy: ChecklistTemplate) -> None:
+    """Replace the items of the tournament copy with its library row's current items."""
+    site = copy.source
+    if site is None:
+        raise ValueError("This checklist was not copied from the library.")
+    row_fields = copy_row_fields(site)
+    for name, value in row_fields.items():
+        setattr(copy, name, value)
+    copy.save(update_fields=list(row_fields))
+    existing = {item.key: item for item in copy.items.all()}
+    wanted = set()
+    for source_item in site.items.all():
+        wanted.add(source_item.key)
+        fields = {**source_item.as_dict(), "pending_review": source_item.pending_review}
+        item = existing.get(source_item.key)
+        if item is None:
+            ChecklistItem.objects.create(checklist=copy, **fields)
+            continue
+        changed = [name for name in fields if getattr(item, name) != fields[name]]
+        for name in changed:
+            setattr(item, name, fields[name])
+        if changed:
+            item.save()
+    for key, item in existing.items():
+        if key not in wanted:
+            item.delete()
+
+
+def notices_for_league(league) -> list[str]:
+    """Texts of active notice items on ``league``'s checklist, in order."""
+    checklist = checklist_for(league)
+    if checklist is None:
+        return []
+    return [item.label for item in checklist.active_items() if item.kind == "notice"]
 
 
 def _item_key(checklist, label: str) -> str:

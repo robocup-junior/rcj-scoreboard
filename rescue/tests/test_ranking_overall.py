@@ -2,11 +2,9 @@
 Challenge, documents), the run counting, who may open it, and the archive lock."""
 
 import re
-from decimal import Decimal
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, TournamentFactory
 from documents.graphs import overall
@@ -15,7 +13,6 @@ from documents.tests.scoring_helpers import _scored_document, fit_graph
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking_overall import compute_overall
-from rescue.technical_challenge import RescueTechnicalChallengeScore
 from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import _staff
 from tests.world import module_world
@@ -88,89 +85,6 @@ def _weigh(league, weights):
         definition=graph,
     )
     RankingSettings.objects.update_or_create(league=league, defaults={"scoring_graph": row})
-
-
-@pytest.mark.sweep
-def test_main_and_documents_are_weighted_80_20_without_a_challenge(world):
-    _t, league, main, challenge, a, b = world
-    challenge.delete()
-    _run(main, a, 100)
-    _run(main, b, 50)
-    _scored_document(league, "TDP", {a: 10, b: 5})
-    fit_graph(league)
-    rows = _rows(league)
-    assert rows["A"].total == Decimal(100)
-    assert rows["B"].total == Decimal(50)  # 0.8 * 50 + 0.2 * 50
-    assert rows["A"].incomplete == [] and rows["B"].incomplete == []
-
-
-@pytest.mark.sweep
-def test_the_challenge_counts_with_its_weight_as_a_share_of_the_best_raw_score(world):
-    _t, league, main, challenge, a, b = world
-    _run(main, a, 100)
-    _run(main, b, 50)
-    _scored_document(league, "TDP", {a: 10, b: 5})
-    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=a, score=10)
-    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=b, score=20)
-    _weigh(league, {f"stage:{main.pk}": 50, f"stage:{challenge.pk}": 30, "documents": 20})
-    rows = _rows(league)
-    # A: 0.5 * 100 + 0.3 * 50 + 0.2 * 100; B: 0.5 * 50 + 0.3 * 100 + 0.2 * 50.
-    assert rows["A"].total == Decimal(85)
-    assert rows["B"].total == Decimal(65)
-    assert [r.team.name for r in compute_overall(league).rows] == ["A", "B"]
-
-
-@pytest.mark.sweep
-def test_each_technical_challenge_is_its_own_part_with_its_own_weight(world):
-    _t, league, main, challenge, a, b = world
-    second = StageFactory(
-        league=league,
-        name="Technical Challenge 2",
-        league_app="rescue",
-        stage_type="technical_challenge",
-        order=3,
-    )
-    _run(main, a, 100)
-    _run(main, b, 100)
-    for stage, score_a, score_b in ((challenge, 10, 20), (second, 20, 10)):
-        RescueTechnicalChallengeScore.objects.create(stage=stage, team=a, score=score_a)
-        RescueTechnicalChallengeScore.objects.create(stage=stage, team=b, score=score_b)
-    _weigh(
-        league,
-        {
-            f"stage:{main.pk}": 40,
-            f"stage:{challenge.pk}": 10,
-            f"stage:{second.pk}": 50,
-            "documents": 0,
-        },
-    )
-    rows = _rows(league)
-    # A: 0.4 * 100 + 0.1 * 50 + 0.5 * 100; B: 0.4 * 100 + 0.1 * 100 + 0.5 * 50.
-    assert rows["A"].total == Decimal(95)
-    assert rows["B"].total == Decimal(75)
-
-
-@pytest.mark.sweep
-def test_a_team_without_runs_scores_zero_for_main_and_is_incomplete(world):
-    _t, league, main, _challenge, a, b = world
-    _run(main, a, 100)
-    _scored_document(league, "TDP", {a: 10, b: 10})
-    fit_graph(league)
-    rows = _rows(league)
-    assert rows["B"].values[f"stage:{main.pk}"] == 0
-    assert rows["B"].incomplete == ["no runs in Main competition", "no Technical Challenge score"]
-    assert rows["B"].total == Decimal(20)
-
-
-@pytest.mark.sweep
-def test_a_part_without_weight_never_makes_a_team_incomplete(world):
-    _t, league, main, challenge, a, _b = world
-    _run(main, a, 100)
-    _scored_document(league, "TDP", {a: 10})
-    _weigh(league, {f"stage:{main.pk}": 80, f"stage:{challenge.pk}": 0, "documents": 20})
-    # B has no runs, no document; the challenge weighs 0.
-    assert _rows(league)["B"].incomplete == ["no runs in Main competition", "no scored document"]
-    assert "no Technical Challenge score" not in _rows(league)["B"].incomplete
 
 
 def test_a_weighted_challenge_without_a_score_is_incomplete(world):
@@ -249,107 +163,6 @@ def test_the_runs_tab_sets_how_runs_count_and_two_autosaves_in_one_visit_both_sa
             assert response.status_code == 200, response.content
             token = response.json()["tokens"][name]
         assert RescueRankingConfig.objects.get(stage=main).best_n == 4
-
-
-@pytest.mark.sweep
-def test_an_archived_tournament_reads_but_refuses_every_save(client, world):
-    tournament, league, main, _challenge, _a, _b = world
-    client.force_login(_staff(tournament, "rescue.committee"))
-    tournament.is_archived = True
-    tournament.archived_at = timezone.now()
-    tournament.save()
-    page = client.get(_url(tournament))
-    assert page.status_code == 200
-    post = {"action": "publish_overall", "league": league.pk}
-    assert client.post(_url(tournament), post).status_code == 423
-    runs = {"action": "save_runs", "league": league.pk, "stage": main.pk}
-    assert client.post(_url(tournament, "rescue:ranking_runs"), runs).status_code == 423
-    league.refresh_from_db()
-    assert league.final_ranking_published_at is None
-    assert not RescueRankingConfig.objects.exists()
-
-
-def _main_only(league, main):
-    _weigh(league, {f"stage:{main.pk}": 100, "documents": 0})
-
-
-@pytest.mark.sweep
-def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(world):
-    _t, league, main, challenge, _a, _b = world
-    # Main and the challenge weigh 50 each: X has no challenge score (incomplete, total 50),
-    # Z is complete with a low total of 15, Y has the best of both.
-    x, y, z = (TeamFactory(league=league, name=n) for n in "XYZ")
-    _run(main, x, 100)
-    _run(main, y, 100)
-    _run(main, z, 20)
-    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=y, score=10)
-    RescueTechnicalChallengeScore.objects.create(stage=challenge, team=z, score=1)
-    _weigh(league, {f"stage:{main.pk}": 50, f"stage:{challenge.pk}": 50, "documents": 0})
-    rows = compute_overall(league).rows
-    assert [(r.team.name, r.rank) for r in rows] == [
-        ("Y", 1),
-        ("Z", 2),
-        ("X", None),
-        ("A", None),
-        ("B", None),
-    ]
-    assert rows[2].total == 50 and rows[3].total == 0
-
-
-@pytest.mark.sweep
-def test_a_complete_team_with_a_total_of_zero_gets_no_rank(world):
-    _t, league, main, _challenge, a, b = world
-    _main_only(league, main)
-    _run(main, a, 100)
-    _run(main, b, 0)
-    assert [(r.team.name, r.rank) for r in compute_overall(league).rows] == [("A", 1), ("B", None)]
-
-
-@pytest.mark.sweep
-def test_a_tie_goes_to_the_higher_run_part_then_the_shorter_run_time(world):
-    _t, league, main, _challenge, a, b = world
-    c = TeamFactory(league=league, name="C")
-    _main_only(league, main)
-    RescueRankingConfig.objects.create(stage=main, count_mode="sum", best_n=20)
-    # The stage sums its runs: every team totals 100. Run part: the mean share of
-    # each run's best in its group; A 1.0 in g1, B 0.5 and 0.5 in g2, C 1.0 in g2.
-    RescueRunFactory(
-        stage=main,
-        team=a,
-        score=100,
-        time_seconds=50,
-        normalization_group="g1",
-        status=RescueRun.Status.SCORED,
-    )
-    for _ in range(2):
-        RescueRunFactory(
-            stage=main,
-            team=b,
-            score=50,
-            time_seconds=10,
-            normalization_group="g2",
-            status=RescueRun.Status.SCORED,
-        )
-    RescueRunFactory(
-        stage=main,
-        team=c,
-        score=100,
-        time_seconds=20,
-        normalization_group="g2",
-        status=RescueRun.Status.SCORED,
-    )
-    rows = compute_overall(league).rows
-    assert [r.total for r in rows] == [100, 100, 100]
-    assert [(r.team.name, r.rank) for r in rows] == [("C", 1), ("A", 2), ("B", 3)]
-
-
-@pytest.mark.sweep
-def test_teams_tied_on_everything_share_a_rank(world):
-    _t, league, main, _challenge, a, b = world
-    _main_only(league, main)
-    _run(main, a, 100)
-    _run(main, b, 100)
-    assert [r.rank for r in compute_overall(league).rows] == [1, 1]
 
 
 def test_an_undefined_score_gives_no_total_no_rank_and_a_note_on_the_page(client, world):

@@ -19,7 +19,7 @@ from documents.scoring import (
     submitted_reviews,
 )
 from interviews.models import Interview
-from interviews.scoring import counting_scores_qs
+from interviews.status import counting_scores_qs
 
 RUN, CHALLENGE, DOCUMENT, INTERVIEW, GAMEPLAY = (
     "run",
@@ -54,9 +54,9 @@ def counting_interviews(league) -> list[Interview]:
     give points."""
     return [
         interview
-        for interview in Interview.objects.filter(
-            league=league, counts_toward_ranking=True
-        ).order_by("pk")
+        for interview in Interview.objects.filter(league=league, counts_toward_ranking=True)
+        .prefetch_related("review_blocks__questions")
+        .order_by("pk")
         if sum((question_top(q) for q in rubric_questions(interview)), Decimal(0)) > 0
     ]
 
@@ -89,13 +89,12 @@ def parts_of(league) -> list[Part]:
     return parts
 
 
-def question_rows(item) -> list[dict]:
+def question_rows(item, *, questions=None) -> list[dict]:
     """The rubric of a document or interview for an ``assessed`` node's ``questions`` setting:
     ``{key, label, top}`` per question, in rubric order. The key is the question's id."""
-    return [
-        {"key": str(q.pk), "label": q.title, "top": str(question_top(q))}
-        for q in rubric_questions(item)
-    ]
+    if questions is None:
+        questions = rubric_questions(item)
+    return [{"key": str(q.pk), "label": q.title, "top": str(question_top(q))} for q in questions]
 
 
 def _fraction(value) -> Fraction:
@@ -109,17 +108,21 @@ class JudgedInput:
 
     assessed: dict  # {team id: assessed run value}
     scored: set  # team ids with at least one counting review or interview score
+    max_points: Decimal = Decimal(0)
 
 
-def judged_input(part_or_item, team_ids) -> JudgedInput:
+def judged_input(part_or_item, team_ids, *, questions=None) -> JudgedInput:
     """The input of a document or interview (a ``Part`` or the item itself), read exactly as the
     old scores read it: the counting reviews of the teams that handed in, the counting interview
     scores. ``factor`` is the late-penalty factor ``(100 - percent) / 100`` of the team's
     submission (1 for an interview and for a team that did not hand in)."""
     item = getattr(part_or_item, "item", part_or_item)
-    questions = rubric_questions(item)
-    tops = {str(q.pk): _fraction(question_top(q)) for q in questions}
+    if questions is None:
+        questions = rubric_questions(item)
+    q_tops = [(q, question_top(q)) for q in questions]
+    tops = {str(q.pk): _fraction(top) for q, top in q_tops}
     maximum = sum(tops.values(), Fraction(0))
+    max_points = sum((top for _q, top in q_tops), Decimal(0))
     score_maps: dict = defaultdict(list)
     factors = {}
     if isinstance(item, Interview):
@@ -148,4 +151,6 @@ def judged_input(part_or_item, team_ids) -> JudgedInput:
         }
         for team_id in team_ids
     }
-    return JudgedInput(assessed, {team_id for team_id, maps in score_maps.items() if maps})
+    return JudgedInput(
+        assessed, {team_id for team_id, maps in score_maps.items() if maps}, max_points
+    )

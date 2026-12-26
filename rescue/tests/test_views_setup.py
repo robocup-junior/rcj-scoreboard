@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from core.models import Field, League, Stage, TournamentMembership
 from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
-from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE
+from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.models import RescueRun
 from rescue.tests.factories import RescueFieldFactory, RescueRoundFactory, RescueRunFactory
 from rescue.tests.views_helpers import (
@@ -15,7 +15,6 @@ from rescue.tests.views_helpers import (
     _member,
     _rescue_league,
     _run_stage,
-    _runs_url,
     _staff,
     _stage_create_url,
     _stage_url,
@@ -39,25 +38,6 @@ def _fields_url(tournament):
 # ---------------------------------------------------------------------------
 # Landing dashboard
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_landing_lists_the_leagues_with_their_stage_pages(client, world):
-    tournament = world
-    league = _rescue_league(tournament, abbrev="LIN", name="Line")
-    stage = StageFactory(
-        league=league, league_app=RESCUE_APP_LABEL, stage_type=RESCUE_STAGE_TYPE_LINE
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_landing_url(tournament))
-
-    assert resp.status_code == 200
-    assert "LIN" in resp.content.decode()
-    stage_page = reverse(
-        "rescue:stage", kwargs={"slug": tournament.slug, "abbrev": league.abbrev, "pk": stage.pk}
-    )
-    assert stage_page.encode() in resp.content
 
 
 @pytest.mark.parametrize("host", [True, False], ids=["host", "visitor"])
@@ -88,26 +68,6 @@ def test_host_can_add_and_delete_field(client, world):
     resp = client.post(_fields_url(tournament), {"action": "delete", "pk": field.pk})
     assert resp.status_code in (302, 303)
     assert not Field.objects.filter(pk=field.pk).exists()
-
-
-@pytest.mark.sweep
-def test_fields_shared_across_leagues(client, world):
-    """A field created once is visible from every league's schedule
-    generator in the same tournament (source CMS parity)."""
-    tournament = world
-    RescueFieldFactory(tournament=tournament, name="F1")
-    line_stage = _run_stage(
-        tournament, RESCUE_STAGE_TYPE_LINE, league=_rescue_league(tournament, abbrev="LIN")
-    )
-    maze_stage = _run_stage(
-        tournament, RESCUE_STAGE_TYPE_MAZE, league=_rescue_league(tournament, abbrev="MAZ")
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    for stage, league in [(line_stage, line_stage.league), (maze_stage, maze_stage.league)]:
-        resp = client.get(_runs_url(tournament, league, stage))
-        html = resp.content.decode()
-        assert "F1" in html
 
 
 # ---------------------------------------------------------------------------

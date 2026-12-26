@@ -467,26 +467,34 @@
     if (open) { REM.level = 'items'; remLoad(); }
   }
 
-  /* ---- shift-click range (P-C21): see calendar_range.js ---- */
+  /* ---- shift-click range (P-C21) ---- */
+  function rangePos(dayIndex, tableIndex, tableCount) {
+    return dayIndex * (tableCount + 1) + (tableIndex < 0 ? 0 : tableIndex + 1);
+  }
+  function rangeBetween(a, b, items) {
+    const c0 = Math.min(a.pos, b.pos), c1 = Math.max(a.pos, b.pos);
+    const t0 = Math.min(a.start, b.start), t1 = Math.max(a.end, b.end);
+    return items.filter((i) => i.pos >= c0 && i.pos <= c1 && i.start < t1 && i.end > t0).map((i) => i.key);
+  }
   function layoutOf(key) {
-    const R = window.CalendarRange, tabs = sliceTables(), days = shownDays();
+    const tabs = sliceTables(), days = shownDays();
     const dayIx = (d) => days.findIndex((x) => x.date === d);
     const colIx = (t) => tabs.findIndex((x) => x.id === t);
     if (key.startsWith('event:')) {
       const e = C.EVENT[+key.split(':')[1]], seg = e && e.segments[0];
       if (!seg || dayIx(seg.day) < 0) return null;
       const held = (e.held || []).map(colIx).filter((i) => i >= 0);
-      return { key, pos: R.position(dayIx(seg.day), held.length ? Math.min(...held) : -1, tabs.length), start: seg.start, end: seg.end };
+      return { key, pos: rangePos(dayIx(seg.day), held.length ? Math.min(...held) : -1, tabs.length), start: seg.start, end: seg.end };
     }
     const m = C.MATCH[key];
     if (!m || m.day == null || dayIx(m.day) < 0 || colIx(m.table) < 0) return null;
-    return { key, pos: R.position(dayIx(m.day), colIx(m.table), tabs.length), start: m.start, end: m.start + m.dur };
+    return { key, pos: rangePos(dayIx(m.day), colIx(m.table), tabs.length), start: m.start, end: m.start + m.dur };
   }
   function selectRange(fromKey, toKey) {
     const a = layoutOf(fromKey), b = layoutOf(toKey);
     if (!a || !b) { S.sel.add(toKey); return; }
     const items = selectable().map(layoutOf).filter(Boolean);
-    for (const k of window.CalendarRange.rangeBetween(a, b, items)) S.sel.add(k);
+    for (const k of rangeBetween(a, b, items)) S.sel.add(k);
     S.sel.add(toKey);
   }
   function toggleSel(key) { S.sel.has(key) ? S.sel.delete(key) : S.sel.add(key); refreshSel(); }

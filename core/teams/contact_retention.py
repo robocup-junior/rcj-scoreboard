@@ -25,7 +25,7 @@ from core.enquiries.retention import (
     lock_replies_for_archive,
     mails_to_delete,
 )
-from core.models import TeamContact
+from core.models import SiteSettings, TeamContact
 from core.notifications.archive import (
     drop_queued_mail,
     followers_to_forget,
@@ -36,7 +36,6 @@ from core.notifications.archive import (
 from core.people.accommodation import proofs_to_delete
 from core.people.rejection_notice import lock_rejection_notices_for_archive
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
-from core.retention_switch import deletes_data
 
 NOTHING_DELETED = "Deleting personal data is switched off, so nothing was deleted."
 
@@ -196,7 +195,7 @@ def purge_kept_data(tournament, actor=None) -> Purged | None:
 
     The caller holds the tournament row lock (``lock_tournament``) in its transaction.
     """
-    if not deletes_data():
+    if not SiteSettings.deletes_data():
         return None
     contacts = purge_unconsented_messaging(tournament, actor)
     # Before the blanking: the mail is found by the addresses that it clears.

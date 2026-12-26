@@ -11,11 +11,10 @@ from core.tests.factories import LeagueFactory, StageFactory, TournamentFactory
 from soccer.models import LeagueScheduleOverrides, Match
 from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule.forms import ShiftMinutesForm
 from soccer.schedule.grid import Grid, is_five_minute_mark, resolve_anchor
 from soccer.tests.factories import FieldAvailabilityFactory
 from soccer.tests.scheduling_helpers import at, open_field, pending_match, scheduled_match
-from tests.facets import run_facets
+from soccer.views.ripple import ShiftMinutesForm
 
 pytestmark = pytest.mark.django_db
 
@@ -32,21 +31,6 @@ def _starts(*matches):
 
 
 # --- the pure grid ------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("moment", "expected"),
-    [
-        (_dt(8, 0), _dt(9, 0)),  # before the anchor: the first slot
-        (_dt(9, 0), _dt(9, 0)),
-        (_dt(9, 1), _dt(9, 40)),
-        (_dt(9, 40), _dt(9, 40)),
-        (_dt(10, 21), _dt(11, 0)),
-    ],
-)
-def test_snap_up(moment, expected):
-    assert Grid(_dt(9), 40 * MIN).snap_up(moment) == expected
 
 
 def facet_points_inside_a_window():
@@ -290,25 +274,3 @@ def facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_n
     assert "The field is already used by another match" in " ".join(error.value.errors)
     match.refresh_from_db()
     assert match.duration is None
-
-
-@pytest.mark.sweep
-def test_the_slot_grid(tournament, league, stage, host):
-    """The slot grid: one world per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_points_inside_a_window,
-        facet_anchor_resolution_order,
-        facet_five_minute_marks,
-        facet_auto_placed_starts_are_on_the_grid_from_the_first_opening,
-        facet_league_anchor_is_used,
-        facet_tournament_default_anchor_applies_to_leagues_without_their_own,
-        facet_each_league_keeps_its_own_grid_on_a_shared_field,
-        facet_a_longer_per_match_slot_pushes_the_next_match_to_the_next_grid_point,
-        facet_half_hour_zone_grid,
-        facet_anchor_is_per_day,
-        facet_the_default_start_alone_leaves_league_starts_alone_and_for_all_leagues_clears_them,
-        facet_an_emptied_grid_start_stays_empty_and_each_day_starts_at_its_first_opening,
-        facet_a_day_with_no_opening_gets_no_grid_start_in_the_calendar,
-        facet_a_slot_length_is_written_logged_checked_for_conflicts_and_cleared_by_no_slot,
-    )

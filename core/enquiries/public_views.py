@@ -108,10 +108,6 @@ class VolunteerAskView(OwnRecordVisibleMixin, TemplateView):
 
     template_name = "enquiries/ask.html"
 
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
-
     def _page(self, form, status=200):
         step = self.request.GET.get("step", "")
         about = step_label(self.tournament, step)

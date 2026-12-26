@@ -19,6 +19,7 @@ waits for a decider (:func:`wishes_changed`) and counts in the badge until one s
 page (which clears it); a changed note waits to be marked as read (``core.people.updates``).
 """
 
+from dataclasses import dataclass
 from functools import cache
 
 from django.db.models import F, Q, prefetch_related_objects
@@ -50,7 +51,7 @@ from core.people.qualification_service import save_values
 from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
 from core.people.updates import note_unread, referee_updated_ids, snapshot
-from core.roles import ROLES, Cap, Sport
+from core.roles import ROLES, SPORTS_ORDERED, Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
 PEER = "peer"
@@ -845,3 +846,54 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
         "note": note,
         "dismissed_key": f"volunteers:direct_join:{digest}",
     }
+
+
+APPLICATIONS_LIST = "applications"
+
+APPLICATION_TABS = (
+    ("drafts", "Drafts", "tournament:applications_drafts"),
+    ("waiting", "Waiting", "tournament:applications"),
+    ("held", "Held", "tournament:applications_held"),
+    ("approved", "Accepted", "tournament:applications_approved"),
+    ("declined", "Declined", "tournament:applications_declined"),
+    ("settings", "Settings", "tournament:applications_settings"),
+)
+
+
+def first_wish_sport(person) -> str:
+    """The sport of ``person``'s best ranked wish; '' when it has none."""
+    wishes = person.preferred_roles or []
+    if not wishes:
+        return ""
+    wish = min(wishes, key=lambda wish: wish["rank"])
+    if wish["league"]:
+        league = person.leagues_by_name.get(wish["league"].strip().casefold())
+        return league.league_type if league is not None else ""
+    return person.role_wish_sport(wish)
+
+
+@dataclass
+class WishGroup:
+    sport: str
+    label: str
+    people: list
+    folded: bool = False
+
+
+def wish_groups(people, picked_sports=()) -> list[WishGroup]:
+    """Group ``people`` by :func:`first_wish_sport` in site sport order."""
+    from core.people.role_tokens import GENERAL_GROUP_LABEL
+
+    by_sport: dict[str, list] = {}
+    for person in people:
+        by_sport.setdefault(first_wish_sport(person), []).append(person)
+    picked = set(picked_sports)
+    groups = []
+    for sport in [*(s.value for s in SPORTS_ORDERED), ""]:
+        if sport not in by_sport:
+            continue
+        label = Sport(sport).label if sport else GENERAL_GROUP_LABEL
+        groups.append(
+            WishGroup(sport, label, by_sport[sport], bool(picked) and sport not in picked)
+        )
+    return groups

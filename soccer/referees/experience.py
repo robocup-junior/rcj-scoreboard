@@ -17,20 +17,14 @@ DEFAULT_EXPERIENCED_LEVEL = Decimal("3.0")
 
 def experienced_threshold(tournament) -> Decimal:
     """The tournament's "experienced" level. Reads only, never creates the settings row."""
-    level = DEFAULT_EXPERIENCED_LEVEL
-    try:
-        from soccer.models.refplan import RefereePlanSettings
-    except ImportError:  # the planner settings are not on this branch yet
-        pass
-    else:
-        found = (
-            RefereePlanSettings.objects.filter(tournament_id=tournament.pk)
-            .values_list("experienced_threshold", flat=True)
-            .first()
-        )
-        if found is not None:
-            level = found
-    return level
+    from soccer.models.refplan import RefereePlanSettings
+
+    found = (
+        RefereePlanSettings.objects.filter(tournament_id=tournament.pk)
+        .values_list("experienced_threshold", flat=True)
+        .first()
+    )
+    return found if found is not None else DEFAULT_EXPERIENCED_LEVEL
 
 
 def is_experienced(level, tournament) -> bool:

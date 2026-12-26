@@ -290,5 +290,8 @@ def _taken_role_loses_interview_assignments(sender, instance, **kwargs):
 
     role = Role.objects.filter(pk=instance.role_id).first()
     person = Person.objects.filter(pk=instance.person_id).first()
-    if role is not None and person is not None and role.permission in INTERVIEWER_ROLE_KEYS:
+    relevant = INTERVIEWER_ROLE_KEYS | {
+        f"{ROLES[k].sport}.committee" for k in INTERVIEWER_ROLE_KEYS
+    }
+    if role is not None and person is not None and role.permission in relevant:
         drop_lost_interview_assignments(person)

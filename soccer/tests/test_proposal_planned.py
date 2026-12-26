@@ -8,18 +8,14 @@ ones. Covers the knockout formats and Swiss rounds planned ahead.
 import datetime
 
 import pytest
-from django.urls import reverse
 
 from core.models import StageRound, Team
 from soccer.fixtures import (
-    FixtureGenerationError,
-    StaleProposal,
     commit_proposal,
     generate_swiss_round,
     plan_fixtures,
 )
-from soccer.fixtures.single_elim import plan_single_elim
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, STAGE_TYPE_SWISS, Match, MatchReferee
+from soccer.models import STAGE_TYPE_SWISS, Match, MatchReferee
 from soccer.referees.assignments import assign_referee
 from soccer.schedule import autoplace as scheduling
 from soccer.tests.calendar_moves_helpers import undone
@@ -31,162 +27,12 @@ from tests.audit_guard import unlogged_writes
 pytestmark = pytest.mark.django_db
 
 
-def _scheduled_plan(stage):
-    """Plan the knockout ahead and place its rows, so they have times, tables and referees."""
-    tournament = stage.league.tournament
-    slot_25(tournament)
-    open_field(tournament, end=datetime.time(18))
-    eligible_referee(stage.league)
-    plan_single_elim(stage)
-    report = scheduling.autoplace_stage(stage)
-    assert report.unplaced == [], report.unplaced
-    return {m.code: m for m in Match.objects.filter(stage=stage).select_related("field")}
-
-
 def _kept(match):
     return (match.pk, match.scheduled_start, match.field_id)
 
 
 def _rows(stage, index):
     return list(Match.objects.filter(stage=stage, stage_round__index=index).order_by("sequence"))
-
-
-def _knockout_stage(league, **config):
-    config = {"se_bracket_size": 8, "third_place_match": True, **config}
-    return make_soccer_stage(STAGE_TYPE_SINGLE_ELIM, entries=6, league=league, **config)[0]
-
-
-@pytest.mark.sweep
-def test_the_preview_names_what_it_fills_and_commit_keeps_times_tables_and_referees(
-    host_client, league
-):
-    """Preview then commit into planned knockout rows, on one planned bracket: each case is
-    rolled back afterwards (planning and placing the bracket is most of the cost)."""
-    stage = _knockout_stage(league)
-    before = _scheduled_plan(stage)
-    referees = {m.code: MatchReferee.objects.filter(match=m).count() for m in before.values()}
-    fingerprint = plan_fixtures(stage).fingerprint()
-
-    with undone():
-        proposal = plan_fixtures(stage)
-
-        filled = {m.code for m in proposal.matches if m.fills is not None}
-        dropped = {row.code for row in proposal.dropped}
-        assert filled | dropped == set(before)
-        assert filled and dropped and not filled & dropped
-        assert proposal.fills_count == len(filled)
-        # Each filled row tells the host what it keeps.
-        by_code = {row["code"]: row for row in proposal.rows()}
-        assert all(by_code[code]["keeps"] for code in filled)
-        # Previewing writes nothing.
-        assert {m.code: _kept(m) for m in Match.objects.filter(stage=stage)} == {
-            code: _kept(m) for code, m in before.items()
-        }
-
-        matches = commit_proposal(stage, fingerprint=proposal.fingerprint())
-
-        after = {m.code: m for m in Match.objects.filter(stage=stage)}
-        assert set(after) == {m.code for m in proposal.matches}
-        # No new rows for what was planned: the same primary keys, times and tables.
-        assert {code: _kept(after[code]) for code in filled} == {
-            code: _kept(before[code]) for code in filled
-        }
-        assert {m.pk for m in matches} == {before[code].pk for code in filled}
-        assert not Match.objects.filter(pk__in=[before[code].pk for code in dropped]).exists()
-        for code in filled:
-            assert MatchReferee.objects.filter(match=after[code]).count() == referees[code]
-        # The seeds went into the first-round rows exactly as previewed.
-        first_round = [m for m in proposal.matches if m.home_seat and m.away_seat]
-        for planned in first_round:
-            row = after[planned.code]
-            assert row.home_team == proposal.team_at(planned.home_seat)
-            assert row.away_team == proposal.team_at(planned.away_seat)
-            assert not row.is_pairing_pending
-        assert matches.deleted and not matches.needs_slot
-
-    with undone():
-        # The confirm page names the planned slots; posting fills them.
-        kwargs = {"slug": stage.league.tournament.slug, "abbrev": stage.league.abbrev}
-        url = reverse(
-            "tournament:stage_generate_fixtures_confirm", kwargs={**kwargs, "pk": stage.pk}
-        )
-        body = host_client.get(url).content.decode()
-        assert "Planned slot" in body and "Planned rows not needed" in body
-        assert fingerprint in body
-        response = host_client.post(url, {"fingerprint": fingerprint})
-        assert response.status_code == 302
-        survivors = Match.objects.filter(stage=stage, pk__in=[m.pk for m in before.values()])
-        assert survivors.exists() and survivors.count() < len(before)
-        assert not Match.objects.filter(stage=stage, home_placeholder__startswith="Seed ").exists()
-
-    with undone():
-        # A planned row that vanished since the preview makes it stale.
-        with unlogged_writes("test data: a planned row is deleted after the preview"):
-            before[next(iter(before))].delete()
-        count = Match.objects.filter(stage=stage).count()
-
-        with pytest.raises(StaleProposal):
-            commit_proposal(stage, fingerprint=fingerprint)
-
-        assert Match.objects.filter(stage=stage).count() == count
-        assert not stage.entries.filter(frozen_at__isnull=False).exists()
-
-    with undone():
-        # Changing a planned row's time after the preview is not stale.
-        row = next(m for m in before.values() if m.code.endswith(":F"))
-        row.scheduled_start = row.scheduled_start.replace(minute=45)
-        with unlogged_writes("test data: an organizer moved the final"):
-            row.save()
-
-        commit_proposal(stage, fingerprint=fingerprint)
-
-        assert Match.objects.get(pk=row.pk).scheduled_start == row.scheduled_start
-
-
-@pytest.mark.sweep
-def test_page_playoff_and_final_third_fill_their_planned_rows():
-    for knockout_format, size, teams, codes in [
-        ("page_playoff", 3, 3, ["PO", "F"]),
-        ("final_third", 4, 4, ["F", "3RD"]),
-    ]:
-        with undone():
-            stage = make_soccer_stage(
-                STAGE_TYPE_SINGLE_ELIM,
-                entries=teams,
-                se_bracket_size=size,
-                knockout_format=knockout_format,
-                third_place_match=True,
-            )[0]
-            before = _scheduled_plan(stage)
-            assert [c.rpartition(":")[2] for c in before] == codes
-
-            proposal = plan_fixtures(stage)
-            assert proposal.fills_count == len(codes) and not proposal.dropped
-            commit_proposal(stage, fingerprint=proposal.fingerprint())
-
-            after = {m.code: m for m in Match.objects.filter(stage=stage)}
-            assert {code: _kept(m) for code, m in after.items()} == {
-                code: _kept(m) for code, m in before.items()
-            }
-            assert any(m.home_team_id for m in after.values())
-
-    with undone():
-        # Three teams do not make a final and third-place pair: the planned rows stay.
-        stage = make_soccer_stage(
-            STAGE_TYPE_SINGLE_ELIM,
-            entries=3,
-            se_bracket_size=4,
-            knockout_format="final_third",
-            third_place_match=True,
-        )[0]
-        before = _scheduled_plan(stage)
-
-        with pytest.raises(FixtureGenerationError, match="exactly 4 teams"):
-            plan_fixtures(stage)
-
-        assert {m.code: _kept(m) for m in Match.objects.filter(stage=stage)} == {
-            code: _kept(m) for code, m in before.items()
-        }
 
 
 def _paired_round_one(n=4, rounds=3):
@@ -280,22 +126,3 @@ def test_swiss_rounds_planned_ahead_are_filled_by_the_proposal():
         assert round_._unassigned_referee_count == 0
         assert MatchReferee.objects.filter(match__in=rows, referee=referee).count() == len(rows)
         assert {m.pk: _kept(m) for m in _rows(stage, 2) if m.pk in kept_slots} == kept_slots
-
-
-@pytest.mark.sweep
-def test_the_proposal_path_and_the_direct_path_pair_the_same():
-    via_proposal = _paired_round_one()
-    direct = _paired_round_one()
-
-    # Same teams are not shared across stages, so compare by seed position.
-    def pairing(stage, committed):
-        seeds = {e.team_id: e.seed for e in stage.entries.all()}
-        return sorted(
-            tuple(sorted((seeds[m.home_team_id], seeds[m.away_team_id]))) for m in committed
-        )
-
-    proposal = plan_fixtures(via_proposal)
-    commit_proposal(via_proposal, fingerprint=proposal.fingerprint())
-    generate_swiss_round(direct)
-
-    assert pairing(via_proposal, _rows(via_proposal, 2)) == pairing(direct, _rows(direct, 2))

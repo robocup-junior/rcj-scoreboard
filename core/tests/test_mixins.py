@@ -111,9 +111,9 @@ def test_the_mixins_decide_access_and_keep_a_private_slug_hidden(django_assert_n
     assert private_response.content == missing_response.content
 
     host = make_caller("host", private)
-    # Tournament lookup, the caller's links (read once per GET), visibility, region-admin check,
-    # membership check.
-    with django_assert_num_queries(5):
+    # Tournament lookup (cached across ensure_visible + dispatch), caller's links, visibility,
+    # region-admin check, membership check.
+    with django_assert_num_queries(4):
         assert _call(CapProbe, private.slug, host).status_code == 200
-    with django_assert_num_queries(2), pytest.raises(SignInRequired):
+    with django_assert_num_queries(1), pytest.raises(SignInRequired):
         _call(PublicProbe, tournaments[True].slug, AnonymousUser())

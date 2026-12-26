@@ -127,12 +127,9 @@ class Loaded:
 
 def unique_name(name: str, taken: set[str]) -> str:
     """``name``, or ``name (2)``, ``name (3)`` ... when ``taken`` (lower case) already has it."""
-    limit = RescueTileDesign._meta.get_field("name").max_length
-    found, n = name, 1
-    while found.lower() in taken:
-        n += 1
-        found = f"{name[: limit - 6]} ({n})"
-    return found
+    from core.web.library_copy import free_name
+
+    return free_name(taken, name, RescueTileDesign._meta.get_field("name").max_length)
 
 
 @transaction.atomic
@@ -171,12 +168,13 @@ def load_bundled() -> Loaded:
         row.bundled_version = entry["version"]
         row.bundled_hash = content_hash(fields)
         if row.pk is None:
-            _ensure_rule_sets(data["rule_sets"])
             row.labels = list(data["rule_sets"])
             result.added += 1
         else:
             result.updated += 1
         row.save()
+    if result.added:
+        _ensure_rule_sets(data["rule_sets"])
     return result
 
 

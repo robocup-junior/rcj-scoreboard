@@ -181,41 +181,10 @@
   }
 
   function renderBlock(block, bi) {
-    const node = blockTemplate.content.firstElementChild.cloneNode(true);
-    linkLabels(node);
-
-    const titleInput = node.querySelector("[data-block-title]");
-    titleInput.value = block.title;
-    titleInput.addEventListener("input", () => { block.title = titleInput.value; });
-
-    const weightInput = node.querySelector("[data-block-weight]");
-    weightInput.value = block.weight;
-    weightInput.addEventListener("input", () => {
-      const v = parseFloat(weightInput.value);
-      block.weight = Number.isFinite(v) ? v : 1;
-    });
-
-    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(blocks, bi, -1));
-    node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(blocks, bi, 1));
-    node.querySelector("[data-remove-block]").addEventListener("click", () => {
-      rcj.dialog
-        .confirm({ title: "Remove this block?", body: "Remove this block, all its rubric questions and the reviewer assignments for it? Scores already given for it stop counting.", action: "Remove", danger: true })
-        .then((ok) => {
-          if (!ok) return;
-          blocks.splice(bi, 1);
-          render();
-        });
-    });
-
-    const questionsListEl = node.querySelector("[data-questions-list]");
-    block.questions.forEach((question, qi) => renderQuestion(block, question, qi, questionsListEl));
-
-    node.querySelector("[data-add-question]").addEventListener("click", () => {
-      block.questions.push(newQuestion());
-      render();
-    });
-
-    blocksListEl.appendChild(node);
+    window.BuilderCommon.renderBlockCard({
+      blockTemplate, blocksListEl, blocks, render, renderQuestion, newQuestion,
+      removeBody: "Remove this block, all its rubric questions and the reviewer assignments for it? Scores already given for it stop counting.",
+    }, block, bi);
   }
 
   function render() {

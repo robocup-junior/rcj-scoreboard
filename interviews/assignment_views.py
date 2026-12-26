@@ -9,8 +9,8 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
-from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
+from core.mixins import TournamentLockedPostMixin
 from documents.conflicts import conflict_reasons
 from interviews.assign import apply_proposal, build_proposal, interviewer_users
 from interviews.forms import AssignForm

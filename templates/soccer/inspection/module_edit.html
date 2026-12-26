@@ -22,21 +22,7 @@
   {% card title="General" %}
     <p class="card-intro">A module keeps its robot when you change its MAC, team or label.</p>
     <div class="d-flex flex-wrap gap-3 align-items-end">
-      <div>
-        <label class="form-label" for="{{ form.mac_address.id_for_label }}">MAC address</label>
-        {% if form.mac_address.errors %}{{ form.mac_address|render_with_error_aria }}{% else %}{{ form.mac_address }}{% endif %}
-        {% include "soccer/inspection/_module_field_errors.html" with field=form.mac_address %}
-      </div>
-      <div>
-        <label class="form-label" for="{{ form.team.id_for_label }}">Team</label>
-        {{ form.team }}
-        {% include "soccer/inspection/_module_field_errors.html" with field=form.team %}
-      </div>
-      <div>
-        <label class="form-label" for="{{ form.label.id_for_label }}">Label or robot number</label>
-        {{ form.label }}
-        {% include "soccer/inspection/_module_field_errors.html" with field=form.label %}
-      </div>
+      {% include "soccer/inspection/_module_fields.html" %}
     </div>
   {% endcard %}
   <div class="d-flex flex-wrap gap-2 align-items-center mt-3">

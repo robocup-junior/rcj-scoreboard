@@ -1,32 +1,29 @@
-"""Fields -> Field types (LF-01): one list of the tournament's field types to rename, add and
-delete, laid out like the Calendar item categories page (AUD-2). Anyone who sees the Fields page
-reads it; the people who manage fields change it. The built-in types (Soccer 1v1, Soccer 2v2, Line,
-Maze: ``field_types.BUILT_IN``) keep their name and are never deleted. A type in use is deleted
-only through the red confirmation, which says how many fields and leagues use it and where they
-go."""
+"""Fields -> Field types (LF-01): editable list and reassign-on-delete confirmation."""
 
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.html import format_html
 from django.views.generic import TemplateView
 
 from core.fields import types as field_types
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import FieldType
 from core.roles import Cap
+from core.web.crud import ReassignDeleteView
 
 
 class _TypesAccess(CapabilityRequiredMixin):
     required_caps = Cap.TOURNAMENT_FIELDS_MANAGE
 
 
-class FieldTypesView(_TypesAccess, TemplateView):
+class FieldTypesView(TournamentLockedPostMixin, _TypesAccess, TemplateView):
     template_name = "field/types.html"
 
     def rows(self):
-        """The built-in types first, by group (Soccer 1v1, Soccer 2v2, Other; Line, Maze), then
-        the tournament's own, by group. "Other" has no stored row (``t`` is None)."""
         types = field_types.types_of(self.tournament)
+        usage = field_types.usage_by_row(self.tournament)
+        empty = field_types.Use(0, 0)
         seed = [code for code, _n, _g in field_types.SEED]
         built = sorted(
             (t for t in types if t.code in field_types.BUILT_IN), key=lambda t: seed.index(t.code)
@@ -36,15 +33,19 @@ class FieldTypesView(_TypesAccess, TemplateView):
             (t for t in types if t.code not in field_types.BUILT_IN),
             key=lambda t: (groups.index(t.group), t.order, t.name.casefold()),
         )
-        other = {"t": None, "use": field_types.Use(0, 0), "built_in": True}
         rows = [
-            {"t": t, "use": field_types.use_of(t) if t.pk else field_types.Use(0, 0)} for t in built
+            {
+                "t": t,
+                "use": usage.get((t.group, t.code), empty) if t.pk else empty,
+                "built_in": True,
+            }
+            for t in built
         ]
-        for row in rows:
-            row["built_in"] = True
         soccer = sum(1 for r in rows if r["t"].group == field_types.SOCCER)
-        rows.insert(soccer, other)
-        return rows + [{"t": t, "use": field_types.use_of(t), "built_in": False} for t in own]
+        rows.insert(soccer, {"t": None, "use": empty, "built_in": True})
+        return rows + [
+            {"t": t, "use": usage.get((t.group, t.code), empty), "built_in": False} for t in own
+        ]
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -58,11 +59,9 @@ class FieldTypesView(_TypesAccess, TemplateView):
         )
         return ctx
 
-    def post(self, request, *args, **kwargs):
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
+    def locked_post(self, request, *args, **kwargs):
         post = request.POST
-        field_types.ensure(self.tournament)  # a write: only this POST stores a missing seed
+        field_types.ensure(self.tournament)
         changed = 0
         try:
             with transaction.atomic():
@@ -89,49 +88,48 @@ class FieldTypesView(_TypesAccess, TemplateView):
         return redirect("tournament:field_types", slug=self.tournament.slug)
 
 
-class FieldTypeDeleteView(_TypesAccess, TemplateView):
-    """The red confirmation: an unused type goes at once; one in use asks where its fields and
-    leagues go."""
+class FieldTypeDeleteView(_TypesAccess, ReassignDeleteView):
+    page_title = "Field types"
+    tournament_heading = "Field types"
+    list_url_name = "tournament:field_types"
+    error_cls = field_types.FieldTypeError
 
-    template_name = "field/type_delete.html"
-
-    def get_object(self):
+    def get_item(self):
         return get_object_or_404(FieldType, pk=self.kwargs["pk"], tournament=self.tournament)
 
     def get(self, request, *args, **kwargs):
-        row = self.get_object()
-        if row.code in field_types.BUILT_IN:  # its POST is refused too (delete_type)
+        row = self.get_item()
+        if row.code in field_types.BUILT_IN:
             messages.error(request, f"{row.name} is built in and cannot be deleted.")
             return redirect("tournament:field_types", slug=self.tournament.slug)
         return super().get(request, *args, **kwargs)
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        row = self.get_object()
-        ctx.update(
-            type=row,
-            use=field_types.use_of(row),
-            others=field_types.move_targets(row),
-            error=kwargs.get("error", ""),
+    def confirm_context(self, item):
+        use = field_types.use_of(item)
+        lead = (
+            format_html(
+                "<strong>{}</strong> use this type. Choose where {}: they are changed to that type, "
+                "nothing else about them changes.",
+                use.sentence(),
+                "it goes" if use.total == 1 else "they go",
+            )
+            if use
+            else "No field or league uses this type."
         )
-        return ctx
+        warning = (
+            "The type goes for good. Fields and leagues that used it move to the type you choose"
+            + (" (they are listed in the activity log)." if use else ".")
+        )
+        return {
+            "confirm_heading": f"Delete the field type {item.name}",
+            "lead_html": lead,
+            "warning_text": warning,
+            "in_use": bool(use),
+            "move_choices": field_types.move_targets(item),
+        }
 
-    def post(self, request, *args, **kwargs):
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
-        row = self.get_object()
-        move_to = request.POST.get("move_to") or None
-        try:
-            moved = field_types.delete_type(row, move_to=move_to)
-        except field_types.FieldTypeError as exc:
-            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
-        messages.success(
-            request,
-            f"Deleted the field type {row.name}"
-            + (
-                f"; moved {moved} to {dict(field_types.label_map(self.tournament)).get(move_to, move_to)}."
-                if moved
-                else "."
-            ),
-        )
-        return redirect("tournament:field_types", slug=self.tournament.slug)
+    def perform_delete(self, item, move_to):
+        moved = field_types.delete_type(item, move_to=move_to)
+        dest = dict(field_types.label_map(self.tournament)).get(move_to, move_to)
+        suffix = f"; moved {moved} to {dest}." if moved else "."
+        return moved, f"Deleted the field type {item.name}{suffix}"

@@ -1,3 +1,127 @@
+// The rule graph editor's canvas height (templates/rule_graph/editor.html). The canvas is as wide as the card, like
+// every card of the page; the browser's own bottom-right resize handle (vertical only, rule_graph.css) sets its
+// inline height. "Default size" [data-rg-size-reset] puts the height back. The height is kept for this browser and
+// put back on load; a canvas that starts big (data-rg-start-full: a league's whole graph) starts tall.
+// shortcut: kept in localStorage, not per account like the calendar grid: a library rule set has no
+// tournament to keep a preference under. Upgrade if the size must follow the user across browsers.
+(function () {
+  "use strict";
+  var canvas = document.querySelector("[data-rg-canvas]");
+  if (!canvas) return;
+  var KEY = "rcj:rule-graph:size:2";
+  var reset = document.querySelector("[data-rg-size-reset]");
+  var last = "";
+
+  function tall() {
+    return Math.max(480, Math.round(window.innerHeight * 0.8)) + "px";
+  }
+
+  function remember() {
+    last = canvas.style.height;
+    try {
+      var h = parseInt(canvas.style.height, 10) || null;
+      if (!h) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, JSON.stringify({ h: h }));
+    } catch (e) { /* the size just is not remembered */ }
+  }
+
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* no stored size: the default one */ }
+  if (saved && saved.h) canvas.style.height = saved.h + "px";
+  else if (canvas.hasAttribute("data-rg-start-full")) canvas.style.height = tall();
+  last = canvas.style.height;
+
+  if (window.ResizeObserver) {
+    var timer;
+    var first = true;
+    new ResizeObserver(function () {
+      if (first) { first = false; return; } // the page load is not a drag
+      clearTimeout(timer);
+      timer = setTimeout(function () { if (canvas.style.height !== last) remember(); }, 300);
+    }).observe(canvas);
+  }
+
+  if (reset) reset.addEventListener("click", function () {
+    canvas.style.height = canvas.hasAttribute("data-rg-start-full") ? tall() : "";
+    canvas.style.width = "";
+    localStorage.removeItem(KEY);
+    last = canvas.style.height;
+    if (window.rcjToast) window.rcjToast("Editor size reset to the default", { level: "success" });
+  });
+})();
+
+// The kinds of link and how a port shows them (templates/rule_graph/editor.html). A link is one of the kinds the
+// server lists in RuleGraph.palette.linkTypes: Number, Yes / no, Numbers per row, Yes / no per row, Judges' scores;
+// each has one color. A port shows the kinds it can still take (an input) or give (an output), one part per kind
+// (the server works them out, RuleGraph.state.ports[node][i].kinds); once it has links it shows the kinds of its
+// links. What it adds on RuleGraph:
+//   RuleGraph.kinds.info(kind)       {label, color} of a kind
+//   RuleGraph.kinds.linkKind(link)   the kind a link carries: its type, per row when it comes out of a column
+//   RuleGraph.kinds.dot(kinds, many, solid)  the .rg-dot element of a port: a round dot (a tall slot when many), split
+//                                    into one band per kind, a ring when hollow and filled when solid
+//   RuleGraph.kinds.words(kinds, join)  "number or numbers per row"
+(function () {
+  "use strict";
+  var RG = window.RuleGraph;
+  if (!RG) return;
+
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var W = 11; // the dot's width in px; a slot is SLOT_H tall
+  var DOT_H = 11;
+  var SLOT_H = 20;
+  var RING = 2.5;
+  var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
+
+  function info(kind) {
+    return linkTypes[kind] || { label: kind, color: "#6b6361" };
+  }
+
+  function carriesRows(end) {
+    return RG.state.rowNodes.indexOf(end.node) !== -1 ||
+      (RG.state.ports[end.node] || []).some(function (p) { return p.id === end.port && p.shape === "row"; });
+  }
+
+  function linkKind(link) {
+    if (link.type === "scores") return "scores";
+    return carriesRows(link.from) ? link.type + "_rows" : link.type;
+  }
+
+  function words(kinds, join) {
+    return kinds.map(function (kind) { return info(kind).label.toLowerCase(); }).join(join || " or ");
+  }
+
+  var el = window.rcj.svg;
+
+  // The ring or the solid shape, whole; each band shows its part of it.
+  function shape(height, color, solid) {
+    var half = RING / 2;
+    var path = el("rect", {
+      x: half, y: half, width: W - RING, height: height - RING, rx: height === DOT_H ? (W - RING) / 2 : 4.75,
+      "stroke-width": RING, stroke: color,
+    });
+    path.style.fill = solid ? color : "var(--surface)";
+    return path;
+  }
+
+  function dot(kinds, many, solid) {
+    var height = many ? SLOT_H : DOT_H;
+    var box = document.createElement("span");
+    box.className = "rg-dot";
+    var svg = el("svg", { width: W, height: height, viewBox: "0 0 " + W + " " + height, "aria-hidden": "true" });
+    var band = height / kinds.length;
+    kinds.forEach(function (kind, i) {
+      // A nested <svg> clips to its own box: one band of the shape.
+      var part = el("svg", { x: 0, y: i * band, width: W, height: band, viewBox: "0 " + i * band + " " + W + " " + band });
+      part.appendChild(shape(height, info(kind).color, solid));
+      svg.appendChild(part);
+    });
+    box.appendChild(svg);
+    return box;
+  }
+
+  RG.kinds = { info: info, linkKind: linkKind, dot: dot, words: words };
+})();
+
 // The rule graph editor's viewport (templates/rescue/rule_set_editor.html). The canvas is a window onto
 // the graph: it never scrolls. Everything is drawn in one content layer that is moved and scaled with a
 // CSS transform, so a point of the graph (x, y) is at  box + (view.x, view.y) + zoom * (x, y).  Loaded

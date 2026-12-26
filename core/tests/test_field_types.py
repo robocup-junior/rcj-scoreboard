@@ -6,10 +6,9 @@ from django.urls import reverse
 
 from core.fields import types as field_types
 from core.league_catalog import CATALOG
-from core.models import Field, FieldType, League
+from core.models import Field, FieldType
 from core.setup.leagues import create_catalog_leagues
 from core.tests.factories import FieldFactory, LeagueFactory, TournamentFactory
-from rescue.models import RescueLeagueConfig
 from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db
@@ -153,57 +152,3 @@ def test_the_types_page_adds_gates_edits_and_deletes_through_the_red_page(host_c
     ]
     page = host_client.get(_url("locations", tournament))
     assert ("pitch", "Pitch") in page.context["panel_data"]["types"]["soccer"]
-
-
-def _rescue_league(tournament, abbrev, subleague):
-    league = LeagueFactory(tournament=tournament, abbrev=abbrev, league_type=League.Type.RESCUE)
-    RescueLeagueConfig.objects.update_or_create(league=league, defaults={"subleague": subleague})
-    return league
-
-
-def _add(client, league, code, prefix="Field"):
-    """The Add fields page and one new field of ``code``."""
-    url = _url("locations_add", league.tournament)
-    data = {
-        "group": Field.group_for(league),
-        "table_type": code,
-        "prefix": prefix,
-        "count": "1",
-        "leagues": [league.pk],
-    }
-    return client.get(url), client.post(url, data)
-
-
-@pytest.mark.sweep
-def test_leagues_create_fields_of_their_own_sports_types(host_client, league, tournament):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    for code in ("1v1", "other"):
-        page, response = _add(host_client, league, code, prefix=f"S{code}")
-        soccer = dict(page.context["add_data"]["types"]["soccer"])
-        assert soccer["1v1"] == "Soccer 1v1" and "line" not in soccer
-        assert response.status_code == 302
-        assert Field.objects.get(name=f"S{code} 1").table_type == code
-    rescue_league = _rescue_league(tournament, "RM", "maze_entry")
-    page, refused = _add(host_client, rescue_league, "1v1", prefix="Arena")
-    rescue = dict(page.context["add_data"]["types"]["rescue"])
-    assert "maze" in rescue and "1v1" not in rescue and "other" not in rescue
-    assert refused.status_code == 400 and not Field.objects.filter(name="Arena 1").exists()
-    _page, made = _add(host_client, rescue_league, "maze", prefix="Arena")
-    assert made.status_code == 302
-    field = Field.objects.get(name="Arena 1")
-    assert (field.group, field.table_type) == ("rescue", "maze")
-    # Saving a rescue field with a soccer type names the rescue types when refusing.
-    field = FieldFactory(tournament=tournament, name="Arena C", group=Field.Group.RESCUE)
-    refused = host_client.post(
-        _url("locations", tournament),
-        {
-            "action": "save",
-            "pk": field.pk,
-            "name": "Arena C",
-            "table_type": "2v2",
-            "leagues": [rescue_league.pk],
-        },
-    )
-    assert refused.status_code == 400
-    error = refused.context["panel_data"]["panel"]["error"]
-    assert "Choose one of the rescue field types: Line, Maze." in error

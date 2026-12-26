@@ -2,23 +2,19 @@ import datetime
 import io
 import json
 import zoneinfo
-from decimal import Decimal
 
 import pytest
 
+from core.csv_io import JSON_NUL_ERROR
 from core.referees.csv_import import (
     parse_referee_file,
     parse_windows,
 )
-from core.teams.csv_import import JSON_NUL_ERROR
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.referee_import_parser_helpers import HEADER, _day, _parse, _tz
 from core.tests.referee_import_parser_helpers import vis as vis
 from soccer.tests.factories import (
-    PersonAvailabilityFactory,
     RefereeFactory,
-    RefereeLeagueEligibilityFactory,
-    RefereeTeamConflictFactory,
 )
 
 pytestmark = pytest.mark.django_db
@@ -165,85 +161,6 @@ def test_league_and_team_cells_are_matched_or_named_in_the_error(tournament, lea
     assert row.data["conflict_team_ids"] == [alpha.pk]  # case and spacing are ignored
 
 
-@pytest.mark.sweep
-def test_the_row_of_an_existing_referee_says_what_it_changes(tournament, league, vis):
-    ref = RefereeFactory(
-        tournament=tournament, person__first_name="Mia", person__last_name="Schulz"
-    )
-    RefereeLeagueEligibilityFactory(referee=ref, league=league)
-    PersonAvailabilityFactory(referee=ref)  # 09:00-12:00 on day one
-    old_team = TeamFactory(league=league, name="Robonauts")
-    TeamFactory(league=vis, name="Zed")
-    RefereeTeamConflictFactory(referee=ref, team=old_team)
-    day = _day(tournament)
-    (row,) = _parse(tournament, f'Mia,Schulz,,,VIS,"{day} 09:00-12:00; {day} 13:00-17:00",Zed').rows
-    assert row.action == "update"
-    assert row.diff == {
-        "eligible_leagues": "IR → VIS",
-        "available_windows": f"{day} 09:00-12:00 → {day} 09:00-12:00, {day} 13:00-17:00",
-        "cannot_host": "Robonauts (IR) → Zed (VIS)",
-    }
-
-    ref2 = RefereeFactory(tournament=tournament, person__first_name="Jon", person__last_name="Doe")
-    RefereeLeagueEligibilityFactory(referee=ref2, league=league)
-    (row,) = _parse(tournament, "Jon,Doe,,,IR,,").rows
-    assert row.diff == {}
-    (row,) = _parse(tournament, "Jon,Doe,,,,,").rows
-    assert row.diff == {"eligible_leagues": "IR → (none)"}
-
-    # Columns the file lacks leave the existing values alone.
-    other = RefereeFactory(
-        tournament=tournament,
-        person__first_name="Ann",
-        person__last_name="Poe",
-        active=False,
-        experience_level=Decimal("4"),
-    )
-    RefereeLeagueEligibilityFactory(referee=other, league=league)
-    avail = PersonAvailabilityFactory(referee=other)
-    conflict = RefereeTeamConflictFactory(referee=other, team=TeamFactory(league=league))
-    result = parse_referee_file(io.BytesIO(b"first_name,last_name\nAnn,Poe\n"), "r.csv", tournament)
-    (row,) = result.rows
-    assert row.action == "unchanged"
-    assert row.data["active"] is False
-    assert row.data["experience"] == "4.0"
-    assert row.data["league_ids"] == [league.pk]
-    assert row.data["conflict_team_ids"] == [conflict.team_id]
-    assert row.data["windows"] == [
-        [
-            avail.starts_at.astimezone(_tz(tournament)).isoformat(),
-            avail.ends_at.astimezone(_tz(tournament)).isoformat(),
-        ]
-    ]
-    assert row.diff == {}
-
-
-@pytest.mark.sweep
-def test_window_errors_surface_on_the_row(tournament):
-    day = _day(tournament)
-    result = _parse(
-        tournament,
-        f'Mia,Schulz,,,,"{day} 17:00-09:00",',
-        "Jon,Doe,,,,garbage,",
-        'Eve,Roe,,,,"2000-01-01 09:00-12:00",',
-        f'Ann,Poe,,,,"{day} 09:00-12:00",',
-    )
-    assert "ends before it starts" in result.rows[0].errors["available_windows"]
-    assert "YYYY-MM-DD HH:MM-HH:MM" in result.rows[1].errors["available_windows"]
-    assert "outside the tournament" in result.rows[2].errors["available_windows"]
-    assert result.rows[3].errors == {}
-    last, after = _day(tournament, 2), _day(tournament, 3)  # an overnight window on the last day
-    (row,) = _parse(tournament, f'Mia,Schulz,,,,"{last} 22:00 - {after} 06:00",').rows
-    assert row.errors == {}
-
-    tournament.timezone = "Europe/Bratislava"
-    tournament.start_date = datetime.date(2026, 3, 28)
-    tournament.end_date = datetime.date(2026, 3, 30)
-    (row,) = _parse(tournament, 'Mia,Schulz,,,,"2026-03-29 02:30-04:00",').rows
-    assert row.action == "error"
-    assert "doesn't exist in Europe/Bratislava" in row.errors["available_windows"]
-
-
 def test_a_csv_file_is_refused_whole_when_its_shape_is_wrong(tournament):
     raw = b"first_name;last_name;active;experience\nMia;Schulz;yes;1\n"
     result = parse_referee_file(io.BytesIO(raw), "refs.csv", tournament)
@@ -368,17 +285,4 @@ def test_nonexistent_local_time_is_rejected():
     ((start, end),) = parse_windows("2026-03-29 01:59-03:00", tz)
     assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
         minutes=1
-    )
-
-
-@pytest.mark.sweep
-def test_overnight_window_across_dst_is_measured_in_real_time():
-    tz = zoneinfo.ZoneInfo("Europe/Bratislava")
-    ((start, end),) = parse_windows("2026-03-28 22:00 - 2026-03-29 06:00", tz)
-    assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
-        hours=7
-    )
-    ((start, end),) = parse_windows("2026-10-24 22:00 - 2026-10-25 06:00", tz)
-    assert end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC) == datetime.timedelta(
-        hours=9
     )

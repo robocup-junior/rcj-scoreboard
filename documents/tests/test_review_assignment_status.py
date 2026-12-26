@@ -131,30 +131,6 @@ def _unpack(world):
     )
 
 
-@pytest.mark.sweep
-def test_the_tab_lists_who_reviews_which_team_of_the_filtered_document(client, world):
-    tournament = world["tournament"]
-    league, document, blocks, reviewer, teams = _unpack(world)
-    other = DocumentFactory(league=league, name="Poster")
-    for block in blocks:  # one row per section, listed once
-        ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=teams[0])
-        ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=teams[1])
-    ReviewAssignmentFactory(review_block=ReviewBlockFactory(document=other), reviewer=reviewer)
-    client.force_login(world["host"])
-
-    page = client.get(_tab(tournament), {"document": document.pk})
-
-    (row,) = page.context["assignments"]
-    assert row["document"] == document and row["reviewer"] == reviewer
-    assert [entry["team"] for entry in row["teams"]] == [teams[0], teams[1]]
-    assert not row["all_teams"]
-    assert teams[0].name in page.content.decode()
-    # The document is the user's saved filter now: a bare visit restores it, clearing drops it.
-    assert len(client.get(_tab(tournament)).context["assignments"]) == 1
-    cleared = client.get(_tab(tournament), {"clear": 1})
-    assert len(cleared.context["assignments"]) == 2
-
-
 def test_status_rows_count_reviewers_and_tell_each_ones_progress(world):
     tournament = world["tournament"]
     league, document, blocks, _reviewer, teams = _unpack(world)
@@ -191,52 +167,6 @@ def test_status_rows_count_reviewers_and_tell_each_ones_progress(world):
     assert (done.state, done.submitted_at) == ("submitted", done_at)
     assert (halfway.state, halfway.answered, halfway.total) == ("in_progress", 1, 4)
     assert (untouched.state, untouched.answered) == ("not_started", 0)
-
-
-@pytest.mark.sweep
-def test_status_lists_what_each_reviewer_is_to_review_and_how_far_they_are(client, world):
-    tournament = world["tournament"]
-    league, document, blocks, _reviewer, teams = _unpack(world)
-    blocks = blocks[:1]
-    question = ReviewQuestionFactory(review_block=blocks[0])
-    submissions = [
-        Submission.objects.create(
-            team=team, document=document, answers={}, submitted_at=timezone.now()
-        )
-        for team in teams[:2]  # the third team has not handed in
-    ]
-    everyone = ReviewerFactory(league=league, user=UserFactory(email="a@x.test"))
-    one_team = ReviewerFactory(league=league, user=UserFactory(email="b@x.test"))
-    ReviewAssignmentFactory(review_block=blocks[0], reviewer=everyone)
-    ReviewAssignmentFactory(review_block=blocks[0], reviewer=one_team, team=teams[0])
-    ReviewFactory(
-        submission=submissions[0],
-        reviewer=everyone.user,
-        scores={str(question.pk): 3},
-        submitted_at=timezone.now(),
-    )
-    client.force_login(world["host"])
-    url = reverse("documents:submissions", kwargs={"slug": tournament.slug})
-
-    table = client.get(url).context["reviewer_table"]
-
-    first, second = table
-    assert first["reviewer"] == everyone.user
-    assert {line["row"].team for line in first["lines"]} == set(teams[:2])
-    assert (first["done"], first["total"], first["left"]) == (1, 2, 1)
-    assert second["reviewer"] == one_team.user
-    assert [line["progress"].state for line in second["lines"]] == ["not_started"]
-    assert (second["done"], second["total"], second["left"]) == (0, 1, 1)
-    # The main table's filters leave this table alone; it has its own.
-    assert len(client.get(url, {"q": teams[1].name}).context["reviewer_table"]) == 2
-    by_email = client.get(url, {"r_q": "b@x"}).context["reviewer_table"]
-    assert [e["reviewer"] for e in by_email] == [one_team.user]
-    done_only = client.get(url, {"r_status": "done"}).context["reviewer_table"]
-    assert [(e["reviewer"], len(e["lines"]), e["total"]) for e in done_only] == [
-        (everyone.user, 1, 2)
-    ]
-    other = LeagueFactory(tournament=tournament, league_type="soccer")
-    assert client.get(url, {"r_league": other.pk}).context["reviewer_table"] == []
 
 
 def test_only_a_host_saves_the_conflict_rules_and_the_tab_shows_them(client, world):

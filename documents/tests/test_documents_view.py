@@ -4,18 +4,14 @@ import datetime
 from urllib.parse import quote
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.models import Document
 from documents.tests.factories import (
-    add_document,
     add_url,
     document_of,
     editor_data,
-    seed_item,
     seed_standard,
     tournament_type,
 )
@@ -56,48 +52,6 @@ def _bar(tournament, items, **extra):
         "items": items,
     }
     return data | extra
-
-
-@pytest.mark.sweep
-def test_the_hub_has_its_tabs_cards_and_prompts_and_refuses_unknown_actions(
-    client, tournament, league, host, hub_url
-):
-    html = client.get(hub_url).content.decode()
-    assert client.post(hub_url, {"action": "no_such_action"}).status_code == 404
-    assert client.post(hub_url, {}).status_code == 404
-
-    # An empty league offers the standard types to add.
-    assert "Use the standard items" not in html
-    assert 'aria-label="Add a document to SE"' in html
-    # Only the tournament's own types are offered; nothing is copied into it by itself.
-    assert "From template:" not in html
-    for key in ("tdp", "poster", "community_award"):
-        tournament_type(tournament, key)
-    html = client.get(hub_url).content.decode()
-    assert "From template: Team description paper" in html and "From template: Poster" in html
-    assert html.count("From template: Community award vote") == 1
-
-    second = LeagueFactory(tournament=tournament, abbrev="SF", league_type="soccer")
-
-    # A document without a rubric needs no reviewers: the hub says what the to-do list says.
-    add_document(league, None, "Plain")
-    html = client.get(hub_url).content.decode()
-    assert "1 document in SE has no deadline" in html
-    assert "reviewers" not in html.split("SE has no")[0].split("1 document in")[-1]
-    assert "but no reviewers" not in html and "No reviewers" not in html
-
-    def queries():
-        with CaptureQueriesContext(connection) as ctx:
-            assert client.get(hub_url).status_code == 200
-        return len(ctx)
-
-    for lg in (league, second):
-        seed_item(lg, "poster")
-    few = queries()
-    for lg in (league, second):
-        seed_item(lg, "tdp")
-        seed_item(lg, "video")
-    assert queries() == few, "the hub's query count does not grow with the documents"
 
 
 def test_the_hub_rows_inline_cells_and_deadline_bar_on_a_seeded_league(

@@ -367,6 +367,18 @@ def role_tiles(doc: dict, role: str) -> list[tuple[int, int, int]]:
 #: The type every map holds and that cannot be deleted: the floor change (``attrs.to`` the target
 #: floor; the same x, y there is its partner). The Maze start is a library type with a role (D86).
 FLOOR_CHANGE = "floor_change"
+
+
+def floor_links(doc: dict) -> dict[tuple[int, int, int], int]:
+    """``{(x, y, z): floor}``: every tile that changes floor and the floor it leads to, the stored
+    floor changes and their derived partners (a stored one wins over a partner)."""
+    own = {tuple(e["tile"]): e["attrs"]["to"] for e in doc["elements"] if e["type"] == FLOOR_CHANGE}
+    links = dict(own)
+    for (x, y, z), to in own.items():
+        links.setdefault((x, y, to), z)
+    return links
+
+
 BUILTIN_TYPES: dict[str, dict] = {
     FLOOR_CHANGE: validate_type(
         {

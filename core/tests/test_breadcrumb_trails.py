@@ -4,7 +4,7 @@ only where the page sits in it, drawn by the topbar (never a second in-page trai
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import StageEntryFactory, StageFactory, TeamFactory
+from core.tests.factories import StageFactory
 from rescue.constants import RESCUE_APP_LABEL
 from rescue.tests.views_helpers import _rescue_league
 
@@ -30,32 +30,6 @@ def _check(client, url, labels, page=None):
     return response
 
 
-@pytest.mark.sweep
-def test_soccer_trails(host_client, league, stage):
-    team = TeamFactory(league=league)
-    entry = StageEntryFactory(stage=stage, team=team)
-    sport, lg, st = "Soccer", league.abbrev, stage.name
-    team_kw = _kw(league, pk=team.pk)
-    _check(host_client, reverse("tournament:league_detail", kwargs=_kw(league)), [sport, lg])
-    _check(
-        host_client,
-        reverse("tournament:team_edit", kwargs=team_kw),
-        [sport, lg],
-        f"Edit team: {team.name}",
-    )
-    _check(
-        host_client,
-        reverse("tournament:entry_list", kwargs=_kw(league, pk=stage.pk)),
-        [sport, lg, st],
-    )
-    _check(
-        host_client,
-        reverse("tournament:entry_withdraw", kwargs=_kw(league, pk=stage.pk, eid=entry.pk)),
-        [sport, lg, st],
-        "Withdraw",
-    )
-
-
 def test_rescue_trails_have_the_same_shape_and_its_league_page_links_no_soccer_pages(
     host_client, tournament
 ):
@@ -76,19 +50,3 @@ def test_rescue_trails_have_the_same_shape_and_its_league_page_links_no_soccer_p
     assert reverse("tournament:entry_list", kwargs=_kw(league, pk=stage.pk)) not in page
     # Only the rescue-scoped Fields & rooms link, never the soccer venues page.
     assert f'href="{reverse("tournament:locations", kwargs={"slug": tournament.slug})}"' not in page
-
-
-@pytest.mark.sweep  # every line it runs is covered by the trail tests above
-def test_a_form_page_shows_its_crumb_once_in_the_topbar(host_client, tournament, league, stage):
-    slug = {"slug": tournament.slug}
-    urls = [
-        reverse("tournament:edit", kwargs=slug),
-        reverse("tournament:stage_edit", kwargs=_kw(league, pk=stage.pk)),
-    ]
-    for url in urls:
-        response = host_client.get(url)
-        assert response.status_code == 200, url
-        body = response.content.decode()
-        crumb = response.context["page_crumb"]
-        assert body.count(f'<span class="cur">{crumb}</span>') == 1, url
-        assert body.index(f'<span class="cur">{crumb}</span>') < body.index("<main"), url

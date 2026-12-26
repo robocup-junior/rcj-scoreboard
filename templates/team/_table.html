@@ -1,0 +1,64 @@
+{% load form_extras team_tags %}
+<div class="table-wrap">
+<table class="table table-sm align-middle{% if table_mb0 %} mb-0{% endif %} stack">
+  <thead>
+    <tr>
+      <th scope="col">Name</th>
+      <th scope="col" class="text-end">Start #</th>
+      <th scope="col" class="text-end">Seed</th>
+      {% if "teams.affiliation.view" in table_caps %}<th scope="col">School / region</th>{% endif %}
+      {% if "teams.pii.view" in table_caps %}
+        <th scope="col">Contacts</th>
+        {% if show_members %}<th scope="col">Members</th>{% endif %}
+      {% endif %}
+      {% if show_inspection %}<th scope="col">Inspection today</th>{% endif %}
+      {% if show_actions %}<th scope="col" class="text-end">Actions</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for team in teams %}
+      <tr>
+        <td class="stack-title"><a href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">{{ team.name }}</a></td>
+        <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
+        <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
+        {% if "teams.affiliation.view" in table_caps %}<td data-label="School / region">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+        {% if "teams.pii.view" in table_caps %}
+          <td data-label="Contacts">
+            {% for contact in team.contacts.all %}
+              <div>{{ contact.get_kind_display }}: {{ contact.name }} {{ contact.email }}</div>
+            {% empty %}
+              {% if team.mentor_name %}{{ team.mentor_name }}{% endif %}
+              {% if show_members and team.mentor_email %}<br><small class="text-muted">{{ team.mentor_email }}</small>{% endif %}
+            {% endfor %}
+          </td>
+          {% if show_members %}
+            <td data-label="Members">
+              {% if team.members %}<small>{{ team.members|linebreaksbr }}</small>{% endif %}
+            </td>
+          {% endif %}
+        {% endif %}
+        {% if show_inspection %}
+          <td data-label="Inspection today">
+            {% if team.inspection_status == "ok" %}<span class="pill ok">Passed</span>
+            {% elif team.inspection_status == "failed" %}<span class="pill danger">Failed</span>
+            {% elif team.inspection_status == "conditional" %}<span class="pill warn">Conditional (open)</span>
+            {% elif team.inspection_status == "pregame" %}<span class="pill mute">Inspection before each match</span>
+            {% else %}<span class="pill mute">Not inspected</span>{% endif %}
+          </td>
+        {% endif %}
+        {% if show_actions %}
+        <td class="text-end stack-actions" data-label="">
+          <span class="row-actions row-actions-pair">
+            {% if "league.configure" in table_caps %}
+              <a class="btn btn-sm btn-outline-secondary"
+                 href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
+            {% endif %}
+            {% team_portal_actions team %}
+          </span>
+        </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>

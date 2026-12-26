@@ -29,26 +29,27 @@ def override_token(team, tournament, key):
     return snapshot_token(team, {key: stored.get(str(team.pk))})
 
 
-def overrides_for(tournament) -> dict[int, dict]:
-    """``{team id: {"total": Decimal, "reason": str}}``: totals an organizer set by hand."""
+def _decimal_overrides(tournament, store_key: str, value_field: str) -> dict[int, dict]:
     out = {}
-    for key, value in ((tournament.award_scoring or {}).get("overrides") or {}).items():
+    for key, value in ((tournament.award_scoring or {}).get(store_key) or {}).items():
         try:
-            out[int(key)] = {"total": Decimal(str(value["total"])), "reason": value["reason"]}
+            out[int(key)] = {
+                value_field: Decimal(str(value[value_field])),
+                "reason": value["reason"],
+            }
         except KeyError, ValueError, InvalidOperation, TypeError:
             continue
     return out
+
+
+def overrides_for(tournament) -> dict[int, dict]:
+    """``{team id: {"total": Decimal, "reason": str}}``: totals an organizer set by hand."""
+    return _decimal_overrides(tournament, "overrides", "total")
 
 
 def gameplay_overrides_for(tournament) -> dict[int, dict]:
     """``{team id: {"points": Decimal, "reason": str}}``: gameplay points set by hand."""
-    out = {}
-    for key, value in ((tournament.award_scoring or {}).get("gameplay_overrides") or {}).items():
-        try:
-            out[int(key)] = {"points": Decimal(str(value["points"])), "reason": value["reason"]}
-        except KeyError, ValueError, InvalidOperation, TypeError:
-            continue
-    return out
+    return _decimal_overrides(tournament, "gameplay_overrides", "points")
 
 
 def maxima_of(graph: dict) -> dict[str, Decimal]:

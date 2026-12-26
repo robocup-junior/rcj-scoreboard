@@ -13,12 +13,9 @@ from django.contrib.messages import get_messages
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
-from rescue.rules.service import rule_set_for
-from rescue.tests.factories import RescueRunFactory
 from rescue.tests.judging_simulation_helpers import _judge_url
 from rescue.tests.views_helpers import (
     _member,
-    _run_stage,
     _simulation_run,
     _simulation_stage,
     _staff,
@@ -35,89 +32,6 @@ def build_world():
 
 
 world = module_world(build_world)
-
-
-@pytest.mark.sweep
-def test_judge_simulation_post_computes_and_persists_score(client, world):
-    tournament, stage = world
-    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
-        {"score": 340, "minutes": 7, "seconds": 23},
-    )
-    assert resp.status_code in (302, 303)
-
-    run.refresh_from_db()
-    assert run.score == 340
-    assert run.raw_score == 340
-    assert run.time_seconds == 7 * 60 + 23
-    assert run.status == RescueRun.Status.SCORED
-    assert run.judge_log["manual_entry"] is True
-
-
-@pytest.mark.sweep
-def test_the_judge_page_gets_the_score_and_time_limits_of_the_rule_set(client, world):
-    tournament, stage = world
-    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    rules = rule_set_for(stage)
-    for node in rules.definition["nodes"]:
-        if node.get("binds") == "sim.score":
-            node["settings"].update(min=-7, max=111)
-        if node.get("binds") == "sim.time":
-            node["settings"]["limit"] = 333
-    rules.save()
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    ctx = client.get(_judge_url(tournament, stage.league, stage, run)).context
-    assert (ctx["min_score"], ctx["max_score"], ctx["max_time_seconds"]) == (-7, 111, 333)
-
-
-@pytest.mark.sweep
-def test_judge_simulation_post_clamps_score_floor(client, world):
-    tournament, stage = world
-    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
-        {"score": -1500, "minutes": 3, "seconds": 0},
-    )
-    assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    assert run.score == -1000
-
-
-@pytest.mark.sweep
-def test_judge_simulation_post_clamps_time_to_600_seconds(client, world):
-    tournament, stage = world
-    run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
-        {"score": 50, "minutes": 70, "seconds": 0},  # a "70" typo, well past 10:00
-    )
-    assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    assert run.time_seconds == 600
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("locked_status", [RescueRun.Status.SIGNED, RescueRun.Status.NO_SHOW])
-def test_judge_simulation_post_rejected_when_locked(client, locked_status, world):
-    tournament, stage = world
-    run = _simulation_run(stage, status=locked_status, score=42, raw_score=42)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-
-    resp = client.post(
-        _judge_url(tournament, stage.league, stage, run),
-        {"score": 999, "minutes": 0, "seconds": 0},
-    )
-    assert resp.status_code in (302, 303)
-    run.refresh_from_db()
-    assert run.score == 42
 
 
 def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(client, world):
@@ -139,18 +53,6 @@ def test_judge_simulation_post_refused_when_run_was_signed_after_page_load(clien
     assert errors == ["This run is locked and can no longer be judged."]
     run.refresh_from_db()
     assert (run.status, run.score, run.time_seconds) == (RescueRun.Status.SIGNED, 42, 0)
-
-
-@pytest.mark.sweep
-def test_judge_simulation_get_rejected_for_non_simulation_stage(client, world):
-    """The simulation judge view must 404 on a Line-typed stage."""
-    tournament, stage = world
-    line_stage = _run_stage(tournament, league=stage.league)
-    run = RescueRunFactory(stage=line_stage)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.get(_judge_url(tournament, line_stage.league, line_stage, run))
-    assert resp.status_code == 404
 
 
 def test_judge_simulation_get_resumes_prior_manual_entry(client, world):

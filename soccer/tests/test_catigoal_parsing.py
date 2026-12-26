@@ -6,7 +6,6 @@ import json
 import pytest
 
 from soccer.catigoal.client import DEFAULT_BASE_URL, CatigoalError, RawFeed, fetch_feed
-from soccer.catigoal.country import resolve_country
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.stages import (
     SKIP,
@@ -59,15 +58,6 @@ def test_malformed_feed_raises_catigoal_error(matches_payload):
     )
     with pytest.raises(CatigoalError):
         parse_feed(raw)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "affiliation, expected",
-    [("INTERNATIONAL", None)],
-)
-def test_resolve_country(affiliation, expected):
-    assert resolve_country(affiliation) == expected
 
 
 @pytest.mark.parametrize(

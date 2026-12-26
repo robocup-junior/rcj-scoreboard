@@ -1,0 +1,12 @@
+{% load tz %}
+{# Plain .alert (neutral): this is information, and the theme's .alert-info reads like an error under the green submitted banner. #}
+<div class="alert"{% if data_submitted %} data-submitted{% endif %}>
+  You submitted this {{ noun }} on {% timezone tournament.timezone %}{{ review.submitted_at|date:"D j M Y H:i T" }}{% endtimezone %}. A submitted {{ noun }} can no longer be changed.
+  {% if can_reopen %}
+    {% if review.reopen_requested_at %}
+      <span class="pill warn">Reopen requested</span> The organizers were told.
+    {% else %}
+      <form method="post" action="{{ ask_reopen_url }}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm">Need a change? Ask an organizer to reopen it</button></form>
+    {% endif %}
+  {% endif %}
+</div>

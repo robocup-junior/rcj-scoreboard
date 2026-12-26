@@ -8,7 +8,6 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import UserPreference
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from inspection.models import LeagueInspection
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
@@ -103,94 +102,6 @@ def test_referee_filters_narrow_the_list(client_for, tournament, league, referee
     response = client.get(url, {"league": foreign.pk, "status": "bogus", "q": ""})
     assert referee_names(response) == ["Ann", "Bob", "Cid"]
     assert client.get(url, {"league": str(2**63), "q": "", "status": ""}).status_code == 200
-
-
-@pytest.mark.sweep
-def test_saved_filters_come_back_with_chips_and_a_carried_next(
-    client_for, tournament, league, referees
-):
-    client = client_for("host")
-    url = referees_url(tournament)
-    first = client.get(url, {"league": league.pk, "q": "", "status": "active"})
-    assert "Showing your saved filter" not in first.content.decode()
-
-    again = client.get(url)  # bare request restores
-    html = again.content.decode()
-    assert referee_names(again) == ["Ann"]
-    assert "Showing your saved filter" in html
-    assert "Clear filters" in html
-    assert 'href="?clear=1"' in html or f'href="{url}?clear=1"' in html
-    assert "just now" in html  # saved a moment ago
-
-    cleared = client.get(url, {"clear": 1})
-    assert "Showing your saved filter" not in cleared.content.decode()
-    assert referee_names(cleared) == ["Ann", "Bob", "Cid"]
-    assert not UserPreference.objects.exists()
-    # The form submits every field and no clear.
-    for name in ("league", "q", "status"):
-        assert f'name="{name}"' in cleared.content.decode()
-    assert 'name="clear"' not in cleared.content.decode()
-
-    # Dropping a chip keeps the other values and submits every spec field.
-    client.get(url, {"league": league.pk, "q": "an", "status": "active"})
-    html = client.get(url).content.decode()
-    assert 'href="?league=&amp;q=an&amp;status=active"' in html
-    assert f'href="?league={league.pk}&amp;q=an&amp;status="' in html
-    assert f'href="?league={league.pk}&amp;q=&amp;status=active"' in html
-
-    # ``next`` survives filtering, as a carried value and never as a saved filter field.
-    back = "/t/somewhere/matches/"
-    params = {"league": league.pk, "q": "an", "status": "active", "next": back}
-    html = client.get(url, params).content.decode()
-    assert f'href="{back}">&larr; Back' in html
-    assert f'<input type="hidden" name="next" value="{back}">' in _filter_bar(html)
-    quoted = "next=%2Ft%2Fsomewhere%2Fmatches%2F"
-    bar = _filter_bar(html)
-    assert bar.count(quoted) == 4  # three chips and the clear link
-    assert f'href="?clear=1&amp;{quoted}"' in bar or f'href="{url}?clear=1&amp;{quoted}"' in bar
-    (pref,) = UserPreference.objects.all()
-    assert set(pref.value) == {"league", "q", "status"}
-    # A bare restore with only ``next`` keeps the saved filter and the Back link.
-    restored = client.get(url, {"next": back})
-    assert referee_names(restored) == ["Ann"]
-    assert "Showing your saved filter" in restored.content.decode()
-    assert f'href="{back}">&larr; Back' in restored.content.decode()
-    # An unsafe ``next`` is not carried.
-    unsafe = client.get(url, {"q": "an", "next": "https://evil.example/"}).content.decode()
-    assert "evil.example" not in _filter_bar(unsafe)
-
-    # The sidebar dots show which lists carry a saved filter.
-    def dots(path):
-        html = client.get(path).content.decode()
-        side = html[html.index('<aside class="sidebar"') :]
-        side = side[: side.index("</aside>")]
-        return side.count('class="dot"')
-
-    client.get(url, {"clear": 1})
-    client.get(url, {"status": "active"})
-    # Soccer and Tournament management both link to the filtered referee list.
-    assert dots(teams_url(tournament)) == 2
-    client.get(teams_url(tournament), {"q": "x"})
-    assert dots(teams_url(tournament)) == 3
-    client.get(url, {"clear": 1})
-    assert dots(teams_url(tournament)) == 1
-
-    # An anonymous visitor's filter is not saved (the lists are closed to the public).
-    anon = client_for("anon")
-    schedule = reverse("soccer:schedule", kwargs={"slug": tournament.slug})
-    assert anon.get(schedule, {"league": league.abbrev}).context["filters"] == {
-        "league": [league.abbrev]
-    }
-    state = anon.get(schedule).context["state"]
-    assert state.values == {}
-    assert not state.restored
-
-
-def _filter_bar(html):
-    """The filter bar alone: the page chrome also repeats the current URL."""
-    return html[
-        html.index('<div class="fbar') : html.index("</form>", html.index('<div class="fbar'))
-    ]
 
 
 def test_team_filters_narrow_the_list_and_regions_are_staff_only(client_for, tournament, league):

@@ -14,8 +14,10 @@ from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
+from core.mixins import TournamentLockedPostMixin
+from core.roles import Cap
+from core.web.library_copy import library_entries
 from core.web.picklists import league_filter_groups
 from core.web.saved_filters import (
     FilterSpec,
@@ -26,12 +28,12 @@ from core.web.saved_filters import (
     sport_key,
 )
 from inspection import checklists as lists
+from inspection.checklists import copy_to_tournament, library_rows, update_from_library
 from inspection.editor import ChecklistEditor
 from inspection.hub import InspectionScopeMixin, InspectionTabMixin
 from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
 from inspection.nav import CHECKLISTS_LIST, HUB_SPORTS
 from inspection.points import PointError
-from inspection.templates_lib import copy_to_tournament, library_rows, update_from_library
 
 
 class _EditLink:
@@ -121,29 +123,47 @@ class ChecklistListView(_Base, InspectionTabMixin):
             )
             shown = shown.filter(pk__in=used)
             library = library.filter(sport__in={league.league_type for league in chosen})
+        shown_checklists = list(
+            shown.select_related("source")
+            .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
+            .order_by("sport", "name")
+        )
+        all_leagues_by_cid: dict[int, list] = {}
+        active_abbrevs_by_cid: dict[int, list[str]] = {}
+        if shown_checklists:
+            for point in (
+                InspectionPoint.objects.filter(checklist_id__in=[c.pk for c in shown_checklists])
+                .select_related("league")
+                .order_by("league__order", "league__name")
+            ):
+                all_leagues_by_cid.setdefault(point.checklist_id, []).append(point.league)
+                if point.active:
+                    abbrevs = active_abbrevs_by_cid.setdefault(point.checklist_id, [])
+                    if point.league.abbrev not in abbrevs:
+                        abbrevs.append(point.league.abbrev)
         rows = [
             {
                 "checklist": checklist,
                 "url": self.edit_url(checklist.pk),
-                "can_change": lists.can_change(checklist, self.staff),
+                "can_change": lists.configures(self.staff, checklist.sport)
+                and all(
+                    Cap.LEAGUE_CONFIGURE in self.staff.caps(lg)
+                    for lg in all_leagues_by_cid.get(checklist.pk, ())
+                ),
                 "item_count": checklist.item_count,
                 "latest": checklist.latest,
-                "users": lists.used_by(checklist),
+                "users": active_abbrevs_by_cid.get(checklist.pk, []),
             }
-            for checklist in shown.select_related("source")
-            .annotate(item_count=Count("items", distinct=True), latest=Max("versions__number"))
-            .order_by("sport", "name")
+            for checklist in shown_checklists
         ]
-        copies = {c.source_id: c for c in everything if c.source_id}
-        library_rows_ = [
-            {
-                "row": site,
-                "copy": copies.get(site.pk),
-                "copy_url": self.edit_url(copies[site.pk].pk) if site.pk in copies else "",
-                "original_url": reverse("inspection:library_edit", kwargs={"pk": site.pk}),
-            }
-            for site in library
-        ]
+        all_items = list(everything)
+        library_rows_ = library_entries(
+            library,
+            all_items,
+            item_key="row",
+            original_url_fn=lambda site: reverse("inspection:library_edit", kwargs={"pk": site.pk}),
+            copy_url_fn=lambda copy: self.edit_url(copy.pk),
+        )
         allowed = self.sports()
         sports = [(s.value, s.label) for s in HUB_SPORTS if s in allowed]
         if ctx.get("delete"):  # the red box goes under its checklist's row, else below the list
@@ -162,7 +182,7 @@ class ChecklistListView(_Base, InspectionTabMixin):
                 spec,
                 state,
                 shown=len(rows),
-                total=everything.count(),
+                total=len(all_items),
                 noun="checklist",
             ),
         )
@@ -204,15 +224,16 @@ class ChecklistListView(_Base, InspectionTabMixin):
         return redirect(self.edit_url(checklist.pk))
 
     def _copy_library(self, request):
-        site = self.library().filter(pk=parse_pk(request.POST.get("checklist", "")) or 0).first()
-        if site is None:
-            messages.error(request, "That checklist is not in the library.")
-            return redirect(self.list_url())
-        if self.tournament_checklists().filter(source=site).exists():
-            messages.info(request, f"{site.name} is already copied to this tournament.")
-        else:
-            copy_to_tournament([site], self.tournament)
-            messages.success(request, f"Copied {site.name} to this tournament.")
+        from core.web.library_copy import copy_library_item
+
+        copy_library_item(
+            request,
+            library_qs=self.library(),
+            pk_param="checklist",
+            noun="checklist",
+            copy_fn=lambda site: copy_to_tournament([site], self.tournament),
+            already_copied=lambda site: self.tournament_checklists().filter(source=site).exists(),
+        )
         return redirect(self.list_url())
 
     def _copy_checklist(self, request):

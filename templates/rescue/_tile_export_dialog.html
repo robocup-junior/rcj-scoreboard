@@ -1,7 +1,6 @@
 {% load static %}
 {# The Export tile set dialog of the Tile set tab (rescue/maps/tile_library/tile_set_pdf.py, static/js/tile_export.js). #}
 {# The page count, file name and page drawing come from tile_set_pdf.options, the same layouts the PDF is printed from. #}
-<link rel="stylesheet" href="{% static 'css/tile_export.css' %}">
 <dialog id="tile-export" aria-labelledby="tile-export-title" data-pdf-url="{{ pdf_url }}" data-count="{{ export_count }}">
   <h3 id="tile-export-title">Export tile set</h3>
   <div class="tile-export-body">

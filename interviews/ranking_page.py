@@ -9,7 +9,7 @@ from documents.graphs.rubric import scores_for_interview
 from documents.ranking_page import RankingPageMixin
 from documents.scoring import document_max_points
 from interviews.models import Interview, InterviewAssignment
-from interviews.scoring import counting_scores_qs
+from interviews.status import counting_scores_qs
 
 
 class InterviewsTabMixin(RankingPageMixin):

@@ -190,7 +190,7 @@ def _outside_hours(tournament, matches) -> list[tuple[Match, str]]:
 
     The hours are the table's effective hours (``core.calendar.hours``) inside the match league's own
     hours (the placement clip). A table with no hours at all (no windows, no league hours) is
-    "unconfigured" and allowed (hand-scheduled), as in ``placement_conflicts``.
+    "unconfigured" and allowed (hand-scheduled), as in ``placement_problems``.
     """
     from soccer.schedule.slot_checks import open_hours_hint
 

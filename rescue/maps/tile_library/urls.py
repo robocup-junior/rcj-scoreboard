@@ -2,7 +2,8 @@
 
 from django.urls import path
 
-from rescue.maps.tile_library import views
+from core.web.library_copy import LibraryCopyView
+from rescue.maps.tile_library import library, views
 
 NAMESPACES = {
     "rescue_tiles": [
@@ -14,7 +15,13 @@ NAMESPACES = {
         ),
         path("rescue-line-tiles/<int:pk>/", views.DesignEditView.as_view(), name="library_edit"),
         path(
-            "rescue-line-tiles/<int:pk>/copy/", views.DesignCopyView.as_view(), name="library_copy"
+            "rescue-line-tiles/<int:pk>/copy/",
+            LibraryCopyView.as_view(
+                edit_route="rescue_tiles:library_edit",
+                rows_fn=library.library_rows,
+                copy_fn=library.copy_in_library,
+            ),
+            name="library_copy",
         ),
     ]
 }

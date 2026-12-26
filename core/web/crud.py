@@ -1,11 +1,14 @@
 """Generic bases for the create / edit / delete pages rendered by ``templates/crud/``."""
 
+from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect
+from django.views.generic import TemplateView
 from django.views.generic.edit import DeleteView
 
 from core.archive import lock_tournament
+from core.mixins import TournamentLockedPostMixin
 
 
 class FailedSaveStatusMixin:
@@ -151,3 +154,74 @@ class ConfirmDeleteView(DeleteView):
         except ProtectedError, RestrictedError:
             return self.on_protected()
         return self.refuse(blocked)
+
+
+class TournamentObjectMixin:
+    """Tournament-scoped lookup and list return URL for simple CRUD views."""
+
+    model = None
+    noun = ""
+    lookup: dict = {}
+    list_url_name: str = ""
+
+    def get_object(self, queryset=None):
+        return get_object_or_404(
+            self.model, pk=self.kwargs["pk"], tournament=self.tournament, **self.lookup
+        )
+
+    def get_success_url(self):
+        return self.url(self.list_url_name)
+
+
+class TournamentFormViewMixin(TournamentLockedPostMixin, FormPageMixin, TournamentObjectMixin):
+    """Locked create/edit page injecting ``tournament`` into form kwargs."""
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "tournament": self.tournament}
+
+    def get_form_title(self):
+        return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
+
+
+class ReassignDeleteView(TournamentLockedPostMixin, TemplateView):
+    """Red delete confirmation that optionally moves in-use records to a chosen target."""
+
+    template_name = "crud/confirm_reassign_delete.html"
+    page_title = ""
+    tournament_heading = ""
+    list_url_name = ""
+    error_cls: type[Exception] = Exception
+
+    def get_item(self):
+        raise NotImplementedError
+
+    def confirm_context(self, item) -> dict:
+        raise NotImplementedError
+
+    def resolve_target(self, raw_value: str):
+        return raw_value or None
+
+    def perform_delete(self, item, move_to) -> tuple[int, str]:
+        raise NotImplementedError
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        item = self.get_item()
+        ctx.update(
+            page_title=self.page_title,
+            tournament_heading=self.tournament_heading,
+            cancel_url=self.url(self.list_url_name),
+            error=kwargs.get("error", ""),
+            **self.confirm_context(item),
+        )
+        return ctx
+
+    def locked_post(self, request, *args, **kwargs):
+        item = self.get_item()
+        move_to = self.resolve_target(request.POST.get("move_to") or "")
+        try:
+            _moved, message = self.perform_delete(item, move_to)
+        except self.error_cls as exc:
+            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
+        messages.success(request, message)
+        return redirect(self.url(self.list_url_name))

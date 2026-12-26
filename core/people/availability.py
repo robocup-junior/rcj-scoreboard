@@ -259,7 +259,8 @@ def wanted_windows(person, picks, days) -> list[tuple[datetime.datetime, datetim
 def _hours_change(person, picks, days):
     """``(referee, data, current)`` for saving ``picks`` on ``days``: the person's referee
     add-on with their windows as stored and as they would be; ``None`` for no referee."""
-    from core.referees.csv_import import current_data, windows_to_iso
+    from core.referees.csv_import import current_data
+    from core.referees.windows import windows_to_iso
     from soccer.models import Referee
 
     referee = Referee.objects.filter(person=person).select_related("person").first()

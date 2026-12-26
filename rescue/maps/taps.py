@@ -25,9 +25,10 @@ def _read_on_map(spec: dict, node: dict) -> bool:
 def _count(doc: dict, input_id: str, league: str) -> int:
     """How many placements feed ``input_id`` (a count stands for that many; Line: the links of the
     placed tiles' designs too)."""
-    placed = sum(map_model.count_of(e) for e in map_model.elements_for(doc, input_id))
+    matched = map_model.elements_for(doc, input_id)
     if league != elements.LINE:
-        return len(map_model.elements_for(doc, input_id))
+        return len(matched)
+    placed = sum(map_model.count_of(e) for e in matched)
     designs = doc["tile_set"]["designs"]
     return placed + sum(
         link["count"]

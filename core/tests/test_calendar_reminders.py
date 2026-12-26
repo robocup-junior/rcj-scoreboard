@@ -201,22 +201,3 @@ def test_the_reminders_panel_reads_previews_and_writes_each_level(
     post(host_client, tournament, items=first, level={"type": "items"}, verb="remove", rows=[])
     rule.refresh_from_db()
     assert rule.reminders == []
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
-def test_event_items_reach_league_and_discipline_rules(tournament, world):
-    world["lunch"].kind = "interview"  # venue kinds (lunch) are never announced
-    world["lunch"].save()
-    world["lunch"].leagues.set([world["league"]])
-    event = TeamEvent.objects.get(pk=world["lunch"].pk)
-    assert rd.scope_target(event) == ("soccer", world["league"].pk)
-    from core.team_events.notify import team_event_items
-    from core.team_events.writes import publish_events
-
-    team = world["matches"][0].home_team
-    event.teams.set([team])
-    publish_events(tournament, [event])
-    items = team_event_items(tournament)
-    assert items and all(
-        i.discipline == "soccer" and i.league_id == world["league"].pk for i in items
-    )

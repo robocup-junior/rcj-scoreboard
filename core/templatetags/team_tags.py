@@ -47,3 +47,13 @@ def team_publication_note(context, team):
         "tournament": league.tournament,
         "league": league,
     }
+
+
+@register.inclusion_tag("team/_reach.html", takes_context=True)
+def team_reach(context, team):
+    from core.roles import Cap
+    from core.teams.reach import reach_contacts
+
+    if team is None or Cap.TEAMS_REACH_VIEW not in (context.get("caps") or ()):
+        return {"team": team, "contacts": []}
+    return {"team": team, "contacts": reach_contacts(team)}

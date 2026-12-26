@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 
 from auditlog.models import LogEntry
+from django.core.exceptions import ValidationError
 from django.db.models import F, Value
 from django.db.models.functions import Greatest
 from django.utils import timezone
@@ -10,7 +11,6 @@ from django.utils import timezone
 from core.activity.audit import audit_context, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
 from core.models import Stage, StageEntry
-from soccer.fixtures.errors import FixtureGenerationError
 from soccer.models import (
     _SOCCER_TYPE_FIELD,
     STAGE_TYPE_ROUND_ROBIN,
@@ -18,6 +18,11 @@ from soccer.models import (
     STAGE_TYPE_SWISS,
     Match,
 )
+
+
+class FixtureGenerationError(ValidationError):
+    """Raised when fixtures cannot be generated for a stage."""
+
 
 _TYPE_LABEL = {
     STAGE_TYPE_ROUND_ROBIN: "round-robin",

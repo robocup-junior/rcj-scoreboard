@@ -19,19 +19,19 @@
 
   // --- walls ----------------------------------------------------------------------------------
 
-  function hasWall(doc, x, y, z, side) {
-    if (D.isBorder(doc, x, y, z, side)) return true;
+  function hasWall(doc, x, y, z, side, borderIsWall = true) {
+    if (D.isBorder(doc, x, y, z, side)) return borderIsWall;
     const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
     return D.wallIndex(doc, wx, wy, wz, wside) >= 0;
   }
 
   // Set or clear the wall on the edge `side` of `tile`; whether anything changed. The outer wall
   // cannot be changed.
-  function setWall(doc, tile, side, on) {
+  function setWall(doc, tile, side, on, borderMsg = "The outer wall can't be changed.") {
     const [x, y, z] = D.spotOf(doc, tile);
     if (!D.SIDES.includes(side)) throw new PlacementError("Choose a tile edge.");
-    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError("The outer wall can't be changed.");
-    if (hasWall(doc, x, y, z, side) === !!on) return false;
+    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError(borderMsg);
+    if (hasWall(doc, x, y, z, side, false) === !!on) return false;
     const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
     if (on) {
       doc.walls.push({ x: wx, y: wy, z: wz, side: wside });
@@ -72,7 +72,7 @@
       throw new PlacementError("Choose a " + (k === "wall" ? "tile edge" : "tile corner") + " for " + name + ".");
     }
     where = k ? where : null;
-    if (doc.league_type === "entry") {
+    if (doc.league_type === "entry" && doc.league !== "line") {
       if (D.ENTRY_REFUSED.includes(typeId)) throw new PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.");
       if (type.placement === "wall") throw new PlacementError("Rescue Maze Entry has no victims on the map.");
     }

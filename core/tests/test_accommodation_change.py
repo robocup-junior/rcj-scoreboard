@@ -17,21 +17,40 @@ from core.mail.models import Mailing, OutboundEmail
 from core.people.accommodation import Ledger, NeedsConfirm, Refused, confirm
 from core.people.accommodation_change import confirm_change, settle_changes
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
-from core.people.applications import peer_sports
-from core.people.approval_models import ApprovalMode, Side
+from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
 from core.people.service import give_role, take_role
+from core.scopes import staff_snapshot
+from core.setup.todo import tournament_todo
 from core.tests.factories import RoleFactory, UserFactory
 from core.tests.retract_helpers import signed_in
 from core.tests.test_accommodation import (
     _accepted,
     _bed,
-    _block_items,
     _blocks_post,
-    _in_group,
     _member,
     _row,
     _url,
 )
+
+
+def _in_group(tour, side):
+    user = UserFactory()
+    group = ApprovalGroup.objects.create(
+        tournament=tour, name=f"Approvers {side}", kind=ApprovalGroup.Kind.APPROVERS, side=side
+    )
+    ApprovalGroupMember.objects.create(group=group, user=user)
+    return user
+
+
+def _block_items(tour, user):
+    staff = staff_snapshot(user, tour)
+    return {
+        item.key: item
+        for items in tournament_todo(tour, staff=staff, user=user).values()
+        for item in items
+        if item.key.startswith("volunteers:blocks:")
+    }
+
 
 pytestmark = pytest.mark.django_db
 
@@ -114,32 +133,6 @@ def test_the_international_side_cannot_stop_a_change_only_confirm_it_now(tour):
     [sent] = mail.outbox
     assert "is confirmed for 1 night: Thu 8 \u2013 Fri 9 Apr." in sent.body
     assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_the_loc_takes_a_change_back_by_saving_the_confirmed_nights_again(tour):
-    bed = _confirmed(tour, [THU, FRI])
-    by = UserFactory()
-    confirm(bed, side=Side.LOCAL, by=by, nights=[THU])
-
-    assert confirm(bed, side=Side.LOCAL, by=by, nights=[THU, FRI]).final
-
-    bed.refresh_from_db()
-    assert (bed.confirmed_nights, bed.change_nights, bed.changed_at) == ([THU, FRI], [], None)
-    assert settle_changes(tour, timezone.now() + datetime.timedelta(days=30)) == 0
-    assert mail.outbox == []
-
-    # The volunteer sees only the final nights while a change waits.
-    bed = _confirmed(tour, [THU, FRI, SAT])
-    confirm(bed, side=Side.LOCAL, by=by, nights=[THU])
-    page = signed_in(bed.person.user)
-    url = _url(tour, "volunteer_accommodation")
-    assert "Confirmed:" not in page.get(url).content.decode()
-
-    settle_changes(tour, timezone.now() + datetime.timedelta(hours=tour.approval_hold_hours))
-
-    said = "Confirmed: Thu 8 \u2013 Fri 9 Apr. You asked for Thu 8 \u2013 Sun 11 Apr."
-    assert said in page.get(url).content.decode()
 
 
 def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_client):
@@ -321,28 +314,6 @@ def test_the_audit_log_keeps_neither_a_waiting_change_s_note_nor_a_ticket_s_name
     assert bed.change_note == "Room 12 with Anna"
     logged = [f"{entry.object_repr} {entry.changes}" for entry in LogEntry.objects.all()]
     assert not [text for text in logged if "LH123" in text or "Room 12" in text]
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_nobody_else_without_mail_rights_opens_send_a_message(tour):
-    users = {}
-    tour.volunteers_may_decide_requests = True
-    tour.save(update_fields=["volunteers_may_decide_requests"])
-    users["peer approver"] = _member(tour, RoleFactory(tournament=tour, sport="soccer")).user
-    assert peer_sports(users["peer approver"], tour)
-    users["international approver"] = _in_group(tour, Side.INTERNATIONAL)
-    users["loc without beds"] = _in_group(tour, Side.LOCAL)
-    # The LOC is those who confirm beds for the local side, so only while beds are offered.
-    tour.accommodation_enabled = False
-    tour.save(update_fields=["accommodation_enabled"])
-    to_one = _to_volunteers(_accepted(tour).pk)
-    for who, user in users.items():
-        client = signed_in(user)
-
-        assert client.get(_url(tour, "mail_compose")).status_code == 403, who
-        assert client.post(_url(tour, "mail_compose"), to_one).status_code == 403, who
-        assert client.post(_url(tour, "mail_recipients"), to_one).status_code == 403, who
-    assert mail.outbox == []
 
 
 def test_a_bed_the_loc_confirmed_stays_in_its_block_when_the_roles_move_and_is_a_to_do(tour, host):

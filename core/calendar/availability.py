@@ -18,7 +18,7 @@ MODES = (AVAILABLE, UNAVAILABLE)
 Window = tuple[datetime.time, datetime.time]
 
 
-def merge[Point: (datetime.time, datetime.datetime)](
+def merge[Point: (datetime.time, datetime.datetime, int)](
     windows: Iterable[tuple[Point, Point]],
 ) -> list[tuple[Point, Point]]:
     """Sorted windows with overlapping or touching ones joined."""
@@ -31,7 +31,9 @@ def merge[Point: (datetime.time, datetime.datetime)](
     return merged
 
 
-def paint(windows, *, start: datetime.time, end: datetime.time, mode: str) -> list[Window]:
+def paint[Point: (datetime.time, datetime.datetime, int)](
+    windows: Iterable[tuple[Point, Point]], *, start: Point, end: Point, mode: str
+) -> list[tuple[Point, Point]]:
     """``windows`` after painting ``[start, end)`` available (join) or unavailable (cut out)."""
     if mode not in MODES:
         raise ValueError(mode)
@@ -39,7 +41,7 @@ def paint(windows, *, start: datetime.time, end: datetime.time, mode: str) -> li
         raise ValueError("end must be after start")
     if mode == AVAILABLE:
         return merge([*windows, (start, end)])
-    result: list[Window] = []
+    result: list[tuple[Point, Point]] = []
     for w_start, w_end in merge(windows):
         if w_end <= start or w_start >= end:
             result.append((w_start, w_end))
@@ -92,6 +94,19 @@ def diff(rows, new: list[Window]) -> Diff:
     result.create = wanted[len(left) :]
     result.delete = left[len(wanted) :]
     return result
+
+
+def apply_day_windows(field, day: datetime.date, rows, windows, *, model) -> None:
+    """Apply ``diff(rows, windows)`` to ``field`` on ``day`` row-by-row for auditlog."""
+    plan = diff(rows, windows)
+    for row in plan.delete:
+        row.delete()
+    for row, (start, end) in plan.update:
+        row.starts_at = start
+        row.ends_at = end
+        row.save(update_fields=["starts_at", "ends_at"])
+    for start, end in plan.create:
+        model.objects.create(field=field, date=day, starts_at=start, ends_at=end)
 
 
 def digest(rows) -> str:

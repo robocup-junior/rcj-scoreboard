@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from django.utils import timezone
 
-from core.archive import lock_tournament
 from core.roles import Cap
 
 
@@ -57,7 +56,3 @@ def set_final_ranking_published(league, published: bool) -> bool:
     league.final_ranking_published_places = snapshot
     league.save(update_fields=["final_ranking_published_at", "final_ranking_published_places"])
     return True
-
-
-def lock(tournament):
-    return lock_tournament(tournament.pk)

@@ -7,17 +7,28 @@ wizard bar (``templates/setup/_bar.html``). What is here is the POST that moves 
 State and rules live in ``core.setup.wizard``.
 """
 
+from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.generic import RedirectView, View
 
-from core.archive import TournamentArchived, lock_tournament
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.archive import lock_tournament
+from core.calendar.api_replies import BadRequest, json_reply
+from core.concurrency import snapshot_token
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
+from core.notifications import reminders
+from core.notifications import reminders_describe as rd
 from core.roles import Cap
+from core.setup import breaks as breaks_setup
 from core.setup import wizard
+from core.team_events.overlaps import summarise
+from core.team_events.service import TeamEventNeedsConfirmation
+from core.views.calendar_api import _RemindersWriteApi
 from core.web.nav import safe_next_url
+
+REMINDERS_STALE = "These reminders changed since you opened them. Nothing was saved."
 
 
 class _SetupMixin(CapabilityRequiredMixin):
@@ -48,12 +59,9 @@ class SetupMoveView(_SetupMixin, View):
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action", "")
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                target = self._apply(request, tournament, action)
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk)
+            target = self._apply(request, tournament, action)
         if target == "finished":
             # Finish setup: the open steps are the to-dos on the dashboard.
             return redirect(
@@ -98,7 +106,7 @@ class SetupMoveView(_SetupMixin, View):
         }[action](tournament)
 
 
-class _StepRedirect(_SetupMixin, RedirectView):
+class StepRedirect(_SetupMixin, RedirectView):
     """An address of the old wizard, now a step of the wizard inside the normal pages."""
 
     permanent = False
@@ -110,21 +118,96 @@ class _StepRedirect(_SetupMixin, RedirectView):
         return wizard.page_url(self.tournament, pos)
 
 
-class SetupLeaguesRedirect(_StepRedirect):
-    step_key = "leagues"
+class SetupBreaksAddView(TournamentLockedPostMixin, _SetupMixin, View):
+    """POST ``line`` (the ticked line keys) and ``start__<key>`` (HH:MM): make those events."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        chosen = {
+            key: request.POST.get(f"start__{key}", "").strip()
+            for key in request.POST.getlist("line")
+        }
+        minutes = {key: request.POST.get(f"minutes__{key}", "").strip() for key in chosen}
+        fallback = reverse("tournament:calendar", kwargs={"slug": self.tournament.slug})
+        if not chosen:
+            messages.info(request, "Nothing was ticked, so nothing was added.")
+        else:
+            confirm = request.POST.get("confirm_overlaps") == "1"
+            try:
+                with transaction.atomic():
+                    created, errors = breaks_setup.create(
+                        self.tournament, chosen, minutes, confirm=confirm
+                    )
+            except TeamEventNeedsConfirmation as exc:
+                return render(
+                    request,
+                    "calendar/breaks_confirm.html",
+                    {
+                        "tournament": self.tournament,
+                        "warnings": summarise(exc.warnings),
+                        "post": request.POST,
+                        "chosen": list(chosen),
+                        "cancel_url": safe_next_url(request) or fallback,
+                    },
+                )
+            for error in errors:
+                messages.error(request, error)
+            if created:
+                messages.success(request, f"Added {len(created)} calendar item(s) to the calendar.")
+            elif not errors:
+                messages.info(request, "Those are on the calendar already.")
+        return redirect(safe_next_url(request) or fallback)
 
 
-class SetupDaysRedirect(_StepRedirect):
-    step_key = "breaks"
+def _shown_reminders(tournament, level, category) -> dict:
+    panel = rd.step_panel(tournament, level, category)
+    seen = {key: panel[key] for key in ("level", "category", "rows", "at", "now")}
+    return {**panel, "token": snapshot_token(tournament, seen)}
 
 
-class SetupVenueRedirect(_StepRedirect):
-    step_key = "tables"
+class SetupRemindersView(_RemindersWriteApi):
+    required_caps = Cap.TOURNAMENT_SETTINGS
 
+    def _read(self, category, value):
+        try:
+            level = rd.level_of_value(self.tournament, value)
+            return level, _shown_reminders(self.tournament, level, category)
+        except rd.PanelError as exc:
+            raise BadRequest(str(exc)) from exc
 
-class SetupPlansRedirect(_StepRedirect):
-    step_key = "stages"
+    def get(self, request, *args, **kwargs):
+        category = request.GET.get("category", "match")
+        _level, panel = self._read(category, request.GET.get("level", "everyone"))
+        return json_reply(panel)
 
+    def post(self, request, *args, **kwargs):
+        body = self.body()
+        level, panel = self._read(body.get("category", "match"), body.get("level", "everyone"))
+        sel = rd.category_sel(panel["category"])
+        verb, minutes, at = self.parse_reminder_write(body)
+        bullets = rd.describe_change(self.tournament, level, sel, verb, minutes, at)
+        if body.get("preview"):
+            return json_reply({"bullets": bullets, **panel})
 
-class SetupPeopleRedirect(_StepRedirect):
-    step_key = "people"
+        def _apply():
+            reminders.seed(self.tournament)
+            rd.apply(self.tournament, level, sel, verb, minutes, user=request.user, at=at)
+            return _shown_reminders(self.tournament, level, panel["category"])
+
+        after, conflict = self.commit_reminders(
+            token_fn=lambda: _shown_reminders(self.tournament, level, panel["category"])["token"],
+            posted_token=body.get("token"),
+            stale_payload={"stale": True, "error": REMINDERS_STALE, "errors": [REMINDERS_STALE]},
+            apply_fn=_apply,
+        )
+        if conflict is not None:
+            return conflict
+        return json_reply(
+            {
+                "ok": True,
+                "message": f"Saved: {after['now']} for {after['line']}",
+                "bullets": bullets,
+                **after,
+            }
+        )

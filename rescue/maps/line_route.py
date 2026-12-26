@@ -50,8 +50,8 @@ the distinct directions of a tile; :func:`scoring` lists what each passage newly
 
 from __future__ import annotations
 
-from rescue.elements.schema import FLOOR_CHANGE, effect
-from rescue.maps import floors, line_zone
+from rescue.elements.schema import FLOOR_CHANGE, effect, floor_links
+from rescue.maps import line_zone
 from rescue.maps.tile_library import connections
 
 SIDES = ("north", "east", "south", "west")
@@ -66,11 +66,6 @@ _BEGIN = {"side": None, "at": 0}
 
 def opposite(side: str) -> str:
     return SIDES[(SIDES.index(side) + 2) % 4]
-
-
-def turn(side: str, quarters: int) -> str:
-    """``side`` turned clockwise by ``quarters`` quarter turns (negative: anticlockwise)."""
-    return SIDES[(SIDES.index(side) + quarters) % 4]
 
 
 def is_goal(design: dict) -> bool:
@@ -96,7 +91,7 @@ class Course:
     def __init__(self, doc: dict, designs: dict | None):
         self.designs = doc["tile_set"]["designs"] if designs is None else designs
         self.tiles = {(t["x"], t["y"], t["z"]): t for t in doc["tiles"]}
-        self.floors = floors.floor_links(doc)
+        self.floors = floor_links(doc)
         types = {t["id"]: t for t in doc["types"]}
         self.placed: dict[tuple, dict[str, int]] = {}
         self.ends: dict[tuple, bool] = {}

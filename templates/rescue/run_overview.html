@@ -71,8 +71,7 @@
       </div>
       <button type="submit" class="btn btn-primary">Preview</button>
     </form>
-    {% if has_maps %}<script src="{% static 'js/rescue_generator.js' %}" defer></script>{% endif %}
-    {% if can_set_status %}<script src="{% static 'js/rescue_bulk_status.js' %}" defer></script>{% endif %}
+    {% if has_maps or can_set_status %}<script src="{% static 'js/rescue_runs.js' %}" defer></script>{% endif %}
   </div>
   <div data-tab-csv{% if tab != "csv" %} hidden{% endif %}>
     <p class="card-intro">A CSV with the columns <code>Round,Team,{% if has_maps %}Map,{% endif %}Field,StartTime,NormalizationGroupId</code> (StartTime as <code>YYYY-MM-DDTHH:MM</code>), using the names of this stage's rounds{% if has_maps %} and maps{% endif %} and the tournament's rescue fields. It is previewed like a generated schedule.</p>
@@ -119,7 +118,7 @@
   </form>
   {% endif %}
 {% endcard %}
-{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script><script src="{% static 'js/submit_once.js' %}" defer></script>
+{{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script>
 {% endif %}
 
 {% card title="Runs" id="runs" flush=True %}

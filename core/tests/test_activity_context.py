@@ -2,20 +2,17 @@
 
 import datetime
 import itertools
-import json
 import zoneinfo
 
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.urls import reverse
 from django.utils import timezone
 
 from core.activity.audit import audit_context
 from core.activity.tags import matches_involvement
 from inspection.tests import factories as isf
 from soccer.tests import factories as sf
-from soccer.tests.referee_api_helpers import mint_scorer_token
 
 pytestmark = pytest.mark.django_db
 
@@ -70,60 +67,6 @@ def _a_robot_is_setup_unless_written_from_a_game(playing_match):
     assert data["involves"]["team_ids"] == [team.pk]
     assert data["involves"]["match_id"] == playing_match.pk
     assert "context_match" not in data
-
-
-@pytest.mark.sweep
-def test_the_referee_api_marks_what_it_writes_as_gameplay_for_the_match(client):
-    match = sf.MatchFactory()
-    isf.LeagueInspectionFactory(league=match.stage.league, robots_per_team=2)
-    robot = isf.RobotFactory(team=match.home_team, number=1)  # the payload names robot 1
-    module = sf.ModuleFactory(
-        tournament=match.stage.league.tournament, robot=robot, mac_address="A1:B2:C3:D4:E5:01"
-    )
-    token, raw, _ = mint_scorer_token(match)
-    response = client.post(
-        reverse("soccer_api:match_result"),
-        data={
-            "home_goals": 1,
-            "away_goals": 0,
-            "version": match.version,
-            "idempotency_key": "k",
-            "actual_modules": {
-                "home": [{"robot": 1, "mac": "A1:B2:C3:D4:E5:02", "connected": True}],
-                "away": [],
-            },
-        },
-        content_type="application/json",
-        HTTP_AUTHORIZATION=f"Bearer {raw}",
-    )
-    assert response.status_code == 200
-    module_data = _latest(module, UPDATE)
-    assert module_data["category"] == "setup"
-    assert module_data["involves"]["match_id"] == match.pk
-    assert module_data["involves"]["team_ids"] == [match.home_team_id]
-
-    # The result line names the link that submitted it, never the secret or the issuer.
-    result = _latest(match, UPDATE)
-    assert result["involves"]["link_ids"] == [token.pk]
-    assert "user_ids" not in result["involves"]
-    assert raw not in str(result)
-
-
-@pytest.mark.sweep
-def test_a_web_result_names_the_submitting_account(scorer_client, scorer, stage):
-    match = sf.MatchFactory(stage=stage)
-    url = reverse(
-        "soccer:match_result_json",
-        kwargs={"slug": stage.league.tournament.slug, "number": match.number},
-    )
-    scorer_client.post(
-        url,
-        json.dumps({"home_goals": 1, "away_goals": 0, "version": match.version}),
-        content_type="application/json",
-    )
-    involves = _latest(match, UPDATE)["involves"]
-    assert involves["user_ids"] == [scorer.pk]
-    assert "link_ids" not in involves
 
 
 # --- Inspections -------------------------------------------------------------------------

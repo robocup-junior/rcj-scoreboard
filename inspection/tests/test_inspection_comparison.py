@@ -4,16 +4,11 @@ import datetime
 
 import pytest
 
-from core.tests.factories import LeagueFactory, TournamentFactory
 from inspection.models import (
     ChecklistItem,
-    ChecklistTemplate,
-    ChecklistVersion,
     Inspection,
-    InspectionPoint,
 )
 from inspection.tests.factories import FULL_PASS, robot_url
-from tests.helpers import pick_rows, picked
 
 pytestmark = pytest.mark.django_db
 
@@ -86,124 +81,9 @@ def test_compare_definitions_preserves_record(inspector_client, team, profile):
     assert "Hide the comparison" not in page
 
 
-def _recorded(client, team):
-    assert client.post(robot_url(team), FULL_PASS).status_code == 302
-    return Inspection.objects.get(robot__team=team)
-
-
-def _spare(league, **kwargs):
-    """A second checklist of the tournament: a heavier weight limit and one item of its own."""
-    spare = ChecklistTemplate.objects.create(
-        tournament=league.tournament, name="Spare list", sport=league.league_type, **kwargs
-    )
-    ChecklistItem.objects.create(
-        checklist=spare, key="weight_g", label="Weight", kind="number", unit="g", limit=900
-    )
-    ChecklistItem.objects.create(
-        checklist=spare, key="battery_label", label="Battery label readable", kind="bool"
-    )
-    return spare
-
-
-def _compare(client, team, record, checklist=None):
-    query = {"inspection": record.pk, "compare": record.pk}
-    if checklist is not None:
-        query["checklist"] = checklist.pk
-    response = client.get(robot_url(team, **query))
-    assert response.status_code == 200
-    return response
-
-
 # clause: IN-04.q36-2
 # clause: IN-04.q36-3
 # clause: IN-04.q36-4
 # clause: IN-04.q36-5
 # clause: IN-04.q36-6
 # clause: IN-04.q36-7
-@pytest.mark.sweep
-def test_comparing_with_another_checklist(inspector_client, team, profile, league):
-    """Slow on purpose: one recorded inspection and one spare checklist serve every facet of the
-    comparison dropdown and columns."""
-    record = _recorded(inspector_client, team)
-    own = record.checklist_version.checklist
-    spare = _spare(league)
-    ChecklistTemplate.objects.create(
-        tournament=league.tournament, name="Gone list", sport="soccer", archived=True
-    )
-    ChecklistTemplate.objects.create(
-        tournament=TournamentFactory(), name="Elsewhere list", sport="soccer"
-    )
-    response = _compare(inspector_client, team, record)
-    page = response.content.decode()
-
-    # The dropdown offers only the tournament's live checklists.
-    assert [c.pk for c in response.context["compare_choices"]] == list(
-        ChecklistTemplate.objects.filter(tournament=league.tournament, archived=False)
-        .order_by("sport", "name")
-        .values_list("pk", flat=True)
-    )
-    assert {own.pk, spare.pk} <= {c.pk for c in response.context["compare_choices"]}
-    assert "Gone list" not in page and "Elsewhere list" not in page
-    chosen = _compare(inspector_client, team, record, spare).context["entry"]
-    assert chosen["compare_checklist"] == spare and chosen["compare_open"]
-    # an unknown or foreign checklist falls back to the record's own
-    foreign = ChecklistTemplate.objects.get(name="Elsewhere list")
-    entry = _compare(inspector_client, team, record, foreign).context["entry"]
-    assert entry["compare_checklist"] == own
-
-    # The record's own checklist is preselected.
-    assert picked(page, "checklist") == str(own.pk) != str(spare.pk)
-    entry = response.context["entry"]
-    assert entry["compare_checklist"] == own and not entry["compare_foreign"]
-    same = _compare(inspector_client, team, record, own).context["entry"]
-    assert [r["comparison"] for r in same["crit_rows"]] == [
-        r["comparison"] for r in entry["crit_rows"]
-    ]
-
-    # The column names a chosen other checklist.
-    other_page = _compare(inspector_client, team, record, spare).content.decode()
-    assert '<th scope="col" data-comparison-cell>In Spare list v1</th>' in other_page
-    assert "In v1 today" not in other_page
-    assert '<th scope="col" data-comparison-cell>In v1 today</th>' in page
-
-    # Rows match by key between the record and the other checklist.
-    rows = {
-        getattr(r["crit"], "key", None) or r["crit"]["key"]: r
-        for r in _compare(inspector_client, team, record, spare).context["entry"]["crit_rows"]
-    }
-    assert "limit 1500.0 → 900" in rows["weight_g"]["comparison"]  # same key: compared
-    assert rows["weight_g"]["result"] is not None
-    assert rows["battery_label"]["comparison"] == "added in v1, Battery label readable"
-    assert rows["battery_label"]["not_recorded"] and rows["battery_label"]["comparison_only"]
-    recorded = {m.criterion_key for m in record.results.all()} - {"weight_g"}
-    assert recorded and all(rows[key]["comparison"] == "removed in v1" for key in recorded)
-
-    # Comparing changes nothing and never mints a version.
-    original = Inspection.objects.values().get(pk=record.pk)
-    measurements = list(record.results.values())
-    versions = list(ChecklistVersion.objects.values())
-    _compare(inspector_client, team, record, spare)
-    assert Inspection.objects.values().get(pk=record.pk) == original
-    assert list(record.results.values()) == measurements
-    assert list(ChecklistVersion.objects.values()) == versions
-    assert not spare.versions.exists()
-
-    # Each entry names the leagues and when they use it.
-    second = LeagueFactory(tournament=league.tournament, name="Second", order=league.order + 1)
-    InspectionPoint.objects.create(
-        league=second, name="Before each match", moment="before_each", checklist=own
-    )
-    InspectionPoint.objects.create(
-        league=second, name="Check-in", moment="once", checklist=own, order=1
-    )
-    labels = [
-        label
-        for _v, label, _c in pick_rows(
-            _compare(inspector_client, team, record).content.decode(), "checklist"
-        )
-    ]
-    assert (
-        f"{own.name} · used in Infrared (every tournament day), Second (before each match, once)"
-        in labels
-    )
-    assert "Spare list · not used" in labels

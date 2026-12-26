@@ -1,7 +1,6 @@
 """Host mail template manager: list, create, edit, delete and save-as views."""
 
 from django.contrib import messages
-from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -11,7 +10,7 @@ from core.forms.mail import MailTemplateForm
 from core.mail.texts import ensure_mail_texts
 from core.mail.views import _template_pool, template_groups
 from core.mail.volunteer_texts import PURPOSES, ensure_volunteer_texts
-from core.mixins import CapabilityRequiredMixin, NotGrantableDenied
+from core.mixins import CapabilityRequiredMixin, NotGrantableDenied, TournamentLockedPostMixin
 from core.models import MailTemplate
 from core.richtext import sanitize_host_html
 from core.roles import Cap
@@ -55,7 +54,7 @@ class MailTemplateListView(_MailTemplatesMixin, TemplateView):
         return ctx
 
 
-class MailTemplateCreateView(_MailTemplatesMixin, View):
+class MailTemplateCreateView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
     template_name = "mail/template_form.html"
 
     def _context(self, form):
@@ -76,7 +75,7 @@ class MailTemplateCreateView(_MailTemplatesMixin, View):
         return render(request, self.template_name, self._context(form), status=400)
 
 
-class SaveAsTemplateView(_MailTemplatesMixin, View):
+class SaveAsTemplateView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
     """POST name + subject + body: a new template owned by the tournament, for the compose
     screen's "Save as template…" (P-M14b). Answers JSON (``id``, ``name``) when the caller asks
     for it, otherwise goes back to the template list. A name already used gets a number."""
@@ -117,7 +116,7 @@ class SaveAsTemplateView(_MailTemplatesMixin, View):
         return redirect("tournament:mail_template_list", slug=self.tournament.slug)
 
 
-class SaveAsSavedTextView(_MailTemplatesMixin, View):
+class SaveAsSavedTextView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
     """POST subject + body for one purpose: writes the tournament's saved text back
     (the "Save to" button on the compose screen). Answers JSON."""
 
@@ -136,7 +135,7 @@ class SaveAsSavedTextView(_MailTemplatesMixin, View):
         return JsonResponse({"name": text.name})
 
 
-class MailTemplateEditView(_MailTemplatesMixin, View):
+class MailTemplateEditView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
     """Edit a tournament-scoped template. System templates
     (``is_system=True``) are read-only by deliberate choice (see module
     docstring / ``core.mail.models.MailTemplate``) — no in-place edit, no
@@ -163,7 +162,6 @@ class MailTemplateEditView(_MailTemplatesMixin, View):
         form = MailTemplateForm(instance=template)
         return render(request, self.template_name, self._context(template, form))
 
-    @transaction.atomic
     def post(self, request, *args, **kwargs):
         template = self._template()
         form = MailTemplateForm(request.POST, instance=template)
@@ -176,7 +174,7 @@ class MailTemplateEditView(_MailTemplatesMixin, View):
         )
 
 
-class MailTemplateDeleteView(_MailTemplatesMixin, View):
+class MailTemplateDeleteView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
     """POST-only one-click delete (mirrors ``StageEntryWithdrawView``'s
     action-button shape). System templates can never be deleted."""
 

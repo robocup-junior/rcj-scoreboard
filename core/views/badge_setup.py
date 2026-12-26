@@ -7,29 +7,23 @@ kind an other badge uses can't be deleted either.
 
 from django.contrib import messages
 from django.http import HttpResponse, HttpResponseBadRequest
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.badges import kinds as badge_kinds
 from core.badges.pdf import Sheet, render
 from core.forms.badges import BadgeKindForm, BadgeLayoutForm, CustomBadgeForm
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import BadgeKind, CustomBadge
 from core.roles import Cap
 from core.views.badges import Badge, layout_of
-from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.crud import ConfirmDeleteView, TournamentFormViewMixin, TournamentObjectMixin
 
 
-class _SetupMixin(CapabilityRequiredMixin):
+class _SetupMixin(CapabilityRequiredMixin, TournamentObjectMixin):
     required_caps = Cap.TOURNAMENT_SETTINGS
-
-    def get_success_url(self):
-        return self.url("tournament:badge_setup")
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(self.model, pk=self.kwargs["pk"], tournament=self.tournament)
+    list_url_name = "tournament:badge_setup"
 
 
 class BadgeSetupView(_SetupMixin, TournamentLockedPostMixin, TemplateView):
@@ -86,15 +80,7 @@ class BadgeSampleView(_SetupMixin, View):
         return response
 
 
-class _FormMixin(FormPageMixin, TournamentLockedPostMixin, _SetupMixin):
-    noun = ""
-
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
-
-    def get_form_title(self):
-        return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
-
+class _FormMixin(TournamentFormViewMixin, _SetupMixin):
     def form_valid(self, form):
         # A write: a tournament without stored kinds gets the seed before a kind is added or used.
         badge_kinds.ensure(self.tournament)

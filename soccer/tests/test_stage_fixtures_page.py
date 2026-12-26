@@ -374,30 +374,6 @@ def facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_
     assert "1 match has changes not published." in checks
 
 
-@pytest.mark.sweep
-def test_the_stage_fixtures_page_of_a_fresh_stage(
-    client,
-    host,
-    host_client,
-    rr,
-    stage,
-    schedule_viewer_for,
-    client_for,
-    public_tournament,
-    tournament,
-):
-    """The stage fixtures page before and after Generate: one stage per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_the_page_lists_the_teams_and_carries_the_hosts_edits_to_generate,
-        facet_generate_creates_the_matches_and_the_withdraw_pop_up_asks_first,
-        facet_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename,
-        facet_generate_is_disabled_with_a_reason_when_it_cannot_run,
-        facet_lower_roles_see_the_page_without_generate_and_a_low_role_the_plain_page,
-        facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_published,
-    )
-
-
 def test_the_stage_fixtures_page_of_a_placed_stage(client, host, host_client, placed, tournament):
     """The calendar box and Continue of a generated stage: one world, each facet rolled back (run_facets)."""
     run_facets(

@@ -366,15 +366,6 @@ dl.kv .desc { white-space: pre-wrap; line-height: 1.55; color: var(--ink-2); }
 .league-row:last-child { border-bottom: none; }
 .league-row:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
 .league-row .league-name { font-weight: 500; color: var(--ink); font-size: 14px; }
-.league-row .league-meta {
-  margin-left: auto;
-  color: var(--mute);
-  font-family: 'Geist Mono', monospace;
-  font-size: 11.5px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
 /* Dashboard leagues: one grid for every row, so codes, names and numbers line up in columns.
    The rows fold by the list's own width (beside the sidebar it is far narrower than the screen). */
 .leagues-grid { container: leagues-grid / inline-size; }

@@ -28,6 +28,10 @@ from typing import NamedTuple
 
 from core.calendar.availability import Window, digest, intersect_windows, merge
 
+#: The one default daily playing time (LF-03): 09:00 to 17:00.
+DEFAULT_DAY_START = datetime.time(9, 0)
+DEFAULT_DAY_END = datetime.time(17, 0)
+
 #: ``None`` = no limit (the league has no hours and neither has its tournament).
 LeagueWindow = list[Window] | None
 

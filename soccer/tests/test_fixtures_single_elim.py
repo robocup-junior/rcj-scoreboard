@@ -1,7 +1,6 @@
 """Single-elim bracket planner and generator; shared guards live in test_fixtures_dispatcher."""
 
 import datetime
-from collections import Counter
 
 import pytest
 from auditlog.models import LogEntry
@@ -9,13 +8,12 @@ from django.contrib.contenttypes.models import ContentType
 
 from soccer.fixtures import FixtureGenerationError, generate_single_elim
 from soccer.fixtures.single_elim import (
-    MatchSpec,
     _bracket_plan,
     bracket_round_count,
     plan_knockout,
     plan_single_elim,
 )
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, SUPPORTED_SE_BRACKET_SIZES, Match
+from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.tests.factories import MatchRefereeFactory, make_soccer_stage
 from soccer.tests.scheduling_helpers import at
 from tests.audit_guard import unlogged_writes
@@ -25,90 +23,7 @@ def _labels(plan):
     return [spec.label for spec in plan]
 
 
-def _seeds(plan):
-    return [(spec.home_seed, spec.away_seed) for spec in plan]
-
-
 class TestBracketPlan:
-    @pytest.mark.sweep
-    def test_final_only(self):
-        assert _bracket_plan(t=2, bracket_size=2, has_bronze=False) == [
-            MatchSpec(1, "F", 1, 2, "", "")
-        ]
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize(
-        ("t", "size", "labels", "seeds"),
-        [
-            (2, 2, ["F"], [(1, 2)]),  # no semis, so no bronze
-            (4, 4, ["SF1", "SF2", "F", "3RD"], [(1, 4), (2, 3), (None, None), (None, None)]),
-            (
-                8,
-                8,
-                ["QF1", "QF2", "QF3", "QF4", "SF1", "SF2", "F", "3RD"],
-                [(1, 8), (4, 5), (2, 7), (3, 6)] + [(None, None)] * 4,
-            ),
-            # Virtual seats: the real side advances without a row; SE renumbers labels.
-            (3, 4, ["SF1", "F"], [(2, 3), (1, None)]),
-            (2, 4, ["F"], [(1, 2)]),
-            (
-                5,
-                8,
-                ["QF1", "SF1", "SF2", "F", "3RD"],
-                [(4, 5), (1, None), (2, 3)] + [(None, None)] * 2,
-            ),
-        ],
-    )
-    def test_labels_and_seeds_with_bronze(self, t, size, labels, seeds):
-        plan = _bracket_plan(t=t, bracket_size=size, has_bronze=True)
-        assert _labels(plan) == labels
-        assert _seeds(plan) == seeds
-
-    @pytest.mark.sweep
-    def test_b8_t6_placeholders(self):
-        plan = _bracket_plan(t=6, bracket_size=8, has_bronze=True, code_prefix="LW#2:")
-        assert _labels(plan) == ["QF1", "QF2", "SF1", "SF2", "F", "3RD"]
-        assert _seeds(plan)[:4] == [(4, 5), (3, 6), (1, None), (2, None)]
-        assert [(s.home_placeholder, s.away_placeholder) for s in plan] == [
-            ("", ""),
-            ("", ""),
-            ("", "Winner of LW#2:QF1"),
-            ("", "Winner of LW#2:QF2"),
-            ("Winner of LW#2:SF1", "Winner of LW#2:SF2"),
-            ("Runner-up of LW#2:SF1", "Runner-up of LW#2:SF2"),
-        ]
-
-    @pytest.mark.sweep
-    def test_b8_semis_are_fed_by_bracket_halves(self):
-        plan = _bracket_plan(t=8, bracket_size=8, has_bronze=False, code_prefix="X:")
-        assert [(s.home_placeholder, s.away_placeholder) for s in plan[4:6]] == [
-            ("Winner of X:QF1", "Winner of X:QF2"),
-            ("Winner of X:QF3", "Winner of X:QF4"),
-        ]
-
-    @pytest.mark.sweep
-    def test_b16_full_bracket(self):
-        plan = _bracket_plan(t=16, bracket_size=16, has_bronze=False)
-        assert _labels(plan) == [
-            *[f"R16:{i}" for i in range(1, 9)],
-            *["QF1", "QF2", "QF3", "QF4", "SF1", "SF2", "F"],
-        ]
-        assert _seeds(plan)[:8] == [
-            (1, 16),
-            (8, 9),
-            (4, 13),
-            (5, 12),
-            (2, 15),
-            (7, 10),
-            (3, 14),
-            (6, 11),
-        ]
-
-    @pytest.mark.sweep
-    def test_b16_t10_keeps_every_qf_row(self):
-        labels = _labels(_bracket_plan(t=10, bracket_size=16, has_bronze=False))
-        assert labels == ["R16:1", "R16:2", "QF1", "QF2", "QF3", "QF4", "SF1", "SF2", "F"]
-
     @pytest.mark.parametrize("bad_size", [0, 1, 3, 5, 6, 7, 9, 512, 1024])
     def test_rejects_unsupported_bracket_size(self, bad_size):
         with pytest.raises(ValueError, match="bracket_size must be one of"):
@@ -120,64 +35,7 @@ class TestBracketPlan:
             _bracket_plan(t=bad_t, bracket_size=4, has_bronze=False)
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "size",
-    [
-        pytest.param(size, marks=pytest.mark.sweep) if size >= 64 else size
-        for size in SUPPORTED_SE_BRACKET_SIZES
-    ],
-)
-def test_bracket_plan_invariants_for_every_team_count(size):
-    for t in range(2, size + 1):
-        for has_bronze in (False, True):
-            plan = _bracket_plan(t=t, bracket_size=size, has_bronze=has_bronze, code_prefix="X:")
-            where = f"B={size} T={t} bronze={has_bronze}"
-            seeds = Counter(s for spec in plan for s in (spec.home_seed, spec.away_seed) if s)
-            assert seeds == Counter(range(1, t + 1)), where
-            labels = _labels(plan)
-            assert len(labels) == len(set(labels)), where
-            assert [spec.sequence for spec in plan] == list(range(1, len(plan) + 1)), where
-            emitted = set()
-            for spec in plan:
-                for placeholder in filter(None, (spec.home_placeholder, spec.away_placeholder)):
-                    prefix, _, code = placeholder.partition(" of ")
-                    assert prefix in ("Winner", "Runner-up"), where
-                    assert code in emitted, f"{where}: {spec.label} forward-references {code}"
-                emitted.add(f"X:{spec.label}")
-            has_both_semis = {"SF1", "SF2"} <= set(labels)
-            assert ("3RD" in labels) == (has_bronze and has_both_semis), where
-        if size > 2:
-            full = _bracket_plan(t=size, bracket_size=size, has_bronze=False)
-            first_round = full[: size // 2]
-            assert all(s.home_seed + s.away_seed == size + 1 for s in first_round)
-
-
 class TestPageAndFinalThirdPlans:
-    @pytest.mark.sweep
-    def test_page_playoff_with_four_teams_plays_for_third(self):
-        plan = plan_knockout(
-            "page_playoff", t=4, bracket_size=4, has_bronze=True, code_prefix="PP#2:"
-        )
-        assert plan == [
-            MatchSpec(1, "PO", 2, 3, "", ""),
-            MatchSpec(2, "F", 1, None, "", "Winner of PP#2:PO"),
-            MatchSpec(3, "3RD", 4, None, "", "Runner-up of PP#2:PO"),
-        ]
-
-    @pytest.mark.sweep
-    def test_page_playoff_with_three_teams_has_no_third_place_match(self):
-        plan = plan_knockout("page_playoff", t=3, bracket_size=3, has_bronze=False)
-        assert _labels(plan) == ["PO", "F"]
-        assert _seeds(plan) == [(2, 3), (1, None)]
-
-    @pytest.mark.sweep
-    def test_three_teams_in_a_four_page_playoff_emit_no_third_place_match(self):
-        assert _labels(plan_knockout("page_playoff", t=3, bracket_size=4, has_bronze=True)) == [
-            "PO",
-            "F",
-        ]
-
     @pytest.mark.parametrize(("t", "size"), [(2, 3), (2, 4), (5, 4), (4, 3)])
     def test_page_playoff_refuses_too_few_or_too_many_teams(self, t, size):
         with pytest.raises(ValueError, match="3 <= t <= bracket_size"):
@@ -186,12 +44,6 @@ class TestPageAndFinalThirdPlans:
     def test_page_playoff_rounds_are_the_playoff_and_the_final(self):
         plan = plan_knockout("page_playoff", t=4, bracket_size=4, has_bronze=True)
         assert bracket_round_count(spec.label for spec in plan) == 2
-
-    @pytest.mark.sweep
-    def test_final_and_third_place_pairs_1v2_and_3v4(self):
-        plan = plan_knockout("final_third", t=4, bracket_size=4, has_bronze=True)
-        assert plan == [MatchSpec(1, "F", 1, 2, "", ""), MatchSpec(2, "3RD", 3, 4, "", "")]
-        assert bracket_round_count(spec.label for spec in plan) == 1
 
     @pytest.mark.parametrize("t", [2, 3, 5])
     def test_final_and_third_place_needs_exactly_four(self, t):

@@ -181,6 +181,15 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         )
 
 
+def pop_session_report(session, key: str, report_cls):
+    """Pop a stashed dataclass report from ``session`` under ``key``, ignoring unknown fields."""
+    payload = session.pop(key, None)
+    if not payload:
+        return None
+    known = {f.name for f in fields(report_cls)}
+    return report_cls(**{k: v for k, v in payload.items() if k in known})
+
+
 class SessionReportMixin:
     """Stash a dataclass report on the session under a per-stage key; pop it on the report page."""
 
@@ -193,12 +202,7 @@ class SessionReportMixin:
         self.request.session[self.session_key()] = asdict(report)
 
     def pop_report(self, report_cls):
-        payload = self.request.session.pop(self.session_key(), None)
-        if not payload:
-            return None
-        # Unknown keys (a report stashed by an older deploy) are dropped, not a crash.
-        known = {f.name for f in fields(report_cls)}
-        return report_cls(**{k: v for k, v in payload.items() if k in known})
+        return pop_session_report(self.request.session, self.session_key(), report_cls)
 
 
 class StageReportView(

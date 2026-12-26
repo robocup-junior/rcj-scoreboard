@@ -50,8 +50,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from rescue.elements.schema import effect, role_tiles
-from rescue.maps import floors
+from rescue.elements.schema import effect, floor_links, role_tiles
 
 #: Tile positions around a wall that a wall of each direction makes linear, and the walls it passes on to
 #: (offsets from the wall's x, y).
@@ -190,7 +189,7 @@ class _Maze:
         all round and along every hole."""
         width, length, floor_count = self.width, self.length, self.height
         types = {t["id"]: t for t in doc["types"]}
-        changes = floors.floor_links(doc)
+        changes = floor_links(doc)
         holes = {(x, y) for x, y in doc["holes"]}
         walled = {tuple(e["tile"]) for e in doc["elements"] if effect(types[e["type"]], "no_entry")}
         for z in range(floor_count):

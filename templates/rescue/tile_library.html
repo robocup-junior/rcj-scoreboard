@@ -19,32 +19,6 @@
 
 {% card title="Line tiles" count=rows|length flush=True %}
   <p class="card-intro">A new Line stage copies the tiles labelled with its default rule set's name, and each stage then edits its own copies on the Tile set tab of its map builder; the public builder offers all of these. A tile's links (gaps, intersections, seesaw, ...) point at the inputs of the Line rule sets: a stage keeps the ones its rules have and clears the others. The role says whether a tile is a start or end tile, or the entrance or exit of the evacuation zone.</p>
-  {% if rows %}
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless align-middle" data-sortable id="tile-designs" aria-label="Line tiles">
-      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Labels</th><th></th></tr></thead>
-      <tbody>
-        {% for row in rows %}
-        {% with d=row.design %}
-        <tr data-design="{{ d.pk }}">
-          <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="Tick {{ d.name }}"></td>
-          <td style="width:5rem"><span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span></td>
-          <td>{{ d.name }}{% if d.builtin %} <span class="muted">(ships with the app)</span>{% endif %}</td>
-          <td>{{ d.get_kind_display }}</td>
-          <td>{{ d.get_role_display }}</td>
-          <td>{% for name, count in row.links %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">none</span>{% endfor %}</td>
-          <td>{% for label in d.labels %}<span class="pill mute">{{ label }}</span> {% empty %}<span class="muted">none</span>{% endfor %}</td>
-          <td class="d-flex flex-wrap gap-2 align-items-center"><a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_tiles:library_edit' pk=d.pk %}">Edit</a>{% include "_library_copy_form.html" with route="rescue_tiles:library_copy" pk=d.pk %}
-            {% if d.builtin %}<span title="{{ d.name }} ships with the app and cannot be deleted"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ d.name }} (ships with the app)">Delete</button></span>
-            {% else %}<form method="post" class="d-inline" data-confirm="Delete {{ d.name }}?" data-confirm-label="Delete the tile" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete {{ d.name }}">Delete</button></form>{% endif %}</td>
-        </tr>
-        {% endwith %}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="tiles">Tick tiles to label or delete them.</p>
-  {% include "rescue/_tile_bulk_bar.html" with form_id="tiles-bulk" delete_note="Delete the ticked tiles? Tiles that ship with the app are kept. Maps keep their own copy of a deleted tile." %}
-  {% else %}{% card_empty "No tiles match. Load the bundled tiles to start." %}{% endif %}
+  {% include "rescue/_tile_table.html" with aria_label="Line tiles" sortable=True delete_note="Delete the ticked tiles? Tiles that ship with the app are kept. Maps keep their own copy of a deleted tile." empty_text="No tiles match. Load the bundled tiles to start." %}
 {% endcard %}
 {% endblock %}

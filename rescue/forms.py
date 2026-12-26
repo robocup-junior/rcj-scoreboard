@@ -8,10 +8,10 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from core.concurrency import ModelForm, Stale, TokenFormMixin
+from core.csv_io import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.forms.datetime import localize_datetime_fields
 from core.models import Field, Stage, Team
 from core.numbering import order_choices_naturally
-from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.web.widgets import PickList
 from rescue.constants import (
     RESCUE_LEAGUE_TYPE_CHOICES,
@@ -21,7 +21,6 @@ from rescue.constants import (
 )
 from rescue.elements.schema import role_tiles
 from rescue.maps import format as map_format
-from rescue.maps import line_route
 from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
 from rescue.models import (
@@ -235,6 +234,25 @@ class _MapEditorForm(ModelForm):
         self.instance.definition = self.cleaned_data.get("definition_json", {})
         return super().save(commit=commit)
 
+    def _clean_document(self, cleaned, league: str, required: tuple[str, ...], **extra):
+        if "definition_json" not in cleaned or any(f not in cleaned for f in required):
+            return None
+        try:
+            document = map_format.read(
+                {
+                    **self._document(cleaned),
+                    "league": league,
+                    "name": cleaned["name"],
+                    "finished": False,
+                    "league_type": cleaned["league_type"],
+                    **extra,
+                }
+            )
+        except MapFormatError as exc:
+            self.add_error("definition_json", str(exc))
+            return None
+        return document
+
 
 class RescueMapEditorForm(_MapEditorForm):
     """Save the Line builder's map document. The form's own fields (name, league type, live and dead
@@ -257,32 +275,18 @@ class RescueMapEditorForm(_MapEditorForm):
 
     def clean(self):
         cleaned = super().clean()
-        if (
-            "definition_json" not in cleaned
-            or "name" not in cleaned
-            or "live_victims" not in cleaned
-            or "dead_victims" not in cleaned
-            or "league_type" not in cleaned
-        ):
-            return cleaned
-        try:
-            document = map_format.read(
-                {
-                    **self._document(cleaned),
-                    "league": "line",
-                    "name": cleaned["name"],
-                    "finished": False,
-                    "league_type": cleaned["league_type"],
-                    "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
-                }
-            )
-            document["path"] = line_route.path_summary(document["route"]["passages"])
-            document = map_format.read(document)
-        except MapFormatError as exc:
-            self.add_error("definition_json", str(exc))
-            return cleaned
-        cleaned["definition_json"] = document
-        self._take_size(document)
+        document = self._clean_document(
+            cleaned,
+            "line",
+            ("name", "live_victims", "dead_victims", "league_type"),
+            victims={
+                "live": cleaned.get("live_victims"),
+                "dead": cleaned.get("dead_victims"),
+            },
+        )
+        if document is not None:
+            cleaned["definition_json"] = document
+            self._take_size(document)
         return cleaned
 
 
@@ -346,21 +350,8 @@ class RescueMazeMapEditorForm(_MapEditorForm):
 
     def clean(self):
         cleaned = super().clean()
-        fields = ("name", "league_type")
-        if "definition_json" not in cleaned or any(f not in cleaned for f in fields):
-            return cleaned
-        try:
-            document = map_format.read(
-                {
-                    **self._document(cleaned),
-                    "league": "maze",
-                    "name": cleaned["name"],
-                    "finished": False,
-                    "league_type": cleaned["league_type"],
-                }
-            )
-        except MapFormatError as exc:
-            self.add_error("definition_json", str(exc))
+        document = self._clean_document(cleaned, "maze", ("name", "league_type"))
+        if document is None:
             return cleaned
         if not role_tiles(document, "start"):
             raise forms.ValidationError("Set a starting tile before saving.")

@@ -10,11 +10,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.generic import View
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from core.web.nav import safe_next_url
-from inspection.gate_views import confirm_conditions_post
+from inspection.occasions import confirm_conditions_post
 from inspection.rules import block_message
 from inspection.team_notes import NoteReviewMixin
 from rescue.forms import RescueRunForm

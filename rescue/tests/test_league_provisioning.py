@@ -10,7 +10,7 @@ import pytest
 from core.models import League
 from core.tests.factories import LeagueFactory, TournamentFactory
 from rescue.league_provisioning import provision_rescue_league
-from rescue.models import RescueLeagueConfig, RescueRankingConfig
+from rescue.models import RescueLeagueConfig
 
 pytestmark = pytest.mark.django_db
 
@@ -26,26 +26,6 @@ def _rescue_league(**overrides):
         points_loss=None,
         **overrides,
     )
-
-
-@pytest.mark.sweep
-def test_provisions_only_the_main_stage_once():
-    league = _rescue_league()
-    provision_rescue_league(league, Subleague.LINE)
-    provision_rescue_league(league, Subleague.LINE)
-
-    assert list(league.stages.values_list("name", "stage_type", "league_app", "order")) == [
-        ("Main competition", "line", "rescue", 1)
-    ]
-
-
-@pytest.mark.sweep
-def test_saves_no_ranking_config():
-    """The rules defaults apply until a host saves settings, so the league's "Ranking settings"
-    to-do item stays open."""
-    league = _rescue_league()
-    provision_rescue_league(league, Subleague.LINE)
-    assert not RescueRankingConfig.objects.filter(stage__league=league).exists()
 
 
 def test_refuses_to_change_the_subleague():

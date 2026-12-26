@@ -19,8 +19,7 @@ from django.utils.http import content_disposition_header
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from core.web.library_copy import update_plan_text
 from core.web.saved_filters import ONCE_PARAM, filter_bar_context, resolve_filters
@@ -264,8 +263,7 @@ class StageTilePreviewView(LineStageMixin, View):
     http_method_names = ["post", "options"]
 
     def post(self, request, *args, **kwargs):
-        if self.line_stage is None:
-            raise Http404
+        _ = self.line_stage
         return preview_response(request)
 
 

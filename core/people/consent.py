@@ -226,3 +226,61 @@ def record_answers(person, *, notice=None, retain=None, other_events=None) -> li
         changed.append("answered_at")
         person.save(update_fields=changed)
     return changed
+
+
+DATA_PAGE = "tournament:volunteer_data"
+
+
+def _notice_mail_key(person, notice) -> str:
+    return f"notice-changed:{person.pk}:{notice_token(notice)}"
+
+
+def notice_mail_recipients(tournament) -> list:
+    """Volunteers who confirmed an older privacy notice and have not been mailed about the current one."""
+    from core.mail.models import OutboundEmail
+    from core.mail.volunteer_texts import address
+    from core.people.models import Person
+
+    notice = current_notice(tournament)
+    if notice is None:
+        return []
+    people = [
+        person
+        for person in Person.objects.filter(tournament=tournament, privacy_notice__isnull=False)
+        .select_related("privacy_notice", "user")
+        .order_by("pk")
+        if address(person) and not confirmed_current(person, notice)
+    ]
+    sent = set(
+        OutboundEmail.objects.filter(
+            dedupe_key__in=[_notice_mail_key(person, notice) for person in people]
+        ).values_list("dedupe_key", flat=True)
+    )
+    return [person for person in people if _notice_mail_key(person, notice) not in sent]
+
+
+def mail_notice_change(tournament, by) -> int:
+    """Queue ``notice_changed`` mail for each recipient of :func:`notice_mail_recipients`."""
+    import logging
+
+    from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
+
+    notice = current_notice(tournament)
+    queued = sum(
+        queue(
+            volunteer_mail(
+                tournament,
+                Purpose.NOTICE_CHANGED,
+                to=address(person),
+                applicant=person,
+                page=DATA_PAGE,
+                dedupe_key=_notice_mail_key(person, notice),
+            )
+        )
+        for person in notice_mail_recipients(tournament)
+    )
+    logging.getLogger(__name__).info(
+        "notice_change_mail_requested",
+        extra={"tournament": tournament.slug, "by": by.pk, "queued": queued},
+    )
+    return queued

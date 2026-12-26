@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+from core.ratelimit import client_ip
 from soccer.models import MatchCapabilityToken
 from soccer.permissions import can_edit_match
 
 _PREFIX = "Bearer "
+ADDRESS_RATE = "6000/h"
+
+
+def capability_token_key(group, request):
+    """The verified bearer token's selector, else the address."""
+    credentials = None if getattr(request, "limited", False) else bearer_credentials(request)
+    if credentials is not None:
+        selector, secret = credentials
+        token = MatchCapabilityToken.objects.only("verifier_hash").filter(selector=selector).first()
+        if token is not None and token.verify_secret(secret):
+            return f"tok:{selector}"
+    return f"ip:{client_ip(group, request)}"
 
 
 def bearer_credentials(request) -> tuple[str, str] | None:

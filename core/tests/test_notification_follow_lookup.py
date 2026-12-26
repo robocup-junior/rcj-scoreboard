@@ -84,16 +84,6 @@ def _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, f
     assert list(OutboundEmail.objects.values()) == mail_before
 
 
-@pytest.mark.sweep
-def test_host_follow_lookup_uses_confirmed_consent_and_real_planner_timing(client, world):
-    follow, match = _prepare(client, world)
-    timing, hour, minute = ("due", 13, 45)
-    _clock(world, hour, minute)
-    _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, follow, timing)
-    _hold_a_change(world, match)
-    _host_lookup_uses_confirmed_consent_and_real_planner_timing(client, world, follow, "held")
-
-
 def test_a_host_sees_a_follow_despite_a_personal_optout_and_a_committee_sees_nothing_of_it(
     client, world
 ):

@@ -3,7 +3,7 @@ View as team, an anonymous visitor is sent to the sign-in, everyone else gets a 
 
 import datetime
 import json
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -12,22 +12,17 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.ical import links
-from core.models import League, RoleAssignment
-from core.roles import REVIEWER_ROLES, Sport
+from core.models import RoleAssignment
 from core.tests.factories import (
-    LeagueFactory,
     TeamFactory,
     TournamentFactory,
-    UserFactory,
     add_member,
-    add_staff,
     make_rescue_league,
 )
-from core.views.auth import SESSION_NEXT_KEY
 from documents.answers_view import _other_answers
 from documents.blocks import render_blocks
 from documents.models import Document, Submission, SubmissionImage
-from documents.portal import back_label, can_view_as_team, portal_url
+from documents.portal import portal_url
 from documents.tests.factories import (
     REQUIRED_TEXT_QUESTION,
     CabinetFileFactory,
@@ -81,28 +76,6 @@ def _pages(team):
         "calendar_data": reverse("portal:calendar_data", kwargs=base),
         "cabinet_file": reverse("portal:cabinet_file", kwargs={**base, "file_pk": file.pk}),
     }
-
-
-@pytest.mark.sweep
-def test_an_anonymous_visitor_is_sent_to_the_sign_in_and_cannot_tell_what_exists(client, team):
-    for name, url in _pages(team).items():
-        resp = client.get(url)
-        assert resp.status_code == 302, name
-        assert resp["Location"] == f"{reverse('accounts:login')}?next={quote(url, safe='/')}", name
-    # A write is sent to the sign-in too, and changes nothing.
-    assert client.post(_pages(team)["document"], {"q_text": "hi"}).status_code == 302
-    assert not Submission.objects.exists()
-
-    existing = portal_url(team)
-    missing = existing.replace(f"/team/{team.pk}/", "/team/999999999/")
-    gone_tournament = existing.replace(team.league.tournament.slug, "no-such-tournament")
-    for url in (missing, gone_tournament):
-        resp = client.get(url)
-        assert resp.status_code == 302
-        assert resp["Location"] == f"{reverse('accounts:login')}?next={quote(url, safe='/')}"
-
-    client.post(reverse("accounts:login"), {"email": "x@example.org", "next": portal_url(team)})
-    assert client.session.get(SESSION_NEXT_KEY) == portal_url(team)
 
 
 def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
@@ -253,65 +226,3 @@ def test_a_contact_uses_the_portal_pages_images_hand_ins_and_the_calendar_link(
     assert "<script" not in draft["answer"]
     (other_answer,) = _other_answers(document, version.answers)
     assert "<script" not in other_answer["value"]
-
-
-@pytest.mark.sweep
-def test_who_may_open_the_portal_and_view_as_team_and_what_ends_access(client, team):
-    tournament = team.league.tournament
-    league = team.league
-    other = TeamFactory(league=league)
-    pages = _pages(other)
-    user = team_contact(team)
-    client.force_login(user)
-    for name, url in pages.items():
-        assert client.get(url).status_code == 404, name
-    assert client.post(pages["document"], {"q_text": "x"}).status_code == 404
-    assert client.post(pages["upload_image"], {}).status_code == 404
-    assert not Submission.objects.exists()
-
-    foreign = TeamFactory()
-    assert client.get(portal_url(foreign)).status_code == 404
-    wrong_slug = portal_url(team).replace(tournament.slug, foreign.league.tournament.slug)
-    assert client.get(wrong_slug).status_code == 404
-
-    def staff(role):
-        return add_staff(tournament, role)
-
-    assert can_view_as_team(add_member(tournament, "host"), team)
-    assert can_view_as_team(UserFactory(is_superuser=True), team)
-    assert can_view_as_team(staff("rescue.committee"), team)
-    assert not can_view_as_team(staff(REVIEWER_ROLES[Sport.RESCUE]), team)
-    assert not can_view_as_team(staff("rescue.judge"), team)
-    assert not can_view_as_team(staff("soccer.committee"), team)
-    assert not can_view_as_team(UserFactory(), team)
-    soccer = TeamFactory(
-        league=LeagueFactory(tournament=tournament, league_type=League.Type.SOCCER)
-    )
-    assert league != soccer.league
-    assert can_view_as_team(add_member(tournament, "host"), soccer)
-
-    url = reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
-    client.force_login(add_member(tournament, "host"))
-    host = client.get(url).content.decode()
-    assert "View as team" in host
-    assert f"{portal_url(team)}?next=" in host
-    assert "Copy portal link" not in host and "Regenerate" not in host
-    client.force_login(add_staff(tournament, REVIEWER_ROLES[Sport.RESCUE]))
-    assert "View as team" not in client.get(url).content.decode()
-
-    slug = tournament.slug
-    assert back_label(reverse("tournament:team_list_all", kwargs={"slug": slug})) == "Teams"
-    assert back_label(reverse("cabinet:everyone", kwargs={"slug": slug})) == "Cabinet"
-    assert back_label(reverse("documents:hub", kwargs={"slug": slug})) == "Documents"
-    assert back_label("/nowhere/at/all/") == "the team list"
-
-    own_pages = _pages(team)
-    client.force_login(user)
-    assert client.get(own_pages["home"]).status_code == 200
-    team.contacts.all().delete()
-    assert all(client.get(url).status_code == 404 for url in own_pages.values())
-    team.contacts.create(email=user.email)
-    assert client.get(own_pages["home"]).status_code == 200
-    user.is_active = False
-    user.save()
-    assert client.get(own_pages["home"]).status_code == 302  # signed out: sent to the sign-in

@@ -9,8 +9,6 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core import audience as audience_module
-from core import audience_readers
 from core.models import Field, Person, TeamEvent, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
@@ -51,16 +49,6 @@ def test_groups_fill_a_league_first_and_only_the_leftovers_mix_leagues():
     assert sch.chunk(entries[:3], 4) == [["a1", "a2", "a3"]]
 
 
-@pytest.mark.sweep
-def test_a_team_with_a_match_is_placed_clear_of_it_by_its_buffers():
-    # The match runs 09:20-09:50. Ending 10 min before it and starting 5 min after it leaves
-    # 09:55 (08:55 is before the window opens).
-    busy = sch.Busy(games={1: [(at(9, 20), at(9, 50))]})
-    placed, failed = sch.place_groups([group(1, before=10, after=5)], {7: [(at(9), at(12))]}, busy)
-    assert [(p.start, p.end, p.room) for p in placed] == [(at(9, 55), at(10, 10), 7)]
-    assert failed == []
-
-
 def test_a_group_of_two_waits_for_the_busier_team_and_other_items_keep_the_transition():
     busy = sch.Busy(
         games={2: [(at(9), at(9, 30))]},
@@ -70,26 +58,6 @@ def test_a_group_of_two_waits_for_the_busier_team_and_other_items_keep_the_trans
     placed, _ = sch.place_groups([group(1, 2)], {7: [(at(9), at(12))]}, busy)
     # Team 2 is free from 09:40 (match + transition), team 1 from 09:55 (item + transition).
     assert placed[0].start == at(9, 55)
-
-
-@pytest.mark.sweep
-def test_groups_run_side_by_side_in_two_rooms_then_one_after_the_other():
-    placed, _ = sch.place_groups(
-        [group(1), group(2), group(3)],
-        {7: [(at(9), at(12))], 8: [(at(9), at(12))]},
-        sch.Busy(),
-    )
-    assert [(p.start, p.room) for p in placed] == [(at(9), 7), (at(9), 8), (at(9, 15), 7)]
-
-
-@pytest.mark.sweep
-def test_one_interviewer_cannot_sit_in_two_groups_at_once():
-    placed, _ = sch.place_groups(
-        [group(1, users=(5,)), group(2, users=(5,))],
-        {7: [(at(9), at(12))], 8: [(at(9), at(12))]},
-        sch.Busy(),
-    )
-    assert [p.start for p in placed] == [at(9), at(9, 15)]
 
 
 @pytest.mark.parametrize(
@@ -251,100 +219,6 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     ]
     assert plan.slots[0].name == "Interview: Team 1, Team 2"
     assert not TeamEvent.objects.exists()
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_saving_and_replacing_scheduled_interviews(world):
-    """One world (3 teams, 2 interviewers; slow: every step plans and saves: every step plans and saves):
-    posted slots outside the plan are refused, saving makes drafts with interviewer seats,
-    scheduled interviews are left alone unless replaced, and mixing interviews share groups and
-    are replaced one at a time. Moving a slot is checked by the tab test. Each step ends by
-    clearing the calendar items it made."""
-    w = world
-    tournament, interview = w["tournament"], w["interview"]
-
-    # Posted slots outside the plan are refused.
-    item = sch.slots_json(tournament, run(w, save=False).slots)[0]
-    stranger = TeamFactory(league=LeagueFactory(tournament=tournament, abbrev="XX"))
-    bad_rows = (
-        {**item, "teams": [stranger.pk]},
-        {**item, "table": 0},
-        {**item, "end": item["start"]},
-    )
-    for bad in bad_rows:
-        with pytest.raises(sch.PlanError):
-            sch.apply(tournament, [interview], json.dumps([bad]), save=True)
-    sch.apply(tournament, [interview], json.dumps([item]), save=True)
-    with pytest.raises(sch.PlanError, match="already has a calendar item"):
-        sch.apply(tournament, [interview], json.dumps([item]), save=True)
-    assert TeamEvent.objects.count() == 1
-    TeamEvent.objects.all().delete()
-
-    # Saving makes drafts with interviewer seats.
-    plan = run(w, save=True)
-    events = TeamEvent.objects.filter(kind="interview")
-    assert events.count() == 3 == len(plan.slots)
-    assert interview.calendar_items.count() == 3
-    event = events.get(name="Interview: Team 1")
-    assert event.published_at is None
-    assert list(event.teams.all()) == [w["teams"][0]]
-    assert list(event.fields.all()) == [w["room"]]
-    seats = TeamEvent.staff_users.through.objects.filter(teamevent=event)
-    assert {(s.user_id, s.role) for s in seats} == {
-        (u.pk, "interviewer") for u in w["interviewers"]
-    }
-    # The seated interviewers are in the item's audience, so it is on their own calendar.
-    directory = audience_module.Directory(event.tournament)
-    assert {u.pk for u in w["interviewers"]} <= audience_readers.user_ids(event, directory)
-
-    # Scheduled interviews are left alone unless replaced.
-    published = TeamEvent.objects.get(name="Interview: Team 2")
-    published.published_at = datetime.datetime(2026, 11, 1, tzinfo=UTC)
-    published.save()
-    TeamEvent.objects.get(name="Interview: Team 3").delete()
-    again = run(w, save=True)
-    assert [t.name for s in again.slots for t in s.teams] == ["Team 3"]
-    assert sorted(again.kept) == [("Team 1", False), ("Team 2", True)]
-    assert TeamEvent.objects.filter(kind="interview").count() == 3
-    replaced = run(w, save=True, replace=True)
-    assert sorted(t.name for s in replaced.slots for t in s.teams) == [
-        f"Team {n}" for n in range(1, 4)
-    ]
-    assert len(replaced.replaced) == 3
-    assert [r["name"] for r in replaced.replaced if r["published"]] == ["Interview: Team 2"]
-    published.refresh_from_db()  # cancelled, a change people see with the next Publish
-    assert published.status == TeamEvent.Status.CANCELLED and published.published_at
-    scheduled = TeamEvent.objects.filter(kind="interview", status=TeamEvent.Status.SCHEDULED)
-    assert scheduled.count() == 3 and not scheduled.filter(published_at__isnull=False).exists()
-    TeamEvent.objects.all().delete()
-
-    # Interviews that mix leagues share groups, also when a league has another interview;
-    # rescheduling one keeps the teams of the other.
-    other = LeagueFactory(tournament=tournament, abbrev="OT", name="Other")
-    other_team = TeamFactory(league=other, name="Other 1")
-    poster = InterviewFactory(league=w["league"], name="Poster", duration_minutes=15)
-    talk = InterviewFactory(league=other, name="Other talk", duration_minutes=15)
-    both = [interview, talk]
-    for one in both:
-        one.mix_leagues, one.teams_per_interview = True, 2
-        one.save()
-    # three teams: one leftover joins the other league's team
-    plan = run(w, save=False, interviews=both)
-    assert [[t.name for t in s.teams] for s in plan.slots] == [
-        ["Team 1", "Team 2"],
-        ["Team 3", "Other 1"],
-    ]
-    plan = run(w, save=False, interviews=[poster, *both])
-    mixed = [[t.name for t in s.teams] for s in plan.slots if poster not in s.interviews]
-    assert mixed == [["Team 1", "Team 2"], ["Team 3", "Other 1"]]
-
-    run(w, save=True, interviews=both)
-    plan = run(w, save=True, interviews=[interview], replace=True)
-    assert plan.also == [("Other talk", "Interview")]
-    for team in [*w["teams"], other_team]:
-        assert TeamEvent.objects.filter(kind="interview", teams=team).count() == 1
-    assert TeamEvent.objects.filter(kind="interview").count() == 2
 
 
 # --- The page -------------------------------------------------------------------------

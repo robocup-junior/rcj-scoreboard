@@ -65,9 +65,15 @@ def _link_text(link) -> str:
 def type_changes(old: dict, new: dict) -> list[str]:
     """What differs between two versions of a type, as plain sentences (empty: the same type)."""
     out = []
-    for key, label in (("name", "Name"), ("placement", "Placement"), ("colour", "Colour")):
-        if old[key] != new[key]:
-            out.append(f"{label}: {old[key]} → {new[key]}.")
+    for key, label in (
+        ("name", "Name"),
+        ("placement", "Placement"),
+        ("colour", "Colour"),
+        ("role", "Role"),
+        ("group", "Group"),
+    ):
+        if old.get(key) != new.get(key):
+            out.append(f"{label}: {old.get(key) or 'none'} → {new.get(key) or 'none'}.")
     if old["icon"] != new["icon"]:
         out.append("The icon changed.")
     if old["link"] != new["link"]:
