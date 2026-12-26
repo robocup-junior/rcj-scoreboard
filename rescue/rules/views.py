@@ -9,7 +9,10 @@ from __future__ import annotations
 import datetime
 from functools import cached_property
 
+from django import forms
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
@@ -17,6 +20,7 @@ from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive_views import TournamentLockedPostMixin
+from core.concurrency import Stale, token_matches
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
 from core.rule_graph import model as graph_model
@@ -47,6 +51,15 @@ LEAGUE_TYPES = [(value, label) for value, label in RescueRuleSet.League.choices]
 #: Why a rule set that scored runs stays (the Delete refusal and the list's disabled Delete).
 SCORED_RUNS_REASON = (
     "scored runs, so it cannot be deleted. Those runs keep the rules they were scored with."
+)
+
+
+YEAR_ERROR = "Enter a year from 2000 to 2100."
+#: A library rule set's posted year.
+YEAR_FIELD = forms.IntegerField(
+    min_value=2000,
+    max_value=2100,
+    error_messages=dict.fromkeys(("required", "invalid", "min_value", "max_value"), YEAR_ERROR),
 )
 
 
@@ -233,13 +246,20 @@ class RuleSetListMixin:
         if taken.exists():
             messages.error(request, f"There is already a rule set called {name}.")
             return None
+        year = datetime.date.today().year
+        if tournament is None:  # only the site library's form asks for a year
+            try:
+                year = YEAR_FIELD.clean(request.POST.get("year", year))
+            except ValidationError as error:
+                messages.error(request, error.messages[0])
+                return None
         row = RescueRuleSet.objects.create(
             tournament=tournament,
             name=name,
             league_type=league_type,
             variant=self.fixed.get("variant", ""),
             kind=self.fixed.get("kind", RescueRuleSet.Kind.STANDARD),
-            year=datetime.date.today().year,
+            year=year,
             definition=graph_model.empty_graph(league_type, name),
         )
         messages.success(request, f"Created the rule set {row.name}.")
@@ -369,9 +389,46 @@ class LibraryCopyRuleSetView(LibraryCopyView):
 
 class LibraryEditView(SiteAdminRequiredMixin, RescueEditorMixin, TemplateView):
     problem_card = False
+    #: What a refused "Save year" shows instead of the stored year.
+    refused_year: dict = {}
 
     def get_context_data(self, **kwargs):
+        item = kwargs["rule_set"]
+        # A bundled rule set keeps the year it ships with: loading would write it back.
+        if item.name not in library.bundled_names():
+            kwargs["year_form"] = {"value": item.year, "base": item.year, **self.refused_year}
         return super().get_context_data(base_template="documents/_site_frame.html", **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        if request.POST.get("action") == "year":
+            return self.save_year(request, self.rule_set())
+        return super().post(request, *args, **kwargs)
+
+    def save_year(self, request, rule_set):
+        """Store the posted year and nothing else."""
+        if rule_set.name in library.bundled_names():
+            raise PermissionDenied
+        typed, seen = request.POST.get("year", ""), request.POST.get("base_year")
+        try:
+            year = YEAR_FIELD.clean(typed)
+            with transaction.atomic():
+                current = RescueRuleSet.objects.select_for_update().get(pk=rule_set.pk)
+                if not token_matches(current.year, seen):
+                    raise Stale(current)
+                if year != current.year:
+                    current.year = year
+                    current.save(update_fields=["year", "updated_at"])
+                    messages.success(request, "Year saved.")
+        except ValidationError as error:
+            status, message = 400, error.messages[0]
+        except Stale as error:
+            status, message = 409, str(error)
+        else:
+            return redirect(request.get_full_path())
+        self.refused_year = {"value": typed, "base": seen, "error": message, "status": status}
+        response = self.page(self.rule_set())
+        response.status_code = status
+        return response
 
     def rule_set(self):
         return get_object_or_404(
