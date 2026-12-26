@@ -31,8 +31,9 @@ def free_name(taken, name: str, max_length: int, *, copy_suffix: bool = False) -
     With ``copy_suffix=True``: ``<name> (copy)``, ``<name> (copy 2)``, ...
     """
     used = {t.lower() for t in taken}
-    if not copy_suffix and name.lower() not in used:
-        return name[:max_length]
+    base = name[:max_length]
+    if not copy_suffix and base.lower() not in used:
+        return base
     n = 1 if copy_suffix else 2
     while True:
         suffix = (
