@@ -20,7 +20,7 @@ from core.roles import Cap
 from core.scopes import can_create_tournament_in_region
 from core.web.crud import FailedSaveStatusMixin
 from soccer.catigoal.client import CatigoalError, fetch_feed
-from soccer.catigoal.committer import ImportConflict, commit_plan
+from soccer.catigoal.committer import ImportConflict, commit_plan, refuse_other_region
 from soccer.catigoal.dto import parse_feed
 from soccer.catigoal.params import ImportParams
 from soccer.catigoal.plan import FIELD_NOT_USABLE
@@ -46,9 +46,15 @@ _STASHED_FIELDS = (
 
 
 def _plan(slug, params):
-    """``(plan, snapshot)`` for the live feed; raises CatigoalError."""
+    """``(plan, snapshot)`` for the live feed; raises CatigoalError.
+
+    Raises ImportConflict, as the commit does, when the tournament exists in another region:
+    the plan would describe a tournament the caller has no rights in.
+    """
     feed = parse_feed(fetch_feed(slug, timeout=WEB_FETCH_TIMEOUT))
     snapshot = load_snapshot(slug)
+    if snapshot.tournament is not None:
+        refuse_other_region(snapshot.tournament, params, slug.upper())
     return build_plan(feed, params, snapshot), snapshot
 
 
@@ -137,6 +143,9 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin,
         except CatigoalError as exc:
             form.add_error("slug", f"Could not fetch the CatiGoal feed: {exc}")
             return self.form_invalid(form)
+        except ImportConflict as exc:
+            form.add_error("slug", str(exc))
+            return self.form_invalid(form)
         blocker = _blocking_warning(plan, params)
         if blocker:
             form.add_error(*blocker)
@@ -190,6 +199,8 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             plan, snapshot = _plan(raw_slug, params)
         except CatigoalError as exc:
             return _restart(request, f"Could not fetch the CatiGoal feed: {exc}")
+        except ImportConflict as exc:
+            return _restart(request, str(exc))
         if snapshot.has_non_catigoal_matches and not params.replace_imported:
             return _restart(
                 request,

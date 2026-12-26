@@ -10,6 +10,7 @@ from core.views.catigoal_import import SESSION_KEY
 from soccer.catigoal.client import CatigoalError
 from soccer.models import Match
 from soccer.tests.catigoal_fixtures import fake_fetch, raw_feed
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -150,6 +151,22 @@ class TestPreviewConfirm:
         assert "Only region admins of Germany and site admins can import there." in body
         assert "ask a site admin to make your account a region admin" in body
         assert "ask an organizer of the tournament" not in body
+
+    def test_a_tournament_of_another_region_is_refused_before_anything_of_it_is_read(
+        self, client, region
+    ):
+        theirs = TournamentFactory(region="austria", external_ref={"catigoal": {"slug": "RCJE26"}})
+        MatchFactory(stage__league__tournament=theirs)  # made by hand there
+        refusal = (
+            "CatiGoal tournament 'RCJE26' already exists in a different region; "
+            "re-import it from that region."
+        )
+        resp = client.post(PREVIEW_URL, _form(region))
+        assert resp.status_code == 400 and refusal in resp.context["form"].errors["slug"]
+        assert SESSION_KEY not in client.session
+        _stash(client)
+        resp = client.post(CONFIRM_URL, follow=True)
+        assert _flashed(resp) == [refusal]
 
     def test_confirm_without_session_restarts(self, client, region):
         resp = client.post(CONFIRM_URL)
