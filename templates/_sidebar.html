@@ -175,6 +175,11 @@
           </button>
         </form>
       {% endif %}
+      {% if "tournament.leagues.manage" in nav_caps and not tournament.is_archived %}
+        <a class="side-item{% if view_name == 'tournament:league_select' %} active{% endif %}" href="{% url 'tournament:league_select' slug=tournament.slug %}">
+          <span class="icon">&#9776;</span><span>Choose leagues</span>
+        </a>
+      {% endif %}
       {% if "tournament.settings" in nav_caps %}
         <a class="side-item{% if nav_section_key == 'settings' %} active{% endif %}" href="{% url 'tournament:edit' slug=tournament.slug %}">
           <span class="icon">&#9881;&#xFE0E;</span><span>Settings</span>

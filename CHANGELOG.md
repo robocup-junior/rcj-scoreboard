@@ -1,5 +1,11 @@
 # What changed
 
+## 2026-12-26
+
+### Changed
+- **Dashboard** Organizers and committees see the tournament as a timeline: progress, the day's schedule or the weeks to the start, and what needs them; final tally and podiums afterwards.
+- **Leagues** Reorder, edit, delete and add leagues on the Choose leagues page, linked in the sidebar.
+
 ## 2026-12-24
 
 ### Added

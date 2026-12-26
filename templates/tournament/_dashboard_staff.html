@@ -1,12 +1,32 @@
 {% load tz ui %}{% comment %}
-  The workspace dashboard of a committee member or host: one column, top to bottom. First the
-  tournament's facts (with Edit settings, visibility and the public link), then its leagues; then what
-  is waiting (setup banner, applications, requests, to-dos per league), then the Invite people card
-  (a tool for the day, after the work), the next calendar items and the email-reminder switch. A
-  to-do card is open while something needed is left for the viewer and folded otherwise; the
-  browser remembers each card's choice.
+  The workspace dashboard of a committee member or host (Shape 45): the timeline first, "Progress"
+  above the schedule with "Needs you" beside them (one column on a phone), then the approval
+  panels, every to-do, the Invite people card, the tournament's facts and the email-reminder
+  switch. Which moment shows (before, during, after): core.dashboard.context.
 {% endcomment %}
 <div class="dash-col">
+  {# Above the grid, so it is there with no ring too: nothing on the page updates by itself. #}
+  <p class="dash-note">Counts as of the last reload, {{ as_of|date:"D j M H:i T" }}.</p>
+  <div class="dash-timeline"><div class="dash-grid">
+    {% if rings %}{% include "tournament/_dashboard_progress.html" %}{% endif %}
+    {% include "tournament/_dashboard_needs.html" %}
+    <div class="dash-main">
+      {% if phase == "live" %}
+        {% include "tournament/_dashboard_day.html" %}
+      {% elif phase == "upcoming" %}
+        {% include "tournament/_dashboard_weeks.html" %}
+      {% else %}
+        {% include "tournament/_dashboard_after.html" %}
+      {% endif %}
+    </div>
+  </div></div>
+
+  {% include "tournament/_dashboard_approvals.html" %}
+
+  {% include "tournament/_dashboard_todo.html" %}
+
+  {% include "tournament/_dashboard_invite.html" %}
+
   {% card title="Tournament" id="tournament-facts" heading=2 flush=True %}
     {% card_actions %}{% if "tournament.settings" in caps %}<a class="btn btn-sm" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit settings</a>{% endif %}{% endcard_actions %}
     <dl class="kv dash-kv">
@@ -89,78 +109,5 @@
     {% endif %}
   {% endcard %}
 
-  {% card title="Leagues" count=leagues|length id="leagues-card" heading=2 flush=True %}
-    {% card_actions %}
-      {% if manage_leagues %}
-        <a class="btn btn-sm" href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>
-        <a class="btn btn-sm btn-primary" href="{% url 'tournament:league_create' slug=tournament.slug %}?next={{ request.path|urlencode }}">Add league</a>
-      {% endif %}
-    {% endcard_actions %}
-    {% if leagues %}
-      {% include "league/_list_rows.html" %}
-    {% else %}
-      {% card_empty "No leagues yet." %}
-    {% endif %}
-  {% endcard %}
-
-  {% if wizard_open %}
-    <div class="alert alert-warning wizard-banner" role="status" id="wizard-banner">
-      <strong>Setup wizard incomplete</strong>
-      <span>{{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (steps you skipped count). The same steps are in the Whole tournament to-do card below.</span>
-      <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="open">
-        <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
-      </form>
-    </div>
-  {% endif %}
-
-  {% if applications_waiting %}
-    <div class="alert alert-info wizard-banner" role="status" data-applications-waiting>
-      <strong>{{ applications_waiting }} volunteer application{{ applications_waiting|pluralize }} waiting</strong>
-      <span>Approve them and choose their roles on the Volunteer applications page.</span>
-      <a class="btn btn-sm" href="{% url 'tournament:applications' slug=tournament.slug %}">Review</a>
-    </div>
-  {% endif %}
-
-  {% if dates_in_past and not tournament.is_archived and "tournament.settings" in caps %}
-    {# The daily approval digest goes on until the tournament is archived. #}
-    <div class="alert alert-info wizard-banner" role="status" data-archive-reminder>
-      <strong>This tournament ended on {{ tournament.end_date|date:"j F Y" }}.</strong>
-      <span>Archive it to stop daily approval digests.</span>
-      <a class="btn btn-sm" href="{% url 'tournament:archive' slug=tournament.slug %}">Archive…</a>
-    </div>
-  {% endif %}
-
-  {% include "tournament/_dashboard_approvals.html" %}
-
-  {% include "tournament/_dashboard_todo.html" %}
-
-  {% include "tournament/_dashboard_invite.html" %}
-
-  {% card title="Next calendar items" count=next_events|length|add:events_more id="next-events" heading=2 flush=True %}
-    {% card_actions %}{% if "schedule.view" in caps %}<a class="btn btn-sm" href="{% url 'tournament:calendar' slug=tournament.slug %}">Open calendar</a>{% endif %}{% endcard_actions %}
-    {% if next_events %}
-      <ul class="event-list" aria-label="Next calendar items">
-        {% for event in next_events %}
-          <li class="event-item">
-            {% timezone tournament.timezone %}
-              <div class="event-when"><span class="event-day">{{ event.starts_at|date:"D j M" }}</span><span class="mono">{{ event.starts_at|date:"H:i" }}&ndash;{{ event.ends_at|date:"H:i T" }}</span></div>
-            {% endtimezone %}
-            <div class="event-what">
-              <div class="event-name">{{ event.name }} <span class="pill mute">{{ event.get_kind_display }}</span></div>
-              <div class="event-meta muted">
-                {% if event.place_label %}<span>&#128205; {{ event.place_label }}</span>{% endif %}
-                {% if event.leagues.all or event.teams.all %}<span>For {% for league in event.leagues.all %}{{ league.abbrev }}{% if not forloop.last or event.teams.all %}, {% endif %}{% endfor %}{% for team in event.teams.all %}{{ team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
-              </div>
-            </div>
-          </li>
-        {% endfor %}
-      </ul>
-      {% if events_more %}<p class="dash-more muted">{{ events_more }} more on the calendar.</p>{% endif %}
-    {% else %}
-      {% card_empty "Nothing ahead. Open the calendar for earlier items." %}
-    {% endif %}
-  {% endcard %}
   {% include "tournament/_dashboard_notify.html" %}
 </div>

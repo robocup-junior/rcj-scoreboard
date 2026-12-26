@@ -1,0 +1,29 @@
+{% load document_tags ui %}{% comment %}
+  The weeks from this one to the start (core.dashboard.schedule.weeks_view).
+{% endcomment %}
+{% card title="Weeks to the tournament" id="schedule" heading=2 flush=True %}
+  {% card_actions %}{% if "schedule.view" in caps %}<a class="btn btn-sm" href="{% url 'tournament:calendar' slug=tournament.slug %}">Open calendar</a>{% endif %}{% endcard_actions %}
+  <p class="dash-note">All times {{ weeks_view.zone }} unless a deadline names another zone.</p>
+  {% if weeks_view.past %}
+    <details class="dash-past">
+      <summary>Already happened ({{ weeks_view.past|length }})</summary>
+      <ul class="dash-entries">
+        {% for entry in weeks_view.past %}{% include "tournament/_dashboard_week_entry.html" %}{% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+  <ol class="dash-weeks">
+    {% for week in weeks_view.weeks %}
+      <li class="dash-week{% if week.current %} is-current{% endif %}">
+        <span class="dash-week-label">{% if week.first == week.last %}Week of {{ week.first|date:"D j M" }}{% else %}Weeks of {{ week.first|date:"D j M" }} to {{ week.last|date:"D j M" }}{% endif %}{% if week.current %} · this week{% endif %}</span>
+        {% if week.entries %}
+          <ul class="dash-entries">
+            {% for entry in week.entries %}{% include "tournament/_dashboard_week_entry.html" %}{% endfor %}
+          </ul>
+        {% else %}
+          <span class="muted">Nothing due</span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+{% endcard %}

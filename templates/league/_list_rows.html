@@ -1,10 +1,10 @@
 {# One grid row per league; every row shares the columns (grip · code · name · sport · teams · stages · actions), so names and numbers line up. On a phone the stats fold under the name. #}
-<div class="leagues-list leagues-grid{% if manage_leagues %} can-manage{% endif %}" id="league-list"{% if manage_leagues %} data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
+<div class="leagues-list leagues-grid{% if manage_leagues %} can-manage{% endif %}" id="league-list"{% if manage_leagues and not wizard_mode %} data-reorder-url="{% url 'tournament:league_reorder' slug=tournament.slug %}"{% endif %}>
   {% for league in leagues %}
     <div class="league-row league-line" data-pk="{{ league.pk }}">
-      {% if manage_leagues %}<span class="bi-grip-vertical league-grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{% endif %}
+      {% if manage_leagues %}<span class="bi-grip-vertical league-grip{% if wizard_mode %} invisible{% endif %}" aria-hidden="true" title="Drag to reorder">⋮⋮</span>{% endif %}
       <span class="league-code"><span class="lg-code">{{ league.abbrev }}</span></span>
-      <a class="league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
+      <a class="league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}{% if league.custom %} <span class="pill mute">custom</span>{% endif %}</a>
       <span class="league-stats">
         <span>{% if league.sport %}<span aria-hidden="true">{{ league.sport.icon }}</span> {{ league.sport.label }}{% else %}{{ league.get_league_type_display }}{% endif %}</span>
         <span>{{ league.team_count }} team{{ league.team_count|pluralize }}</span>

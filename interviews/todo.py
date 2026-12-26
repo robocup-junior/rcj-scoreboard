@@ -95,6 +95,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
             ctx.item(
                 key=f"interviews:{league.league_type}:no_interviewers",
                 league=None,
+                cap_sport=league.league_type,
                 title=f"No interviewers for {league.get_league_type_display().lower()}",
                 hint="Give someone the Interviewer role under People.",
                 url=reverse("interviews:hub", kwargs={"slug": slug}) + sport,

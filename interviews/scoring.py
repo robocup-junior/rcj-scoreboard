@@ -6,15 +6,17 @@ from django.db.models import Exists, OuterRef
 from interviews.models import InterviewAssignment, InterviewScore
 
 
-def counting_scores_qs(interview):
-    """The scores of ``interview`` that count: submitted, no declared conflict, and the
+def counting_scores_qs(*interviews):
+    """The scores of ``interviews`` that count: submitted, no declared conflict, and the
     interviewer is still assigned to the team."""
     assigned = InterviewAssignment.objects.filter(
-        interview=interview, team=OuterRef("team"), interviewer=OuterRef("interviewer")
+        interview=OuterRef("interview"),
+        team=OuterRef("team"),
+        interviewer=OuterRef("interviewer"),
     )
     return InterviewScore.objects.filter(
         Exists(assigned),
-        interview=interview,
+        interview__in=interviews,
         submitted_at__isnull=False,
         conflict_declared_at__isnull=True,
     )

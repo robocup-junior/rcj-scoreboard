@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load ui %}
 {% comment %}
   Catalog league picker (core.views.league.LeagueSelectView). ``rows`` are
   _PickerRow objects; disabled rows are never posted, so they never change.
@@ -9,12 +10,19 @@
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Choose leagues</span>{% endblock %}
 
 {% block tournament_content %}
+{# Outside the wizard, Add league comes back to this list. #}
+{% url 'tournament:league_create' slug=tournament.slug as add_url %}
+{% url 'tournament:league_select' slug=tournament.slug as here %}
 
 <h2 class="h4 mb-2">Choose leagues</h2>
+{# Outside the picker's form: each row's Delete is a form of its own. #}
+{% if leagues and not wizard_mode %}
+  {% card title="Your leagues" count=leagues|length id="your-leagues" heading=3 flush=True %}{% include "league/_list_rows.html" %}{% endcard %}
+{% endif %}
 <p class="small text-muted mb-2">
   The list below is the catalog of standard RoboCupJunior leagues. Your tournament runs a league under
-  another name, or one that is not listed? Add it with <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Add league</a>
-  and give it the name you use; it then appears under &ldquo;Your own leagues&rdquo;.
+  another name, or one that is not listed? Add it with <a href="{{ add_url }}{% if not wizard_mode %}?next={{ here|urlencode }}{% endif %}">Add league</a>
+  and give it the name you use; it then appears under &ldquo;{% if wizard_mode %}Your own leagues{% else %}Your leagues{% endif %}&rdquo;.
 </p>
 {% if wizard_mode %}
 <p class="text-muted">
@@ -47,6 +55,10 @@
   </div>
 {% endif %}
 
+{% if leagues and wizard_mode %}
+  {% card title="Your own leagues" id="own-leagues" heading=3 flush=True %}{% include "league/_list_rows.html" %}{% endcard %}
+{% endif %}
+
 <form method="post"{% if wizard_preticked %} data-wizard-unsaved{% endif %}>
   {% csrf_token %}
   {% for row in rows %}
@@ -60,16 +72,6 @@
     {{ league_picker }}
   </div>
 
-  {% if custom_leagues %}
-    <h3 class="h6">Your own leagues</h3>
-    <p class="text-muted small mb-2">These custom leagues may share a name with a catalog league. Edit or delete them on the <a href="{% url 'tournament:dashboard' slug=tournament.slug %}#leagues-card">dashboard</a>.</p>
-    <ul class="list-group mb-3">
-      {% for league in custom_leagues %}
-        <li class="list-group-item"><strong>{{ league.abbrev }}</strong> — {{ league.name }} <span class="pill mute">custom</span></li>
-      {% endfor %}
-    </ul>
-  {% endif %}
-
   <div class="d-flex gap-2 flex-wrap">
     {% if removal_confirm %}
       <button type="submit" name="confirm_removal" value="1" class="btn btn-danger">Remove and save</button>
@@ -79,7 +81,7 @@
     <a class="btn btn-outline-secondary"
        href="{% url 'tournament:dashboard' slug=tournament.slug %}">Cancel</a>
     <a class="btn btn-outline-secondary ms-auto"
-       href="{% url 'tournament:league_create' slug=tournament.slug %}">Add league</a>
+       href="{{ add_url }}{% if not wizard_mode %}?next={{ here|urlencode }}{% endif %}">Add league</a>
   </div>
 </form>
 {% endblock %}

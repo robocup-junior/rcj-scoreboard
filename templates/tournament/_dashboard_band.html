@@ -1,0 +1,38 @@
+{% if band.now %}
+  <div class="dash-now"><span class="mono">Now {{ band.now }}</span></div>
+{% else %}
+  <div class="dash-hour">
+    <span class="dash-hour-label mono">{{ band.hour }}</span>
+    {% if band.empty %}
+      <span class="dash-nothing">Nothing planned{% if band.until %} until {{ band.until }}{% endif %}</span>
+    {% else %}
+      {% for cell in band.cells %}
+        {% if cell.items %}
+          <ul class="dash-cell" aria-label="{{ cell.label }}">
+            {% for item in cell.items %}
+              {% if item.rows %}
+                <li>
+                  <details class="dash-group">
+                    <summary class="dash-item{% if item.state %} is-{{ item.state }}{% endif %}">
+                      <span class="mono">{{ item.time }}{% if item.last %}–{{ item.last }}{% endif %}</span>
+                      {% if item.state == "over" %}<span class="visually-hidden">(over)</span>{% endif %}
+                      {% if item.league %}<span class="lg-code">{{ item.league }}</span>{% endif %}
+                      <strong>{{ item.title }}</strong>
+                    </summary>
+                    <ul class="dash-cell">
+                      {% for row in item.rows %}{% include "tournament/_dashboard_item.html" with item=row %}{% endfor %}
+                    </ul>
+                  </details>
+                </li>
+              {% else %}
+                {% include "tournament/_dashboard_item.html" %}
+              {% endif %}
+            {% endfor %}
+          </ul>
+        {% else %}
+          <span class="dash-cell is-blank"></span>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+  </div>
+{% endif %}
