@@ -27,7 +27,7 @@
     const button = event.target.closest?.("[data-copy-target], [data-copy-text]");
     if (!button) return;
     if (!clipboard) {
-      showFeedback(button, "Copy unavailable");
+      showFeedback(button, gettext("Copy unavailable"));
       return;
     }
 
@@ -40,9 +40,9 @@
     } catch {
       field?.focus();
       field?.select();
-      showFeedback(button, "Couldn't copy");
+      showFeedback(button, gettext("Couldn't copy"));
       return;
     }
-    showFeedback(button, "Copied");
+    showFeedback(button, gettext("Copied"));
   });
 })();

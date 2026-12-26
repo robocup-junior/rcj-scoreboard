@@ -23,7 +23,7 @@ window.cardNotice = function (card, text) {
     line.appendChild(document.createTextNode(text + " "));
     var link = document.createElement("a");
     link.href = "#" + card.id;
-    link.textContent = "Go to them";
+    link.textContent = gettext("Go to them");
     link.addEventListener("click", function (event) {
       // Not the bare #hash: following it would clear the focus the title takes.
       var title = document.getElementById(card.id + "-title");

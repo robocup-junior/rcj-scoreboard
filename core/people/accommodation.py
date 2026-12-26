@@ -45,7 +45,10 @@ from collections import Counter
 from dataclasses import dataclass
 
 from django.db.models import Prefetch, Q
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 
 from core.calendar.hours import availability_days, day_label
 from core.mail.models import MailTemplate, OutboundEmail
@@ -163,9 +166,10 @@ def _span(first, last, *, long=False) -> str:
     """``Thu 8 - Sat 10`` (with an en dash): from the evening of ``first`` to the morning of
     ``last``. ``long`` adds the month: ``Thu 8 - Sat 10 Apr``, ``Thu 30 Apr - Fri 1 May``."""
     if not long:
-        return f"{first:%a} {first.day} \u2013 {last:%a} {last.day}"
+        day = pgettext("date format", "D j")
+        return f"{date_format(first, day)} \u2013 {date_format(last, day)}"
     same_month = (first.year, first.month) == (last.year, last.month)
-    start = f"{first:%a} {first.day}" if same_month else day_label(first)
+    start = date_format(first, pgettext("date format", "D j")) if same_month else day_label(first)
     return f"{start} \u2013 {day_label(last)}"
 
 
@@ -226,7 +230,7 @@ def _and(words) -> str:
     """``A, B and C``."""
     if len(words) < 2:
         return "".join(words)
-    return f"{', '.join(words[:-1])} and {words[-1]}"
+    return _("%(words)s and %(last)s") % {"words": ", ".join(words[:-1]), "last": words[-1]}
 
 
 # --- blocks and counts ------------------------------------------------------------------------
@@ -756,6 +760,8 @@ def _drop_change(request):
     request.changed_by = request.changed_at = None
 
 
+# Mails are English whatever language the page that causes them is shown in.
+@translation.override("en")
 def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     """The unsaved "Accommodation confirmed" mail of ``request``, naming its confirmed nights
     (``${nights}``)."""

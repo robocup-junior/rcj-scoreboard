@@ -6,6 +6,7 @@
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.
 - **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.
+- **People** Volunteers pick the languages they speak from a list.
 
 ## 2026-12-14
 

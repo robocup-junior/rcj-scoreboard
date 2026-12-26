@@ -15,6 +15,8 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.safestring import SafeString, mark_safe
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
@@ -45,6 +47,7 @@ from core.people.default_roles import (
 )
 from core.people.join_links import forget_default
 from core.people.models import Person
+from core.people.names import shown_role_label
 from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
 from core.ratelimit import client_ip
@@ -77,7 +80,7 @@ def link_role_labels(link) -> list[str]:
     roles = link.roles.all()
     if link.approves_at_once:
         roles = [role for role in roles if not is_committee(role)]
-    return [role.label for role in in_role_order(roles)]
+    return [shown_role_label(role) for role in in_role_order(roles)]
 
 
 def join_link_context(request, link) -> dict:
@@ -101,9 +104,9 @@ def join_links(request, tournament) -> list[dict]:
 
 class JoinCodeForm(forms.Form):
     code = forms.CharField(
-        label="Join code",
+        label=gettext_lazy("Join code"),
         max_length=20,
-        help_text="The 8-character code your organizer shared, e.g. 7KQ2M9XA.",
+        help_text=gettext_lazy("The 8-character code your organizer shared, e.g. 7KQ2M9XA."),
         widget=forms.TextInput(
             attrs={"autocomplete": "off", "autocapitalize": "characters", "spellcheck": "false"}
         ),
@@ -112,7 +115,7 @@ class JoinCodeForm(forms.Form):
     def clean_code(self):
         code = normalize_join_code(self.cleaned_data["code"])
         if code is None:
-            raise forms.ValidationError("A join code is 8 letters and digits.")
+            raise forms.ValidationError(_("A join code is 8 letters and digits."))
         return code
 
 
@@ -165,7 +168,11 @@ class JoinView(FormView):
                 {"join_tournament": self.tournament, "slot_manager_url": slot_manager_url()},
             )
         if self.link.enlists_referee and self.existing_referee is not None:
-            messages.info(request, f"You are already a referee in {self.tournament.name}.")
+            messages.info(
+                request,
+                _("You are already a referee in %(tournament)s.")
+                % {"tournament": self.tournament.name},
+            )
             return self._my_matches()
         pending = self.pending_request
         if pending is not None:
@@ -288,7 +295,7 @@ class JoinView(FormView):
                     notify_hosts(
                         tournament,
                         f"{data['first_name']} {data['last_name']} joined {tournament.name} "
-                        + ("as a referee." if referee else "as a volunteer."),
+                        + ("as a referee." if referee else "as a volunteer."),  # not translated
                         exclude=user,
                     )
                 else:
@@ -304,7 +311,7 @@ class JoinView(FormView):
                         notify_hosts(
                             tournament,
                             f"{applicant.full_name} asked to join {tournament.name} "
-                            f"through the link {link.label!r}.",
+                            f"through the link {link.label!r}.",  # not translated
                             exclude=user,
                         )
         except Rejected as exc:
@@ -327,17 +334,23 @@ class JoinView(FormView):
         warn_kept_days(self.request, self.availability_kept)
         if link.approves_at_once:
             if link.gives_referee:
-                messages.success(self.request, f"You joined {tournament.name} as a referee.")
+                text = _("You joined %(tournament)s as a referee.")
+                messages.success(self.request, text % {"tournament": tournament.name})
                 return self._my_matches()
-            text = f"You joined {tournament.name} as a volunteer."
             if self._offers(can, wanted):
-                text += " Your offer to referee waits for the organizers."
-            messages.success(self.request, text)
+                text = _(
+                    "You joined %(tournament)s as a volunteer. Your offer to referee waits for "
+                    "the organizers."
+                )
+            else:
+                text = _("You joined %(tournament)s as a volunteer.")
+            messages.success(self.request, text % {"tournament": tournament.name})
             return redirect("tournament:dashboard", slug=tournament.slug)
         if applicant.status == Person.Status.APPROVED:
             messages.info(
                 self.request,
-                f"You are already a volunteer at {tournament.name}. Your details were updated.",
+                _("You are already a volunteer at %(tournament)s. Your details were updated.")
+                % {"tournament": tournament.name},
             )
             return redirect("tournament:dashboard", slug=tournament.slug)
         send_now(
@@ -345,7 +358,7 @@ class JoinView(FormView):
                 tournament, Purpose.APPLICATION_RECEIVED, to=address(applicant), applicant=applicant
             )
         )
-        messages.success(self.request, "Request sent. You will get an email once it is decided.")
+        messages.success(self.request, _("Request sent. You will get an email once it is decided."))
         return redirect("core:join_code", code=link.code)
 
     def _ask(self, form, can, wanted) -> Person:
@@ -409,8 +422,8 @@ def warn_kept_days(request, kept) -> None:
     if kept:
         messages.warning(
             request,
-            "These days were left as they were: " + "; ".join(kept) + ". "
-            "Ask the organizers to change them.",
+            _("These days were left as they were: %(days)s. Ask the organizers to change them.")
+            % {"days": "; ".join(kept)},
         )
 
 

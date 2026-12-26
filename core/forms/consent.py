@@ -2,6 +2,7 @@
 opt-in boxes (``core.people.consent``). The same three fields are the volunteer's own page."""
 
 from django import forms
+from django.utils.translation import pgettext
 
 from core.people.consent import (
     BOXES_HELP,
@@ -9,12 +10,13 @@ from core.people.consent import (
     RETAIN_LABEL,
     confirmed_current,
     current_notice,
-    notice_token,
+    shown_text,
+    text_token,
 )
 
 #: The tick under the notice. It is asked when the application is sent, so a draft never keeps it.
 NOTICE_FIELD = "privacy_notice"
-#: Posted beside the tick: the token of the words the page showed (``notice_token``).
+#: Posted beside the tick: the token of the words the page showed (``text_token``).
 NOTICE_SHOWN = "shown_notice"
 BOX_FIELDS = ("retain_data", "other_events")
 
@@ -52,9 +54,13 @@ class ConsentFieldsMixin:
                 self.notice_earlier_at = person.privacy_notice_at
             self.fields[NOTICE_FIELD] = forms.BooleanField(
                 required=tick_required,
-                label="I have read this privacy notice",
+                label=pgettext("consent", "I have read this privacy notice"),
                 widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-                error_messages={"required": "Confirm that you have read the privacy notice."},
+                error_messages={
+                    "required": pgettext(
+                        "consent", "Confirm that you have read the privacy notice."
+                    )
+                },
             )
         self.fields["retain_data"] = _box(RETAIN_LABEL)
         self.fields["other_events"] = _box(OTHER_EVENTS_LABEL)
@@ -64,8 +70,13 @@ class ConsentFieldsMixin:
             self.initial.setdefault("other_events", person.other_events_at is not None)
 
     @property
+    def notice_text(self) -> str:
+        """The notice in the reader's language."""
+        return shown_text(self.notice)
+
+    @property
     def notice_token(self) -> str:
-        return notice_token(self.notice)
+        return text_token(self.notice_text)
 
     def clean_privacy_notice(self) -> bool:
         """A tick confirms the words the page showed. Sent without their token, or from a page
@@ -74,8 +85,11 @@ class ConsentFieldsMixin:
         ticked = self.cleaned_data[NOTICE_FIELD]
         if ticked and self.data.get(self.add_prefix(NOTICE_SHOWN)) != self.notice_token:
             raise forms.ValidationError(
-                "The privacy notice changed while you had this page open. Read it again and "
-                "confirm it."
+                pgettext(
+                    "consent",
+                    "The privacy notice changed while you had this page open. Read it again and "
+                    "confirm it.",
+                )
             )
         return ticked
 

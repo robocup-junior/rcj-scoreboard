@@ -1,16 +1,19 @@
 {% extends "accounts/_auth_page.html" %}
+{% load i18n %}
 
-{% block title %}Sign-in Link Invalid · RCJ Scoreboard{% endblock %}
-{% block topbar_crumbs %}<span class="cur">Sign-in link invalid</span>{% endblock %}
-{% block auth_heading %}Sign-in link invalid{% endblock %}
+{% block title %}{% translate "Sign-in link invalid" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "Sign-in link invalid" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "Sign-in link invalid" %}{% endblock %}
 {% block auth_sub %}
-  This sign-in link is invalid or expired. Links work only in the
-  browser where you requested them, are single-use, and expire
-  after 1 hour. If you requested it in this same browser, make sure
-  the address shows <strong>https://</strong> and that cookies are
-  enabled — the link relies on a cookie set when you requested it.
+  {% blocktranslate trimmed %}
+    This sign-in link is invalid or expired. Links work only in the
+    browser where you requested them, are single-use, and expire
+    after 1 hour. If you requested it in this same browser, make sure
+    the address shows <strong>https://</strong> and that cookies are
+    enabled — the link relies on a cookie set when you requested it.
+  {% endblocktranslate %}
 {% endblock %}
 
 {% block auth_body %}
-<a class="btn btn-primary w-100" href="{% url 'accounts:login' %}">Request a new link</a>
+<a class="btn btn-primary w-100" href="{% url 'accounts:login' %}">{% translate "Request a new link" %}</a>
 {% endblock %}

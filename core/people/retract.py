@@ -27,6 +27,7 @@ from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_noop
 
 from core.people.models import ApplicationMarker, Person
 
@@ -67,7 +68,7 @@ DELETED_WITH_APPLICATION = frozenset(
 #: tournament: :func:`helped` refuses first, the collector would too.
 BLOCKS_DELETION = frozenset({"soccer.MatchReferee", "core.Checkin", "core.VoucherIssue"})
 
-LOCKED_LINE = (
+LOCKED_LINE = gettext_noop(
     "You've already helped at this tournament, so your application can't be retracted. "
     "Ask the organizers to change it."
 )
@@ -268,13 +269,13 @@ def retraction_refusal(person) -> str | None:
     """Why ``person`` (None: the caller has no application here) may not ask to retract, in
     the volunteer's words; None when they may."""
     if person is None:
-        return "You have no application here."
+        return gettext("You have no application here.")
     if not retractable(person):
         if person.status == Person.Status.DECLINED:
-            return "Your request was declined, so there is nothing to retract."
-        return "The organizers added you, so only they change or remove you."
+            return gettext("Your request was declined, so there is nothing to retract.")
+        return gettext("The organizers added you, so only they change or remove you.")
     if helped(person):
-        return LOCKED_LINE
+        return gettext(LOCKED_LINE)
     return None
 
 

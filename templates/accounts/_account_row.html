@@ -1,17 +1,18 @@
 {# Sidebar account row: display_name / role_label from core.web.context_processors.nav. #}
+{% load i18n %}
 <div class="side-item">
   <span class="icon">◉</span>
   <span>{{ display_name }}{% if role_label %} · {{ role_label }}{% endif %}</span>
 </div>
 {% if tournament %}
   <a class="side-item{% if request.resolver_match.view_name == 'tournament:volunteer_data' %} active{% endif %}" href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">
-    <span class="icon" aria-hidden="true">◉</span><span>Your data</span>
+    <span class="icon" aria-hidden="true">◉</span><span>{% translate "Your data" %}</span>
   </a>
 {% endif %}
 <form method="post" action="{% url 'accounts:logout' %}" class="side-item side-logout-form">
   {% csrf_token %}
   <button type="submit" class="side-logout-button">
     <span class="icon">⎋</span>
-    <span>Sign out</span>
+    <span>{% translate "Sign out" %}</span>
   </button>
 </form>

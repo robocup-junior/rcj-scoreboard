@@ -1,0 +1,92 @@
+"""What is translated so far. Pages outside this list are shown in English.
+
+To translate more pages: mark their texts, add them here, run
+``manage.py translations update`` and fill in the new entries in ``locale/``.
+"""
+
+# View names whose pages follow the chosen language.
+VIEWS = frozenset(
+    {
+        "accounts:login",
+        "accounts:login_sent",
+        "accounts:verify",
+        "core:join",
+        "core:join_code",
+        "tournament:volunteer_form",
+        "tournament:volunteer_retract",
+        "tournament:volunteer_checklist",
+        "tournament:volunteer_accommodation",
+        "tournament:volunteer_data",
+    }
+)
+
+# The coverage test looks for unmarked texts in these templates and in everything they extend
+# or include.
+TEMPLATES = (
+    "accounts/login.html",
+    "accounts/login_invalid.html",
+    "accounts/login_sent.html",
+    "accounts/_account_row.html",
+    "join/enter_code.html",
+    "join/form.html",
+    "join/invalid.html",
+    "join/requested.html",
+    "join/slot_manager.html",
+    "people/volunteer_accommodation.html",
+    "people/volunteer_checklist.html",
+    "people/volunteer_data.html",
+    "people/volunteer_form.html",
+    "people/volunteer_retract.html",
+    # Python renders these two, so no include leads to them.
+    "widgets/picklist.html",
+    "widgets/ranked_picker.html",
+)
+# Reached from TEMPLATES, but not marked throughout yet: the sidebar's organizer part.
+TEMPLATES_LATER = frozenset({"_sidebar.html"})
+
+# Python files, or parts of them ("path.py::Name"), whose texts reach these pages. A line that
+# ends in "# not translated" is skipped.
+PYTHON = (
+    "core/affiliation.py::ORGANIZATIONS_HELP,OrganizationsField,validate_organizations,"
+    "validate_regions,add_regions_fields,clean_regions_fields",
+    "core/calendar/hours.py",
+    "core/forms/accommodation.py::VolunteerAccommodationForm",
+    "core/forms/availability.py",
+    "core/forms/consent.py",
+    "core/forms/dietary.py",
+    "core/forms/join.py",
+    "core/forms/qualification_fields.py",
+    "core/forms/referee.py::ConflictTeamsField",
+    "core/forms/referee_card.py",
+    "core/forms/retract.py::RetractRequestForm",
+    "core/forms/spoken.py",
+    "core/people/accommodation.py::_span,_and",
+    "core/people/applications.py::record_application",
+    "core/people/checklist.py",
+    "core/people/consent.py::BUILT_IN_NOTICE,RETAIN_LABEL,OTHER_EVENTS_LABEL,BOXES_HELP",
+    "core/people/models.py::EnglishLevel,Person.Gender,Person.Diet",
+    "core/people/retract.py::LOCKED_LINE,retraction_refusal",
+    "core/views/accommodation.py::STATE_PILLS,VolunteerAccommodationView,AccommodationFileView",
+    "core/views/application_retract.py::VolunteerRetractView",
+    "core/views/auth.py",
+    "core/views/join.py::JoinCodeForm,JoinCodeEntryView,JoinView,warn_kept_days",
+    "core/views/volunteer_checklist.py",
+    "core/views/volunteer_data.py",
+    "core/views/volunteer_form.py",
+    "core/web/widgets.py",
+    "documents/review_offers.py",
+)
+
+# The same for scripts, with "// not translated".
+SCRIPTS = (
+    "static/js/card_notice.js",
+    "static/js/copy_link.js",
+    "static/js/deadline_local.js",
+    "static/js/form_checks.js",
+    "static/js/local_time.js",
+    "static/js/nav.js",
+    "static/js/nights_picker.js",
+    "static/js/picklist.js",
+    "static/js/ranked_picker.js",
+    "static/js/rcj.js",
+)

@@ -44,7 +44,7 @@ def facet_a_refused_stale_save_offers_the_current_details_and_saving_from_there_
 ):
     page = opened_page(host_client, tour, volunteer, tshirt_size="xl")
     day = tournament_days(tour)[1]
-    _apply(volunteer, details={"languages": "English, German"}, availability={day: None})
+    _apply(volunteer, details={"languages": "de, en"}, availability={day: None})
 
     refused = host_client.post(person_url(tour, volunteer), page)
 
@@ -64,7 +64,7 @@ def facet_a_refused_stale_save_offers_the_current_details_and_saving_from_there_
 
     assert host_client.post(person_url(tour, volunteer), entered).status_code == 302
     volunteer.refresh_from_db()
-    assert volunteer.tshirt_size == "xl" and volunteer.languages == "English, German"
+    assert volunteer.tshirt_size == "xl" and volunteer.languages == "de, en"
     assert day in day_picks(volunteer)  # the volunteer's day survives
 
 

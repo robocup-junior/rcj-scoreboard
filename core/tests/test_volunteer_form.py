@@ -175,7 +175,7 @@ def facet_submit_creates_applied_person_with_wishes(client, volunteer, public_to
             leagues=[league.pk],
             available_days=[_day(public_tournament, 0), _day(public_tournament, 2)],
             tshirt_size="m",
-            languages=["English", "German"],
+            languages=["en", "de"],
             application_note="Refereed at RoboCup 2025.",
         ),
     )
@@ -192,7 +192,7 @@ def facet_submit_creates_applied_person_with_wishes(client, volunteer, public_to
     assert person.offers_to_referee is True and person.applied_at is not None
     assert (person.gender, person.age, person.tshirt_size) == ("female", 34, "m")
     assert _stored_days(person) == [_day(public_tournament, 0), _day(public_tournament, 2)]
-    assert person.languages == "English, German"
+    assert person.languages == "de, en"
     assert person.application_note == "Refereed at RoboCup 2025."
     assert person.email == volunteer.email
     toasts = PendingToast.objects.all()
@@ -362,7 +362,7 @@ def facet_changing_an_application_prefills_the_last_wishes_and_details(
         user=volunteer,
         status="approved",
         application_note="Refereed 2025.",
-        languages="English, Elvish",
+        languages="en, Elvish",
         tshirt_size="l",
     )
     person = Person.objects.get(user=volunteer)
@@ -376,7 +376,7 @@ def facet_changing_an_application_prefills_the_last_wishes_and_details(
     form = response.context["form"]
     assert form.initial["wish_roles"] == [runner, referee_role(public_tournament)]
     # A language typed before the list stays picked, as an extra choice.
-    assert form.initial["languages"] == ["English", "Elvish"]
+    assert form["languages"].value() == ["en", "Elvish"]
     assert ("Elvish", "Elvish") in form.fields["languages"].choices
     assert form.initial["application_note"] == "Refereed 2025."
     assert form.initial["tshirt_size"] == "l"
@@ -740,14 +740,14 @@ def facet_an_approved_person_keeps_the_details_they_leave_blank(
         user=volunteer,
         status="approved",
         tshirt_size="l",
-        languages="German",
+        languages="de",
     )
     save_days(person, {public_tournament.start_date: None})
     details = {
         "gender": "",
         "age": None,
         "tshirt_size": "",
-        "languages": "English",
+        "languages": "en",
         "application_note": "",
     }
     with transaction.atomic():
@@ -761,7 +761,7 @@ def facet_an_approved_person_keeps_the_details_they_leave_blank(
             availability={},
         )
     person.refresh_from_db()
-    assert (person.status, person.tshirt_size, person.languages) == ("approved", "l", "English")
+    assert (person.status, person.tshirt_size, person.languages) == ("approved", "l", "en")
     assert _stored_days(person) == [_day(public_tournament, 0)]  # no days sent: kept
     assert person.preferred_roles[-1]["role_name"] == "Runner"
 

@@ -149,7 +149,7 @@ BUILTINS = (
         "person_field": Qualification.PersonField.ENGLISH,
         "name": "English",
         "kind": Qualification.Kind.LEVELS,
-        "levels": list(EnglishLevel.labels),
+        "levels": [level.stored_name for level in EnglishLevel],
         "position": 1,
     },
 )

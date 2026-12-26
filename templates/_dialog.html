@@ -1,3 +1,4 @@
+{% load i18n %}
 {# The one confirmation and warning dialog (static/js/rcj.js, rcj.dialog). base.html includes this once; #}
 {# the script clones the template and fills it, so the markup lives in exactly one place. #}
 <template id="rcj-dialog-template">
@@ -10,8 +11,8 @@
     </div>
     <div class="rcj-dialog-extras" data-rcj="extras"></div>
     <div class="rcj-dialog-actions">
-      <button type="button" class="btn btn-outline-secondary" data-rcj="cancel">Cancel</button>
-      <button type="button" class="btn btn-primary" data-rcj="action">Continue</button>
+      <button type="button" class="btn btn-outline-secondary" data-rcj="cancel">{% translate "Cancel" context "button" %}</button>
+      <button type="button" class="btn btn-primary" data-rcj="action">{% translate "Continue" context "button" %}</button>
     </div>
   </dialog>
 </template>

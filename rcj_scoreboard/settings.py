@@ -66,6 +66,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     # After AuthenticationMiddleware so audit entries carry the actor.
     "auditlog.middleware.AuditlogMiddleware",
+    # After AuthenticationMiddleware: the language is saved on the account.
+    "core.i18n.choice.LanguageMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Answers ``core.sign_in.SignInRequired`` with the sign-in page (or a 401 for fetch).
@@ -88,6 +90,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "core.web.context_processors.nav",
+                "core.i18n.choice.languages",
                 "core.web.context_processors.pending_toasts",
                 "core.web.context_processors.deployment_metadata",
                 "core.web.context_processors.mail_test_mode",
@@ -155,6 +158,12 @@ LOGOUT_REDIRECT_URL = "accounts:login"
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.local")
 
 TIME_ZONE = "UTC"
+# English is what the source is written in. To add a language: name it here (in its own words),
+# run `manage.py translations update` and give it date formats in rcj_scoreboard/formats/.
+# Which pages are translated is listed in core/i18n/pages.py.
+LANGUAGE_CODE = "en"
+LANGUAGES = [("en", "English")]
+LOCALE_PATHS = [BASE_DIR / "locale"]
 FORMAT_MODULE_PATH = "rcj_scoreboard.formats"
 
 # Fixture loads save with raw=True; don't audit them (the scope hook would walk FKs

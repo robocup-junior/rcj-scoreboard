@@ -7,13 +7,14 @@
   ``form.error_fields`` (every bound field with an error, in page order). ``stale`` marks a
   hand-built view's refusal of a page someone saved meanwhile, as ``form.stale`` does.
 {% endcomment %}
+{% load i18n %}
 {% if form.errors or summary_errors %}
   <div class="alert alert-danger" role="alert" tabindex="-1" data-error-summary>
-    <h2 class="h6 alert-heading mb-1">{{ title|default:"Not saved" }}</h2>
+    <h2 class="h6 alert-heading mb-1">{{ title|default:_("Not saved") }}</h2>
     {% if form.stale or stale %}
       {% include "_stale_form.html" %}
     {% else %}
-      <p class="mb-1">{{ intro|default:"Fix the problems below and save again." }}</p>
+      <p class="mb-1">{{ intro|default:_("Fix the problems below and save again.") }}</p>
     {% endif %}
     <ul class="mb-0">
       {% for err in form.non_field_errors %}<li>{{ err }}</li>{% endfor %}

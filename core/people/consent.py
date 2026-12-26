@@ -27,37 +27,46 @@ import hashlib
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import pgettext, pgettext_lazy
+
+from core.i18n.marks import pgettext_noop
 
 #: The words of the two boxes, as the owner set them. The same on every page that shows them.
-RETAIN_LABEL = "Retain my data and my volunteering record for easier sign up in the future"
-OTHER_EVENTS_LABEL = "Notify me of other RoboCup and related events that are looking for volunteers"
+RETAIN_LABEL = pgettext_lazy(
+    "consent", "Retain my data and my volunteering record for easier sign up in the future"
+)
+OTHER_EVENTS_LABEL = pgettext_lazy(
+    "consent", "Notify me of other RoboCup and related events that are looking for volunteers"
+)
 #: Said next to the boxes: what ticking one does today.
-BOXES_HELP = (
+BOXES_HELP = pgettext_lazy(
+    "consent",
     "Both are your choice, and you can change them until the tournament is archived; after that "
     'you can only withdraw them. Without "Retain my data", your personal details are blanked when '
-    "the tournament is archived; your name and the roles you had stay in its records."
+    "the tournament is archived; your name and the roles you had stay in its records.",
 )
 #: The longest notice text.
 NOTICE_MAX = 10000
 NOTICE_TOO_LONG = f"The notice can have {NOTICE_MAX} characters at most."
 #: The site's notice until a site admin saves one in the Django admin.
-BUILT_IN_NOTICE = """\
-This tournament stores what you enter on this form to organise its volunteers: your name and \
-e-mail address, your answers, the roles you ask for and are given, and what is decided about \
-your application.
-
-Who sees it: the organizers of this tournament and the people who help them decide applications \
-and plan the volunteers, such as the committee of a league you want to help in. If the \
-tournament asks for dietary requirements, only its organizers and the people managing all its \
-volunteers see what you state; the caterer gets counts without names.
-
-How long it is kept: until an organizer deletes it, or until the tournament is archived if you \
-do not tick "Retain my data" below; then your personal details are blanked, and your name and \
-the roles you had stay in the tournament's records. You can ask to retract your application on \
-its page, and you can ask the organizers to correct or delete your data.
-
-The two boxes below this notice are your choice. You can change them on the page "Your data" \
-of this tournament until it is archived; after that you can only withdraw them."""
+BUILT_IN_NOTICE = pgettext_noop(
+    "consent",
+    "This tournament stores what you enter on this form to organise its volunteers: your "
+    "name and e-mail address, your answers, the roles you ask for and are given, and what "
+    "is decided about your application.\n\n"
+    "Who sees it: the organizers of this tournament and the people who help them decide "
+    "applications and plan the volunteers, such as the committee of a league you want to "
+    "help in. If the tournament asks for dietary requirements, only its organizers and the "
+    "people managing all its volunteers see what you state; the caterer gets counts without "
+    "names.\n\n"
+    "How long it is kept: until an organizer deletes it, or until the tournament is "
+    'archived if you do not tick "Retain my data" below; then your personal details are '
+    "blanked, and your name and the roles you had stay in the tournament's records. You can "
+    "ask to retract your application on its page, and you can ask the organizers to correct "
+    "or delete your data.\n\n"
+    'The two boxes below this notice are your choice. You can change them on the page "Your '
+    'data" of this tournament until it is archived; after that you can only withdraw them.',
+)
 
 
 class PrivacyNotice(models.Model):
@@ -103,6 +112,13 @@ class PrivacyNotice(models.Model):
         return f"{whose}: {kind} #{self.pk} of {saved.day} {saved:%b %Y, %H:%M %Z}"
 
 
+def shown_text(notice: PrivacyNotice) -> str:
+    """``notice`` in the reader's language: a text the staff wrote as they wrote it, the built-in
+    one translated once a person approved its translation (docs/TRANSLATING.md). What is
+    recorded and compared stays ``notice.body``."""
+    return pgettext("consent", BUILT_IN_NOTICE) if notice.body == BUILT_IN_NOTICE else notice.body
+
+
 def _latest(tournament) -> PrivacyNotice | None:
     # A saved text comes before the kept built-in one, which may have the higher id when a
     # volunteer confirmed it while an admin was saving a text (see the module docstring).
@@ -144,10 +160,14 @@ def save_notice(tournament, body: str, *, by) -> PrivacyNotice | None:
     return PrivacyNotice.objects.create(tournament=tournament, body=body, created_by=by)
 
 
-def notice_token(notice) -> str:
+def text_token(text: str) -> str:
     """A short token of a notice's words. The page that asks for the tick posts it back, so a
     tick confirms the words the page showed (a notice that changed meanwhile is refused)."""
-    return hashlib.sha256(notice.body.encode()).hexdigest()[:16]
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def notice_token(notice) -> str:
+    return text_token(notice.body)
 
 
 def confirmed_current(person, notice) -> bool:

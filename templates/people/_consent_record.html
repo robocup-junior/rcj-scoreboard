@@ -1,27 +1,34 @@
-{% load tz %}
+{% load i18n tz %}
 {% comment %} What is recorded of one volunteer's privacy answers (core.people.consent.consent_record), on
   their own "Your data" page and on the staff's page of them. Needs ``consent``. {% endcomment %}
 {% if not consent.asked %}
-  <p class="mb-0" data-consent="not-asked"><span class="pill mute">not asked</span> Nothing is recorded: the application is older than the privacy notice, or the organizers entered it.</p>
+  <p class="mb-0" data-consent="not-asked"><span class="pill mute">{% translate "not asked" context "consent" %}</span> {% translate "Nothing is recorded: the application is older than the privacy notice, or the organizers entered it." context "consent" %}</p>
 {% else %}
+  {% translate "j M Y, H:i T" context "date format" as record_format %}
   {% timezone tournament.timezone %}
   <dl class="kv mb-0">
-    <dt>Privacy notice</dt>
+    <dt>{% translate "Privacy notice" context "consent" %}</dt>
     <dd data-consent="notice">
       {% if consent.notice %}
-        confirmed on {{ consent.notice_at|date:"j M Y, H:i T" }}
-        {% if consent.newer %}<span class="pill warn">newer text not confirmed</span>{% endif %}
+        {% blocktranslate trimmed context "consent" with date=consent.notice_at|date:record_format %}
+        confirmed on {{ date }}
+        {% endblocktranslate %}
+        {% if consent.newer %}<span class="pill warn">{% translate "newer text not confirmed" context "consent" %}</span>{% endif %}
         <details>
-          <summary>Confirmed notice #{{ consent.notice.pk }} ({{ consent.notice.created_at|date:"j M Y, H:i T" }})</summary>
+          <summary>{% blocktranslate trimmed context "consent" with number=consent.notice.pk date=consent.notice.created_at|date:record_format %}
+            Confirmed notice #{{ number }} ({{ date }})
+          {% endblocktranslate %}</summary>
           <div class="border rounded p-2 text-break">{{ consent.notice.body|linebreaksbr }}</div>
         </details>
       {% else %}
-        not confirmed
+        {% translate "not confirmed" context "consent" %}
       {% endif %}
     </dd>
     {% for label, since in consent.boxes %}
       <dt>{{ label }}</dt>
-      <dd data-consent="box">{% if since %}yes, since {{ since|date:"j M Y, H:i T" }}{% else %}no{% endif %}</dd>
+      <dd data-consent="box">{% if since %}{% blocktranslate trimmed context "consent" with date=since|date:record_format %}
+        yes, since {{ date }}
+      {% endblocktranslate %}{% else %}{% translate "no" context "consent" %}{% endif %}</dd>
     {% endfor %}
   </dl>
   {% endtimezone %}

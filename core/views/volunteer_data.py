@@ -3,6 +3,8 @@
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
@@ -69,11 +71,15 @@ class VolunteerDataView(OwnRecordVisibleMixin, TemplateView):
         if refused:
             messages.error(
                 request,
-                f"{tournament.name} is archived: you can withdraw a choice, but not make a new "
-                "one or confirm the notice.",
+                pgettext(
+                    "consent",
+                    "%(tournament)s is archived: you can withdraw a choice, but not make a new "
+                    "one or confirm the notice.",
+                )
+                % {"tournament": tournament.name},
             )
         if changed:
-            messages.success(request, "Saved your answers.")
+            messages.success(request, _("Saved your answers."))
         elif person is not None and not refused:
-            messages.info(request, "Nothing changed.")
+            messages.info(request, _("Nothing changed."))
         return redirect("tournament:volunteer_data", slug=tournament.slug)

@@ -5,6 +5,7 @@ import datetime
 
 from django import forms
 from django.forms import BaseModelFormSet, modelformset_factory
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.forms.datetime import localize_datetime_fields
@@ -398,40 +399,35 @@ class VolunteerAccommodationForm(forms.Form):
     """A volunteer's request for a bed: the nights, a note and times, and the proof of travel
     (files, a link or both, with a note). A missing proof only warns (the view says so)."""
 
-    need_bed = forms.BooleanField(required=False, label="I need a bed")
+    need_bed = forms.BooleanField(required=False, label=_("I need a bed"))
     nights = forms.MultipleChoiceField(
         required=False,
-        label="Nights",
+        label=_("Nights"),
         widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
     )
-    arrival_at = forms.DateTimeField(required=False, label="Arrival (optional)")
-    departure_at = forms.DateTimeField(required=False, label="Departure (optional)")
+    arrival_at = forms.DateTimeField(required=False, label=_("Arrival (optional)"))
+    departure_at = forms.DateTimeField(required=False, label=_("Departure (optional)"))
     note = forms.CharField(
         required=False,
         max_length=1000,
-        label="Note (optional)",
+        label=_("Note (optional)"),
         widget=forms.Textarea(attrs={"rows": 2}),
     )
-    files = MultipleFileField(
-        required=False,
-        label="Upload a file",
-        help_text=f"A PDF or a photo of your ticket or booking. Up to {MAX_FILES} files, "
-        f"{MAX_FILE_MB} MB each.",
-    )
+    files = MultipleFileField(required=False, label=_("Upload a file"))
     proof_link = forms.URLField(
-        required=False, max_length=500, label="Or a link to your ticket or booking"
+        required=False, max_length=500, label=_("Or a link to your ticket or booking")
     )
     proof_note = forms.CharField(
         required=False,
         max_length=200,
-        label="Note on the proof (optional)",
-        help_text="For example the password of the link.",
+        label=_("Note on the proof (optional)"),
+        help_text=_("For example the password of the link."),
     )
     remove = forms.MultipleChoiceField(
         required=False,
         widget=forms.CheckboxSelectMultiple,
         error_messages={
-            "invalid_choice": "The list of files has changed. Check the files and try again."
+            "invalid_choice": _("The list of files has changed. Check the files and try again.")
         },
     )
 
@@ -442,6 +438,9 @@ class VolunteerAccommodationForm(forms.Form):
         self.fields["nights"].choices = [(n.key, n.label) for n in offered_nights(tournament)]
         self.fields["remove"].choices = [(str(f.pk), f.original_name) for f in self.stored]
         self.fields["files"].widget.attrs["accept"] = "application/pdf,image/*"
+        self.fields["files"].help_text = _(
+            "A PDF or a photo of your ticket or booking. Up to %(files)s files, %(size)s MB each."
+        ) % {"files": MAX_FILES, "size": MAX_FILE_MB}
         localize_datetime_fields(self, tournament, "arrival_at", "departure_at")
         _style(self)
 
@@ -454,7 +453,8 @@ class VolunteerAccommodationForm(forms.Form):
         for upload in uploads:
             if upload.size > MAX_FILE_BYTES:
                 raise forms.ValidationError(
-                    f"{upload.name}: File is too large (max {MAX_FILE_MB} MB)."
+                    _("%(file)s: File is too large (max %(size)s MB).")
+                    % {"file": upload.name, "size": MAX_FILE_MB}
                 )
         return uploads
 
@@ -463,13 +463,16 @@ class VolunteerAccommodationForm(forms.Form):
         if not data.get("need_bed"):
             return data
         if not data.get("nights"):
-            self.add_error("nights", "Tick the nights you need a bed.")
+            self.add_error("nights", _("Tick the nights you need a bed."))
         arrival, departure = data.get("arrival_at"), data.get("departure_at")
         if arrival and departure and departure <= arrival:
-            self.add_error("departure_at", "The departure is after the arrival.")
+            self.add_error("departure_at", _("The departure is after the arrival."))
         kept = len(self.stored) - len(data.get("remove", ()))
         if kept + len(data.get("files", ())) > MAX_FILES:
-            self.add_error("files", f"At most {MAX_FILES} files. Delete one first.")
+            self.add_error(
+                "files",
+                _("At most %(files)s files. Delete one first.") % {"files": MAX_FILES},
+            )
         return data
 
 

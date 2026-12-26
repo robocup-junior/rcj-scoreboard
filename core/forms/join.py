@@ -1,8 +1,9 @@
 """The volunteer form: one form for applying on the tournament page and through a join link."""
 
 from django import forms
-from django.conf import global_settings
 from django.db.models import Case, F, IntegerField, When
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.concurrency import ModelForm, TokenFormMixin, posted_token_matches, snapshot_token
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
@@ -10,10 +11,13 @@ from core.forms.consent import BOX_FIELDS, NOTICE_FIELD, ConsentFieldsMixin
 from core.forms.dietary import dietary_fields, dietary_section_present
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.referee_card import CARD_FIELDS, RefereeCardMixin
+from core.forms.spoken import SpokenLanguagesField
 from core.models import Tournament
 from core.people.applications import DETAILS, applicant_person
 from core.people.models import Person, Role
+from core.people.names import shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
+from core.people.service import REFEREE_ROLE
 from core.roles import ROLES, SPORTS_ORDERED, Sport
 from core.web.widgets import PickList, RankedChoiceField, RankedPicker
 from documents.review_offers import (
@@ -24,14 +28,6 @@ from documents.review_offers import (
     reviewable_documents,
     role_league_ids,
 )
-
-#: Every language a volunteer can pick: Django's language names in English, once each.
-LANGUAGES = sorted({str(name) for _, name in global_settings.LANGUAGES})
-
-
-def split_languages(value: str) -> list[str]:
-    """The names of a stored ``languages`` value (comma-separated, as typed before the list)."""
-    return [name.strip() for name in (value or "").split(",") if name.strip()]
 
 
 def wish_choices(tournament):
@@ -50,8 +46,8 @@ def wish_label(role) -> str:
     short name ("IR Judge") and a role of no sport its own name."""
     sport = Sport(role.sport).label if role.sport else ""
     if role.league_id or not sport:
-        return role.label
-    name = role.name
+        return shown_role_label(role)
+    name = shown_role_name(role.name)
     if name.casefold().startswith(sport.casefold()):
         name = name[len(sport) :].lstrip(": ").strip() or name
     return f"{sport}: {name[:1].upper()}{name[1:]}"
@@ -66,12 +62,12 @@ def registration_fields() -> dict:
     box = {"widget": forms.CheckboxInput(attrs={"class": "form-check-input"})}
     return {
         "registration_support": Person._meta.get_field("registration_support").formfield(
-            label="Do you need help with your RoboCup registration?",
-            help_text="Free registration may be available for accepted volunteers.",
+            label=_("Do you need help with your RoboCup registration?"),
+            help_text=_("Free registration may be available for accepted volunteers."),
             **box,
         ),
         "symposium_attending": Person._meta.get_field("symposium_attending").formfield(
-            label="Will you attend the RoboCup Symposium?", help_text="", **box
+            label=_("Will you attend the RoboCup Symposium?"), help_text="", **box
         ),
     }
 
@@ -169,44 +165,51 @@ class VolunteerForm(
         person = applicant_person(tournament, user)
         self.stale = not posted_token_matches(self.application_token(tournament, person), self.data)
         if self.stale:
-            self.add_error(None, "This application changed since you opened it.")
+            self.add_error(None, _("This application changed since you opened it."))
         return not self.stale
 
     first_name = forms.CharField(
-        max_length=100, error_messages={"required": "Enter your first name."}
+        label=_("First name"),
+        max_length=100,
+        error_messages={"required": _("Enter your first name.")},
     )
     last_name = forms.CharField(
-        max_length=100, error_messages={"required": "Enter your last name."}
+        label=_("Last name"),
+        max_length=100,
+        error_messages={"required": _("Enter your last name.")},
     )
     gender = Person._meta.get_field("gender").formfield(
-        widget=PickList(single=True, label="Gender")
+        label=_("Gender"), widget=PickList(single=True, label=_("Gender"))
     )
     age = forms.IntegerField(
+        label=pgettext_lazy("a person's age", "Age"),
         required=False,
         validators=Person._meta.get_field("age").validators,
         widget=forms.NumberInput(attrs={"data-field-short": ""}),
     )
     english_proficiency = Person._meta.get_field("english_proficiency").formfield(
-        label="English proficiency", widget=PickList(single=True, label="English proficiency")
+        label=_("English proficiency"),
+        widget=PickList(single=True, label=_("English proficiency")),
     )
     wish_roles = RankedChoiceField(
         queryset=Role.objects.none(),
-        widget=RankedPicker(available_label="Roles", picked_label="Your wishes"),
-        label="Roles you would like",
-        help_text="Add the roles you'd like, best first.",
+        widget=RankedPicker(available_label=_("Roles"), picked_label=_("Your wishes")),
+        label=_("Roles you would like"),
+        help_text=_("Add the roles you'd like, best first."),
     )
     tshirt_size = Person._meta.get_field("tshirt_size").formfield(
-        label="T-shirt size", widget=PickList(single=True, label="T-shirt size")
+        label=_("T-shirt size"), widget=PickList(single=True, label=_("T-shirt size"))
     )
-    languages = forms.MultipleChoiceField(
+    languages = SpokenLanguagesField(
         required=False,
-        widget=PickList(noun="languages selected", rows=8),
-        help_text="Every language you speak.",
+        label=_("Languages"),
+        widget=PickList(noun=pgettext_lazy("after a number", "languages selected"), rows=8),
+        help_text=_("Every language you speak."),
     )
     application_note = Person._meta.get_field("application_note").formfield(
-        label="Note to the organizers",
+        label=_("Note to the organizers"),
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text="For example your experience, or something the organizers should change.",
+        help_text=_("For example your experience, or something the organizers should change."),
     )
 
     field_order = (
@@ -249,17 +252,13 @@ class VolunteerForm(
                 str(pk): text
                 for pk, text in wishable.exclude(description="").values_list("pk", "description")
             }
-        # The list, plus any language typed before it existed, so a stored value still shows.
-        initial = self.initial.get("languages")
-        known = split_languages(initial) if isinstance(initial, str) else list(initial or [])
-        self.initial["languages"] = known
-        extra = [name for name in known if name not in LANGUAGES]
-        self.fields["languages"].choices = [(name, name) for name in [*LANGUAGES, *extra]]
+        self.fields["languages"].offer_stored(self.initial.get("languages"))
         self.add_availability_fields(tournament)
         self.add_qualification_fields(tournament, changes_only=True)
         self.add_referee_card(tournament, roles if "wish_roles" in self.fields else [], join_link)
         self.card_wish_label = next(
-            (wish_label(r) for r in roles if r.is_referee), "Soccer: Referee"
+            (wish_label(r) for r in roles if r.is_referee),
+            shown_role_name(REFEREE_ROLE),
         )
         self._add_review_counts(tournament, roles, join_link)
         self.add_consent_fields(tournament, person)
@@ -313,16 +312,6 @@ class VolunteerForm(
         """The bound fields that have errors, in page order: what ``_error_summary.html`` lists."""
         return [self[name] for name in self.fields if name in self.errors]
 
-    def clean_languages(self) -> str:
-        """Stored as before: the names in the list's order, comma-separated."""
-        picked = set(self.cleaned_data["languages"])
-        choices = [name for name, _ in self.fields["languages"].choices]
-        value = ", ".join(name for name in choices if name in picked)
-        limit = Person._meta.get_field("languages").max_length
-        if len(value) > limit:
-            raise forms.ValidationError(f"Pick fewer languages ({limit} characters at most).")
-        return value
-
     def clean(self):
         cleaned = super().clean()
         if self.review_documents:
@@ -347,7 +336,7 @@ class VolunteerForm(
         if not names or any(name in self._errors for name in names):
             return
         if sum(cleaned.get(name) or 0 for name in names) < MIN_TOTAL:
-            self.add_error(None, TOO_FEW)
+            self.add_error(None, _(TOO_FEW) % {"minimum": MIN_TOTAL})
 
     def review_counts(self) -> dict:
         """``{document: count or None}`` of the documents of the wished leagues."""

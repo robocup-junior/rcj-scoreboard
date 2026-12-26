@@ -63,7 +63,7 @@ def _join_link(tournament, person):
 
 
 def _details(tournament, person):
-    person.languages = "English, German"
+    person.languages = "de, en"
     person.save(update_fields=["languages"])
 
 
@@ -154,8 +154,8 @@ def test_a_person_page_shown_again_after_a_failed_save_still_decides(
 ):
     """The page shown again carries the posted fields in its form; its decide forms show the
     application as stored, which nothing changed."""
-    person = make_applicant(tournament=tournament, last_name="Byron", languages="English")
-    page = opened_page(host_client, tournament, person, last_name="Lovelace", languages="German")
+    person = make_applicant(tournament=tournament, last_name="Byron", languages="en")
+    page = opened_page(host_client, tournament, person, last_name="Lovelace", languages=["de"])
     again = host_client.post(person_url(tournament, person), {**page, "first_name": ""})
     assert again.context["form"].errors
     url = _decide_url(person)

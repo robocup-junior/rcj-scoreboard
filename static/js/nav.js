@@ -37,7 +37,7 @@
     if (open === app.classList.contains("nav-open")) return;
     app.classList.toggle("nav-open", open);
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    toggle.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+    toggle.setAttribute("aria-label", open ? gettext("Close navigation menu") : gettext("Open navigation menu"));
     setBackgroundInert(open);
     if (open) {
       (sidebar.querySelector("a, button, [tabindex]") || sidebar).focus();
@@ -91,5 +91,25 @@
       setOpen(toggle, open);
       remember(node.dataset.navNode, open);
     });
+  });
+})();
+
+// Switching the language reloads the page (templates/_language_menu.html, _language_offer.html), so
+// ask first when something was entered, or when the server sent a form back with its problems.
+(function () {
+  let entered = Boolean(document.querySelector("[data-error-summary]"));
+  function note(e) {
+    const form = e.target.closest("form");
+    if (form && form.method === "post") entered = true;
+  }
+  document.addEventListener("input", note);
+  document.addEventListener("change", note);
+  // The ranked picker's buttons fill its fields without an event.
+  document.addEventListener("click", function (e) { if (e.target.closest(".ranker-item button")) note(e); });
+  document.addEventListener("submit", function (e) {
+    if (!entered || !e.target.matches("[data-language-form]")) return;
+    if (!window.confirm(gettext("Switch the language? What you entered on this page and did not save is lost."))) {
+      e.preventDefault();
+    }
   });
 })();
