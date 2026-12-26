@@ -84,6 +84,10 @@ dl.kv.dash-kv { grid-template-columns: 108px minmax(0, 1fr); }
 .dash-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--line-2); border-radius: 4px; font-size: 12.5px; overflow-wrap: anywhere; }
 .dash-item.is-over { background: var(--surface-2); color: var(--ink-2); }
 .dash-item.is-now { background: var(--ok-soft); border-left-color: var(--ok); }
+.dash-group > summary { cursor: pointer; }
+.dash-group > summary::before { content: "▸"; color: var(--ink-2); }
+.dash-group[open] > summary::before { content: "▾"; }
+.dash-group > .dash-cell { padding: 6px 0 0 10px; }
 .dash-now { display: flex; align-items: center; gap: 8px; padding: 2px 14px; color: var(--emphasis); font-size: 12px; font-weight: 600; }
 .dash-now::after { content: ""; flex: 1; border-top: 2px solid var(--emphasis); }
 .dash-past > summary { padding: 8px 14px; border-top: 1px solid var(--line); color: var(--ink-2); cursor: pointer; }

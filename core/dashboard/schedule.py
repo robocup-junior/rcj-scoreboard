@@ -13,11 +13,42 @@ from core.team_events.display import public_events
 from documents.models import Document
 
 INTERVIEWS, ITEMS = "interview", "items"
+NOUNS = {
+    "match": ("match", "matches"),
+    "run": ("run", "runs"),
+    "interview": ("interview", "interviews"),
+}
 
 
 def _public_days(tournament):
     data = public_items(tournament)
     return data, {d["day"]["date"]: d for d in list_days(data)}
+
+
+def _grouped(items) -> list:
+    """``items`` of one hour and column, two or more of a kind (a league stage's matches or
+    runs, the interviews) as one entry to unfold. What is on now stays listed by itself."""
+    groups = defaultdict(list)
+    for item in items:
+        alone = item["state"] == "now" or item["group"] is None
+        groups[id(item) if alone else (item["group"], item["state"])].append(item)
+    out = []
+    for rows in groups.values():
+        first, last = rows[0], rows[-1]
+        if len(rows) == 1:
+            out.append(first)
+            continue
+        out.append(
+            {
+                "rows": rows,
+                "time": first["time"],
+                "last": last["time"] if last["time"] != first["time"] else "",
+                "league": first["league"],
+                "title": f"{len(rows)} {first['noun'][1]}",
+                "state": first["state"],
+            }
+        )
+    return out
 
 
 def day_view(tournament, *, requested: str, now) -> dict:
@@ -48,6 +79,9 @@ def day_view(tournament, *, requested: str, now) -> dict:
             "result": source.get("result", ""),
             "where": row["where"],
             "state": "",
+            # What it is grouped by; None: a calendar item, always listed by itself.
+            "group": column if column == INTERVIEWS else source.get("groupKey"),
+            "noun": NOUNS.get(source["kind"]),
         }
         hour = row["start"] // 60
         if day < today or (now_min is not None and row["end"] <= now_min):
@@ -66,7 +100,7 @@ def day_view(tournament, *, requested: str, now) -> dict:
 
     def cell_row(found):
         return [
-            {"label": label, "items": [item for column, item in found if column == key]}
+            {"label": label, "items": _grouped(i for column, i in found if column == key)}
             for key, label in columns
         ]
 
@@ -213,11 +247,7 @@ def digest(tournament) -> dict:
                 items.append({"time": hhmm(row["start"]), "name": row["title"]})
         lines = [
             f"{counts[kind]} {one if counts[kind] == 1 else many}"
-            for kind, one, many in (
-                ("match", "match", "matches"),
-                ("run", "run", "runs"),
-                ("interview", "interview", "interviews"),
-            )
+            for kind, (one, many) in NOUNS.items()
             if counts[kind]
         ]
         days.append({"date": day, "zone": shown["day"]["zone"], "items": items, "counts": lines})

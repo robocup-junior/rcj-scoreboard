@@ -161,6 +161,32 @@ def test_the_day_folds_past_hours_marks_what_is_on_and_merges_empty_hours(tourna
     ]
 
 
+def test_the_day_groups_a_leagues_matches_of_one_hour_except_those_on_now(tournament):
+    tournament.timezone = "UTC"
+    tournament.start_date = tournament.end_date = dt.date(2027, 4, 10)
+    tournament.save(update_fields=["timezone", "start_date", "end_date"])
+    stages = [
+        StageFactory(league=LeagueFactory(tournament=tournament, abbrev=abbrev, order=order))
+        for order, abbrev in enumerate(("SIR", "SV"), start=100)
+    ]
+    for stage, minutes in ((stages[0], (0, 0, 180, 200)), (stages[1], (180,))):
+        for minute in minutes:
+            MatchFactory(
+                stage=stage,
+                field=FieldFactory(tournament=tournament),
+                scheduled_start=dt.datetime(2027, 4, 10, 10, tzinfo=dt.UTC)
+                + dt.timedelta(minutes=minute),
+                duration=dt.timedelta(minutes=20),
+            )
+
+    view = day_view(tournament, requested="", now=dt.datetime(2027, 4, 10, 10, 5, tzinfo=dt.UTC))
+    items = {b["hour"]: b["cells"][0]["items"] for b in view["bands"] if b.get("cells")}
+    assert [(i["state"], "rows" in i) for i in items["10:00"]] == [("now", False)] * 2
+    assert [
+        (i["league"], i["time"], i.get("last"), len(i.get("rows", [0]))) for i in items["13:00"]
+    ] == [("SIR", "13:00", "13:20", 2), ("SV", "13:00", None, 1)]
+
+
 def _judged_leagues(tournament):
     """A soccer and a rescue league with a team, a document, an interview and inspection (the
     rescue one before each run, so the to-do list judges it too)."""
