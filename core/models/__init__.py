@@ -100,6 +100,22 @@ __all__ = [
     "RegionAdmin",
     "RegistrationCase",
     "ReminderRule",
+    "ReqChangeset",
+    "ReqChangesetAnswer",
+    "ReqDifference",
+    "ReqEditor",
+    "ReqHall",
+    "ReqItem",
+    "ReqItemType",
+    "ReqLine",
+    "ReqNode",
+    "ReqNote",
+    "ReqOrderStatus",
+    "ReqPlacement",
+    "ReqShareGroup",
+    "ReqShareMember",
+    "ReqSnapshot",
+    "ReqTeamEstimate",
     "Role",
     "RoleAssignment",
     "RoleRequirement",
@@ -185,6 +201,24 @@ from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage  # noq
 from core.ical.models import (  # noqa: E402
     CalendarExportLink,
 )
+from core.locreq.models import (  # noqa: E402
+    ReqChangeset,
+    ReqChangesetAnswer,
+    ReqDifference,
+    ReqEditor,
+    ReqHall,
+    ReqItem,
+    ReqItemType,
+    ReqLine,
+    ReqNode,
+    ReqNote,
+    ReqOrderStatus,
+    ReqPlacement,
+    ReqShareGroup,
+    ReqShareMember,
+    ReqSnapshot,
+    ReqTeamEstimate,
+)
 from core.mail.models import Mailing, MailTemplate, OutboundEmail  # noqa: E402
 from core.notifications.models import (  # noqa: E402
     NotificationOptIn,
@@ -244,6 +278,24 @@ audit_register_site(BackupRun)
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
 # without a tournament write no entry; W3-M2-fu copies them into every tournament.
 audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
+# Venue requirements (#858). A snapshot's and a changeset's JSON are whole lists: the entry
+# says one was taken or suggested, the row keeps what it holds. A note's text is not logged.
+audit_register(ReqNode, tournament="tournament", m2m_fields={"divisions"})
+audit_register(ReqTeamEstimate, tournament="node__tournament")
+audit_register(ReqItemType, tournament="tournament")
+audit_register(ReqItem, tournament="tournament")
+audit_register(ReqLine, tournament="node__tournament")
+audit_register(ReqDifference, tournament="node__tournament")
+audit_register(ReqEditor, tournament="node__tournament")
+audit_register(ReqOrderStatus, tournament="item__tournament")
+audit_register(ReqSnapshot, tournament="node__tournament", exclude_fields=["data"])
+audit_register(ReqNote, tournament="node__tournament", exclude_fields=["body"])
+audit_register(ReqChangeset, tournament="tournament", exclude_fields=["changes"])
+audit_register(ReqChangesetAnswer, tournament="changeset__tournament")
+audit_register(ReqShareGroup, tournament="item__tournament")
+audit_register(ReqShareMember, tournament="group__item__tournament")
+audit_register(ReqHall, tournament="tournament")
+audit_register(ReqPlacement, tournament="hall__tournament")
 # An enquiry: who wrote and their subject are masked, like a volunteer's personal fields; the
 # messages' text is never logged. The mailbox's last-run fields are the fetch command's notes,
 # not a change anyone made.

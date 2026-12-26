@@ -43,11 +43,13 @@ def _admin_regions(user):
 
 
 TEAM_CONTACT_ROLE = "Team contact"  # the pill label of a team contact link
+VENUE_EDITOR_ROLE = "Venue requirements"  # ... of an editor of the venue requirements
 
 
 def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
     """The caller's links to tournaments: ``(rows with "tid", pill label)``. A ``None``
     label means the row's ``permission`` names it (roles that give a permission)."""
+    from core.locreq.models import ReqEditor
     from documents.models import Reviewer
     from soccer.models import Referee
 
@@ -89,6 +91,7 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
             ).values(tid=F("tournament")),
             "Request pending",
         ),
+        (ReqEditor.objects.filter(user=user).values(tid=F("node__tournament")), VENUE_EDITOR_ROLE),
     ]
     if user.email:
         contacts = TeamContact.objects.filter(email__iexact=user.email)
@@ -102,7 +105,7 @@ _READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 def _own_q(user: User, request=None) -> Q:
     """``Q`` matching the tournaments the caller is linked to.
 
-    Seven subqueries OR-ed; building and compiling them costs more than running them, and a page
+    Eight subqueries OR-ed; building and compiling them costs more than running them, and a page
     asks for the Q four times (visibility check, account menu, running banner...). Given the
     ``request`` of a read-only method, the ids are read once by one query, kept on the request
     (which ends with the response) and matched by value. A write may change the links before it
@@ -113,7 +116,7 @@ def _own_q(user: User, request=None) -> Q:
             first, *rest = (rows.order_by().values("tid") for rows, _label in _own_sources(user))
             memo[user.pk] = [row["tid"] for row in first.union(*rest, all=True)]
         return Q(pk__in=memo[user.pk])
-    # The Q only describes subqueries (nothing runs until a query uses it), and it takes seven
+    # The Q only describes subqueries (nothing runs until a query uses it), and it takes eight
     # querysets to build. Kept on the user object, keyed by what it is built from.
     key = (user.pk, user.email)
     memo = user.__dict__.get("_own_q_memo")
@@ -135,8 +138,9 @@ def linked_tournaments(user_or_token, request=None) -> QuerySet[Tournament]:
 
 def is_linked_to(user_or_token, slug: str) -> bool:
     """The caller would see tournament ``slug`` were it private: a link (host, a role with a
-    permission (committee included), reviewer, referee, volunteer, team contact or a pending
-    volunteer application; admin rights alone are no link), an admin of its region or a site admin. Everyone
+    permission (committee included), reviewer, referee, volunteer, team contact, editor of the
+    venue requirements or a pending volunteer application; admin rights alone are no link), an
+    admin of its region or a site admin. Everyone
     else is the public there."""
     user = _resolve_principal(user_or_token)
     if user is None:
@@ -152,14 +156,15 @@ def has_link_beyond_roles(user_or_token, tournament_pk: int) -> bool:
     """A link that is no staff seat: referee, volunteer (or pending request) or team contact.
 
     Host, permission-role and reviewer rows are left out: they are rights in a sport, which
-    :meth:`StaffSnapshot.has_role_in_sport` answers per league. One query.
+    :meth:`StaffSnapshot.has_role_in_sport` answers per league. So is an editor of the venue
+    requirements, whose right ends at those pages. One query.
     """
     user = _resolve_principal(user_or_token)
     if user is None:
         return False
     other = Q()
     for rows, label in _own_sources(user):
-        if label not in (None, "Host", "Reviewer"):
+        if label not in (None, "Host", "Reviewer", VENUE_EDITOR_ROLE):
             other |= Q(pk__in=rows.values("tid"))
     return Tournament.objects.filter(other, pk=tournament_pk).exists()
 

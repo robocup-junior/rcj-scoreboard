@@ -15,6 +15,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.enquiries.access import waiting_count
+from core.locreq.access import is_organizer
+from core.locreq.models import ReqEditor
 from core.models import (
     League,
     PendingToast,
@@ -75,6 +77,8 @@ _EMPTY_NAV = {
     "nav_application_count": 0,
     # Below the committee here: the sidebar shows the Dashboard and the own-role entries only.
     "nav_low_role": False,
+    # The caller opens the venue requirements here: an organizer or one of their editors.
+    "nav_venue": False,
     # Home without the sidebar, for people below the committee everywhere.
     "nav_hide_sidebar": False,
     "nav_draft_count": 0,
@@ -424,6 +428,8 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             else None
         ),
         "nav_filtered_lists": filtered_lists,
+        "nav_venue": is_organizer(snapshot)
+        or ReqEditor.objects.filter(user=user, node__tournament_id=tournament_id).exists(),
         "nav_pins": saved.get(PINS, []),
         "nav_draft_count": draft_count(user, slug, snapshot),
         "nav_enquiry_count": waiting_count(slug, snapshot),

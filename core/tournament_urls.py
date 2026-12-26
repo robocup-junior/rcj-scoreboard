@@ -817,6 +817,7 @@ urlpatterns = [
         enquiry_public_views.VolunteerAskView.as_view(),
         name="volunteer_ask",
     ),
+    path("venue/", include("core.locreq.urls")),
     path("contact/", enquiry_public_views.ContactView.as_view(), name="contact"),
     path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
     path(

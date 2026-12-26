@@ -3,6 +3,7 @@
 ## 2026-12-24
 
 ### Added
+- **Venue requirements** League committees enter what their league needs at the venue: competition areas, team area, rooms and the items in them, with numbers that follow the teams. The organizers get one order list and tick what is acquired and what is set up.
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.
 - **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.

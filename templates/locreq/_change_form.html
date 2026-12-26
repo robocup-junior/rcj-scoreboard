@@ -1,0 +1,25 @@
+{% load locreq_tags %}
+{% comment %}
+  One small form that gives this node (or one of its competition areas) its own number for a
+  line, marks the line as not needed here, or goes back to what the line says.
+  Context: node, line, current (the difference it changes, or nothing), value (the number to
+  start from), field_no (0: the whole node; a number: that competition area), pick_number (the
+  form asks which competition area), is_variant (no "Not needed": such an area only adds),
+  draft (what a refused post typed: line, pick, field_no, number, quantity).
+{% endcomment %}
+<form method="post" action="{% url 'tournament:locreq_difference' slug=tournament.slug pk=node.pk %}" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="line" value="{{ line.pk }}">
+  <input type="hidden" name="token" value="{{ current|save_token }}">
+  {% if pick_number %}
+    <input type="hidden" name="pick" value="1">
+    <label class="small">Competition area no. <input class="form-control form-control-sm" type="number" name="field_no" min="1" max="{{ node.count }}" step="1"{% if draft.pick and draft.line == line.pk %} value="{{ draft.number }}"{% endif %}></label>
+  {% else %}
+    <input type="hidden" name="field_no" value="{{ field_no|default:0 }}">
+    {% if field_no %}<span class="small">No. {{ field_no }}</span>{% endif %}
+  {% endif %}
+  <label class="small">Number <input class="form-control form-control-sm" type="number" name="quantity" min="0" step="any" value="{% if draft.line == line.pk and draft.pick == pick_number and draft.field_no == field_no %}{{ draft.quantity }}{% else %}{{ value|plain }}{% endif %}"></label>
+  <button class="btn btn-sm btn-primary" type="submit" name="action" value="set">Save</button>
+  {% if not is_variant %}<button class="btn btn-sm" type="submit" name="action" value="not_needed">Not needed</button>{% endif %}
+  {% if current %}<button class="btn btn-sm" type="submit" name="action" value="clear">As the line says</button>{% endif %}
+</form>
