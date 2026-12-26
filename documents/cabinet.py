@@ -297,6 +297,9 @@ class CabinetServeView(CabinetCapabilityMixin, View):
     photos inline): Cabinet is a general file drop (docs/zips/media), not
     a gallery, so a download prompt with the original filename is the
     right default.
+
+    A file in a folder the caller does not manage is a 404, as one that is not there: the
+    answer does not tell which file ids are taken.
     """
 
     def get(self, request, *args, **kwargs):
@@ -306,11 +309,13 @@ class CabinetServeView(CabinetCapabilityMixin, View):
             tournament=self.tournament,
         )
         if cabinet_file.league_id or cabinet_file.team_id:
-            self.require_folder_access(cabinet_file.league or cabinet_file.team.league)
+            allowed = self.can_use_league(cabinet_file.league or cabinet_file.team.league)
         elif cabinet_file.sport:
-            self.require_sport_access(cabinet_file.sport)
-        elif not self.can_use_everyone():
-            raise PermissionDenied("Only hosts manage the Everyone cabinet folder.")
+            allowed = self.can_use_sport(cabinet_file.sport)
+        else:
+            allowed = self.can_use_everyone()
+        if not allowed:
+            raise Http404
         return _file_response(cabinet_file)
 
 
