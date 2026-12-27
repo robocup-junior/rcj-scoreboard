@@ -6,8 +6,10 @@ from dataclasses import dataclass
 
 from django import forms
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.forms.utils import pretty_name
 
+from core.concurrency import FORM_STALE
 from core.i18n import content
 
 
@@ -85,6 +87,15 @@ class TranslationsMixin:
     def _add(self, name: str, field: forms.Field) -> None:
         field.is_translation = True  # the form's page draws these apart from the rest
         self.fields[name] = field
+
+    def clean(self):
+        cleaned = super().clean()
+        # A page from before a language left the tournament's settings: its text would be lost.
+        start = self.add_prefix("tr_")
+        posted = {key[len(start) :].split("_")[0] for key in self.data if key.startswith(start)}
+        if posted - set(self._languages):
+            self.add_error(None, ValidationError(FORM_STALE, code="stale"))
+        return cleaned
 
     def merged_translations(self, obj=None) -> dict:
         """The translations to store with ``obj``, whose own texts are already the new ones.
