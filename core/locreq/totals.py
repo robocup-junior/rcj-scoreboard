@@ -19,13 +19,17 @@ above, rounded up on its own, and the spare is added once for both.
 """
 
 from dataclasses import dataclass, field
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Context, Decimal
 from fractions import Fraction
 from math import ceil
 
 from core.locreq.models import ReqDifference, ReqLine, ReqNode, ReqTeamEstimate
 
 ZERO = Decimal(0)
+_CENT = Decimal("0.01")
+# The largest numbers the fields take multiply to more digits than the default 28, which
+# ``quantize`` refuses with an error.
+_WIDE = Context(prec=60)
 _B = ReqLine.Basis
 _K = ReqNode.Kind
 
@@ -243,7 +247,7 @@ class Tree:
         units = self._units(line, quantity, place, receiver)
         if line.unit == ReqLine.Unit.PIECES:
             return Decimal(ceil(Fraction(units) / line.per_n))
-        return (units / line.per_n).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+        return (units / line.per_n).quantize(_CENT, rounding=ROUND_CEILING, context=_WIDE)
 
     def singles(self, line: ReqLine, node: ReqNode) -> list[ReqDifference]:
         """The differences of single competition areas of ``node`` (the 2nd of 4)."""

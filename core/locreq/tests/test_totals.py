@@ -6,7 +6,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from core.locreq import order, page
-from core.locreq.models import ReqLine, ReqNode, ReqOrderStatus, ReqSnapshot
+from core.locreq.models import ReqLine, ReqNode, ReqOrderStatus, ReqSnapshot, ReqTeamEstimate
 from core.locreq.text import amount, counting, plain
 
 pytestmark = pytest.mark.django_db
@@ -103,6 +103,19 @@ def test_metres_are_not_rounded_up_to_whole_ones(venue):
     table.save()
 
     assert venue.reload().total(table) == Decimal("2.25") + table.spare
+
+
+def test_the_largest_numbers_the_fields_take_still_add_up(venue):
+    entry = ReqTeamEstimate.objects.get(label="Entry")
+    entry.teams_expected, entry.members_per_team = 2_000_000_000, Decimal("999")
+    entry.save()
+    table, chair = venue.line("Line", "Table"), venue.line("Line", "Chair", part=True)
+    table.basis, table.quantity = ReqLine.Basis.MEMBER, Decimal("99999999")
+    table.save()
+    chair.unit, chair.quantity = ReqLine.Unit.METRES, Decimal("99999999")
+    chair.save()
+
+    assert venue.reload().total(chair) > 10**28
 
 
 def test_the_nearest_difference_wins(venue):
