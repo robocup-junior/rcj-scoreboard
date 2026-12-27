@@ -3,10 +3,11 @@
 import datetime
 
 import pytest
+from django.urls import reverse
 
 from regional.bylaws import template
 from regional.forms.bylaws import BylawsProposalForm
-from regional.models import BylawsVersion, Election
+from regional.models import BylawsVersion, Election, Region
 from regional.tests.factories import RegionFactory
 
 pytestmark = pytest.mark.django_db
@@ -75,6 +76,16 @@ def test_adopted_text_names_the_day_it_was_adopted():
     version.text = template.render(region, version.settings)
 
     assert "adopted on 1 March 2026" in template.text_in_force(version)
+
+
+def test_the_public_history_does_not_show_the_account_of_a_proposer_without_a_profile(client):
+    region = RegionFactory(state=Region.State.ACCREDITED)
+    _version(region, 1, BylawsVersion.State.PROPOSED)
+
+    page = client.get(reverse("regional:bylaws", kwargs={"slug": region.slug}))
+
+    assert region.created_by.email not in page.content.decode()
+    assert "A site admin" in page.content.decode()
 
 
 def _proposal(region, **changed):

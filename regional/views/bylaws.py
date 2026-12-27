@@ -24,7 +24,9 @@ class BylawsView(RegionMixin, TemplateView):
         versions = list(region.bylaws.select_related("proposed_by", "motion"))
         names = dict(region.members.values_list("user_id", "name"))
         for row in versions:
-            row.proposer_name = names.get(row.proposed_by_id) or row.proposed_by.email
+            # Only a site admin proposes without a profile here; the page is public, so it
+            # never shows the account's e-mail.
+            row.proposer_name = names.get(row.proposed_by_id) or "A site admin"
         ctx["version"] = version
         ctx["text"] = (
             template.text_in_force(version) if version else template.render(region, settings)
