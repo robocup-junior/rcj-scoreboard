@@ -54,4 +54,15 @@
     {% endfor %}
     <div class="small mt-2">Tick the box(es) to save anyway, or correct the score and save again. The confirmation is logged.</div>
   </div>
+  {% if form.data.typed_score == "complete" %}<input type="hidden" name="typed_score" value="complete">{% endif %}
+{% endif %}
+
+{% if typed_score_question %}
+  <div class="alert alert-warning mt-3" role="alert" id="typed-score-question">
+    <p class="mb-2">You typed {{ form.home_goals.value|default:"?" }}:{{ form.away_goals.value|default:"?" }}, but the status is still "Scheduled". A scheduled match keeps no score.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" name="typed_score" value="complete" class="btn btn-primary" autofocus>Set the match to Completed and save</button>
+      <button type="submit" name="typed_score" value="discard" class="btn btn-outline-secondary">Save as Scheduled, without the score</button>
+    </div>
+  </div>
 {% endif %}
