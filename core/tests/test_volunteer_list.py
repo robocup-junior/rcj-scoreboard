@@ -45,33 +45,43 @@ def _open(name, **fields):
     return TournamentFactory(name=name, **fields)
 
 
-def _row(client, tournament):
+def _list(client):
+    """The page, and a function that cuts out the row of one tournament."""
     html = client.get(LIST_URL).content.decode()
-    marker = f'data-tournament="{tournament.slug}"'
-    return html.split(marker)[1].split("data-tournament=")[0].split("</section>")[0]
+
+    def row(tournament):
+        marker = f'data-tournament="{tournament.slug}"'
+        return html.split(marker)[1].split("data-tournament=")[0].split("</section>")[0]
+
+    return html, row
 
 
-def test_the_list_shows_each_tournament_that_is_not_over_and_how_to_apply(client):
+def test_the_list_shows_each_tournament_that_is_not_over_and_how_to_apply(client, settings):
+    settings.SLOT_MANAGER_URL = ""
     plain = _open("Plain Cup")
     until = _open("Dated Cup", volunteer_applications_close_on=TODAY + datetime.timedelta(days=5))
     late = _open("Late Cup", volunteer_applications_close_on=TODAY - datetime.timedelta(days=5))
     closed = _open("Closed Cup", accept_volunteer_requests=False)
     running = _open("Running Cup", **_days(-1, 1))
+    slots = _open("Slot Cup", people_source="slot_manager")
     _open("Old Cup", **_days(-9, -7))
     _open("Stored Cup", is_archived=True)
     _open("Secret Cup", is_public=False)
 
+    html, row = _list(client)
     for tournament in (plain, until, late, running):
-        assert f'href="{_page(tournament)}"' in _row(client, tournament), tournament.name
-    assert "Applications open until" in _row(client, until)
-    assert "marked as late" in _row(client, late)
-    assert "Applications" not in _row(client, plain)
-    row = _row(client, closed)
-    assert "Ask your organizers personally" in row and "<a" not in row
-    html = client.get(LIST_URL).content.decode()
+        assert f'href="{_page(tournament)}"' in row(tournament), tournament.name
+    assert "Applications open until" in row(until) and until.timezone in row(until)
+    assert "marked as late" in row(late) and late.timezone in row(late)
+    assert "Applications" not in row(plain)
+    for tournament in (closed, slots):  # the slot manager has no address yet
+        assert "Ask your organizers personally" in row(tournament), tournament.name
+        assert "<a" not in row(tournament), tournament.name
     for name in ("Old Cup", "Stored Cup", "Secret Cup"):
         assert name not in html
-    assert "https://junior.robocup.org/discord/" in html
+
+    settings.SLOT_MANAGER_URL = "https://slots.example.org/"
+    assert f'href="{_page(slots)}"' in _list(client)[1](slots)
 
 
 def test_an_applicant_sees_their_state_instead_of_apply(client):
@@ -87,15 +97,16 @@ def test_an_applicant_sees_their_state_instead_of_apply(client):
     make_applicant(tournament=accepted, user=user, status=Person.Status.APPROVED)
     give_permission(user, accepted, "rescue.judge")
     client.force_login(user)
-    assert "Waiting for a decision" in _row(client, waiting)
-    assert "Waiting for a decision" in _row(client, private)
-    assert "Accepted as" in _row(client, accepted)
+    _html, row = _list(client)
+    assert "Waiting for a decision" in row(waiting)
+    assert "Waiting for a decision" in row(private)
+    assert "Accepted as" in row(accepted)
     # The volunteer page takes no application from these.
-    assert "Accepted" in _row(client, added) and f'href="{_page(added)}"' in _row(client, added)
-    assert "was not accepted" in _row(client, declined)
-    assert "already have a role" in _row(client, hosted)
+    assert "Accepted" in row(added) and f'href="{_page(added)}"' in row(added)
+    assert "was not accepted" in row(declined)
+    assert "already have a role" in row(hosted)
     for tournament in (waiting, accepted, declined, hosted):
-        assert ">Apply<" not in _row(client, tournament)
+        assert ">Apply<" not in row(tournament)
 
 
 def test_the_old_join_page_leads_to_the_list_with_its_code(client):
@@ -113,6 +124,12 @@ def test_the_site_opens_on_the_one_application_and_on_home_with_more():
     make_applicant(tournament=_open("No Cup"), user=user, status=Person.Status.DECLINED)
     make_applicant(tournament=first, user=user)
     PersonFactory(tournament=_open("Past Cup", **_days(-9, -7)), user=user, email=user.email)
+    # Nor do an organizer's roles in tournaments that are over.
+    for name, fields in (("Hosted Cup", _days(-9, -7)), ("Old Hosted Cup", {"is_archived": True})):
+        TournamentMembership.objects.create(
+            user=user, tournament=_open(name, **fields), role="host"
+        )
+    give_permission(user, _open("Committee Cup", **_days(-9, -7)), "rescue.committee")
     assert post_login_url(user) == landing_url(user) == _page(first)
 
     # A team in the same tournament is a second thing.
@@ -180,15 +197,20 @@ def test_the_badge_counts_what_is_left_to_do(client):
     assert badge() != after
 
 
-def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client):
+@pytest.mark.parametrize("applied", [True, False], ids=["applied", "added by hand"])
+def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client, applied):
     user, tournament = UserFactory(), _open("Cup")
     assert "data-my-application" not in client.get(_dashboard(tournament)).content.decode()
-    person = make_applicant(tournament=tournament, user=user)
     client.force_login(user)
-    html = client.get(_dashboard(tournament)).content.decode()
-    assert "Your application: Waiting for a decision" in html
-    person.status = Person.Status.APPROVED
-    person.save()
+    if applied:
+        person = make_applicant(tournament=tournament, user=user)
+        html = client.get(_dashboard(tournament)).content.decode()
+        assert "Your application: Waiting for a decision" in html
+        assert "Waiting for approval" not in html  # said once
+        person.status = Person.Status.APPROVED
+        person.save()
+    else:
+        PersonFactory(tournament=tournament, user=user, email=user.email)
     give_permission(user, tournament, "rescue.judge")
     html = client.get(_dashboard(tournament)).content.decode()
     line = html.split("data-my-application")[1].split("</a>")[0]

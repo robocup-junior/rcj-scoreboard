@@ -30,7 +30,7 @@ from core.mail.volunteer_texts import link_draft_reminders
 from core.models import Tournament
 from core.models.hours import tournament_tz
 from core.people.accommodation import block_choices
-from core.people.approval import Rejected, hold_roles, hold_steps, listed_since
+from core.people.approval import Rejected, hold_roles, hold_steps, waitlist_steps
 from core.people.approval_models import ApplicationDecision, ApprovalMode
 from core.people.approvers import committee_decides, group_sides, may_move
 from core.people.availability import (
@@ -229,8 +229,12 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
     (still applied: the Approved tab decides nothing); those awaiting a decision also get
     ``step`` and ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
-        people.select_related("user", "join_link", "decided_by").prefetch_related(
-            "join_link__roles", "availability", "qualification_values", "review_offers"
+        people.select_related("user", "join_link", "decided_by", "accommodation").prefetch_related(
+            "join_link__roles",
+            "availability",
+            "qualification_values",
+            "review_offers",
+            "application_decisions",
         ),
         tournament,
     )
@@ -301,7 +305,7 @@ def liftable_vetoes(user, tournament, staff) -> list[Person]:
             groups=lambda: groups,
         )
     ]
-    listed = listed_since(liftable)
+    listed = waitlist_steps(liftable)
     for person in liftable:
         person.can_lift, person.back_on_list = True, person.pk in listed
     return liftable

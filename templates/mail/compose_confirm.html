@@ -29,7 +29,7 @@
     {% if languages %}
     <p class="mb-1">Languages of the recipients:</p>
     <ul>
-      {% for language in languages %}<li>{{ language.name }}: {{ language.count }}{% if not language.has_text %} <span class="badge text-bg-warning">No current translation</span> They get the {{ main_language_name }} text.{% endif %}</li>{% endfor %}
+      {% for language in languages %}<li>{{ language.name }}: {{ language.count }}{% if language.instead %} <span class="badge text-bg-warning">No current translation</span> They get the {{ language.instead }} text.{% endif %}</li>{% endfor %}
     </ul>
     {% endif %}
     {% for sample in samples %}{% if sample.team %}

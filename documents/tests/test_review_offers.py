@@ -163,6 +163,28 @@ def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, 
     assert list(ReviewOffer.objects.filter(person=person).values_list("count", flat=True)) == [5]
 
 
+def test_a_waiting_application_keeps_the_numbers_asked_by_its_join_link(client, world):
+    volunteer = _volunteer(client)
+    link = JoinLink.create_for(
+        world["tournament"], auto_approve=False, roles=[world["rescue_reviewer"]]
+    )
+    names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
+    url = reverse("core:join_code", args=[link.code])
+    client.post(url, {**names, f"review_{world['maze_tdp'].pk}": "5"})
+    person = Person.objects.get(user=volunteer)
+    assert (person.status, _offers(person)) == (Person.Status.APPLIED, {"Maze TDP": 5})
+
+    form = client.get(_url(world["tournament"])).context["form"]
+    assert form.review_always == [world["rescue_reviewer"].pk]
+    shown = {name: form[name].value() for name in form.review_names}
+    shown = {name: value for name, value in shown.items() if value is not None}
+    answers = {**names, **shown, "token": form["token"].value(), "application_note": "Hi"}
+    assert client.post(_url(world["tournament"]), answers).status_code == 302
+    person.refresh_from_db()
+    assert (person.application_note, _offers(person)) == ("Hi", {"Maze TDP": 5})
+    assert person.preferred_roles == []
+
+
 def test_organizers_see_and_edit_the_numbers_a_committee_only_its_sports(client, world):
     """Slow: two volunteer posts, then the applications page for host and committee and the person form."""
     _volunteer(client)
