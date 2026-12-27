@@ -11,7 +11,7 @@ the ticks are ``Person.dietary`` and only the own entries are ``Person.dietary_n
 
 from django import forms
 from django.utils.translation import gettext as _
-from django.utils.translation import override
+from django.utils.translation import override, pgettext
 
 from core.people.models import Person
 from core.people.onsite import dietary_entries
@@ -38,10 +38,11 @@ def dietary_fields(*, own: bool) -> dict:
             label=_("Dietary requirements"),
             widget=PickList(rows=8),
             help_text=(
-                _(
+                pgettext(
+                    "consent",
                     "Pick every one that applies, so the catering can plan. Only the organizers "
                     "and those who manage the volunteers see it; the caterer gets counts without "
-                    "names."
+                    "names.",
                 )
                 if own
                 else "Only the organizers and those who manage "  # not translated
