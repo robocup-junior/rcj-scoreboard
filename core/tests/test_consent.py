@@ -8,7 +8,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink, PrivacyNotice
-from core.people.consent import BUILT_IN_NOTICE, current_notice, record_answers, save_notice
+from core.people.consent import (
+    BUILT_IN_NOTICE,
+    confirmed_current,
+    current_notice,
+    record_answers,
+    save_notice,
+)
 from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.service import referee_role
@@ -197,6 +203,20 @@ class TestNoticeText:
         record_answers(person, notice=shown)
         assert person.privacy_notice.body == BUILT_IN_NOTICE
         assert current_notice(tournament).body == "The site's own words."
+
+    def test_a_new_built_in_text_is_shown_and_asked_of_who_confirmed_the_earlier_one(
+        self, tournament
+    ):
+        earlier = PrivacyNotice.objects.create(body="The earlier draft.", built_in=True)
+        person = make_applicant(tournament=tournament)
+        record_answers(person, notice=earlier)
+        shown = current_notice(tournament)
+        assert shown.body == BUILT_IN_NOTICE
+        assert not confirmed_current(person, shown)
+
+        record_answers(person, notice=shown)
+        assert current_notice(tournament) == person.privacy_notice  # kept once, not per person
+        assert PrivacyNotice.objects.filter(pk=earlier.pk).exists()
 
     def test_a_notice_text_is_saved_once_cut_at_the_limit_and_counted_as_the_browser_counts(
         self, host_client, public_tournament

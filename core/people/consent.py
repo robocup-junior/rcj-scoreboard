@@ -5,9 +5,10 @@ own. Every saved text is a new row and is never changed afterwards, so the row a
 confirmed is the wording they read. A tournament whose own text is blank shows the site's.
 Until a site admin saves a text, the site's notice is the built-in one below; it becomes a row
 the first time someone confirms it. That row is marked ``built_in`` and never outranks a text an
-admin saved, even one saved while a volunteer was confirming the built-in text. It is in the code
-and not seeded by a migration, because every volunteer form depends on it and seeded rows do not
-survive a database flush.
+admin saved, even one saved while a volunteer was confirming the built-in text. When the built-in
+text changes, the row of the earlier one only records who confirmed it, and the new text is shown
+and asked. The text is in the code and not seeded by a migration, because every volunteer form
+depends on it and seeded rows do not survive a database flush.
 
 A tournament's own text can have translations (``core.i18n.content``), kept on the same row. The
 person's ``privacy_notice_language`` names the translation they read (empty: the main text), so
@@ -31,6 +32,7 @@ import hashlib
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import pgettext, pgettext_lazy
 
@@ -145,8 +147,11 @@ def shown_text(notice: PrivacyNotice) -> str:
 
 def _latest(tournament) -> PrivacyNotice | None:
     # A saved text comes before the kept built-in one, which may have the higher id when a
-    # volunteer confirmed it while an admin was saving a text (see the module docstring).
-    rows = PrivacyNotice.objects.filter(tournament=tournament)
+    # volunteer confirmed it while an admin was saving a text (see the module docstring). The
+    # row of an earlier built-in text is a record only.
+    rows = PrivacyNotice.objects.filter(
+        Q(built_in=False) | Q(body=BUILT_IN_NOTICE), tournament=tournament
+    )
     latest = rows.order_by("built_in", "-pk").first()
     if latest is not None:
         latest.tournament = tournament

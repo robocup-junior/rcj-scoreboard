@@ -295,11 +295,12 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Minors:* no guardian step; the organizers review each application. The age field allows
     10 to 120, a rule from before #692.
   - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
-    a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
-    later change of the draft in the code reaches the site only when an admin saves it there.
-    Decided again 2026-12-17 (Shape 6): the dietary sentence added to the draft reaches a site
-    that kept the earlier draft only when its admin saves the notice.
-    A text an admin saves always replaces the kept draft, even when a volunteer confirms the
+    a built-in draft is shown. The first confirmation keeps a copy of that draft as the record of
+    what was read. When the draft changes in the code, a site without a saved text shows the new
+    one, and whoever confirmed the earlier one is asked to confirm it, as for any changed notice.
+    (Changed 2026-12-27 with the other limitations. Until then, also by the decision of 2026-12-17
+    in Shape 6, the first kept draft stayed the site's text until an admin saved one.)
+    A text an admin saves always replaces the draft, even when a volunteer confirms the
     draft at the same moment. The admin counts a line break once, as the Settings page does,
     and refuses the text the site already shows, so the same words never get a second row.
     A tournament's organizers may replace it with their own text
@@ -349,8 +350,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     per choice and per own text, without names, for the caterer; it never shows the other
     limitations. They are masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
-    application. The built-in privacy notice says who sees them; a site that kept the earlier
-    draft (before the other limitations were asked, 2026-12-24) shows the present sentence once its admin saves the notice (see "Who writes the notice").
+    application. The built-in privacy notice says who sees them; a site or tournament with its own
+    saved notice has to add that itself (see "Who writes the notice").
 
 - **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
   international tournament asks, on the volunteer form: "I need help with RoboCup registration",
