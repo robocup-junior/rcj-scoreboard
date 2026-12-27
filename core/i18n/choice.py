@@ -87,8 +87,10 @@ class LanguageMiddleware:
     def process_view(self, request, _view, _args, _kwargs):
         if request.resolver_match.view_name in pages.VIEWS:
             request.translated_page = True
-            preferred = _preferred(request) if _follows_browser(request) else ""
-            translation.activate(chosen(request) or preferred or ENGLISH)
+            language = chosen(request)
+            if not language and _follows_browser(request):
+                language = _preferred(request)
+            translation.activate(language or ENGLISH)
 
 
 def languages(request):

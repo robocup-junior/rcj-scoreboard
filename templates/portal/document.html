@@ -154,6 +154,7 @@
                     data-upload-url="{% url 'portal:answer_file' slug=tournament.slug team_pk=team.pk pk=config.pk %}"
                     data-remove-url="{% url 'portal:answer_file_remove' slug=tournament.slug team_pk=team.pk pk=config.pk %}"
                     data-accept="{{ up.extensions|join:',' }}"
+                    data-formats="{{ up.formats }}"
                     data-max-bytes="{{ up.max_bytes }}"
                     data-max-files="{{ up.max_files }}">
                     <ul class="portal-files" data-file-list>
