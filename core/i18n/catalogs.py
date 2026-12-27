@@ -294,7 +294,7 @@ def lost_placeholders(entry) -> bool:
         return parts(entry.msgstr) != parts(entry.msgid)
     # The form for one may leave the number out, as in "One night".
     allowed = [parts(entry.msgid), parts(entry.msgid_plural)]
-    forms = [parts(entry.msgstr_plural[n]) for n in sorted(entry.msgstr_plural)]
+    forms = [parts(form) for form in forms_of(entry)]
     return any(form not in allowed for form in forms) or forms[-1] != allowed[1]
 
 
