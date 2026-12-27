@@ -2,7 +2,7 @@
 // (templates/regional/election.html, election_key.html). The signature itself is in
 // regional_ballot.js; this file keeps the key in the browser, casts the ballot and checks a count.
 //
-// A vote's key lives in localStorage under rcj.ballot.<election>.<slot>. What goes with the
+// A vote's key lives in localStorage under rcj.ballot.<election>.<voter>.<slot>. What goes with the
 // voter's sign-in (entering the public key on the roll, the locked copy) uses rcj.api. The ballot
 // and everything read for it are fetched without cookies, so the request does not say who sent it.
 (function () {
@@ -29,7 +29,7 @@
     // A replacement waits under ".pending" until the server has taken it, so a refused or lost
     // request never costs the key that still counts.
     function storageName(slot, pending) {
-      return "rcj.ballot." + data.election + "." + slot + (pending ? ".pending" : "");
+      return "rcj.ballot." + data.election + "." + data.voter + "." + slot + (pending ? ".pending" : "");
     }
 
     function storageWorks() {
@@ -226,7 +226,8 @@
       output.textContent = "";
       let held = 0;
       for (const vote of data.votes) {
-        const key = stored(vote.slot);
+        // Only the key that counts for this voter: another key left in this browser is not theirs.
+        const key = ownKey(vote);
         if (!key) continue;
         held += 1;
         const tag = ballot.tagOf(key.secret, data.election);

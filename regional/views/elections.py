@@ -86,6 +86,8 @@ def page_data(election: Election, user) -> dict:
     """What the page's script needs: the election, and the votes of the person looking."""
     return {
         "election": str(election.uid),
+        # Names the key in the browser's storage, so two voters sharing a browser keep apart.
+        "voter": user.pk if user.is_authenticated else None,
         "title": election.title,
         "state": election.state,
         "urls": urls_for(election),
