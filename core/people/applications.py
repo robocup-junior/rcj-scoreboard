@@ -212,7 +212,7 @@ def decidable_applications(user, tournament, staff, people) -> list[Person]:
     (still applied: the Approved tab decides nothing); those awaiting a decision also get
     ``step`` and ``role_picks`` (:func:`add_role_picks`)."""
     people = share_leagues(
-        people.select_related("user", "join_link", "decided_by").prefetch_related(
+        people.select_related("user", "join_link", "decided_by", "accommodation").prefetch_related(
             "join_link__roles", "availability", "qualification_values", "review_offers"
         ),
         tournament,
