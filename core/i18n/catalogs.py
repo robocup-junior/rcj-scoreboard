@@ -158,7 +158,7 @@ def load(path: Path) -> polib.POFile:
     catalog = polib.pofile(str(path), wrapwidth=98)
     for entry in catalog:
         if entry.msgid_plural:  # a form the file leaves out is a missing one
-            for n in range(_plural_count(catalog)):
+            for n in range(plural_count(catalog)):
                 entry.msgstr_plural.setdefault(n, "")
     return catalog
 
