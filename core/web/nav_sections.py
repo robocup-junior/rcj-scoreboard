@@ -21,7 +21,8 @@ class Section(NamedTuple):
 
 
 _DASHBOARD = Section("dashboard", gettext_noop("Dashboard"), "tournament:dashboard")
-_LEAGUES = Section("leagues", gettext_noop("Leagues"), "tournament:dashboard")
+# The list sends those who manage leagues to Choose leagues, everyone else to the dashboard.
+_LEAGUES = Section("leagues", gettext_noop("Leagues"), "tournament:league_list")
 _TEAMS = Section("teams", gettext_noop("Teams"), "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My schedule", "tournament:my_matches")
