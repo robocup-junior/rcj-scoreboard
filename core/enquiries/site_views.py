@@ -3,14 +3,15 @@ answer, hand to a tournament or delete."""
 
 from django.contrib import messages
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.generic import TemplateView
 
 from core.archive import TournamentArchived
 from core.concurrency import FORM_STALE, Stale
 from core.enquiries import access, site
 from core.enquiries.forms import HandOverForm, MessageForm
-from core.enquiries.models import EnquiryMessage
+from core.enquiries.models import Enquiry, EnquiryMessage
 from core.shorturl import SiteAdminRequiredMixin
 
 #: The most questions the list shows.
@@ -28,6 +29,12 @@ class QuestionListView(SiteAdminRequiredMixin, TemplateView):
         )
 
 
+def _writer(message) -> str:
+    """Who wrote ``message``, for a sentence about it."""
+    author = message.author if message else None
+    return author.get_full_name() or author.email if author else "Another site admin"
+
+
 class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
     template_name = "enquiries/site_detail.html"
     denied_message = "Only site admins can read these questions."
@@ -37,6 +44,8 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
             access.without_tournament().select_related("asker").filter(pk=self.kwargs["pk"]).first()
         )
         if question is None:
+            if self.request.method == "POST":
+                return self._gone()
             raise Http404
         context = {
             "question": question,
@@ -48,6 +57,24 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         }
         return self.render_to_response(self.get_context_data(**(context | forms)), status=status)
 
+    def _gone(self):
+        """What happened to a question somebody handed over or deleted since the page was opened,
+        with the text the admin typed."""
+        enquiry = Enquiry.objects.select_related("tournament").filter(pk=self.kwargs["pk"]).first()
+        context = {
+            "enquiry": enquiry,
+            "draft": self.request.POST.get("reply-body") or self.request.POST.get("hand-note"),
+        }
+        if enquiry is not None:
+            # The first staff note is the one ``site.hand_over`` writes.
+            note = enquiry.messages.filter(kind=EnquiryMessage.Kind.NOTE).select_related("author")
+            context["who"] = _writer(note.first())
+            context["latest_url"] = reverse(
+                "tournament:mail_enquiry_detail",
+                kwargs={"slug": enquiry.tournament.slug, "pk": enquiry.pk},
+            )
+        return render(self.request, "enquiries/site_gone.html", context, status=409)
+
     def _stale_text(self) -> str:
         """Who answered meanwhile. The audit log has no entry of a question without a
         tournament, so ``Stale`` cannot say it."""
@@ -58,9 +85,7 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         )
         if reply is None:
             return FORM_STALE
-        author = reply.author
-        name = author.get_full_name() or author.email if author else "Another site admin"
-        return f"{name} answered this question since you opened the page."
+        return f"{_writer(reply)} answered this question since you opened the page."
 
     def get(self, request, *args, **kwargs):
         return self._page()
@@ -76,10 +101,9 @@ class QuestionDetailView(SiteAdminRequiredMixin, TemplateView):
         return action()
 
     def _back(self, done: bool, text: str):
-        if done:
-            messages.success(self.request, text)
-        else:
-            messages.info(self.request, "Someone else already handed over or deleted it.")
+        if not done:
+            return self._gone()
+        messages.success(self.request, text)
         return redirect("core:question_list")
 
     def _reply(self):

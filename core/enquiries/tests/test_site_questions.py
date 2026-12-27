@@ -1,15 +1,22 @@
 """Questions sent with "None / other": the site admins answer them or hand them to a tournament."""
 
 import smtplib
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
+from auditlog.models import LogEntry
 from django.core import mail
 from django.core.cache import cache
+from django.db import OperationalError, connection, transaction
 from django.test import Client
 from django.urls import reverse
 
 from core.archive import lock_tournament
+from core.enquiries import service
+from core.enquiries.forms import NO_TOURNAMENT
 from core.enquiries.models import Enquiry, EnquiryMessage
+from core.models import User
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from tests.audit_guard import unlogged_writes
 
@@ -27,7 +34,7 @@ def _fresh_budget():
 
 def _ask(user=None, message="How do I become a volunteer?"):
     client = Client()
-    data = {"tournament": "", "category": "general", "message": message}
+    data = {"tournament": NO_TOURNAMENT, "category": "general", "message": message}
     if user:
         client.force_login(user)
     else:
@@ -73,17 +80,30 @@ def test_an_account_that_asked_or_answered_can_be_deleted(admin_client, admin_us
     assert question.messages.count() == 2
 
 
-def test_a_refused_notice_loses_neither_the_question_nor_the_other_notices(admin_user, monkeypatch):
+def test_a_refused_notice_loses_neither_the_question_nor_the_other_notices(
+    admin_user, monkeypatch, settings
+):
+    """The notices share one connection, and a slow e-mail server ends them after a while."""
     UserFactory(is_superuser=True)
-    tried = []
+    tried, clock = [], [0]
 
-    def refuse(backend, messages):
-        tried.extend(messages)
+    def refuse(backend, messages, seconds=0):
+        tried.append(backend)
+        clock[0] += seconds
         raise smtplib.SMTPException("delivery unavailable")
 
-    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", refuse)
+    send = "django.core.mail.backends.locmem.EmailBackend.send_messages"
+    monkeypatch.setattr("core.enquiries.site.time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(send, refuse)
     assert _ask().awaits_staff
     assert len(tried) == 2
+    assert tried[0] is tried[1]
+
+    tried.clear()
+    slow = settings.EMAIL_TIMEOUT
+    monkeypatch.setattr(send, lambda backend, messages: refuse(backend, messages, slow))
+    assert _ask().awaits_staff
+    assert len(tried) == 1
 
 
 def test_a_site_admin_answers_by_e_mail(admin_client, admin_user, monkeypatch):
@@ -117,6 +137,36 @@ def test_a_site_admin_answers_by_e_mail(admin_client, admin_user, monkeypatch):
     client = Client()
     client.force_login(asker)
     assert "Apply to a tournament near you." in client.get(reverse("core:contact")).content.decode()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
+def test_the_author_cannot_be_deleted_while_the_answer_goes_out(
+    admin_client, admin_user, monkeypatch
+):
+    """Else the commit would refuse an answer that was already sent."""
+    question = _ask()
+    locked = []
+
+    def lock_the_author():
+        try:
+            with transaction.atomic():  # the lock a delete takes
+                User.objects.select_for_update(nowait=True).get(pk=admin_user.pk)
+        except OperationalError:
+            return True
+        finally:
+            connection.close()
+        return False
+
+    def meanwhile(backend, messages):
+        with ThreadPoolExecutor(1) as other:
+            locked.append(other.submit(lock_the_author).result())
+        return len(messages)
+
+    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", meanwhile)
+    answer = {"action": "reply", "reply-body": "Apply nearby."}
+    assert admin_client.post(_url(question), answer).status_code == 302
+    assert locked == [True]
 
 
 def test_test_mode_keeps_an_answer_and_delivers_nothing(admin_client, settings):
@@ -163,6 +213,43 @@ def test_a_page_opened_before_an_answer_changes_nothing(admin_client, command):
     assert question.messages.count() == 2
 
 
+@pytest.mark.parametrize("handed_over", [True, False])
+@pytest.mark.parametrize(
+    "command",
+    [
+        {"action": "reply", "reply-body": "My own words."},
+        {"action": "hand_over", "hand-note": "My own words."},
+        # Refused by the form, before the question is looked up.
+        {"action": "hand_over", "hand-note": "My own words.", "hand-tournament": ""},
+    ],
+    ids=["reply", "hand_over", "invalid"],
+)
+def test_a_page_opened_before_the_question_left_says_where_it_went(
+    admin_client, command, handed_over
+):
+    question = _ask()
+    token = admin_client.get(_url(question)).context["token"]
+    tournament = TournamentFactory(name="Harbour Cup")
+    colleague = Client()
+    colleague.force_login(UserFactory(is_superuser=True, first_name="Grace", last_name="Hopper"))
+    first = {"action": "hand_over", "hand-tournament": tournament.pk}
+    colleague.post(_url(question), first if handed_over else {"action": "delete"})
+    mail.outbox.clear()
+
+    data = {"token": token, "hand-tournament": tournament.pk} | command
+    refused = admin_client.post(_url(question), data)
+    assert refused.status_code == 409
+    page = refused.content.decode()
+    assert "My own words." in page
+    enquiry = reverse(
+        "tournament:mail_enquiry_detail", kwargs={"slug": tournament.slug, "pk": question.pk}
+    )
+    assert ("Grace Hopper handed this question to Harbour Cup" in page) == handed_over
+    assert (f'href="{enquiry}"' in page) == handed_over
+    assert ("Someone deleted this question" in page) != handed_over
+    assert mail.outbox == []
+
+
 def test_a_handed_over_question_belongs_to_the_tournament(admin_client):
     """It becomes an enquiry there with the asker's volunteer record and a staff note the asker
     does not see, and leaves the site admins' pages. An archived tournament cannot take it."""
@@ -196,11 +283,36 @@ def test_a_handed_over_question_belongs_to_the_tournament(admin_client):
     theirs = client.get(reverse("core:contact")).content.decode()
     assert "Where is the hotel?" in theirs
     assert "They mean Hall 2." not in theirs
+    # The log keeps no message text, and here the subject is the start of the message.
+    entries = LogEntry.objects.filter(content_type__model="enquiry", object_id=question.pk)
+    assert entries.exists()
+    assert not entries.filter(object_repr__contains="hotel").exists()
 
     unknown = _ask()
     admin_client.post(_url(unknown), {"action": "hand_over", "hand-tournament": tournament.pk})
     unknown.refresh_from_db()
     assert unknown.unknown_sender
+
+
+def test_the_asker_does_not_read_the_name_of_a_tournament_they_cannot_see(admin_client, host):
+    """The question and the answer stay on their page."""
+    private = TournamentFactory(is_public=False, name="Secret Cup")
+    asker = UserFactory()
+    question = _ask(asker, "Where is the hotel?")
+    admin_client.post(_url(question), {"action": "hand_over", "hand-tournament": private.pk})
+    question.refresh_from_db()
+    service.deliver_reply(service.queue_reply(question, host, "Next to the hall."))
+
+    client = Client()
+    client.force_login(asker)
+    page = client.get(reverse("core:contact")).content.decode()
+    assert "Where is the hotel?" in page
+    assert "Next to the hall." in page
+    assert "Secret Cup" not in page
+
+    make_applicant(tournament=private, user=asker, status="declined")
+    (row,) = client.get(reverse("core:contact")).context["questions"]
+    assert row["tournament"] == private
 
 
 def test_a_tournament_archived_meanwhile_takes_no_question(admin_client, monkeypatch):
@@ -237,5 +349,5 @@ def test_a_site_admin_deletes_a_question_only_while_it_has_no_tournament(admin_c
     question = _ask()
     question.tournament = TournamentFactory()
     question.save()
-    assert admin_client.post(_url(question), {"action": "delete"}).status_code == 302
+    assert admin_client.post(_url(question), {"action": "delete"}).status_code == 409
     assert Enquiry.objects.filter(pk=question.pk).exists()

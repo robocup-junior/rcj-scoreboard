@@ -1,7 +1,10 @@
 import contextlib
+import logging
 
 from django.apps import AppConfig
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 
 class CoreConfig(AppConfig):
@@ -22,7 +25,15 @@ class CoreConfig(AppConfig):
             # The Docker build compiles the translations; a laptop does it when they changed.
             from core.i18n.catalogs import compile_all
 
-            compile_all(only_stale=True)
+            try:
+                compile_all(only_stale=True)
+            except PermissionError as exc:
+                # A container's user may not own the mounted checkout.
+                logger.warning(
+                    "Translations not compiled (%s). Run `manage.py translations compile` as the "
+                    "owner of the files.",
+                    exc,
+                )
 
         # Register notification hooks only when the I dependency is installed.
         with contextlib.suppress(ImportError):

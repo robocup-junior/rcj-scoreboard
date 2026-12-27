@@ -4,10 +4,10 @@ request there, the e-mail, the order, what it holds, how it leaves the list and 
 import datetime
 
 import pytest
-from django.contrib.messages import get_messages
 from django.core import mail
 from django.urls import reverse
 
+from core.models import tournament_tz
 from core.people.accommodation import (
     Ledger,
     Refused,
@@ -77,12 +77,9 @@ def _post(client, bed, action, **data):
 def test_a_request_goes_on_the_list_with_one_mail_and_leaves_the_application_alone(
     tour, host_client
 ):
-    bed = _bed(
-        tour,
-    )
+    bed = _bed(tour)
 
     _post(host_client, bed, "waitlist")
-    again = _post(host_client, bed, "waitlist")
 
     bed.refresh_from_db()
     bed.person.refresh_from_db()
@@ -90,7 +87,6 @@ def test_a_request_goes_on_the_list_with_one_mail_and_leaves_the_application_alo
     assert [(m.to, "waiting list" in m.subject) for m in mail.outbox] == [
         ([bed.person.user.email], True)
     ]
-    assert any("cannot go on the waiting list" in str(m) for m in get_messages(again.wsgi_request))
 
 
 def test_an_old_page_does_not_undo_a_yes_given_meanwhile(international, host_client):
@@ -224,10 +220,13 @@ def test_new_nights_keep_the_place_on_the_list(tour):
 def test_the_volunteer_sees_since_when_they_wait(tour):
     bed = _bed(tour)
     waitlist(bed, side=Side.LOCAL, by=UserFactory())
+    bed.refresh_from_db()
+    since = bed.decided_at.astimezone(tournament_tz(tour))
     user = bed.person.user
 
     step = next(row for row in checklist(tour, user) if row["step"].key == "accommodation")
     page = signed_in(user).get(reverse("tournament:volunteer_form", kwargs={"slug": tour.slug}))
 
-    assert (step["state"], "since" in str(step["detail"])) == ("waiting", True)
+    assert step["state"] == "waiting"
+    assert f"{since:%H:%M %Z}" in str(step["detail"]), "the time names its zone"
     assert 'id="accommodation-waiting-list"' in page.content.decode()

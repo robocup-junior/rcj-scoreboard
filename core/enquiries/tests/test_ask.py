@@ -12,6 +12,7 @@ from django.test import Client
 from django.urls import reverse
 
 from core.enquiries import service
+from core.enquiries.forms import NO_TOURNAMENT
 from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.mail.models import OutboundEmail
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
@@ -118,10 +119,11 @@ def test_the_contact_page_names_only_tournaments_the_sender_may_write_to(public_
         return client.get(_contact(tournament)).context["form"]["tournament"].value()
 
     assert chosen(public_tournament) == public_tournament.slug
+    assert chosen(None) == NO_TOURNAMENT
     page = client.get(_contact(private))
     assert page.status_code == 200
     assert "Secret Cup" not in page.content.decode()
-    assert page.context["form"]["tournament"].value() == ""
+    assert "checked" not in str(page.context["form"]["tournament"])
     assert "Old Cup is archived and takes no more questions." in (
         client.get(_contact(archived)).content.decode()
     )
@@ -129,6 +131,12 @@ def test_the_contact_page_names_only_tournaments_the_sender_may_write_to(public_
         refused = client.post(reverse("core:contact"), MESSAGE | {"tournament": slug})
         assert refused.status_code == 200, slug
         assert "Secret Cup" not in refused.content.decode()
+    # Sending again without a new choice is no "None / other", however often.
+    for data in (MESSAGE, MESSAGE | {"tournament": ""}):
+        refused = client.post(reverse("core:contact"), data)
+        assert refused.context["form"].has_error("tournament", "required")
+        assert "checked" not in str(refused.context["form"]["tournament"])
+        assert "Where do I park?" in refused.content.decode()
     assert not Enquiry.objects.exists()
 
     person = make_applicant(tournament=private, status="declined")

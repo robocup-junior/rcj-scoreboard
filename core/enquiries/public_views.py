@@ -21,9 +21,10 @@ from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.enquiries import service, site
-from core.enquiries.forms import ContactForm
+from core.enquiries.forms import NO_TOURNAMENT, ContactForm
 from core.enquiries.models import Enquiry
 from core.enquiries.questions import earlier_questions
+from core.enquiries.service import contact_url
 from core.mixins import OwnRecordVisibleMixin, PublicOrMemberMixin
 from core.models import Tournament
 from core.people.checklist import step_label
@@ -44,11 +45,6 @@ STEP_TOPICS = {
 }
 
 
-def contact_url(slug: str = "", step: str = "") -> str:
-    query = {key: value for key, value in (("tournament", slug), ("step", step)) if value}
-    return reverse("core:contact") + (f"?{urlencode(query)}" if query else "")
-
-
 def _reachable(request) -> Q:
     """The tournaments the sender may write to: public ones, those they are linked to, and those
     with a volunteer record of theirs, also a declined one."""
@@ -61,8 +57,9 @@ def _reachable(request) -> Q:
 
 
 class ContactView(TemplateView):
-    """``?tournament=<slug>`` preselects a tournament the sender may write to; any other slug is
-    ignored without a word. ``?step=<key>`` names the checklist step the question is about.
+    """``?tournament=<slug>`` preselects a tournament the sender may write to; any other slug
+    leaves the choice open without a word, and no slug preselects "None / other". ``?step=<key>``
+    names the checklist step the question is about.
     Guarded by a budget per hour (per account, else per network address) and by a field people
     do not see: a message that fills it is dropped, and the sender is told it was sent."""
 
@@ -97,9 +94,7 @@ class ContactView(TemplateView):
                 tournaments=tournaments,
                 user=user,
                 initial={
-                    "tournament": self.slug
-                    if any(t.slug == self.slug for t in tournaments)
-                    else "",
+                    "tournament": self.slug or NO_TOURNAMENT,
                     "category": STEP_TOPICS.get(self.step, Enquiry.Category.GENERAL),
                 },
             )

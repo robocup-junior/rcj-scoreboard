@@ -9,6 +9,7 @@ pick list plus free text. Stored with the application (``core.people.referee_ans
 
 from django import forms
 from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 
 from core.affiliation import (
     MAX_REGIONS,
@@ -70,9 +71,10 @@ class RefereeCardMixin:
             ),
         )
         add_regions_fields(self, [])
-        self.fields["home_region"].help_text = _(
+        self.fields["home_region"].help_text = pgettext(
+            "consent",
             "The RoboCupJunior region you belong to. Only the organizers and the Soccer "
-            "committee see this."
+            "committee see this.",
         )
         self.fields["other_regions"].help_text = _(
             "Any other regions you belong to, up to %(count)s."
@@ -116,9 +118,10 @@ class RefereeCardMixin:
             max_length=NOTE_MAX,
             label=_("Other conflicts"),
             widget=forms.Textarea(attrs={"rows": 3}),
-            help_text=_(
+            help_text=pgettext(
+                "consent",
                 "Teams not registered yet, clubs, family: anything the list above cannot name. "
-                "Only the organizers and the Soccer committee read it."
+                "Only the organizers and the Soccer committee read it.",
             ),
         )
 

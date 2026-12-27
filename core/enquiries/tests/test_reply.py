@@ -113,7 +113,7 @@ def test_a_reply_goes_to_the_asker_names_the_mailbox_and_stays_text(
         # Without a mailbox: do not answer it, go to the contact form.
         assert "Reply-To" not in sent.extra_headers
         assert "Please do not answer this e-mail." in sent.body
-        assert f"/t/{asked.tournament.slug}/contact/" in sent.body
+        assert f"/contact/?tournament={asked.tournament.slug}" in sent.body
 
     settings.ENQUIRY_MAILBOXES = {
         "help@example.org": {"host": "imap.example.org", "tournament_ids": [enquiry.tournament_id]}

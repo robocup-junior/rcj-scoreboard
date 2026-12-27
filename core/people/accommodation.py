@@ -808,7 +808,7 @@ def _drop_change(request):
 def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     """The unsaved "Accommodation confirmed" mail of ``request``, naming its confirmed nights
     (``${nights}``)."""
-    return _bed_mail(
+    return bed_mail(
         request,
         MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
         dedupe_key=dedupe_key,
@@ -816,7 +816,8 @@ def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     )
 
 
-def _bed_mail(request, purpose, **kwargs) -> OutboundEmail:
+def bed_mail(request, purpose, **kwargs) -> OutboundEmail:
+    """The unsaved mail of ``purpose`` to the volunteer about their bed ``request``."""
     person = request.person
     return volunteer_mail(
         person.tournament,
@@ -922,7 +923,8 @@ def apply_change(request) -> bool:
     return changed
 
 
-def _decide(request, state, *, side, by, note):
+def decide(request, state, *, side, by, note=""):
+    """Put ``request`` in ``state``, which holds no bed: what was confirmed is cleared."""
     _guard(request, side)
     _clear(request)
     request.state, request.decision_note = state, note
@@ -932,12 +934,12 @@ def _decide(request, state, *, side, by, note):
 
 def send_back(request, *, side, by, note):
     """Send ``request`` back to the volunteer with ``note``; their next save asks again."""
-    _decide(request, State.REWORK, side=side, by=by, note=note)
+    decide(request, State.REWORK, side=side, by=by, note=note)
 
 
 def decline(request, *, side, by, note=""):
     """Decline ``request``: it holds no bed any more."""
-    _decide(request, State.DECLINED, side=side, by=by, note=note)
+    decide(request, State.DECLINED, side=side, by=by, note=note)
 
 
 def undo(request, *, side):
