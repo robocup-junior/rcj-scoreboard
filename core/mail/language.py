@@ -44,10 +44,14 @@ def language_of_address(tournament, email: str) -> str:
 
 
 def standard(purpose, language: str) -> dict[str, str]:
-    """The subject and the HTML the app itself writes for ``purpose``."""
+    """The subject and the HTML the app itself writes for ``purpose``: both in ``language``, or
+    both in English while one of them is not translated."""
     _name, subject, html = VOLUNTEER_DEFAULTS[purpose]
     with translation.override(language):
-        return {"subject": gettext(subject), "html_body": gettext(html)}
+        texts = {"subject": gettext(subject), "html_body": gettext(html)}
+    if texts["subject"] == subject or texts["html_body"] == html:
+        return {"subject": subject, "html_body": html}
+    return texts
 
 
 def standard_text(template: MailTemplate, field: str, language: str) -> str:

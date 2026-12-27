@@ -71,7 +71,7 @@ _CALL = re.compile(r"(?<![\w.])(_|n?p?gettext(?:_lazy|_noop)?)\(")
 _STRING = re.compile(r"\s*[uU]?(\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*')", re.DOTALL)
 _JS_STRING = re.compile(r"\s*\+?" + _STRING.pattern, re.DOTALL)
 _NOTE = re.compile(r"(?:#|//|\{#)\s*Translators:\s*(.*?)\s*(?:#\})?$")
-_PLACEHOLDER = re.compile(r"%\(\w+\)[a-z]|%[sd]|\{\w*\}")
+_PLACEHOLDER = re.compile(r"%\(\w+\)[a-z]|%[sd]|\$?\{\w*\}")
 _TAG = re.compile(r"</?[a-z][^>]*>")
 
 

@@ -123,6 +123,7 @@ def test_a_changed_text_keeps_its_translation_as_a_proposal():
     [
         (_entry("Hi %(name)s", "Hallo %(name)s"), False),
         (_entry("Hi %(name)s", "Hallo"), True),
+        (_entry("Open ${url}", "Öffne {url}"), True),
         (_entry("Hi <b>you</b>", "Hallo <b>Du"), True),
         (
             _entry(
