@@ -55,7 +55,7 @@ from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
 from core.people.updates import application_parts, record_change
-from core.views.join import notify_hosts, qr_svg, warn_kept_days
+from core.views.join import notify_hosts, qr_svg, stored_answers, warn_kept_days
 from core.views.volunteer_page import bed_context, open_sections, section_facts
 from documents.review_offers import offer_counts
 
@@ -242,14 +242,15 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def _sent_initial(self, user, person):
         if person is None:
-            # The custom qualification values of the person this application updates (one an
-            # organizer added by hand, found by e-mail), so an untouched yes/no box keeps them.
+            # What sending the form untouched would clear on the person this application updates
+            # (one an organizer added by hand, found by e-mail): their stored answers and the
+            # custom qualification values.
             found = self.applicant
             return {
                 "first_name": user.first_name,
                 "last_name": user.last_name,
                 "token": VolunteerForm.application_token(self.tournament, found),
-                **(initial_values(found) if found else {}),
+                **({**stored_answers(found), **initial_values(found)} if found else {}),
             }
         # Changing an application starts from what they sent last time.
         initial = {

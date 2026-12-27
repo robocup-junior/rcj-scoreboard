@@ -105,6 +105,21 @@ def join_links(request, tournament) -> list[dict]:
     return [join_link_context(request, link) for link in links]
 
 
+def stored_answers(person) -> dict:
+    """The answers ``person``'s application form starts from, empty ones left out: sent empty,
+    they clear what is stored (``CLEARED_WHEN_EMPTY``). The team and the Cvent boxes too: an
+    accepted volunteer's unticked box is saved as no."""
+    names = (
+        *DIETARY_FIELDS,
+        *REGISTRATION_FIELDS,
+        *TRAVEL_FIELDS,
+        *TRAVEL_TIMES,
+        "past_tournaments",
+    )
+    answers = {name: getattr(person, name) for name in names}
+    return {name: value for name, value in answers.items() if value not in (None, "", [])}
+
+
 class JoinCodeForm(forms.Form):
     code = forms.CharField(
         label=gettext_lazy("Join code"),
@@ -260,13 +275,7 @@ class JoinView(FormView):
             # their last tournament.
             initial.update(self.profile, **earlier_answers(user, self.tournament))
         else:
-            # An empty dietary section is stored as a clearing, so the form starts from the answers.
-            # So do the note about the days and the team, and the past tournaments. The Cvent
-            # boxes start as stored, so an untouched box keeps its answer: an accepted
-            # volunteer's unticked box is saved as no.
-            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS, *TRAVEL_FIELDS, *TRAVEL_TIMES)
-            initial.update({name: getattr(person, name) for name in stored})
-            initial["past_tournaments"] = person.past_tournaments
+            initial.update(stored_answers(person), region=person.region)
         return initial
 
     def get_form_kwargs(self):
