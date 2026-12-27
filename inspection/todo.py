@@ -36,7 +36,10 @@ def load(ctx: TodoContext) -> dict[int, list[Row]]:
     out: dict[int, list[Row]] = {}
     if not leagues:
         return out
-    for row in rows(ctx.tournament, leagues, now=ctx.now):
+    judged = rows(ctx.tournament, leagues, now=ctx.now)
+    # Kept for the dashboard's ring, which shows these leagues too.
+    ctx.data["inspection_rows"] = asking, judged
+    for row in judged:
         if row.need:
             out.setdefault(row.league.pk, []).append(row)
     return out
