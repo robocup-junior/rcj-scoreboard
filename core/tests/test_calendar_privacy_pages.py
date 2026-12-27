@@ -21,7 +21,8 @@ from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
-STAFF = ("Ida", "Asker", "Rita", "Refson", "Jude", "Judgeson")
+# Long enough not to turn up by chance in a page's random CSRF token, as "Ida" did.
+STAFF = ("Idalina", "Asker", "Rita", "Refson", "Jude", "Judgeson")
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +38,7 @@ def seated(host_client, tournament):
     tournament.save()
     league = LeagueFactory(tournament=tournament, abbrev="SOC")
     team = TeamFactory(league=league, name="Wolves")
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    ida = _volunteer(tournament, "Idalina", "Asker", "Interviewer")
     rita = RefereeFactory(
         tournament=tournament,
         person__first_name="Rita",
