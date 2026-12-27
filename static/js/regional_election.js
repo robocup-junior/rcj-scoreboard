@@ -226,8 +226,8 @@
       output.textContent = "";
       let held = 0;
       for (const vote of data.votes) {
-        // Only the key that counts for this voter: another key left in this browser is not theirs.
-        const key = ownKey(vote);
+        // The key kept here for this voter, also one replaced since: its ballot still counts.
+        const key = stored(vote.slot);
         if (!key) continue;
         held += 1;
         const tag = ballot.tagOf(key.secret, data.election);

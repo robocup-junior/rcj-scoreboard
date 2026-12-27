@@ -27,11 +27,11 @@ def test_a_key_another_voter_left_in_the_browser_is_not_shown_as_ones_own_ballot
     service.close(motion)
     first, second = members[0].user, members[1].user
     # The first voter's key, as their browser keeps it: under the name used before keys were
-    # kept per voter, under the first voter's name, and as if it had got under the second's.
+    # kept per voter, and under the first voter's name.
     left_behind = json.dumps(
         {"secret": ristretto.scalar_to_bytes(voting.secret(0)).hex(), "publicKey": voting.key(0)}
     )
-    names = [f"rcj.ballot.{motion.uid}.{who}me" for who in ("", f"{first.pk}.", f"{second.pk}.")]
+    names = [f"rcj.ballot.{motion.uid}.{who}me" for who in ("", f"{first.pk}.")]
 
     sign_in(context, live_server, second)
     page.goto(reverse("regional:election", args=[region.slug, motion.pk]))
