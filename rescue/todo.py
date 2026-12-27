@@ -119,6 +119,7 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
         hint=f"{data.fields} field{'s' if data.fields != 1 else ''} so far.",
         url=reverse("tournament:locations", kwargs={"slug": slug}) + "?sport=rescue",
         cap=Cap.TOURNAMENT_SETTINGS,  # a host's to-do; the committee has Fields & rooms in its sidebar
+        cap_sport="rescue",
         required=True,
         due=ctx.event_start,
         done=data.fields > 0,

@@ -1,0 +1,4 @@
+{% load document_tags %}<li{% if entry.start %} class="is-start"{% endif %}>
+  {% if entry.deadline %}{% deadline_label entry.deadline.default_deadline entry.deadline tournament %}:{% elif entry.when %}<span class="mono">{{ entry.when }}:</span>{% endif %}
+  {% if entry.url %}<a href="{{ entry.url }}"{% if entry.url == "#todo-dashboard" %} data-open-todos{% endif %}>{{ entry.text }}</a>{% else %}{{ entry.text }}{% endif %}
+</li>

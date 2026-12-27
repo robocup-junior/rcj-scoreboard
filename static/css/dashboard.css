@@ -1,4 +1,5 @@
-/* The tournament dashboard (templates/tournament/_dashboard_*.html): one column at every width. */
+/* The tournament dashboard (templates/tournament/_dashboard_*.html): one column, except the staff
+   timeline on a wide screen (.dash-grid). */
 .dash-col .alert { margin-bottom: 16px; }
 /* .panel carries its own page gutter; inside the column .page's padding already gives one. */
 .dash-col .panel { margin-left: 0; margin-right: 0; }
@@ -33,4 +34,88 @@ dl.kv.dash-kv { grid-template-columns: 108px minmax(0, 1fr); }
   .dash-request summary { display: flex; align-items: center; min-height: 44px; }
   /* The rule that sizes a button beside an input (rcj-elements.css) is more specific than .btn. */
   .dash-col div.join-url-row > .btn.btn, .dash-invite div.join-url-row > .btn.btn { min-height: 44px; }
+}
+
+/* The staff timeline: Progress above the schedule, "Needs you" beside them when there is room.
+   The DOM order (progress, needs, schedule) is the phone's. */
+.dash-timeline { container: dash / inline-size; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.dash-grid > * { min-width: 0; }
+@container dash (min-width: 900px) {
+  .dash-grid {
+    grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto 1fr; column-gap: 16px;
+    grid-template-areas: "progress needs" "main needs";
+  }
+  .dash-progress { grid-area: progress; }
+  .dash-needs { grid-area: needs; }
+  .dash-main { grid-area: main; }
+}
+.dash-col > .dash-note { padding: 0 0 8px; }
+.dash-note { margin: 0; padding: 8px 14px; font-size: 12.5px; color: var(--ink-2); }
+.dash-empty { margin: 0; padding: 8px 14px 14px; }
+
+.dash-rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 0; padding: 4px 14px 14px; list-style: none; }
+.dash-ring { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; text-align: center; color: var(--ink); border-radius: 6px; }
+.dash-ring:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.dash-ring svg { width: 84px; height: 84px; }
+.dash-ring circle { fill: none; stroke-width: 3; }
+.dash-ring-track { stroke: var(--line); }
+.dash-ring-arc { stroke: var(--accent); }
+.dash-ring-arc.is-complete { stroke: var(--ok); }
+.dash-ring text { text-anchor: middle; fill: var(--ink); }
+.dash-ring-done { font-size: 8px; font-weight: 700; }
+.dash-ring .dash-ring-total { font-size: 4.5px; fill: var(--ink-2); }
+.dash-ring-label { font-weight: 600; }
+.dash-ring-note { font-size: 12px; color: var(--ink-2); }
+
+.dash-needs-list { margin: 0; padding: 0; list-style: none; }
+.dash-needs-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.dash-needs-list li:first-child { border-top: 0; }
+.dash-needs-list form { margin: 0; }
+.dash-needs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dash-needs-list li[data-needs-todo] { flex-direction: column; align-items: flex-start; }
+
+.dash-days { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; }
+.dash-hour { display: grid; grid-template-columns: 48px repeat(var(--dash-cols), minmax(0, 1fr)); gap: 6px; padding: 6px 14px; border-top: 1px solid var(--line); }
+.dash-heads { font-size: 11.5px; font-weight: 600; text-transform: uppercase; color: var(--ink-2); }
+.dash-hour-label { color: var(--ink-2); }
+.dash-nothing { grid-column: 2 / -1; font-size: 12px; color: var(--mute); }
+.dash-cell { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.dash-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--line-2); border-radius: 4px; font-size: 12.5px; overflow-wrap: anywhere; }
+.dash-item.is-over { background: var(--surface-2); color: var(--ink-2); }
+.dash-item.is-now { background: var(--ok-soft); border-left-color: var(--ok); }
+.dash-group > summary { cursor: pointer; }
+.dash-group > summary::before { content: "▸"; color: var(--ink-2); }
+.dash-group[open] > summary::before { content: "▾"; }
+.dash-group > .dash-cell { padding: 6px 0 0 10px; }
+.dash-now { display: flex; align-items: center; gap: 8px; padding: 2px 14px; color: var(--emphasis); font-size: 12px; font-weight: 600; }
+.dash-now::after { content: ""; flex: 1; border-top: 2px solid var(--emphasis); }
+.dash-past > summary { padding: 8px 14px; border-top: 1px solid var(--line); color: var(--ink-2); cursor: pointer; }
+
+.dash-weeks { margin: 0; padding: 0; list-style: none; }
+.dash-week { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 12px; padding: 8px 14px; border-top: 1px solid var(--line); }
+.dash-week.is-current { background: var(--accent-soft); }
+.dash-week-label { font-size: 12.5px; color: var(--ink-2); }
+.dash-entries { margin: 0; padding: 0; list-style: none; }
+.dash-past .dash-entries { padding: 0 14px 8px; color: var(--ink-2); }
+.dash-entries .is-start { font-weight: 600; }
+
+.dash-digest, .dash-podiums { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0; padding: 10px 14px 14px; list-style: none; }
+.dash-digest > li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.dash-digest ul { margin: 0; padding-left: 18px; }
+.dash-digest p { margin: 0; }
+.dash-podiums ul { margin: 0; padding: 0; list-style: none; }
+
+@media (max-width: 760px) {
+  .dash-days .btn, .dash-needs-list .btn { min-height: 44px; }
+  /* Padding, not flex, for the tap target: flex would drop the disclosure triangle. */
+  .dash-past > summary { padding-block: 12px; }
+  /* One column per hour: the hour, then every item under it. */
+  .dash-hour { grid-template-columns: 48px minmax(0, 1fr); }
+  .dash-hour > .dash-cell, .dash-nothing { grid-column: 2; }
+  .dash-hour > .is-blank, .dash-heads { display: none; }
+  .dash-week { grid-template-columns: minmax(0, 1fr); }
+  .dash-rings { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-inline: 8px; }
+  .dash-ring { padding: 4px 0; }
+  .dash-ring svg { width: 68px; height: 68px; }
 }

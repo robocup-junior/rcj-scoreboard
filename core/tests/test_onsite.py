@@ -319,8 +319,8 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     # the caterer gets counts and notes without names (accepted people only)
     approved = Person.objects.filter(tournament=tour, status=Person.Status.APPROVED).count()
     for name, diet, note in [
-        ("Ada", ["vegan"], "No nuts"),
-        ("Bea", ["vegan", "halal"], "No nuts, no Mushrooms"),
+        ("Adalbert", ["vegan"], "No nuts"),
+        ("Beatrice", ["vegan", "halal"], "No nuts, no Mushrooms"),
         ("Dee", [], "no nuts"),
     ]:
         PersonFactory(
@@ -339,7 +339,7 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     assert response.context["counts"] == [("Vegan", 2), ("Halal", 1)]
     assert response.context["own"] == [("No nuts", 2), ("No nuts, no Mushrooms", 1)]
     assert (response.context["stated"], response.context["total"]) == (3, approved + 3)
-    assert not any(word in html for word in ("Ada", "Bea", "Kosher", "ramp"))
+    assert not any(word in html for word in ("Adalbert", "Beatrice", "Kosher", "ramp"))
 
 
 def test_a_saved_own_entry_that_names_an_unticked_requirement_stays_in_the_text_box(tour):
