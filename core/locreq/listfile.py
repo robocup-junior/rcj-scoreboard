@@ -29,10 +29,11 @@ team row, line or difference is the model field of the same name and may be left
 """
 
 import json
+import math
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 
 from core.locreq import snapshots
 from core.locreq.models import (
@@ -81,10 +82,33 @@ def _number(value, where: str) -> Decimal | None:
         raise ListFileError(f"{where}: {value!r} is not a number.") from exc
 
 
+def _flag(value, where: str) -> bool:
+    """A yes or no of the file; left out is no. ``bool("false")`` would be yes."""
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ListFileError(f"{where}: {value!r} is not true or false.")
+    return value
+
+
+def _once(seen: set[str], name: str, where: str) -> None:
+    """Refuse a name that is there already; as on the forms, in any case."""
+    key = name.casefold()
+    if key in seen:
+        raise ListFileError(f"{where}: the name is in the file twice.")
+    seen.add(key)
+
+
 def _checked(obj, where: str, exclude: tuple[str, ...]):
     """Validate without the per-row lookups ``full_clean`` makes; the database checks the rest."""
     if any("\x00" in v for v in vars(obj).values() if isinstance(v, str)):
         raise ListFileError(f"{where}: a text holds a character a list cannot store.")
+    for field in obj._meta.concrete_fields:
+        value = getattr(obj, field.attname)
+        # Django would cut 1.5 down to 1 without a word.
+        fraction = isinstance(value, float) and math.isfinite(value) and not value.is_integer()
+        if isinstance(field, models.IntegerField) and (fraction or isinstance(value, bool)):
+            raise ListFileError(f"{where}: {value!r} is not a whole number.")
     try:
         obj.clean_fields(exclude=exclude)
         obj.clean()
@@ -106,7 +130,8 @@ class _Loader:
     def __init__(self, tournament, user):
         self.tournament = tournament
         self.user = user
-        self.items: dict[str, ReqItem] = {}
+        self.items: dict[str, ReqItem] = {}  # by name, in any case
+        self.type_names: set[str] = set()
         self.other: ReqItemType | None = None
         self.counts = {"nodes": 0, "lines": 0, "items": 0}
         self.loaded: list[tuple[ReqLine, dict]] = []  # every line and part with its row
@@ -114,6 +139,7 @@ class _Loader:
     def types(self, rows) -> None:
         for position, row in enumerate(rows or []):
             where = f"Item type {row.get('name', position + 1)!r}"
+            _once(self.type_names, row.get("name", ""), where)
             item_type = _checked(
                 ReqItemType(
                     tournament=self.tournament, name=row.get("name", ""), position=position
@@ -121,24 +147,28 @@ class _Loader:
                 where,
                 ("tournament",),
             )
-            if item_type.name == OTHER_TYPE:
+            if item_type.name.casefold() == OTHER_TYPE.casefold():
                 self.other = item_type
             for entry in row.get("items", []):
                 if isinstance(entry, str):
                     entry = {"name": entry}
-                self._item(item_type, entry.get("name", ""), bool(entry.get("league_specific")))
+                name = entry.get("name", "")
+                self._item(item_type, name, _flag(entry.get("league_specific"), f"Item {name!r}"))
 
     def _item(self, item_type: ReqItemType, name: str, league_specific: bool) -> ReqItem:
+        where = f"Item {name!r}"
+        if name.casefold() in self.items:
+            raise ListFileError(f"{where}: the name is in the file twice.")
         item = ReqItem(
             tournament=self.tournament, type=item_type, name=name, league_specific=league_specific
         )
-        self.items[name] = _checked(item, f"Item {name!r}", ("tournament", "type"))
+        self.items[name.casefold()] = _checked(item, where, ("tournament", "type"))
         self.counts["items"] += 1
         return item
 
     def item(self, name: str) -> ReqItem:
-        if name in self.items:
-            return self.items[name]
+        if name.casefold() in self.items:
+            return self.items[name.casefold()]
         if self.other is None:
             self.other = _checked(
                 ReqItemType(tournament=self.tournament, name=OTHER_TYPE, position=1000),
@@ -175,10 +205,10 @@ class _Loader:
         for index, line in enumerate(row.get("lines", [])):
             self.line(node, line, None, index, where)
         lines = self.loaded[first:]  # this node's lines and their parts, before those below
-        children = {
-            child.get("name", ""): self.node(child, node, index, where)
-            for index, child in enumerate(row.get("children", []))
-        }
+        children, names = {}, set()
+        for index, child in enumerate(row.get("children", [])):
+            _once(names, child.get("name", ""), f"{where} / {child.get('name', '')}")
+            children[child.get("name", "")] = self.node(child, node, index, where)
         for line, line_row in lines:
             for difference in line_row.get("differences", []):
                 self._difference(line, difference, node, children, where)
@@ -197,7 +227,7 @@ class _Loader:
                 node=target,
                 field_no=row.get("field_no", 0),
                 quantity=_number(row.get("quantity"), where),
-                not_needed=bool(row.get("not_needed", False)),
+                not_needed=_flag(row.get("not_needed"), where),
                 updated_by=self.user,
             ),
             where,
@@ -207,7 +237,9 @@ class _Loader:
     def _teams(self, node: ReqNode, rows, where: str) -> None:
         if rows and node.kind != ReqNode.Kind.LEAGUE:
             raise ListFileError(f"{where}: only a league has teams.")
+        labels: set[str] = set()
         for position, row in enumerate(rows):
+            _once(labels, row.get("label", ""), f"{where}, teams {row.get('label', '')!r}")
             values = {key: row[key] for key in _TEAM_KEYS if row.get(key) is not None}
             # At least <= expected <= at most; a file may give only expected.
             expected = values.get("teams_expected", 0)
@@ -308,6 +340,7 @@ def load_file(tournament, data: dict, user) -> dict[str, int]:
                 + " cannot have a number of its own for this line."
             )
     for node, _depth in tree.walk():
-        if not node.is_area and (tree.lines_of(node) or tree.areas(node)):
+        # A league gets lines and team numbers from above even with nothing of its own.
+        if node.kind == ReqNode.Kind.LEAGUE or (not node.is_area and tree.lines_of(node)):
             snapshots.take(tree, node, ReqSnapshot.Kind.LAST_YEAR, label, user)
     return loader.counts

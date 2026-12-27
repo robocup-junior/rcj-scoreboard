@@ -13,6 +13,7 @@ from core.locreq.models import (
     ReqDifference,
     ReqEditor,
     ReqItem,
+    ReqItemType,
     ReqLine,
     ReqNode,
     ReqOrderStatus,
@@ -50,6 +51,25 @@ def test_an_item_the_file_does_not_list_is_the_leagues_own(tournament):
 
     bottle = ReqItem.objects.select_related("type").get(name="Water bottle")
     assert (bottle.type.name, bottle.league_specific) == (listfile.OTHER_TYPE, True)
+
+
+def test_a_line_finds_its_item_in_any_case(tournament):
+    data = example_data()
+    data["root"]["lines"][0]["item"] = "table"
+
+    listfile.load_file(tournament, data, None)
+
+    assert not ReqItem.objects.filter(tournament=tournament, name="table").exists()
+
+
+def test_a_league_with_nothing_of_its_own_keeps_a_copy_of_what_it_gets(tournament):
+    data = example_data()
+    del data["root"]["children"][0]["children"][1]["children"]  # Soccer: teams alone
+
+    listfile.load_file(tournament, data, None)
+
+    assert ReqSnapshot.objects.filter(node__name="Soccer").exists()
+    assert not ReqSnapshot.objects.filter(node__name="Junior").exists()
 
 
 @pytest.mark.parametrize(
@@ -141,7 +161,22 @@ BROKEN = {
     "a name twice below one node": (
         _two_leagues_of_one_name,
         "Line",
-        "it is in the file twice, or a number is out of range.",
+        "the name is in the file twice.",
+    ),
+    "an item under two spellings": (
+        lambda data: data["types"][0]["items"].append("chair"),
+        "Item 'chair'",
+        "the name is in the file twice.",
+    ),
+    "a divisor that is not whole": (
+        lambda data: data["root"]["lines"][1].update(per_n=1.5),
+        "Example Cup",
+        "1.5 is not a whole number.",
+    ),
+    "yes or no in words": (
+        lambda data: _arena(data)["lines"][0]["differences"][1].update(not_needed="false"),
+        "Arena, line 'Lamp'",
+        "'false' is not true or false.",
     ),
     "a league below a league": (
         lambda data: _arena(data).update(kind="league"),
@@ -204,6 +239,17 @@ def test_starting_an_empty_list_makes_the_top_level(tournament, host_client):
 
     top = ReqNode.objects.get(tournament=tournament)
     assert (top.kind, top.parent, top.name) == ("level", None, tournament.name)
+
+
+def test_a_list_with_items_alone_is_deleted_by_name(tournament, host_client):
+    _setup(host_client, tournament, action="start")
+    top = ReqNode.objects.get(tournament=tournament)
+    ReqItemType.objects.create(tournament=tournament, name="Power")
+    url = reverse("tournament:locreq_node_delete", kwargs={"slug": tournament.slug, "pk": top.pk})
+
+    host_client.post(url, {"confirm_name": ""})
+
+    assert listfile.has_list(tournament)
 
 
 def test_a_part_keeps_its_differences(tournament):
