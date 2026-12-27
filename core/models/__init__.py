@@ -363,7 +363,13 @@ audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
 audit_register(Checkin, tournament="person__tournament")
 audit_register(VoucherIssue, tournament="person__tournament")
 # Cvent system registration: a tournament record of the person (who sent and registered them).
-audit_register(RegistrationCase, tournament="person__tournament")
+# Whether Cvent heard that they asked for a visa letter is masked, as their answer is.
+audit_register(
+    RegistrationCase,
+    tournament="person__tournament",
+    mask_fields=["letter_passed_on"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # Accommodation: a block is tournament setup. A request and its proof of travel are personal,
 # masked like a volunteer's other details: the entry says who decided and which nights were
 # asked and confirmed (the beds are counted by night), never the notes or the ticket.

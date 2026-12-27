@@ -395,7 +395,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
   - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking
     someone registered sends them the text "Registered in Cvent" at once. The case is a record
-    of the tournament: archiving keeps it. It is deleted with the application.
+    of the tournament: archiving keeps it. It is deleted with the application. It also keeps
+    whether a file sent to Cvent said that they asked for a visa letter; the audit log masks that.
   - *The symposium answer* is shown to the same people and grants nothing. It is masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.

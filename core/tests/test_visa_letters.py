@@ -6,12 +6,14 @@ import io
 from pathlib import Path
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.urls import reverse
 
+from core.activity.audit import REDACTED
 from core.mail.models import OutboundEmail
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
@@ -128,7 +130,11 @@ def test_a_letter_asked_for_after_the_registration_is_in_the_next_file(cvent):
     assert ids == letters == [person.pk]
     assert '"Registered","Yes"' in content.decode()
     confirm_sent(cvent, ids, letters, None)
-    assert Person.objects.get(pk=person.pk).registration.state == "registered"
+    case = Person.objects.get(pk=person.pk).registration
+    assert case.state == "registered"
+    # The activity log does not say who asked for a letter.
+    logged = LogEntry.objects.get_for_object(case).order_by("-pk").first()
+    assert logged.changes["letter_passed_on"] == [REDACTED, REDACTED]
     assert cvent_file(cvent)[2] == []
 
 
