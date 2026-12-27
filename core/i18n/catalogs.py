@@ -155,7 +155,12 @@ def folder(language, root=None) -> Path:
 
 
 def load(path: Path) -> polib.POFile:
-    return polib.pofile(str(path), wrapwidth=98)
+    catalog = polib.pofile(str(path), wrapwidth=98)
+    for entry in catalog:
+        if entry.msgid_plural:  # a form the file leaves out is a missing one
+            for n in range(_plural_count(catalog)):
+                entry.msgstr_plural.setdefault(n, "")
+    return catalog
 
 
 def _new_file(language) -> polib.POFile:
@@ -314,7 +319,7 @@ def check(messages=None):
 
 def shown(entry) -> bool:
     """Whether visitors see this translation; otherwise they read the English text."""
-    if entry.obsolete or entry.fuzzy or not is_translated(entry):
+    if entry.obsolete or entry.fuzzy or not is_translated(entry) or lost_placeholders(entry):
         return False
     return not (entry.msgctxt == CONSENT and is_agent_made(entry))
 
