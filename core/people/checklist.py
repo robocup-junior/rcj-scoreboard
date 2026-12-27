@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from django.urls import reverse
 from django.utils.formats import date_format
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import pgettext_lazy
+from django.utils.translation import pgettext, pgettext_lazy
 
 from core.models import tournament_tz
 from core.people.accommodation import has_proof, request_of
@@ -77,6 +77,12 @@ def _day(tournament, moment) -> str:
     return date_format(moment.astimezone(tournament_tz(tournament)), "SHORT_DATE_FORMAT")
 
 
+def _moment(tournament, moment) -> str:
+    """``moment`` as a day and a time that name the tournament's zone."""
+    local = moment.astimezone(tournament_tz(tournament))
+    return date_format(local, pgettext("date format", "j M Y, H:i T"))
+
+
 def _page(tournament, section="", route="tournament:volunteer_form") -> str:
     """The volunteer page of ``tournament`` (or ``route``), at ``section``."""
     url = reverse(route, kwargs={"slug": tournament.slug})
@@ -127,7 +133,7 @@ def _accepted(tournament, user, person) -> State:
         return State(CLOSED, _("Your application was not accepted."))
     if person.status == Person.Status.WAITLISTED:
         since = _("You have been on the waiting list since %(day)s.") % {
-            "day": _day(tournament, person.decided_at)
+            "day": _moment(tournament, person.decided_at)
         }
         return State(WAITING, f"{since} {_('We write to you if a place opens.')}")
     return State(WAITING, _("The organizers have not decided yet."))
@@ -186,7 +192,7 @@ def _accommodation(tournament, user, person) -> State:
         return State(DONE, _("Your bed is confirmed."))
     if request.state == BedState.WAITLISTED:
         since = _("On the waiting list for a bed since %(day)s.") % {
-            "day": _day(tournament, request.decided_at)
+            "day": _moment(tournament, request.decided_at)
         }
         return State(
             WAITING,

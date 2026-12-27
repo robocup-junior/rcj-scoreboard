@@ -184,7 +184,7 @@ def kept_data(tournament) -> Purged:
     return Purged(
         contacts_to_purge(tournament).count(),
         people_to_blank(tournament).count(),
-        sum(rows.count() for rows in drafts_to_delete(tournament)),
+        drafts_to_delete(tournament).count(),
         proofs_to_delete(tournament).count(),
         letters_to_delete(tournament).count(),
         len(followers_to_forget(tournament)),

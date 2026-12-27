@@ -364,19 +364,19 @@ def block_formset(tournament, data=None, *, inside=None):
 def night_days(field, marks=None) -> list[dict]:
     """The days of the nights picker (``people/_nights_picker.html``) for the bound ``nights``
     field: each offered night's first day with its checkbox (``choice``) and its ``mark``
-    (``marks`` by night key), then the morning after the last night. The offered nights follow
-    each other, so the boxes run day after day."""
+    (``marks`` by night key), then the morning after it, unless the next night starts that day. A
+    night saved before the days changed can stand apart from the offered ones."""
     marks = marks or {}
-    days = [
-        {
-            "date": datetime.date.fromisoformat(choice.data["value"]),
-            "choice": choice,
-            "mark": marks.get(choice.data["value"], ""),
-        }
-        for choice in field
-    ]
-    if days:
-        days.append({"date": days[-1]["date"] + datetime.timedelta(days=1), "choice": None})
+    days, morning = [], None
+    for choice in field:
+        key = choice.data["value"]
+        date = datetime.date.fromisoformat(key)
+        if morning not in (None, date):
+            days.append({"date": morning, "choice": None})
+        days.append({"date": date, "choice": choice, "mark": marks.get(key, "")})
+        morning = date + datetime.timedelta(days=1)
+    if morning is not None:
+        days.append({"date": morning, "choice": None})
     return days
 
 

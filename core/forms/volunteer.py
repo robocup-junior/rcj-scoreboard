@@ -121,7 +121,9 @@ class _AcceptanceTextMixin:
         # The text is its own row: a change to it alone must refuse an older page too.
         values = super().token_values(obj)
         text = obj.acceptance_template
-        values["acceptance_email"] = [text.subject, text.html_body] if text else None
+        values["acceptance_email"] = (
+            [text.subject, text.html_body, text.translations] if text else None
+        )
         return values
 
     def clean(self):

@@ -16,6 +16,9 @@ from core.web.widgets import PickList
 
 #: The longest text a form takes. An e-mail may be longer (``service.MAX_BODY``).
 MESSAGE_MAX = 5000
+#: What the contact page posts for "None / other". No slug has a "/", and an empty value would
+#: read like no choice at all.
+NO_TOURNAMENT = "none/other"
 
 
 def _message_field(label: str, help_text: str = "", rows: int = 6) -> forms.CharField:
@@ -51,8 +54,14 @@ class ContactForm(forms.Form):
 
     tournament = forms.ChoiceField(
         label=_("Which tournament is it about?"),
-        required=False,
-        widget=PickList(single=True, label=_("Which tournament is it about?")),
+        error_messages={"required": _("Choose a tournament or “None / other”.")},
+        # Nothing is ticked when the tournament chosen before takes no questions any more.
+        widget=PickList(
+            single=True,
+            start_empty=True,
+            empty=_("Nothing chosen"),
+            label=_("Which tournament is it about?"),
+        ),
         help_text=_(
             "Pick “None / other” for a general question, for example how to become a volunteer "
             "or trouble with signing in."
@@ -79,7 +88,7 @@ class ContactForm(forms.Form):
         self.tournaments = {tournament.slug: tournament for tournament in tournaments}
         self.fields["tournament"].choices = [
             *((slug, tournament.name) for slug, tournament in self.tournaments.items()),
-            ("", _("None / other")),
+            (NO_TOURNAMENT, _("None / other")),
         ]
         if user.is_authenticated:
             del self.fields["name"], self.fields["email"]

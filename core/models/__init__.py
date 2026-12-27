@@ -258,8 +258,9 @@ audit_register(
     tournament="tournament",
     mask_fields=["from_name", "from_email", "subject"],
     mask_callable="core.activity.audit.redact_for_audit",
-    mask_label_on_delete=True,  # the label is the subject (#692)
+    mask_label_on_delete=True,  # the label of an e-mail is its subject (#692)
     unscoped_rows=True,  # a question to the site admins has no tournament
+    may_join_tournament=True,  # until they hand it to one
 )
 audit_register(
     EnquiryMessage,
@@ -347,9 +348,9 @@ audit_register(PersonComment, tournament="person__tournament", exclude_fields=["
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
-audit_register(
+# Site-scoped although it has a tournament: organizers must not see one before it is confirmed.
+audit_register_site(
     UnconfirmedApplication,
-    tournament="tournament",
     exclude_fields=["data", "token_hash"],
     mask_fields=["email"],
     mask_callable="core.activity.audit.redact_for_audit",

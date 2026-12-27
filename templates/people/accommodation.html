@@ -113,7 +113,7 @@
 
 {% if listed %}
 {% card title="Waiting list for a bed" id="accommodation-waiting-list" count=listed|length flush=True %}
-  <p class="card-intro px-3 pt-2">Longest wait first. Nobody gets a bed automatically when one becomes free: you confirm it here. People on this list are not counted in "Beds per night".</p>
+  <p class="card-intro px-3 pt-2">Longest wait first. Nobody gets a bed automatically when one becomes free: you confirm it here. People on this list are not counted in "Beds per night". All dates and times in <strong>{{ tournament.timezone }}</strong>.</p>
   {% timezone tournament.timezone %}
   <div class="table-wrap">
     <table class="table table-sm align-middle stack mb-0">

@@ -4,8 +4,11 @@ run without it: ``deliver_reply`` (it talks to the e-mail server) and ``record_s
 (called from the mail views, ``deliver_reply`` and the outbox drain), and an archive may delete
 the enquiry meanwhile."""
 
+from urllib.parse import urlencode
+
 from django.db import transaction
 from django.db.models import Q
+from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.html import escape, linebreaks
 from django.utils.translation import gettext
@@ -16,13 +19,19 @@ from core.enquiries.threads import MESSAGE_ID, new_message_id
 from core.mail.language import language_of_address
 from core.mail.models import OutboundEmail
 from core.mail.views import send_outbound_email
-from core.mail.volunteer_texts import page_url
+from core.mail.volunteer_texts import full_url
 from core.people.applications import held_sports
 from core.people.models import Person
 
 #: The longest message kept, in characters. A longer one is cut, and says so.
 MAX_BODY = 20_000
 CUT_NOTE = "\n\n[The message was longer. The rest was not kept.]"
+
+
+def contact_url(slug: str = "", step: str = "") -> str:
+    """The contact page with the tournament ``slug`` chosen, about the checklist step ``step``."""
+    query = {key: value for key, value in (("tournament", slug), ("step", step)) if value}
+    return reverse("core:contact") + (f"?{urlencode(query)}" if query else "")
 
 
 def clean_text(text: str, limit: int = MAX_BODY) -> str:
@@ -189,7 +198,7 @@ def _footer(enquiry, reply_to: str) -> str:
             ) % {"tournament": tournament.name}
         return gettext(
             "Please do not answer this e-mail. To write to %(tournament)s again, use %(link)s"
-        ) % {"tournament": tournament.name, "link": page_url(tournament, "tournament:contact")}
+        ) % {"tournament": tournament.name, "link": full_url(contact_url(tournament.slug))}
 
 
 def queue_reply(enquiry, author, body: str, *, resolve: bool = False) -> EnquiryMessage:
