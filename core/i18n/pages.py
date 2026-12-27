@@ -49,7 +49,6 @@ FOLLOW_BROWSER = frozenset(
         "tournament:dashboard",
         "tournament:team_follow",
         "tournament:team_schedule",
-        "tournament:volunteer_ask",
     }
 )
 # All views whose pages follow the chosen language.
@@ -61,6 +60,7 @@ VIEWS = FOLLOW_BROWSER | frozenset(
         "core:join",
         "core:join_code",
         "tournament:my_notifications",
+        "tournament:volunteer_ask",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
         "tournament:volunteer_checklist",

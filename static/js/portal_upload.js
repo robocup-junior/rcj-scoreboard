@@ -129,7 +129,7 @@
       var ext = dot === -1 ? "" : name.slice(dot);
       if (accepted.length && accepted.indexOf(ext) === -1) {
         return interpolate(gettext("This file type is not accepted. Choose a %(types)s file."),
-          { types: accepted.join(", ") }, true);
+          { types: widget.dataset.formats }, true);
       }
       if (file.size > maxBytes) {
         return interpolate(gettext("This file is too large (%(size)s). The limit is %(limit)s."),
