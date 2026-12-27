@@ -66,9 +66,11 @@ class ProfileView(LoginRequiredMixin, FormView):
         return ProfileForm.initial_for(self.request.user)
 
     def get_context_data(self, posted=None, **kwargs):
-        context = super().get_context_data(sections=data_sections(self.request, posted), **kwargs)
-        # Without a profile the form starts with the names alone.
-        return {**context, "has_profile": "region" in context["form"].initial}
+        return super().get_context_data(
+            sections=data_sections(self.request, posted),
+            has_profile=VolunteerProfile.objects.filter(user=self.request.user).exists(),
+            **kwargs,
+        )
 
     def post(self, request, *args, **kwargs):
         if "delete" not in request.POST:
