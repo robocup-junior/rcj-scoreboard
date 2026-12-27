@@ -91,7 +91,7 @@ def join_link_context(request, link) -> dict:
     return {
         "link": link,
         "url": url,
-        "entry_url": request.build_absolute_uri(reverse("core:join")),
+        "entry_url": request.build_absolute_uri(f"{reverse('core:volunteer_list')}#join"),
         "code": link.code,
         "qr_svg": qr_svg(url, title=f"QR code for the join link {link.label}"),
         "roles": link_role_labels(link),

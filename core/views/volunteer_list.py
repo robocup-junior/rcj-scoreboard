@@ -9,9 +9,11 @@ from django.views.generic import TemplateView
 from core.models import Tournament
 from core.people.applications import applications_closed
 from core.people.models import Person
+from core.people.slot_manager import slot_manager_url
 from core.scopes import linked_tournaments, tournaments_editable_by
 from core.views.join import JoinCodeForm
-from core.web.current_things import application_state, is_over, todo_badge, volunteer_page_url
+from core.web.current_things import application_state, todo_badge, volunteer_page_url
+from core.web.landing import is_over
 
 
 class VolunteerListView(TemplateView):
@@ -58,9 +60,9 @@ class VolunteerListView(TemplateView):
         if organizes:
             return row | {"organizes": True}
         return row | {
-            # The slot manager's tournaments: the volunteer page leads there.
+            # The slot manager's tournaments: the volunteer page leads there, once it has a link.
             "open": tournament.accepts_volunteer_requests
-            or (tournament.uses_slot_manager and tournament.is_public),
+            or (tournament.uses_slot_manager and tournament.is_public and bool(slot_manager_url())),
             "close_on": None
             if tournament.uses_slot_manager
             else tournament.volunteer_applications_close_on,

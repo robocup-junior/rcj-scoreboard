@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from core.models import Enquiry, JoinLink
 from core.people.accommodation import offered_nights, request_of
-from core.people.accommodation_models import AccommodationBlock
+from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
 from core.people.models import Person
 from core.people.service import referee_role
 from core.tests.factories import LeagueFactory, RoleFactory, make_applicant
@@ -111,11 +111,50 @@ def test_a_second_click_on_send_leaves_one_application_without_a_change(
     assert Person.objects.get(tournament=tour).application_changed_at is None
 
 
+def test_a_page_from_before_a_withdrawal_on_your_data_does_not_undo_it(
+    client, volunteer, tour, runner
+):
+    _change(client, tour, runner, retain_data="on")
+    token = client.get(volunteer_url(tour)).context["form"]["token"].value()
+    client.post(_url(tour, "volunteer_data"), {})
+    assert Person.objects.get().retain_data_at is None
+
+    stale = client.post(
+        volunteer_url(tour), sent(runner, token=token, retain_data="on", tshirt_size="l")
+    )
+    assert stale.status_code == 409
+    assert Person.objects.get().retain_data_at is None
+
+
 def test_the_old_addresses_lead_to_their_sections(client, volunteer, tour):
     make_applicant(tournament=tour, user=volunteer, status="approved")
     for section in ("checklist", "accommodation", "retract"):
         response = client.get(_url(tour, f"volunteer_{section}"))
         assert response.url == f"{volunteer_url(tour)}#{section}"
+
+
+def test_a_stay_can_be_read_but_not_changed_after_the_archive(client, volunteer, tour):
+    tour.accommodation_enabled = True
+    tour.save()
+    person = make_applicant(tournament=tour, user=volunteer, status="approved", referee=False)
+    night = offered_nights(tour)[0]
+    AccommodationRequest.objects.create(
+        person=person, nights=[night.key], confirmed_nights=[night.key], state="confirmed"
+    )
+    tour.is_archived = True
+    tour.save()
+
+    url = _url(tour, "volunteer_accommodation")
+    page = client.get(url, follow=True)
+    html = page.content.decode()
+    assert page.status_code == 200
+    assert 'id="accommodation"' in html and night.label in html
+    assert 'name="need_bed"' not in html and 'name="application_note"' not in html
+
+    assert client.post(url, {}).status_code == 423
+    client.post(volunteer_url(tour), {"application_note": "Changed"})
+    person = Person.objects.get()
+    assert (request_of(person).nights, person.application_note) == ([night.key], "")
 
 
 def test_a_section_with_something_to_do_or_an_error_starts_open(client, volunteer, tour, runner):

@@ -32,8 +32,8 @@
                 {% elif row.declined %}{% translate "Your application was not accepted." %}
                 {% elif row.organizes %}{% translate "You already have a role in this tournament." %}
                 {% elif not row.open %}{% translate "Ask your organizers personally to be added to this tournament" %}
-                {% elif row.close_on and row.late %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" %}Applications were open until {{ day }}. You can still send one, it is marked as late.{% endblocktranslate %}
-                {% elif row.close_on %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" %}Applications open until {{ day }}{% endblocktranslate %}
+                {% elif row.close_on and row.late %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" zone=t.timezone %}Applications were open until {{ day }} ({{ zone }}). You can still send one, it is marked as late.{% endblocktranslate %}
+                {% elif row.close_on %}{% blocktranslate trimmed with day=row.close_on|date:"DATE_FORMAT" zone=t.timezone %}Applications open until {{ day }} ({{ zone }}){% endblocktranslate %}
                 {% endif %}
               </span>
             </div>
