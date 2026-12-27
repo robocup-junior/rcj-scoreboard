@@ -1,4 +1,4 @@
-"""The texts of the volunteer form that organizers changed (glossary "Volunteer form")."""
+"""The texts of the volunteer form that organizers changed (glossary "Volunteer application")."""
 
 from django.db import models
 
