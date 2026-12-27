@@ -45,8 +45,8 @@ git commit -m "docs(i18n): reviewed translations" locale
 that lost a placeholder such as `{date}`, and one whose English or translation changed after the
 page was made.
 
-Without the page, a person who reviewed a translation removes its `# agent-translated` line. Privacy and consent
-texts (context `consent`) are shown in English until that line is gone.
+Without the page, a person who reviewed a translation removes its `# agent-translated` line.
+Privacy and consent texts (context `consent`) are shown in English until that line is gone.
 
 ## When you translate another page
 

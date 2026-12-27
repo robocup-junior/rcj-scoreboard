@@ -1,7 +1,8 @@
 """The names of the built-in roles in the reader's language.
 
-A role is stored under its English name, which an organizer may change. Only a name that is still
-the built-in one is translated; a changed name shows as the organizer wrote it.
+A role is stored under its name in the tournament's main language, which an organizer may change.
+Readers get the organizers' translation of it (``core.i18n.content``), else the app's for a name
+that is still the built-in one, else the stored name.
 """
 
 from django.utils.translation import override, pgettext_lazy

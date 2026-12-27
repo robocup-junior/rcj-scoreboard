@@ -74,8 +74,11 @@ def test_the_scan_accepts_marked_texts_in_templates(source):
 
 
 def test_the_scan_reads_python_and_scripts():
-    python = '"""A docstring here."""\nx = f"Saved {n}"\ny = _("Saved")\nlogger.info("Went well")\n'
-    assert list(scan.python_texts(python)) == [(2, "Saved {}")]
+    python = (
+        '"""A docstring here."""\nx = f"Saved {n}"\ny = _("Saved")\nlogger.info("Went well")\n'
+        'z = translation.gettext("Not found by collect")\n'
+    )
+    assert sorted(scan.python_texts(python)) == [(2, "Saved {}"), (5, "Not found by collect")]
     script = "// Some comment\na = 'Saved'; b = gettext('Saved' + ' twice'); c = ' your time';"
     assert [text for _, text in scan.script_texts(script)] == ["Saved", " your time"]
     # The pieces of a class are no text; what follows it on the line is.
@@ -124,6 +127,7 @@ def test_a_changed_text_keeps_its_translation_as_a_proposal():
     [
         (_entry("Hi %(name)s", "Hallo %(name)s"), False),
         (_entry("Hi %(name)s", "Hallo"), True),
+        (_entry("Open ${url}", "Öffne {url}"), True),
         (_entry("Hi <b>you</b>", "Hallo <b>Du"), True),
         (
             _entry(
@@ -145,6 +149,15 @@ def test_a_changed_text_keeps_its_translation_as_a_proposal():
 )
 def test_a_translation_keeps_placeholders_and_tags(entry, wrong):
     assert catalogs.lost_placeholders(entry) is wrong
+    assert catalogs.shown(entry) is not wrong
+
+
+def test_a_plural_form_the_file_leaves_out_is_missing(tmp_path):
+    file = tmp_path / "django.po"
+    texts = {"msgid_plural": "%(n)s nights", "msgstr_plural": {0: "%(n)s Nacht"}}
+    file.write_text(str(_catalog(_entry("%(n)s night", **texts))), encoding="utf-8")
+    (entry,) = catalogs.load(file)
+    assert not catalogs.is_translated(entry)
 
 
 def test_consent_texts_stay_english_until_a_person_approves_them():
@@ -298,6 +311,7 @@ def test_german_dates(language):
     with translation.override(language):
         assert formats.date_format(moment, "DATE_FORMAT") == "3. Mai 2026"
         assert formats.date_format(moment, "DATETIME_FORMAT") == "3. Mai 2026 14:05 UTC"
+        assert formats.time_format(moment, "TIME_FORMAT") == "14:05 UTC"
         assert formats.get_format("DATE_INPUT_FORMATS")[0] == "%Y-%m-%d"
 
 

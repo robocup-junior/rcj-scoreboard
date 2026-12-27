@@ -3,10 +3,14 @@ core as the tournament pages, the map kept in the browser, Export and Import as 
 the routes and what the stateless POSTs answer are ``rescue/tests/test_public_builders.py``'s and
 the access matrix's; the placement rules are the editor's own."""
 
+import json
 from pathlib import Path
 
+import pytest
+from django.urls import reverse
 from playwright.sync_api import expect
 
+from tests.browser.conftest import shot
 from tests.browser.map_builder import arm, click, doc, drag, elements, tool, walls
 
 DRAFT = "rcj-map-draft:public-maze"
@@ -171,3 +175,29 @@ def test_the_line_builder_opens_for_anyone_and_offers_only_what_applies_to_a_new
     page.locator('[data-nt-placement] [data-value="icon"]').click()
     expect(entrance).to_be_disabled()
     assert not entrance.is_checked()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("kind", ["line", "maze"])
+def test_a_visitor_draws_a_map_in_german(browser, live_server, kind, width):
+    context = browser.new_context(
+        locale="de-DE", viewport={"width": width, "height": 900}, accept_downloads=True
+    )
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(live_server.url + reverse("rescue_public:home"))
+    page.get_by_role("heading", name="Karten-Editoren").first.wait_for()
+    shot(page, f"german-builders-{width}")
+    page.goto(live_server.url + reverse(f"rescue_public:{kind}"))
+    page.get_by_text("Klicke auf eine Kachel oder ein Element").first.wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    shot(page, f"german-{kind}-{width}")
+    page.get_by_role("button", name="+ Etage").click()
+    page.get_by_role("button", name="Etage 1 entfernen").wait_for()
+    with page.expect_download() as download:
+        page.get_by_text("JSON exportieren").first.click()
+    document = json.loads(download.value.path().read_text("utf-8"))
+    assert document["size"]["floors"] == 2
+    assert not errors
+    context.close()

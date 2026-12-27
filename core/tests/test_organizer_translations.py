@@ -121,6 +121,12 @@ def test_someone_elses_translation_is_not_overwritten(host_client, written, role
     role.refresh_from_db()
     assert role.translations["de"]["name"]["text"] == "Bote"
 
+    # Nor lost when German left the settings after the page was opened.
+    data = _posted(host_client.get(url).context["form"], tr_de_name="Kurier")
+    written.other_languages = []
+    written.save()
+    assert host_client.post(url, data).status_code == 409
+
 
 def test_the_languages_of_a_tournament(host_client, written, role):
     role.translations = _de(name=("Läufer", "Runner"))
@@ -181,7 +187,7 @@ def test_levels_keep_their_translations_through_renames_and_removals(host_client
 
 
 def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client, written):
-    form = host_client.get(_url("join_link_new", written)).context["form"]
+    form = host_client.get(_url("join_link_new", written)).context["link_form"]
     data = _posted(form, action="create", label="Helpers", tr_de_label="Helfende")
     response = host_client.post(_url("join_link_create", written), data)
     assert response.status_code == 302
@@ -318,10 +324,18 @@ def test_a_copy_and_the_activity_log_have_the_translations(host_client, written,
     AccommodationBlock.objects.create(
         tournament=written, name="Gym", is_default=True, translations=_de(name=("Halle", "Gym"))
     )
+    judge = written.roles.get(name="Rescue judge")
+    judge.name, judge.translations = (
+        "Jury",
+        _de(name=("Preisgericht", "Jury"), description=("Urteilt", "")),
+    )
+    judge.save()
     target = TournamentFactory(main_language="de")
     copy_setup(written, target)
     target.refresh_from_db()
     assert (target.main_language, target.other_languages) == ("en", ["de"])
     assert target.roles.get(name="Runner").translations["de"]["name"]["text"] == "Läufer"
+    # The built-in role keeps the target's name, so only the other translation comes along.
+    assert list(target.roles.get(name="Rescue judge").translations["de"]) == ["description"]
     assert own_notice(target).translations["de"]["body"]["text"] == "Unsere"
     assert target.accommodation_blocks.get(name="Gym").translations["de"]["name"]["text"] == "Halle"

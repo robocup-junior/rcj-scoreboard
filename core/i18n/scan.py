@@ -149,7 +149,8 @@ def python_texts(source, names=()):
     while waiting:
         node = waiting.pop()
         if isinstance(node, ast.Call):
-            called = getattr(node.func, "id", None) or getattr(node.func, "attr", "")
+            # ``collect`` finds only the bare names, so ``translation.gettext("…")`` is unmarked.
+            called = getattr(node.func, "id", None)
             owner = getattr(getattr(node.func, "value", None), "id", "")
             if called in _MARKERS or owner in {"logger", "re"}:
                 continue

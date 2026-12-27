@@ -11,7 +11,7 @@ from core.visibility import Visibility
 from documents.tests.factories import team_contact
 from soccer.tests.factories import MatchFactory
 from soccer.tests.standings_views_helpers import completed, entered_teams
-from tests.browser.conftest import sign_in
+from tests.browser.conftest import shot, sign_in
 
 pytestmark = [pytest.mark.browser, pytest.mark.django_db(transaction=True)]
 
@@ -24,7 +24,7 @@ def test_visitors_read_home_and_the_tournament_in_german(
     page = context.new_page()
     page.goto(live_server.url)
     page.get_by_role("heading", name="RoboCupJunior-Turniere").wait_for()
-    page.screenshot(path=f"test-results/browser/german-home-{width}.png", full_page=True)
+    shot(page, f"german-home-{width}")
     dashboard = reverse("tournament:dashboard", kwargs={"slug": public_tournament.slug})
     page.goto(live_server.url + dashboard)
     page.get_by_role("heading", name=public_tournament.name).wait_for()
@@ -32,7 +32,7 @@ def test_visitors_read_home_and_the_tournament_in_german(
     assert page.locator("html").get_attribute("lang") == "de"
     # Nothing is wider than the screen.
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=f"test-results/browser/german-tournament-{width}.png", full_page=True)
+    shot(page, f"german-tournament-{width}")
     page.goto(live_server.url + "/no-such-page/")
     page.get_by_role("heading", name="Seite nicht gefunden").wait_for()
     context.close()
@@ -58,8 +58,13 @@ def test_a_team_contact_reads_teams_and_the_soccer_schedule_in_german(
         page.locator(".fbar-count", has_text=count).wait_for()
         assert page.locator("html").get_attribute("lang") == "de"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        shot = name.split(":")[1]
-        page.screenshot(path=f"test-results/browser/german-{shot}-{width}.png", full_page=True)
+        shot(page, f"german-{name.split(':')[1]}-{width}")
+    # A filter changes the address in place; switching the language comes back to it.
+    page.evaluate("history.replaceState(null, '', '?date=2026-03-04')")
+    page.locator(".language-menu summary").click()
+    page.locator(".language-menu button[value=en]").click()
+    page.wait_for_url("**?date=2026-03-04")
+    page.locator("html[lang=en]").wait_for()
     context.close()
 
 
@@ -85,6 +90,5 @@ def test_a_visitor_reads_the_results_in_german(browser, live_server, public_tour
         page.get_by_text(seen).first.wait_for()
         assert page.locator("html").get_attribute("lang") == "de"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
-        shot = f"{name.replace(':', '-')}-{width}"
-        page.screenshot(path=f"test-results/browser/german-{shot}.png", full_page=True)
+        shot(page, f"german-{name.replace(':', '-')}-{width}")
     context.close()

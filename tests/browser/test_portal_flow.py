@@ -11,7 +11,7 @@ from playwright.sync_api import expect
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
 from documents.models import Submission
 from documents.tests.factories import DocumentFactory, team_contact
-from tests.browser.conftest import sign_in
+from tests.browser.conftest import shot, sign_in
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
@@ -176,3 +176,36 @@ def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, 
     assert submission.versions.count() == 1
     assert errors == [], f"browser console errors: {errors}"
     first.close()
+
+
+def test_a_contact_works_in_german(browser, live_server, portal, tmp_path):
+    tournament, team, document, contact = portal
+    context = browser.new_context(
+        base_url=live_server.url, viewport={"width": 1280, "height": 900}, locale="de-DE"
+    )
+    context.set_default_timeout(10_000)
+    sign_in(context, live_server, contact)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(document_url(tournament, team, document))
+    expect(page.locator("html")).to_have_attribute("lang", "de")
+    page.get_by_role("button", name="Senior").click()
+    expect(page.locator("[data-save-status]")).to_contain_text("Gespeichert um")
+    shot(page, "german-team-document")
+    page.get_by_role("button", name=re.compile("Abgeben")).click()
+    expect(page.get_by_role("alertdialog")).to_contain_text(
+        "Pflichtfragen haben noch keine Antwort"
+    )
+    shot(page, "german-team-submit")
+    base = page.url.split("/document")[0]
+    for name in ("", "/documents/", "/files/"):
+        page.goto(base.rstrip("/") + (name or "/"))
+        expect(page.locator("html")).to_have_attribute("lang", "de")
+        shot(page, f"german-team-{name.strip('/') or 'home'}")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(base.rstrip("/") + "/")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    shot(page, "german-team-phone")
+    assert errors == []
+    context.close()

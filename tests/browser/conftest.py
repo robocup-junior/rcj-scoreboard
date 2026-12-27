@@ -253,6 +253,12 @@ def sign_in(context, live_server, user):
     )
 
 
+def shot(page, name):
+    """``BROWSER_SHOTS=<dir>`` saves a full-page picture of the screen for a look at the layout."""
+    if os.environ.get("BROWSER_SHOTS"):
+        page.screenshot(path=f"{os.environ['BROWSER_SHOTS']}/{name}.png", full_page=True)
+
+
 def assert_no_console_errors(page):
     assert page.console_errors == [], f"browser console errors: {page.console_errors}"
 

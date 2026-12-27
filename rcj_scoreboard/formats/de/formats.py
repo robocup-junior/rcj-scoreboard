@@ -12,5 +12,5 @@ from django.conf.locale.en.formats import (  # noqa: F401
 )
 
 DATE_FORMAT = SHORT_DATE_FORMAT = "j. M Y"
-TIME_FORMAT = "H:i"
+TIME_FORMAT = "H:i T"
 DATETIME_FORMAT = SHORT_DATETIME_FORMAT = "j. M Y H:i T"

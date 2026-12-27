@@ -403,6 +403,7 @@ msgstr ""
 
 # agent-translated
 #: core/forms/dietary.py
+msgctxt "consent"
 msgid ""
 "Pick every one that applies, so the catering can plan. Only the organizers and those who manage "
 "the volunteers see it; the caterer gets counts without names."
@@ -552,6 +553,7 @@ msgstr ""
 
 # agent-translated
 #: core/forms/referee_card.py
+msgctxt "consent"
 msgid ""
 "The RoboCupJunior region you belong to. Only the organizers and the Soccer committee see this."
 msgstr ""
@@ -611,6 +613,7 @@ msgstr ""
 
 # same-as-parent
 #: core/forms/referee_card.py
+msgctxt "consent"
 msgid ""
 "Teams not registered yet, clubs, family: anything the list above cannot name. Only the "
 "organizers and the Soccer committee read it."
@@ -2677,11 +2680,6 @@ msgid "Only for a type placed on a tile edge."
 msgstr ""
 
 # same-as-parent
-#: rescue/maps/checks.py rescue/maps/path_checks.py
-msgid "(%(x)s, %(y)s, floor %(floor)s)"
-msgstr ""
-
-# same-as-parent
 #: rescue/maps/checks.py
 msgid "a %(type)s"
 msgstr ""
@@ -2782,6 +2780,11 @@ msgstr ""
 # same-as-parent
 #: rescue/maps/format.py
 msgid "This file is not a map file: it is not valid JSON."
+msgstr ""
+
+# same-as-parent
+#: rescue/maps/path_checks.py
+msgid "(%(x)s, %(y)s, floor %(floor)s)"
 msgstr ""
 
 # same-as-parent
@@ -4062,6 +4065,7 @@ msgstr ""
 
 # agent-translated
 #: templates/ical/_personal_link.html
+msgctxt "consent"
 msgid ""
 "Anyone with this link can see your team's times, so don't post it. It is never sent by e-mail. "
 "If it gets out, make a new one."
@@ -4071,6 +4075,7 @@ msgstr ""
 
 # agent-translated
 #: templates/ical/_personal_link.html
+msgctxt "consent"
 msgid ""
 "Anyone with this link can see your times, so don't post it. It is never sent by e-mail. If it "
 "gets out, make a new one."
@@ -4702,6 +4707,7 @@ msgstr ""
 
 # agent-translated
 #: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgctxt "consent"
 msgid ""
 "We record when this message is sent and whether it was opened, so the organizers can tell that "
 "you were informed. Opens are approximate."
@@ -4858,6 +4864,7 @@ msgstr "Weil Sie <strong>%(role)s</strong> ausgewählt haben."
 
 # same-as-parent
 #: templates/people/_referee_card.html
+msgctxt "consent"
 msgid "Only the organizers and the Soccer committee see these answers."
 msgstr ""
 

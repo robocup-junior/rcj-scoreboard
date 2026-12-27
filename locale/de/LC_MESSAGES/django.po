@@ -75,7 +75,7 @@ msgstr "Zeitplan"
 # agent-translated
 #: core/sports.py
 msgid "Every soccer match by day, with fields and referees. Prints cleanly."
-msgstr "Alle Soccer-Spiele nach Tag, mit Feldern und Spielleitung. Gut zum Ausdrucken."
+msgstr "Alle Soccer-Spiele nach Tag, mit Feldern und Schiedsrichter*innen. Gut zum Ausdrucken."
 
 # agent-translated
 #: core/calendar/hours.py core/calendar/page.py soccer/views/public_schedule.py
@@ -352,12 +352,12 @@ msgstr "Kreuz die Tage an, an denen Du kommen kannst."
 # agent-translated
 #: core/forms/availability.py
 msgid "From on %(day)s"
-msgstr "Von am %(day)s"
+msgstr "Beginn am %(day)s"
 
 # agent-translated
 #: core/forms/availability.py
 msgid "To on %(day)s"
-msgstr "Bis am %(day)s"
+msgstr "Ende am %(day)s"
 
 # agent-translated
 #: core/forms/availability.py
@@ -401,6 +401,7 @@ msgstr "Ernährung"
 
 # agent-translated
 #: core/forms/dietary.py
+msgctxt "consent"
 msgid ""
 "Pick every one that applies, so the catering can plan. Only the organizers and those who manage "
 "the volunteers see it; the caterer gets counts without names."
@@ -549,6 +550,7 @@ msgstr ""
 
 # agent-translated
 #: core/forms/referee_card.py
+msgctxt "consent"
 msgid ""
 "The RoboCupJunior region you belong to. Only the organizers and the Soccer committee see this."
 msgstr ""
@@ -608,6 +610,7 @@ msgstr "Weitere Interessenkonflikte"
 
 # agent-translated
 #: core/forms/referee_card.py
+msgctxt "consent"
 msgid ""
 "Teams not registered yet, clubs, family: anything the list above cannot name. Only the "
 "organizers and the Soccer committee read it."
@@ -939,7 +942,7 @@ msgstr "Soccer-Spiel gegen {opponent}"
 # agent-translated
 #: core/notifications/items.py
 msgid "Refereeing {home} vs {away}"
-msgstr "Spielleitung: {home} gegen {away}"
+msgstr "Als Schiedsrichter*in: {home} gegen {away}"
 
 # agent-translated
 #: core/notifications/items.py soccer/models/match.py
@@ -2687,11 +2690,6 @@ msgid "Only for a type placed on a tile edge."
 msgstr "Nur für Typen, die an einer Kachelkante gesetzt werden."
 
 # agent-translated
-#: rescue/maps/checks.py rescue/maps/path_checks.py
-msgid "(%(x)s, %(y)s, floor %(floor)s)"
-msgstr "(%(x)s, %(y)s, Etage %(floor)s)"
-
-# agent-translated
 #: rescue/maps/checks.py
 msgid "a %(type)s"
 msgstr "einer Kachel mit „%(type)s“"
@@ -2798,6 +2796,11 @@ msgstr "Diese Kartendatei ist zu groß zum Einlesen."
 #: rescue/maps/format.py
 msgid "This file is not a map file: it is not valid JSON."
 msgstr "Diese Datei ist keine Kartendatei: Sie enthält kein gültiges JSON."
+
+# agent-translated
+#: rescue/maps/path_checks.py
+msgid "(%(x)s, %(y)s, floor %(floor)s)"
+msgstr "(%(x)s, %(y)s, Etage %(floor)s)"
 
 # agent-translated
 #: rescue/maps/path_checks.py
@@ -4097,6 +4100,7 @@ msgstr ""
 
 # agent-translated
 #: templates/ical/_personal_link.html
+msgctxt "consent"
 msgid ""
 "Anyone with this link can see your team's times, so don't post it. It is never sent by e-mail. "
 "If it gets out, make a new one."
@@ -4106,6 +4110,7 @@ msgstr ""
 
 # agent-translated
 #: templates/ical/_personal_link.html
+msgctxt "consent"
 msgid ""
 "Anyone with this link can see your times, so don't post it. It is never sent by e-mail. If it "
 "gets out, make a new one."
@@ -4739,6 +4744,7 @@ msgstr "Auswahl ändern oder diese E-Mails abbestellen"
 
 # agent-translated
 #: templates/notifications/email/message.html templates/notifications/email/message.txt
+msgctxt "consent"
 msgid ""
 "We record when this message is sent and whether it was opened, so the organizers can tell that "
 "you were informed. Opens are approximate."
@@ -4897,6 +4903,7 @@ msgstr "Weil Du <strong>%(role)s</strong> ausgewählt hast."
 
 # agent-translated
 #: templates/people/_referee_card.html
+msgctxt "consent"
 msgid "Only the organizers and the Soccer committee see these answers."
 msgstr "Nur das Organisationsteam und das Soccer-Komitee sehen diese Antworten."
 
@@ -6630,7 +6637,7 @@ msgstr "Anstoß"
 #: templates/soccer/schedule.html
 msgctxt "table column"
 msgid "Referees"
-msgstr "Spielleitung"
+msgstr "Schiedsrichter*innen"
 
 # agent-translated
 #: templates/soccer/schedule.html
