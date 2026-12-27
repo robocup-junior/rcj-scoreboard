@@ -673,6 +673,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   admins change the list under Past tournaments.
 - Each tournament's own list goes. What volunteers had ticked stays in their details as "Volunteer",
   under the name and year it had, even when the site's list spells that tournament differently.
+  Two ticks of the same year whose names differ only in upper and lower case become one.
+- An import preview of volunteers that was open during the upgrade asks for the file again.
 - **Going back:** the migration that reverts this one deletes every volunteer profile and the
   region of every application, and brings back the old tables empty. The answers about past
   tournaments, with the ticks moved by it, are lost.
