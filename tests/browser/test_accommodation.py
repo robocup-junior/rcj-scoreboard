@@ -51,7 +51,7 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
     )
     AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=2)
     person = PersonFactory(tournament=tour, status=Person.Status.APPROVED, user=UserFactory())
-    _bed(person, nights=[THU])
+    bed = _bed(person, nights=[THU])
     page.goto(_url("accommodation_blocks", tour))
     said = page.locator("#accommodation-unblocked")
 
@@ -96,3 +96,12 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
     bar(FRI).click()
 
     expect(picker.locator(".nights-said")).to_have_text("3 nights: Thu 8 \u2013 Sun 11.")
+
+    # A night saved before the days changed stands apart: it ends the next morning.
+    bed.nights = ["2027-04-05", THU]
+    bed.save()
+    page.reload()
+
+    expect(picker.locator(".nights-said")).to_have_text(
+        "2 nights: Mon 5 \u2013 Tue 6 and Thu 8 \u2013 Fri 9."
+    )
