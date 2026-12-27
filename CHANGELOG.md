@@ -9,6 +9,7 @@
 ### Changed
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
 - **Match page** A score typed while the status is still "Scheduled" is no longer dropped: the page asks what to do. Saving names the teams and score and returns to the stage's Progress page. Goal boxes and forfeit choices name the teams.
+- **Enter results** The question about a score at the goal cap says that it means the difference: "11:1 is a difference of 10 goals, exactly the cap."
 
 ## 2026-12-28
 
