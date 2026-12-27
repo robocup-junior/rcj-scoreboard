@@ -107,8 +107,10 @@ def call_motion(
     return election
 
 
+@transaction.atomic
 def stand(election: Election, member: Member, statement: str) -> Option:
     """Enter ``member`` as a candidate, or change the statement of one who already stands."""
+    election = _locked(election.pk)
     bar = electorate.standing_bar(election, member)
     if bar:
         raise Refused(bar)
@@ -125,7 +127,11 @@ def stand(election: Election, member: Member, statement: str) -> Option:
     return option
 
 
+@transaction.atomic
 def withdraw(election: Election, member: Member) -> None:
+    # Read under the lock: removing a candidate removes the ballots cast for them, so a
+    # request that saw the election before voting opened must not act on what it saw.
+    election = _locked(election.pk)
     if election.state != Election.State.ANNOUNCED:
         raise Refused("A candidate can only withdraw before voting opens.")
     Option.objects.filter(election=election, member=member).delete()

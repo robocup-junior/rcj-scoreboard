@@ -388,6 +388,20 @@ def test_people_of_the_region_stand_until_voting_opens(state, profile_here, may)
     assert (electorate.standing_bar(election, member) == "") is may
 
 
+def test_the_choices_do_not_change_for_a_request_that_read_the_election_before_voting_opened():
+    election, first, _second = voting.league_election(3)
+    voting.vote(election, 0, first)
+    # What a candidate's request holds when it fetched the election just before it was opened.
+    stale = Election.objects.get(pk=election.pk)
+    stale.state = Election.State.ANNOUNCED
+
+    _refusal(service.withdraw, stale, first.member)
+    _refusal(service.stand, stale, MemberFactory(region=election.region), "")
+
+    assert Ballot.objects.filter(option=first).count() == 1
+    assert election.options.count() == 2
+
+
 def test_voting_opens_once_somebody_stands():
     election = ElectionFactory()
     StandInTeamFactory(institution=InstitutionFactory(region=election.region))
