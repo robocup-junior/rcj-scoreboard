@@ -44,11 +44,14 @@ def wish_choices(tournament):
 def wish_label(role) -> str:
     """A role as the wish picker names it: "Sport: Name" for a role of a sport without a league
     ("Soccer: Referee", "Rescue: Judge"), one pattern for all; a league role keeps its league's
-    short name ("IR Judge") and a role of no sport its own name."""
+    short name ("IR Judge") and a role of no sport its own name. A translated built-in name says
+    its sport already."""
     sport = Sport(role.sport).label if role.sport else ""
     if role.league_id or not sport:
         return shown_role_label(role)
     name = shown_role(role)
+    if name == shown_role_name(role.name) != role.name:
+        return name
     if name.casefold().startswith(sport.casefold()):
         name = name[len(sport) :].lstrip(": ").strip() or name
     return f"{sport}: {name[:1].upper()}{name[1:]}"

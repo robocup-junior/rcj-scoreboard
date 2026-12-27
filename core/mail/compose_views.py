@@ -450,16 +450,18 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             return render_preview(self.tournament, text.subject, text.html_body, plain, team=team)
 
     def _languages(self, message, rows) -> list[dict]:
-        """For the confirm page: how many recipients read each language, and whether the message
-        has a text for them. Empty when the tournament writes in one language."""
+        """For the confirm page: how many recipients read each language, and the language of the
+        text they get when the message has none in theirs. Empty when the tournament writes in
+        one language."""
         if not content.other_languages(self.tournament):
             return []
         wanted = Counter(message.wanted_language(row["email"]) for row in rows)
+        names = dict(settings.LANGUAGES)
         return [
             {
                 "name": name,
                 "count": wanted[code],
-                "has_text": code == message.main or message.text_in(code).language != message.main,
+                "instead": "" if code in message.texts else names[message.text_in(code).language],
             }
             for code, name in settings.LANGUAGES
             if wanted[code] or code in message.texts
