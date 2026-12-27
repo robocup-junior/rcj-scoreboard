@@ -243,10 +243,8 @@ the database, so code that does not know them can still add tournaments and role
   times back (what `to_request` in `0025` does); then drop the new columns of `core_person`. The
   `migrate` at container start applies it before gunicorn starts. The times of volunteers without
   a bed request, and all new answers, are lost.
-- The built-in privacy notice names the other limitations now. A site whose admin never saved a
-  notice shows the new text at once, and volunteers who confirmed the earlier built-in text are
-  asked to confirm this one. A site or tournament with its own saved notice keeps showing that;
-  add the other limitations to it before a tournament asks.
+- The built-in privacy notice names the other limitations now. A site that kept the earlier text
+  shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
 - The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/`
   redirect to the matching section of `/volunteer/`; the accommodation address still takes the
   uploads, so the upload limit above stays.
