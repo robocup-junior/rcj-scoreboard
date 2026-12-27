@@ -240,6 +240,31 @@ def enter_key(
     )
 
 
+@transaction.atomic
+def keep_copy(election: Election, user, slot_key: str, public_key: str, locked: str) -> bool:
+    """Store the locked copy of a vote's key, or delete it when ``locked`` is empty.
+
+    ``public_key`` is the key the browser holds for the vote. A browser that still has a key
+    which was replaced since is refused, so it cannot overwrite the copy of the key that counts.
+    Held under the election's lock, so no copy is written once closing has deleted them.
+    """
+    election = _locked(election.pk)
+    entry = entry_of(election, find_slot(election, user, slot_key))
+    if entry is None:
+        raise Refused("This vote has no key on the roll.", code="no_key")
+    if election.is_closed:
+        raise Refused("The election is closed.", code="closed")
+    if entry.public_key != public_key:
+        raise Refused(
+            "This vote has another key on the roll now. Reload the page.", code="stale_key"
+        )
+    if not locked:
+        KeyCopy.objects.filter(entry=entry).delete()
+        return False
+    KeyCopy.objects.update_or_create(entry=entry, defaults={"locked": locked})
+    return True
+
+
 def roll_payload(election: Election) -> dict:
     """What a browser needs to sign or to check: keys and positions, never names."""
     entries = list(election.roll.all())

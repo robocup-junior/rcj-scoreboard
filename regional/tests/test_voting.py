@@ -5,6 +5,7 @@ import contextlib
 import datetime
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.db import models
 from django.test import Client
 from django.urls import reverse
@@ -194,6 +195,35 @@ def test_no_ballot_is_taken_until_three_keys_or_every_voter_is_on_the_roll(teams
         assert refusal.code == "ring_too_small"
 
     assert election.ballots.exists() is taken
+
+
+def _copy(election, slot, key_number, locked="locked"):
+    user = get_user_model().objects.get(pk=slot.user_id)
+    return service.keep_copy(election, user, slot.key, voting.key(key_number), locked)
+
+
+def test_a_browser_with_a_replaced_key_cannot_overwrite_the_copy_of_the_key_that_counts():
+    election, _first, _second = voting.league_election(3)
+    slot = electorate.slots(election)[0]
+    voting.enter(election, slot, 9, replace=True)
+    _copy(election, slot, 9, "copy of key 9")
+
+    refusal = _refusal(_copy, election, slot, 0, "copy of key 0")
+
+    assert refusal.code == "stale_key"
+    assert KeyCopy.objects.get().locked == "copy of key 9"
+
+
+def test_no_key_copy_is_stored_by_a_request_that_read_the_election_before_it_closed():
+    election, first, _second = voting.league_election(3)
+    stale = Election.objects.get(pk=election.pk)
+    voting.vote(election, 0, first)
+    service.close(election)
+
+    refusal = _refusal(_copy, stale, electorate.slots(election)[1], 1)
+
+    assert refusal.code == "closed"
+    assert not KeyCopy.objects.exists()
 
 
 def test_ballots_are_taken_only_while_voting_is_open():

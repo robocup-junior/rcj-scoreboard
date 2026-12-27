@@ -396,7 +396,7 @@
           }
           say("Locking the key…");
           const locked = await ballot.lockKey(ownKey(vote).secret, input.value);
-          const answer = await rcj.api.post(urls.copy, { slot: vote.slot, locked: locked });
+          const answer = await rcj.api.post(urls.copy, { slot: vote.slot, key: vote.key, locked: locked });
           if (!answer.ok) {
             say(answer.message || "The copy was not stored.");
             return;
@@ -434,7 +434,7 @@
             anchor: button,
           });
           if (!sure) return;
-          const answer = await rcj.api.post(urls.copy, { slot: vote.slot, locked: "" });
+          const answer = await rcj.api.post(urls.copy, { slot: vote.slot, key: vote.key, locked: "" });
           if (answer.ok) vote.copy = false;
           say(answer.ok ? "The online copy is deleted." : answer.message || "The copy was not deleted.");
         },

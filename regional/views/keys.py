@@ -96,18 +96,11 @@ class CopyView(_KeyApiView):
     def post(self, request, *args, **kwargs):
         try:
             data = _posted(request)
-            entry = self.entry(data["slot"])
-            if entry is None:
-                raise service.Refused("This vote has no key on the roll.", code="no_key")
-            if self.get_election().is_closed:
-                raise service.Refused("The election is closed.", code="closed")
-            locked = data.get("locked")
-            if not locked:
-                KeyCopy.objects.filter(entry=entry).delete()
-                return JsonResponse({"ok": True, "copy": False})
+            locked = data.get("locked") or ""
             if not isinstance(locked, str) or len(locked) > MAX_COPY_CHARS:
                 raise service.Refused("That is not a locked key.", code="malformed", status=400)
+            key = data.get("key") if isinstance(data.get("key"), str) else ""
+            kept = service.keep_copy(self.get_election(), request.user, data["slot"], key, locked)
         except service.Refused as refused:
             return _refusal(refused)
-        KeyCopy.objects.update_or_create(entry=entry, defaults={"locked": locked})
-        return JsonResponse({"ok": True, "copy": True})
+        return JsonResponse({"ok": True, "copy": kept})
