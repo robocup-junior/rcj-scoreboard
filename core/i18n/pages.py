@@ -211,7 +211,7 @@ PYTHON = (
     "documents/submit.py",
     "rescue/calendar_feed.py::RescueFeed.ical",
     "rescue/elements/schema.py::EFFECTS,EFFECT_HINTS,ROLES,ROLE_TITLES,_ONLY",
-    "rescue/maps/checks.py::_tile_label,_forbidden,_victims,_cognitive,_entry,_unreachable,"
+    "rescue/maps/checks.py::_forbidden,_victims,_cognitive,_entry,_unreachable,"
     "check_maze,_geometry,check_line",
     "rescue/maps/format.py::OLDER,read,load_text",
     "rescue/maps/path_checks.py",

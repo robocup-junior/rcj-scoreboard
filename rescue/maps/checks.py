@@ -21,7 +21,7 @@ from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
-from rescue.maps.path_checks import line_path_problems
+from rescue.maps.path_checks import line_path_problems, tile_label
 from rescue.maps.rings import rings_state
 from rescue.maps.tile_library import sets
 from rescue.rules.layout import check as layout_check
@@ -96,14 +96,8 @@ def _rules_todo(layout: dict, graph: dict) -> list[MapProblem]:
 # --- Maze: the map document -----------------------------------------------------------------
 
 
-def _tile_label(x: int, y: int, z: int) -> str:
-    if not z:
-        return f"({x + 1}, {y + 1})"
-    return _("(%(x)s, %(y)s, floor %(floor)s)") % {"x": x + 1, "y": y + 1, "floor": z}
-
-
 def _tile_name(key: str) -> str:
-    return _tile_label(*elements.parse_tile(key))
+    return tile_label(elements.parse_tile(key))
 
 
 def _walls(doc: dict) -> set[tuple[str, int, int, int]]:
@@ -124,7 +118,7 @@ def _has_wall(doc: dict, walls, x: int, y: int, z: int, side: str) -> bool:
 
 def _on_tile(element_type: dict, tile) -> dict:
     """The words of a message that starts "<type> on <tile>"."""
-    return {"type": element_type["name"], "tile": _tile_label(*tile)}
+    return {"type": element_type["name"], "tile": tile_label(tile)}
 
 
 def _kind_of(changes: dict, types: dict, holds: dict, spot: tuple) -> str | None:
@@ -140,7 +134,7 @@ def _kind_of(changes: dict, types: dict, holds: dict, spot: tuple) -> str | None
 
 def _forbidden(where: dict, own: str | None, beyond: str | None, across: tuple) -> str:
     """Why the victim ``where`` names may not hang there: what it is on, what it hangs next to."""
-    words = {**where, "own": own, "beyond": beyond, "across": _tile_label(*across)}
+    words = {**where, "own": own, "beyond": beyond, "across": tile_label(across)}
     if own is None:
         message = _(
             "%(type)s on %(tile)s hangs next to %(beyond)s on %(across)s: a victim may not (rule 4.4.6.1)."
