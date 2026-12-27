@@ -6,7 +6,11 @@
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
 
 ### Changed
+- **Fixtures** In the pairings preview, a ⇄ button swaps home and away of a match, and you can drag one team onto another to swap them.
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
+
+### Fixed
+- **Fixtures** After teams are swapped in the pairings preview, screen readers name the team now shown.
 
 ## 2026-12-28
 
