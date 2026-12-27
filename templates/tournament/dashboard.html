@@ -2,8 +2,8 @@
 {% load static %}
 {% comment %}
   The tournament dashboard. Two pages in one view (core.views.tournament.TournamentDashboardView):
-  committee and hosts get the workspace (_dashboard_staff.html: one column, the tournament's facts
-  and leagues first, then what is waiting); everyone else gets the public page
+  committee and hosts get the workspace (_dashboard_staff.html: a timeline of the tournament with
+  "Needs you" beside it, then the tools); everyone else gets the public page
   (_dashboard_public.html: hero, their tasks, Invite people, calendar, leagues). No action buttons at the top:
   the sidebar links the pages, Edit settings sits in the Tournament card.
 {% endcomment %}
@@ -35,10 +35,11 @@
       <div class="eyebrow">tournament · {{ tournament.slug }}</div>
       <h1>{{ tournament.name }}</h1>
       <div class="sub">
+        <span class="pill {% if phase == "live" %}ok{% else %}mute{% endif %}" data-phase="{{ phase }}">{{ phase_chip }}</span>
         {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
         {% if tournament.is_archived %}<span class="pill mute">archived</span>{% endif %}
         <span class="mono">{{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
-        · {{ tournament.get_region_display }} · {{ team_total }} team{{ team_total|pluralize }} · {{ leagues|length }} league{{ leagues|length|pluralize }}
+        · {{ tournament.get_region_display }} · {{ team_total }} team{{ team_total|pluralize }} · {{ league_total }} league{{ league_total|pluralize }}
       </div>
     </div>
   </div>
@@ -46,5 +47,6 @@
 
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/dashboard.css' %}">
+{% if not public_view %}<script defer src="{% static 'js/dashboard.js' %}"></script>{% endif %}
 {% if public_view %}{% include "tournament/_dashboard_public.html" %}{% else %}{% include "tournament/_dashboard_staff.html" %}{% endif %}
 {% endblock %}

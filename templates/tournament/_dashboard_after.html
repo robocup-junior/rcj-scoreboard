@@ -1,0 +1,36 @@
+{% load ui %}{% comment %}
+  After the tournament: a digest of each day, then the podiums of the published rankings.
+{% endcomment %}
+{% card title="Schedule" id="schedule" heading=2 flush=True %}
+  {% card_actions %}{% if "schedule.view" in caps %}<a class="btn btn-sm" href="{% url 'tournament:calendar' slug=tournament.slug %}">Open calendar</a>{% endif %}{% endcard_actions %}
+  <p class="dash-note">All times {{ digest.zone }}.</p>
+  <ul class="dash-digest">
+    {% for day in digest.days %}
+      <li>
+        <h3 class="h6">{{ day.date|date:"D j M" }} <span class="muted">{{ day.zone }}</span></h3>
+        {% if day.items or day.counts %}
+          <ul>
+            {% for item in day.items %}<li>{{ item.name }} <span class="mono muted">{{ item.time }}</span></li>{% endfor %}
+            {% for line in day.counts %}<li>{{ line }}</li>{% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">Nothing published.</p>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endcard %}
+{% if podiums %}
+  {% card title="Podiums" id="podiums" heading=2 flush=True %}
+    <div class="dash-podiums">
+      {% for podium in podiums %}
+        <section aria-label="{{ podium.league.name }}">
+          <h3 class="h6"><a href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=podium.league.abbrev %}"><span class="lg-code">{{ podium.league.abbrev }}</span></a></h3>
+          <ul>
+            {% for place, team in podium.places %}<li><span class="mono">{{ place }}.</span> {{ team }}</li>{% endfor %}
+          </ul>
+        </section>
+      {% endfor %}
+    </div>
+  {% endcard %}
+{% endif %}
