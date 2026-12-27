@@ -33,10 +33,17 @@ class NoticeForm(TranslationsMixin, TokenFormMixin, forms.Form):
         self.add_translations(tournament, self.notice)
 
     def token_values(self, obj):
-        return {"notice": own_notice(obj).pk}
+        # The row the fields show, not one saved since: the view reads it under the write lock.
+        return {"notice": self.notice.pk}
 
     def conflict_message(self, obj, changed):
-        return FORM_STALE
+        author = self.notice.created_by
+        if author is None:
+            return FORM_STALE
+        return (
+            f"{author.get_full_name() or author} saved this notice since you opened it. "
+            "Reload to see the change, then make yours."
+        )
 
     def save(self, *, by):
         """The new row, or None when nothing changed."""

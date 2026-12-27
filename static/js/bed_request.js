@@ -43,25 +43,26 @@
     ticks[tick.value] = tick;
   });
 
-  function helps(i) {
-    var tick = ticks[days[i].getAttribute("data-bed-day")];
+  function helps(day) {
+    var tick = ticks[day.getAttribute("data-bed-day")];
     return Boolean(tick && tick.checked);
   }
 
-  // Night i lies between days[i] and days[i + 1].
-  function between(i) {
-    return helps(i) && helps(i + 1);
+  // A night's bar stands between the day it starts on and the next morning.
+  function between(night) {
+    var bar = night.closest(".nights-bar");
+    return helps(bar.previousElementSibling) && helps(bar.nextElementSibling);
   }
 
-  var byHand = nights.map(function (night, i) {
-    return bed.checked && night.checked !== between(i);
+  var byHand = nights.map(function (night) {
+    return bed.checked && night.checked !== between(night);
   });
 
   function render() {
     details.hidden = !bed.checked;
-    days.forEach(function (day, i) { day.classList.toggle("off", !helps(i)); });
+    days.forEach(function (day) { day.classList.toggle("off", !helps(day)); });
     nights.forEach(function (night, i) {
-      if (!byHand[i]) night.checked = between(i);
+      if (!byHand[i]) night.checked = between(night);
     });
     picker.dispatchEvent(new Event("change"));
   }

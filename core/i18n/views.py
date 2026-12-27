@@ -34,7 +34,8 @@ class ScriptCatalog(JavaScriptCatalog):
         with translation.override(language):
             response = super().get(request, domain="djangojs")
         if version == catalogs.script_version(language):
-            patch_cache_control(response, public=True, max_age=365 * 24 * 3600, immutable=True)
+            # Not for shared caches: the response may carry the visitor's session cookie.
+            patch_cache_control(response, private=True, max_age=365 * 24 * 3600, immutable=True)
         else:
             add_never_cache_headers(response)
         return response

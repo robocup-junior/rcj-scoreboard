@@ -64,11 +64,13 @@ def _link(link) -> list:
 def _sent(person) -> dict:
     """What ``person`` sent, JSON-safe: every part a re-send rewrites
     (``core.people.applications.record_application``; a held one keeps when they applied), their
-    request to retract it, and the join link as an organizer may edit it (:func:`_link`). Reads
-    their days, custom qualification values, review offers and the link's roles, which the
-    lists prefetch."""
-    from core.people.applications import DETAILS  # it imports this module
+    request for a bed, their request to retract the application, and the join link as an organizer
+    may edit it (:func:`_link`). Reads their bed request, days, custom qualification values,
+    review offers and the link's roles, which the lists prefetch."""
+    from core.people.accommodation import request_of  # both import this module
+    from core.people.applications import DETAILS
 
+    bed = request_of(person)
     return {
         **snapshot(person),
         "name": [person.first_name, person.last_name],
@@ -76,6 +78,7 @@ def _sent(person) -> dict:
         "referee": person.referee_answers or {},
         "join_link": _link(person.join_link),
         "retraction": str(person.retraction_requested_at or ""),
+        "bed": [bed.nights, bed.note] if bed else None,
         "days": sorted(
             [row.starts_at.isoformat(), row.ends_at.isoformat()]
             for row in person.availability.all()

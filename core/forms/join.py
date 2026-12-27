@@ -24,7 +24,7 @@ from core.forms.travel import TRAVEL_TIMES, TravelTimesMixin
 from core.i18n import content
 from core.models import Tournament
 from core.people.accommodation import nights_with, request_of
-from core.people.applications import DETAILS, applicant_person
+from core.people.applications import DETAILS, WAITING, applicant_person
 from core.people.models import EnglishLevel, Person, Role
 from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
@@ -53,11 +53,14 @@ def wish_choices(tournament):
 def wish_label(role) -> str:
     """A role as the wish picker names it: "Sport: Name" for a role of a sport without a league
     ("Soccer: Referee", "Rescue: Judge"), one pattern for all; a league role keeps its league's
-    short name ("IR Judge") and a role of no sport its own name."""
+    short name ("IR Judge") and a role of no sport its own name. A translated built-in name says
+    its sport already."""
     sport = Sport(role.sport).label if role.sport else ""
     if role.league_id or not sport:
         return shown_role_label(role)
     name = shown_role(role)
+    if name == shown_role_name(role.name) != role.name:
+        return name
     if name.casefold().startswith(sport.casefold()):
         name = name[len(sport) :].lstrip(": ").strip() or name
     return f"{sport}: {name[:1].upper()}{name[1:]}"
@@ -192,6 +195,7 @@ class VolunteerForm(
                 "offers": offer_counts(person),
                 "qualifications": initial_values(person),
                 "bed": [bed.nights, bed.note] if (bed := request_of(person)) else None,
+                "opt_ins": [person.retain_data_at is not None, person.other_events_at is not None],
             },
         )
 
@@ -352,7 +356,11 @@ class VolunteerForm(
             (wish_label(r) for r in roles if r.is_referee),
             shown_role_name(REFEREE_ROLE),
         )
-        self._add_review_counts(tournament, roles, join_link)
+        # A waiting application sent again replaces its numbers, those for its link's roles too.
+        waits = person is not None and person.status in WAITING
+        self._add_review_counts(
+            tournament, roles, join_link or (person.join_link if waits else None)
+        )
         self.add_consent_fields(tournament, person)
         # The order of the cards on the page (people/_application_cards.html), which is also the
         # order of ``error_fields``.

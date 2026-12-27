@@ -16,6 +16,7 @@ from core.people.applications import role_wish
 from core.people.approval import make_referee
 from core.people.default_roles import in_role_order
 from core.people.models import Person, Role
+from core.people.names import _BUILT_IN
 from core.people.referee_answers import NOTE_HEADING, answer_names, describe, keep_decided
 from core.people.role_tokens import group_options, role_options
 from core.people.service import ensure_referee, permission_role, referee_role
@@ -90,7 +91,7 @@ def _card(setup, **extra):
 
 @pytest.mark.sweep
 def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
-    client, client_for, volunteer, public_tournament, setup
+    client, client_for, volunteer, public_tournament, setup, monkeypatch
 ):
     """One page load covers the card, its order among the cards, the role lists and the wish
     labels, which all come from the same form."""
@@ -146,6 +147,8 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert "Soccer: Referee" in labels and "Rescue: Judge" in labels
     assert not any("·" in label for label in labels)
     assert wish_label(desk) == "Desk" and wish_label(role) == "Soccer: Referee"
+    monkeypatch.setitem(_BUILT_IN, role.name, "Schiedsrichter (Soccer)")
+    assert wish_label(role) == "Schiedsrichter (Soccer)"
     # (A join link that enlists referees always shows the card: test_volunteer_accounts_e1.)
     # A custom general role named before "Referee" does not come between it and Soccer's.
     RoleFactory(tournament=public_tournament, name="Aardvark")
