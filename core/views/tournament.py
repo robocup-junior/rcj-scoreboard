@@ -40,6 +40,7 @@ from core.models import (
 from core.people import todo as volunteer_todo
 from core.people.applications import (
     UNDECIDED,
+    WAITING,
     decidable_count,
     decidable_requests,
     liftable_vetoes,
