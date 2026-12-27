@@ -353,10 +353,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def form_valid(self, form):
         user, tournament = self.request.user, self.tournament
-        if not user.is_authenticated:
-            held = hold_for_confirmation(self.request, form, tournament)
-            return held or self.form_invalid(form)
         try:
+            if not user.is_authenticated:
+                held = hold_for_confirmation(self.request, form, tournament)
+                return held or self.form_invalid(form)
             with transaction.atomic():
                 lock_tournament(tournament.pk)
                 earlier = tournament.people.filter(user=user).first()

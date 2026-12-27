@@ -300,13 +300,13 @@ class JoinView(FormView):
 
     def form_valid(self, form):
         user, link, tournament = self.request.user, self.link, self.tournament
-        if not user.is_authenticated:
-            held = hold_for_confirmation(self.request, form, tournament, join_link=link)
-            return held or self.form_invalid(form)
         data = form.cleaned_data
         can = list(data.get("leagues", []))
         wanted = list(data.get("wanted_leagues", []))
         try:
+            if not user.is_authenticated:
+                held = hold_for_confirmation(self.request, form, tournament, join_link=link)
+                return held or self.form_invalid(form)
             with transaction.atomic():
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.

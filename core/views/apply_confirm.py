@@ -6,7 +6,8 @@ application. The link signs in only where a sign-in link would (:func:`_may_sign
 else the person signs in the usual way first and then comes back to it. Any other browser also
 shows a button before it sends: a mail scanner that opens links sends nothing. The application is
 sent by posting the kept form to the page it came from, so that page checks it as it checks every
-other.
+other. Only an application that is there afterwards uses the link up: one that was refused or shown
+again with errors can be opened again.
 
 No reply says whether an address has an account.
 """
@@ -19,6 +20,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.core.mail import send_mail
+from django.db import transaction
 from django.shortcuts import redirect, render
 from django.urls import resolve, reverse
 from django.utils import timezone
@@ -28,6 +30,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from django_ratelimit.core import is_ratelimited
 
 from core.activity.audit import audit_context
+from core.archive import lock_tournament
 from core.forms.join import VolunteerForm
 from core.i18n.choice import keep_on_account
 from core.people.applications import UNDECIDED, applicant_person
@@ -55,6 +58,8 @@ SESSION_KEY = "unconfirmed_application"
 _LIMITS = (("client", client_ip, "20/h"), ("email", _rate_limit_email_key, "5/h"))
 #: A filled-in form is a few kilobytes; anybody can post one, and it is stored.
 _MAX_LENGTH = 100_000
+#: Someone with an application in one of these sends no second one.
+_APPLIED = (*UNDECIDED, Person.Status.APPROVED)
 
 
 def form_url(tournament, join_link=None) -> str:
@@ -66,7 +71,8 @@ def form_url(tournament, join_link=None) -> str:
 
 def hold_for_confirmation(request, form, tournament, *, join_link=None):
     """Keep a signed-out visitor's valid ``form`` and mail the link that sends it. Returns the
-    redirect to "Check your email", or None with an error on the form."""
+    redirect to "Check your email", or None with an error on the form. Raises
+    ``TournamentArchived`` when the tournament was archived since the page checked it."""
     if len(request.POST.urlencode()) > _MAX_LENGTH:
         form.add_error(None, _("This application is too long to send."))
         return None
@@ -81,16 +87,21 @@ def hold_for_confirmation(request, form, tournament, *, join_link=None):
         form.add_error(None, _("Too many applications were sent. Please try again later."))
         return None
     email = _normalise_email(form.cleaned_data["email"])
-    user = _find_user(email)
+    kept = None
+    with transaction.atomic():
+        # First, for every address: a refusal must not tell which ones would get a mail.
+        lock_tournament(tournament.pk)
+        user = _find_user(email)
+        if user is None and _new_account_ceiling_reached(request, count=True):
+            # No mail. The next page tells every visitor that there is a limit.
+            logger.warning("application not kept: new-account hourly ceiling reached")
+        elif user is None or user.is_active:
+            kept, token = keep_unconfirmed(
+                tournament, email=email, data=request.POST, join_link=join_link
+            )
     # Every visitor gets a session cookie, so it does not tell which address got a mail.
     request.session.setdefault(SESSION_KEY, "")
-    if user is None and _new_account_ceiling_reached(request, count=True):
-        # No mail. The next page tells every visitor about the limit.
-        logger.warning("application not kept: new-account hourly ceiling reached")
-    elif user is None or user.is_active:
-        kept, token = keep_unconfirmed(
-            tournament, email=email, data=request.POST, join_link=join_link
-        )
+    if kept is not None:
         if _send_link(request, kept, token):
             request.session[SESSION_KEY] = kept.token_hash
         else:
@@ -121,21 +132,17 @@ def _send_link(request, kept, token) -> bool:
             recipient_list=[kept.email],
         )
     except (ValueError, smtplib.SMTPException, OSError) as exc:
-        logger.warning("send_mail failed for an application link: %s", exc)
+        # The text of the exception can hold the address.
+        logger.warning("send_mail failed for an application link: %s", type(exc).__name__)
         return False
     return True
 
 
 @require_safe
 def apply_sent(request):
-    return render(
-        request,
-        "accounts/apply_sent.html",
-        {
-            "new_accounts_busy": _new_account_ceiling_reached(request, count=False),
-            "days": KEPT_DAYS,
-        },
-    )
+    # Never says whether the limit on new accounts is reached: only an address without an account
+    # counts, so the page would tell which kind the last one was.
+    return render(request, "accounts/apply_sent.html", {"days": KEPT_DAYS})
 
 
 @never_cache
@@ -168,9 +175,10 @@ def apply_confirm(request):
         link_people(user)
         keep_on_account(request, user)
         response = _send_application(request, kept)
-        # Last: an application that was refused (requests are closed, too many sent) or whose
-        # sending crashed can be sent again with the same link.
-        if response.status_code < 400:
+        # Last: an application that was refused (requests are closed, too many sent), has errors
+        # or whose sending crashed can be sent again with the same link.
+        person = applicant_person(kept.tournament, user)
+        if person is not None and person.status in _APPLIED:
             kept.delete()
     return response
 
@@ -191,7 +199,7 @@ def _send_application(request, kept):
     """Post the kept form to its page as the person who is now signed in."""
     tournament, page = kept.tournament, form_url(kept.tournament, kept.join_link)
     person = applicant_person(tournament, request.user)
-    if person is not None and person.status in (*UNDECIDED, Person.Status.APPROVED):
+    if person is not None and person.status in _APPLIED:
         # They knew nothing of it when they filled the form in, so it replaces nothing.
         messages.info(
             request,
@@ -203,8 +211,10 @@ def _send_application(request, kept):
         )
         return redirect(page)
     # Read while the request is still a GET: Django loads POST and FILES together, so a later first
-    # read of FILES would empty the POST set below.
+    # read of FILES would empty the POST set below. Then emptied: only the kept form is sent, never
+    # a field added while confirming.
     posted = request.POST.copy()
+    posted.clear()
     for name, values in kept.data.items():
         posted.setlist(name, values)
     # The signed-out page could not say that the organizers already have a record of them.

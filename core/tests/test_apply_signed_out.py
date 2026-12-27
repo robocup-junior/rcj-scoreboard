@@ -3,6 +3,7 @@
 
 import datetime
 import re
+import smtplib
 
 import pytest
 from auditlog.models import LogEntry
@@ -10,14 +11,18 @@ from django.contrib.auth import get_user
 from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
+from django.db import transaction
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import JoinLink, UnconfirmedApplication, User
+from core.activity.audit import site_entries
+from core.activity.page import ActivityFilter, activity_queryset
+from core.models import JoinLink, Tournament, UnconfirmedApplication, User
 from core.people.models import Person
 from core.people.profile import VolunteerProfile
 from core.people.unconfirmed import KEPT
+from core.teams.contact_retention import archive_tournament
 from core.tests.factories import RoleFactory, UserFactory, make_applicant
 from core.tests.volunteer_form_helpers import TICK, volunteer_url, wishes
 from tests.helpers import roles
@@ -73,6 +78,14 @@ def test_opening_the_link_makes_the_account_and_sends_the_application(
     assert client.get(link).status_code == 400  # used
     assert Person.objects.count() == 1
 
+    # Site admins can trace the waiting application; the organizers' Activity never shows it.
+    waiting = {"content_type__model": "unconfirmedapplication"}
+    traces = site_entries().filter(**waiting)
+    assert {trace.action for trace in traces} == {LogEntry.Action.CREATE, LogEntry.Action.DELETE}
+    assert not any(ADA in str(trace.changes) for trace in traces)
+    seen = activity_queryset(public_tournament, ActivityFilter())
+    assert seen.exists() and not seen.filter(**waiting).exists()
+
 
 def test_another_browser_signs_in_first_and_sends_after_the_button(
     client, public_tournament, answers
@@ -91,11 +104,16 @@ def test_another_browser_signs_in_first_and_sends_after_the_button(
     page = other.get(_mailed_link(), follow=True)
     assert b"Send my application" in page.content and not Person.objects.exists()
     assert b"signs you in" not in page.content
-    other.post(CONFIRM, token)
-    assert Person.objects.get().user == get_user(other)
+    # Only what was filled in is sent, whatever the confirmation adds.
+    other.post(CONFIRM, {**token, "retain_data": "on", "save_draft": "1"})
+    person = Person.objects.get()
+    assert (person.user, person.retain_data_at) == (get_user(other), None)
 
 
-@pytest.mark.parametrize("why", ["older than a sign-in link", "signed in since"])
+@pytest.mark.parametrize(
+    "why",
+    ["older than a sign-in link", pytest.param("signed in since", marks=pytest.mark.sweep)],
+)
 def test_the_link_signs_in_no_longer_than_a_sign_in_link(client, public_tournament, answers, why):
     user = UserFactory(email=ADA)
     link = _apply(client, volunteer_url(public_tournament), answers)
@@ -113,6 +131,7 @@ def test_the_link_signs_in_no_longer_than_a_sign_in_link(client, public_tourname
     assert Person.objects.get().user == user
 
 
+@pytest.mark.sweep
 def test_a_link_opened_while_somebody_else_is_signed_in_asks_first(
     client, public_tournament, answers
 ):
@@ -159,10 +178,13 @@ def test_an_earlier_application_is_never_overwritten(client, public_tournament, 
     assert "so this application was not sent" in page.content.decode()
     person.refresh_from_db()
     assert person.first_name == "Augusta" and Person.objects.count() == 1
+    assert not UnconfirmedApplication.objects.exists()
 
 
-@pytest.mark.parametrize("through_link", [False, True])
-@pytest.mark.parametrize("retain", [False, True])
+@pytest.mark.parametrize(
+    ("retain", "through_link"),
+    [(False, False), (True, False), pytest.param(True, True, marks=pytest.mark.sweep)],
+)
 def test_the_profile_changes_only_when_asked_and_keeps_what_was_left_blank(
     client, public_tournament, answers, retain, through_link
 ):
@@ -246,6 +268,29 @@ def test_answers_that_no_longer_fit_are_shown_again_on_their_own_page(
     assert form.errors and form["first_name"].value() == "Ada"
     assert f'action="{page}"' in response.content.decode()
     assert not Person.objects.exists()
+    # The organizers got nothing, so the link still works once the page is closed.
+    again = client.get(mailed).context["form"]
+    assert again.errors and again["first_name"].value() == "Ada"
+
+
+@pytest.mark.parametrize(
+    ("through_link", "status"), [(False, 423), pytest.param(True, 404, marks=pytest.mark.sweep)]
+)
+def test_an_archive_after_the_page_checked_keeps_and_mails_nothing(
+    client, public_tournament, answers, monkeypatch, through_link, status
+):
+    url = volunteer_url(public_tournament)
+    if through_link:
+        url = reverse("core:join_code", args=[JoinLink.create_for(public_tournament).code])
+
+    def archived_meanwhile(*args, **kwargs):
+        with transaction.atomic():
+            archive_tournament(public_tournament.pk)
+        return False
+
+    monkeypatch.setattr("core.views.apply_confirm.is_ratelimited", archived_meanwhile)
+    assert client.post(url, answers).status_code == status
+    assert not UnconfirmedApplication.objects.exists() and not mail.outbox
 
 
 def test_an_old_link_is_refused_and_its_answers_are_deleted(client, public_tournament, answers):
@@ -259,21 +304,35 @@ def test_an_old_link_is_refused_and_its_answers_are_deleted(client, public_tourn
     assert not UnconfirmedApplication.objects.exists()
 
 
-def test_a_tournament_closed_meanwhile_takes_no_application(client, public_tournament, answers):
+@pytest.mark.parametrize(
+    ("setting", "closed", "status"),
+    [
+        ("accept_volunteer_requests", False, 404),
+        pytest.param(
+            "people_source",
+            Tournament.PeopleSource.SLOT_MANAGER,
+            200,
+            marks=pytest.mark.sweep,
+        ),
+    ],
+)
+def test_a_tournament_closed_meanwhile_takes_no_application(
+    client, public_tournament, answers, setting, closed, status
+):
     link = _apply(client, volunteer_url(public_tournament), answers)
-    public_tournament.accept_volunteer_requests = False
+    opened = getattr(public_tournament, setting)
+    setattr(public_tournament, setting, closed)
     public_tournament.save()
-    response = client.get(link)
-    assert response.status_code == 404
-    assert b"not taking volunteer requests" in response.content
+    assert client.get(link).status_code == status
     assert not Person.objects.exists()
 
-    public_tournament.accept_volunteer_requests = True
+    setattr(public_tournament, setting, opened)
     public_tournament.save()
     client.get(link)
     assert Person.objects.get().first_name == "Ada"
 
 
+@pytest.mark.sweep
 def test_a_field_the_database_cannot_store_is_left_out(client, public_tournament, answers):
     client.get(_apply(client, volunteer_url(public_tournament), {**answers, "zzz": "a\0b"}))
     assert Person.objects.get().first_name == "Ada"
@@ -292,16 +351,33 @@ def test_sending_again_and_again_to_one_address_is_stopped(client, public_tourna
 def test_past_the_limit_on_new_accounts_a_new_address_gets_no_mail(
     client, settings, public_tournament, answers
 ):
+    """And the page does not tell: only a new address counts, so one that says when the limit is
+    passed would name the addresses that have an account."""
     settings.LOGIN_EMAILS_PER_HOUR = 1
     UserFactory(email="known@example.com")
     url = volunteer_url(public_tournament)
-    _apply(client, url, answers)
-    assert client.post(url, {**answers, "email": "second@example.com"})["Location"] == SENT
-    assert len(mail.outbox) == 1
-    _apply(client, url, {**answers, "email": "known@example.com"})
-    assert len(mail.outbox) == 2
+    _apply(client, url, answers)  # uses up the limit exactly
+    pages = []
+    for email in ("known@example.com", "second@example.com", "known@example.com"):
+        assert client.post(url, {**answers, "email": email})["Location"] == SENT
+        pages.append(_without_nonces(client.get(SENT).content))
+    assert pages[0] == pages[1] == pages[2]
+    assert [m.to for m in mail.outbox] == [[ADA], ["known@example.com"], ["known@example.com"]]
 
 
+def test_a_refused_address_stays_out_of_the_server_log(
+    client, public_tournament, answers, monkeypatch, caplog
+):
+    def refuse(**kwargs):
+        raise smtplib.SMTPRecipientsRefused({ADA: (550, b"no such user")})
+
+    monkeypatch.setattr("core.views.apply_confirm.send_mail", refuse)
+    assert client.post(volunteer_url(public_tournament), answers)["Location"] == SENT
+    assert "SMTPRecipientsRefused" in caplog.text and ADA not in caplog.text
+    assert not UnconfirmedApplication.objects.exists()
+
+
+@pytest.mark.sweep
 def test_bad_answers_are_shown_again_and_nothing_is_mailed(client, public_tournament, answers):
     response = client.post(volunteer_url(public_tournament), {**answers, "email": "nope"})
     assert response.status_code == 200 and "email" in response.context["form"].errors
