@@ -1,12 +1,13 @@
-"""The tab Form of Volunteer applications (glossary "Volunteer form"): the form as a volunteer
-sees it, its settings and the texts organizers may put in their own words."""
+"""The tab Form of Volunteer applications (glossary "Volunteer application"): the form as a
+volunteer sees it, its settings and the texts organizers may put in their own words."""
 
 from dataclasses import replace
 
 from django.conf import settings
 from django.contrib import messages
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
+from django.template.loader import render_to_string
 from django.utils import translation
 from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
@@ -42,10 +43,9 @@ def _new_form(tournament) -> VolunteerForm:
     return VolunteerForm(tournament=tournament, signed_out=True)
 
 
-def _text_cards(tournament) -> list:
-    """The form's texts by card. A card that only a join link still shows comes last: Refereeing,
-    and the documents someone can review."""
-    form = _new_form(tournament)
+def _text_cards(tournament, form) -> list:
+    """The texts of ``form`` (:func:`_new_form`) by card. A card that only a join link still shows
+    comes last: Refereeing, and the documents someone can review."""
     links = list(tournament.join_links.filter(active=True).prefetch_related("roles"))
     cards = list(form.text_cards)
     if not form.has_card:
@@ -91,13 +91,13 @@ class ApplicationFormView(CapabilityRequiredMixin, TemplateView):
             form = _new_form(tournament)
             text_cards = [
                 {"title": str(card.title), "rows": [row.fixed() for row in card.rows]}
-                for card in _text_cards(tournament)
+                for card in _text_cards(tournament, form)
             ]
+        kwargs.setdefault("settings_form", VolunteerFormSettingsForm(instance=tournament))
         return super().get_context_data(
             tabs=application_tabs(self, "form"),
             languages=[{"code": code, "name": names[code]} for code in _languages(tournament)],
             shown_language=_picked_language(self.request, tournament),
-            settings_form=VolunteerFormSettingsForm(instance=tournament),
             introduction=form.introduction,
             text_cards=text_cards,
             notice_form=NoticeForm(tournament=tournament),
@@ -109,23 +109,25 @@ class ApplicationFormView(CapabilityRequiredMixin, TemplateView):
 
 @method_decorator(xframe_options_sameorigin, name="dispatch")
 class ApplicationFormPreviewView(CapabilityRequiredMixin, View):
-    """The form in one of the tournament's languages, for the frame on the Form tab."""
+    """The form in one of the tournament's languages, for the frame on the Form tab. Rendered
+    without the request: with it the page would use up the organizer's waiting messages and
+    reminders, which belong on their next full page."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def get(self, request, *args, **kwargs):
         with translation.override(_picked_language(request, self.tournament)):
-            return render(
-                request,
-                "people/applications_form_preview.html",
-                {"form": _new_form(self.tournament), "join_tournament": self.tournament},
+            return HttpResponse(
+                render_to_string(
+                    "people/applications_form_preview.html",
+                    {"form": _new_form(self.tournament), "join_tournament": self.tournament},
+                )
             )
 
 
-class ApplicationFormSettingsView(_SettingsWrite):
-    """What the form asks and offers."""
+class ApplicationFormSettingsView(_SettingsWrite, ApplicationFormView):
+    """What the form asks and offers. Refused settings show the tab again as they were typed."""
 
-    required_caps = Cap.TOURNAMENT_SETTINGS
     done = "tournament:applications_form"
 
     def _apply(self, request, tournament):
@@ -136,12 +138,9 @@ class ApplicationFormSettingsView(_SettingsWrite):
         elif form.stale:
             return self._conflict(request, form)
         else:
-            errors = [
-                f"{form.fields[name].label}: {error}"
-                for name, errs in form.errors.items()
-                for error in errs
-            ]
-            messages.error(request, " ".join(errors))
+            return self.render_to_response(
+                self.get_context_data(settings_form=form), status=form.invalid_status
+            )
 
 
 class FormTextView(_SettingsWrite):
@@ -168,7 +167,7 @@ class FormTextView(_SettingsWrite):
         if key == INTRODUCTION:
             return Row(key, INTRODUCTION, "", "", False)
         with translation.override(language):
-            for card in _text_cards(self.tournament):
+            for card in _text_cards(self.tournament, _new_form(self.tournament)):
                 for row in card.rows:
                     if row.key == key:
                         return row.fixed()

@@ -12,7 +12,7 @@
     {% card title="What a new volunteer sees" id="form-preview" %}
       <p class="card-intro">The form for someone who is not signed in. You can try the fields; nothing is sent or saved. It shows your changes once you save them.</p>
       {% if languages|length > 1 %}
-        <p class="small mb-2">Language: {% for language in languages %}<a href="?language={{ language.code }}" lang="{{ language.code }}"{% if language.code == shown_language %} aria-current="true" class="fw-bold"{% endif %}>{{ language.name }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+        <p class="small mb-2">Language: {% for language in languages %}<a href="{% url 'tournament:applications_form' slug=tournament.slug %}?language={{ language.code }}" lang="{{ language.code }}"{% if language.code == shown_language %} aria-current="true" class="fw-bold"{% endif %}>{{ language.name }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
       {% endif %}
       <iframe class="form-preview-frame" src="{% url 'tournament:applications_form_preview' slug=tournament.slug %}?language={{ shown_language }}" title="Preview of the volunteer form" sandbox="allow-scripts allow-same-origin"></iframe>
       <p class="small mt-2 mb-0"><a href="{% url 'tournament:volunteer_form' slug=tournament.slug %}">Open the volunteer page</a></p>
@@ -22,14 +22,16 @@
     {% card title="What the form asks and offers" id="form-settings" %}
       <form method="post" action="{% url 'tournament:applications_form_settings' slug=tournament.slug %}">
         {% csrf_token %}{{ settings_form.token }}
+        {% include "_error_summary.html" with form=settings_form %}
         {% for field in settings_form.visible_fields %}
           {% if field.name == "offered_roles" %}
-            <fieldset class="mb-3" aria-describedby="offered-roles-help">
+            <fieldset class="mb-3" id="{{ field.auto_id }}" aria-describedby="offered-roles-help">
               <legend class="form-label fs-6">{{ field.label }}</legend>
               {% for tick in field %}
                 <div class="form-check">{{ tick.tag }}<label class="form-check-label" for="{{ tick.id_for_label }}">{{ tick.choice_label }}</label></div>
               {% endfor %}
               <div class="form-text" id="offered-roles-help">{{ field.help_text }}</div>
+              {% include "people/_field_errors.html" %}
             </fieldset>
           {% elif field.widget_type == "checkbox" %}
             <div class="mb-3">
@@ -69,7 +71,8 @@
       <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an e-mail about a change unless you send it below.</p>
       <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        {# Refused settings show this page at an address that only takes posts. #}
+        {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
         {{ notice_form.token }}
         {% include "tournament/_form_field.html" with field=notice_form.body %}
         {% include "_translations.html" with form=notice_form %}
@@ -88,7 +91,7 @@
           <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an e-mail about this one. The e-mail is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
           <form method="post" action="{% url 'tournament:applications_notice_mail' slug=tournament.slug %}">
             {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
             <button class="btn btn-sm btn-outline-primary" type="submit">E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
           </form>
         {% else %}

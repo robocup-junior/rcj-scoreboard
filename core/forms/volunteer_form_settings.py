@@ -57,7 +57,10 @@ class VolunteerFormSettingsForm(ModelForm):
         return sorted(role.pk for role in wish_choices(self.instance))
 
     def token_values(self, obj):
-        return {**super().token_values(obj), "offered_roles": self._offered()}
+        # The page's token states the ticks it shows; a save compares it with the roles as they
+        # are now (``obj`` is then the row read again).
+        offered = self.initial["offered_roles"] if obj is self.instance else self._offered()
+        return {**super().token_values(obj), "offered_roles": offered}
 
     def clean_availability_days_before(self):
         return self.cleaned_data["availability_days_before"] or 0
