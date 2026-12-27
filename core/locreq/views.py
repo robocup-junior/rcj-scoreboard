@@ -14,6 +14,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.text import get_text_list
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -485,8 +486,27 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
 
     @property
     def confirm_field(self) -> str | None:
-        node = self.node
-        return "confirm_name" if self.tree.children(node) or self.tree.lines_of(node) else None
+        return "confirm_name" if self._lost else None
+
+    @cached_property
+    def _lost(self) -> list[str]:
+        """What goes with the node, for the warning; empty when there is nothing to lose."""
+        tree, node = self.tree, self.node
+        below = sum(1 for _ in tree.walk(node)) - 1
+        lines = sum(not line.parent_id for n, _ in tree.walk(node) for line in tree.lines_of(n))
+        lost = []
+        if below or lines:
+            lost.append(
+                f"{lines} line{pluralize(lines)} and {below} entr{pluralize(below, 'y,ies')} "
+                "below it"
+            )
+        if tree.estimates.get(node.pk):
+            lost.append("its team numbers")
+        if any(node_pk == node.pk for _line, node_pk, _no in tree.differences):
+            lost.append("the numbers it has of its own")
+        if not node.parent_id:
+            lost.append("the items and item types of this list")
+        return lost
 
     def get_confirm_value(self):
         return self.node.name
@@ -495,20 +515,10 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
         return f"Delete {self.node.name}?"
 
     def get_confirm_warning(self):
-        below = sum(1 for _ in self.tree.walk(self.node)) - 1
-        lines = sum(
-            not line.parent_id
-            for n, _ in self.tree.walk(self.node)
-            for line in self.tree.lines_of(n)
-        )
-        if not below and not lines:
+        if not self._lost:
             return ""
-        gone = (
-            f"{lines} line{pluralize(lines)} and {below} entr{pluralize(below, 'y,ies')} below it"
-        )
-        return f"{gone} are deleted with it." + (
-            "" if self.node.parent_id else " So are the items and item types of this list."
-        )
+        gone = get_text_list(self._lost, "and")
+        return f"{gone[0].upper()}{gone[1:]} are deleted with it."
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -636,8 +646,10 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
             try:
                 check_token(status, request.POST.get("token"))
             except Stale as exc:
-                # A tick has no draft to keep: the page below is the latest one.
-                ctx = self.get_context_data(summary_errors=[str(exc)])
+                latest = self.url("tournament:locreq_order") + f"#order-{row.key}"
+                ctx = self.get_context_data(
+                    summary_errors=[str(exc)], stale=True, latest_url=latest
+                )
                 return self.render_to_response(ctx, status=409)
         done = request.POST.get("done") == "1"
         setattr(status, f"{step}_at", timezone.now() if done else None)

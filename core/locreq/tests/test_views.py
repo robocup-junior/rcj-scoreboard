@@ -193,22 +193,39 @@ def test_an_area_used_another_way_has_no_uses_of_its_own(venue, line_editor):
 
 
 @pytest.mark.parametrize(
-    "node, typed, gone",
+    "node, typed, own_number, gone",
     [
-        ("Arena", "", False),  # lines and a use below it: the name is typed
-        ("Arena", "Arena", True),
-        ("Field", "", True),  # nothing to lose
+        ("Arena", "", False, False),  # lines and a use below it: the name is typed
+        ("Arena", "Arena", False, True),
+        ("Field", "", False, True),  # nothing to lose
+        ("Field", "", True, False),
     ],
 )
-def test_deleting_what_holds_something_asks_for_its_name(venue, line_editor, node, typed, gone):
+def test_deleting_what_holds_something_asks_for_its_name(
+    venue, line_editor, node, typed, own_number, gone
+):
     if node == "Field":
         ReqEditor.objects.create(node=venue.node("Soccer"), user=ReqEditor.objects.get().user)
+    if own_number:
+        venue.differ(node, venue.line(ROOT, "Socket"), 3)
 
     line_editor.post(_node_url(venue, "locreq_node_delete", node), {"confirm_name": typed})
 
     names = set(ReqNode.objects.filter(tournament=venue.tournament).values_list("name", flat=True))
     assert (node not in names) is gone
     assert ("Finals" not in names) is (gone and node == "Arena")
+
+
+def test_the_one_area_left_still_changes_its_own_number(venue, line_editor):
+    arena = venue.node("Arena")
+    arena.count = 1
+    arena.save()
+    venue.differ("Arena", venue.line("Arena", "Lamp"), 5, field_no=1)
+
+    page = line_editor.get(_node_url(venue, "locreq_node", "Arena")).content.decode()
+
+    assert 'name="field_no" value="1"' in page
+    assert 'name="pick"' not in page  # with one area there is no other to pick
 
 
 def test_a_number_someone_took_away_meanwhile_is_not_set_again(venue, line_editor):
@@ -256,6 +273,7 @@ def test_a_tick_someone_else_changed_meanwhile_is_not_overwritten(venue, organiz
     response = _tick(organizer, venue, _chairs(venue), step="set_up", token=shown)
 
     assert response.status_code == 409
+    assert "Open latest version in a new tab" in response.content.decode()
     status.refresh_from_db()
     assert status.set_up_at is None
 
