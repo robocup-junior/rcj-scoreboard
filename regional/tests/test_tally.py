@@ -75,6 +75,7 @@ def test_a_motion_with_abstentions_only_decides_nothing():
         (1, 3, 1, tally.SIMPLE, False, True),
         (4, 2, 1, tally.TWO_THIRDS, True, False),
         (1, 1, 1, tally.TWO_THIRDS, False, False),  # without the No it would have passed
+        (0, 1, 1, tally.SIMPLE, False, False),  # without the No nothing is left to count
     ],
 )
 def test_a_motion_stands_only_if_the_replaced_keys_could_not_have_turned_it(

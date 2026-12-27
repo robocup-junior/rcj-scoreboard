@@ -59,7 +59,10 @@ def motion(yes: int, no: int, contestable: int, majority: str = SIMPLE) -> dict:
     if passed:
         valid = passes(max(yes - contestable, 0), no, majority)
     else:
-        valid = not passes(yes, max(no - contestable, 0), majority)
+        # With every No in doubt and no Yes, nothing is left to count: that is no decision,
+        # as with no ballots at all.
+        no_left = max(no - contestable, 0)
+        valid = yes + no_left > 0 and not passes(yes, no_left, majority)
     reason = ""
     if not valid:
         reason = (
