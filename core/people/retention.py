@@ -19,7 +19,8 @@ The proof of travel of every request for a bed is deleted, whatever "Retain my d
 
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
 application, so its "Retain my data" was never given. The same goes for the applications whose
-address nobody confirmed (``core.people.unconfirmed``); they count as drafts.
+address nobody confirmed (``core.people.unconfirmed``); no count or message mentions those, as
+organizers must not learn of them.
 
 Called through ``core.teams.contact_retention.purge_kept_data``: when archiving (the Archive page
 or the Django admin) or later from "Delete kept data", under the tournament row lock. With the
@@ -112,13 +113,10 @@ def people_to_blank(tournament):
     )
 
 
-def drafts_to_delete(tournament) -> tuple:
-    """What an archive of ``tournament`` would delete of the applications nobody sent, a queryset
-    for each kind: all drafts and all unconfirmed applications, as sending one deletes it."""
-    return (
-        ApplicationDraft.objects.filter(tournament=tournament),
-        UnconfirmedApplication.objects.filter(tournament=tournament),
-    )
+def drafts_to_delete(tournament):
+    """The application drafts an archive of ``tournament`` would delete: all of them, as
+    sending an application deletes its draft."""
+    return ApplicationDraft.objects.filter(tournament=tournament)
 
 
 class Blanked(NamedTuple):
@@ -147,6 +145,7 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         for decision in _decisions_with_warnings().filter(person__in=people):
             decision.warnings = []
             decision.save(update_fields=["warnings"])
-        drafts = sum(rows.delete()[0] for rows in drafts_to_delete(tournament))
+        drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
+        UnconfirmedApplication.objects.filter(tournament=tournament).delete()
         proofs = delete_proofs(tournament)
     return Blanked(people=len(people), drafts=drafts, proofs=proofs)

@@ -345,9 +345,9 @@ audit_register(PersonComment, tournament="person__tournament", exclude_fields=["
 audit_register(ApprovalGroup, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
-audit_register(
+# Site-scoped although it has a tournament: organizers must not see one before it is confirmed.
+audit_register_site(
     UnconfirmedApplication,
-    tournament="tournament",
     exclude_fields=["data", "token_hash"],
     mask_fields=["email"],
     mask_callable="core.activity.audit.redact_for_audit",
