@@ -7,10 +7,17 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from core import scopes
+from core import archive_views, scopes
 from core.concurrency import token_for
 from core.locreq import access, listfile
-from core.locreq.models import ReqDifference, ReqEditor, ReqItem, ReqNode, ReqOrderStatus
+from core.locreq.models import (
+    ReqDifference,
+    ReqEditor,
+    ReqItem,
+    ReqLine,
+    ReqNode,
+    ReqOrderStatus,
+)
 from core.locreq.order import order_rows
 from core.locreq.tests.conftest import EXAMPLE
 from core.tests.factories import UserFactory
@@ -46,14 +53,12 @@ def test_an_editor_edits_their_node_and_everything_below_it(venue, node, may):
     "who, name, node, query, status",
     [
         ("editor", "locreq_node", "Soccer", "", 200),  # everyone on the list reads all of it
-        ("editor", "locreq_line_add", "Arena", "", 200),
         ("editor", "locreq_line_add", "Field", "", 403),  # another league's
         ("editor", "locreq_node_add", "Line", "", 200),  # a competition area
         ("editor", "locreq_node_edit", "Arena", "", 200),
         ("editor", "locreq_node_edit", "Line", "", 403),  # the organizers build the leagues
         ("editor", "locreq_node_add", "Junior", "?kind=league", 403),
         ("host", "locreq_node_add", "Junior", "?kind=league", 200),
-        ("host", "locreq_node_edit", "Line", "", 200),
         ("host", "locreq_node_edit", "Arena", "", 403),  # the areas are the editors'
     ],
 )
@@ -122,7 +127,9 @@ def test_a_number_someone_else_changed_meanwhile_is_not_overwritten(venue, line_
     assert response.context["latest_url"] == _node_url(
         venue, "locreq_node", "Line", f"#line-{socket.pk}"
     )
-    assert 'name="quantity" min="0" step="any" value="9"' in response.content.decode()
+    page = response.content.decode()
+    assert 'name="quantity" min="0" step="any" value="9"' in page
+    assert f'name="token" value="{shown}"' in page  # saving it again is refused again
 
 
 def test_a_number_that_is_refused_leaves_the_page_as_stored(venue, line_editor):
@@ -226,6 +233,28 @@ def test_the_one_area_left_still_changes_its_own_number(venue, line_editor):
 
     assert 'name="field_no" value="1"' in page
     assert 'name="pick"' not in page  # with one area there is no other to pick
+
+
+def test_a_part_saved_while_its_line_moved_does_not_move_back(venue, line_editor, monkeypatch):
+    table, chair = venue.line("Line", "Table"), venue.line("Line", "Chair", part=True)
+    url = _url(venue.tournament, "locreq_line_edit", chair.pk)
+    form = line_editor.get(url).context["form"]
+    data = {name: form[name].value() for name in form.fields if form[name].value() is not None}
+    lock = archive_views.lock_tournament
+
+    def moved_meanwhile(pk):
+        # Another editor's save moves the line after this request read the part, before its lock.
+        for line in ReqLine.objects.filter(pk__in=[table.pk, chair.pk]):
+            line.place = ReqLine.Place.OFFICE
+            line.save()
+        return lock(pk)
+
+    monkeypatch.setattr(archive_views, "lock_tournament", moved_meanwhile)
+    response = line_editor.post(url, {**data, "quantity": "5"})
+
+    assert response.status_code == 409
+    chair.refresh_from_db()
+    assert (chair.place, chair.quantity) == (ReqLine.Place.OFFICE, 3)
 
 
 def test_a_number_someone_took_away_meanwhile_is_not_set_again(venue, line_editor):

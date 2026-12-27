@@ -5,12 +5,12 @@
   Context: node, line, current (the difference it changes, or nothing), value (the number to
   start from), field_no (0: the whole node; a number: that competition area), pick_number (the
   form asks which competition area), is_variant (no "Not needed": such an area only adds),
-  draft (what a refused post typed: line, pick, field_no, number, quantity).
+  draft (what a refused post typed: line, pick, field_no, number, quantity, and its token).
 {% endcomment %}
 <form method="post" action="{% url 'tournament:locreq_difference' slug=tournament.slug pk=node.pk %}" novalidate>
   {% csrf_token %}
   <input type="hidden" name="line" value="{{ line.pk }}">
-  <input type="hidden" name="token" value="{{ current|save_token }}">
+  <input type="hidden" name="token" value="{% if draft.line == line.pk and draft.pick == pick_number and draft.field_no == field_no %}{{ draft.token }}{% else %}{{ current|save_token }}{% endif %}">
   {% if pick_number %}
     <input type="hidden" name="pick" value="1">
     <label class="small">Competition area no. <input class="form-control form-control-sm" type="number" name="field_no" min="1" max="{{ node.count }}" step="1"{% if draft.pick and draft.line == line.pk %} value="{{ draft.number }}"{% endif %}></label>

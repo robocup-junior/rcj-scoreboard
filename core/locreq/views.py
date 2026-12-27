@@ -231,6 +231,8 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
             "field_no": 0 if pick else parse_pk(post.get("field_no")) or 0,
             "number": post.get("field_no", ""),
             "quantity": post.get("quantity", ""),
+            # With the token it came with: saving it again is checked against what was seen.
+            "token": post.get("token", ""),
         }
         ctx = self.get_context_data(
             summary_errors=[message],
@@ -504,6 +506,10 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
             lost.append("its team numbers")
         if any(node_pk == node.pk for _line, node_pk, _no in tree.differences):
             lost.append("the numbers it has of its own")
+        if ReqEditor.objects.filter(node=node).exists():
+            lost.append("its editors")
+        if ReqSnapshot.objects.filter(node=node).exists():
+            lost.append("its copy of last year's list")
         if not node.parent_id:
             lost.append("the items and item types of this list")
         return lost

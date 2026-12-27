@@ -52,6 +52,10 @@ class ReqLineForm(ModelForm):
     picked with it. A new line starts league-specific when its item is.
     """
 
+    # A part's form has no reach and place, and its save writes them: a move of its line that
+    # lands while the save waits for the lock must refuse it.
+    token_extra_fields = ("reach", "place")
+
     new_item = forms.CharField(
         label="Or a new item",
         max_length=120,
