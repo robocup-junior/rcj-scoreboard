@@ -208,7 +208,7 @@ class _Loader:
         children, names = {}, set()
         for index, child in enumerate(row.get("children", [])):
             _once(names, child.get("name", ""), f"{where} / {child.get('name', '')}")
-            children[child.get("name", "")] = self.node(child, node, index, where)
+            children[child.get("name", "").casefold()] = self.node(child, node, index, where)
         for line, line_row in lines:
             for difference in line_row.get("differences", []):
                 self._difference(line, difference, node, children, where)
@@ -218,7 +218,7 @@ class _Loader:
         where = f"{where}, line {line.item.name!r}, difference"
         target = node
         if row.get("area") is not None:
-            target = children.get(row["area"])
+            target = children.get(str(row["area"]).casefold())
             if target is None or not target.is_area:
                 raise ListFileError(f"{where}: no competition area {row['area']!r} right below.")
         _checked(
@@ -258,11 +258,12 @@ class _Loader:
         league = parent
         while league is not None and league.kind != ReqNode.Kind.LEAGUE:
             league = league.parent
-        known = {e.label: e for e in league.team_estimates.all()} if league else {}
-        missing = [label for label in labels if label not in known]
+        rows = league.team_estimates.all() if league else []
+        known = {row.label.casefold(): row for row in rows}
+        missing = [label for label in labels if label.casefold() not in known]
         if missing:
             raise ListFileError(f"{where}: the league has no teams row {missing[0]!r}.")
-        area.divisions.set([known[label] for label in labels])
+        area.divisions.set([known[label.casefold()] for label in labels])
 
     def line(self, node: ReqNode, row: dict, parent: ReqLine | None, position: int, where: str):
         name = row.get("item", "")

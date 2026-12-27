@@ -53,13 +53,18 @@ def test_an_item_the_file_does_not_list_is_the_leagues_own(tournament):
     assert (bottle.type.name, bottle.league_specific) == (listfile.OTHER_TYPE, True)
 
 
-def test_a_line_finds_its_item_in_any_case(tournament):
+def test_a_file_finds_its_names_in_any_case(tournament):
     data = example_data()
     data["root"]["lines"][0]["item"] = "table"
+    _arena(data)["divisions"] = ["entry"]
+    _arena(data)["lines"][0]["differences"][0]["area"] = "finals"
 
     listfile.load_file(tournament, data, None)
 
     assert not ReqItem.objects.filter(tournament=tournament, name="table").exists()
+    arena = ReqNode.objects.get(name="Arena")
+    assert [division.label for division in arena.divisions.all()] == ["Entry"]
+    assert ReqDifference.objects.filter(node__name="Finals").exists()
 
 
 def test_a_league_with_nothing_of_its_own_keeps_a_copy_of_what_it_gets(tournament):
@@ -241,15 +246,25 @@ def test_starting_an_empty_list_makes_the_top_level(tournament, host_client):
     assert (top.kind, top.parent, top.name) == ("level", None, tournament.name)
 
 
-def test_a_list_with_items_alone_is_deleted_by_name(tournament, host_client):
-    _setup(host_client, tournament, action="start")
-    top = ReqNode.objects.get(tournament=tournament)
-    ReqItemType.objects.create(tournament=tournament, name="Power")
-    url = reverse("tournament:locreq_node_delete", kwargs={"slug": tournament.slug, "pk": top.pk})
+@pytest.mark.parametrize("holds", ["items", "a copy of last year"])
+def test_an_entry_without_lines_can_still_hold_what_its_name_is_typed_for(
+    tournament, host_client, holds
+):
+    if holds == "items":
+        _setup(host_client, tournament, action="start")
+        ReqItemType.objects.create(tournament=tournament, name="Power")
+        node = ReqNode.objects.get(tournament=tournament)
+    else:
+        data = example_data()
+        soccer = data["root"]["children"][0]["children"][1]
+        del soccer["children"], soccer["teams"]
+        listfile.load_file(tournament, data, None)
+        node = ReqNode.objects.get(name="Soccer")
+    url = reverse("tournament:locreq_node_delete", kwargs={"slug": tournament.slug, "pk": node.pk})
 
     host_client.post(url, {"confirm_name": ""})
 
-    assert listfile.has_list(tournament)
+    assert ReqNode.objects.filter(pk=node.pk).exists()
 
 
 def test_a_part_keeps_its_differences(tournament):
