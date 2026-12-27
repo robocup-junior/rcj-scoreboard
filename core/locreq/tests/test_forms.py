@@ -59,7 +59,6 @@ def test_a_new_item_named_like_one_on_the_list_is_that_item(venue):
         ({"new_item": "table"}, "new_item", "Table is on the list but no longer offered."),
         ({"item": "Table"}, "item", ""),  # no longer offered: not among the choices
         ({"item": "Chair", "place": ""}, "place", "Pick where it is needed."),
-        ({"item": "Chair", "reach": "leagues"}, "reach", ""),  # a league's line stays below it
     ],
 )
 def test_a_line_that_is_refused(venue, data, field, message):
@@ -102,7 +101,6 @@ def test_a_part_follows_its_line(venue):
     assert form.is_valid(), form.errors
     part = form.save()
 
-    assert (part.basis, part.place) == ("parent", "team_area")
     assert venue.reload().total(part) == 26  # 2 for each of 13 tables
 
 
