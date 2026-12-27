@@ -124,9 +124,12 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int], list[int]]:
     writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
     writer.writerow(HEADERS)
     rows = case_rows(tournament, open_only=True)
-    letters = [row.person.pk for row in rows if asks_cvent_for_letter(row.person)]
+    letters = []
     for row in rows:
         person, case = row.person, row.case
+        asks_for_letter = asks_cvent_for_letter(person)
+        if asks_for_letter:
+            letters.append(person.pk)
         applied = timezone.localtime(person.applied_at, zone) if person.applied_at else now
         modified = timezone.localtime(case.updated_at, zone) if case else now
         code = person.country.code
@@ -147,7 +150,7 @@ def cvent_file(tournament) -> tuple[str, bytes, list[int], list[int]]:
                 name,
                 f"{modified:%Y-%m-%d %H:%M:%S}",
                 CVENT_STATUS[row.state],
-                "Yes" if person.pk in letters else "No",
+                "Yes" if asks_for_letter else "No",
             ]
         )
     content = ("\ufeff" + out.getvalue()).encode("utf-8")

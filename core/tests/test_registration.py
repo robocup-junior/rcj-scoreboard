@@ -109,6 +109,19 @@ def test_a_file_is_out_of_date_once_someone_in_it_asks_for_a_letter(intl, tour):
     assert intl.get(_url(tour)).context["downloads"][0]["file_changed"] is True
 
 
+def test_a_file_from_before_the_letters_column_leaves_what_cvent_knows(intl, tour):
+    person = _accepted(tour, registration_support=True, visa_letter=True)
+    old = _download_from_page(intl, intl.get(_url(tour)))
+    session = intl.session
+    del session[f"cvent_downloads:{tour.pk}"][old]["letters"]
+    session.save()
+    new = _download_from_page(intl, intl.get(_url(tour)))
+
+    for download_id in (new, old):
+        intl.post(_url(tour), {"action": "sent", "download_id": download_id})
+        assert RegistrationCase.objects.get(person=person).letter_passed_on
+
+
 def _rows(content):
     return list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
 
