@@ -285,7 +285,7 @@ def facet_bad_values_error_but_keep_the_row_renderable(tournament):
         ("first_name", ""),
         ("experience", "RoboCup Nowhere"),
         ("experience", "RoboCup Nowhere (1899)"),
-        ("experience", "Own Cup (1999); Own Cup (1999)"),
+        ("experience", "Own Cup (1999); own CUP (1999)"),
         ("preferences", "x" * 1001),
     ]:
         parsed = _parse(tournament, {**PERSON, column: value})
