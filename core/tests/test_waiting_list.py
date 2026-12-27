@@ -73,19 +73,22 @@ def test_an_application_goes_on_the_list_with_one_mail_and_back_without(tour, ho
     assert list(actions) == ["waitlist", "unlist"]
 
 
-def test_the_list_starts_with_the_longest_wait_not_the_oldest_application(tour, host_client):
+def test_the_list_starts_with_the_longest_wait_over_all_sports(tour, league, host_client):
+    """Not with the oldest application, nor with the sport the other tabs show first."""
     now = timezone.now()
     late, early = (
         make_applicant(
             tournament=tour,
             status=S.WAITLISTED,
-            referee=False,
+            leagues=leagues,
+            referee=bool(leagues),
             applied_at=now - timedelta(days=applied),
             decided_at=now - timedelta(days=listed),
         )
-        for applied, listed in ((9, 1), (5, 3))
+        for leagues, applied, listed in (([league], 9, 1), ([], 5, 3))
     )
-    assert host_client.get(_url(tour, "applications_waitlist")).context["people"] == [early, late]
+    html = host_client.get(_url(tour, "applications_waitlist")).content.decode()
+    assert html.index(f'id="person-{early.pk}"') < html.index(f'id="person-{late.pk}"')
 
 
 def test_from_the_list_an_application_is_approved_with_roles_or_vetoed(tour, host_client):
@@ -140,14 +143,16 @@ def test_a_group_member_takes_people_off_the_list_on_the_dashboard(tour):
     assert early.status == S.APPLIED
 
 
-def test_lifting_a_veto_gives_the_place_on_the_list_back(tour, host_client):
+def test_lifting_a_veto_gives_the_place_on_the_list_back(tour, host, host_client):
     person = make_applicant(tournament=tour, referee=False)
+    other = signed_in(group_member(tour, Side.LOCAL.value))
     _decide(host_client, person, "waitlist")
     since = person.application_decisions.get().created_at
     for _again in range(2):
         _decide(host_client, person, "decline")
-        _decide(host_client, person, "lift")
-        assert (person.status, person.decided_at) == (S.WAITLISTED, since)
+        _decide(other, person, "lift")
+        # Whoever lifted the veto did not put them on the list.
+        assert (person.status, person.decided_at, person.decided_by) == (S.WAITLISTED, since, host)
     assert _waitlist_mails(tour).count() == 1
 
     # Taken off the list before the veto, it is Waiting again.
@@ -180,6 +185,12 @@ def test_a_fellow_volunteer_or_an_old_page_moves_nobody(tour, host_client):
     person.refresh_from_db()
     assert person.status == S.WAITLISTED
     assert _waitlist_mails(tour).count() == 1
+
+    # Back at Waiting, but decided twice since the old page was opened.
+    _decide(organizer, person, "unlist")
+    organizer.post(url, old)
+    person.refresh_from_db()
+    assert person.status == S.APPLIED
 
 
 def test_the_volunteer_sees_the_list_and_a_change_keeps_their_place(tour, client):

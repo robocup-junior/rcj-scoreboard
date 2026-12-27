@@ -346,8 +346,11 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             # that visit alone).
             todo_count=open_count(self.tournament, self.staff, self.request.user),
             people=people,
-            # One group per league of the first wish; the sport filter folds the others.
-            groups=wish_groups(people, state.values.get("sport") or ()),
+            # One group per league of the first wish; the sport filter folds the others. The
+            # waiting list is one table, or its order would hold only inside each group.
+            groups=[]
+            if self.tab == "waitlist"
+            else wish_groups(people, state.values.get("sport") or ()),
             sport_choices=list(sport_choices.items()),
             role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),

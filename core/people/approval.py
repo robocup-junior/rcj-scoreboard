@@ -12,7 +12,7 @@ International mode: an approval holds the application, with the roles its approv
 until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
 out into that approval and its roles (:func:`expire_holds`). An application nobody approved
 never runs out. A veto rejects it until the side that vetoed lifts it; one that was on the
-waiting list then has its place there again (:func:`listed_since`).
+waiting list then has its place there again (:func:`waitlist_steps`).
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
@@ -100,12 +100,15 @@ def _digest(person) -> str:
 def seen_state(person, mode) -> str:
     """What a decide form shows of ``person``'s application, as the ``seen`` token it posts: the
     approval mode, the state (status, sides and the hold's end, which tells two holds apart),
-    when they applied, and a keyed digest of what they sent (:func:`_sent`). The decide view
+    the last decision (which tells an application put back to Waiting from one that never left
+    it), when they applied, and a keyed digest of what they sent (:func:`_sent`). The decide view
     refuses a decision whose token no longer matches: it would take a step the decider never
     saw, such as confirming a hold started while their dialog was open, or decide an
     application sent again since, with other wishes or through another join link, one whose
-    join link was edited since or one its applicant asked to retract."""
+    join link was edited since or one its applicant asked to retract. Reads their decisions,
+    which the lists prefetch."""
     status, held, vetoed, until = _state(person)
+    last = max((step.pk for step in person.application_decisions.all()), default="")
     return "|".join(
         (
             mode,
@@ -113,6 +116,7 @@ def seen_state(person, mode) -> str:
             held,
             vetoed,
             until.isoformat() if until else "",
+            str(last),
             person.applied_at.isoformat() if person.applied_at else "",
             _digest(person),
         )
@@ -287,15 +291,15 @@ def plan(
     raise Refused("Unknown decision.")
 
 
-def listed_since(people) -> dict[int, datetime]:
-    """``{person id: since when}`` for those of ``people`` whose application was on the waiting
-    list when it was vetoed: their last step before the veto (and any earlier veto and lift) put
-    it there. Lifting the veto gives them that place again."""
+def waitlist_steps(people) -> dict[int, ApplicationDecision]:
+    """``{person id: step}`` for those of ``people`` whose application was on the waiting list
+    when it was vetoed: their last step before the veto (and any earlier veto and lift), which
+    put it there. Lifting the veto gives them that place again."""
     steps = ApplicationDecision.objects.filter(person__in=people).exclude(
         action__in=(A.VETO, A.LIFT_VETO)
     )
     last = {step.person_id: step for step in steps.order_by("created_at", "id")}
-    return {pk: step.created_at for pk, step in last.items() if step.action == A.WAITLIST}
+    return {pk: step for pk, step in last.items() if step.action == A.WAITLIST}
 
 
 def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDecision:
@@ -307,7 +311,8 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
     nothing is written, so of two people deciding at once only one succeeds. The status goes
     through :func:`core.people.service.set_status` (reviewer rows follow; leaving Declined
     cancels the open rejection notice). A veto leaves its row as a pending rejection notice. A
-    lifted veto puts back on the waiting list who was there (:func:`listed_since`).
+    lifted veto puts back on the waiting list who was there, with who put them there and when
+    (:func:`waitlist_steps`); who lifted it is in the log.
     """
     with transaction.atomic():
         # No key update: a send under the notice lock inserts mail naming the person, and its
@@ -315,15 +320,16 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
         current = Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         if _state(current) != move.was:
             raise Refused(STALE)
-        since = None
+        by, since = actor, None
         if move.action == A.LIFT_VETO and move.status == S.APPLIED:
-            since = listed_since([person]).get(person.pk)
-            if since:
+            listed = waitlist_steps([person]).get(person.pk)
+            if listed:
                 move = replace(move, status=S.WAITLISTED)
+                by, since = listed.actor, listed.created_at
         set_status(
             person,
             move.status,
-            by=actor,
+            by=by,
             held_side=move.held_side,
             vetoed_side=move.vetoed_side,
             hold_until=move.hold_until,
