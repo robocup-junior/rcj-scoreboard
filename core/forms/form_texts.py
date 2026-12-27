@@ -1,5 +1,5 @@
 """The texts of the volunteer form that organizers may put in their own words, and how the form
-takes them over (glossary "Volunteer form").
+takes them over (glossary "Volunteer application").
 
 A tournament stores only the texts it changed (``core.people.form_text_models.FormText``). Not
 offered here: the privacy notice and the opt-in boxes (what people agreed to must stay readable
@@ -13,6 +13,7 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import FORM_STALE, ModelForm
+from core.forms.datetime import TournamentDateTimeField
 from core.forms.referee_card import CARD_FIELDS
 from core.forms.translations import TranslationsMixin
 from core.forms.travel import TRAVEL_TIMES
@@ -140,7 +141,9 @@ def _apply_field(field, name, row) -> list[Row]:
         rows.append(label)
     if field.help_text:
         text = row(f"{name}.help", HELP, field.help_text)
-        field.help_text = text.text
+        zone = field.help_text if isinstance(field, TournamentDateTimeField) else ""
+        # The built-in help of a time names its zone, which an own text must not hide.
+        field.help_text = text.text if zone in text.text else f"{zone} {text.text}"
         rows.append(text)
     return rows
 
