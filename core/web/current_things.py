@@ -1,22 +1,13 @@
 """What a person has going on: their volunteer applications in tournaments that are not over."""
 
-from datetime import datetime
-
 from django.urls import reverse
 from django.utils.translation import gettext, ngettext, pgettext
 
-from core.models import tournament_tz
 from core.people.applications import WAITING
 from core.people.checklist import TODO, checklist
 from core.people.models import Person
 from core.people.names import shown_role_label
-from core.web.landing import tournament_status
-
-
-def is_over(tournament) -> bool:
-    """Archived, or past on the tournament's own calendar."""
-    today = datetime.now(tournament_tz(tournament)).date()
-    return tournament.is_archived or tournament_status(tournament, today)[0] == "past"
+from core.web.landing import is_over
 
 
 def current_applications(user) -> list[Person]:
