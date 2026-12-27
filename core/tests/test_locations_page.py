@@ -7,7 +7,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.models import TeamEvent
+from core.models import Field, TeamEvent
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,
@@ -26,6 +26,10 @@ def _page(tournament, **query):
     return url + ("?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else "")
 
 
+def _add_page(tournament):
+    return reverse("tournament:locations_add", kwargs={"slug": tournament.slug})
+
+
 @pytest.fixture
 def rescue_league(tournament):
     return LeagueFactory(
@@ -38,6 +42,51 @@ def rescue_committee(tournament):
     client = Client()
     client.force_login(make_caller("rescue.committee", tournament))
     return client
+
+
+def _add_named(client, tournament, league, names):
+    data = {"group": "soccer", "table_type": "1v1", "leagues": [league.pk], "names": names}
+    # A name start and count as the form sends them beside the list.
+    return client.post(_add_page(tournament), {**data, "prefix": "Field", "count": "5"})
+
+
+def test_adding_fields_by_their_full_names(host_client, tournament, league):
+    response = _add_named(
+        host_client,
+        tournament,
+        league,
+        "Jr-SSL-Field 1\r\n\r\n  Jr-SSL-Field   2 \r\nMain Hall 3\r\n",
+    )
+    assert response.status_code == 302
+    made = Field.objects.filter(tournament=tournament).order_by("name")
+    assert [(f.name, f.short_name, f.table_type, list(f.leagues.all())) for f in made] == [
+        (name, name, "1v1", [league])
+        for name in ("Jr-SSL-Field 1", "Jr-SSL-Field 2", "Main Hall 3")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("names", "error"),
+    [
+        ("Pitch 1\npitch 1", "“pitch 1” is in the list twice."),
+        ("Pitch 1\narena 1", "'Arena 1' is already in use; pick another name."),
+        ("Pitch 1\nMain Hall", "'Main Hall': Field name must contain a number."),
+        ("\n".join(f"Pitch {n}" for n in range(1, 62)), "Over the limit: “Pitch 61”."),
+        (
+            "arena 1\nPitch 1\nARENA 2",
+            "These names are already used here: “Arena 1”, “Arena 2”.",
+        ),
+    ],
+    ids=["twice", "in use", "no number", "too many", "two in use"],
+)
+def test_a_bad_name_in_the_list_adds_nothing(host_client, tournament, league, names, error):
+    FieldFactory(tournament=tournament, name="Arena 1", short_name="A1")
+    FieldFactory(tournament=tournament, name="Arena 2", short_name="A2")
+    response = _add_named(host_client, tournament, league, names)
+    assert response.status_code == 400
+    assert error in response.context["error"]
+    assert response.context["values"]["names"] == names
+    assert list(tournament.fields.values_list("name", flat=True)) == ["Arena 1", "Arena 2"]
 
 
 def test_the_locations_page_shows_its_data_and_is_linked_from_the_sports(

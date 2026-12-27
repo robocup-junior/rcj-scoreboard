@@ -44,39 +44,53 @@ def numbered_names(tournament, prefix: str, count: int) -> list[str]:
 def add_fields(
     tournament,
     *,
-    prefix: str,
-    count: int,
+    prefix: str = "",
+    count: int = 0,
     table_type: str,
     leagues,
     group=Field.Group.SOCCER,
     is_test: bool = False,
     feature_table: bool = False,
-    exact: bool = False,
+    names: list[str] | None = None,
 ) -> list[Field]:
     """Create ``count`` locations "<prefix> N" of ``group`` and ``table_type`` for ``leagues``
     (none: any league of the group), numbered on from the highest number in use, each a test
-    or feature field when asked. ``exact`` (a room set up from a calendar item): the one
-    location ``prefix`` as typed, no number. Raises ``NamesError`` for a name that is not
-    valid. The caller holds the tournament lock in its transaction."""
-    if exact and count != 1:
-        raise NamesError("Only one location is set up at a time from a calendar item.")
+    or feature field when asked. ``names`` (full names typed on the Add fields page, or the one
+    room set up from a calendar item): those locations as typed, no number; ``prefix`` and
+    ``count`` are not used. Raises ``NamesError`` for names that are not valid, naming every one
+    of ``names`` that is bad; the caller then rolls back. The caller holds the tournament lock in its transaction."""
+    exact = names is not None
     leagues = list(leagues)
     made = []
+    seen, twice, taken, invalid = set(), [], [], []
     field_types.ensure_code(tournament, table_type)
-    for name in [prefix] if exact else numbered_names(tournament, prefix, count):
+    for name in names if exact else numbered_names(tournament, prefix, count):
+        if exact:
+            if name.casefold() in seen:
+                twice.append(name)
+                continue
+            seen.add(name.casefold())
         short = Field.free_short_name(tournament.pk, name) if exact else derive_short_name(name)
-        _check(name, short, group)
+        try:
+            _check(name, short, group)
+        except NamesError as exc:
+            if not exact:
+                raise
+            invalid.append(str(exc))
+            continue
         # Names differ by more than case, as on a rename ("field 1" and "Field 1" are one place).
-        # A room set up from a calendar item also by more than spacing: an import keeps a name
-        # like "Room  B" as it came. The error names the location stored.
-        taken = (
+        # A name typed in full also by more than spacing: an import keeps a name like "Room  B"
+        # as it came. The error names the location stored.
+        stored = (
             _same_name(tournament, name)
             if exact
             else (name if tournament.fields.filter(name__iexact=name).exists() else None)
         )
-        if taken is not None:
-            hint = "name" if exact else "name start"
-            raise NamesError(f"{taken!r} is already in use; pick another {hint}.")
+        if stored is not None:
+            if not exact:
+                raise NamesError(f"{stored!r} is already in use; pick another name start.")
+            taken.append(stored)
+            continue
         field = Field.objects.create(
             tournament=tournament,
             group=group,
@@ -89,7 +103,25 @@ def add_fields(
         if leagues:
             field.leagues.set(leagues)
         made.append(field)
+    errors = []
+    if twice:
+        twice = list(dict.fromkeys(twice))
+        errors.append(
+            f"“{twice[0]}” is in the list twice."
+            if len(twice) == 1
+            else f"These names are in the list twice: {quoted(twice)}."
+        )
+    if len(taken) == 1:
+        errors.append(f"{taken[0]!r} is already in use; pick another name.")
+    elif taken:
+        errors.append(f"These names are already used here: {quoted(taken)}.")
+    if errors or invalid:
+        raise NamesError(" ".join(errors + invalid))
     return made
+
+
+def quoted(names) -> str:
+    return ", ".join(f"“{name}”" for name in names)
 
 
 def _same_name(tournament, name: str) -> str | None:

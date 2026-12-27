@@ -107,6 +107,14 @@ def test_the_fields_page_edit_card_the_sports_entry_and_the_add_page(host_page, 
     expect(page.locator(".cal2-lhbtn", has_text="Arena 1")).to_have_count(1)
     assert not Field.objects.filter(tournament=tournament, name="Arena 2").exists()
 
+    # Full names, one per line, replace the numbered columns until the box is emptied.
+    page.locator("[data-loc-names]").fill("Main Hall 3\n\n  Annex   4 ")
+    expect(new).to_have_count(2)
+    expect(new.last).to_contain_text("Annex 4 (new)")
+    expect(page.locator("[data-loc-preview]")).to_have_text("Creates Main Hall 3, Annex 4.")
+    page.locator("[data-loc-names]").fill("")
+    expect(new).to_have_count(3)
+
     page.locator("[data-loc-save]").click()
     page.wait_for_url("**/fields/?**")
     assert "sport=soccer" in page.url

@@ -4,6 +4,7 @@
 
 ### Added
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
+- **Fields** Add fields also takes a list of full names, one per line, and names each field as typed.
 
 ### Changed
 - **Fixtures** In the pairings preview, a ⇄ button swaps home and away of a match, and you can drag one team onto another to swap them.

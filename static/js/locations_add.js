@@ -2,7 +2,7 @@
  *
  * The Type pick list and the leagues pick list follow the group; a soccer type ticks the leagues set
  * to it until the user ticks leagues themselves (LF-05). The names are numbered on from the
- * highest number in use, as the server does, and drawn as dashed columns ("Line 3 (new)") on the
+ * highest number in use, as the server does, or taken from the full names typed one per line, and drawn as dashed columns ("Line 3 (new)") on the
  * venue calendar below, after the existing ones of their group (RCJCalendar.setProposedColumns).
  */
 (() => {
@@ -13,7 +13,7 @@
   const $ = (s) => form.querySelector(s);
   const el = {
     group: $('[data-loc-group]'), typeRow: $('[data-loc-type-row]'),
-    prefix: $('[data-loc-prefix]'), count: $('[data-loc-count]'), preview: $('[data-loc-preview]'), day: $('[data-loc-day]'),
+    prefix: $('[data-loc-prefix]'), count: $('[data-loc-count]'), names: $('[data-loc-names]'), preview: $('[data-loc-preview]'), day: $('[data-loc-day]'),
   };
   const TYPED = ['soccer', 'rescue'];
   const cal = () => window.RCJCalendar;
@@ -60,9 +60,17 @@
     return g ? g.prefix : 'Field';
   }
 
-  /* The new names, numbered on from the highest number in use; from a calendar item (exact) the
-     one name as typed. */
+  /* The full names typed, one per line (none from a calendar item: there is no box). */
+  function typedNames() {
+    if (!el.names) return [];
+    return el.names.value.split('\n').map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  }
+
+  /* The new names: the full names typed, else numbered on from the highest number in use; from a
+     calendar item (exact) the one name as typed. */
   function names() {
+    const lines = typedNames();
+    if (lines.length) return lines.length <= DATA.maxBulk ? lines : null;
     const prefix = el.prefix.value.trim().replace(/\s+/g, ' ');
     if (DATA.exact) return prefix ? [prefix] : null;
     const n = parseInt(el.count.value, 10);
@@ -77,7 +85,9 @@
     const list = names();
     const group = groupValue();
     if (!list) {
-      el.preview.textContent = DATA.exact ? 'Enter a name.' : 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
+      el.preview.textContent = DATA.exact ? 'Enter a name.'
+        : typedNames().length ? 'Enter at most ' + DATA.maxBulk + ' names.'
+        : 'Enter a name start and how many (1 to ' + DATA.maxBulk + ').';
       if (cal()) cal().setProposedColumns(group, []);
       return;
     }
@@ -133,6 +143,7 @@
   }
   el.prefix.addEventListener('input', () => { prefixTouched = true; preview(); });
   el.count.addEventListener('input', preview);
+  if (el.names) el.names.addEventListener('input', preview);
   form.addEventListener('submit', () => { el.day.value = new URLSearchParams(location.search).get('day') || el.day.value; });
   const cancel = document.querySelector('[data-loc-cancel]');
   if (cancel) cancel.addEventListener('click', () => { // back on the day shown here now
