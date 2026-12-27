@@ -19,6 +19,7 @@ from core.people.past_tournaments import (
     label,
     newest_first,
     offered,
+    same_key,
 )
 
 MAX_ENTRIES = 200
@@ -33,7 +34,7 @@ def _role_labels() -> list[tuple[str, str]]:
 
 
 def _key(entry) -> tuple[int, str]:
-    return entry["year"], entry["name"].casefold()
+    return same_key(entry["name"], entry["year"])
 
 
 def _parse(value: str) -> dict | None:
@@ -74,7 +75,7 @@ class PastTournamentsWidget(forms.Widget):
         posted = isinstance(value, dict)
         entries = value["entries"] if posted else value or []
         roles = _role_labels()
-        rows = {(year, title.casefold()): (title, year, "") for title, year in offered()}
+        rows = {same_key(title, year): (title, year, "") for title, year in offered()}
         for entry in entries:
             title = rows.get(_key(entry), (entry["name"],))[0]
             rows[_key(entry)] = (title, entry["year"], entry["role"])

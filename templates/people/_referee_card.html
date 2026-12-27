@@ -19,7 +19,7 @@
       Because you picked <strong>{{ role }}</strong>.
       {% endblocktranslate %}
     {% endif %}
-    {% translate "Only the organizers and the Soccer committee see these answers." %}
+    {% translate "Only the organizers and the Soccer committee see these answers." context "consent" %}
   </p>
   <p class="form-text referee-card-nojs">{% blocktranslate trimmed with role=form.card_wish_label %}
     Only if you picked {{ role }}; otherwise leave this empty.

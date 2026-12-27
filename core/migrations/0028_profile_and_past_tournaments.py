@@ -8,10 +8,12 @@ import django.core.validators
 import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
+from django.db.models.functions import Lower
 
 import core.regions
 from core.activity.migration_audit import summary
 
+from . import _archive_guards
 from ._delete_actions import set_delete_actions
 
 #: The RoboCup tournaments the volunteer form of the old volunteer manager offered.
@@ -84,20 +86,28 @@ def fill_list(apps, editor):
     )
 
 
+def as_answer(ticked):
+    """The ``(name, year)`` pairs somebody ticked, as their answer. Two names that differ only in
+    case are one tournament now, under the first name."""
+    entries = {}
+    for name, year in ticked:
+        entries.setdefault(
+            (-year, name.casefold()), {"name": name, "year": year, "role": "volunteer"}
+        )
+    return [entries[key] for key in sorted(entries)]
+
+
 def move_ticks(apps, editor):
     Person = apps.get_model("core", "Person")
     VolunteerEvent = apps.get_model("core", "VolunteerEvent")
     ticks = {}
     for person, tournament, name, year in Person.experience.through.objects.values_list(
         "person_id", "person__tournament_id", "volunteerevent__name", "volunteerevent__year"
-    ):
-        ticks.setdefault(tournament, {}).setdefault(person, []).append(
-            {"name": name, "year": year, "role": "volunteer"}
-        )
+    ).order_by("volunteerevent_id"):
+        ticks.setdefault(tournament, {}).setdefault(person, []).append((name, year))
     for answers in ticks.values():
-        for person, entries in answers.items():
-            entries.sort(key=lambda entry: (-entry["year"], entry["name"].casefold()))
-            Person.objects.filter(pk=person).update(past_tournaments=entries)
+        for person, ticked in answers.items():
+            Person.objects.filter(pk=person).update(past_tournaments=as_answer(ticked))
     listed = VolunteerEvent.objects.values_list("tournament_id").annotate(models.Count("pk"))
     for tournament, count in listed.order_by("tournament_id"):
         summary(
@@ -123,6 +133,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(_archive_guards.suspend, _archive_guards.restore),
         migrations.AddField(
             model_name='person',
             name='region',
@@ -153,7 +164,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 "ordering": ["-year", "name"],
-                "constraints": [models.UniqueConstraint(fields=("name", "year"), name="core_past_tournament_uniq")],
+                "constraints": [models.UniqueConstraint(Lower("name"), models.F("year"), name="core_past_tournament_uniq", violation_error_message="This tournament is already on the list.")],
             },
         ),
         migrations.AddField(
@@ -165,4 +176,5 @@ class Migration(migrations.Migration):
         migrations.RunPython(move_ticks, migrations.RunPython.noop),
         migrations.RemoveField(model_name="person", name="experience"),
         migrations.DeleteModel(name="VolunteerEvent"),
+        migrations.RunPython(_archive_guards.restore, _archive_guards.suspend),
     ]

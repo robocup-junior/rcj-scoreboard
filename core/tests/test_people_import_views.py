@@ -11,6 +11,7 @@ from core.tests.people_views_helpers import _url
 from core.tests.people_views_helpers import tour as tour
 from core.tests.people_views_helpers import vocabulary as vocabulary
 from core.tests.volunteer_import_helpers import post_confirm
+from core.views.people_import import _session_key_for
 from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
@@ -55,6 +56,20 @@ def facet_a_failing_upload_discards_the_stash_of_the_earlier_clean_one(host_clie
         _confirm(host_client, tournament)
 
         assert Person.objects.count() == 0, header
+
+
+def facet_a_preview_from_before_the_site_list_asks_for_a_new_upload(host_client, tournament):
+    _upload(host_client, tournament, {"first_name": "Ada", "last_name": "Lovelace"})
+    session = host_client.session
+    data = session[_session_key_for(tournament)]["rows"][0]["data"]
+    del data["past_tournaments"]
+    data["experience_pks"] = [1]
+    session.save()
+
+    response = _confirm(host_client, tournament)
+
+    assert response.redirect_chain == [(_url("people_import", tournament), 302)]
+    assert Person.objects.count() == 0
 
 
 def facet_import_creates_and_updates_in_one_pass(host_client, tournament, vocabulary):
@@ -246,6 +261,7 @@ def test_the_people_import_previews_creates_updates_and_rolls_back(
         locals(),
         facet_the_import_never_creates_a_role_named_like_a_built_in,
         facet_a_failing_upload_discards_the_stash_of_the_earlier_clean_one,
+        facet_a_preview_from_before_the_site_list_asks_for_a_new_upload,
         facet_import_creates_and_updates_in_one_pass,
         facet_import_creates_the_roles_the_file_names_once,
         facet_import_rolls_back_everything_when_a_row_dies,

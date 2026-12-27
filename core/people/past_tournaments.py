@@ -8,6 +8,7 @@ can add a tournament that is not on the list, and an answer outlives a change to
 
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 #: The year of the first RoboCup.
@@ -25,7 +26,12 @@ class PastTournament(models.Model):
         app_label = "core"
         ordering = ["-year", "name"]
         constraints = [
-            models.UniqueConstraint(fields=["name", "year"], name="core_past_tournament_uniq")
+            models.UniqueConstraint(
+                Lower("name"),
+                "year",
+                name="core_past_tournament_uniq",
+                violation_error_message="This tournament is already on the list.",
+            )
         ]
 
     def __str__(self) -> str:
@@ -42,6 +48,11 @@ class PastRole(models.TextChoices):
 
 #: The roles that count as experience of working at a tournament.
 WORKED = frozenset({PastRole.VOLUNTEER, PastRole.ORGANIZER})
+
+
+def same_key(name: str, year: int) -> tuple[int, str]:
+    """What makes two entries the same tournament: names that differ only in case are one."""
+    return year, name.casefold()
 
 
 def label(name: str, year: int) -> str:

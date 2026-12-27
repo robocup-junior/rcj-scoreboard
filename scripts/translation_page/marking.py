@@ -12,6 +12,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 import pytest
+from django.forms.utils import ErrorList
 from django.utils.safestring import SafeData, mark_safe
 
 # Characters that take no space on the page: start, end, and the bits 0 and 1.
@@ -91,6 +92,10 @@ def _tag_and_save_pages():
     with pytest.MonkeyPatch.context() as patch:
         # The tick names the words the page showed: the ones without tags, which the tests post.
         patch.setattr(consent, "text_token", lambda text: text_token(without_tags(text)))
+        # Tests compare a form's errors, which keep the tags the page shows them with.
+        plain = lambda errors: [without_tags(str(error)) for error in errors]  # noqa: E731
+        patch.setattr(ErrorList, "__eq__", lambda self, other: plain(self) == list(other))
+        patch.setattr(ErrorList, "__contains__", lambda self, item: item in plain(self))
         patch.setattr(LanguageMiddleware, "process_view", process_view)
         patch.setattr(LanguageMiddleware, "__call__", answer)
         for name, context, english in (

@@ -121,6 +121,10 @@ def test_a_translation_is_cleaned_and_a_tournament_with_one_language_has_none(wo
     world.t.other_languages = []
     world.t.save(update_fields=["other_languages"])
     assert "tr_de_subject" not in world.c.get(world.url).content.decode()
+    # A page from before that still has the German text: not sent without it.
+    old_page = _form(world)
+    assert world.c.post(world.url, old_page).status_code == 400
     # One team and one language: sent without asking.
-    assert world.c.post(world.url, _form(world)).status_code == 302
+    data = {name: value for name, value in old_page.items() if not name.startswith("tr_")}
+    assert world.c.post(world.url, data).status_code == 302
     assert {row.subject for row in _sent().values()} == {"Poster, please"}

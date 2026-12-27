@@ -234,10 +234,15 @@ the database, so code that does not know them can still add tournaments and role
   `departure_at` there from `core_accommodationrequest` with the stored times. A database trigger
   clears the travel answers and `other_limitations` when a tournament is archived, for volunteers
   without "Retain my data", unless the site keeps data at the archive.
-- **Rollback:** the previous image reads the two dropped columns, so its accommodation pages fail on
-  this schema. Before a rollback run `python manage.py migrate core 0024` with this image. That
-  copies the times back for volunteers with a bed request; the times of the others, and all new
-  answers, are lost.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+  adds one core migration that undoes `0025`; `0025` and `core/migrations/_archive_guards.py` stay
+  as they are. `makemigrations core` on the restored models writes the schema part. By hand, put
+  these in order: drop the `core_archive_application` trigger and its function first (what `remove`
+  in `0025` does), because archiving a tournament would fail if the function outlived the columns
+  it names; add `arrival_at` and `departure_at` to `core_accommodationrequest` again; copy the
+  times back (what `to_request` in `0025` does); then drop the new columns of `core_person`. The
+  `migrate` at container start applies it before gunicorn starts. The times of volunteers without
+  a bed request, and all new answers, are lost.
 - The built-in privacy notice names the other limitations now. A site that kept the earlier text
   shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
 - The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/`
@@ -679,6 +684,8 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   admins change the list under Past tournaments.
 - Each tournament's own list goes. What volunteers had ticked stays in their details as "Volunteer",
   under the name and year it had, even when the site's list spells that tournament differently.
+  Two ticks of the same year whose names differ only in upper and lower case become one.
+- An import preview of volunteers that was open during the upgrade asks for the file again.
 - **Going back:** the migration that reverts this one deletes every volunteer profile and the
   region of every application, and brings back the old tables empty. The answers about past
   tournaments, with the ticks moved by it, are lost.

@@ -17,7 +17,7 @@ from core.activity.audit import (
     site_entries,
     site_models,
 )
-from core.models import RegionAdmin, User
+from core.models import CheckinPoint, RegionAdmin, User
 from core.tests import factories
 from inspection.tests import factories as isf
 from rescue.tests import factories as rescue_factories
@@ -312,6 +312,11 @@ def test_an_entry_in_the_wrong_scope_is_refused_and_a_right_one_is_not(tournamen
     team.league = elsewhere
     with pytest.raises(AuditScopeError):
         team.save()
+    # So is taking a row of the site for one tournament.
+    point = CheckinPoint.objects.create(name="Front desk")
+    point.tournament = tournament
+    with pytest.raises(AuditScopeError):
+        point.save()
     assert LogEntry.objects.count() == before
 
     LogEntry.objects.create(**kwargs, additional_data=own)  # its own tournament is fine

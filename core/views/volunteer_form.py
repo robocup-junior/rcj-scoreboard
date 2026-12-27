@@ -35,7 +35,7 @@ from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin, archived_response
 from core.models import PendingToast
-from core.people.accommodation import night_words, record_bed_request, request_of
+from core.people.accommodation import may_ask, night_words, record_bed_request, request_of
 from core.people.applications import (
     DETAILS,
     UNDECIDED,
@@ -59,7 +59,7 @@ from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
 from core.people.updates import application_parts, record_change
 from core.views.apply_confirm import hold_for_confirmation
-from core.views.join import notify_hosts, qr_svg, warn_kept_days
+from core.views.join import notify_hosts, qr_svg, stored_answers, warn_kept_days
 from core.views.volunteer_page import bed_context, open_sections, section_facts
 from documents.review_offers import offer_counts
 
@@ -164,8 +164,9 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if status == Person.Status.APPROVED:
             if tournament.accepts_volunteer_requests or self.referee is not None:
                 return None
-            if tournament.is_archived:
-                # The same closed 404 as every other signed-in caller gets (M01).
+            if tournament.is_archived and not (may_ask(person) and request_of(person)):
+                # The same closed 404 as every other signed-in caller gets (M01). Someone who
+                # asked for a bed can still read about it.
                 return self._render(status=404, closed=True, approved_request=None)
             # Requests are closed: they still see their application and can retract it, but the
             # form is not offered (a post lands here too and changes nothing).
@@ -253,14 +254,15 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def _sent_initial(self, user, person):
         if person is None:
-            # The custom qualification values of the person this application updates (one an
-            # organizer added by hand, found by e-mail), so an untouched yes/no box keeps them.
+            # What sending the form untouched would clear on the person this application updates
+            # (one an organizer added by hand, found by e-mail): their stored answers and the
+            # custom qualification values.
             found = self.applicant
             return {
                 "first_name": user.first_name,
                 "last_name": user.last_name,
                 "token": VolunteerForm.application_token(self.tournament, found),
-                **(initial_values(found) if found else {}),
+                **({**stored_answers(found), **initial_values(found)} if found else {}),
             }
         # Changing an application starts from what they sent last time.
         initial = {
@@ -306,8 +308,11 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         kwargs.setdefault("as_referee", self.as_referee)
         if signed_in:
             kwargs.setdefault("questions", earlier_questions(self.request.user, self.tournament))
-        if self.takes_part and not (kwargs.get("closed") and self.tournament.is_archived):
-            kwargs = {**kwargs, **self._sections(person)}
+        if self.takes_part:
+            if kwargs.get("closed") and self.tournament.is_archived:
+                kwargs["bed_section"] = bed_context(self.tournament, person)
+            else:
+                kwargs = {**kwargs, **self._sections(person)}
         if person is not None and retractable(person):
             kwargs.setdefault("can_retract", can_retract(person))
             kwargs.setdefault("retract_offered", True)

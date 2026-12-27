@@ -243,7 +243,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     data". Other enquiries stay until the tournament is deleted. Questions without a tournament are not deleted
     automatically; a site admin deletes them.
   - *Audit log:* the log masks the sender's name, address and subject in field changes. It
-    never records message text. Entries show the subject as their label. Deleting an enquiry
+    never records message text. Entries about an e-mail show its subject as their label. Those
+    about a question from the contact page show only its number, because that page asks for no
+    subject and the enquiry shows the start of the message instead. Deleting an enquiry
     replaces that label with "[redacted]" on all its entries, whatever the site switch says.
     With it off, archiving deletes no enquiry, so their labels stay as they were.
     A question without a tournament writes no entry: not when it is sent, answered or deleted.

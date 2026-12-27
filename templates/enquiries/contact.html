@@ -48,10 +48,10 @@
     {% translate "Your earlier questions" as earlier_title %}
     {% card title=earlier_title id="questions" heading=2 %}
       {% for row in questions %}
-        {% timezone row.enquiry.tournament.timezone|default:"UTC" %}
+        {% timezone row.tournament.timezone|default:"UTC" %}
         <div class="{% if not forloop.first %}border-top pt-3 mt-3{% endif %}" id="question-{{ row.enquiry.pk }}" data-question="{{ row.enquiry.pk }}">
           <p class="small text-muted mb-1">
-            {% if row.enquiry.tournament %}{{ row.enquiry.tournament.name }}{% else %}{% translate "None / other" %}{% endif %}
+            {% if row.tournament %}{{ row.tournament.name }}{% elif row.enquiry.tournament %}{% translate "A tournament" context "in place of its name" %}{% else %}{% translate "None / other" %}{% endif %}
             · {{ row.topic }} · {{ row.enquiry.created_at|date:"DATE_FORMAT" }}
             <span class="pill {% if row.waits %}warn{% else %}ok{% endif %}">{{ row.status }}</span>
           </p>

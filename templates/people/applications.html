@@ -16,7 +16,7 @@
   <p class="small mb-2">One side approved these people. Each one is accepted with the roles ticked on that approval when the hold ends, unless the other side confirms or vetoes first.</p>
 {% endif %}
 {% if tab == "waitlist" %}
-  <p class="small mb-2">These volunteers know that they are on the waiting list. Longest wait first. Nobody moves up automatically: approve someone when a place opens.</p>
+  <p class="small mb-2">These volunteers know that they are on the waiting list. Longest wait first. Nobody moves up automatically: approve someone when a place opens. All dates and times in <strong>{{ tournament.timezone }}</strong>.</p>
 {% endif %}
 {% if tab == "waiting" and changed_count %}
   <p class="small mb-2">{{ changed_count }} accepted {{ changed_count|pluralize:"person,people" }} updated their application: <a href="{% url 'tournament:applications_approved' slug=tournament.slug %}">see Accepted</a>.</p>
@@ -29,12 +29,18 @@
 {% include "_saved_filter_bar.html" with controls="people/_application_filters.html" live=1 %}
 
 {% if people %}
+{% if tab == "waitlist" %}
+  {% card title="Waiting list" count=people|length id="waitlist-applications" flush=True %}
+    {% include "people/_application_table.html" %}
+  {% endcard %}
+{% else %}
 {% for group in groups %}
   {% card title=group.label count=group.people|length id=group.sport|default:"event"|add:"-applications" collapsible=True collapsed=group.folded flush=True %}
     {% include "people/_application_table.html" with people=group.people %}
   {% endcard %}
 {% endfor %}
 <p class="form-text">An application is in the group of its first wish's sport: the sport of the wished league, or of the wished role when the wish names no league (Referee: Soccer). Applications whose first wish has no sport, or that have no wish, are under General Volunteers.</p>
+{% endif %}
 {% if tab == "waiting" or tab == "held" or tab == "waitlist" %}
   <p class="form-text">Approve and Veto are about the person. The step that accepts someone also picks their roles: only the roles you leave ticked are given. An approval that starts a hold picks them too, at least one: they are given if the hold runs out. A warning never blocks a decision.</p>
 {% endif %}

@@ -283,6 +283,10 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
     def post(self, request, *args, **kwargs):
         key = _session_key_for(self.tournament)
         stash = request.session.get(key)
+        if stash and any("past_tournaments" not in row["data"] for row in stash["rows"]):
+            # Previewed before core migration 0028: its past tournaments are ids of rows that
+            # are gone, so the file has to be uploaded again.
+            stash = None
         ticked = request.POST.get("confirm_staff") == "on"
         if stash and not secrets.compare_digest(
             str(request.POST.get("preview_id", "")), str(stash.get("preview_id", ""))

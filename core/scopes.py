@@ -208,19 +208,23 @@ def tournaments_visible_to(user_or_token, request=None) -> QuerySet[Tournament]:
     )
 
 
-def user_is_committee_anywhere(user_or_token) -> bool:
+def user_is_committee_anywhere(user_or_token, tournaments=None) -> bool:
     """Committee or above in some tournament: site admin, region admin, host or a
-    committee grant. Everyone else gets the low-role view."""
+    committee grant. Everyone else gets the low-role view. ``tournaments``: count only the
+    hosts and grants of these."""
     user = _resolve_principal(user_or_token)
     if user is None:
         return False
+    hosts = TournamentMembership.objects.filter(user=user, role=TournamentMembership.Role.HOST)
+    grants = held_permissions(person__user=user, role__permission__in=_COMMITTEE_KEYS)
+    if tournaments is not None:
+        hosts = hosts.filter(tournament__in=tournaments)
+        grants = grants.filter(person__tournament__in=tournaments)
     return (
         user.is_superuser
         or RegionAdmin.objects.filter(user=user).exists()
-        or TournamentMembership.objects.filter(
-            user=user, role=TournamentMembership.Role.HOST
-        ).exists()
-        or held_permissions(person__user=user, role__permission__in=_COMMITTEE_KEYS).exists()
+        or hosts.exists()
+        or grants.exists()
     )
 
 
