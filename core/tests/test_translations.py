@@ -74,8 +74,11 @@ def test_the_scan_accepts_marked_texts_in_templates(source):
 
 
 def test_the_scan_reads_python_and_scripts():
-    python = '"""A docstring here."""\nx = f"Saved {n}"\ny = _("Saved")\nlogger.info("Went well")\n'
-    assert list(scan.python_texts(python)) == [(2, "Saved {}")]
+    python = (
+        '"""A docstring here."""\nx = f"Saved {n}"\ny = _("Saved")\nlogger.info("Went well")\n'
+        'z = translation.gettext("Not found by collect")\n'
+    )
+    assert sorted(scan.python_texts(python)) == [(2, "Saved {}"), (5, "Not found by collect")]
     script = "// Some comment\na = 'Saved'; b = gettext('Saved' + ' twice'); c = ' your time';"
     assert [text for _, text in scan.script_texts(script)] == ["Saved", " your time"]
 
@@ -141,6 +144,15 @@ def test_a_changed_text_keeps_its_translation_as_a_proposal():
 )
 def test_a_translation_keeps_placeholders_and_tags(entry, wrong):
     assert catalogs.lost_placeholders(entry) is wrong
+    assert catalogs.shown(entry) is not wrong
+
+
+def test_a_plural_form_the_file_leaves_out_is_missing(tmp_path):
+    file = tmp_path / "django.po"
+    texts = {"msgid_plural": "%(n)s nights", "msgstr_plural": {0: "%(n)s Nacht"}}
+    file.write_text(str(_catalog(_entry("%(n)s night", **texts))), encoding="utf-8")
+    (entry,) = catalogs.load(file)
+    assert not catalogs.is_translated(entry)
 
 
 def test_consent_texts_stay_english_until_a_person_approves_them():
