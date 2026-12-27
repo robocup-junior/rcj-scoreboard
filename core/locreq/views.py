@@ -510,6 +510,8 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
             lost.append("its editors")
         if ReqSnapshot.objects.filter(node=node).exists():
             lost.append("its copy of last year's list")
+        if ReqOrderStatus.objects.filter(node=node).exists():
+            lost.append("its ticks on the order list")
         if not node.parent_id:
             lost.append("the items and item types of this list")
         return lost

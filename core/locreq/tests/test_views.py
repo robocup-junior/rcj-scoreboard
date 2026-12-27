@@ -200,21 +200,25 @@ def test_an_area_used_another_way_has_no_uses_of_its_own(venue, line_editor):
 
 
 @pytest.mark.parametrize(
-    "node, typed, own_number, gone",
+    "node, typed, holds, gone",
     [
-        ("Arena", "", False, False),  # lines and a use below it: the name is typed
-        ("Arena", "Arena", False, True),
-        ("Field", "", False, True),  # nothing to lose
-        ("Field", "", True, False),
+        ("Arena", "", "", False),  # lines and a use below it: the name is typed
+        ("Arena", "Arena", "", True),
+        ("Field", "", "", True),  # nothing to lose
+        ("Field", "", "a number of its own", False),
+        ("Field", "", "a tick", False),
     ],
 )
 def test_deleting_what_holds_something_asks_for_its_name(
-    venue, line_editor, node, typed, own_number, gone
+    venue, line_editor, node, typed, holds, gone
 ):
     if node == "Field":
         ReqEditor.objects.create(node=venue.node("Soccer"), user=ReqEditor.objects.get().user)
-    if own_number:
-        venue.differ(node, venue.line(ROOT, "Socket"), 3)
+    socket = venue.line(ROOT, "Socket")
+    if holds == "a number of its own":
+        venue.differ(node, socket, 3)
+    elif holds == "a tick":
+        ReqOrderStatus.objects.create(item=socket.item, unit=socket.unit, node=venue.node(node))
 
     line_editor.post(_node_url(venue, "locreq_node_delete", node), {"confirm_name": typed})
 
