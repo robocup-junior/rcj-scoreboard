@@ -71,8 +71,8 @@ class SeatAddView(RegionMixin, FormView):
 
 class SeatEndView(RegionMixin, View):
     """Ends the term of a board member entered by hand: yesterday was its last day, so the
-    person is off the board at once. Elected seats end with their term or with the next
-    election, never here."""
+    person is off the board at once. A term that has not started is removed, so it never
+    starts. Elected seats end with their term or with the next election, never here."""
 
     need = access.MANAGER
     http_method_names = ["post"]
@@ -83,8 +83,14 @@ class SeatEndView(RegionMixin, View):
         )
         if not seat.by_hand:
             raise Http404
-        if seat.is_current():
-            seat.left_on = timezone.localdate() - datetime.timedelta(days=1)
+        today = timezone.localdate()
+        if seat.starts_on > today:
+            seat.delete()
+            messages.success(
+                request, f"Removed the term of {seat.member.name} ({seat.title}) before it started."
+            )
+        elif seat.is_current(today):
+            seat.left_on = today - datetime.timedelta(days=1)
             seat.save(update_fields=["left_on"])
             messages.success(request, f"Ended the term of {seat.member.name} ({seat.title}).")
         else:

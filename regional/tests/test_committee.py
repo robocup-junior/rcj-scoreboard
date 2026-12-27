@@ -1,9 +1,10 @@
-"""The board: entering a Major member by hand, and ending that term."""
+"""The board: entering a Major member by hand, and ending or removing that term."""
 
 import datetime
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.factories import UserFactory
 from regional import leagues
@@ -89,6 +90,19 @@ def test_default_end_follows_the_term_in_the_bylaws_in_force():
     )
 
     assert default_end(region, datetime.date(2026, 3, 1)) == datetime.date(2027, 2, 28)
+
+
+def test_a_term_entered_by_hand_can_be_removed_before_its_first_day(admin_client):
+    first_day = timezone.localdate() + datetime.timedelta(days=10)
+    seat = SeatFactory(starts_on=first_day, ends_on=first_day + datetime.timedelta(days=365))
+    url = reverse("regional:seat_end", kwargs={"slug": seat.region.slug, "pk": seat.pk})
+    board = reverse("regional:committee", kwargs={"slug": seat.region.slug})
+
+    offered = url in admin_client.get(board).content.decode()
+    admin_client.post(url)
+
+    assert offered
+    assert not Seat.objects.filter(pk=seat.pk).exists()
 
 
 @pytest.mark.parametrize(("by_hand", "ended"), [(True, True), (False, False)])

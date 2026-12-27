@@ -57,7 +57,7 @@
     <div class="panel-head">
       <div class="panel-title">Terms not yet started <span class="muted">· {{ upcoming|length }}</span></div>
     </div>
-    {% include "regional/_board_seats.html" with seats=upcoming label="Terms not yet started" can_end=False %}
+    {% include "regional/_board_seats.html" with seats=upcoming label="Terms not yet started" can_end=standing.manager %}
   </div>
 {% endif %}
 
