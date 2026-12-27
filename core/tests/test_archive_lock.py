@@ -745,8 +745,20 @@ def _international_approver(world) -> Client:
     return client
 
 
+def _international_host(world) -> Client:
+    """The visa letters page's writer: an organizer of an international tournament."""
+    with unlogged_writes("test data: visa letters are only in an international tournament"):
+        Tournament.objects.filter(pk=world.tournament.pk).update(
+            approval_mode=ApprovalMode.INTERNATIONAL
+        )
+    return new_client("host", world)
+
+
 # Routes no world caller may write to, with the writer the sanity checks use instead.
-OWN_WRITERS = {"tournament:registration": _international_approver}
+OWN_WRITERS = {
+    "tournament:registration": _international_approver,
+    "tournament:visa_letters": _international_host,
+}
 
 
 def writer_for(route, method: str, sport, world) -> str:

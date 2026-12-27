@@ -3,6 +3,7 @@ volunteer who asked for one, and the letter as a private download. The rules are
 ``core.people.visa_letters``."""
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views import View
@@ -11,14 +12,16 @@ from django.views.generic import TemplateView
 from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, Stale, posted_token_matches
 from core.forms.visa_letter import VisaLetterForm
-from core.mixins import CapabilityRequiredMixin, OwnRecordVisibleMixin
+from core.mixins import OwnRecordVisibleMixin, RoleRequiredMixin
 from core.people.models import Person
+from core.people.registration import offered
 from core.people.visa_letters import (
     MAX_FILE_MB,
     letter_of,
     letter_rows,
     letter_token,
     organizers_send,
+    own_letter,
     remove,
     resend,
     upload,
@@ -29,12 +32,21 @@ from core.views.registration import _int, _report
 from documents.file_serving import serve_file
 
 
-class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, TemplateView):
-    """``people/visa-letters/``: the letters to send. While Cvent sends them, the page only says
-    so, with the letters uploaded before, to remove; the sidebar links here while there are any."""
+class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView):
+    """``people/visa-letters/``: the letters to send, for those who manage all volunteers of an
+    international tournament. While Cvent sends them, the page only says so, with the letters
+    uploaded before, to remove; the sidebar links here while there are any."""
 
-    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
+    required_role = "the organizers"
     template_name = "people/visa_letters.html"
+
+    def has_required_role(self, user, tournament) -> bool:
+        return offered(tournament) and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
+
+    def permission_denied_message(self) -> str:
+        if not offered(self.tournament):
+            return "Only an international tournament has visa letters."
+        return super().permission_denied_message()
 
     def get_context_data(self, **kwargs):
         sends = organizers_send(self.tournament)
@@ -42,7 +54,7 @@ class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templa
         return super().get_context_data(
             sends=sends,
             rows=rows,
-            to_send=sum(row.letter is None for row in rows),
+            to_send=sum(row.to_send for row in rows),
             max_mb=MAX_FILE_MB,
             **kwargs,
         )
@@ -61,7 +73,8 @@ class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templa
         if not posted_token_matches(letter_token(person), request.POST):
             letter = letter_of(person)
             context = {
-                "error": Stale(letter) if letter else FORM_STALE,
+                # The request or the address may have changed, not the letter: name both.
+                "error": Stale(letter, person) if letter else FORM_STALE,
                 "latest_url": back.url,
                 "settings": {"Volunteer": name},
             }
@@ -78,13 +91,18 @@ class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templa
                 f"{name} has the letter and got the e-mail.",
                 f"{name} has the letter, but the e-mail could not be sent. Use Send again.",
             )
-            upload(person, form.cleaned_data["letter"], report)
+            try:
+                upload(person, form.cleaned_data["letter"], report)
+            except ValidationError as exc:
+                messages.error(request, f"{name}: {exc.message}")
         elif action == "resend":
             report = _report(
                 request, f"{name} got the e-mail.", f"The e-mail to {name} could not be sent."
             )
             if not resend(person, report):
-                messages.info(request, f"{name} has no letter, or the e-mail went out.")
+                messages.info(
+                    request, f"{name} has no letter they can open, or the e-mail went out."
+                )
         elif action == "remove":
             if remove(person):
                 messages.success(request, f"Removed the letter of {name}.")
@@ -96,8 +114,9 @@ class VisaLettersView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templa
 
 
 class VisaLetterFileView(OwnRecordVisibleMixin, View):
-    """``volunteer/visa-letter/<file_pk>/``: one letter, for the volunteer and those who manage
-    all volunteers only (a 404 for everyone else); never a public media address."""
+    """``volunteer/visa-letter/<file_pk>/``: one letter, for the volunteer's account it was
+    sent to and those who manage all volunteers only (a 404 for everyone else); never a public
+    media address."""
 
     def get(self, request, *args, **kwargs):
         letter = (
@@ -107,7 +126,7 @@ class VisaLetterFileView(OwnRecordVisibleMixin, View):
         )
         if letter is None:
             raise Http404
-        own = letter.person.user_id == request.user.pk
+        own = letter.person.user_id == request.user.pk and own_letter(letter.person) is not None
         if not own and Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in self.staff.caps():
             raise Http404
         try:

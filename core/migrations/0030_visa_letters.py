@@ -2,16 +2,17 @@
 
 import core.people.visa_models
 import django.db.models.deletion
+from django.conf import settings
 from django.db import migrations, models
 
 from ._delete_actions import set_delete_actions
 
-RELATIONS = {"VisaLetter": ("person",)}
+RELATIONS = {"VisaLetter": ("person", "account")}
 
 
 def install_delete_actions(apps, editor):
-    # The previous release deletes people with its own collector, which does not know
-    # the new table: the database cascades for it (as in 0008_enquiries).
+    # The previous release deletes people and accounts with its own collector, which does not
+    # know the new table: the database cascades or clears the link for it (as in 0008_enquiries).
     set_delete_actions(apps, editor, RELATIONS)
 
 
@@ -48,6 +49,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('file', models.FileField(max_length=255, upload_to=core.people.visa_models.visa_letter_path)),
                 ('original_name', models.CharField(max_length=255)),
+                ('account', models.ForeignKey(help_text="The volunteer's account at the upload; empty once that account is deleted.", null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('person', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='visa_letter_file', to='core.person')),
             ],
         ),

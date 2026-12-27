@@ -28,7 +28,7 @@ from core.people.drafts import draft_for
 from core.people.models import Person
 from core.people.registration import asked_or_added, letter_waits, offered, state_of
 from core.people.registration_models import RegistrationCase
-from core.people.visa_letters import letter_of, organizers_send
+from core.people.visa_letters import organizers_send, own_letter
 
 DONE = "done"
 TODO = "todo"
@@ -147,7 +147,7 @@ def _cvent(tournament, user, person) -> State:
 
 
 def _visa_letter(tournament, user, person) -> State:
-    letter = letter_of(person)
+    letter = own_letter(person)
     if letter is not None:
         address = reverse(
             "tournament:visa_letter_file",
@@ -241,7 +241,7 @@ STEPS: tuple[Step, ...] = (
         required=lambda person: False,
         applies=offered,
         shown=lambda person: (
-            person is not None and (person.visa_letter or letter_of(person) is not None)
+            person is not None and (person.visa_letter or own_letter(person) is not None)
         ),
     ),
     Step(

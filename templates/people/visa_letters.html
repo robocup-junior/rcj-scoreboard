@@ -7,7 +7,7 @@
 {% if sends %}
 <p class="small mb-2">Accepted volunteers who asked for a visa invitation letter. This page is here because the <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">setting "Who sends visa letters?"</a> says that the organizers send them. {{ to_send }} to send.</p>
 {% else %}
-<p class="small mb-2">The organizers do not send the visa letters of this tournament. To send them here, it needs international approval, and "The organizers" under <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">"Who sends visa letters?"</a>.{% if rows %} These volunteers still have a letter uploaded before.{% endif %}</p>
+<p class="small mb-2">The organizers do not send the visa letters of this tournament. To send them here, choose "The organizers" under <a href="{% url 'tournament:applications_settings' slug=tournament.slug %}#applications-rules">"Who sends visa letters?"</a>.{% if rows %} These volunteers still have a letter uploaded before.{% endif %}</p>
 {% endif %}
 
 {% if rows %}
@@ -31,6 +31,7 @@
         <td data-label="Applied" class="text-nowrap">{{ row.person.applied_at|date:"j M Y"|default:"—" }}</td>
         <td data-label="State" class="text-nowrap">
           {% if not row.letter %}<span class="pill warn">To send</span>
+          {% elif not row.opens %}<span class="pill warn">{% if sends and row.to_send %}Upload again{% else %}Cannot open it{% endif %}</span><div><small class="text-muted">Their account changed</small></div>
           {% elif row.mail_failed %}<span class="pill warn">E-mail not sent</span>
           {% elif row.mail.sent_at %}<span class="pill ok">Sent {{ row.mail.sent_at|date:"j M" }}</span>
           {% else %}<span class="pill mute">Sending e-mail</span>{% endif %}
@@ -59,7 +60,7 @@
               <h2 class="h6" id="visa-upload-{{ row.person.pk }}-title">Visa letter for {{ row.person.full_name }}</h2>
               <label class="form-label" for="visa-file-{{ row.person.pk }}">Letter (PDF)</label>
               <input class="form-control" type="file" name="letter" id="visa-file-{{ row.person.pk }}" accept="application/pdf" required aria-describedby="visa-help-{{ row.person.pk }}">
-              <p class="form-text" id="visa-help-{{ row.person.pk }}">Up to {{ max_mb }} MB. {{ row.person.email }} gets an e-mail at once, and the letter shows on their volunteer page. Check the name in the letter first.</p>
+              <p class="form-text" id="visa-help-{{ row.person.pk }}">Up to {{ max_mb }} MB. {% if row.address %}{{ row.address }} gets an e-mail at once. Only the account with this address can download the letter, on their volunteer page.{% else %}They have no e-mail address: add one on their page before you upload.{% endif %} Check the name in the letter first.</p>
               <div class="wizard-dialog-actions">
                 <button type="button" class="btn" data-close-dialog>Cancel</button>
                 <button type="submit" name="action" value="upload" class="btn btn-primary">Upload and send</button>

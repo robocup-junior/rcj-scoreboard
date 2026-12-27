@@ -387,7 +387,6 @@ EXPECTED_GATES = {
         "tournament:onsite_catering",
         "tournament:onsite_points",
         "tournament:accommodation_blocks",
-        "tournament:visa_letters",
         "tournament:person_edit",
         "tournament:people_import",
         "tournament:people_import_confirm",
@@ -397,6 +396,7 @@ EXPECTED_GATES = {
         "tournament:roles",
         "tournament:role_permissions",
     },
+    "RoleRequiredMixin(has_required_role=VisaLettersView)": {"tournament:visa_letters"},
     "CventCasesGate": {
         "tournament:registration",
         "tournament:registration_export",
