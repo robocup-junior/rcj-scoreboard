@@ -232,7 +232,7 @@ def test_the_account_language_wins_over_the_cookie(client):
 @pytest.mark.django_db
 def test_with_one_language_nobody_is_asked_to_choose(client, settings, public_tournament):
     settings.LANGUAGES = [("en", "English")]
-    client.force_login(UserFactory(is_superuser=True, language="de"))
+    client.force_login(UserFactory(language="de"))
     page = client.get(volunteer_url(public_tournament), **GERMAN).content.decode()
     assert '<html lang="en">' in page
     assert "language-menu" not in page and "language-offer" not in page
