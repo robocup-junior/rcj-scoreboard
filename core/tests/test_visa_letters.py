@@ -6,12 +6,14 @@ import io
 from pathlib import Path
 
 import pytest
+from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.urls import reverse
 
+from core.activity.audit import REDACTED
 from core.mail.models import OutboundEmail
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
@@ -20,6 +22,7 @@ from core.people.cvent_export import HEADERS, cvent_file
 from core.people.models import Person
 from core.people.registration import case_rows, confirm_sent, mark_registered
 from core.people.retention import blank_unretained_people
+from core.people.service import set_account
 from core.people.visa_models import VisaLetter, VisaLettersBy
 from core.tests.factories import PersonFactory, UserFactory
 from core.tests.migration_helpers import earlier_release
@@ -128,7 +131,11 @@ def test_a_letter_asked_for_after_the_registration_is_in_the_next_file(cvent):
     assert ids == letters == [person.pk]
     assert '"Registered","Yes"' in content.decode()
     confirm_sent(cvent, ids, letters, None)
-    assert Person.objects.get(pk=person.pk).registration.state == "registered"
+    case = Person.objects.get(pk=person.pk).registration
+    assert case.state == "registered"
+    # The activity log does not say who asked for a letter.
+    logged = LogEntry.objects.get_for_object(case).order_by("-pk").first()
+    assert logged.changes["letter_passed_on"] == [REDACTED, REDACTED]
     assert cvent_file(cvent)[2] == []
 
 
@@ -174,10 +181,12 @@ def test_the_page_is_in_the_sidebar_while_the_organizers_send_or_letters_are_lef
 
 
 def test_an_uploaded_letter_is_announced_and_on_the_volunteers_checklist(organizer, tour, post):
-    person = _asking(tour, first_name="Ada")
+    person = _asking(tour, first_name="Ada", email="contact@example.org")
     PersonFactory(tournament=tour, status=Person.Status.APPLIED, visa_letter=True)
     assert [r.person for r in organizer.get(_url(tour)).context["rows"]] == [person]
     assert _step(person)["state"] == "waiting"
+    # The dialog names the address the e-mail goes to: the account's, not the contact address.
+    assert person.user.email in organizer.get(_url(tour)).content.decode()
 
     post("upload", person, letter=_pdf())
 
@@ -201,6 +210,21 @@ def test_an_uploaded_letter_is_announced_and_on_the_volunteers_checklist(organiz
     post("remove", person)
     assert not VisaLetter.objects.exists() and not Path(new.file.path).exists()
     assert _step(person)["state"] == "waiting"
+
+
+def test_a_volunteer_without_an_account_gets_one_with_the_letter(tour, post):
+    person = _asking(tour, user=None, email="new@example.org")
+    post("upload", person, letter=_pdf())
+    letter = VisaLetter.objects.get(person=person)
+    assert letter.account == Person.objects.get(pk=person.pk).user
+    assert mail.outbox[0].to == [letter.account.email] == ["new@example.org"]
+
+    # Nobody could open the letter: no address, or the account of another volunteer here.
+    for email in ("", _asking(tour).user.email):
+        refused = _asking(tour, user=None, email=email)
+        post("upload", refused, letter=_pdf())
+        assert not VisaLetter.objects.filter(person=refused).exists()
+    assert len(mail.outbox) == 1
 
 
 @pytest.mark.parametrize(
@@ -251,7 +275,8 @@ def test_a_failed_email_can_be_sent_again(organizer, tour, post, monkeypatch):
 
 
 def test_a_stale_page_changes_no_letter(organizer, tour, post):
-    """A page opened before another organizer uploaded, replaced or removed the letter."""
+    """A page opened before another organizer uploaded, replaced or removed the letter, or before
+    the volunteer stopped asking for one."""
     person = _asking(tour)
 
     def token():
@@ -278,6 +303,13 @@ def test_a_stale_page_changes_no_letter(organizer, tour, post):
     post("remove", person, token=second)
     refused("upload", second, letter=_pdf())
     assert not VisaLetter.objects.exists()
+
+    asking = token()
+    person = Person.objects.get(pk=person.pk)
+    person.visa_letter = False
+    person.save()
+    refused("upload", asking, letter=_pdf())
+    assert not VisaLetter.objects.exists() and len(mail.outbox) == 2
 
 
 def test_after_a_change_to_cvent_a_letter_can_only_be_removed(cvent, organizer, post):
@@ -306,7 +338,9 @@ def test_only_accepted_volunteers_of_this_tournament_get_a_letter(tour, post):
 
 def test_only_the_volunteer_and_the_organizers_open_a_letter(tour, host):
     owner, other = _asking(tour), _asking(tour)
-    letter = VisaLetter.objects.create(person=owner, file=_pdf(), original_name="letter.pdf")
+    letter = VisaLetter.objects.create(
+        person=owner, account=owner.user, file=_pdf(), original_name="letter.pdf"
+    )
     url = _url(tour, "visa_letter_file", file_pk=letter.pk)
 
     for user, status in (
@@ -319,6 +353,34 @@ def test_only_the_volunteer_and_the_organizers_open_a_letter(tour, host):
         assert response.status_code == status, user
         if status == 200:
             assert b"".join(response.streaming_content) == PDF
+
+
+def test_a_letter_stays_with_the_account_it_was_sent_to(organizer, tour, host, post):
+    """A committee can link a volunteer to another account: that one gets no letter by it."""
+    person = _asking(tour)
+    post("upload", person, letter=_pdf())
+    before, after = person.user, UserFactory()
+    person = Person.objects.get(pk=person.pk)
+    set_account(person, None)
+    set_account(person, after)
+
+    def opens(user):
+        url = _url(tour, "visa_letter_file", file_pk=VisaLetter.objects.get(person=person).pk)
+        response = signed_in(user).get(url)
+        content = b"".join(response.streaming_content) if response.streaming else None
+        return response.status_code == 200 and content == PDF
+
+    assert [opens(user) for user in (before, after, host)] == [False, False, True]
+    assert _step(person)["state"] == "waiting"
+    # The organizers see that it is to be uploaded again; sending the e-mail again is no help.
+    assert visa_letters.to_send_count(tour.slug) == 1
+    assert organizer.get(_url(tour)).context["to_send"] == 1
+    assert not visa_letters.resend(person, lambda went: None)
+
+    post("upload", person, letter=_pdf())
+    assert [opens(user) for user in (before, after)] == [False, True]
+    assert mail.outbox[-1].to == [after.email]
+    assert visa_letters.to_send_count(tour.slug) == 0
 
 
 def test_letters_go_with_the_application_and_at_the_archive(
@@ -347,8 +409,12 @@ def test_previous_release_deletes_volunteers_with_letters(tour):
     old = earlier_release("0029_unconfirmed_application")
     leaving, staying = _asking(tour), _asking(tour)
     for person in (leaving, staying):
-        VisaLetter.objects.create(person=person, file=_pdf(), original_name="l.pdf")
+        VisaLetter.objects.create(
+            person=person, account=person.user, file=_pdf(), original_name="l.pdf"
+        )
 
     old.get_model("core", "Person").objects.filter(pk=leaving.pk).delete()
+    old.get_model("core", "User").objects.filter(pk=staying.user_id).delete()
 
-    assert VisaLetter.objects.get().person == staying
+    letter = VisaLetter.objects.get()
+    assert (letter.person, letter.account) == (staying, None)

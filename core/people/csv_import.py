@@ -19,7 +19,13 @@ from django.utils import timezone
 from core.csv_safe import csv_safe, csv_unsafe
 from core.models import PastTournament, Person
 from core.people.models import REFEREE_WISH
-from core.people.past_tournaments import FIRST_YEAR, NAME_LENGTH, PastRole, newest_first
+from core.people.past_tournaments import (
+    FIRST_YEAR,
+    NAME_LENGTH,
+    PastRole,
+    newest_first,
+    same_key,
+)
 from core.people.role_tokens import DEACTIVATED, role_names
 from core.people.service import (
     BUILTIN_BY_LABEL,
@@ -225,7 +231,7 @@ def _past_tournament(entry: str) -> tuple[str, int] | None:
 def _resolve_past_tournaments(entries, known, errors) -> list[dict]:
     """The tournaments a volunteer helped at, as entries of ``Person.past_tournaments``. One that
     is not on the site's list is kept under its own name; first failure wins the error slot."""
-    found: list[tuple[str, int]] = []
+    found: dict[tuple[int, str], tuple[str, int]] = {}
     for entry in entries:
         past = known.get(entry.lower()) or _past_tournament(entry)
         if past is None:
@@ -239,12 +245,13 @@ def _resolve_past_tournaments(entries, known, errors) -> list[dict]:
                 "experience",
                 f"Ambiguous past tournament: {entry!r} matches more than one entry; add the year.",
             )
-        elif past in found:
+        elif same_key(*past) in found:
             errors.setdefault("experience", f"Repeated past tournament: {entry!r}.")
         else:
-            found.append(past)
+            found[same_key(*past)] = past
     return newest_first(
-        {"name": name, "year": year, "role": PastRole.VOLUNTEER.value} for name, year in found
+        {"name": name, "year": year, "role": PastRole.VOLUNTEER.value}
+        for name, year in found.values()
     )
 
 

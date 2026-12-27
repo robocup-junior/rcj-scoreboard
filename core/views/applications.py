@@ -39,8 +39,7 @@ from core.mail.volunteer_texts import (
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, archived_response
 from core.models import League
-from core.people.accommodation import night_words, set_block
-from core.people.accommodation_models import AccommodationRequest
+from core.people.accommodation import night_words, request_of, set_block
 from core.people.applications import (
     GROUP,
     HOST_OR_COMMITTEE,
@@ -312,13 +311,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         answer_lookup = (
             answer_names(waiting_people) if self.sees_referee_answers and waiting_people else None
         )
-        beds = dict(
-            AccommodationRequest.objects.filter(person__in=people).values_list(
-                "person_id", "nights"
-            )
-        )
         for person in people:
-            person.bed_nights = night_words(beds.get(person.pk) or [], long=True)
+            bed = request_of(person)
+            person.bed_nights = night_words(bed.nights, long=True) if bed else ""
             person.change_line = change_line(person, referee_reader=self.sees_referee_answers)
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = shown_wishes(person)
@@ -371,8 +366,11 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             # that visit alone).
             todo_count=open_count(self.tournament, self.staff, self.request.user),
             people=people,
-            # One group per league of the first wish; the sport filter folds the others.
-            groups=wish_groups(people, state.values.get("sport") or ()),
+            # One group per league of the first wish; the sport filter folds the others. The
+            # waiting list is one table, or its order would hold only inside each group.
+            groups=[]
+            if self.tab == "waitlist"
+            else wish_groups(people, state.values.get("sport") or ()),
             sport_choices=list(sport_choices.items()),
             role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),

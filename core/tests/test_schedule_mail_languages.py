@@ -39,6 +39,7 @@ def test_a_reminder_is_worded_and_rendered_in_the_readers_language(german):
     plan(german, at(13, 35))
     mails = {mail.to_email: mail for mail in deliveries("reminder")}
     assert mails["h@example.test"].payload["language"] == "de"
+    assert "Do 14" in mails["h@example.test"].subject
     assert mails["a@example.test"].payload["language"] == "en"
     with translation.override("de"):  # whoever causes the mail does not matter
         other = render_delivery(mails["a@example.test"])

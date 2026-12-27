@@ -143,8 +143,8 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
                 return back
             downloaded = files.pop(download_id)
             request.session[self.file_key] = files
-            # A download from before the letters column names none.
-            letters = downloaded.get("letters", [])
+            # A download from before the letters column has no "letters".
+            letters = downloaded.get("letters")
             changed = confirm_sent(tournament, downloaded["ids"], letters, request.user)
             noun = "volunteer" if changed == 1 else "volunteers"
             messages.success(request, f"Recorded {changed} {noun} as sent to the slot manager.")

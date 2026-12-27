@@ -6,6 +6,7 @@ import json
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
@@ -161,9 +162,11 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
         )
     url = _archive_url(tournament)
     page = host_client.get(url)
-    assert (page.context["blank_count"], page.context["draft_count"]) == (2, 2)
+    assert (page.context["blank_count"], page.context["draft_count"]) == (2, 1)
 
-    host_client.post(url, {"archive": "1"})
+    archived = host_client.post(url, {"archive": "1"})
+    (said,) = get_messages(archived.wsgi_request)
+    assert "Deleted 1 unsent application draft." in str(said)  # and not a word of the other kind
     assert list(ApplicationDraft.objects.all()) == [elsewhere]
     assert UnconfirmedApplication.objects.get().tournament == elsewhere.tournament
     _assert_blanked(plain)

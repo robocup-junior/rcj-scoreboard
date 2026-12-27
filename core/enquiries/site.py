@@ -4,10 +4,11 @@ e-mails are sent directly."""
 
 import logging
 import smtplib
+import time
 
 from django.conf import settings
-from django.core.mail import send_mail
-from django.db import transaction
+from django.core.mail import get_connection, send_mail
+from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import translation
 from django.utils.translation import gettext
@@ -15,7 +16,7 @@ from django.utils.translation import gettext
 from core.archive import lock_tournament
 from core.concurrency import Stale, posted_token_matches, snapshot_token
 from core.enquiries import access, service
-from core.enquiries.models import Enquiry
+from core.enquiries.models import Enquiry, EnquiryMessage
 from core.mail.volunteer_texts import full_url
 from core.models import User
 
@@ -26,8 +27,9 @@ SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
 
 def tell_site_admins(enquiry) -> None:
     """One e-mail to each site admin, without the question itself. The sidebar's number carries
-    the news too, so a mail outage does not fail the visitor's request. Test mode
-    (``MAIL_TEST_MODE``) sends nothing."""
+    the news too, so a mail outage does not fail the visitor's request. The visitor waits for
+    these e-mails: they share one connection, and once ``EMAIL_TIMEOUT`` seconds have passed no
+    further one starts. Test mode (``MAIL_TEST_MODE``) sends nothing."""
     if settings.MAIL_TEST_MODE:
         logger.info("Test mode: no notice to the site admins about enquiry %s", enquiry.pk)
         return
@@ -38,11 +40,25 @@ def tell_site_admins(enquiry) -> None:
         f"Read it, answer it or hand it to a tournament: {link}\n"
     )
     admins = User.objects.filter(is_active=True, is_superuser=True).exclude(email="")
-    for email in admins.values_list("email", flat=True):
-        try:
-            send_mail("New question on the contact page", body, None, [email])
-        except SEND_ERRORS as exc:
-            logger.warning("send_mail to %s failed for a contact page question: %s", email, exc)
+    emails = list(admins.values_list("email", flat=True))
+    deadline = time.monotonic() + settings.EMAIL_TIMEOUT
+    mailer = get_connection()
+    try:
+        for number, email in enumerate(emails):
+            if time.monotonic() >= deadline:
+                left = len(emails) - number
+                logger.warning("Out of time: %s site admins got no notice of a question", left)
+                break
+            try:
+                mailer.open()  # does nothing while it is open
+                send_mail(
+                    "New question on the contact page", body, None, [email], connection=mailer
+                )
+            except SEND_ERRORS as exc:
+                logger.warning("send_mail to %s failed for a contact page question: %s", email, exc)
+                mailer.close()
+    finally:
+        mailer.close()
 
 
 def page_token(enquiry) -> str:
@@ -71,22 +87,26 @@ def _footer(enquiry) -> str:
 def answer(pk, author, body: str, posted) -> bool:
     """Send ``body`` to the asker and mark the question done; False when it is gone. The row is
     locked while the e-mail goes out, so of two admins who opened the same page the second gets
-    ``Stale``. Raises one of ``SEND_ERRORS`` when the e-mail was not sent, and keeps nothing.
+    ``Stale``. The answer is written before it is sent, so nothing can refuse it afterwards.
+    Raises one of ``SEND_ERRORS`` when the e-mail was not sent, and keeps nothing.
     Test mode (``MAIL_TEST_MODE``) keeps the answer and delivers nothing, as for a tournament."""
     enquiry = _locked(pk, posted)
     if enquiry is None:
         return False
     body = service.clean_text(body)
+    service.add_reply(enquiry, author, body)
+    enquiry.awaits_staff = False
+    enquiry.status = Enquiry.Status.RESOLVED
+    enquiry.save(update_fields=["awaits_staff", "status", "last_message_at"])
+    # The foreign keys are deferred to the commit. Checking them now also locks the author's
+    # account, so a delete of it waits until the answer is sent and committed.
+    connection.check_constraints([EnquiryMessage._meta.db_table])
     if settings.MAIL_TEST_MODE:
         logger.info("Test mode: no answer mail for enquiry %s", enquiry.pk)
     else:
         send_mail(
             f"Re: {enquiry.subject}", f"{body}\n\n{_footer(enquiry)}\n", None, [enquiry.from_email]
         )
-    service.add_reply(enquiry, author, body)
-    enquiry.awaits_staff = False
-    enquiry.status = Enquiry.Status.RESOLVED
-    enquiry.save(update_fields=["awaits_staff", "status", "last_message_at"])
     return True
 
 

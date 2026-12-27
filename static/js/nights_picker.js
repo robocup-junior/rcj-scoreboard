@@ -28,14 +28,14 @@
   }
 
   function setUp(picker) {
-    var days = picker.querySelectorAll(".nights-day");
     var bars = Array.prototype.slice.call(picker.querySelectorAll(".nights-bar"));
     var said = picker.querySelector(".nights-said");
     var lead = picker.getAttribute("data-lead");
     var asked = keys(picker, "data-asked") || [];
     var final = keys(picker, "data-final");
     var noGap = picker.hasAttribute("data-no-gap");
-    // Bar i is the night between days[i] and days[i + 1].
+    // Each bar stands between the day its night starts on and the next morning. Two nights that
+    // follow each other share the day between them.
     var nights = bars.map(function (bar) {
       return bar.querySelector("input").value;
     });
@@ -44,12 +44,14 @@
       var stays = [];
       nights.forEach(function (night, i) {
         if (picked.indexOf(night) < 0) return;
+        var evening = bars[i].previousElementSibling;
+        var morning = bars[i].nextElementSibling;
         var last = stays[stays.length - 1];
-        if (last && last[1] === i) last[1] = i + 1;
-        else stays.push([i, i + 1]);
+        if (last && last[1] === evening) last[1] = morning;
+        else stays.push([evening, morning]);
       });
       return and(stays.map(function (stay) {
-        return days[stay[0]].getAttribute("data-short") + " – " + days[stay[1]].getAttribute("data-short");
+        return stay[0].getAttribute("data-short") + " – " + stay[1].getAttribute("data-short");
       }));
     }
 

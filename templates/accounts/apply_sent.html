@@ -14,12 +14,10 @@
     The link works for {{ days }} days; after that we delete what you filled in.
   {% endblocktranslate %}
 </p>
-{% if new_accounts_busy %}
 <p class="mb-0 mt-2" style="color:var(--ink-2)">
   {% blocktranslate trimmed %}
-    Too many sign-in requests right now, so no link can be sent to an address that has no
-    account yet. If you do not receive one, try again later.
+    Each hour we can send only a limited number of links to addresses that have no account yet.
+    If you do not receive one, try again later.
   {% endblocktranslate %}
 </p>
-{% endif %}
 {% endblock %}

@@ -4,6 +4,7 @@ from django.utils.translation import gettext_lazy as _
 
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.people.checklist import step_label
+from core.scopes import tournaments_visible_to
 
 ANSWERED = _("Answered")
 WAITING_FOR_ANSWER = _("Waiting for an answer")
@@ -18,10 +19,22 @@ TOPICS = {
 }
 
 
+def _may_be_named(user, enquiries) -> set[int]:
+    """The tournaments of ``enquiries`` that ``user`` sees or has a volunteer record in, also a
+    declined one. A site admin may hand a question to a private tournament its asker does not
+    know."""
+    ids = {enquiry.tournament_id for enquiry in enquiries} - {None}
+    if not ids:
+        return set()
+    seen = tournaments_visible_to(user).filter(pk__in=ids).values_list("pk", flat=True)
+    applied = user.person_records.filter(tournament__in=ids).values_list("tournament", flat=True)
+    return {*seen, *applied}
+
+
 def earlier_questions(user, tournament=None) -> list[dict]:
     """What ``user`` asked (in ``tournament``, else everywhere), newest first, each with what
     the staff answered and whether it ``waits`` for an answer. Staff notes are never part of
-    it."""
+    it. ``tournament`` is None too when ``user`` may not know which one has the question."""
     asked = (
         Enquiry.objects.filter(asker=user)
         .select_related("tournament")
@@ -30,6 +43,9 @@ def earlier_questions(user, tournament=None) -> list[dict]:
     )
     if tournament is not None:
         asked = asked.filter(tournament=tournament)
+        named = {tournament.pk}
+    else:
+        named = _may_be_named(user, asked)
     rows = []
     for enquiry in asked:
         thread = [m for m in enquiry.messages.all() if m.kind != EnquiryMessage.Kind.NOTE]
@@ -38,6 +54,7 @@ def earlier_questions(user, tournament=None) -> list[dict]:
         rows.append(
             {
                 "enquiry": enquiry,
+                "tournament": enquiry.tournament if enquiry.tournament_id in named else None,
                 "about": about,
                 "topic": about or TOPICS.get(enquiry.category, TOPICS[Enquiry.Category.GENERAL]),
                 "question": thread[0].body if thread else "",

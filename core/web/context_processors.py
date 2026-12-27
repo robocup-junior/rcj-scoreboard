@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, Exists, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
@@ -295,7 +295,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
     # One query for the caller's membership, how volunteers apply and how they are approved, who
-    # sends the visa letters, and whether anything is on site.
+    # sends the visa letters and whether one is stored, and whether anything is on site.
     (
         tournament_id,
         membership_role,
@@ -303,6 +303,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         approval_mode,
         accommodation,
         letters_by,
+        letters_left,
         *on_site,
     ) = (
         Tournament.objects.filter(slug=slug)
@@ -311,7 +312,8 @@ def _tournament_context(user, slug, is_region_admin, request, match):
                 TournamentMembership.objects.filter(user=user, tournament=OuterRef("pk")).values(
                     "role"
                 )[:1]
-            )
+            ),
+            letters_left=Exists(VisaLetter.objects.filter(person__tournament=OuterRef("pk"))),
         )
         .values_list(
             "pk",
@@ -320,12 +322,13 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "approval_mode",
             "accommodation_enabled",
             "visa_letters_by",
+            "letters_left",
             "checkin_enabled",
             "vouchers_enabled",
             "asks_dietary",
         )
         .first()
-    ) or (None,) * 6
+    ) or (None,) * 7
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -396,7 +399,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     ):
         if letters_by == VisaLettersBy.ORGANIZERS:
             letters_to_send = to_send_count(slug)
-        elif VisaLetter.objects.filter(person__tournament=tournament_id).exists():
+        elif letters_left:
             letters_to_send = 0  # letters from before the change to Cvent, to remove
     ctx = {
         "nav_tournament_leagues": leagues,

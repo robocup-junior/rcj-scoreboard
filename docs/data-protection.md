@@ -47,8 +47,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   so a poster re-uploaded ten times takes ten times its size in storage (a file question may allow
   500 MB per file), until the tournament's data is deleted. Plan the volume for it.
 - **An application sent without signing in waits for its address (#849).** The answers and the
-  e-mail address are kept until somebody opens the mailed link, for 3 days at most. Organizers
-  cannot see them. Opening the link creates the account if there is none and sends
+  e-mail address are kept until the mailed link sends the application, for 3 days at most. If the
+  application cannot be sent yet, the link keeps working until then. Organizers cannot see them:
+  the log entries are site entries, on no tournament's Activity page, and the Archive page does
+  not count them. Opening the link creates the account if there is none and sends
   the application. It signs in only where a sign-in link would: in the browser that sent the form,
   within an hour, and only until the person signs in another way. Otherwise the person signs in
   first. The regular notifications command deletes what was not confirmed. No page says
@@ -241,7 +243,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     data". Other enquiries stay until the tournament is deleted. Questions without a tournament are not deleted
     automatically; a site admin deletes them.
   - *Audit log:* the log masks the sender's name, address and subject in field changes. It
-    never records message text. Entries show the subject as their label. Deleting an enquiry
+    never records message text. Entries about an e-mail show its subject as their label. Those
+    about a question from the contact page show only its number, because that page asks for no
+    subject and the enquiry shows the start of the message instead. Deleting an enquiry
     replaces that label with "[redacted]" on all its entries, whatever the site switch says.
     With it off, archiving deletes no enquiry, so their labels stay as they were.
     A question without a tournament writes no entry: not when it is sent, answered or deleted.
@@ -395,7 +399,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
   - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking
     someone registered sends them the text "Registered in Cvent" at once. The case is a record
-    of the tournament: archiving keeps it. It is deleted with the application.
+    of the tournament: archiving keeps it. It is deleted with the application. It also keeps
+    whether a file sent to Cvent said that they asked for a visa letter; the audit log masks that.
   - *The symposium answer* is shown to the same people and grants nothing. It is masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.
@@ -414,12 +419,16 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Visa letters** ([#851](https://github.com/robocup-junior/rcj-scoreboard/issues/851)). Where a
   tournament's organizers send the visa letters, they upload one PDF (at most 10 MB) for each
   accepted volunteer who asked. Such a letter can hold passport details.
-  - *Who sees it:* the volunteer, and whoever manages all volunteers. An access-checked view serves
-    the file, never a public media URL. The e-mail to the volunteer links to their volunteer page and
-    does not carry the letter.
+  - *Who sees it:* the volunteer, with the account the letter was sent to, and whoever manages all
+    volunteers. The letter's record keeps that account. When the volunteer is linked to another
+    account later, neither account opens the letter until the organizers upload it again. Uploading
+    a letter for a volunteer without an account links the account of their address, and creates it
+    if there is none. An access-checked view serves the file, never a public media URL. The e-mail
+    to the volunteer links to their volunteer page and does not carry the letter.
   - *Deleted:* when the organizers replace or remove it, when the application is retracted or
     deleted, and at the archive for everyone, "Retain my data" or not (with the site switch on, see
-    2026-12-17).
+    2026-12-17). Deleting the volunteer's account keeps the letter, without its link to the account;
+    then only those who manage all volunteers open it.
   - *Audit log:* the file and its name are masked.
   - Where Cvent sends the letters, the Cvent file says who asked, and the scoreboard holds none.
 

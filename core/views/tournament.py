@@ -90,9 +90,10 @@ from core.web.crud import (
     FormPageMixin,
     UniqueRaceMixin,
 )
-from core.web.current_things import application_state, current_applications, volunteer_page_url
+from core.web.current_things import application_state, volunteer_page_url
 from core.web.landing import (
     interview_todo_lines,
+    is_over,
     landing_url,
     review_todo_lines,
     team_cards,
@@ -241,18 +242,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
-                ctx["my_application"] = next(
-                    (
-                        {
-                            "url": volunteer_page_url(self.tournament),
-                            "state": application_state(person),
-                            "waiting": person.status != Person.Status.APPROVED,
-                        }
-                        for person in current_applications(user)
-                        if person.tournament_id == self.tournament.pk
-                    ),
-                    None,
-                )
+                ctx["my_application"] = self._my_application()
         ctx["todo_panel"], ctx["todo_filter"] = (
             self._todo_panel() if self.has_staff_role or not public_view else (None, None)
         )
@@ -372,10 +362,19 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         tasks["teams"] = list(
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
-        tasks["pending_request"] = user.person_records.filter(
-            tournament=tournament, status__in=UNDECIDED
-        ).first()
         return tasks
+
+    def _my_application(self) -> dict | None:
+        """The caller's state as a volunteer here, also when an organizer added them by hand;
+        None without one, once declined, or when the tournament is over."""
+        person = self.tournament.people.filter(user=self.request.user).first()
+        if person is None or person.status == Person.Status.DECLINED or is_over(self.tournament):
+            return None
+        return {
+            "url": volunteer_page_url(self.tournament),
+            "state": application_state(person),
+            "waiting": person.status != Person.Status.APPROVED,
+        }
 
     def _todo_panel(self):
         """Every league's to-dos in one list: what is left, what is done and what was dismissed

@@ -5,7 +5,7 @@ from django.db import transaction
 
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import send_now
-from core.people.accommodation import Refused, State, _bed_mail, _decide
+from core.people.accommodation import Refused, State, bed_mail, decide
 from core.people.accommodation_models import AccommodationRequest
 
 #: What can go on the waiting list: a request nobody decided, or that one side confirmed.
@@ -21,5 +21,5 @@ def waitlist(request, *, side, by) -> bool:
         if request.state not in LISTABLE:
             state = request.get_state_display()
             raise Refused(f"This request cannot go on the waiting list. Its state is: {state}.")
-        _decide(request, State.WAITLISTED, side=side, by=by, note="")
-    return send_now(_bed_mail(request, MailTemplate.Purpose.BED_WAITLISTED))
+        decide(request, State.WAITLISTED, side=side, by=by)
+    return send_now(bed_mail(request, MailTemplate.Purpose.BED_WAITLISTED))

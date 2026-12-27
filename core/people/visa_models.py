@@ -10,6 +10,7 @@ Lives beside ``core.models`` (which imports it, so Django registers the model un
 
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -32,10 +33,18 @@ def visa_letter_path(instance, filename):
 
 class VisaLetter(models.Model):
     """The visa invitation letter the organizers uploaded for one volunteer. Replacing it makes a
-    new row, so the old file goes with the old row."""
+    new row, so the old file goes with the old row. It belongs to the account it was sent to: a
+    volunteer whose account is changed later does not open it."""
 
     person = models.OneToOneField(
         "core.Person", on_delete=models.CASCADE, related_name="visa_letter_file"
+    )
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="+",
+        help_text="The volunteer's account at the upload; empty once that account is deleted.",
     )
     file = models.FileField(upload_to=visa_letter_path, max_length=255)
     original_name = models.CharField(max_length=255)

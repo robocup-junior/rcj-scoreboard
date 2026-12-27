@@ -260,8 +260,9 @@ audit_register(
     tournament="tournament",
     mask_fields=["from_name", "from_email", "subject"],
     mask_callable="core.activity.audit.redact_for_audit",
-    mask_label_on_delete=True,  # the label is the subject (#692)
+    mask_label_on_delete=True,  # the label of an e-mail is its subject (#692)
     unscoped_rows=True,  # a question to the site admins has no tournament
+    may_join_tournament=True,  # until they hand it to one
 )
 audit_register(
     EnquiryMessage,
@@ -350,9 +351,9 @@ audit_register(ApprovalGroup, tournament="tournament")
 audit_register(FormText, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
-audit_register(
+# Site-scoped although it has a tournament: organizers must not see one before it is confirmed.
+audit_register_site(
     UnconfirmedApplication,
-    tournament="tournament",
     exclude_fields=["data", "token_hash"],
     mask_fields=["email"],
     mask_callable="core.activity.audit.redact_for_audit",
@@ -366,7 +367,13 @@ audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
 audit_register(Checkin, tournament="person__tournament")
 audit_register(VoucherIssue, tournament="person__tournament")
 # Cvent system registration: a tournament record of the person (who sent and registered them).
-audit_register(RegistrationCase, tournament="person__tournament")
+# Whether Cvent heard that they asked for a visa letter is masked, as their answer is.
+audit_register(
+    RegistrationCase,
+    tournament="person__tournament",
+    mask_fields=["letter_passed_on"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # Accommodation: a block is tournament setup. A request and its proof of travel are personal,
 # masked like a volunteer's other details: the entry says who decided and which nights were
 # asked and confirmed (the beds are counted by night), never the notes or the ticket.

@@ -239,7 +239,6 @@ TAGS: dict[str, Tags] = {
     "core.ApplicationDecision": _none(SETUP, "a decision on one application"),
     "core.PersonComment": _none(SETUP, "a comment on one application"),
     "core.ApplicationDraft": _none(SETUP, "a partly filled application"),
-    "core.UnconfirmedApplication": _none(SETUP, "an application whose address is not confirmed"),
     "core.ApprovalGroup": _none(ACCESS, "an approver or junior execs group is tournament-wide"),
     "core.ApprovalGroupMember": _none(ACCESS, "a member of an approver or junior execs group"),
     "core.FormText": _none(SETUP, "a text of the volunteer form is for the whole tournament"),

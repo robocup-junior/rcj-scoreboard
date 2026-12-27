@@ -104,6 +104,7 @@
   }
   document.addEventListener("input", note);
   document.addEventListener("change", note);
+  document.addEventListener("picklist:change", note); // Clear changes the ticks without a "change"
   // The ranked picker's buttons fill its fields without an event.
   document.addEventListener("click", function (e) { if (e.target.closest(".ranker-item button")) note(e); });
   document.addEventListener("submit", function (e) {

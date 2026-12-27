@@ -14,6 +14,7 @@ from core.people.applications import record_application
 from core.people.profile import VolunteerProfile
 from core.tests.factories import (
     PastTournamentFactory,
+    PersonFactory,
     RoleFactory,
     UserFactory,
     make_applicant,
@@ -106,17 +107,51 @@ def test_an_approved_volunteer_can_empty_the_list(public_tournament):
     user, role = UserFactory(), RoleFactory(tournament=public_tournament)
     entries = [past_entry(LISTED, 2023)]
     person = make_applicant(
-        tournament=public_tournament, user=user, status="approved", past_tournaments=entries
+        tournament=public_tournament,
+        user=user,
+        status="approved",
+        past_tournaments=entries,
+        region="austria",
     )
-    # A join link's form starts from the list, so sending it untouched keeps it.
+    # A join link's form starts from what is stored, so sending it untouched keeps it.
     link = JoinLink.create_for(public_tournament, label="Volunteers")
     page = signed_in(user).get(reverse("core:join_code", args=[link.code]))
     assert page.context["form"].initial["past_tournaments"] == entries
+    assert page.context["form"]["region"].value() == "austria"
     names = {"first_name": person.first_name, "last_name": person.last_name}
     answers = {"past_tournaments": []}
     record_application(public_tournament, user, **names, wishes=[role], details=answers)
     person.refresh_from_db()
     assert person.past_tournaments == []
+
+
+def test_the_form_of_somebody_added_by_hand_starts_from_what_is_stored(public_tournament):
+    """An accepted volunteer's empty answer clears what is stored, so the form has to show it."""
+    public_tournament.asks_dietary = True
+    public_tournament.save()
+    user, entries = UserFactory(), [past_entry(LISTED, 2023)]
+    person = PersonFactory(
+        tournament=public_tournament,
+        user=None,
+        email=user.email,
+        past_tournaments=entries,
+        dietary=["vegan"],
+        travelling_with_team=True,
+        team_name="Sample Bots",
+    )
+    of_profile = [past_entry("RoboCup Elsewhere", 2022, "participant")]
+    VolunteerProfile.objects.create(user=user, past_tournaments=of_profile)
+
+    def shown(name):
+        page = signed_in(user).get(volunteer_url(public_tournament))
+        return page.context["form"][name].value()
+
+    assert shown("past_tournaments") == entries
+    assert shown("dietary") == ["vegan"]
+    assert shown("travelling_with_team") is True and shown("team_name") == "Sample Bots"
+    person.past_tournaments = []
+    person.save()
+    assert shown("past_tournaments") == of_profile  # nothing stored that the profile replaces
 
 
 def test_site_admins_keep_the_list(admin_client, client):
@@ -126,7 +161,7 @@ def test_site_admins_keep_the_list(admin_client, client):
     )
     past = PastTournament.objects.get(name="Sample Cup")
     twice = admin_client.post(
-        reverse("core:past_tournament_create"), {"name": "Sample Cup", "year": "2024"}
+        reverse("core:past_tournament_create"), {"name": "SAMPLE cup", "year": "2024"}
     )
     assert twice.context["form"].errors
     edit = reverse("core:past_tournament_edit", args=[past.pk])
@@ -143,3 +178,13 @@ def test_the_migration_fills_the_list_with_plausible_years():
     assert len(migration.PAST) == len(set(migration.PAST)) == PastTournament.objects.count()
     assert all(str(year) in name for year, name in migration.PAST)
     assert apps.get_model("core", "PastTournament") is PastTournament
+
+
+def test_the_migration_merges_ticks_that_differ_only_in_case():
+    migration = import_module("core.migrations.0028_profile_and_past_tournaments")
+    ticked = [("Cup", 2019), ("CUP", 2019), ("Cup", 2020), ("Alpha", 2019)]
+    assert migration.as_answer(ticked) == [
+        past_entry("Cup", 2020),
+        past_entry("Alpha", 2019),
+        past_entry("Cup", 2019),
+    ]

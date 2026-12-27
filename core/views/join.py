@@ -92,7 +92,7 @@ def join_link_context(request, link) -> dict:
     return {
         "link": link,
         "url": url,
-        "entry_url": request.build_absolute_uri(reverse("core:join")),
+        "entry_url": request.build_absolute_uri(f"{reverse('core:volunteer_list')}#join"),
         "code": link.code,
         "qr_svg": qr_svg(url, title=f"QR code for the join link {link.label}"),
         "roles": link_role_labels(link),
@@ -103,6 +103,21 @@ def join_links(request, tournament) -> list[dict]:
     """Every join link of the tournament, on or off, as template contexts."""
     links = tournament.join_links.prefetch_related("roles")
     return [join_link_context(request, link) for link in links]
+
+
+def stored_answers(person) -> dict:
+    """The answers ``person``'s application form starts from, empty ones left out: sent empty,
+    they clear what is stored (``CLEARED_WHEN_EMPTY``). The team and the Cvent boxes too: an
+    accepted volunteer's unticked box is saved as no."""
+    names = (
+        *DIETARY_FIELDS,
+        *REGISTRATION_FIELDS,
+        *TRAVEL_FIELDS,
+        *TRAVEL_TIMES,
+        "past_tournaments",
+    )
+    answers = {name: getattr(person, name) for name in names}
+    return {name: value for name, value in answers.items() if value not in (None, "", [])}
 
 
 class JoinCodeForm(forms.Form):
@@ -266,13 +281,7 @@ class JoinView(FormView):
             # their last tournament.
             initial.update(self.profile, **earlier_answers(user, self.tournament))
         else:
-            # An empty dietary section is stored as a clearing, so the form starts from the answers.
-            # So do the note about the days and the team, and the past tournaments. The Cvent
-            # boxes start as stored, so an untouched box keeps its answer: an accepted
-            # volunteer's unticked box is saved as no.
-            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS, *TRAVEL_FIELDS, *TRAVEL_TIMES)
-            initial.update({name: getattr(person, name) for name in stored})
-            initial["past_tournaments"] = person.past_tournaments
+            initial.update(stored_answers(person), region=person.region)
         return initial
 
     def get_form_kwargs(self):
@@ -300,13 +309,13 @@ class JoinView(FormView):
 
     def form_valid(self, form):
         user, link, tournament = self.request.user, self.link, self.tournament
-        if not user.is_authenticated:
-            held = hold_for_confirmation(self.request, form, tournament, join_link=link)
-            return held or self.form_invalid(form)
         data = form.cleaned_data
         can = list(data.get("leagues", []))
         wanted = list(data.get("wanted_leagues", []))
         try:
+            if not user.is_authenticated:
+                held = hold_for_confirmation(self.request, form, tournament, join_link=link)
+                return held or self.form_invalid(form)
             with transaction.atomic():
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
