@@ -107,7 +107,10 @@
   // The ranked picker's buttons fill its fields without an event.
   document.addEventListener("click", function (e) { if (e.target.closest(".ranker-item button")) note(e); });
   document.addEventListener("submit", function (e) {
-    if (!entered || !e.target.matches("[data-language-form]")) return;
+    if (!e.target.matches("[data-language-form]")) return;
+    // A filter changes the address without a new page: come back to what is shown now.
+    e.target.elements.next.value = location.pathname + location.search;
+    if (!entered) return;
     if (!window.confirm(gettext("Switch the language? What you entered on this page and did not save is lost."))) {
       e.preventDefault();
     }

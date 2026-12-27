@@ -42,7 +42,7 @@ def _problem(level: str, code: str, message: str, tiles: list[tuple]):
     return MapProblem(level, code, message, tile=keys[0] if keys else "", tiles=keys)
 
 
-def _name(spot) -> str:
+def tile_label(spot) -> str:
     x, y, z = spot  # counted from 1, column first, as the Checks card names tiles
     if not z:
         return f"({x + 1}, {y + 1})"
@@ -50,7 +50,7 @@ def _name(spot) -> str:
 
 
 def _names(spots: list[tuple]) -> str:
-    shown = ", ".join(_name(s) for s in spots[:SHOWN])
+    shown = ", ".join(tile_label(s) for s in spots[:SHOWN])
     return shown + (", …" if len(spots) > SHOWN else "")
 
 
@@ -81,7 +81,7 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
                 _(
                     "The line does not leave the start tile %(tile)s: its tile has no line from any side that leads to a tile."
                 )
-                % {"tile": _name(last[0])},
+                % {"tile": tile_label(last[0])},
                 last,
             )
         )
@@ -93,7 +93,7 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
                 _(
                     "The route loops without ending: after tile %(tile)s it drives the same way over a tile again."
                 )
-                % {"tile": _name(last[0])},
+                % {"tile": tile_label(last[0])},
                 list(dict.fromkeys(tuple(p["tile"]) for p in passages)),
             )
         )
@@ -105,7 +105,7 @@ def line_path_problems(doc: dict, designs: dict | None = None) -> list:
                 _(
                     "The line is left at tile %(tile)s: it leads to no tile, or to one whose line does not join it."
                 )
-                % {"tile": _name(last[0])},
+                % {"tile": tile_label(last[0])},
                 last,
             )
         )
@@ -217,7 +217,7 @@ def _zone_problems(doc: dict, passages: list[dict]) -> list:
                     _(
                         "The evacuation zone is not closed: its walls leave a gap besides its entrance and exit, so the zone reaches tile %(tile)s (it must stay outside)."
                     )
-                    % {"tile": _name(leaks[0])},
+                    % {"tile": tile_label(leaks[0])},
                     leaks,
                 )
             )
@@ -280,7 +280,7 @@ def _mismatched(doc: dict, designs: dict | None) -> list:
             _(
                 "The tiles %(one)s and %(other)s don't meet: their lines leave the edge they share at different places."
             )
-            % {"one": _name(a), "other": _name(b)},
+            % {"one": tile_label(a), "other": tile_label(b)},
             [a, b],
         )
         for a, b, _side in mismatched_pairs(doc, designs)
@@ -308,7 +308,7 @@ def _dead_ends(passages: list[dict]) -> list:
                     _(
                         "The dead end at tile %(tile)s has no way out: turning round leads back onto a stretch that ends."
                     )
-                    % {"tile": _name(spot)},
+                    % {"tile": tile_label(spot)},
                     [spot],
                 )
             )
@@ -435,7 +435,9 @@ def maze_path_problems(doc: dict, rule_set_layout=None, *, graph=None) -> list:
             level = TODO
             message = _("No way back to the start from tile %(tile)s.")
         found.append(
-            _problem(level, "no-way-back", message % {"tile": _name(farthest)}, [farthest, *stuck])
+            _problem(
+                level, "no-way-back", message % {"tile": tile_label(farthest)}, [farthest, *stuck]
+            )
         )
     return found
 
