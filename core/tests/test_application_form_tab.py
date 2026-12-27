@@ -9,10 +9,16 @@ from django.urls import reverse
 from django.utils.translation import trans_real
 
 from core.forms.join import VolunteerForm, wish_choices
-from core.models import FormText, JoinLink
+from core.forms.volunteer_form_settings import VolunteerFormSettingsForm
+from core.models import FormText, JoinLink, PendingToast, Person, Tournament
 from core.people.join_links import ensure_default_join_links
 from core.tests.factories import LeagueFactory, RoleFactory, UserFactory, make_applicant
-from core.tests.volunteer_form_helpers import clear_cache, volunteer, volunteer_url  # noqa: F401
+from core.tests.volunteer_form_helpers import (
+    clear_cache,  # noqa: F401
+    sent,
+    volunteer,  # noqa: F401
+    volunteer_url,
+)
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory
 from tests.helpers import make_caller, roles, shown_form_settings
 
@@ -53,6 +59,10 @@ def _rows(organizer, tour):
 
 
 def test_every_listed_text_replaces_what_the_form_shows(organizer, tour):
+    """Two things stay right beside own texts: the times name their zone, and the bed request
+    names the card of the days by its title."""
+    tour.accommodation_enabled = True
+    tour.save()
     rows = _rows(organizer, tour)
     assert len({row.key for row in rows}) == len(rows) > 10
     for i, row in enumerate(rows):
@@ -60,6 +70,8 @@ def test_every_listed_text_replaces_what_the_form_shows(organizer, tour):
     page = html.unescape(organizer.get(_url("applications_form_preview", tour)).content.decode())
     missing = [row.key for i, row in enumerate(rows) if f"Marker{i}x" not in page]
     assert missing == []
+    assert page.count(f"Time zone: {tour.timezone}.") == 2
+    assert "When you can help" not in page
 
 
 def test_the_preview_has_no_form_and_only_our_own_pages_may_frame_it(organizer, tour):
@@ -72,6 +84,20 @@ def test_the_preview_has_no_form_and_only_our_own_pages_may_frame_it(organizer, 
     assert '<html lang="de"' in german.content.decode()
     unknown = organizer.get(_url("applications_form_preview", tour) + "?language=xx")
     assert '<html lang="en"' in unknown.content.decode()
+
+
+def test_the_preview_leaves_waiting_messages_for_the_next_page(organizer, tour):
+    _save_text(organizer, tour, "introduction", text="Welcome")
+    user = UserFactory._meta.model.objects.get(pk=organizer.session["_auth_user_id"])
+    PendingToast.objects.create(recipient=user, level="info", text="A toast for you")
+    session = organizer.session
+    session["publish_reminder"] = [{"codes": ["SO-7"], "url": ""}]
+    session.save()
+    waiting = ("Saved the text.", "A toast for you", "Match SO-7 is cancelled")
+    preview = organizer.get(_url("applications_form_preview", tour)).content.decode()
+    assert [text for text in waiting if text in preview] == []
+    page = organizer.get(_url("applications_form", tour)).content.decode()
+    assert [text for text in waiting if text not in page] == []
 
 
 def test_an_introduction_is_shown_to_someone_new_in_their_language(
@@ -226,6 +252,7 @@ def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
 ):
     runner = tour.roles.get(name="Runner")
     keeper = tour.roles.get(name="Timekeeper")
+    assert client.post(volunteer_url(tour), sent(runner)).status_code == 302
     offered = shown_form_settings(organizer.get(_url("applications_form", tour)))
     left = [pk for pk in offered["offered_roles"] if str(pk) != str(runner.pk)]
     url = _url("applications_form_settings", tour)
@@ -233,18 +260,45 @@ def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
     runner.refresh_from_db()
     keeper.refresh_from_db()
     assert (runner.on_volunteer_form, keeper.on_volunteer_form) == (False, True)
-    page = client.get(volunteer_url(tour))
+    page = Client().get(volunteer_url(tour))
     names = re.sub(r"\s+", " ", str(page.context["form"]["wish_roles"]))
     assert "Timekeeper" in names and "Runner" not in names
 
+    token = client.get(volunteer_url(tour)).context["form"]["token"].value()
+    again = sent(runner, application_note="Changed", token=token)
+    assert client.post(volunteer_url(tour), again).status_code == 302
+    person = Person.objects.get(tournament=tour, user=volunteer)
+    assert person.application_note == "Changed"
+    assert [wish["role_name"] for wish in person.preferred_roles] == ["Runner"]
+
+    # At least one role stays offered. The refused page keeps the draft and its token.
     fresh = shown_form_settings(organizer.get(_url("applications_form", tour)))
-    organizer.post(url, {**fresh, "offered_roles": []})
+    draft = {**fresh, "availability_days_before": "3", "offered_roles": []}
+    refused = organizer.post(url, draft)
+    assert refused.status_code == 400
+    form = refused.context["settings_form"]
+    assert list(form.errors) == ["offered_roles"]
+    assert form["availability_days_before"].value() == "3"
+    assert form["token"].value() == fresh["token"]
+    assert f'name="next" value="{url}"' not in refused.content.decode()  # it only takes posts
     keeper.refresh_from_db()
-    assert keeper.on_volunteer_form  # at least one role stays offered
+    tour.refresh_from_db()
+    assert keeper.on_volunteer_form and tour.availability_days_before != 3
 
     # The page loaded before the first save is refused.
     refused = organizer.post(url, offered)
     assert refused.status_code == 409
+
+
+def test_a_role_unticked_while_the_settings_page_is_built_is_not_ticked_again(tour):
+    form = VolunteerFormSettingsForm(instance=tour)
+    ticks = form["offered_roles"].value()
+    runner = tour.roles.get(name="Runner")
+    runner.on_volunteer_form = False
+    runner.save()
+    shown = {name: form[name].value() for name in form.fields}  # reads the token only now
+    assert runner.pk in ticks and shown["offered_roles"] == ticks
+    assert VolunteerFormSettingsForm(shown, instance=Tournament.objects.get(pk=tour.pk)).stale
 
 
 def test_the_form_offers_every_role_once_the_last_ticked_one_is_deleted(organizer, tour):

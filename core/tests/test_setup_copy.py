@@ -197,6 +197,11 @@ def test_the_setup_is_copied_and_remapped(source):
         leagues=both,
     )
     source.form_texts.create(key="introduction", text="Read this first.")
+    # A built-in role and an own one that the source took off its volunteer form.
+    judge = source.roles.get(permission="rescue.judge")
+    judge.on_volunteer_form = False
+    judge.save()
+    source.roles.create(name="Runner", on_volunteer_form=False)
     MailTemplate.objects.create(
         tournament=source,
         name="Reminder",
@@ -314,6 +319,8 @@ def test_the_setup_is_copied_and_remapped(source):
     assert {t.purpose: t.subject for t in copied_mail} == {"handin_reminder": "Reminder"}
     assert "1 message text" in report.summary()
     assert target.form_texts.get().text == "Read this first."
+    unticked = target.roles.filter(on_volunteer_form=False)
+    assert set(unticked.values_list("name", flat=True)) == {judge.name, "Runner"}
     notice = current_notice(target)
     assert (notice.tournament, notice.body) == (target, "Latest words.")
     assert "1 privacy notice" in report.summary()
