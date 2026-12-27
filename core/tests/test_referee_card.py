@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from core.forms.join import VolunteerForm, wish_label
 from core.models import VolunteerEvent
+from core.people import names
 from core.people.applications import role_wish
 from core.people.approval import make_referee
 from core.people.default_roles import in_role_order
@@ -143,6 +144,8 @@ def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
     assert "Soccer: Referee" in labels and "Rescue: Judge" in labels
     assert not any("·" in label for label in labels)
     assert wish_label(desk) == "Desk" and wish_label(role) == "Soccer: Referee"
+    monkeypatch.setitem(names._BUILT_IN, role.name, "Schiedsrichter (Soccer)")
+    assert wish_label(role) == "Schiedsrichter (Soccer)"
     # (A join link that enlists referees always shows the card: test_volunteer_accounts_e1.)
     # A custom general role named before "Referee" does not come between it and Soccer's.
     RoleFactory(tournament=public_tournament, name="Aardvark")

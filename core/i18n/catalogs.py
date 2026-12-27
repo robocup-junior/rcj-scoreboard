@@ -155,7 +155,12 @@ def folder(language, root=None) -> Path:
 
 
 def load(path: Path) -> polib.POFile:
-    return polib.pofile(str(path), wrapwidth=98)
+    catalog = polib.pofile(str(path), wrapwidth=98)
+    for entry in catalog:
+        if entry.msgid_plural:  # a form the file leaves out is a missing one
+            for n in range(_plural_count(catalog)):
+                entry.msgstr_plural.setdefault(n, "")
+    return catalog
 
 
 def _new_file(language) -> polib.POFile:
@@ -294,7 +299,7 @@ def lost_placeholders(entry) -> bool:
         return parts(entry.msgstr) != parts(entry.msgid)
     # The form for one may leave the number out, as in "One night".
     allowed = [parts(entry.msgid), parts(entry.msgid_plural)]
-    forms = [parts(entry.msgstr_plural[n]) for n in sorted(entry.msgstr_plural)]
+    forms = [parts(form) for form in forms_of(entry)]
     return any(form not in allowed for form in forms) or forms[-1] != allowed[1]
 
 
@@ -390,7 +395,7 @@ def _review(entry, text):
 
 def shown(entry) -> bool:
     """Whether visitors see this translation; otherwise they read the English text."""
-    if entry.obsolete or entry.fuzzy or not is_translated(entry):
+    if entry.obsolete or entry.fuzzy or not is_translated(entry) or lost_placeholders(entry):
         return False
     return not (entry.msgctxt == CONSENT and is_agent_made(entry))
 
