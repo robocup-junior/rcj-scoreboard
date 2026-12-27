@@ -91,7 +91,7 @@ def _card(setup, **extra):
 
 @pytest.mark.sweep
 def test_the_form_shows_the_card_and_the_referee_role_is_a_soccer_role(
-    client, client_for, volunteer, public_tournament, setup
+    client, client_for, volunteer, public_tournament, setup, monkeypatch
 ):
     """One page load covers the card, its order among the cards, the role lists and the wish
     labels, which all come from the same form."""
