@@ -7,6 +7,7 @@
 - **Fields** Add fields also takes a list of full names, one per line, and names each field as typed.
 
 ### Changed
+- **Leagues** The catalogue offers Soccer SuperTeam Vision and Soccer SuperTeam Infrared in place of one Soccer SuperTeam.
 - **Fixtures** In the pairings preview, a ⇄ button swaps home and away of a match, and you can drag one team onto another to swap them.
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
 
