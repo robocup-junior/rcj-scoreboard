@@ -111,6 +111,21 @@ def test_a_second_click_on_send_leaves_one_application_without_a_change(
     assert Person.objects.get(tournament=tour).application_changed_at is None
 
 
+def test_a_page_from_before_a_withdrawal_on_your_data_does_not_undo_it(
+    client, volunteer, tour, runner
+):
+    _change(client, tour, runner, retain_data="on")
+    token = client.get(volunteer_url(tour)).context["form"]["token"].value()
+    client.post(_url(tour, "volunteer_data"), {})
+    assert Person.objects.get().retain_data_at is None
+
+    stale = client.post(
+        volunteer_url(tour), sent(runner, token=token, retain_data="on", tshirt_size="l")
+    )
+    assert stale.status_code == 409
+    assert Person.objects.get().retain_data_at is None
+
+
 def test_the_old_addresses_lead_to_their_sections(client, volunteer, tour):
     make_applicant(tournament=tour, user=volunteer, status="approved")
     for section in ("checklist", "accommodation", "retract"):
