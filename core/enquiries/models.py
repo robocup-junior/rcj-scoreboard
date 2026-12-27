@@ -79,7 +79,11 @@ class Enquiry(models.Model):
         indexes = [models.Index(fields=["tournament", "status"])]
 
     def __str__(self) -> str:
-        return self.subject
+        """The label in the audit log. The contact page asks for no subject, so there
+        ``subject`` is the start of the message, which the log never keeps."""
+        if self.source == self.Source.EMAIL:
+            return self.subject
+        return f"Enquiry {self.pk} from the contact page"
 
     @property
     def is_done(self) -> bool:
