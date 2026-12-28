@@ -6,11 +6,15 @@ from dataclasses import dataclass
 
 from django import forms
 from django.conf import settings
-from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
+from django.core.exceptions import ValidationError
 from django.forms.utils import pretty_name
 
-from core.concurrency import FORM_STALE
 from core.i18n import content
+
+LANGUAGE_DROPPED = (
+    "The tournament no longer uses a language you translated into. Copy your translation from "
+    "this page if you still need it, then reload."
+)
 
 
 @dataclass(frozen=True)
@@ -89,8 +93,6 @@ class TranslationsMixin:
         self.fields[name] = field
 
     def clean(self):
-        cleaned = super().clean()
-        # A page from before a language left the tournament's settings: its text would be lost.
         start = self.add_prefix("tr_")
         posted = {key[len(start) :].split("_")[0] for key in self.data if key.startswith(start)}
         dropped = [
@@ -98,12 +100,13 @@ class TranslationsMixin:
             for code, _name in settings.LANGUAGES
             if code in posted and code not in self._languages
         ]
-        if dropped:
-            self.add_error(None, ValidationError(FORM_STALE, code="stale"))
         for language in dropped:  # the page that refuses the save shows what they typed
             for text in self._texts:
                 self._add_translation(language, text)
         self._languages = [*self._languages, *dropped]
+        cleaned = super().clean()
+        if dropped:
+            self.add_error(None, ValidationError(LANGUAGE_DROPPED, code="stale"))
         return cleaned
 
     def merged_translations(self, obj=None) -> dict:
@@ -138,8 +141,7 @@ class TranslationsMixin:
     def translation_errors(self) -> list[str]:
         """What is wrong with the translations, for a view that shows errors as messages."""
         names = dict(settings.LANGUAGES)
-        stale = [FORM_STALE] if self.has_error(NON_FIELD_ERRORS, "stale") else []
-        return stale + [
+        return [
             f"{names[language]}, {text.label}: {error}"
             for language in self._languages
             for text in self._texts
