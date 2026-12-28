@@ -25,6 +25,7 @@ from core.enquiries.forms import NO_TOURNAMENT, ContactForm
 from core.enquiries.models import Enquiry
 from core.enquiries.questions import earlier_questions
 from core.enquiries.service import contact_url
+from core.i18n.choice import ENGLISH
 from core.mixins import OwnRecordVisibleMixin, PublicOrMemberMixin
 from core.models import Tournament
 from core.people.checklist import step_label
@@ -152,7 +153,7 @@ class ContactView(TemplateView):
         user = self.request.user
         tournament = data["tournament"]
         signed_in = user.is_authenticated
-        with translation.override("en"):  # the subject is for the staff
+        with translation.override(ENGLISH):  # the subject is for the staff
             about = self._about(tournament if tournament and tournament.slug == self.slug else None)
         asked = {
             "body": data["message"],

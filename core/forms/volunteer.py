@@ -27,6 +27,7 @@ from core.forms.qualification_fields import QualificationFieldsMixin, initial_va
 from core.forms.spoken import SpokenLanguagesField
 from core.forms.team import PinnedParentUniqueMixin
 from core.forms.translations import TranslationsMixin
+from core.i18n.content import other_languages
 from core.mail.models import MailTemplate
 from core.models import League, Person, Role
 from core.people.accommodation import astray_pks, astray_warnings
@@ -91,9 +92,10 @@ SPORT_HELP = (
 ACCEPTANCE_HELP = (
     "This role's own acceptance e-mail: a person who gets the role receives it instead of the "
     "general text. Written as HTML, with the placeholders of Messages, Templates, such as "
-    "${first_name}, ${role_names} and ${my_page_url}. Its translations are under Messages, "
-    "Templates. Leave subject and text empty to send the general text."
+    "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
+    "general text."
 )
+ACCEPTANCE_TRANSLATIONS_HELP = " Once it is saved, you can translate it under Messages, Templates."
 
 
 class _AcceptanceTextMixin:
@@ -103,6 +105,7 @@ class _AcceptanceTextMixin:
 
     def _add_acceptance_text(self):
         text = self.instance.acceptance_template if self.instance.pk else None
+        translated = other_languages(self.instance.tournament)
         self.fields["acceptance_subject"] = forms.CharField(
             label="Acceptance e-mail: subject",
             required=False,
@@ -114,7 +117,7 @@ class _AcceptanceTextMixin:
             required=False,
             widget=forms.Textarea(attrs={"rows": 6}),
             initial=text.html_body if text else "",
-            help_text=ACCEPTANCE_HELP,
+            help_text=ACCEPTANCE_HELP + (ACCEPTANCE_TRANSLATIONS_HELP if translated else ""),
         )
 
     def token_values(self, obj):

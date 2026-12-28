@@ -72,7 +72,7 @@ def volunteer_link(request, tournament) -> dict | None:
     url = request.build_absolute_uri(
         reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
     )
-    return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer form link")}
+    return {"url": url, "qr_svg": qr_svg(url, title=_("QR code for the volunteer form link"))}
 
 
 class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
