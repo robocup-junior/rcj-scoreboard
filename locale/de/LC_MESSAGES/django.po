@@ -395,6 +395,11 @@ msgstr ""
 "einmal und bestätige ihn."
 
 # agent-translated
+#: core/forms/datetime.py
+msgid "Time zone: %(zone)s."
+msgstr "Zeitzone: %(zone)s."
+
+# agent-translated
 #: core/forms/dietary.py
 msgid "Dietary requirements"
 msgstr "Ernährung"

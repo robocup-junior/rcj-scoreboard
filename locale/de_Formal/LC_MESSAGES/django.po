@@ -397,6 +397,11 @@ msgstr ""
 "noch einmal und bestätigen Sie ihn."
 
 # same-as-parent
+#: core/forms/datetime.py
+msgid "Time zone: %(zone)s."
+msgstr ""
+
+# same-as-parent
 #: core/forms/dietary.py
 msgid "Dietary requirements"
 msgstr ""
