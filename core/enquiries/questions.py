@@ -19,7 +19,7 @@ TOPICS = {
 }
 
 
-def _may_be_named(user, enquiries) -> set[int]:
+def may_be_named(user, enquiries) -> set[int]:
     """The tournaments of ``enquiries`` that ``user`` sees or has a volunteer record in, also a
     declined one. A site admin may hand a question to a private tournament its asker does not
     know."""
@@ -45,7 +45,7 @@ def earlier_questions(user, tournament=None) -> list[dict]:
         asked = asked.filter(tournament=tournament)
         named = {tournament.pk}
     else:
-        named = _may_be_named(user, asked)
+        named = may_be_named(user, asked)
     rows = []
     for enquiry in asked:
         thread = [m for m in enquiry.messages.all() if m.kind != EnquiryMessage.Kind.NOTE]

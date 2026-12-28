@@ -136,11 +136,12 @@ def test_the_form_of_somebody_added_by_hand_starts_from_what_is_stored(public_to
         email=user.email,
         past_tournaments=entries,
         dietary=["vegan"],
+        region="germany",
         travelling_with_team=True,
         team_name="Sample Bots",
     )
     of_profile = [past_entry("RoboCup Elsewhere", 2022, "participant")]
-    VolunteerProfile.objects.create(user=user, past_tournaments=of_profile)
+    VolunteerProfile.objects.create(user=user, past_tournaments=of_profile, region="croatia")
 
     def shown(name):
         page = signed_in(user).get(volunteer_url(public_tournament))
@@ -148,6 +149,7 @@ def test_the_form_of_somebody_added_by_hand_starts_from_what_is_stored(public_to
 
     assert shown("past_tournaments") == entries
     assert shown("dietary") == ["vegan"]
+    assert shown("region") == "germany"
     assert shown("travelling_with_team") is True and shown("team_name") == "Sample Bots"
     person.past_tournaments = []
     person.save()
