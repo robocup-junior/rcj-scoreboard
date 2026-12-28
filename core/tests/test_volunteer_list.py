@@ -7,9 +7,11 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.people.accommodation_models import AccommodationRequest
+from core.people.checklist import checklist
 from core.people.models import Person
 from core.tests.factories import (
     PersonFactory,
+    RefereeFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -215,6 +217,21 @@ def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client, a
     line = html.split("data-my-application")[1].split("</a>")[0]
     assert "You volunteer here: Accepted as" in line
     assert f'href="{_page(tournament)}" data-my-application' in html
+
+
+@pytest.mark.parametrize(
+    ("open_", "referee", "state"),
+    [(True, False, "todo"), (False, False, "closed"), (False, True, "todo")],
+)
+def test_the_size_is_a_thing_to_do_only_while_the_form_can_be_sent(open_, referee, state):
+    tournament = _open("Cup")
+    tournament.tshirts_enabled, tournament.accept_volunteer_requests = True, open_
+    tournament.save()
+    person = make_applicant(tournament=tournament, status="approved", tshirt_size="", referee=False)
+    if referee:
+        RefereeFactory(tournament=tournament, person=person)
+    rows = {row["step"].key: row["state"] for row in checklist(tournament, person.user)}
+    assert rows["tshirt"] == state
 
 
 @pytest.mark.parametrize(("status", "shown"), [("applied", True), ("approved", False)])

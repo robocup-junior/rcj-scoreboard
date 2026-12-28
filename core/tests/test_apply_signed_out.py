@@ -96,13 +96,13 @@ def test_another_browser_signs_in_first_and_sends_after_the_button(
     token = {"token": link.partition("token=")[2]}
     other = Client()
     for page in (other.get(link), other.post(CONFIRM, token)):
-        assert page.status_code == 200 and b"Send my application" not in page.content
+        assert page.status_code == 200 and b'name="token"' not in page.content
     assert not Person.objects.exists() and not get_user(other).is_authenticated
 
     sign_in = other.get(page.context["sign_in_url"])
     other.post(reverse("accounts:login"), {"email": ADA, "next": sign_in.context["next_url"]})
     page = other.get(_mailed_link(), follow=True)
-    assert b"Send my application" in page.content and not Person.objects.exists()
+    assert b'name="token"' in page.content and not Person.objects.exists()
     assert b"signs you in" not in page.content
     # Only what was filled in is sent, whatever the confirmation adds.
     other.post(CONFIRM, {**token, "retain_data": "on", "save_draft": "1"})

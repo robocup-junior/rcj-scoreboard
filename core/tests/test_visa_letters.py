@@ -14,6 +14,7 @@ from django.db import connection
 from django.urls import reverse
 
 from core.activity.audit import REDACTED
+from core.forms.application_rules import ApplicationRulesForm
 from core.mail.models import OutboundEmail
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
@@ -159,6 +160,12 @@ def test_a_letter_the_organizers_send_is_no_matter_of_cvent(tour):
     helped = _asking(tour, registration_support=True)
 
     assert [row.person for row in case_rows(tour)] == [helped]
+
+
+def test_the_setting_is_for_international_tournaments_only(tour):
+    assert "visa_letters_by" in ApplicationRulesForm(instance=tour).fields
+    tour.approval_mode = ApprovalMode.REGULAR
+    assert "visa_letters_by" not in ApplicationRulesForm(instance=tour).fields
 
 
 def test_the_page_is_in_the_sidebar_while_the_organizers_send_or_letters_are_left(organizer, tour):

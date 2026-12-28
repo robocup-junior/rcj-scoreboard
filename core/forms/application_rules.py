@@ -42,6 +42,8 @@ class ApplicationRulesForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.approval_mode != ApprovalMode.INTERNATIONAL:
+            del self.fields["visa_letters_by"]  # only international tournaments ask
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs["class"] = "form-check-input d-block"
