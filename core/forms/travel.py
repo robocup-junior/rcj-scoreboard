@@ -39,10 +39,5 @@ class TravelTimesMixin(forms.Form):
 
 
 def times_initial(person) -> dict:
-    """The answers of ``person`` to show: one they never gave starts as "I don't know yet"."""
-    initial = {}
-    for name in ("arrival", "departure"):
-        at = getattr(person, f"{name}_at", None)
-        initial[f"{name}_at"] = at
-        initial[f"{name}_unknown"] = at is None
-    return initial
+    """The answers of ``person`` to show; one they never gave stays empty."""
+    return {name: getattr(person, name) for name in TRAVEL_TIMES}
