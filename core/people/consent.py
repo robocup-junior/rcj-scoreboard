@@ -74,17 +74,21 @@ BUILT_IN_NOTICE = pgettext_noop(
     "to Cvent, the company whose system RoboCup uses for that. If the organizers upload a visa letter for you here, only you and the people "
     "managing all volunteers can open it, and it is deleted at the archive in any case.\n\n"
     "Questions you ask on the contact page are read by the people who manage volunteers at the "
-    "tournament you pick, or by the administrators of this site if you pick none. They are kept "
+    "tournament you pick. If you pick none, the administrators of this site read them and may pass "
+    "them on to a tournament. They are kept "
     "with the tournament, or without one until an administrator deletes them.\n\n"
     "How long it is kept: until an organizer deletes it, or until the tournament is "
     'archived if you do not tick "Retain my data" below; then your personal details are '
-    "blanked. Your name, the roles you had, the nights and the decision of a bed request and "
-    "your registration for RoboCup stay in the tournament's records. Your proof of travel is "
+    "blanked. These stay in the tournament's records: your name and your roles, what was decided "
+    "and commented about your application, the nights and the decision of a bed request, your "
+    "registration for RoboCup, your matches as a referee, your check-ins and your food vouchers. "
+    "Your proof of travel is "
     "deleted at the archive in any case. You can "
     "ask to retract your application on its page, and you can ask the organizers to correct "
     "or delete your data.\n\n"
     "If you send this form without signing in, it is kept for at most 3 days, until you open the "
-    "link we e-mail you. Opening the link creates an account for your address if there is none.\n\n"
+    "link we e-mail you. Opening the link creates an account for your address if there is none. "
+    'Such an application changes a profile only if "Retain my data" is ticked.\n\n'
     'Your account can keep a profile: it is saved when you send a new application with "Retain my '
     'data" ticked, or save the page "Profile". Once you have one, every new application updates '
     "it. It holds your answers about yourself and the "
