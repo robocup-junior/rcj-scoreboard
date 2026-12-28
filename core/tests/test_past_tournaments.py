@@ -184,14 +184,14 @@ def test_site_admins_keep_the_list(admin_client, client):
 
 
 def test_the_migration_fills_the_list_with_plausible_years():
-    migration = import_module("core.migrations.0028_profile_and_past_tournaments")
+    migration = import_module("core.migrations.0026_profile_and_past_tournaments")
     assert len(migration.PAST) == len(set(migration.PAST)) == PastTournament.objects.count()
     assert all(str(year) in name for year, name in migration.PAST)
     assert apps.get_model("core", "PastTournament") is PastTournament
 
 
 def test_the_migration_merges_ticks_that_differ_only_in_case():
-    migration = import_module("core.migrations.0028_profile_and_past_tournaments")
+    migration = import_module("core.migrations.0026_profile_and_past_tournaments")
     ticked = [("Cup", 2019), ("CUP", 2019), ("Cup", 2020), ("Alpha", 2019)]
     assert migration.as_answer(ticked) == [
         past_entry("Cup", 2020),

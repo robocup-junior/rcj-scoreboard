@@ -71,7 +71,7 @@ def to_request(apps, editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0024_message_languages"),
+        ("core", "0022_languages"),
     ]
 
     operations = [

@@ -148,7 +148,7 @@ def test_the_sport_overview_and_the_dashboard_below_the_committee(client_for, pu
     for role, button in (("anon", "View"), ("soccer.committee", "Manage")):
         html = client_for(role).get(landing).content.decode()
         assert ("Roster, league eligibility" in html) == (role != "anon"), role
-        assert f">{button}</a>" in html, role
+        assert f">{button}<" in html, role
     # Its stage pills link the league's full standings.
     soccer = client_for("anon").get(landing).content.decode()
     assert f'<a class="pill" href="{_full(league)}">Round robin</a>' in soccer

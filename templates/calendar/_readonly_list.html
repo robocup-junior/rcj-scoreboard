@@ -1,20 +1,20 @@
 {# The read-only calendar's list view (core.calendar.public): one chronological list per day. A row opens the item's pop-up (static/js/calendar_grid.js); nothing links away. #}
-{% for day_rows in rows %}
+{% load i18n %}{% for day_rows in rows %}
   <section class="cal2-day" data-list-day="{{ day_rows.day.date }}">
-    <h3 class="cal2-dayh">{{ day_rows.day.full }} <span class="cal2-muted">{{ day_rows.rows|length }} item{{ day_rows.rows|length|pluralize }}</span></h3>
+    <h3 class="cal2-dayh">{{ day_rows.day.full }} <span class="cal2-muted">{% blocktranslate trimmed count n=day_rows.rows|length %}{{ n }} item{% plural %}{{ n }} items{% endblocktranslate %}</span></h3>
     {% if day_rows.rows %}
     <ul class="cal2-rows">
       {% for row in day_rows.rows %}
         <li class="cal2-row cal2-row-{{ row.kind }}{% if row.data.cancelled %} is-cancelled{% endif %}" data-item="{{ row.item }}" role="button" tabindex="0"{% if row.kind != "event" %} style="--lh:{{ row.hue }}"{% endif %}>
           <span class="cal2-nocheck"></span>
           <span class="cal2-time">{{ row.time }}</span>
-          <span class="cal2-kind">{% if row.kind == "event" %}Calendar item{% elif row.kind == "run" %}Run{% else %}Match{% endif %}</span>
+          <span class="cal2-kind">{% if row.kind == "event" %}{% translate "Calendar item" %}{% elif row.kind == "run" %}{% translate "Run" %}{% else %}{% translate "Match" %}{% endif %}</span>
           <span class="cal2-title">{{ row.title }} <span class="cal2-muted">{{ row.detail }}</span></span>
           <span class="cal2-where">{{ row.where }}</span>
-          <span class="cal2-scope">{% if row.data.cancelled %}<span class="pill danger">Cancelled</span>{% elif row.kind != "event" %}{{ row.league }}{% endif %}</span>
+          <span class="cal2-scope">{% if row.data.cancelled %}<span class="pill danger">{% translate "Cancelled" %}</span>{% elif row.kind != "event" %}{{ row.league }}{% endif %}</span>
         </li>
       {% endfor %}
     </ul>
-    {% else %}<p class="cal2-muted px-3">Nothing planned.</p>{% endif %}
+    {% else %}<p class="cal2-muted px-3">{% translate "Nothing planned." %}</p>{% endif %}
   </section>
 {% endfor %}

@@ -69,7 +69,11 @@ def save_pages(workers):
     if not any(pages.iterdir()):
         sys.exit("The tests saved no pages, see above.")
     if failed:
-        print("Warning: tests failed (see above), so pages they open may be missing.", flush=True)
+        print(
+            "Warning: tests failed (see above), so pages they open may be missing. A few tests "
+            "fail only here: they compare a text that carries the invisible mark for the pictures.",
+            flush=True,
+        )
     return pages
 
 

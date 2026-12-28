@@ -59,6 +59,7 @@ urlpatterns = [
 ]
 
 handler403 = "core.views.errors.permission_denied"
+handler404 = "core.views.errors.not_found"
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

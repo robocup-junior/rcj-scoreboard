@@ -64,7 +64,7 @@
       try {
         ls.setItem(at, JSON.stringify({ doc: snapshot(), token: token?.value, at: new Date().toISOString(), saved: !ed.dirty() }));
       } catch (e) {
-        ed.say("This browser has no room to keep a draft. Save the map to keep your work.", true);
+        ed.say(gettext("This browser has no room to keep a draft. Save the map to keep your work."), true);
       }
     }
 
@@ -80,7 +80,7 @@
     } else if (found && keep) {
       ed.replace(found.doc, "restore draft");
       if (found.saved) ed.markSaved();
-      ed.say("Your last map, from " + root.RCJLocalTime.whenText(found.at) + ", is open again. It is kept in this browser only.");
+      ed.say(interpolate(gettext("Your last map, from %(when)s, is open again. It is kept in this browser only."), { when: root.RCJLocalTime.whenText(found.at) }, true));
     } else if (found && banner && !ed.locked) {
       if (D.stable(found.doc) === D.stable(ed.doc)) {
         drop();
@@ -92,11 +92,11 @@
           if (token) token.value = found.token || "";
           ed.replace(found.doc, "restore draft");
           banner.hidden = true;
-          ed.say("The draft is back. Save the map to keep it.");
+          ed.say(gettext("The draft is back. Save the map to keep it."));
         });
         banner.querySelector("[data-draft-discard]").addEventListener("click", () => {
           drop();
-          ed.say("The draft is gone.");
+          ed.say(gettext("The draft is gone."));
         });
       }
     }
