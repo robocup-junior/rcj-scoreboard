@@ -34,6 +34,8 @@ DONE = "done"
 TODO = "todo"
 WAITING = "waiting"
 CLOSED = "closed"
+#: Not given, and the volunteer can no longer give it here.
+MISSING = "missing"
 
 #: The words and the pill of each state.
 STATE_LABELS = {
@@ -41,8 +43,9 @@ STATE_LABELS = {
     TODO: pgettext_lazy("checklist step", "to do"),
     WAITING: pgettext_lazy("checklist step", "waiting"),
     CLOSED: pgettext_lazy("checklist step", "not accepted"),
+    MISSING: pgettext_lazy("checklist step", "not given"),
 }
-STATE_TONES = {DONE: "ok", TODO: "warn", WAITING: "mute", CLOSED: "danger"}
+STATE_TONES = {DONE: "ok", TODO: "warn", WAITING: "mute", CLOSED: "danger", MISSING: "mute"}
 
 BedState = AccommodationRequest.State
 
@@ -220,7 +223,7 @@ def _tshirt(tournament, user, person) -> State:
     if not tournament.accepts_volunteer_requests and not (
         person.status == Person.Status.APPROVED and tournament.referees.filter(person=person)
     ):
-        return State(CLOSED, _("The form is closed. Tell the organizers your size."))
+        return State(MISSING, _("The form is closed. Tell the organizers your size."))
     return State(TODO, _("Choose your size on the volunteer form."), form)
 
 
