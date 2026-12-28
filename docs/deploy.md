@@ -694,7 +694,7 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
 
 ## Notes for the profile and past tournaments release (#848, #850; migration core 0028_profile_and_past_tournaments)
 
-- Past RoboCup tournaments are one list for the whole site now. The migration adds 58 of them; site
+- Past RoboCup tournaments are one list for the whole site now. The migration adds 59 of them; site
   admins change the list under Past tournaments.
 - Each tournament's own list goes. What volunteers had ticked stays in their details as "Volunteer",
   under the name and year it had, even when the site's list spells that tournament differently.
