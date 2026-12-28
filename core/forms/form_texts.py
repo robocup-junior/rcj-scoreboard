@@ -7,6 +7,8 @@ from the consent record), the age question (it names the tournament's first day)
 qualifications, which have a page of their own.
 """
 
+import re
+import zoneinfo
 from dataclasses import dataclass, replace
 
 from django import forms
@@ -19,6 +21,10 @@ from core.forms.translations import TranslationsMixin
 from core.forms.travel import TRAVEL_TIMES
 from core.i18n import content
 from core.people.form_text_models import FORM_TEXT_MAX, FormText
+
+#: The built-in help text of a time (``core.forms.datetime.localize_datetime_fields``) in any
+#: language: a few words, a colon and the zone's name.
+ZONE_LINE = re.compile(r"[^.:\n]+: ?([\w+-]+(?:/[\w+-]+)*)\.\s*")
 
 INTRODUCTION = "introduction"
 NOTICE = "availability.notice"
@@ -131,6 +137,17 @@ def apply_texts(form, tournament) -> None:
             form.text_cards.append(Card(head.text, rows))
 
 
+def _without_zone(text: str) -> str:
+    def line(match):
+        try:
+            zoneinfo.ZoneInfo(match[1])
+        except zoneinfo.ZoneInfoNotFoundError, ValueError, OSError:
+            return match[0]
+        return ""
+
+    return ZONE_LINE.sub(line, text).strip()
+
+
 def _apply_field(field, name, row) -> list[Row]:
     rows = []
     if name not in NO_LABEL:
@@ -141,9 +158,12 @@ def _apply_field(field, name, row) -> list[Row]:
         rows.append(label)
     if field.help_text:
         text = row(f"{name}.help", HELP, field.help_text)
-        zone = field.help_text if isinstance(field, TournamentDateTimeField) else ""
-        # The built-in help of a time names its zone, which an own text must not hide.
-        field.help_text = text.text if zone in text.text else f"{zone} {text.text}"
+        if isinstance(field, TournamentDateTimeField):
+            # The built-in help of a time names its zone. An own text must not hide that, nor
+            # name the zone the tournament, or the one it was copied from, had before.
+            field.help_text = f"{field.help_text} {_without_zone(str(text.text))}".strip()
+        else:
+            field.help_text = text.text
         rows.append(text)
     return rows
 

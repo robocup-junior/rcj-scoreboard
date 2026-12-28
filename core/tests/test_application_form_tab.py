@@ -74,6 +74,17 @@ def test_every_listed_text_replaces_what_the_form_shows(organizer, tour):
     assert "When you can help" not in page
 
 
+@pytest.mark.parametrize("line", ["Time zone: America/Sao_Paulo.", "Zeitzone: America/Sao_Paulo."])
+def test_an_own_help_text_never_names_another_time_zone(organizer, tour, line):
+    """It starts as the built-in line, so it keeps the zone of the tournament it was copied from."""
+    FormText.objects.create(
+        tournament=tour, key="arrival_at.help", text=f"{line} Bus stop: Main/Gate."
+    )
+    page = html.unescape(organizer.get(_url("applications_form_preview", tour)).content.decode())
+    assert f"Time zone: {tour.timezone}. Bus stop: Main/Gate." in page
+    assert "Sao_Paulo" not in page
+
+
 def test_the_preview_has_no_form_and_only_our_own_pages_may_frame_it(organizer, tour):
     preview = organizer.get(_url("applications_form_preview", tour))
     assert preview["X-Frame-Options"] == "SAMEORIGIN"
