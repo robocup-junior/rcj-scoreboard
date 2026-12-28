@@ -106,7 +106,7 @@ def test_cvent_hears_about_everyone_who_asked(cvent):
     assert HEADERS[-1] == "Visa Invitation Letter"
     assert [(row[0], row[-1]) for row in rows[1:]] == [("A", "Yes"), ("B", "No")]
     assert _step(letter_only)["state"] == "waiting"
-    assert "after you have registered there" in str(_step(letter_only)["detail"])
+    assert "after the organizers have registered you" in str(_step(letter_only)["detail"])
 
     # Registered by hand: Cvent hears of the letter from the next file, and only once.
     mark_registered(letter_only, None, lambda went: None)

@@ -170,7 +170,10 @@ def _visa_letter(tournament, user, person) -> State:
         if letter_waits(person):
             return State(WAITING, _("The organizers still pass your request on to Cvent."))
         return State(WAITING, _("Requested. Cvent sends it by e-mail."))
-    return State(WAITING, _("You asked for one. Cvent sends it after you have registered there."))
+    return State(
+        WAITING,
+        _("You asked for one. Cvent sends it after the organizers have registered you there."),
+    )
 
 
 def _accommodation(tournament, user, person) -> State:
