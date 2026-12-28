@@ -114,6 +114,7 @@ def stored_answers(person) -> dict:
         *REGISTRATION_FIELDS,
         *TRAVEL_FIELDS,
         *TRAVEL_TIMES,
+        "region",
         "past_tournaments",
     )
     answers = {name: getattr(person, name) for name in names}
@@ -275,7 +276,7 @@ class JoinView(FormView):
             # their last tournament.
             initial.update(self.profile, **earlier_answers(user, self.tournament))
         else:
-            initial.update(stored_answers(person), region=person.region)
+            initial.update(stored_answers(person))
         return initial
 
     def get_form_kwargs(self):
