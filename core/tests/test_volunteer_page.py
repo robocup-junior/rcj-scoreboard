@@ -7,6 +7,8 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from core.enquiries.models import EnquiryMessage
+from core.enquiries.questions import earlier_questions
 from core.models import Enquiry, JoinLink
 from core.people.accommodation import offered_nights, request_of
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest
@@ -111,6 +113,37 @@ def test_a_second_click_on_send_leaves_one_application_without_a_change(
     assert Person.objects.get(tournament=tour).application_changed_at is None
 
 
+def test_a_second_click_on_send_changes_says_they_are_saved(client, volunteer, tour, runner):
+    make_applicant(tournament=tour, user=volunteer, status="applied")
+    token = client.get(volunteer_url(tour)).context["form"]["token"].value()
+    changes = sent(runner, token=token, application_note="Hi")
+    assert client.post(volunteer_url(tour), changes).status_code == 302
+    first = Person.objects.get().application_changed_at
+
+    again = client.post(volunteer_url(tour), changes, follow=True)
+    assert "Your changes are saved." in again.content.decode()
+    assert Person.objects.get().application_changed_at == first
+    other = client.post(volunteer_url(tour), {**changes, "application_note": "Bye"})
+    assert other.status_code == 409
+    assert Person.objects.get().application_note == "Hi"
+
+
+def test_someone_never_asked_about_the_journey_gets_no_answer_from_a_save(
+    client, volunteer, tour, runner
+):
+    tour.accommodation_enabled = True
+    tour.save()
+    new = client.get(volunteer_url(tour)).context["form"]
+    assert new["arrival_unknown"].value() is True
+    person = make_applicant(tournament=tour, user=volunteer, status="applied")
+    waiting = client.get(volunteer_url(tour)).context["form"]
+    person.status = Person.Status.APPROVED
+    person.save()
+    accepted = client.get(volunteer_url(tour)).context["bed_section"]["form"]
+    for form in (waiting, accepted):
+        assert not form["arrival_unknown"].value() and not form["departure_unknown"].value()
+
+
 def test_a_page_from_before_a_withdrawal_on_your_data_does_not_undo_it(
     client, volunteer, tour, runner
 ):
@@ -174,6 +207,13 @@ def test_your_questions_say_whether_they_were_answered(client, volunteer, tour):
     assert "Is there parking?" in page.content.decode()
     assert "Waiting for an answer" in page.content.decode()
     assert f'id="question-{enquiry.pk}"' in client.get(_url(tour, "volunteer_ask")).content.decode()
+
+    # Closed by the organizers without a reply, then with one.
+    enquiry.status = Enquiry.Status.CLOSED
+    enquiry.save()
+    assert [row["status"] for row in earlier_questions(tour, volunteer)] == ["Closed"]
+    enquiry.messages.create(kind=EnquiryMessage.Kind.REPLY, body="Yes.")
+    assert [row["status"] for row in earlier_questions(tour, volunteer)] == ["Answered"]
 
 
 def test_the_accommodation_section_records_its_changes_and_refuses_a_stale_page(

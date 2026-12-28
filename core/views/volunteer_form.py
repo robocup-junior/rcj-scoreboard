@@ -332,6 +332,34 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             text=decision_toast_text(self.tournament, person.status, referee=self.as_referee),
         ).update(delivered_at=timezone.now())
 
+    def _record(self, form) -> Person:
+        person = record_application(
+            self.tournament,
+            self.request.user,
+            first_name=form.cleaned_data["first_name"],
+            last_name=form.cleaned_data["last_name"],
+            wishes=form.wishes(),
+            details=form.details(),
+            review_counts=form.review_counts(),
+            referee_answers=form.referee_answers(),
+            availability=form.availability_picks(),
+            qualifications=form.qualification_values(),
+        )
+        record_answers(person, **form.consent_answers())
+        record_bed_request(person, form.bed_request())
+        return person
+
+    def _says_the_same(self, form, earlier) -> bool:
+        """Whether saving ``form`` would change nothing in ``earlier``: tried and taken back."""
+        if earlier.status not in SENT:
+            return False
+        before = form.application_token(self.tournament, earlier)
+        with transaction.atomic():
+            person = Person.objects.get(pk=self._record(form).pk)
+            same = form.application_token(self.tournament, person) == before
+            transaction.set_rollback(True)
+        return same
+
     def form_valid(self, form):
         user, tournament = self.request.user, self.tournament
         try:
@@ -347,6 +375,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     # A double submit: the first POST already left the application.
                     return redirect("tournament:volunteer_form", slug=tournament.slug)
                 if not form.check_application(tournament, user):
+                    if earlier is not None and self._says_the_same(form, earlier):
+                        # A double click on "Send changes": the first POST already saved them.
+                        messages.success(self.request, _("Your changes are saved."))
+                        return redirect("tournament:volunteer_form", slug=tournament.slug)
                     return self.render_to_response(self.get_context_data(form=form), status=409)
                 changing = (
                     earlier is not None
@@ -354,20 +386,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                     and earlier.applied_at is not None
                 )
                 before = application_parts(earlier) if changing else None
-                person = record_application(
-                    tournament,
-                    user,
-                    first_name=form.cleaned_data["first_name"],
-                    last_name=form.cleaned_data["last_name"],
-                    wishes=form.wishes(),
-                    details=form.details(),
-                    review_counts=form.review_counts(),
-                    referee_answers=form.referee_answers(),
-                    availability=form.availability_picks(),
-                    qualifications=form.qualification_values(),
-                )
-                record_answers(person, **form.consent_answers())
-                record_bed_request(person, form.bed_request())
+                person = self._record(form)
                 delete_draft(tournament, user)
                 if changing:
                     record_change(person, before)
