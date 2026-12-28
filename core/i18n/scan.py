@@ -27,7 +27,7 @@ _TAG_STRING = re.compile(r"(_\()?(?:\"([^\"]*)\"|'([^']*)')")
 _QUIET_TAGS = {"trans", "translate", "url", "static", "load", "if", "elif", "ifchanged", "extends"}
 _READ_ATTRIBUTES = {"title", "placeholder", "alt", "aria-label", "aria-description", "label"}
 _WORD = re.compile(r"[^\W\d_]{2,}")
-_LABEL = re.compile(r"\W*[A-Z][a-z]+")
+_LABEL = re.compile(r"\W*(?:[A-Z][a-z]+|[A-Z]{2,} [a-z])")  # also "QR code for …"
 _SENTENCE = re.compile(r"[a-z']+(?: [\w'\u2019,]+){2,}[.!?…]?")
 _FRAGMENT = re.compile(r"\W* [a-z]+(?: [a-z]+)*\W*")
 # Character references, and our names, which stay as they are.
