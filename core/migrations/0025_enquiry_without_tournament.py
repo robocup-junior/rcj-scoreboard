@@ -14,7 +14,7 @@ def install_delete_actions(apps, editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0026_waiting_lists'),
+        ('core', '0024_waiting_lists'),
     ]
 
     operations = [

@@ -299,7 +299,7 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
         help_text=(
             "Leagues, fields, Avoid calendar items, stage plans and checklists of an earlier tournament "
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
-            "copied. The languages come from that tournament too. This replaces the template above."
+            "copied. This replaces the template above."
         ),
         widget=PickList(single=True, label="Copy the setup of"),
     )
@@ -311,6 +311,8 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
             ("", "No, start fresh"),
             *[(t.slug, f"{t.name} ({t.start_date:%Y-%m-%d})") for t in sources],
         ]
+        if choice.options():
+            self.fields["copy_from"].help_text += " The languages come from that tournament too."
         templates = setup_templates.available()
         self.fields["start_from"].choices = [
             ("", "Nothing (an empty tournament)"),

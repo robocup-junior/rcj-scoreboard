@@ -7,6 +7,8 @@ import enum
 from collections import Counter
 from dataclasses import dataclass, field
 
+from django.utils.translation import gettext, gettext_noop
+
 from core.models import TIEBREAK_CRITERIA, League, Stage, StageEntry
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.results import stage_ranking as ranking
@@ -180,13 +182,17 @@ def cut_at(rows: list[standings.Row], capacity: int, offset: int = 0) -> CutInfo
     )
 
 
-_CRITERION_NAMES = {**TIEBREAK_CRITERIA, "seed": "start number / seed (a forced tiebreak)"}
+_CRITERION_NAMES = {
+    **TIEBREAK_CRITERIA,
+    "seed": gettext_noop("start number / seed (a forced tiebreak)"),
+}
 
 
 def _cut_decider(rows, capacity) -> str:
     if capacity < 1 or len(rows) <= capacity:
         return ""
-    return _CRITERION_NAMES.get(rows[capacity - 1].separated_by, "")
+    name = _CRITERION_NAMES.get(rows[capacity - 1].separated_by)
+    return gettext(name) if name else ""
 
 
 def _ui_standings_for(

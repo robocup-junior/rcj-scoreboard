@@ -19,7 +19,7 @@
 
   const E = (root.RCJEditor = root.RCJEditor || {});
   const D = E.doc;
-  const LOCKED = "This map has judged runs, so it can't be changed. Duplicate it to change it.";
+  const LOCKED = gettext("This map has judged runs, so it can't be changed. Duplicate it to change it.");
 
   function create(env, doc) {
     const listeners = {};
@@ -155,14 +155,14 @@
     ed.undo = () => {
       if (!guard()) return;
       const text = history.undo(JSON.stringify(ed.doc));
-      if (text === null) ed.say("Nothing to undo.");
+      if (text === null) ed.say(gettext("Nothing to undo."));
       else stepBack(text);
     };
 
     ed.redo = () => {
       if (!guard()) return;
       const text = history.redo(JSON.stringify(ed.doc));
-      if (text === null) ed.say("Nothing to redo.");
+      if (text === null) ed.say(gettext("Nothing to redo."));
       else stepBack(text);
     };
 

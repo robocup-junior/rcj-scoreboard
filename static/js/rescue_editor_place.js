@@ -17,6 +17,18 @@
   const D = E.doc;
   const PlacementError = D.PlacementError;
 
+  // A refusal that names the element type or another thing of the map.
+  function refusal(text, values) {
+    return new PlacementError(interpolate(text, values, true));
+  }
+
+  function taken(key, where) {
+    return refusal(
+      key === "wall" ? gettext("There is already an element on the %(side)s edge.") : gettext("There is already an element on the %(side)s corner."),
+      { side: D.WHERE_NAMES[where] }
+    );
+  }
+
   // --- walls ----------------------------------------------------------------------------------
 
   function hasWall(doc, x, y, z, side) {
@@ -29,8 +41,8 @@
   // cannot be changed.
   function setWall(doc, tile, side, on) {
     const [x, y, z] = D.spotOf(doc, tile);
-    if (!D.SIDES.includes(side)) throw new PlacementError("Choose a tile edge.");
-    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError("The outer wall can't be changed.");
+    if (!D.SIDES.includes(side)) throw new PlacementError(gettext("Choose a tile edge."));
+    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError(gettext("The outer wall can't be changed."));
     if (hasWall(doc, x, y, z, side) === !!on) return false;
     const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
     if (on) {
@@ -47,7 +59,7 @@
   // Embed the type in the document (the server checked it); one with the id already there is replaced
   // unless it is built in. The embedded type.
   function addType(doc, type) {
-    if (type.id === D.FLOOR_CHANGE) throw new PlacementError(type.name + " is built in and can't be changed.");
+    if (type.id === D.FLOOR_CHANGE) throw refusal(gettext("%(type)s is built in and can't be changed."), { type: type.name });
     doc.types = doc.types.filter((t) => t.id !== type.id).concat([D.clone(type)]);
     return doc.types[doc.types.length - 1];
   }
@@ -63,38 +75,36 @@
   function place(doc, typeId, tile, where) {
     const types = D.typesOf(doc);
     const type = types[typeId];
-    if (!type) throw new PlacementError("That element type is not known here.");
+    if (!type) throw new PlacementError(gettext("That element type is not known here."));
     const name = type.name;
     const spot = D.spotOf(doc, tile);
     const k = D.whereKey(type);
     const allowed = type.placement === "wall" ? D.SIDES : type.placement === "corner" ? D.CORNERS : [];
     if (k && !allowed.includes(where)) {
-      throw new PlacementError("Choose a " + (k === "wall" ? "tile edge" : "tile corner") + " for " + name + ".");
+      throw refusal(k === "wall" ? gettext("Choose a tile edge for %(type)s.") : gettext("Choose a tile corner for %(type)s."), { type: name });
     }
     where = k ? where : null;
     if (doc.league_type === "entry") {
-      if (D.ENTRY_REFUSED.includes(typeId)) throw new PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.");
-      if (type.placement === "wall") throw new PlacementError("Rescue Maze Entry has no victims on the map.");
+      if (D.ENTRY_REFUSED.includes(typeId)) throw new PlacementError(gettext("Rescue Maze Entry has no ramps, stairs or blue tiles."));
+      if (type.placement === "wall") throw new PlacementError(gettext("Rescue Maze Entry has no victims on the map."));
     }
     const here = D.elementsOn(doc, spot);
     if (here.some((e) => e.type === typeId && (D.whereOf(e) || null) === where)) {
-      throw new PlacementError(name + " is already placed there.");
+      throw refusal(gettext("%(type)s is already placed there."), { type: name });
     }
     if (k) {
-      if (here.some((e) => e[k] === where)) {
-        throw new PlacementError("There is already an element on the " + where + " " + (k === "wall" ? "edge" : k) + ".");
-      }
+      if (here.some((e) => e[k] === where)) throw taken(k, where);
     } else {
       const blocking = here.filter((e) => !D.whereOf(e)).map((e) => types[e.type]);
-      if (noEntry(type) && blocking.length) throw new PlacementError(name + " can't share a tile with another tile type.");
+      if (noEntry(type) && blocking.length) throw refusal(gettext("%(type)s can't share a tile with another tile type."), { type: name });
       const walled = blocking.find(noEntry);
-      if (walled) throw new PlacementError(name + " can't go on a " + walled.name + ".");
+      if (walled) throw refusal(gettext("%(type)s can't go on a %(other)s."), { type: name, other: walled.name });
     }
     const attrs = D.defaultAttrs(type);
     if (typeId === D.FLOOR_CHANGE) {
       const others = [];
       for (let f = 0; f < doc.size.floors; f += 1) if (f !== spot[2]) others.push(f);
-      if (!others.length) throw new PlacementError("This map has one floor only.");
+      if (!others.length) throw new PlacementError(gettext("This map has one floor only."));
       attrs.to = others[0];
     }
     const element = { id: D.elementId(doc, typeId, spot, where), type: typeId, tile: spot };
@@ -113,7 +123,7 @@
     const type = D.typesOf(doc)[typeId] || { name: typeId, placement: "icon" };
     where = D.whereKey(type) ? where : null;
     const found = D.elementsOn(doc, tile).filter((e) => e.type === typeId && (D.whereOf(e) || null) === (where || null));
-    if (!found.length) throw new PlacementError("There is no " + type.name + " there.");
+    if (!found.length) throw refusal(gettext("There is no %(type)s there."), { type: type.name });
     doc.elements.splice(doc.elements.indexOf(found[found.length - 1]), 1);
   }
 
@@ -121,8 +131,8 @@
   // derived: nothing is stored there.
   function setFloorChange(doc, tile, floor) {
     const [x, y, z] = D.spotOf(doc, tile);
-    if (floor !== null && floor !== undefined && !(floor >= 0 && floor < doc.size.floors)) throw new PlacementError("That floor is not on this map.");
-    if (floor === z) throw new PlacementError("A floor change leads to another floor.");
+    if (floor !== null && floor !== undefined && !(floor >= 0 && floor < doc.size.floors)) throw new PlacementError(gettext("That floor is not on this map."));
+    if (floor === z) throw new PlacementError(gettext("A floor change leads to another floor."));
     doc.elements = doc.elements.filter((e) => !(e.type === D.FLOOR_CHANGE && e.tile[0] === x && e.tile[1] === y && e.tile[2] === z));
     if (floor !== null && floor !== undefined) {
       doc.elements.push({ id: D.elementId(doc, D.FLOOR_CHANGE, [x, y, z], null), type: D.FLOOR_CHANGE, tile: [x, y, z], attrs: { to: floor } });
@@ -134,11 +144,11 @@
   // Take tiles out of the map or put them back (the border runs round them). The tile may carry
   // nothing: what stands on a tile that goes is removed with it.
   function setHole(doc, x, y, hole) {
-    if (x < 0 || x >= doc.size.width || y < 0 || y >= doc.size.length) throw new PlacementError("That is not a tile of this map.");
+    if (x < 0 || x >= doc.size.width || y < 0 || y >= doc.size.length) throw new PlacementError(gettext("That is not a tile of this map."));
     const there = D.isHole(doc, x, y);
     if (!!hole === there) return false;
     if (hole) {
-      if (doc.holes.length + 1 >= doc.size.width * doc.size.length) throw new PlacementError("The map keeps at least one tile.");
+      if (doc.holes.length + 1 >= doc.size.width * doc.size.length) throw new PlacementError(gettext("The map keeps at least one tile."));
       dropTile(doc, x, y);
       doc.holes.push([x, y]);
       doc.holes.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
@@ -197,8 +207,8 @@
   function resize(doc, side, delta) {
     const horizontal = side === "east" || side === "west";
     const sizeKey = horizontal ? "width" : "length";
-    if (delta < 0 && doc.size[sizeKey] <= 1) throw new PlacementError("The map keeps at least one " + (horizontal ? "column" : "row") + ".");
-    if (delta > 0 && doc.size[sizeKey] >= 100) throw new PlacementError("A map has at most 100 " + (horizontal ? "columns" : "rows") + ".");
+    if (delta < 0 && doc.size[sizeKey] <= 1) throw new PlacementError(horizontal ? gettext("The map keeps at least one column.") : gettext("The map keeps at least one row."));
+    if (delta > 0 && doc.size[sizeKey] >= 100) throw new PlacementError(horizontal ? gettext("A map has at most 100 columns.") : gettext("A map has at most 100 rows."));
     const [w, l] = [doc.size.width, doc.size.length];
     if (delta < 0) {
       const lane = side === "west" ? (t) => t[0] === 0 : side === "east" ? (t) => t[0] === w - 1 : side === "north" ? (t) => t[1] === 0 : (t) => t[1] === l - 1;
@@ -226,7 +236,7 @@
 
   // Add a floor on top.
   function addFloor(doc) {
-    if (doc.size.floors >= 10) throw new PlacementError("A map has at most 10 floors.");
+    if (doc.size.floors >= 10) throw new PlacementError(gettext("A map has at most 10 floors."));
     doc.size.floors += 1;
   }
 
@@ -243,8 +253,8 @@
 
   // Take floor z off; what stood on it goes with it and the floors above come down one.
   function removeFloor(doc, z) {
-    if (doc.size.floors <= 1) throw new PlacementError("The map keeps at least one floor.");
-    if (!(z >= 0 && z < doc.size.floors)) throw new PlacementError("That floor is not on this map.");
+    if (doc.size.floors <= 1) throw new PlacementError(gettext("The map keeps at least one floor."));
+    if (!(z >= 0 && z < doc.size.floors)) throw new PlacementError(gettext("That floor is not on this map."));
     const down = (n) => (n > z ? n - 1 : n);
     doc.elements = doc.elements.filter((e) => e.tile[2] !== z && !(e.type === D.FLOOR_CHANGE && e.attrs.to === z));
     doc.elements.forEach((e) => {
@@ -269,21 +279,19 @@
   // tile or corner. The place must be free.
   function setDirection(doc, id, where) {
     const element = doc.elements.find((e) => e.id === id);
-    if (!element) throw new PlacementError("There is no such element.");
+    if (!element) throw new PlacementError(gettext("There is no such element."));
     const k = D.whereKey(D.typesOf(doc)[element.type] || {});
-    if (!k) throw new PlacementError("This element has no direction.");
-    if (!(k === "wall" ? D.SIDES : D.CORNERS).includes(where)) throw new PlacementError("Choose a " + (k === "wall" ? "tile edge" : "tile corner") + ".");
+    if (!k) throw new PlacementError(gettext("This element has no direction."));
+    if (!(k === "wall" ? D.SIDES : D.CORNERS).includes(where)) throw new PlacementError(k === "wall" ? gettext("Choose a tile edge.") : gettext("Choose a tile corner."));
     if (element[k] === where) return false;
-    if (D.elementsOn(doc, element.tile).some((e) => e !== element && e[k] === where)) {
-      throw new PlacementError("There is already an element on the " + where + " " + (k === "wall" ? "edge" : k) + ".");
-    }
+    if (D.elementsOn(doc, element.tile).some((e) => e !== element && e[k] === where)) throw taken(k, where);
     element[k] = where;
     return true;
   }
 
   E.place = {
     maze: { place, remove, set_floor_change: setFloorChange, set_wall: setWall },
-    hasWall, setWall, addType, place, remove, setFloorChange, setHole, dropTile, shift,
+    refusal, hasWall, setWall, addType, place, remove, setFloorChange, setHole, dropTile, shift,
     resize, addFloor, removeFloor, floorLoss, setDirection, renameIds,
   };
 })(this);

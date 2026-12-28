@@ -20,13 +20,14 @@ _GONE = re.compile(
     re.DOTALL,
 )
 _TEMPLATE_TAG = re.compile(r"\{%\s*(\w+)(.*?)%\}|\{\{(.*?)\}\}", re.DOTALL)
-_LINKED = re.compile(r"\{%\s*(?:extends|include)\s+[\"']([^\"']+)[\"']")
+_LINK = re.compile(r"\{%\s*(?:extends|include)\s.*?%\}", re.DOTALL)
+_FILE = re.compile(r"[\"']([^\"'\s]+\.(?:html|txt))[\"']")  # also in controls="…"
 _TAG_STRING = re.compile(r"(_\()?(?:\"([^\"]*)\"|'([^']*)')")
 # Tags whose strings are names of things, not text.
 _QUIET_TAGS = {"trans", "translate", "url", "static", "load", "if", "elif", "ifchanged", "extends"}
 _READ_ATTRIBUTES = {"title", "placeholder", "alt", "aria-label", "aria-description", "label"}
 _WORD = re.compile(r"[^\W\d_]{2,}")
-_LABEL = re.compile(r"\W*[A-Z][a-z]+")
+_LABEL = re.compile(r"\W*(?:[A-Z][a-z]+|[A-Z]{2,} [a-z])")  # also "QR code for …"
 _SENTENCE = re.compile(r"[a-z']+(?: [\w'\u2019,]+){2,}[.!?…]?")
 _FRAGMENT = re.compile(r"\W* [a-z]+(?: [a-z]+)*\W*")
 # Character references, and our names, which stay as they are.
@@ -107,7 +108,8 @@ def reached_templates(names=pages.TEMPLATES, later=pages.TEMPLATES_LATER):
         if name.startswith("django/") and not path.exists():
             continue  # Django's own template
         found[name] = path.read_text(encoding="utf-8")
-        waiting.extend(_LINKED.findall(found[name]))
+        for link in _LINK.findall(found[name]):
+            waiting.extend(_FILE.findall(link))
     return found
 
 
@@ -167,6 +169,8 @@ def python_texts(source, names=()):
             continue
         body = getattr(node, "body", None)
         children = list(ast.iter_child_nodes(node))
+        if isinstance(node, ast.Subscript):
+            children.remove(node.slice)  # the name of a key or a header
         first = body[0] if isinstance(body, list) and body else None
         if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
             children.remove(first)  # the docstring
@@ -180,13 +184,20 @@ _JS_TOKEN = re.compile(
 )
 # Names of keys, headers and events that look like labels.
 _JS_NAMES = re.compile(
-    r"Escape|Enter|Tab|Space|Home|End|Arrow\w+|Page(Up|Down)|DOMContentLoaded|Content-Type|Abort\w+"
-    r"|IntersectionObserver|X-[\w-]+"
+    r"Accept|Delete|Backspace|Escape|Enter|Tab|Space|Home|End|Arrow\w+|Page(Up|Down)|DOMContentLoaded|Content-Type|Abort\w+"
+    r"|IntersectionObserver|X-[\w-]+|\W*(translate|rotate|scale)\("
+)
+
+
+# What a script puts into a class attribute: pieces like ' sel' are no text.
+_JS_CLASS = re.compile(
+    r"\bclass(?:Name)?\b\s*[:=]\s*(?:'[^'\n]*'|\"[^\"\n]*\"|\([^()\n]*\)|=>|[^,;}>`'\"\n])+"
 )
 
 
 def script_texts(source):
     lines = source.splitlines()
+    source = _JS_CLASS.sub(_blank, source)
     for token in _JS_TOKEN.finditer(source):
         text = token["double"] or token["single"] or token["tick"]
         if not text or _JS_NAMES.fullmatch(text):

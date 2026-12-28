@@ -9,7 +9,7 @@
   const {
     root, $, $$, VENUE, WINDOW, RO, PUB_WORDS, S, bulk, hhmm, h, realMatches, realEvents, mkey, realKey, hue,
     matchState, eventState, selLeague, gridFor, toast, ask, post, shownDays, Y, sliceTables, inLane, columns,
-    laneLayout, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
+    laneLayout, timeSpan, itemName, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
     teamsText, roleMark, peopleTitle, cardBody,
   } = C;
 
@@ -29,7 +29,7 @@
       const slot = (c) => side.get('prop:' + p.id + ':' + c.id) || { i: 0, n: 1 };
       const spots = cs.length ? cs.map((c) => ({ x: c.x + slot(c).i * c.w / slot(c).n, w: c.w / slot(c).n, c })) : [{ x: 2, w: Math.max(C.LW - 4, 60), c: null }];
       for (const sp of spots) {
-        const rs = h('i', { class: 'cal2-prop-rs', title: 'Drag to change the length' });
+        const rs = h('i', { class: 'cal2-prop-rs', title: 'Drag to change the length' }); // not translated
         const el = h('div', { class: 'cal2-prop ' + (p.level || 'ok'), role: 'group', 'data-prop': p.id, tabindex: '0',
           title: p.name + ' · ' + hhmm(p.start) + '-' + hhmm(p.end) + (p.reasons && p.reasons.length ? ' · ' + p.reasons.join('; ') : ''),
           style: 'left:' + sp.x + 'px;width:' + sp.w + 'px;top:' + Y(p.start) + 'px;height:' + Math.max(8, (p.end - p.start) * C.PXM - 1) + 'px' },
@@ -117,18 +117,18 @@
           return h('div', { class: 'cal2-gh' + (first ? '' : ' gs'), style: 'grid-column:span ' + r.n, title: r.label }, span > 50 ? r.label : '');
         })),
       h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + tpl },
-        C.LW ? h('div', { class: 'cal2-lh lane' }, 'Calendar items') : null,
+        C.LW ? h('div', { class: 'cal2-lh lane' }, gettext('Calendar items')) : null,
         cols.map((c) => {
           const t = C.TBL[c.id], small = VENUE ? [t.typeLine, test(c) ? 'test' : ''].filter(Boolean).join(' · ') : test(c) ? 'test' : t.badge;
-          const cls = 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : '') + (t.proposed ? ' cal2-lhnew' : '');
-          if (t.proposed) return h('div', { class: cls, title: t.name + ': added when you save' }, h('span', {}, t.name), h('small', {}, t.typeLine || 'new'));
+          const cls = 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : '') + (t.proposed ? ' cal2-lhnew' : ''); // not translated
+          if (t.proposed) return h('div', { class: cls, title: t.name + ': added when you save' }, h('span', {}, t.name), h('small', {}, t.typeLine || 'new')); // not translated
           if (VENUE && !c.col) { // a button: opens the location's panel
             return h('button', { type: 'button', class: cls + ' cal2-lhbtn' + (S.col === c.id ? ' pick' : ''), 'aria-pressed': S.col === c.id ? 'true' : 'false',
-              title: 'Open ' + t.name + ': name, type, leagues, hours', onclick: () => C.selectColumn(c.id) },
+              title: 'Open ' + t.name + ': name, type, leagues, hours', onclick: () => C.selectColumn(c.id) }, // not translated
             h('span', { class: 'cal2-lhname' }, h('b', { title: t.name }, t.name), h('i', { class: 'cal2-pen', 'aria-hidden': 'true' }, '✎')), small ? h('small', {}, small) : null);
           }
           return h('div', { class: cls,
-            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') },
+            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') }, // not translated
           c.col ? '' : h('span', {}, t.short || t.name, roleMark(t.mark)), c.col || !small ? null : h('small', {}, small));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
@@ -176,8 +176,8 @@
       for (const x of mine) side.set(x.k, lay.get(x.k));
     }
     drawProposed(body, day, cols, side);
-    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '') + (C.FLASH.has('event:' + e.id) ? ' flash' : '');
-    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + pubNote(e, ' · ') + peopleTitle(e.people);
+    const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '') + (C.FLASH.has('event:' + e.id) ? ' flash' : ''); // not translated
+    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + pubNote(e, ' · ') + peopleTitle(e.people); // not translated
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
       const ed = e.edit && e.segments.length === 1 && !WINDOW;
       wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
@@ -205,13 +205,13 @@
     for (const { e, seg } of events) { // a band across the columns of the item's scope (lunch, a ceremony)
       if (!hasBand(e) || e.cancelled || cardsIn(e).some((t) => ids.has(t))) continue; // a cancelled item blocks nothing
       const big = e.kind === 'lunch' || e.scope.kind === 'competition', teamOnly = ['team', 'group'].includes(e.scope.kind);
-      const words = [e.name, e.scope.kind === 'competition' ? 'everyone' : scopeText(e.scope)];
+      const words = [e.name, e.scope.kind === 'competition' ? gettext('everyone') : scopeText(e.scope)];
       const where = (e.locations || []).map((t) => (C.TBL[t] || {}).name).filter(Boolean);
       if (where.length) words.push(where.join(', '));
-      if (hasLabel(e, 'avoid')) words.push('Avoid'); else if (hasLabel(e, 'try')) words.push('Try to avoid');
+      if (hasLabel(e, 'avoid')) words.push('Avoid'); else if (hasLabel(e, 'try')) words.push('Try to avoid'); // not translated
       for (const run of bandRuns(e, cols)) {
         body.append(wireEvent(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + evClass(e),
-          role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, 'aria-label': words.join(', ') + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end),
+          role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, 'aria-label': words.join(', ') + ', ' + timeSpan(seg.start, seg.end),
           title: evTitle(e, seg),
           style: eventStyle(e) + ';left:' + run.x + 'px;width:' + (run.end - run.x) + 'px;top:' + Y(seg.start) + 'px;height:' + (seg.end - seg.start) * C.PXM + 'px' }), e, seg));
         // The words go in the widest stretch of the band's columns with no card then (never over a card), else in the time gutter.
@@ -241,9 +241,9 @@
         const px = (seg.end - seg.start) * C.PXM - 1;
         body.append(wireEvent(h('div', { class: 'cal2-ev cal2-card' + (px < 30 ? ' tight' : '') + (missingSeats(e) ? ' short' : '') + (e.edit && e.segments.length === 1 ? '' : ' fixed') + evClass(e),
           role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-          'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + C.TBL[c.id].name + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', ') + peopleTitle(e.people),
+          'aria-label': itemName(e.name, e.cancelled) + ', ' + scopeText(e.scope) + ', ' + C.TBL[c.id].name + ', ' + timeSpan(seg.start, seg.end) + pubNote(e, ', ') + peopleTitle(e.people),
           title: evTitle(e, seg), style: eventStyle(e) + ';' + box },
-        e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, C.D.by === 'location' ? t : null));
+        e.cancelled ? h('span', { class: 'pill danger' }, gettext('Cancelled')) : null, ...cardBody(e, seg.start, e.name, px, c.w)), e, seg, C.D.by === 'location' ? t : null));
       }
     }
     const lane = events.filter(({ e }) => inLane(e, ids));
@@ -252,10 +252,10 @@
       const L = lay.get(e.id), w = (C.LW - 4) / L.n, ed = e.edit && e.segments.length === 1;
       const el = h('div', { class: 'cal2-ev' + (ed ? '' : ' fixed') + evClass(e),
         role: 'button', tabindex: '0', 'data-key': 'event:' + e.id,
-        'aria-label': e.name + (e.cancelled ? ' (cancelled)' : '') + ', ' + scopeText(e.scope) + ', ' + hhmm(seg.start) + ' to ' + hhmm(seg.end) + pubNote(e, ', '),
+        'aria-label': itemName(e.name, e.cancelled) + ', ' + scopeText(e.scope) + ', ' + timeSpan(seg.start, seg.end) + pubNote(e, ', '),
         title: e.kind === 'count' ? e.kindLabel : evTitle(e, seg),
         style: eventStyle(e) + ';left:' + (2 + L.i * w) + 'px;width:' + (w - 2) + 'px;top:' + Y(seg.start) + 'px;height:' + ((seg.end - seg.start) * C.PXM - 1) + 'px' },
-      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
+      badge(e), h('b', {}, e.name), e.cancelled ? h('span', { class: 'pill danger' }, gettext('Cancelled')) : '', h('span', { class: 'tm' }, hhmm(seg.start) + '-' + hhmm(seg.end)));
       wireEvent(el, e, seg);
       if (e.kind === 'count' && e.url) { // a count block: click shows those referees, one column each
         el.addEventListener('click', () => { location.href = e.url; });
@@ -272,10 +272,12 @@
       const inner = c.w - (C.D.by === 'people' ? 10 : 1), w = inner / L.n;
       const el = h('div', { 'data-pub': m.pub || null, class: 'cal2-m cal2-card k-' + m.kind + (px < 30 || w < 50 ? ' tight' : '') + (missingSeats(m) ? ' short' : '') + (m.problem ? ' problem' : '') + (m.done ? ' done' : '') + (m.pending ? ' pend' : '') + (m.cancelled ? ' cancelled' : '') + (m.outside ? ' outside' : '') + (S.sel.has(key) ? ' sel' : '') + (C.FLASH.has(key) ? ' flash' : '') + (st === 'grey' ? ' dim' : ''),
         role: 'button', tabindex: '0', 'data-key': key, draggable: m.edit && !WINDOW ? 'true' : null,
-        'aria-label': m.code + (m.cancelled ? ' (cancelled)' : '') + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
-        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '') + (m.outside ? ' · outside the tournament dates: move it into the tournament' : '') + peopleTitle(m.people),
+        'aria-label': itemName(m.code, m.cancelled) + (teams ? ', ' + teams : '') + ', ' + where + ' ' + hhmm(m.start) + pubNote(m, ', ') + peopleTitle(m.people),
+        title: m.code + (teams ? ' · ' + teams : '') + ' · ' + where + ' ' + hhmm(m.start) + pubNote(m, ' · ') + (m.problem ? ' · ' + m.problem : '')
+          + (m.outside ? ' · outside the tournament dates: move it into the tournament' : '')
+          + peopleTitle(m.people),
         style: (m.scope ? eventStyle(m) + ';' : '') + '--lh:' + hue(m) + ';left:' + (c.x + 1 + L.i * w) + 'px;width:' + (w - 1) + 'px;top:' + Y(m.start) + 'px;height:' + px + 'px' },
-      m.cancelled ? h('span', { class: 'pill danger' }, 'Cancelled') : null, ...cardBody(m, m.start, m.code, px, w));
+      m.cancelled ? h('span', { class: 'pill danger' }, gettext('Cancelled')) : null, ...cardBody(m, m.start, m.code, px, w));
       wireItem(el, key, m.url, !!m.url);
       if (m.edit && !WINDOW) {
         el.addEventListener('dragstart', (x) => C.startDrag(x, { kind: 'match', obj: m, grab: x.offsetY, dur: m.dur, key }, el));
@@ -303,17 +305,17 @@
       const ix = g.ms.map((m) => cols.findIndex((c) => c.id === m.table));
       const a = cols[Math.min(...ix)], z = cols[Math.max(...ix)];
       // A block of runs zooms in but never drags: runs move one at a time (or as a selection).
-      const runs = g.ms.some((m) => m.kind === 'run'), word = runs ? ' runs' : ' matches';
+      const runs = g.ms.some((m) => m.kind === 'run'), word = runs ? ' runs' : ' matches'; // not translated
       const editable = !runs && g.ms.every((m) => m.edit);
       const grey = g.ms.every((m) => matchState(m) === 'grey');
       const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(realKey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
         draggable: editable ? 'true' : null, 'data-block': gk, 'data-key': 'block:' + gk,
-        'aria-label': g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.',
-        title: g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + '-' + hhmm(e) + (runs ? '. Click to zoom in. A round of runs does not move as a block: drag the runs themselves.' : '. Click to zoom in; drag to move the whole round (you see a preview first).'),
+        'aria-label': g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.', // not translated
+        title: g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + '-' + hhmm(e) + (runs ? '. Click to zoom in. A round of runs does not move as a block: drag the runs themselves.' : '. Click to zoom in; drag to move the whole round (you see a preview first).'), // not translated
         style: '--lh:' + (C.LG[g.league] ? C.LG[g.league].hue : 0) + ';left:' + (a.x + 1) + 'px;width:' + (z.x + z.w - a.x - 2) + 'px;top:' + Y(s) + 'px;height:' + ((e - s) * C.PXM - 1) + 'px' },
       h('b', {}, g.name), h('div', {}, g.ms.length + word + ' · ' + hhmm(s) + '-' + hhmm(e)),
       h('div', {}, C.TBL[a.id].name + (a === z ? '' : ' - ' + C.TBL[z.id].name)));
-      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); C.setLevel('every'); toast('Zoomed in: ' + g.ms.length + word + ' of ' + g.name + ' selected', 'ok'); };
+      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); C.setLevel('every'); toast('Zoomed in: ' + g.ms.length + word + ' of ' + g.name + ' selected', 'ok'); }; // not translated
       el.addEventListener('click', zoom);
       el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
       if (editable) {
@@ -353,19 +355,20 @@
     if (!it || !window.rcj) return;
     const dayName = (d) => (C.D.days.find((x) => x.date === d) || { full: d }).full;
     const place = (ids) => ids.map((t) => (C.TBL[t] || {}).name).filter(Boolean).join(', ');
-    const lines = it.cancelled ? ['Cancelled'] : [];
+    const lines = it.cancelled ? [gettext('Cancelled')] : [];
     if (it.scope) {
       it.segments.forEach((s) => lines.push(dayName(s.day) + ', ' + hhmm(s.start) + '–' + hhmm(s.end)));
-      lines.push(place(it.locations || []) || 'Location to be confirmed');
-      lines.push(it.scope.kind === 'competition' ? 'For everyone' : 'For ' + scopeText(it.scope));
+      lines.push(place(it.locations || []) || gettext('Location to be confirmed'));
+      lines.push(it.scope.kind === 'competition' ? gettext('For everyone')
+        : interpolate(gettext('For %(audience)s'), { audience: scopeText(it.scope) }, true));
       lines.push(it.kindLabel);
     } else {
       lines.push(dayName(it.day) + ', ' + hhmm(it.start) + '–' + hhmm(it.start + it.dur));
       lines.push(place([it.table]));
       lines.push(it.group + ' · ' + it.code);
-      if (it.result) lines.push('Result: ' + it.result);
+      if (it.result) lines.push(interpolate(gettext('Result: %(result)s'), { result: it.result }, true));
     }
-    window.rcj.dialog.info({ title: it.scope ? it.name : teamsText(it), lines, anchor, action: 'Close' });
+    window.rcj.dialog.info({ title: it.scope ? it.name : teamsText(it), lines, anchor, action: pgettext('button', 'Close') });
   }
 
   function pubNote(m, sep) { return PUB_WORDS[m.pub] ? sep + PUB_WORDS[m.pub] : ''; }
@@ -406,7 +409,7 @@
     for (const v of at || []) {
       const li = h('li', { class: 'mb-1' }), input = h('input', { type: 'datetime-local', name: 'rem_at', class: 'form-control form-control-sm d-inline-block', style: 'width: 14rem' });
       input.value = v;
-      li.append(input, ' ', h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-once-remove': '' }, 'Remove'));
+      li.append(input, ' ', h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-once-remove': '' }, 'Remove')); // not translated
       atList.append(li);
     }
   }
@@ -422,20 +425,20 @@
   }
   function remRender() {
     const box = $('[data-rem]'), d = REM.data;
-    $('[data-rem-count]').textContent = d ? 'Selected (' + d.selected + ')' : 'Nothing selected';
+    $('[data-rem-count]').textContent = d ? 'Selected (' + d.selected + ')' : 'Nothing selected'; // not translated
     const ul = $('[data-rem-selected]'); ul.replaceChildren();
     if (d) for (const c of d.categories) ul.append(h('li', {}, c.label + ' (' + c.count + '): ' + c.items.map((i) => i.name).join(', ') + (c.count > c.items.length ? ' …' : '')));
     const lv = $('[data-rem-levels]'); lv.replaceChildren();
     if (d) for (const l of d.levels) {
       const radio = h('input', { type: 'radio', name: 'rem-level', value: l.id }); radio.checked = l.id === REM.level;
       radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || [], l.at || []); remRender(); });
-      lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' now: ' + (l.now || 'none'))));
+      lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' now: ' + (l.now || 'none')))); // not translated
     }
     const cur = d && d.levels.find((l) => l.id === REM.level);
-    $('[data-rem-now]').textContent = cur ? 'Now in effect: ' + (cur.now || 'none') : '';
+    $('[data-rem-now]').textContent = cur ? 'Now in effect: ' + (cur.now || 'none') : ''; // not translated
     for (const b of $$('[data-rem-do]')) b.disabled = !d;
     const n = d ? d.selected : 0, lvl = cur ? cur.label.split(':')[0] : '';
-    $('[data-rem-do="replace"]').title = cur ? 'Replaces the reminders of ' + (REM.level === 'items' ? n + ' selected items' : lvl.toLowerCase()) : '';
+    $('[data-rem-do="replace"]').title = cur ? 'Replaces the reminders of ' + (REM.level === 'items' ? n + ' selected items' : lvl.toLowerCase()) : ''; // not translated
     remPreview();
   }
   function remPreview() {
@@ -452,13 +455,13 @@
     const err = $('[data-rem-error]'); err.hidden = true;
     const rows = remRows();
     if (verb === 'remove') {
-      const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' });
+      const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' }); // not translated
       if (!a.ok) return;
     }
     const r = await post(C.D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows, reminder_token: REM.data.reminder_token });
-    if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; }
-    err.textContent = r.json.error || 'Could not save.'; err.hidden = false;
-    if (r.json.stale) err.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener' }, 'Open latest version in a new tab'));
+    if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; } // not translated
+    err.textContent = r.json.error || 'Could not save.'; err.hidden = false; // not translated
+    if (r.json.stale) err.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener' }, 'Open latest version in a new tab')); // not translated
   }
   function remToggle(open) {
     REM.open = open;
@@ -518,9 +521,9 @@
     }
     const n = S.sel.size;
     // One badge style for every count in the bar: "[57] selected", "Publish [49]".
-    $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected']));
+    $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected'])); // not translated
     // One button for both: Unselect all once everything that can be selected is.
-    $('[data-select-all]').textContent = allSelected() ? 'Unselect all' : 'Select all';
+    $('[data-select-all]').textContent = allSelected() ? 'Unselect all' : 'Select all'; // not translated
     // The selection's actions show only with a selection; without one the bar takes no room.
     $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
     $('[data-unplace-btn]').disabled = !C.unplaceable().length;
@@ -532,8 +535,8 @@
       (ms.every((s) => s.kind === 'match') && stages.size === 1 && C.D.stages.some((x) => x.id === [...stages][0])));
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
-    sb.title = okShift ? 'Move the selected matches or runs earlier or later; the preview draws them on the calendar first (calendar items in the selection stay where they are)'
-      : 'Select matches of one stage, or runs, that you may move to shift them';
+    sb.title = okShift ? 'Move the selected matches or runs earlier or later; the preview draws them on the calendar first (calendar items in the selection stay where they are)' // not translated
+      : 'Select matches of one stage, or runs, that you may move to shift them'; // not translated
     for (const b of bulk) {
       const btn = $('[data-bulk="' + b.id + '"]');
       if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;
