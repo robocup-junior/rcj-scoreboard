@@ -92,7 +92,7 @@ def as_answer(ticked):
     entries = {}
     for name, year in ticked:
         entries.setdefault(
-            (-year, name.casefold()), {"name": name, "year": year, "role": "volunteer"}
+            (-year, name.lower()), {"name": name, "year": year, "role": "volunteer"}
         )
     return [entries[key] for key in sorted(entries)]
 
