@@ -1,0 +1,143 @@
+"""Home, the tournament page and the error pages open in the browser's language."""
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+
+from core.models import TournamentMembership
+from core.tests.factories import (
+    StageFactory,
+    TeamFactory,
+    TournamentFactory,
+    TournamentMembershipFactory,
+    UserFactory,
+    make_rescue_league,
+)
+from core.visibility import Visibility
+from documents.tests.factories import team_contact
+from soccer.tests.factories import MatchFactory
+from soccer.tests.standings_views_helpers import completed, entered_teams
+from tests.helpers import GERMAN_BROWSER
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def team():
+    return TeamFactory(league=make_rescue_league(TournamentFactory(is_public=True)), name="Alpha")
+
+
+def _dashboard(tournament):
+    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+
+
+def test_home_opens_in_the_browsers_language(client, team):
+    client.force_login(team_contact(team))
+    # A visit from within the site: Home does not send it on to the tournament.
+    text = client.get(reverse("core:home"), HTTP_REFERER="http://testserver/x", **GERMAN_BROWSER)
+    text = text.content.decode()
+    assert '<html lang="de">' in text
+
+
+def test_a_visitor_reads_the_tournament_page_in_german(client, team):
+    response = client.get(_dashboard(team.league.tournament), **GERMAN_BROWSER)
+    text = response.content.decode()
+    assert '<html lang="de">' in text
+    assert "Accept-Language" in response["Vary"]
+
+
+@pytest.mark.parametrize("url", ["/there-is-no-such-page/at-all/", "/t/no-such-tournament/"])
+def test_a_missing_page_says_so_in_german(client, url):
+    client.force_login(UserFactory())
+    response = client.get(url, **GERMAN_BROWSER)
+    assert response.status_code == 404
+    assert '<html lang="de">' in response.content.decode()
+
+
+def test_a_refused_page_is_explained_in_german(client, team):
+    client.force_login(UserFactory())
+    url = reverse("tournament:edit", kwargs={"slug": team.league.tournament.slug})
+    response = client.get(url, **GERMAN_BROWSER)
+    assert response.status_code == 403
+    assert '<html lang="de">' in response.content.decode()
+
+
+def test_a_failed_security_check_is_explained_in_german():
+    response = Client(enforce_csrf_checks=True).post("/", **GERMAN_BROWSER)
+    assert response.status_code == 403
+    assert '<html lang="de">' in response.content.decode()
+
+
+def _team_list(tournament):
+    return reverse("tournament:team_list_all", kwargs={"slug": tournament.slug})
+
+
+def test_a_team_contact_reads_the_team_lists_in_german(client, team):
+    client.force_login(team_contact(team))
+    league = team.league
+    text = client.get(_team_list(league.tournament), {"q": "Alp"}, **GERMAN_BROWSER)
+    text = text.content.decode()
+    assert '<html lang="de">' in text
+    own = reverse(
+        "tournament:team_list", kwargs={"slug": league.tournament.slug, "abbrev": league.abbrev}
+    )
+    assert '<html lang="de">' in client.get(own, **GERMAN_BROWSER).content.decode()
+
+
+def test_a_visitor_reads_the_soccer_schedule_in_german(client):
+    tournament = TournamentFactory(is_public=True)
+    MatchFactory(stage__league__tournament=tournament, visibility=Visibility.PUBLISHED)
+    url = reverse("soccer:schedule", kwargs={"slug": tournament.slug})
+    text = client.get(url, **GERMAN_BROWSER).content.decode()
+    assert '<html lang="de">' in text
+
+
+@pytest.fixture
+def played():
+    """A soccer stage with one published result, Alpha 15:3 Bravo; Charlie has not played."""
+    stage = StageFactory(league__tournament=TournamentFactory(is_public=True), name="Groups")
+    alpha, bravo, _charlie = entered_teams(stage, "Alpha", "Bravo", "Charlie")
+    completed(stage, alpha, bravo, 15, 3)
+    return stage
+
+
+def _result_pages(stage):
+    league = stage.league
+    slug = {"slug": league.tournament.slug}
+    of_league = {**slug, "abbrev": league.abbrev}
+    return {
+        "league": reverse("tournament:league_detail", kwargs=of_league),
+        "standings": reverse("soccer:league_standings", kwargs=of_league),
+        "stage": reverse("soccer:stage_standings", kwargs={**of_league, "pk": stage.pk}),
+        "sport": reverse("soccer:landing", kwargs=slug),
+        "display": reverse("soccer:next_matches", kwargs=slug),
+    }
+
+
+def test_the_results_open_in_german(client, played):
+    client.force_login(team_contact(played.entries.first().team))
+    texts = {
+        name: client.get(url, **GERMAN_BROWSER).content.decode()
+        for name, url in _result_pages(played).items()
+    }
+    assert all('<html lang="de">' in text for text in texts.values())
+
+
+def test_an_organizers_pages_stay_in_english_as_a_whole(client, played):
+    tournament, host = played.league.tournament, UserFactory()
+    TournamentMembershipFactory(
+        tournament=tournament, user=host, role=TournamentMembership.Role.HOST
+    )
+    client.force_login(host)
+    pages = _result_pages(played) | {
+        "dashboard": _dashboard(tournament),
+        "teams": _team_list(tournament),
+        "schedule": reverse("soccer:schedule", kwargs={"slug": tournament.slug}),
+    }
+    del pages["display"]  # a screen for the hall: nothing on it is for organizers
+    wrong = [
+        name
+        for name, url in pages.items()
+        if '<html lang="en">' not in client.get(url, **GERMAN_BROWSER).content.decode()
+    ]
+    assert wrong == []

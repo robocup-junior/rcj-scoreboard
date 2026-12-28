@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
+from core.i18n import choice
 from core.mixins import PublicOrMemberMixin
 from core.roles import Cap
 from core.sports import (
@@ -35,6 +36,8 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        if self.has_staff_role:
+            choice.keep_english(self.request)  # the organizers' tools are not translated yet
         slug = self.tournament.slug
         leagues = list(
             self.tournament.leagues.filter(league_type=self.sport)

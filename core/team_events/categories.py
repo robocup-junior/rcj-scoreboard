@@ -77,11 +77,16 @@ SEED = (
 SEED_BY_KEY = {s.key: s for s in SEED}
 
 
-def shown_label(event):
-    """The name of ``event``'s category, in the reader's language where it is still the app's own
-    (lazy, so one list serves several readers). A name an organizer wrote stays as typed."""
-    label, seed = event.get_kind_display(), SEED_BY_KEY.get(event.kind)
+def shown_name(key: str, label: str):
+    """The name of a category, in the reader's language where it is still the app's own (lazy, so
+    one list serves several readers). A name an organizer wrote stays as typed."""
+    seed = SEED_BY_KEY.get(key)
     return gettext_lazy(label) if seed is not None and seed.label == label else label
+
+
+def shown_label(event):
+    """The name of ``event``'s category for the reader."""
+    return shown_name(event.kind, event.get_kind_display())
 
 
 def seed_rows(tournament_id: int, model=EventCategory) -> list:

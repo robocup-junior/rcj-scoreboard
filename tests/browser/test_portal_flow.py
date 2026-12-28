@@ -91,6 +91,29 @@ def document_url(tournament, team, document):
     )
 
 
+def test_the_link_box_of_an_answer_follows_the_language(browser, live_server, portal):
+    """A browser test: Quill's words are ``content`` in its stylesheet, so the cascade decides."""
+    tournament, team, document, contact = portal
+    context = signed_in_context(browser, live_server, contact)
+    # What base.html loads on a page in another language, with a sign before every text.
+    context.add_init_script(
+        "gettext = text => '~' + text; pgettext = (_, text) => '~' + text;"
+        "ngettext = (one, many, n) => '~' + (n === 1 ? one : many);"
+        "interpolate = (text, values) => text.replace(/%\\((\\w+)\\)s/g, (_, key) => values[key]);"
+    )
+    page = context.new_page()
+    page.goto(document_url(tournament, team, document))
+    page.locator(".ql-editor").fill("Our robot")
+    page.locator(".ql-editor").press("ControlOrMeta+a")
+    page.locator("button.ql-link").click()
+    box = page.locator(".ql-tooltip")
+    expect(box).to_have_attribute("data-mode", "link")
+    words = "(node, [part, side]) => getComputedStyle(part ? node.querySelector(part) : node, side).content"
+    assert box.evaluate(words, ["", "::before"]) == '"~Enter link:"'
+    assert box.evaluate(words, ["a.ql-action", "::after"]) == '"~Save"'
+    context.close()
+
+
 def test_contact_fills_uploads_submits_and_shares(browser, live_server, portal, tmp_path):
     tournament, team, document, contact = portal
     url = document_url(tournament, team, document)
