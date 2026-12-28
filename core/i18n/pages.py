@@ -51,6 +51,7 @@ PYTHON = (
     "validate_regions,add_regions_fields,clean_regions_fields",
     "core/calendar/hours.py",
     "core/forms/accommodation.py::VolunteerAccommodationForm",
+    "core/forms/datetime.py::localize_datetime_fields",
     "core/forms/availability.py",
     "core/forms/consent.py",
     "core/forms/dietary.py",
