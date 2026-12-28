@@ -149,19 +149,26 @@ def test_the_list_takes_back_the_yes_of_the_other_side(international):
     assert bed.state == State.CONFIRMED_LOCAL, "the international side is asked again"
 
 
-def test_a_bed_already_decided_does_not_go_on_the_list(tour):
+def test_a_bed_already_decided_or_listed_does_not_go_on_the_list(tour):
     by = UserFactory()
-    for decide, extra in ((confirm, {}), (decline, {}), (send_back, {"note": "Which day?"})):
+    for decide, extra in (
+        (confirm, {}),
+        (decline, {}),
+        (send_back, {"note": "Which day?"}),
+        (waitlist, {}),
+    ):
         bed = _bed(tour)
         decide(bed, side=Side.LOCAL, by=by, **extra)
-        state = bed.state
+        bed.refresh_from_db()
+        kept = (bed.state, bed.decided_at)
         sent = len(mail.outbox)
 
         with pytest.raises(Refused):
             waitlist(bed, side=Side.LOCAL, by=by)
 
         bed.refresh_from_db()
-        assert (bed.state, len(mail.outbox)) == (state, sent)
+        assert (bed.state, bed.decided_at) == kept
+        assert len(mail.outbox) == sent
 
 
 @pytest.mark.parametrize(("action", "state"), [("undo", State.ASKED), ("decline", State.DECLINED)])
