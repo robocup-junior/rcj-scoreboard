@@ -291,7 +291,8 @@ class VolunteerForm(
         if self.asks_times:
             self.localize_times(tournament)
             for name in ("arrival", "departure"):
-                self.initial[f"{name}_unknown"] = not self.initial.get(f"{name}_at")
+                # A new applicant starts with the tick; what someone sent, or never answered, stays.
+                self.initial.setdefault(f"{name}_unknown", not self.initial.get(f"{name}_at"))
         if tournament.asks_dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=True))
             fill_dietary_text(self)

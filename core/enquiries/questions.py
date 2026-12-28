@@ -1,6 +1,7 @@
 """What someone asked, for their own pages (the contact page, the volunteer page)."""
 
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.people.checklist import step_label
@@ -8,6 +9,8 @@ from core.scopes import tournaments_visible_to
 
 ANSWERED = _("Answered")
 WAITING_FOR_ANSWER = _("Waiting for an answer")
+#: Done without a reply.
+CLOSED = pgettext_lazy("question", "Closed")
 
 #: What the contact page asks "What is it about?". Staff may sort an enquiry under a league
 #: too, which the asker reads as "Something else".
@@ -51,6 +54,7 @@ def earlier_questions(user, tournament=None) -> list[dict]:
         thread = [m for m in enquiry.messages.all() if m.kind != EnquiryMessage.Kind.NOTE]
         waits = enquiry.awaits_staff and not enquiry.is_done
         about = step_label(enquiry.tournament, enquiry.step) if enquiry.step else ""
+        replied = any(m.kind == EnquiryMessage.Kind.REPLY for m in thread)
         rows.append(
             {
                 "enquiry": enquiry,
@@ -63,7 +67,7 @@ def earlier_questions(user, tournament=None) -> list[dict]:
                     for m in thread[1:]
                 ],
                 "waits": waits,
-                "status": WAITING_FOR_ANSWER if waits else ANSWERED,
+                "status": WAITING_FOR_ANSWER if waits else ANSWERED if replied else CLOSED,
             }
         )
     return rows
