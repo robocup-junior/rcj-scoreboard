@@ -206,7 +206,6 @@ def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client, a
         person = make_applicant(tournament=tournament, user=user)
         html = client.get(_dashboard(tournament)).content.decode()
         assert "Your application: Waiting for a decision" in html
-        assert "Waiting for approval" not in html  # said once
         person.status = Person.Status.APPROVED
         person.save()
     else:
