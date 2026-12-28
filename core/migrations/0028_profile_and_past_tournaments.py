@@ -16,8 +16,9 @@ from core.activity.migration_audit import summary
 from . import _archive_guards
 from ._delete_actions import set_delete_actions
 
-#: The RoboCup tournaments the volunteer form of the old volunteer manager offered.
+#: The RoboCup tournaments the volunteer form of the old volunteer manager offered, and Incheon.
 PAST = [
+    (2026, "RoboCup 2026 - Incheon, South Korea"),
     (2026, "European RoboCupJunior Championship 2026 - Wien, Austria"),
     (2026, "RoboCup German Open 2026 - Köln"),
     (2025, "RoboCup 2025 - Salvador, Brazil"),
