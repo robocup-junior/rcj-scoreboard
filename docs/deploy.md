@@ -240,9 +240,10 @@ the database, so code that does not know them can still add tournaments and role
   these in order: drop the `core_archive_application` trigger and its function first (what `remove`
   in `0025` does), because archiving a tournament would fail if the function outlived the columns
   it names; add `arrival_at` and `departure_at` to `core_accommodationrequest` again; copy the
-  times back (what `to_request` in `0025` does); then drop the new columns of `core_person`. The
-  `migrate` at container start applies it before gunicorn starts. The times of volunteers without
-  a bed request, and all new answers, are lost.
+  times back (what `to_request` in `0025` does); then drop the new columns of `core_person`. Put
+  `_archive_guards.suspend` before the changes of the tables and `_archive_guards.restore` after
+  them, as `0025` does. The `migrate` at container start applies it before gunicorn starts. The
+  times of volunteers without a bed request, and all new answers, are lost.
 - The built-in privacy notice names the other limitations now. A site that kept the earlier text
   shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
 - The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/`
