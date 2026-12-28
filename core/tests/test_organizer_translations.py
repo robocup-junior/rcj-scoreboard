@@ -5,6 +5,7 @@ import pytest
 from django.urls import reverse
 from django.utils import translation
 
+from core.forms.tournament import TournamentCreateForm
 from core.i18n import content
 from core.models import JoinLink, PrivacyNotice, Qualification
 from core.people.accommodation_models import AccommodationBlock
@@ -152,6 +153,13 @@ def test_the_languages_of_a_tournament(host_client, written, role):
     assert (written.main_language, written.other_languages) == ("de", ["en"])
 
 
+def test_a_site_with_one_language_does_not_mention_languages(settings):
+    settings.LANGUAGES = [("en", "English")]
+    form = TournamentCreateForm(user=UserFactory(is_superuser=True))
+    assert "main_language" not in form.fields and "other_languages" not in form.fields
+    assert "languages" not in form.fields["copy_from"].help_text
+
+
 def test_levels_keep_their_translations_through_renames_and_removals(host_client, written):
     licence = Qualification.objects.create(
         tournament=written, name="Licence", kind=Qualification.Kind.LEVELS, levels=["One", "Two"]
@@ -205,7 +213,9 @@ def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client,
     written.save()
     data = _posted(form, action="create", label="Crew", tr_de_label="Trupp")
     refused = host_client.post(_url("join_link_create", written), data)
-    assert refused.status_code == 409 and "Trupp" in refused.content.decode()
+    page = refused.content.decode()
+    assert refused.status_code == 409 and "Trupp" in page
+    assert '<span lang="de">Deutsch (Du)</span></legend>' in page  # each draft names its language
     assert not JoinLink.objects.filter(label="Crew").exists()
     written.other_languages = ["de"]
     written.save()
