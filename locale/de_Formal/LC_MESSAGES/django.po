@@ -1800,6 +1800,11 @@ msgid "Published, changed since"
 msgstr ""
 
 # same-as-parent
+#: core/referees/csv_import.py
+msgid "%(name)s is assigned to %(match)s but would no longer be available %(time)s"
+msgstr ""
+
+# same-as-parent
 #: core/team_events/categories.py soccer/calendar/ical.py templates/base.html
 #: templates/calendar/_readonly_list.html templates/soccer/schedule.html
 msgid "Match"
@@ -2083,6 +2088,11 @@ msgstr ""
 
 # same-as-parent
 #: core/views/join.py
+msgid "QR code for the join link %(name)s"
+msgstr ""
+
+# same-as-parent
+#: core/views/join.py
 msgid "Join code"
 msgstr ""
 
@@ -2188,6 +2198,11 @@ msgstr "Ihre Antworten sind gespeichert."
 # same-as-parent
 #: core/views/volunteer_data.py
 msgid "Nothing changed."
+msgstr ""
+
+# same-as-parent
+#: core/views/volunteer_form.py
+msgid "QR code for the volunteer form link"
 msgstr ""
 
 # agent-translated

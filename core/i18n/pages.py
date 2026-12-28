@@ -193,7 +193,7 @@ PYTHON = (
     "core/web/saved_filters.py::_TRANSLATED_COUNTS,count_label,filter_bar_context",
     "core/views/auth.py",
     "core/views/errors.py",
-    "core/views/join.py::JoinCodeForm,JoinCodeEntryView,JoinView,warn_kept_days",
+    "core/views/join.py::join_link_context,JoinCodeForm,JoinCodeEntryView,JoinView,warn_kept_days",
     "core/views/team.py::TeamListView,TournamentTeamListView",
     "core/views/tournament.py::TournamentDashboardView.get_context_data,"
     "TournamentDashboardView._public_context,TournamentDashboardView._my_tasks",

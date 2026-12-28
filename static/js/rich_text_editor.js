@@ -247,7 +247,7 @@
     }).join("\n");
     var style = document.createElement("style");
     style.textContent = css;
-    document.head.appendChild(style);
+    document.body.appendChild(style); // the pages link quill.snow.min.css in the body
   }
 
   function initOne(textarea) {

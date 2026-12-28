@@ -172,6 +172,21 @@ def test_the_rejection_editor_opens_in_the_language_of_the_applicant(written, gr
     assert "können wir Dich leider nicht" in html
 
 
+def test_the_role_editor_names_the_page_for_translations_only_with_a_second_language(
+    client, written
+):
+    client.force_login(UserFactory(is_superuser=True))
+    url = reverse("tournament:role_edit", kwargs={"slug": written.slug, "pk": _judge(written).pk})
+
+    def help_text():
+        return client.get(url).context["form"]["acceptance_body"].help_text
+
+    assert "translat" in help_text()
+    written.other_languages = []
+    written.save(update_fields=["other_languages"])
+    assert "translat" not in help_text()
+
+
 def _form(client, written):
     client.force_login(UserFactory(is_superuser=True))
     text = ensure_volunteer_texts(written)[Purpose.ACCEPTED]

@@ -1807,6 +1807,11 @@ msgid "Published, changed since"
 msgstr "Veröffentlicht, seitdem geändert"
 
 # agent-translated
+#: core/referees/csv_import.py
+msgid "%(name)s is assigned to %(match)s but would no longer be available %(time)s"
+msgstr "%(name)s ist für %(match)s eingeteilt, wäre dann aber nicht mehr verfügbar (%(time)s)"
+
+# agent-translated
 #: core/team_events/categories.py soccer/calendar/ical.py templates/base.html
 #: templates/calendar/_readonly_list.html templates/soccer/schedule.html
 msgid "Match"
@@ -2089,6 +2094,11 @@ msgstr "Zurück zur Startseite"
 
 # agent-translated
 #: core/views/join.py
+msgid "QR code for the join link %(name)s"
+msgstr "QR-Code für den Beitrittslink %(name)s"
+
+# agent-translated
+#: core/views/join.py
 msgid "Join code"
 msgstr "Beitrittscode"
 
@@ -2195,6 +2205,11 @@ msgstr "Deine Antworten sind gespeichert."
 #: core/views/volunteer_data.py
 msgid "Nothing changed."
 msgstr "Nichts geändert."
+
+# agent-translated
+#: core/views/volunteer_form.py
+msgid "QR code for the volunteer form link"
+msgstr "QR-Code für den Link zum Volunteer-Formular"
 
 # agent-translated
 #: core/views/volunteer_form.py
