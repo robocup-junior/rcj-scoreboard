@@ -40,7 +40,7 @@
 
   // The printed colours (CMS cognitive_target.js) and their names.
   const PRINT = { K: "#000000", R: "#ee0000", Y: "#ffff00", G: "#00b050", B: "#00b0f0" };
-  const NAMES = { K: "Black", R: "Red", Y: "Yellow", G: "Green", B: "Blue" };
+  const NAMES = { K: gettext("Black"), R: gettext("Red"), Y: gettext("Yellow"), G: gettext("Green"), B: gettext("Blue") };
   const DEFAULT_COUNT = 5;
 
   function count(rule) {
@@ -160,7 +160,7 @@
     host.replaceChildren();
     host.classList.add("rings-control");
 
-    const target = el("div", { class: "rings-target", role: "group", "aria-label": "Rings, from the centre outwards" });
+    const target = el("div", { class: "rings-target", role: "group", "aria-label": gettext("Rings, from the centre outwards") });
     const buttons = [];
     for (let i = rings.length - 1; i >= 0; i -= 1) {
       const button = el("button", { type: "button", class: "rings-ring", "data-ring": String(i) });
@@ -171,7 +171,7 @@
       target.appendChild(button);
       buttons[i] = button;
     }
-    const picker = el("div", { class: "rings-picker", role: "group", "aria-label": "Colour of the chosen ring" });
+    const picker = el("div", { class: "rings-picker", role: "group", "aria-label": gettext("Colour of the chosen ring") });
     colours.forEach((code) => {
       const swatch = el("button", { type: "button", class: "rings-swatch", "data-colour": code, title: NAMES[code] + ", " + rule.colours[code] });
       swatch.style.background = colour(code);
@@ -184,8 +184,8 @@
       picker.appendChild(swatch);
     });
     const readout = el("p", { class: "rings-readout", role: "status" });
-    const generator = el("div", { class: "rings-generator", role: "group", "aria-label": "Draw a pattern" });
-    generator.appendChild(el("span", { class: "rings-generator-label" }, "Draw one that is"));
+    const generator = el("div", { class: "rings-generator", role: "group", "aria-label": gettext("Draw a pattern") });
+    generator.appendChild(el("span", { class: "rings-generator-label" }, gettext("Draw one that is")));
     stateNames(rule).forEach((s) => {
       const button = el("button", { type: "button", class: "btn btn-sm", "data-generate": s }, words(s));
       if (options.disabled) button.disabled = true;
@@ -213,7 +213,10 @@
       rings.forEach((code, i) => {
         buttons[i].style.background = colour(code);
         buttons[i].setAttribute("aria-pressed", String(picked === i));
-        const label = "Ring " + (i + 1) + ": " + (NAMES[code] || code) + ", " + rule.colours[code] + (options.disabled ? "" : ". Click to choose its colour");
+        const ring = { ring: i + 1, colour: NAMES[code] || code, value: rule.colours[code] };
+        const label = options.disabled
+          ? interpolate(gettext("Ring %(ring)s: %(colour)s, %(value)s"), ring, true)
+          : interpolate(gettext("Ring %(ring)s: %(colour)s, %(value)s. Click to choose its colour"), ring, true);
         buttons[i].setAttribute("aria-label", label);
         buttons[i].title = label;
       });
@@ -222,8 +225,8 @@
       const sum = total(rings, rule);
       readout.replaceChildren();
       readout.append(
-        "Sum " + (sum === null ? "?" : sum) + ": ",
-        el("strong", { class: "rings-state", "data-state": state(rings, rule) || "" }, words(state(rings, rule) || "no pattern"))
+        interpolate(gettext("Sum %(sum)s:"), { sum: sum === null ? "?" : sum }, true) + " ",
+        el("strong", { class: "rings-state", "data-state": state(rings, rule) || "" }, words(state(rings, rule)) || gettext("No pattern"))
       );
     }
 

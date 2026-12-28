@@ -81,6 +81,10 @@ def test_the_scan_reads_python_and_scripts():
     assert sorted(scan.python_texts(python)) == [(2, "Saved {}"), (5, "Not found by collect")]
     script = "// Some comment\na = 'Saved'; b = gettext('Saved' + ' twice'); c = ' your time';"
     assert [text for _, text in scan.script_texts(script)] == ["Saved", " your time"]
+    # The pieces of a class are no text; what follows it on the line is.
+    classes = "h('b', { class: 'a ' + (on ? ' sel' : ''), title: 'Your time' });\n"
+    classes += "box.innerHTML = '<b class=\"a sel\">' + 'Your score' + '</b>';\n"
+    assert [line for line, _ in scan.script_texts(classes)] == [1, 2]
 
 
 def test_texts_are_collected_with_context_plural_and_note():
@@ -228,7 +232,9 @@ def test_a_visitor_chooses_a_language_and_the_account_remembers_it(client):
     assert "language-offer" not in html
     assert "Cookie" in page["Vary"]
     # A page that is not translated yet stays English as a whole.
-    assert '<html lang="en">' in client.get(reverse("rescue_public:home")).content.decode()
+    assert (
+        '<html lang="en">' in client.get(reverse("referee_app_link", args=["x"])).content.decode()
+    )
     assert translation.get_language() == "en"
 
 

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
-    "core/migrations/0025_volunteer_form.py": (
+    "core/migrations/0023_volunteer_form.py": (
         "moves the arrival and departure times from the bed request to its volunteer, unchanged, "
         "and adds a trigger that clears the new columns on archive"
     ),
