@@ -204,7 +204,8 @@ def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client,
     written.other_languages = []
     written.save()
     data = _posted(form, action="create", label="Crew", tr_de_label="Trupp")
-    host_client.post(_url("join_link_create", written), data)
+    refused = host_client.post(_url("join_link_create", written), data)
+    assert refused.status_code == 409 and "Trupp" in refused.content.decode()
     assert not JoinLink.objects.filter(label="Crew").exists()
     written.other_languages = ["de"]
     written.save()
