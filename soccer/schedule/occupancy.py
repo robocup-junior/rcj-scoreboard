@@ -28,7 +28,7 @@ from soccer.models import (
 from soccer.referees.conflicts import conflicts_for_tournament
 from soccer.schedule.breaks import keeps_lunch
 from soccer.schedule.grid import Block, Grid
-from soccer.schedule.report import PlannedPlacement
+from soccer.schedule.report import PlannedPlacement, Window
 from soccer.schedule.timing import effective_match_duration, league_grid_anchor, league_slot
 
 Interval = tuple[datetime.datetime, datetime.datetime]
@@ -83,6 +83,8 @@ class SchedulingState:
     )
     # Match importance (soccer.importance), loaded once per stage and shared by every match.
     importance_ctx: ImportanceContext = field(default_factory=ImportanceContext)
+    # The host's time window for this run: every placed slot lies inside it.
+    window: Window = (None, None)
 
     def add_placement(self, placement: PlannedPlacement) -> None:
         match, field = placement.match, placement.field

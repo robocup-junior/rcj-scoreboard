@@ -6,6 +6,7 @@ import datetime
 import enum
 from dataclasses import dataclass, field
 from typing import TypedDict
+from zoneinfo import ZoneInfo
 
 from core.models import Field
 from soccer.models import Match, MatchReferee, Referee
@@ -24,6 +25,26 @@ class UnplacedReason(enum.Enum):
     # Placeable only by overlapping a team event (an interview, a presentation) or a table an
     # event holds; the host decides (#435).
     TEAM_EVENT = "team_event"
+    # A slot exists, but none inside the time window the host asked for.
+    OUTSIDE_WINDOW = "outside_window"
+
+
+#: ``(not before, not after)`` of a run; aware datetimes, None where that side is open.
+type Window = tuple[datetime.datetime | None, datetime.datetime | None]
+
+
+def no_slot_in_window(window: Window, tz: ZoneInfo) -> str:
+    """ "No free slot between 14 March 2026, 09:00 and 12:00 (Asia/Seoul)." """
+    start, end = (None if moment is None else moment.astimezone(tz) for moment in window)
+    day_and_time = "%-d %B %Y, %H:%M"
+    if start is None:
+        span = f"before {end:{day_and_time}}"
+    elif end is None:
+        span = f"after {start:{day_and_time}}"
+    else:
+        until = "%H:%M" if start.date() == end.date() else day_and_time
+        span = f"between {start:{day_and_time}} and {end:{until}}"
+    return f"No free slot {span} ({tz.key})."
 
 
 class InsufficientRefereesDetail(TypedDict):

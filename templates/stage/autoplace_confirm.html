@@ -7,27 +7,39 @@
     <form method="post" action="{{ post_url }}" class="inline-actions" style="margin:0 0 14px">
       {% csrf_token %}
       <input type="hidden" name="action" value="{{ autoplace_confirm.action }}">
+      {% for name, value in picked.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
       {% include "soccer/_warning_confirm.html" with part="buttons" kinds=autoplace_confirm.kinds level=autoplace_confirm.level verb="Schedule" primary=True %}
     </form>
   {% endif %}
 {% endblock %}
 
 {% block before_preconditions %}
-  {% if plan.rounds %}
-    <div class="panel" id="autoplace-rounds">
-      <div class="panel-head"><div class="panel-title">What to schedule</div></div>
-      <form method="get" action="{{ page_url }}" style="padding:12px 18px">
-        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <div class="panel" id="autoplace-rounds">
+    <div class="panel-head"><div class="panel-title">What to schedule</div></div>
+    {# Every control joins the page's main form, so Auto-place sends what is typed here. #}
+    <div style="padding:12px 18px">
+      {% if plan.rounds %}
         <div class="form-label">Schedule</div>
-        {% picklist "round" plan.round_choices selected=plan.selected_round single=True label="Schedule" id="autoplace-round" %}
-        <button type="submit" class="btn btn-sm">Show</button>
-        <div class="muted" style="margin-top:6px">
+        {% picklist "round" plan.round_choices selected=plan.selected_round single=True label="Schedule" id="autoplace-round" option_attrs=round_attrs %}
+        <div class="muted" style="margin:6px 0 10px">
           A Swiss stage has every round planned ahead. Schedule one round now and the others stay
           unscheduled until you schedule automatically again.
         </div>
-      </form>
+      {% endif %}
+      {% for field in plan.window_form %}
+        <div style="display:inline-block; vertical-align:top; margin:0 12px 8px 0">
+          <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% for error in field.errors %}<div class="text-danger" role="alert">{{ error }}</div>{% endfor %}
+        </div>
+      {% endfor %}
+      <div class="muted" style="margin-bottom:8px">
+        Optional. Every match then starts and ends between these times ({{ tournament.timezone }}).
+        Show previews the matches inside these times. Scheduling uses them as typed, also without Show.
+      </div>
+      <button type="submit" class="btn btn-sm" form="{{ form_id }}" name="action" value="show">Show</button>
     </div>
-  {% endif %}
+  </div>
   {# Today's rule is one number; #382 turns it into a minimum with more referees on higher-ranked matches. #}
   <div class="panel" id="referee-staffing">
     <div class="panel-head"><div class="panel-title">Referees</div></div>
@@ -53,6 +65,7 @@
             or
             <form method="post" action="{{ post_url }}" class="precondition-alt" style="display:inline">
               {% csrf_token %}
+              {% for name, value in picked.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
               <button type="submit" name="action" value="without_referees" class="btn btn-sm btn-outline-secondary">Schedule this stage without referees</button>
             </form>
           {% else %}
@@ -65,6 +78,7 @@
           {% if plan.referee_count_source == "stage" %}
             <form method="post" action="{{ post_url }}" style="display:inline">
               {% csrf_token %}
+              {% for name, value in picked.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
               <button type="submit" name="action" value="default_referees" class="btn btn-sm">Use the tournament default</button>
             </form>
           {% endif %}
@@ -123,14 +137,13 @@
   {% if plan.can_reset %}
     <div class="panel" id="clear-and-rerun">
       <div class="panel-head"><div class="panel-title">Start over</div></div>
-      <form method="post" action="{{ post_url }}" style="padding:12px 18px">
-        {% csrf_token %}
+      <div style="padding:12px 18px">
         <p style="margin:0 0 10px">
           Matches with a result keep theirs. Everything else in this stage is cleared
           and scheduled again.
         </p>
-        {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new schedule: the matches are scheduled again by the same automatic scheduling rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" %}
-      </form>
+        {% include "_replace_confirm.html" with label="Clear the schedule and re-run" replaces=plan.reset_replaces by="a new schedule: the matches are scheduled again by the same automatic scheduling rules, with referees assigned again" confirm="Yes, clear and re-run" name="action" value="reset" form_id=form_id %}
+      </div>
     </div>
   {% endif %}
 {% endblock %}
