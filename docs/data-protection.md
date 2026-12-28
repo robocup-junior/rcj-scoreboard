@@ -307,7 +307,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     notice is shown and none is confirmed.
     The tournament's own text can have translations. The record says which language the person
     read, and "Your data" shows the text in it. A corrected translation is asked again only of
-    those who read it; a changed main text of everyone.
+    those who read it. A changed main text is asked again of everyone, except of those who read
+    a translation that an organizer marked as "This translation still fits".
   - *A changed notice:* nobody is blocked. Volunteers can read the exact text they confirmed
     under "What is recorded" on "Your data". That page and their
     checklist say that the text changed since they confirmed it, and they can confirm the new

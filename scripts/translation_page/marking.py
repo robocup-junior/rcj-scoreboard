@@ -5,6 +5,7 @@ The tests themselves see the page without the tags. Loaded with ``-p marking`` b
 """
 
 import hashlib
+import html as markup
 import json
 import os
 import re
@@ -129,7 +130,7 @@ def _save_and_clean(folder, request, response):
         return
     page = {
         "place": kind,
-        "title": " ".join(without_tags(title[1]).split()),
+        "title": " ".join(markup.unescape(without_tags(title[1])).split()),
         "path": request.path,
         "texts": numbers,
         "html": html,

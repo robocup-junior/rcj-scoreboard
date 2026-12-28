@@ -1,15 +1,15 @@
-{% comment %}Organizer mark of qualified / not qualified against the computed cut. Expects row, and optionally can_override, qualify_url and csrf_token.{% endcomment %}{% load picklist_tags form_extras %}
+{% comment %}Organizer mark of qualified / not qualified against the computed cut. Expects row, and optionally can_override, qualify_url and csrf_token.{% endcomment %}{% load i18n picklist_tags form_extras %}
 {% if row.qual_overridden %}
-  <span class="pill warn" data-qualify-overridden title="An organizer marked this team {% if row.qual_computed %}not qualified{% else %}qualified{% endif %} by hand{% if row.qual_reason %}. Reason: {{ row.qual_reason }}{% endif %}">overridden: {% if row.qual_computed %}not qualified{% else %}qualified{% endif %}</span>
-  <span class="muted small">computed {% if row.qual_computed %}qualified{% else %}not qualified{% endif %}{% if row.qual_reason %} · {{ row.qual_reason }}{% endif %}</span>
+  <span class="pill warn" data-qualify-overridden title="{% if row.qual_computed %}{% translate "An organizer marked this team not qualified by hand" %}{% else %}{% translate "An organizer marked this team qualified by hand" %}{% endif %}{% if row.qual_reason %}. {% blocktranslate trimmed with reason=row.qual_reason %}Reason: {{ reason }}{% endblocktranslate %}{% endif %}">{% if row.qual_computed %}{% translate "overridden: not qualified" %}{% else %}{% translate "overridden: qualified" %}{% endif %}</span>
+  <span class="muted small">{% if row.qual_computed %}{% translate "computed qualified" %}{% else %}{% translate "computed not qualified" %}{% endif %}{% if row.qual_reason %} · {{ row.qual_reason }}{% endif %}</span>
 {% endif %}
 {% if can_override and qualify_url %}
-  <details class="d-inline-block qualify-override">
+  <details class="d-inline-block qualify-override" translate="no">
     <summary class="small">{% if row.qual_overridden %}Change qualification{% else %}Override qualification{% endif %}</summary>
     <form method="post" action="{{ qualify_url }}" class="d-flex flex-wrap gap-1 align-items-center">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
       <input type="hidden" name="team" value="{{ row.team.pk }}">
-      {% with pk=row.team.pk|stringformat:"s" %}{% picklist "qualifies" ""|and_choice:"yes:Qualified"|and_choice:"no:Not qualified" single=True submit=False label="Qualification" id="qualifies-"|add:pk %}{% endwith %}
+      {% with pk=row.team.pk|stringformat:"s" %}{% picklist "qualifies" ""|and_choice:"yes:Qualified"|and_choice:"no:Not qualified" single=True submit=False label=_("Qualification") id="qualifies-"|add:pk %}{% endwith %}
       <input type="text" name="reason" maxlength="200" required class="form-control form-control-sm" placeholder="Short reason" aria-label="Reason">
       <button type="submit" name="action" value="set" class="btn btn-sm btn-primary">Set</button>
     </form>

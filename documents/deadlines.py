@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo, available_timezones
 from django.utils import timezone as dj_timezone
 from django.utils.formats import date_format
 from django.utils.html import format_html
-from django.utils.translation import gettext, pgettext
+from django.utils.translation import gettext, gettext_lazy, pgettext
 
 from core.models import tournament_tz
 
@@ -25,7 +25,7 @@ AOE_VALUE = "aoe"
 #: The AoE entry of every zone list: ``(value, label)``.
 AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
 #: The tooltip of an AoE deadline; the page script adds the viewer's own reading to it.
-AOE_HELP = (
+AOE_HELP = gettext_lazy(
     "AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has "
     "reached that date and time."
 )

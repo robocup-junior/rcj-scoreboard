@@ -21,14 +21,16 @@ An item class provides ``published_at``, ``published_snapshot`` (JSON or null) a
 from __future__ import annotations
 
 from django.utils import timezone
+from django.utils.translation import gettext_noop
 
 DRAFT = "draft"
 PUBLISHED = "published"
 CHANGED = "changed"
+# Staff pages show them in English; ``{% publish_words %}`` translates them for a script.
 STATE_LABELS = {
-    DRAFT: "Not published",
-    PUBLISHED: "Published",
-    CHANGED: "Published, changed since",
+    DRAFT: gettext_noop("Not published"),
+    PUBLISHED: gettext_noop("Published"),
+    CHANGED: gettext_noop("Published, changed since"),
 }
 #: The pill colour of each state (``{% publish_pill %}``).
 STATE_TONES = {DRAFT: "mute", PUBLISHED: "ok", CHANGED: "warn"}

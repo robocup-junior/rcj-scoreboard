@@ -1,5 +1,10 @@
 # What changed
 
+## 2026-12-28
+
+### Changed
+- **People** On a person's page, organizers pick the languages the person speaks from the same list as on the volunteer form.
+
 ## 2026-12-26
 
 ### Changed

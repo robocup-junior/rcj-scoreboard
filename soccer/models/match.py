@@ -4,7 +4,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.utils.translation import gettext
+from django.utils.translation import gettext, pgettext, pgettext_lazy
 
 from core.models import Field, League, Stage, Team, Tournament
 from core.visibility import Visibility
@@ -33,11 +33,11 @@ class Match(models.Model):
     """
 
     class Status(models.TextChoices):
-        SCHEDULED = "scheduled", "Scheduled"
-        COMPLETED = "completed", "Completed"
-        FORFEITED = "forfeited", "Forfeited"
-        CANCELLED = "cancelled", "Cancelled"
-        WITHDRAWN_FORFEIT = "withdrawn_forfeit", "Withdrawn forfeit"
+        SCHEDULED = "scheduled", pgettext_lazy("match", "Scheduled")
+        COMPLETED = "completed", pgettext_lazy("match", "Completed")
+        FORFEITED = "forfeited", pgettext_lazy("match", "Forfeited")
+        CANCELLED = "cancelled", pgettext_lazy("match", "Cancelled")
+        WITHDRAWN_FORFEIT = "withdrawn_forfeit", pgettext_lazy("match", "Withdrawn forfeit")
 
     REPORTED_STATUSES = frozenset({Status.COMPLETED, Status.FORFEITED, Status.WITHDRAWN_FORFEIT})
     TERMINAL_STATUSES = REPORTED_STATUSES | {Status.CANCELLED}
@@ -327,9 +327,6 @@ class Match(models.Model):
         if errors:
             raise ValidationError(errors)
 
-    NOT_SCHEDULED_LABEL = "Not scheduled"
-    PAIRING_PENDING_LABEL = "Pairing pending"
-
     @property
     def is_published(self) -> bool:
         return self.visibility == Visibility.PUBLISHED
@@ -393,9 +390,9 @@ class Match(models.Model):
         """The status as shown to people: "Not scheduled" until the match has a time, and
         "Pairing pending" while it has a time but not its teams."""
         if self.is_unscheduled:
-            return self.NOT_SCHEDULED_LABEL
+            return pgettext("match", "Not scheduled")
         if self.is_pairing_pending:
-            return self.PAIRING_PENDING_LABEL
+            return pgettext("match", "Pairing pending")
         return self.get_status_display()
 
     @property

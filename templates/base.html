@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="{% static 'css/rcj-map-editors.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-components.css' %}">
     <link rel="stylesheet" href="{% static 'css/public.css' %}">
-    {# Not deferred: scripts that run while the page loads already need these functions. #}
+    {# Not deferred: page scripts, deferred or not, translate their texts while they load. #}
     {% if language_script %}<script src="{% url 'core:script_catalog' language=page_language version=language_script %}"></script>{% endif %}
     <script src="{% static 'js/i18n.js' %}"></script>
     <script src="{% static 'js/local_time.js' %}" defer></script>
