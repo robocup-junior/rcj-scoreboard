@@ -52,7 +52,7 @@ WORKED = frozenset({PastRole.VOLUNTEER, PastRole.ORGANIZER})
 
 def same_key(name: str, year: int) -> tuple[int, str]:
     """What makes two entries the same tournament: names that differ only in case are one."""
-    return year, name.casefold()
+    return year, name.lower()
 
 
 def label(name: str, year: int) -> str:

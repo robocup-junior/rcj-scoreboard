@@ -215,3 +215,13 @@ def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client, a
     line = html.split("data-my-application")[1].split("</a>")[0]
     assert "You volunteer here: Accepted as" in line
     assert f'href="{_page(tournament)}" data-my-application' in html
+
+
+@pytest.mark.parametrize(("status", "shown"), [("applied", True), ("approved", False)])
+def test_once_a_tournament_is_over_only_a_waiting_application_is_shown(client, status, shown):
+    person = make_applicant(tournament=_open("Cup"), status=status)
+    person.tournament.is_archived = True
+    person.tournament.save()
+    client.force_login(person.user)
+    page = client.get(_dashboard(person.tournament)).content.decode()
+    assert ("data-my-application" in page) == shown

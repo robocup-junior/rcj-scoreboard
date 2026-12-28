@@ -421,8 +421,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   tournament's organizers send the visa letters, they upload one PDF (at most 10 MB) for each
   accepted volunteer who asked. Such a letter can hold passport details.
   - *Who sees it:* the volunteer, with the account the letter was sent to, and whoever manages all
-    volunteers. The letter's record keeps that account. When the volunteer is linked to another
-    account later, neither account opens the letter until the organizers upload it again. Uploading
+    volunteers. The letter's record keeps that account. While the volunteer is linked to another
+    account, neither account opens the letter until the organizers upload it again. Uploading
     a letter for a volunteer without an account links the account of their address, and creates it
     if there is none. An access-checked view serves the file, never a public media URL. The e-mail
     to the volunteer links to their volunteer page and does not carry the letter.
