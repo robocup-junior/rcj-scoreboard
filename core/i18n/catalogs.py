@@ -314,7 +314,9 @@ def lost_placeholders(entry) -> bool:
 
     def parts(text):
         text = text.replace("%%", "")
-        return Counter(_PLACEHOLDER.findall(text)), Counter(_TAG.findall(text))
+        # A % that starts no placeholder breaks the formatting of a text that has one.
+        stray = _PLACEHOLDER.sub("", text).count("%")
+        return Counter(_PLACEHOLDER.findall(text)), Counter(_TAG.findall(text)), stray
 
     if not entry.msgid_plural:
         return parts(entry.msgstr) != parts(entry.msgid)
