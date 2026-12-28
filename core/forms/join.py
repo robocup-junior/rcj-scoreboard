@@ -225,6 +225,9 @@ class VolunteerForm(
         widget=RankedPicker(available_label=_("Roles"), picked_label=_("Your wishes")),
         label=_("Roles you would like"),
         help_text=_("Add the roles you'd like, best first."),
+        error_messages={
+            "invalid_choice": _("A role you picked is not offered any more. Check your wishes."),
+        },
     )
     availability_note = Person._meta.get_field("availability_note").formfield(
         label=_("Is there something to explain about your days? (optional)"),

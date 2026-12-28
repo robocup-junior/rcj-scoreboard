@@ -47,7 +47,7 @@
     {% endcard %}
 
     {% card title="Texts" id="form-texts" %}
-      <p class="card-intro">Every text here has a built-in wording. Edit one to use your own, in each language of the tournament. The privacy notice is further down; the consent boxes and the age question cannot be changed.</p>
+      <p class="card-intro">These texts have a built-in wording. Edit one to use your own, in each language of the tournament. The privacy notice is further down. The line above the days, the note about beds, the consent boxes and the age question cannot be changed.</p>
       <div class="d-flex justify-content-between gap-2 border-bottom pb-2 mb-2">
         <div><strong>Introduction above the form</strong><div class="small text-muted">{% if introduction %}{{ introduction|truncatechars:120 }}{% else %}None yet{% endif %}</div></div>
         <a class="btn btn-sm flex-shrink-0 align-self-start" href="{% url 'tournament:applications_form_text' slug=tournament.slug key='introduction' %}" aria-label="Edit the introduction">Edit</a>

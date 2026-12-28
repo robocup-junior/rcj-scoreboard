@@ -275,6 +275,12 @@ def test_an_unticked_role_is_not_offered_but_a_wish_for_it_stays(
     page = Client().get(volunteer_url(tour))
     names = re.sub(r"\s+", " ", str(page.context["form"]["wish_roles"]))
     assert "Timekeeper" in names and "Runner" not in names
+    client.force_login(UserFactory())
+    late = client.post(volunteer_url(tour), sent(runner))
+    assert late.context["form"].errors["wish_roles"] == [
+        "A role you picked is not offered any more. Check your wishes."
+    ]
+    client.force_login(volunteer)
 
     token = client.get(volunteer_url(tour)).context["form"]["token"].value()
     again = sent(runner, application_note="Changed", token=token)
