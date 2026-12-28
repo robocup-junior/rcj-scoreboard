@@ -4,6 +4,7 @@
 
 ### Added
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
+- **Match page** The Teams card has a list of all teams: drag one onto Home or Away, or drag one side onto the other to swap them, then press Change teams.
 
 ### Changed
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
@@ -14,6 +15,7 @@
 ### Changed
 - **People** On a person's page, organizers pick the languages the person speaks from the same list as on the volunteer form.
 - **Team portal** The time an answer was saved is shown in the tournament's time zone.
+
 ## 2026-12-26
 
 ### Changed

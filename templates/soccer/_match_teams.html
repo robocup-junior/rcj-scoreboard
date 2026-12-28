@@ -9,15 +9,27 @@
     <form method="post" class="d-flex flex-wrap gap-2 align-items-end" action="{% url 'soccer:match_teams' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
       <input type="hidden" name="version" value="{{ match.version }}">
-      <div>
+      <div data-seat="home">
+        <span class="seat-handle" draggable="true" data-seat-handle aria-hidden="true" hidden>&#x283f;</span>
         <span class="form-label small mb-0" aria-hidden="true">Home team</span>
         {% picklist "home_team" team_options selected=match.home_team_id single=True label="Home team" id="teams-home" %}
       </div>
-      <div>
+      <div data-seat="away">
+        <span class="seat-handle" draggable="true" data-seat-handle aria-hidden="true" hidden>&#x283f;</span>
         <span class="form-label small mb-0" aria-hidden="true">Away team</span>
         {% picklist "away_team" team_options selected=match.away_team_id single=True label="Away team" id="teams-away" %}
       </div>
       <button type="submit" class="btn btn-sm btn-danger">Change teams</button>
     </form>
+    <p class="form-text mb-0" aria-live="polite" data-teams-status></p>
+    <details class="mt-2">
+      <summary>All teams ({{ team_options|length }})</summary>
+      <p class="form-text">Drag a team onto Home or Away, or pick it in the lists above. Nothing changes until you press Change teams.</p>
+      <div class="d-flex flex-wrap gap-2">
+        {% for pk, name in team_options %}
+          <button type="button" class="btn btn-sm seat-chip{% if pk == match.home_team_id or pk == match.away_team_id %} is-selected" aria-current="true{% endif %}" draggable="true" data-team="{{ pk }}">{{ name }}</button>
+        {% endfor %}
+      </div>
+    </details>
   </div>
 </section>
