@@ -68,8 +68,10 @@ BUILT_IN_NOTICE = pgettext_noop(
     "asks for dietary requirements and other limitations, only its "
     "organizers and the people managing all its volunteers see what you state; the caterer gets "
     "counts of the dietary requirements without names.\n\n"
-    "If you are to be registered for RoboCup, your name, e-mail address, country and league are "
-    "passed on to Cvent, the company whose system RoboCup uses for that.\n\n"
+    "If you are to be registered for RoboCup, your name, e-mail address, country, league and "
+    "whether you need a visa letter are passed on to Cvent, the company whose system RoboCup uses "
+    "for that. If the organizers upload a visa letter for you here, only you and the people "
+    "managing all volunteers can open it, and it is deleted at the archive in any case.\n\n"
     "How long it is kept: until an organizer deletes it, or until the tournament is "
     'archived if you do not tick "Retain my data" below; then your personal details are '
     "blanked. Your name, the roles you had, the nights and the decision of a bed request and "
