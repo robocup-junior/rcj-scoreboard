@@ -221,7 +221,7 @@ def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client, a
 
 @pytest.mark.parametrize(
     ("open_", "referee", "state"),
-    [(True, False, "todo"), (False, False, "closed"), (False, True, "todo")],
+    [(True, False, "todo"), (False, False, "missing"), (False, True, "todo")],
 )
 def test_the_size_is_a_thing_to_do_only_while_the_form_can_be_sent(open_, referee, state):
     tournament = _open("Cup")
