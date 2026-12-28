@@ -11,7 +11,6 @@ from core.people.checklist import checklist
 from core.people.models import Person
 from core.tests.factories import (
     PersonFactory,
-    RefereeFactory,
     TeamFactory,
     TournamentFactory,
     UserFactory,
@@ -19,6 +18,7 @@ from core.tests.factories import (
     make_rescue_league,
 )
 from core.web.landing import landing_url, post_login_url
+from soccer.tests.factories import RefereeFactory
 from tests.helpers import get_home, give_permission
 
 pytestmark = pytest.mark.django_db
