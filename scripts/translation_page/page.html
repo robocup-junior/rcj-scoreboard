@@ -109,7 +109,8 @@ for (const text of DATA.texts) {
 const parts = (text) => {
   text = text.replaceAll("%%", "");
   const all = (pattern) => (text.match(new RegExp(pattern, "g")) || []).sort();
-  return [...all(DATA.placeholder), ...all(DATA.tag)];
+  const stray = text.replace(new RegExp(DATA.placeholder, "g"), "").match(/%/g) || [];
+  return [...all(DATA.placeholder), ...all(DATA.tag), ...stray];
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function lost(text, forms) {
