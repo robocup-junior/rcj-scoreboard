@@ -232,8 +232,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     volunteers. The person who asked sees their own questions and the replies, never the
     staff notes. Not other tournaments. A question sent with "None / other" has no tournament:
     the site admins read it (#847). When they hand it to a tournament, it is seen there like any
-    other enquiry and leaves their page. The e-mail that tells them of a new one names only its
-    topic.
+    other enquiry and leaves their page. The person who asked learns the name and the mailbox of
+    that tournament only if it is public, they can see it, or they have a volunteer record there.
+    The e-mail that tells the site admins of a new one names only its topic.
   - *A sender's address proves nothing.* An e-mail or a form entry whose address belongs to
     a volunteer is shown with that volunteer, with the note that a sender's address can be
     forged. Only a reply to one of our e-mails (its signed Message-ID) joins an existing
