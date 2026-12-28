@@ -86,7 +86,7 @@ VOLUNTEER_DEFAULTS = {
         gettext_noop(
             "<p>Hi ${first_name},</p>"
             "<p>Thank you for applying to volunteer at <strong>${tournament_name}</strong>. "
-            "More people applied than there are places, so your application is on the waiting "
+            "We cannot offer you a place at the moment, so your application is on the waiting "
             "list.</p>"
             "<p>You do not have to do anything. We keep your application and write to you if a "
             "place opens. Please do not book travel yet.</p>"
@@ -155,9 +155,8 @@ VOLUNTEER_DEFAULTS = {
         gettext_noop("Your bed request is on the waiting list - ${tournament_name}"),
         gettext_noop(
             "<p>Hi ${first_name},</p>"
-            "<p>You are still a volunteer at <strong>${tournament_name}</strong>. All beds in the "
-            "volunteer accommodation are taken at the moment, so your bed request is on the "
-            "waiting list.</p>"
+            "<p>You are still a volunteer at <strong>${tournament_name}</strong>. We cannot "
+            "confirm a bed for you at the moment, so your bed request is on the waiting list.</p>"
             "<p>Please book a room with free cancellation, or keep the one you have. If a bed "
             "becomes free, we write to you, and you can cancel the room.</p>"
             "<p>See or change your bed request: ${my_page_url}</p>"
