@@ -72,7 +72,10 @@ class SeatAddView(RegionMixin, FormView):
 class SeatEndView(RegionMixin, View):
     """Ends the term of a board member entered by hand: yesterday was its last day, so the
     person is off the board at once. A term that has not started is removed, so it never
-    starts. Elected seats end with their term or with the next election, never here."""
+    starts. Elected seats end with their term or with the next election, never here.
+
+    The form says which of the two the manager confirmed (``action``). A term can start
+    between drawing the page and the click, and "Remove" must not then end a running term."""
 
     need = access.MANAGER
     http_method_names = ["post"]
@@ -83,18 +86,25 @@ class SeatEndView(RegionMixin, View):
         )
         if not seat.by_hand:
             raise Http404
+        action = request.POST.get("action")
         today = timezone.localdate()
-        if seat.starts_on > today:
+        name = seat.member.name
+        if action == "remove" and seat.starts_on > today:
             seat.delete()
             messages.success(
-                request, f"Removed the term of {seat.member.name} ({seat.title}) before it started."
+                request, f"Removed the term of {name} ({seat.title}) before it started."
             )
-        elif seat.is_current(today):
+        elif action == "remove":
+            messages.error(
+                request,
+                f"The term of {name} has started, so it was not removed. End the term instead.",
+            )
+        elif action == "end" and seat.is_current(today):
             seat.left_on = today - datetime.timedelta(days=1)
             seat.save(update_fields=["left_on"])
-            messages.success(request, f"Ended the term of {seat.member.name} ({seat.title}).")
+            messages.success(request, f"Ended the term of {name} ({seat.title}).")
         else:
-            messages.info(request, f"The term of {seat.member.name} is not running.")
+            messages.info(request, f"The term of {name} is not running. Nothing was changed.")
         return redirect("regional:committee", slug=self.region.slug)
 
 

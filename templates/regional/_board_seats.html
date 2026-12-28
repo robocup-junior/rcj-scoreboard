@@ -27,9 +27,9 @@
         {% if can_end %}
           <td class="text-end">
             {% if seat.by_hand and seat.term_state == "Not started" %}
-              <form method="post" action="{% url 'regional:seat_end' region.slug seat.pk %}" class="d-inline" data-confirm="Remove the term of {{ seat.member.name }} ({{ seat.title }})? It has not started, and it will not start." data-confirm-label="Remove" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Remove…</button></form>
+              <form method="post" action="{% url 'regional:seat_end' region.slug seat.pk %}" class="d-inline" data-confirm="Remove the term of {{ seat.member.name }} ({{ seat.title }})? It has not started, and it will not start." data-confirm-label="Remove" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="remove"><button type="submit" class="btn btn-sm btn-outline-danger">Remove…</button></form>
             {% elif seat.by_hand %}
-              <form method="post" action="{% url 'regional:seat_end' region.slug seat.pk %}" class="d-inline" data-confirm="End the term of {{ seat.member.name }} ({{ seat.title }}) now? They leave the board at once." data-confirm-label="End term" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">End term…</button></form>
+              <form method="post" action="{% url 'regional:seat_end' region.slug seat.pk %}" class="d-inline" data-confirm="End the term of {{ seat.member.name }} ({{ seat.title }}) now? They leave the board at once." data-confirm-label="End term" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="end"><button type="submit" class="btn btn-sm btn-outline-danger">End term…</button></form>
             {% endif %}
           </td>
         {% endif %}

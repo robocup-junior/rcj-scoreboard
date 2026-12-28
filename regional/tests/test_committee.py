@@ -99,10 +99,20 @@ def test_a_term_entered_by_hand_can_be_removed_before_its_first_day(admin_client
     board = reverse("regional:committee", kwargs={"slug": seat.region.slug})
 
     offered = url in admin_client.get(board).content.decode()
-    admin_client.post(url)
+    admin_client.post(url, {"action": "remove"})
 
     assert offered
     assert not Seat.objects.filter(pk=seat.pk).exists()
+
+
+def test_remove_does_not_end_a_term_that_started_after_the_page_was_drawn(admin_client):
+    seat = SeatFactory()  # running: its first day has come since "Remove" was offered
+    url = reverse("regional:seat_end", kwargs={"slug": seat.region.slug, "pk": seat.pk})
+
+    admin_client.post(url, {"action": "remove"})
+
+    seat.refresh_from_db()
+    assert seat.is_current()
 
 
 @pytest.mark.parametrize(("by_hand", "ended"), [(True, True), (False, False)])
@@ -110,7 +120,7 @@ def test_only_a_seat_entered_by_hand_can_be_ended(admin_client, by_hand, ended):
     seat = SeatFactory(by_hand=by_hand)
     url = reverse("regional:seat_end", kwargs={"slug": seat.region.slug, "pk": seat.pk})
 
-    admin_client.post(url)
+    admin_client.post(url, {"action": "end"})
 
     seat.refresh_from_db()
     assert seat.is_current() is not ended
