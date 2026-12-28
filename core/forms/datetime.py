@@ -2,6 +2,7 @@
 
 from django import forms
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 #: ``datetime-local`` widgets post ``2026-07-01T23:59``; the other two are
 #: accepted for hand-written/CSV-style input.
@@ -39,7 +40,7 @@ def localize_datetime_fields(form, tournament, *names):
             label=old.label,
             initial=old.initial,
             input_formats=DATETIME_LOCAL_INPUT_FORMATS,
-            help_text=f"Time zone: {tz.key}.",
+            help_text=_("Time zone: %(zone)s.") % {"zone": tz.key},
         )
         field.tournament_timezone = tz
         form.fields[name] = field
