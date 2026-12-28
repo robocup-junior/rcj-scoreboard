@@ -1,15 +1,15 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras %}{% load wizard_extras %}{% load team_tags %}
+{% load i18n %}{% load form_extras %}{% load wizard_extras %}{% load team_tags %}
 
-{% block page_title %}Teams · {% endblock %}
+{% block page_title %}{% translate "Teams" %} · {% endblock %}
 {% block tournament_heading %}
-  Teams <span class="muted">· {{ total_count }}</span>
+  {% translate "Teams" %} <span class="muted">· {{ total_count }}</span>
 {% endblock %}
 
 {% block tournament_content %}
 {% wizard_on_page "teams" as in_teams_step %}
 {% if in_teams_step %}
-  <div class="alert alert-info" role="note" data-wizard-teams-note>
+  <div class="alert alert-info" role="note" data-wizard-teams-note translate="no">
     <strong>You do not need teams to finish setup.</strong>
     Teams can be added now, by hand or by CSV import, or after setup. Registration with a landing
     page, sign-up with an existing account and a limit to teams qualified in earlier tournaments
@@ -37,38 +37,38 @@
         </div>
         {% if "league.configure" in league_caps %}
           <div class="panel-actions">
-            <a class="btn btn-outline-secondary btn-sm me-2"
+            <a class="btn btn-outline-secondary btn-sm me-2" translate="no"
                href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">New team</a>
-            <a class="btn btn-outline-secondary btn-sm"
+            <a class="btn btn-outline-secondary btn-sm" translate="no"
                href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
           </div>
         {% endif %}
       </div>
-      {% if not teams %}<div class="panel-empty">No teams in this league yet.</div>{% else %}
+      {% if not teams %}<div class="panel-empty">{% translate "No teams in this league yet." %}</div>{% else %}
       <div class="table-wrap">
       <table class="table table-sm align-middle mb-0 stack">
         <thead>
           <tr>
-            <th scope="col">Name</th>
-            <th scope="col" class="text-end">Start #</th>
-            <th scope="col" class="text-end">Seed</th>
-            {% if "teams.affiliation.view" in league_caps %}<th scope="col">School / region</th>{% endif %}
+            <th scope="col">{% translate "Name" %}</th>
+            <th scope="col" class="text-end">{% translate "Start #" %}</th>
+            <th scope="col" class="text-end">{% translate "Seed" %}</th>
+            {% if "teams.affiliation.view" in league_caps %}<th scope="col">{% translate "School / region" %}</th>{% endif %}
             {% if "teams.pii.view" in league_caps %}
-              <th scope="col">Contacts</th>
+              <th scope="col">{% translate "Contacts" %}</th>
             {% endif %}
-            {% if show_inspection %}<th scope="col">Inspection today</th>{% endif %}
-            {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}<th scope="col" class="text-end">Actions</th>{% endif %}
+            {% if show_inspection %}<th scope="col">{% translate "Inspection today" %}</th>{% endif %}
+            {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}<th scope="col" class="text-end">{% translate "Actions" %}</th>{% endif %}
           </tr>
         </thead>
         <tbody>
           {% for team in teams %}
             <tr>
               <td class="stack-title"><a href="{% url 'tournament:team_schedule' slug=tournament.slug abbrev=league.abbrev team_pk=team.pk %}">{{ team.name }}</a></td>
-              <td class="text-end" data-label="Start #">{{ team.start_number|default:"—" }}</td>
-              <td class="text-end" data-label="Seed">{{ team.seed|default:"—" }}</td>
-              {% if "teams.affiliation.view" in league_caps %}<td data-label="School / region">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
+              <td class="text-end" data-label="{% translate "Start #" %}">{{ team.start_number|default:"—" }}</td>
+              <td class="text-end" data-label="{% translate "Seed" %}">{{ team.seed|default:"—" }}</td>
+              {% if "teams.affiliation.view" in league_caps %}<td data-label="{% translate "School / region" %}">{% for org in team.organizations %}<div>{{ org }}</div>{% endfor %}{% if team.regions %}<small class="text-muted">{{ team.regions|region_names }}</small>{% endif %}{% if not team.organizations and not team.regions %}<span class="text-muted">&mdash;</span>{% endif %}</td>{% endif %}
               {% if "teams.pii.view" in league_caps %}
-                <td data-label="Contacts">
+                <td data-label="{% translate "Contacts" %}">
               {% for contact in team.contacts.all %}
                     <div>{{ contact.get_kind_display }}: {{ contact.name }} {{ contact.email }}</div>
                   {% empty %}
@@ -77,12 +77,12 @@
                 </td>
               {% endif %}
               {% if show_inspection %}
-                <td data-label="Inspection today">
-                  {% if team.inspection_status == "ok" %}<span class="pill ok">Passed</span>
-                  {% elif team.inspection_status == "failed" %}<span class="pill danger">Failed</span>
-                  {% elif team.inspection_status == "conditional" %}<span class="pill warn">Conditional (open)</span>
-                  {% elif team.inspection_status == "pregame" %}<span class="pill mute">Inspection before each match</span>
-                  {% else %}<span class="pill mute">Not inspected</span>{% endif %}
+                <td data-label="{% translate "Inspection today" %}">
+                  {% if team.inspection_status == "ok" %}<span class="pill ok">{% translate "Passed" context "inspection" %}</span>
+                  {% elif team.inspection_status == "failed" %}<span class="pill danger">{% translate "Failed" context "inspection" %}</span>
+                  {% elif team.inspection_status == "conditional" %}<span class="pill warn">{% translate "Conditional (open)" context "inspection" %}</span>
+                  {% elif team.inspection_status == "pregame" %}<span class="pill mute">{% translate "Inspection before each match" context "inspection" %}</span>
+                  {% else %}<span class="pill mute">{% translate "Not inspected" context "inspection" %}</span>{% endif %}
                 </td>
               {% endif %}
               {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}
@@ -90,7 +90,7 @@
                 <span class="row-actions row-actions-pair">
                   {% if "league.configure" in league_caps %}
                     <a class="btn btn-sm btn-outline-secondary"
-                       href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">Edit</a>
+                       href="{% url 'tournament:team_edit' slug=tournament.slug abbrev=league.abbrev pk=team.pk %}?next={{ request.get_full_path|urlencode }}">{% translate "Edit" context "button" %}</a>
                   {% endif %}
                   {% team_portal_actions team %}
                 </span>
@@ -106,15 +106,17 @@
   {% endfor %}
 {% elif chips %}
   <div class="panel">
-    <div class="panel-empty">No teams match these filters.</div>
+    <div class="panel-empty">{% translate "No teams match these filters." %}</div>
   </div>
 {% else %}
   <div class="panel">
     <div class="panel-empty">
-      No teams yet.
+      {% translate "No teams yet." %}
       {% if "tournament.leagues.manage" in caps %}
-        <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
-        first, then add teams to it from the league page.
+        <span translate="no">
+          <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
+          first, then add teams to it from the league page.
+        </span>
       {% endif %}
     </div>
   </div>

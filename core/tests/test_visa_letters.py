@@ -425,7 +425,7 @@ def test_letters_go_with_the_application_and_at_the_archive(
 @pytest.mark.sweep  # a migration test: it replays the schema before visa letters
 @pytest.mark.skipif(connection.vendor != "postgresql", reason="Production PostgreSQL constraints")
 def test_previous_release_deletes_volunteers_with_letters(tour):
-    old = earlier_release("0029_unconfirmed_application")
+    old = earlier_release("0027_unconfirmed_application")
     leaving, staying = _asking(tour), _asking(tour)
     for person in (leaving, staying):
         VisaLetter.objects.create(

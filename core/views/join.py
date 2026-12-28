@@ -25,6 +25,7 @@ from core.forms.dietary import DIETARY_FIELDS
 from core.forms.join import REGISTRATION_FIELDS, TRAVEL_FIELDS, JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
 from core.forms.travel import TRAVEL_TIMES
+from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin, archived_response
 from core.models import (
@@ -89,12 +90,13 @@ def link_role_labels(link) -> list[str]:
 def join_link_context(request, link) -> dict:
     """Template context for one join link: its URL, QR code, code and preset roles."""
     url = request.build_absolute_uri(reverse("core:join_code", args=[link.code]))
+    title = _("QR code for the join link %(name)s") % {"name": content.shown(link, "label")}
     return {
         "link": link,
         "url": url,
         "entry_url": request.build_absolute_uri(f"{reverse('core:volunteer_list')}#join"),
         "code": link.code,
-        "qr_svg": qr_svg(url, title=f"QR code for the join link {link.label}"),
+        "qr_svg": qr_svg(url, title=title),
         "roles": link_role_labels(link),
     }
 

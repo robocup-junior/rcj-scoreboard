@@ -33,6 +33,9 @@ import json
 import math
 import re
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
+
 from rescue.elements.icons_upload import MAX_BYTES, IconError, validate_icon
 
 #: ``wall`` is "on a tile edge": the edge a Maze victim sits on is a wall, the edge a Line zone door
@@ -41,17 +44,21 @@ PLACEMENTS = ("icon", "fill", "wall", "corner")
 LEAGUES = ("line", "maze", "")
 #: Effects the algorithms read: name -> what it does, in the words of the type form's checkbox.
 EFFECTS = {
-    "no_entry": "Blocks the tile",
-    "ends_stretch": "Ends a stretch",
-    "zone_entrance": "Evacuation zone entrance",
-    "zone_exit": "Evacuation zone exit",
+    "no_entry": gettext_noop("Blocks the tile"),
+    "ends_stretch": gettext_noop("Ends a stretch"),
+    "zone_entrance": gettext_noop("Evacuation zone entrance"),
+    "zone_exit": gettext_noop("Evacuation zone exit"),
 }
 #: What each effect means, as the type form's line under its checkbox.
 EFFECT_HINTS = {
-    "no_entry": "The robot treats it as walled all round.",
-    "ends_stretch": "The route is cut into stretches here.",
-    "zone_entrance": "The line ends here, on the tile before the zone; the edge faces the gap.",
-    "zone_exit": "The line begins again here, on the tile before the exit gap; the edge faces the gap.",
+    "no_entry": gettext_noop("The robot treats it as walled all round."),
+    "ends_stretch": gettext_noop("The route is cut into stretches here."),
+    "zone_entrance": gettext_noop(
+        "The line ends here, on the tile before the zone; the edge faces the gap."
+    ),
+    "zone_exit": gettext_noop(
+        "The line begins again here, on the tile before the exit gap; the edge faces the gap."
+    ),
 }
 WHOLE_TILE = ("icon", "fill")
 #: Where an effect applies: the leagues and placements it is valid for (a name left out is valid
@@ -68,7 +75,9 @@ EFFECT_SCOPE = {
 #: Roles an element type may carry (spec D86), declared once like the effects: name -> what it means,
 #: in the words of the type form's select. A role is for a placement on a whole tile (``icon`` or
 #: ``fill``); at most one element of a role start may be on a map (the checks say so).
-ROLES = {"start": "Start: the route begins on this tile (one per map)"}
+ROLES = {"start": gettext_noop("Start: the route begins on this tile (one per map)")}
+#: A role in one word, as the type list shows it.
+ROLE_TITLES = {"start": gettext_noop("Start")}
 ROLE_PLACEMENTS = WHOLE_TILE
 #: Where a role applies, as :data:`EFFECT_SCOPE` (a type of no league may carry it too).
 ROLE_SCOPE = {"start": {"leagues": ("maze",), "placements": ROLE_PLACEMENTS}}
@@ -178,6 +187,13 @@ _WHERE = {
 }
 
 
+#: Why an effect or role is off on the other placements, by the placements it is limited to.
+_ONLY = {
+    WHOLE_TILE: gettext_noop("Only for a type placed as an icon or as a fill."),
+    ("wall",): gettext_noop("Only for a type placed on a tile edge."),
+}
+
+
 def scope_where(name: str, scope: dict) -> str:
     """The placements ``name`` is limited to, as words ("on a tile edge"); empty: no limit."""
     placements = scope.get(name, {}).get("placements", PLACEMENTS)
@@ -188,32 +204,31 @@ def effects_for(league: str) -> list[dict]:
     """The effects a type of ``league`` may have, as the forms offer them: ``name``, ``label``,
     ``hint``, and ``placements`` (the placements it is valid on, space separated; empty: any) with
     ``reason`` (why it is off elsewhere)."""
-    return [
-        {
-            "name": name,
-            "label": EFFECTS[name],
-            "hint": EFFECT_HINTS[name],
-            **_placements_of(name, EFFECT_SCOPE),
-        }
-        for name in for_league(EFFECT_SCOPE, EFFECTS, league)
-    ]
+    found = []
+    for name in for_league(EFFECT_SCOPE, EFFECTS, league):
+        label, hint = EFFECTS[name], EFFECT_HINTS[name]
+        where = _placements_of(name, EFFECT_SCOPE)
+        found.append({"name": name, "label": _(label), "hint": _(hint), **where})
+    return found
 
 
 def roles_for(league: str) -> list[dict]:
-    """The roles a type of ``league`` may carry, as :func:`effects_for` for the effects."""
-    return [
-        {"name": name, "label": ROLES[name], **_placements_of(name, ROLE_SCOPE)}
-        for name in for_league(ROLE_SCOPE, ROLES, league, any_league=True)
-    ]
+    """The roles a type of ``league`` may carry, as :func:`effects_for` for the effects, with the
+    ``title`` (the role in one word) for the hint."""
+    found = []
+    for name in for_league(ROLE_SCOPE, ROLES, league, any_league=True):
+        label, title = ROLES[name], ROLE_TITLES[name]
+        where = _placements_of(name, ROLE_SCOPE)
+        found.append({"name": name, "label": _(label), "title": _(title), **where})
+    return found
 
 
 def _placements_of(name: str, scope: dict) -> dict:
-    where = scope_where(name, scope)
     placements = scope.get(name, {}).get("placements", PLACEMENTS)
-    return {
-        "placements": "" if not where else " ".join(placements),
-        "reason": f"Only for a type placed {where}." if where else "",
-    }
+    if len(placements) == len(PLACEMENTS):
+        return {"placements": "", "reason": ""}
+    reason = _ONLY[placements]
+    return {"placements": " ".join(placements), "reason": _(reason)}
 
 
 def _effects_in_scope(effects, league, placement, where):

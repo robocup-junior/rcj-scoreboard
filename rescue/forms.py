@@ -6,6 +6,7 @@ import json
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy
 
 from core.concurrency import ModelForm, Stale, TokenFormMixin
 from core.forms.datetime import localize_datetime_fields
@@ -196,7 +197,9 @@ class _MapEditorForm(ModelForm):
         choices=RESCUE_LEAGUE_TYPE_CHOICES,
         initial=RESCUE_LEAGUE_TYPE_STANDARD,
         widget=PickList(
-            single=True, label="League type", option_attrs={"data-map-league-type": "true"}
+            single=True,
+            label=gettext_lazy("League type"),
+            option_attrs={"data-map-league-type": "true"},
         ),
     )
 
