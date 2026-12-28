@@ -105,6 +105,12 @@ def test_a_refused_notice_loses_neither_the_question_nor_the_other_notices(
     assert _ask().awaits_staff
     assert len(tried) == 1
 
+    def hang_up(backend):
+        raise smtplib.SMTPException("lost while closing")
+
+    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.close", hang_up)
+    assert _ask().awaits_staff
+
 
 def test_a_site_admin_answers_by_e_mail(admin_client, admin_user, monkeypatch):
     """A refused e-mail keeps the text in the form and the question open; a sent one marks it

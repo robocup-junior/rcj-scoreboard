@@ -25,6 +25,13 @@ logger = logging.getLogger(__name__)
 SEND_ERRORS = (ValueError, smtplib.SMTPException, OSError)
 
 
+def _hang_up(mailer) -> None:
+    try:
+        mailer.close()
+    except SEND_ERRORS as exc:
+        logger.warning("Closing the mail connection failed: %s", exc)
+
+
 def tell_site_admins(enquiry) -> None:
     """One e-mail to each site admin, without the question itself. The sidebar's number carries
     the news too, so a mail outage does not fail the visitor's request. The visitor waits for
@@ -56,9 +63,9 @@ def tell_site_admins(enquiry) -> None:
                 )
             except SEND_ERRORS as exc:
                 logger.warning("send_mail to %s failed for a contact page question: %s", email, exc)
-                mailer.close()
+                _hang_up(mailer)
     finally:
-        mailer.close()
+        _hang_up(mailer)
 
 
 def page_token(enquiry) -> str:
