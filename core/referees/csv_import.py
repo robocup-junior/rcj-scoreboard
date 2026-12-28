@@ -27,6 +27,7 @@ from core.affiliation import (
 )
 from core.csv_safe import csv_unsafe
 from core.models import League, PersonAvailability, Team
+from core.notifications.wording import fmt_when
 from core.people.availability import check_window_in_tournament, format_window
 from core.people.service import new_referee_joins, referee_email_holder
 from core.teams.csv_import import (
@@ -977,7 +978,7 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
                 text = gettext(
                     "%(name)s is assigned to %(match)s but would no longer be available %(time)s"
                 )
-                when = format_window(start, end, tz)
+                when = fmt_when(start, tz)
                 problems.append(text % {"name": name, "match": match.code, "time": when})
         league = match.stage.league
         if league.pk not in league_ids:

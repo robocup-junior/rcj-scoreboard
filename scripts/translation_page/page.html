@@ -178,6 +178,7 @@ function field(text, code) {
     own.onclick = () => {
       translation.forms = [...text.translations[parent].forms];
       cell.replaceWith(field(text, code));
+      count();
     };
     cell.append(make("p", "note", `Same as ${language.parent}`), own);
     return cell;
