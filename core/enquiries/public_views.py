@@ -143,7 +143,8 @@ class ContactView(TemplateView):
             gettext("Sent. The answer comes by e-mail to %(email)s and shows on this page.")
             % {"email": user.email}
             if user.is_authenticated
-            else gettext("Sent. The answer comes by e-mail."),
+            else gettext("Sent. The answer comes by e-mail to %(email)s.")
+            % {"email": form.data.get("email", "")},
         )
         return redirect(contact_url(self.slug if self.slug in form.tournaments else ""))
 
