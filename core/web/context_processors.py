@@ -393,14 +393,11 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         else frozenset()
     )
     letters_to_send = None
-    if (
-        approval_mode == ApprovalMode.INTERNATIONAL
-        and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps()
-    ):
-        if letters_by == VisaLettersBy.ORGANIZERS:
+    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps():
+        if approval_mode == ApprovalMode.INTERNATIONAL and letters_by == VisaLettersBy.ORGANIZERS:
             letters_to_send = to_send_count(slug)
         elif letters_left:
-            letters_to_send = 0  # letters from before the change to Cvent, to remove
+            letters_to_send = 0  # letters from when the organizers sent them, to remove
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),

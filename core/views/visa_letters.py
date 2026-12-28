@@ -34,14 +34,21 @@ from documents.file_serving import serve_file
 
 class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView):
     """``people/visa-letters/``: the letters to send, for those who manage all volunteers of an
-    international tournament. While Cvent sends them, the page only says so, with the letters
-    uploaded before, to remove; the sidebar links here while there are any."""
+    international tournament. Once the organizers no longer send them (Cvent does, or the
+    tournament is not international any more), the page only says so, with the letters uploaded
+    before, to remove; the sidebar links here while there are any."""
 
     required_role = "the organizers"
     template_name = "people/visa_letters.html"
 
     def has_required_role(self, user, tournament) -> bool:
-        return offered(tournament) and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
+        return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps() and (
+            offered(tournament) or self._letters_left(tournament)
+        )
+
+    @staticmethod
+    def _letters_left(tournament) -> bool:
+        return VisaLetter.objects.filter(person__tournament=tournament).exists()
 
     def permission_denied_message(self) -> str:
         if not offered(self.tournament):
@@ -53,6 +60,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
         rows = [row for row in letter_rows(self.tournament) if sends or row.letter]
         return super().get_context_data(
             sends=sends,
+            international=offered(self.tournament),
             rows=rows,
             to_send=sum(row.to_send for row in rows),
             max_mb=MAX_FILE_MB,
@@ -106,6 +114,8 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
         elif action == "remove":
             if remove(person):
                 messages.success(request, f"Removed the letter of {name}.")
+                if not offered(self.tournament) and not self._letters_left(self.tournament):
+                    return redirect(self.url("tournament:people"))  # nothing is left here
             else:
                 messages.info(request, f"{name} has no letter.")
         else:
