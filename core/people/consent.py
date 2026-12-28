@@ -81,8 +81,9 @@ BUILT_IN_NOTICE = pgettext_noop(
     "deleted at the archive in any case. You can "
     "ask to retract your application on its page, and you can ask the organizers to correct "
     "or delete your data.\n\n"
-    'Your account can keep a profile: it is saved when you send your first application with "Retain '
-    'my data" ticked, or save the page "Profile". It holds your answers about yourself and the '
+    'Your account can keep a profile: it is saved when you send a new application with "Retain my '
+    'data" ticked, or save the page "Profile". Once you have one, every new application updates '
+    "it. It holds your answers about yourself and the "
     "past tournaments you name, to fill in your next application. Only you see it. It stays until "
     "you delete it there or your account is deleted.\n\n"
     'The two boxes below this notice are your choice. You can change them under "Your data" on '
