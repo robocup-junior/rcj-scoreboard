@@ -60,11 +60,13 @@ def test_assignment_problems_the_file_introduces_block_the_overwrite(tournament,
     assert row.errors["assignments"] == (
         "Mia Schulz is assigned to IR#1:3 but would no longer be active"
     )
+    day = datetime.date.fromisoformat(_day(tournament))
+    start = datetime.datetime.combine(day, datetime.time(10), _tz(tournament))
     row = _file_row(tournament, window="13:00-17:00")
     assert row.action == "error"
     assert row.errors["assignments"] == (
         f"Mia Schulz is assigned to IR#1:3 but would no longer be available "
-        f"{_day(tournament)} 10:00-10:30"
+        f"{start:%a} {start.day} {start:%b} 10:00 {start:%Z}"
     )
     row = _file_row(tournament, window="09:00-10:20")  # the window must cover the whole match
     assert "no longer be available" in row.errors["assignments"]
