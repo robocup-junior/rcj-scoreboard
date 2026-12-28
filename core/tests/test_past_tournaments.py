@@ -156,6 +156,14 @@ def test_the_form_of_somebody_added_by_hand_starts_from_what_is_stored(public_to
     assert shown("past_tournaments") == of_profile  # nothing stored that the profile replaces
 
 
+def test_names_the_database_keeps_apart_are_apart_in_the_form_too():
+    for name in ("Cup Straße", "Cup STRASSE"):
+        PastTournamentFactory(name=name, year=2019)
+    both = [past_entry("Cup Straße"), past_entry("Cup STRASSE")]
+    page = str(ProfileForm(initial={"past_tournaments": both})["past_tournaments"])
+    assert "Cup Straße" in page and "Cup STRASSE" in page
+
+
 def test_site_admins_keep_the_list(admin_client, client):
     listing = reverse("core:past_tournament_list")
     admin_client.post(
