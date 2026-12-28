@@ -15,7 +15,7 @@ from django.urls import reverse
 from core.archive import lock_tournament
 from core.enquiries import service
 from core.enquiries.forms import NO_TOURNAMENT
-from core.enquiries.models import Enquiry, EnquiryMessage
+from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.models import User
 from core.tests.factories import TournamentFactory, UserFactory, make_applicant
 from tests.audit_guard import unlogged_writes
@@ -294,14 +294,26 @@ def test_a_handed_over_question_belongs_to_the_tournament(admin_client):
     assert unknown.unknown_sender
 
 
-def test_the_asker_does_not_read_the_name_of_a_tournament_they_cannot_see(admin_client, host):
-    """The question and the answer stay on their page."""
+def test_the_asker_does_not_read_the_name_of_a_tournament_they_cannot_see(
+    admin_client, host, settings
+):
+    """The question and the answer stay on their page. The e-mail names neither the tournament nor
+    its mailbox."""
     private = TournamentFactory(is_public=False, name="Secret Cup")
     asker = UserFactory()
     question = _ask(asker, "Where is the hotel?")
     admin_client.post(_url(question), {"action": "hand_over", "hand-tournament": private.pk})
     question.refresh_from_db()
+    settings.ENQUIRY_MAILBOXES = {
+        "help@secret.example": {"host": "imap.secret.example", "tournament_ids": [private.pk]}
+    }
+    EnquiryMailbox.objects.create(tournament=private, address="help@secret.example")
+    mail.outbox.clear()
     service.deliver_reply(service.queue_reply(question, host, "Next to the hall."))
+    (sent,) = mail.outbox
+    told = f"{sent.body}{sent.alternatives[0][0]}{sent.extra_headers}"
+    assert "Next to the hall." in told and reverse("core:contact") in told
+    assert not [word for word in ("Secret Cup", private.slug, "secret.example") if word in told]
 
     client = Client()
     client.force_login(asker)

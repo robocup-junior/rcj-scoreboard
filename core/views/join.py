@@ -520,6 +520,12 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
             fields["roles"] = roles
         return fields
 
+    def _conflict(self, request, form, page, *args):
+        """The refused draft, with a link to ``page`` as it is now."""
+        latest_url = reverse(f"tournament:{page}", args=[self.tournament.slug, *args])
+        context = {"form": form, "latest_url": latest_url}
+        return render(request, "crud/conflict.html", context, status=409)
+
     def _translations_refused(self, request, form) -> bool:
         """Say what is wrong with the posted translations, if anything."""
         errors = form.translation_errors()
@@ -535,7 +541,13 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
                 fields = self._fields(request)
                 if fields is not None:
                     new = JoinLink(tournament=tournament, label=fields["label"])
-                    form = JoinLinkForm(request.POST, instance=new, role_groups=[])
+                    form = JoinLinkForm(
+                        request.POST,
+                        instance=new,
+                        role_groups=link_role_groups(tournament, request.user),
+                    )
+                    if form.stale:
+                        return self._conflict(request, form, "join_link_new")
                     if self._translations_refused(request, form):
                         return self._back(request)
                     fields["translations"] = form.merged_translations()
@@ -554,17 +566,7 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
                 role_groups=link_role_groups(tournament, request.user, link),
             )
             if form.stale:
-                return render(
-                    request,
-                    "crud/conflict.html",
-                    {
-                        "form": form,
-                        "latest_url": reverse(
-                            "tournament:join_link_edit", args=[tournament.slug, link.pk]
-                        ),
-                    },
-                    status=409,
-                )
+                return self._conflict(request, form, "join_link_edit", link.pk)
             fields = self._fields(request)
             if fields is not None and not self._translations_refused(request, form):
                 roles = fields.pop("roles", None)

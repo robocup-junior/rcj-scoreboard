@@ -58,6 +58,7 @@ PYTHON = (
     "core/enquiries/service.py::_footer",
     "core/enquiries/site.py::_footer",
     "core/forms/accommodation.py::VolunteerAccommodationForm",
+    "core/forms/datetime.py::localize_datetime_fields",
     "core/forms/availability.py",
     "core/forms/consent.py",
     "core/forms/dietary.py",

@@ -768,6 +768,10 @@ tr:not(:has([data-nights-differ]:checked)) + .night-beds-row { display: none; }
 .nights-bar.new .nights-mark { color: var(--accent); font-weight: 600; }
 .nights-bar.dropped .nights-mark { color: var(--danger); font-weight: 600; }
 .nights-said { color: var(--ink-2); }
+/* Without words on the bars the row shrinks to fit its card, so the last day stays in sight. */
+@media (min-width: 768px) {
+  .nights-days:not(:has(.nights-mark:not(:empty))) .nights-bar { flex: 1 1 2rem; min-width: 2rem; max-width: 5rem; }
+}
 
 /* The bed request on the application (people/_bed_request.html): the days are labels, those the
    volunteer does not help on are dashed; on a narrow screen the nights stand under each other,

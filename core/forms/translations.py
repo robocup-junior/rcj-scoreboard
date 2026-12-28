@@ -9,12 +9,16 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.forms.utils import pretty_name
 
-from core.concurrency import FORM_STALE
 from core.i18n import content
 from core.richtext import sanitize_host_html
 
 #: What a translation's box takes over from the box of the main text.
 _KEPT_ATTRS = {"rows", "data-rich-text"}
+
+LANGUAGE_DROPPED = (
+    "The tournament no longer uses a language you translated into. Copy your translation from "
+    "this page if you still need it, then reload."
+)
 
 
 @dataclass(frozen=True)
@@ -92,12 +96,20 @@ class TranslationsMixin:
         self.fields[name] = field
 
     def clean(self):
-        cleaned = super().clean()
-        # A page from before a language left the tournament's settings: its text would be lost.
         start = self.add_prefix("tr_")
         posted = {key[len(start) :].split("_")[0] for key in self.data if key.startswith(start)}
-        if posted - set(self._languages):
-            self.add_error(None, ValidationError(FORM_STALE, code="stale"))
+        dropped = [
+            code
+            for code, _name in settings.LANGUAGES
+            if code in posted and code not in self._languages
+        ]
+        for language in dropped:  # the page that refuses the save shows what they typed
+            for text in self._texts:
+                self._add_translation(language, text)
+        self._languages = [*self._languages, *dropped]
+        cleaned = super().clean()
+        if dropped:
+            self.add_error(None, ValidationError(LANGUAGE_DROPPED, code="stale"))
         return cleaned
 
     def merged_translations(self, obj=None) -> dict:
