@@ -364,8 +364,8 @@ msgstr ""
 #: static/js/nights_picker.js
 msgid "%(count)s night: %(stays)s."
 msgid_plural "%(count)s nights: %(stays)s."
-msgstr[0] "%(count)s Nacht: %(stays)s."
-msgstr[1] "%(count)s Nächte: %(stays)s."
+msgstr[0] "%(count)s Nacht: %(stays)s"
+msgstr[1] "%(count)s Nächte: %(stays)s"
 
 # agent-translated
 #: static/js/nights_picker.js
@@ -469,7 +469,7 @@ msgstr "Meine behalten"
 # agent-translated
 #: static/js/portal_form.js static/js/rcj.js
 msgid "Saving…"
-msgstr "Speichert…"
+msgstr "Speichert …"
 
 # agent-translated
 #: static/js/portal_form.js
@@ -1535,7 +1535,7 @@ msgstr "Duplizieren (Strg+D)"
 # agent-translated
 #: static/js/rescue_editor_inspector.js
 msgid "Drag the block to move it, or nudge it with the arrow keys."
-msgstr "Ziehe den Block, um ihn zu verschieben, oder rücke ihn mit den Pfeiltasten."
+msgstr "Ziehe den Block, um ihn zu verschieben, oder rücke ihn mit den Pfeiltasten weiter."
 
 # agent-translated
 #: static/js/rescue_editor_keys.js

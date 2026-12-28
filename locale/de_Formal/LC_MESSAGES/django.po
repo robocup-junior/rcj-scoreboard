@@ -10,7 +10,7 @@ msgstr ""
 # agent-translated
 #: core/affiliation.py
 msgid "Enter a list of organization names."
-msgstr "Geben Sie eine Liste von Namen ein."
+msgstr "Geben Sie eine Liste von Organisationen ein."
 
 # same-as-parent
 #: core/affiliation.py
@@ -260,7 +260,7 @@ msgstr ""
 msgid "Please do not answer this e-mail. To write to %(tournament)s again, use %(link)s"
 msgstr ""
 "Bitte antworten Sie nicht auf diese E-Mail. Wenn Sie %(tournament)s noch einmal schreiben "
-"möchten, nehmen Sie %(link)s"
+"möchten, nutzen Sie %(link)s"
 
 # same-as-parent
 #: core/forms/accommodation.py
@@ -780,7 +780,7 @@ msgid ""
 "<p>Hi,</p><p>${waiting}</p><p>You decide on the dashboard of "
 "<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
 msgstr ""
-"<p>Hallo,</p><p>${waiting}</p><p>Sie entscheiden auf der Übersicht von "
+"<p>Hallo,</p><p>${waiting}</p><p>Sie entscheiden im Dashboard von "
 "<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
 
 # same-as-parent
@@ -828,7 +828,7 @@ msgstr ""
 # agent-translated
 #: core/mail/texts.py
 msgid "You are registered for RoboCup - ${tournament_name}"
-msgstr "Sie sind für den RoboCup angemeldet - ${tournament_name}"
+msgstr "Sie sind für den RoboCup registriert - ${tournament_name}"
 
 # agent-translated
 #: core/mail/texts.py
@@ -836,8 +836,8 @@ msgid ""
 "<p>Hi ${first_name},</p><p>You are registered in Cvent, the RoboCup registration system, as a "
 "volunteer of <strong>${tournament_name}</strong>.</p><p>Your volunteer page: ${my_page_url}</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>Sie sind in Cvent, dem Anmeldesystem des RoboCup, als Volunteer "
-"für <strong>${tournament_name}</strong> angemeldet.</p><p>Ihre Volunteer-Seite: "
+"<p>Hallo ${first_name},</p><p>Sie sind in Cvent, dem Registrierungssystem des RoboCup, als "
+"Volunteer für <strong>${tournament_name}</strong> registriert.</p><p>Ihre Volunteer-Seite: "
 "${my_page_url}</p>"
 
 # agent-translated
@@ -2024,8 +2024,8 @@ msgid ""
 "Your request to retract your application went to the organizers. They delete it; until then you "
 "can cancel the request here."
 msgstr ""
-"Das Organisationsteam hat Ihre Anfrage bekommen, Ihre Bewerbung zurückzuziehen, und löscht sie. "
-"Bis dahin können Sie die Anfrage hier abbrechen."
+"Das Organisationsteam hat Ihre Anfrage bekommen, Ihre Bewerbung zurückzuziehen, und löscht die "
+"Bewerbung. Bis dahin können Sie die Anfrage hier abbrechen."
 
 # same-as-parent
 #: core/views/auth.py
@@ -3710,7 +3710,7 @@ msgid ""
 msgstr ""
 "Melden Sie sich an oder registrieren Sie sich, um bei einem Turnier als Schiedsrichter*in "
 "mitzumachen. Geben Sie Ihre E-Mail-Adresse ein. Wir schicken Ihnen einen einmaligen Anmeldelink,"
-" der Sie zum Anmeldeformular zurückbringt."
+" der Sie zum Beitrittsformular zurückbringt."
 
 # agent-translated
 #: templates/accounts/login.html
@@ -3931,7 +3931,7 @@ msgstr ""
 #: templates/enquiries/ask.html templates/people/volunteer_checklist.html
 msgid "Writing for someone else? Use the <a href=\"%(contact_url)s\">contact form</a>."
 msgstr ""
-"Sie schreiben für jemand anderen? Nehmen Sie das <a "
+"Sie schreiben für jemand anderen? Nutzen Sie das <a "
 "href=\"%(contact_url)s\">Kontaktformular</a>."
 
 # agent-translated
@@ -4028,8 +4028,8 @@ msgid ""
 "your team's calendar link (the one above). It stops working at once, and every calendar "
 "subscribed to it stops updating until it is given the new link."
 msgstr ""
-"den Kalenderlink Ihres Teams (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der "
-"ihn abonniert hat, wird noch aktualisiert, bis er den neuen Link bekommt."
+"den Kalenderlink Ihres Teams (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die ihn"
+" abonniert haben, werden erst wieder aktualisiert, wenn sie den neuen Link bekommen."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -4037,8 +4037,8 @@ msgid ""
 "your team's calendar link (the one above). It stops working at once, and every calendar "
 "subscribed to it stops updating."
 msgstr ""
-"den Kalenderlink Ihres Teams (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der "
-"ihn abonniert hat, wird noch aktualisiert."
+"den Kalenderlink Ihres Teams (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die ihn"
+" abonniert haben, werden nicht mehr aktualisiert."
 
 # same-as-parent
 #: templates/ical/_personal_link.html
@@ -4056,8 +4056,8 @@ msgid ""
 "your calendar link (the one above). It stops working at once, and every calendar subscribed to "
 "it stops updating until it is given the new link."
 msgstr ""
-"Ihren Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der ihn "
-"abonniert hat, wird noch aktualisiert, bis er den neuen Link bekommt."
+"Ihren Kalenderlink (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die ihn abonniert"
+" haben, werden erst wieder aktualisiert, wenn sie den neuen Link bekommen."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -4065,8 +4065,8 @@ msgid ""
 "your calendar link (the one above). It stops working at once, and every calendar subscribed to "
 "it stops updating."
 msgstr ""
-"Ihren Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der ihn "
-"abonniert hat, wird noch aktualisiert."
+"Ihren Kalenderlink (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die ihn abonniert"
+" haben, werden nicht mehr aktualisiert."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -7388,4 +7388,4 @@ msgstr ""
 # agent-translated
 #: templates/widgets/ranked_picker.html
 msgid "Nothing picked yet. Use <strong>Add</strong> next to a role."
-msgstr "Noch nichts ausgewählt. Nehmen Sie <strong>Hinzufügen</strong> neben einer Rolle."
+msgstr "Noch nichts ausgewählt. Klicken Sie neben einer Rolle auf <strong>Hinzufügen</strong>."

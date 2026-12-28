@@ -10,7 +10,7 @@ msgstr ""
 # agent-translated
 #: core/affiliation.py
 msgid "Enter a list of organization names."
-msgstr "Gib eine Liste von Namen ein."
+msgstr "Gib eine Liste von Organisationen ein."
 
 # agent-translated
 #: core/affiliation.py
@@ -169,7 +169,7 @@ msgstr "Unterkunft"
 # agent-translated
 #: core/enquiries/forms.py
 msgid "Registration"
-msgstr "Anmeldung"
+msgstr "Registrierung"
 
 # agent-translated
 #: core/enquiries/forms.py
@@ -224,7 +224,7 @@ msgstr "In Arbeit"
 #: core/enquiries/models.py
 msgctxt "question"
 msgid "Resolved"
-msgstr "Beantwortet"
+msgstr "Erledigt"
 
 # agent-translated
 #: core/enquiries/models.py
@@ -260,7 +260,7 @@ msgstr ""
 msgid "Please do not answer this e-mail. To write to %(tournament)s again, use %(link)s"
 msgstr ""
 "Bitte antworte nicht auf diese E-Mail. Wenn Du %(tournament)s noch einmal schreiben möchtest, "
-"nimm %(link)s"
+"nutze %(link)s"
 
 # agent-translated
 #: core/forms/accommodation.py
@@ -782,7 +782,7 @@ msgid ""
 "<p>Hi,</p><p>${waiting}</p><p>You decide on the dashboard of "
 "<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
 msgstr ""
-"<p>Hallo,</p><p>${waiting}</p><p>Du entscheidest auf der Übersicht von "
+"<p>Hallo,</p><p>${waiting}</p><p>Du entscheidest im Dashboard von "
 "<strong>${tournament_name}</strong>: <a href=\"${my_page_url}\">${my_page_url}</a></p>"
 
 # agent-translated
@@ -832,7 +832,7 @@ msgstr ""
 # agent-translated
 #: core/mail/texts.py
 msgid "You are registered for RoboCup - ${tournament_name}"
-msgstr "Du bist für den RoboCup angemeldet - ${tournament_name}"
+msgstr "Du bist für den RoboCup registriert - ${tournament_name}"
 
 # agent-translated
 #: core/mail/texts.py
@@ -840,8 +840,9 @@ msgid ""
 "<p>Hi ${first_name},</p><p>You are registered in Cvent, the RoboCup registration system, as a "
 "volunteer of <strong>${tournament_name}</strong>.</p><p>Your volunteer page: ${my_page_url}</p>"
 msgstr ""
-"<p>Hallo ${first_name},</p><p>Du bist in Cvent, dem Anmeldesystem des RoboCup, als Volunteer für"
-" <strong>${tournament_name}</strong> angemeldet.</p><p>Deine Volunteer-Seite: ${my_page_url}</p>"
+"<p>Hallo ${first_name},</p><p>Du bist in Cvent, dem Registrierungssystem des RoboCup, als "
+"Volunteer für <strong>${tournament_name}</strong> registriert.</p><p>Deine Volunteer-Seite: "
+"${my_page_url}</p>"
 
 # agent-translated
 #: core/mail/texts.py
@@ -1543,7 +1544,7 @@ msgstr "Ein T-Shirt in Deiner Größe."
 msgctxt "consent"
 msgid "Retain my data and my volunteering record for easier sign up in the future"
 msgstr ""
-"Bewahrt meine Daten und die Angaben zu meinen Einsätzen auf, damit ich mich später leichter "
+"Meine Daten und die Angaben zu meinen Einsätzen aufbewahren, damit ich mich später leichter "
 "anmelden kann"
 
 # agent-translated
@@ -1551,7 +1552,7 @@ msgstr ""
 msgctxt "consent"
 msgid "Notify me of other RoboCup and related events that are looking for volunteers"
 msgstr ""
-"Benachrichtigt mich über andere RoboCup- und verwandte Veranstaltungen, die Volunteers suchen"
+"Mich über andere RoboCup- und verwandte Veranstaltungen benachrichtigen, die Volunteers suchen"
 
 # agent-translated
 #: core/people/consent.py
@@ -2030,8 +2031,8 @@ msgid ""
 "Your request to retract your application went to the organizers. They delete it; until then you "
 "can cancel the request here."
 msgstr ""
-"Das Organisationsteam hat Deine Anfrage bekommen, Deine Bewerbung zurückzuziehen, und löscht "
-"sie. Bis dahin kannst Du die Anfrage hier abbrechen."
+"Das Organisationsteam hat Deine Anfrage bekommen, Deine Bewerbung zurückzuziehen, und löscht die"
+" Bewerbung. Bis dahin kannst Du die Anfrage hier abbrechen."
 
 # agent-translated
 #: core/views/auth.py
@@ -2216,7 +2217,7 @@ msgstr ""
 #: core/web/landing.py
 msgctxt "role"
 msgid "Host"
-msgstr "Turnierleitung"
+msgstr "Organisationsteam"
 
 # agent-translated
 #: core/web/landing.py
@@ -3746,7 +3747,7 @@ msgid ""
 msgstr ""
 "Melde Dich an oder registriere Dich, um bei einem Turnier als Schiedsrichter*in mitzumachen. Gib"
 " Deine E-Mail-Adresse ein. Wir schicken Dir einen einmaligen Anmeldelink, der Dich zum "
-"Anmeldeformular zurückbringt."
+"Beitrittsformular zurückbringt."
 
 # agent-translated
 #: templates/accounts/login.html
@@ -3873,7 +3874,7 @@ msgstr "Liste"
 # agent-translated
 #: templates/calendar/_readonly.html
 msgid "Loading the calendar…"
-msgstr "Der Kalender wird geladen…"
+msgstr "Der Kalender wird geladen …"
 
 # agent-translated
 #: templates/calendar/_readonly.html
@@ -3967,7 +3968,7 @@ msgstr "Frage senden"
 # agent-translated
 #: templates/enquiries/ask.html templates/people/volunteer_checklist.html
 msgid "Writing for someone else? Use the <a href=\"%(contact_url)s\">contact form</a>."
-msgstr "Du schreibst für jemand anderen? Nimm das <a href=\"%(contact_url)s\">Kontaktformular</a>."
+msgstr "Du schreibst für jemand anderen? Nutze das <a href=\"%(contact_url)s\">Kontaktformular</a>."
 
 # agent-translated
 #: templates/enquiries/ask.html
@@ -4063,8 +4064,8 @@ msgid ""
 "your team's calendar link (the one above). It stops working at once, and every calendar "
 "subscribed to it stops updating until it is given the new link."
 msgstr ""
-"den Kalenderlink Deines Teams (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der "
-"ihn abonniert hat, wird noch aktualisiert, bis er den neuen Link bekommt."
+"den Kalenderlink Deines Teams (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die "
+"ihn abonniert haben, werden erst wieder aktualisiert, wenn sie den neuen Link bekommen."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -4072,8 +4073,8 @@ msgid ""
 "your team's calendar link (the one above). It stops working at once, and every calendar "
 "subscribed to it stops updating."
 msgstr ""
-"den Kalenderlink Deines Teams (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der "
-"ihn abonniert hat, wird noch aktualisiert."
+"den Kalenderlink Deines Teams (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die "
+"ihn abonniert haben, werden nicht mehr aktualisiert."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -4091,8 +4092,8 @@ msgid ""
 "your calendar link (the one above). It stops working at once, and every calendar subscribed to "
 "it stops updating until it is given the new link."
 msgstr ""
-"Deinen Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der ihn "
-"abonniert hat, wird noch aktualisiert, bis er den neuen Link bekommt."
+"Deinen Kalenderlink (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die ihn "
+"abonniert haben, werden erst wieder aktualisiert, wenn sie den neuen Link bekommen."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -4100,8 +4101,8 @@ msgid ""
 "your calendar link (the one above). It stops working at once, and every calendar subscribed to "
 "it stops updating."
 msgstr ""
-"Deinen Kalenderlink (oben). Er funktioniert sofort nicht mehr, und kein Kalender, der ihn "
-"abonniert hat, wird noch aktualisiert."
+"Deinen Kalenderlink (oben). Er funktioniert ab sofort nicht mehr, und Kalender, die ihn "
+"abonniert haben, werden nicht mehr aktualisiert."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -5657,7 +5658,7 @@ msgstr "Wartezeit bis zum automatischen Speichern"
 # agent-translated
 #: templates/portal/document.html
 msgid "Submit…"
-msgstr "Abgeben…"
+msgstr "Abgeben …"
 
 # agent-translated
 #: templates/portal/documents.html templates/portal/overview.html
@@ -6161,7 +6162,7 @@ msgstr ""
 # agent-translated
 #: templates/rescue/_map_builder.html
 msgid "Tile types such as the black tile are placed one tile per click."
-msgstr "Kacheltypen wie die schwarze Kachel setzt jeder Klick auf eine Kachel."
+msgstr "Kacheltypen wie die schwarze Kachel werden einzeln gesetzt, mit einem Klick pro Kachel."
 
 # agent-translated
 #: templates/rescue/_map_builder.html
@@ -7455,4 +7456,4 @@ msgstr "(der liebste zuerst)"
 # agent-translated
 #: templates/widgets/ranked_picker.html
 msgid "Nothing picked yet. Use <strong>Add</strong> next to a role."
-msgstr "Noch nichts ausgewählt. Nimm <strong>Hinzufügen</strong> neben einer Rolle."
+msgstr "Noch nichts ausgewählt. Klick neben einer Rolle auf <strong>Hinzufügen</strong>."

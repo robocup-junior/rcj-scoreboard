@@ -88,6 +88,7 @@ tournament's main language.
 | Document reviewer, Robot inspector, Interviewer | Dokumentenprüfung, Roboterinspektion, Interviews |
 | application | Bewerbung |
 | request | Anfrage |
+| registration (RoboCup, Cvent) | Registrierung; "Anmeldung" is the sign-in |
 | join link, join code | Beitrittslink, Beitrittscode |
 | proof of travel | Reisenachweis |
 | privacy notice | Datenschutzhinweis |

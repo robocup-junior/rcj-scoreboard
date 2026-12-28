@@ -1539,7 +1539,8 @@ msgstr ""
 # agent-translated
 #: static/js/rescue_editor_inspector.js
 msgid "Drag the block to move it, or nudge it with the arrow keys."
-msgstr "Ziehen Sie den Block, um ihn zu verschieben, oder rücken Sie ihn mit den Pfeiltasten."
+msgstr ""
+"Ziehen Sie den Block, um ihn zu verschieben, oder rücken Sie ihn mit den Pfeiltasten weiter."
 
 # same-as-parent
 #: static/js/rescue_editor_keys.js
