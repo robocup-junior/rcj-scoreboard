@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.template.defaultfilters import pluralize
@@ -225,10 +226,14 @@ class DifferenceView(TournamentLockedPostMixin, NodeView):
         self.reload()  # the page shows what is stored, not the number that was refused
         post = self.request.POST
         pick = bool(post.get("pick"))
+        field_no = 0 if pick else parse_pk(post.get("field_no")) or 0
+        if field_no and (line.pk, self.node.pk, field_no) not in self.tree.differences:
+            # The form of that area went with its number: the form that picks an area holds it.
+            pick, field_no = True, 0
         draft = {
             "line": line.pk,
             "pick": pick,
-            "field_no": 0 if pick else parse_pk(post.get("field_no")) or 0,
+            "field_no": field_no,
             "number": post.get("field_no", ""),
             "quantity": post.get("quantity", ""),
             # With the token it came with: saving it again is checked against what was seen.
@@ -510,7 +515,8 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
             lost.append("its editors")
         if ReqSnapshot.objects.filter(node=node).exists():
             lost.append("its copy of last year's list")
-        if ReqOrderStatus.objects.filter(node=node).exists():
+        ticked = Q(acquired_at__isnull=False) | Q(set_up_at__isnull=False)
+        if ReqOrderStatus.objects.filter(ticked, node=node).exists():
             lost.append("its ticks on the order list")
         if not node.parent_id:
             lost.append("the items and item types of this list")
@@ -518,6 +524,15 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
 
     def get_confirm_value(self):
         return self.node.name
+
+    def check_deletable(self) -> str | None:
+        # Asked again under the lock: the node may hold something since this request looked.
+        self.reload()
+        self.__dict__.pop("_lost", None)
+        typed = self.normalize_confirm(self.request.POST.get("confirm_name", ""))
+        if self._lost and typed != self.get_confirm_value():
+            return f"Type '{self.get_confirm_value()}' exactly to confirm."
+        return None
 
     def get_confirm_heading(self):
         return f"Delete {self.node.name}?"

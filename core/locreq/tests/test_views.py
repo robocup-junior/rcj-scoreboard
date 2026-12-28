@@ -6,6 +6,7 @@ Which role reaches which page is in ``core/tests/access_matrix_declarations/venu
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from django.utils import timezone
 
 from core import archive_views, scopes
 from core.concurrency import token_for
@@ -21,6 +22,7 @@ from core.locreq.models import (
 from core.locreq.order import order_rows
 from core.locreq.tests.conftest import EXAMPLE
 from core.tests.factories import UserFactory
+from core.web import crud
 
 pytestmark = pytest.mark.django_db
 
@@ -207,6 +209,7 @@ def test_an_area_used_another_way_has_no_uses_of_its_own(venue, line_editor):
         ("Field", "", "", True),  # nothing to lose
         ("Field", "", "a number of its own", False),
         ("Field", "", "a tick", False),
+        ("Field", "", "a tick taken back", True),
     ],
 )
 def test_deleting_what_holds_something_asks_for_its_name(
@@ -217,14 +220,58 @@ def test_deleting_what_holds_something_asks_for_its_name(
     socket = venue.line(ROOT, "Socket")
     if holds == "a number of its own":
         venue.differ(node, socket, 3)
-    elif holds == "a tick":
-        ReqOrderStatus.objects.create(item=socket.item, unit=socket.unit, node=venue.node(node))
+    elif holds.startswith("a tick"):
+        ReqOrderStatus.objects.create(
+            item=socket.item,
+            unit=socket.unit,
+            node=venue.node(node),
+            acquired_at=timezone.now() if holds == "a tick" else None,
+        )
 
     line_editor.post(_node_url(venue, "locreq_node_delete", node), {"confirm_name": typed})
 
     names = set(ReqNode.objects.filter(tournament=venue.tournament).values_list("name", flat=True))
     assert (node not in names) is gone
     assert ("Finals" not in names) is (gone and node == "Arena")
+
+
+def test_an_editor_named_while_the_delete_waited_is_not_lost_unasked(venue, organizer, monkeypatch):
+    junior = venue.node("Junior")
+    for league in ReqNode.objects.filter(parent=junior):
+        league.delete()  # an empty level: nothing to type a name for
+    lock = crud.lock_tournament
+
+    def named_meanwhile(pk):
+        # The set-up page names an editor after this request looked, before its lock.
+        ReqEditor.objects.create(node=junior, user=UserFactory())
+        return lock(pk)
+
+    monkeypatch.setattr(crud, "lock_tournament", named_meanwhile)
+    organizer.post(_node_url(venue, "locreq_node_delete", "Junior"), {"confirm_name": ""})
+
+    assert ReqEditor.objects.filter(node=junior).exists()
+
+
+def test_a_single_area_number_someone_took_away_keeps_what_was_typed(venue, line_editor):
+    lamp = venue.line("Arena", "Lamp")
+    third = ReqDifference.objects.get(line=lamp, field_no=3)
+    shown = token_for(third)
+    third.delete()
+    venue.reload()
+
+    refused = _differ(line_editor, venue, "Arena", lamp, field_no="3", quantity="9", token=shown)
+
+    page = refused.content.decode()
+    assert refused.status_code == 409
+    assert 'name="field_no" min="1" max="4" step="1" value="3"' in page
+    assert 'name="quantity" min="0" step="any" value="9"' in page
+    assert f'name="token" value="{shown}"' in page
+    # Saving what the page holds is checked against what the person saw, and refused again.
+    again = _differ(
+        line_editor, venue, "Arena", lamp, pick="1", field_no="3", quantity="9", token=shown
+    )
+    assert again.status_code == 409
+    assert not ReqDifference.objects.filter(line=lamp, field_no=3).exists()
 
 
 def test_the_one_area_left_still_changes_its_own_number(venue, line_editor):
