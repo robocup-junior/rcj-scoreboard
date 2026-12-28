@@ -49,7 +49,8 @@ BOXES_HELP = pgettext_lazy(
     "consent",
     "Both are your choice, and you can change them until the tournament is archived; after that "
     'you can only withdraw them. Without "Retain my data", your personal details are blanked when '
-    "the tournament is archived; your name and the roles you had stay in its records.",
+    "the tournament is archived; your name and the roles you had stay in its records. If you have "
+    "a profile, it stays until you delete it.",
 )
 #: The longest notice text.
 NOTICE_MAX = 10000
@@ -72,6 +73,9 @@ BUILT_IN_NOTICE = pgettext_noop(
     "whether you need a visa letter are passed on to Cvent, the company whose system RoboCup uses "
     "for that. If the organizers upload a visa letter for you here, only you and the people "
     "managing all volunteers can open it, and it is deleted at the archive in any case.\n\n"
+    "Questions you ask on the contact page are read by the people who manage volunteers at the "
+    "tournament you pick, or by the administrators of this site if you pick none. They are kept "
+    "with the tournament, or without one until an administrator deletes them.\n\n"
     "How long it is kept: until an organizer deletes it, or until the tournament is "
     'archived if you do not tick "Retain my data" below; then your personal details are '
     "blanked. Your name, the roles you had, the nights and the decision of a bed request and "
@@ -79,8 +83,15 @@ BUILT_IN_NOTICE = pgettext_noop(
     "deleted at the archive in any case. You can "
     "ask to retract your application on its page, and you can ask the organizers to correct "
     "or delete your data.\n\n"
-    'The two boxes below this notice are your choice. You can change them on the page "Your '
-    'data" of this tournament until it is archived; after that you can only withdraw them.',
+    "If you send this form without signing in, it is kept for at most 3 days, until you open the "
+    "link we e-mail you. Opening the link creates an account for your address if there is none.\n\n"
+    'Your account can keep a profile: it is saved when you send a new application with "Retain my '
+    'data" ticked, or save the page "Profile". Once you have one, every new application updates '
+    "it. It holds your answers about yourself and the "
+    "past tournaments you name, to fill in your next application. Only you see it. It stays until "
+    "you delete it there or your account is deleted.\n\n"
+    'The two boxes below this notice are your choice. You can change them under "Your data" on '
+    'the page "Profile" until the tournament is archived; after that you can only withdraw them.',
 )
 
 

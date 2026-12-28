@@ -10,8 +10,10 @@
 {% if sign_in_url %}
 <p style="color:var(--ink-2)">
   {% blocktranslate trimmed with email=kept.email %}
-    To send it to the organizers, first sign in as <strong>{{ email }}</strong>. If this was not
-    you, close this page and nothing is sent.
+    To send it to the organizers, first sign in as <strong>{{ email }}</strong>. You need no
+    password and no earlier account: enter this address, and we send you a second e-mail with a
+    sign-in link. Open it in this browser, then press “Send my application”. If this was not you,
+    close this page and nothing is sent.
   {% endblocktranslate %}
 </p>
 <a class="btn btn-primary w-100" href="{{ sign_in_url }}">{% translate "Sign in" %}</a>
