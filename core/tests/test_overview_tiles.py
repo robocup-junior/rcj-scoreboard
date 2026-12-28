@@ -269,7 +269,7 @@ def _stage_pick(client, league) -> tuple[str, dict]:
     """The action and fields of the league page's one-click add-stage pick."""
     page = client.get(_detail(league)).content.decode()
     menu = re.search(
-        r'<details class="row-disclosure" id="rescue-stage-add">.*?</details>', page, re.S
+        r'<details class="row-disclosure" id="rescue-stage-add"[^>]*>.*?</details>', page, re.S
     )
     form = re.search(r'<form method="post" action="([^"]+)">(.*?)</form>', menu.group(0), re.S)
     return form.group(1), dict(

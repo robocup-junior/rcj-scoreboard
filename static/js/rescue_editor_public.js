@@ -51,7 +51,7 @@
       download(new Blob([JSON.stringify(d, null, 2) + "\n"], { type: "application/json" }), fileName(d.name) + ".json");
       ed.markSaved();
       ed.draftWrite();
-      ed.say("The map is exported. Import it here, or on a tournament's Maps page, to open it again.");
+      ed.say(gettext("The map is exported. Import it here, or on a tournament's Maps page, to open it again."));
     });
 
     // --- import -------------------------------------------------------------------------------------
@@ -62,7 +62,7 @@
       file.value = "";
       if (!picked) return;
       if (picked.size > MAX_BYTES) {
-        ed.say("This file is too large to be a map.", true);
+        ed.say(gettext("This file is too large to be a map."), true);
         return;
       }
       const body = new FormData();
@@ -73,25 +73,27 @@
         const res = await fetch(env.checkUrl, { method: "POST", body, credentials: "same-origin" });
         answer = await res.json();
       } catch (e) {
-        ed.say("The file could not be checked. Are you online?", true);
+        ed.say(gettext("The file could not be checked. Are you online?"), true);
         return;
       }
       if (!answer.ok) {
-        ed.say("This file can't be opened: " + answer.error, true);
+        ed.say(interpolate(gettext("This file can't be opened: %(reason)s"), { reason: answer.error }, true), true);
         return;
       }
       if (answer.document.league !== ed.doc.league) {
-        ed.say("This is a " + answer.document.league + " map. Open the " + answer.document.league + " builder for it.", true);
+        ed.say(answer.document.league === "line"
+          ? gettext("This is a line map. Open the line builder for it.")
+          : gettext("This is a maze map. Open the maze builder for it."), true);
         return;
       }
       const open = () => {
         ed.replace(answer.document, "import");
         ed.markSaved();
         ed.draftWrite();
-        ed.say("Opened " + (answer.document.name || picked.name) + ".");
+        ed.say(interpolate(gettext("Opened %(name)s."), { name: answer.document.name || picked.name }, true));
       };
       if (ed.dirty()) {
-        root.rcjConfirm("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo.", open, "Open the file", { danger: true });
+        root.rcjConfirm(gettext("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo."), open, gettext("Open the file"), { danger: true });
       } else {
         open();
       }
@@ -103,10 +105,10 @@
         ed.draftDrop();
         ed.replace(D.clone(hooks.blank), "new map");
         ed.markSaved();
-        ed.say("A new map.");
+        ed.say(gettext("A new map."));
       };
       if (ed.dirty() || D.stable(ed.doc) !== D.stable(hooks.blank)) {
-        root.rcjConfirm("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost.", fresh, "Start a new map", { danger: true });
+        root.rcjConfirm(gettext("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost."), fresh, gettext("Start a new map"), { danger: true });
       } else {
         fresh();
       }
@@ -126,7 +128,7 @@
         }
         download(await res.blob(), name);
       } catch (e) {
-        ed.say("That could not be made. Are you online?", true);
+        ed.say(gettext("That could not be made. Are you online?"), true);
       }
     }
     button("[data-public-png]").addEventListener("click", () => {

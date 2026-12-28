@@ -1,18 +1,19 @@
 {% extends "tournament/_base_tournament.html" %}
 {# The public contact form (core.enquiries.public_views.ContactView). The "website" field is a trap for programs: it sits off screen and a message that fills it is dropped. #}
 
-{% block title %}Contact · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Contact" context "page title" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block tournament_content %}
 <div class="page" style="max-width:720px">
-  <h2 class="h4 mb-2">Contact {{ tournament.name }}</h2>
+  <h2 class="h4 mb-2">{% blocktranslate trimmed with tournament=tournament.name %}Contact {{ tournament }}{% endblocktranslate %}</h2>
   {% if tournament.is_archived %}
-    <p class="text-muted">{{ tournament.name }} is archived. The contact form is closed.</p>
+    <p class="text-muted">{% blocktranslate trimmed with tournament=tournament.name %}{{ tournament }} is archived. The contact form is closed.{% endblocktranslate %}</p>
   {% else %}
-  <p>Write to the organizers. We answer by e-mail. Your answer to that e-mail reaches the same people.</p>
+  <p>{% translate "Write to the organizers. We answer by e-mail. Your answer to that e-mail reaches the same people." %}</p>
   <form method="post" novalidate>
     {% csrf_token %}
-    {% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
+    {% include "_error_summary.html" with title=_("Not sent") intro=_("Fix the problems below and send again.") %}
     {% include "tournament/_form_field.html" with field=form.name %}
     {% include "tournament/_form_field.html" with field=form.email %}
     {% include "tournament/_form_field.html" with field=form.category %}
@@ -22,8 +23,8 @@
     <div style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden" aria-hidden="true">
       {% include "tournament/_form_field.html" with field=form.website %}
     </div>
-    <p class="form-text">A league question goes to the organizers of that league. Every other message goes to the people who manage volunteers. They see your name, your e-mail address and your message.</p>
-    <button type="submit" class="btn btn-primary">Send</button>
+    <p class="form-text">{% translate "A league question goes to the organizers of that league. Every other message goes to the people who manage volunteers. They see your name, your e-mail address and your message." context "consent" %}</p>
+    <button type="submit" class="btn btn-primary">{% translate "Send" context "button" %}</button>
   </form>
   {% endif %}
 </div>

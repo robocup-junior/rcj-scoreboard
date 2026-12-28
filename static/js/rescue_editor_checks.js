@@ -114,7 +114,7 @@
     }
 
     function fixOne(p) {
-      ed.edit("fix", (d) => { if (!FIXES[p.code](d, p, ed.env)) throw new D.PlacementError("There is nothing to fix there."); });
+      ed.edit("fix", (d) => { if (!FIXES[p.code](d, p, ed.env)) throw new D.PlacementError(gettext("There is nothing to fix there.")); });
     }
 
     function fixAll() {
@@ -123,7 +123,7 @@
       ed.edit("fix all", (d) => {
         list.forEach((p) => { if (FIXES[p.code](d, p, ed.env)) n += 1; });
       });
-      ed.say(n ? "Fixed " + n + (n === 1 ? " problem." : " problems.") : "Nothing could be fixed by itself.");
+      ed.say(n ? interpolate(ngettext("Fixed %(count)s problem.", "Fixed %(count)s problems.", n), { count: n }, true) : gettext("Nothing could be fixed by itself."));
     }
 
     function wire() {
@@ -135,7 +135,7 @@
         const select$ = p.li.querySelector("[data-select-tile]");
         if (select$) select$.addEventListener("click", () => select(p));
         if (FIXES[p.code] && !ed.locked) {
-          const b = el("button", { type: "button", class: "btn btn-sm", "data-fix": p.code }, "Fix");
+          const b = el("button", { type: "button", class: "btn btn-sm", "data-fix": p.code }, gettext("Fix"));
           b.addEventListener("click", () => fixOne(p));
           p.li.appendChild(b);
         }
@@ -143,7 +143,7 @@
       const fixable = problems.filter((p) => FIXES[p.code] && !ed.locked);
       const head = cards.querySelector("#map-checks-title");
       if (head && fixable.length > 1) {
-        const all = el("button", { type: "button", class: "btn btn-sm ms-3", "data-fix-all": "" }, "Fix all (" + fixable.length + ")");
+        const all = el("button", { type: "button", class: "btn btn-sm ms-3", "data-fix-all": "" }, interpolate(gettext("Fix all (%(count)s)"), { count: fixable.length }, true));
         all.addEventListener("click", fixAll);
         head.appendChild(all);
       }
@@ -171,7 +171,7 @@
         .then((res) => {
           if (mine !== serial) return;
           if (!res.ok) {
-            cards.replaceChildren(el("p", { class: "muted", role: "status" }, "The checks can't be worked out: " + res.text));
+            cards.replaceChildren(el("p", { class: "muted", role: "status" }, interpolate(gettext("The checks can't be worked out: %(reason)s"), { reason: res.text }, true)));
             problems = [];
             ed.setMarks({ elements: new Set(), tiles: new Set(), problems });
             return;

@@ -1,23 +1,24 @@
-{% load static picklist_tags form_extras %}
+{% load i18n static picklist_tags form_extras %}
 <link rel="stylesheet" href="{% static 'css/calendar_export.css' %}">
 <dialog id="cal2-export" aria-labelledby="cal2-export-title" data-tournament="{{ tournament.name }}">
-  <h3 id="cal2-export-title">Print / Export</h3>
-  <p class="cal2-muted">{% if readonly %}The selection starts with the day shown on the calendar.{% else %}This calendar includes unpublished items. Change the calendar filters first to include hidden or dimmed items.{% endif %}</p>
+  <h3 id="cal2-export-title">{% translate "Print / Export" %}</h3>
+  <p class="cal2-muted">{% if readonly %}{% translate "The selection starts with the day shown on the calendar." %}{% else %}{% translate "This calendar includes unpublished items. Change the calendar filters first to include hidden or dimmed items." %}{% endif %}</p>
   <div data-export-choices></div>
   {# The read-only calendar loads its items after the page, and the staff grid can change columns in place. #}
   <template data-export-picker>
-    <div class="form-label">Export choices</div>
+    <div class="form-label">{% translate "Export choices" %}</div>
     {% picklist "export" "" select_all=True submit=False rows=7 %}
   </template>
   <div data-export-group>
-    <div class="form-label">Start a new printed page for each</div>
-    {% picklist "print-group" ""|and_choice:"day:Day"|and_choice:"location:Location" selected="day" single=True label="Print by" submit=False %}
+    <div class="form-label">{% translate "Start a new printed page for each" %}</div>
+    {% translate "Day" as day_word %}{% translate "Location" as location_word %}
+    {% with day="day:"|add:day_word location="location:"|add:location_word %}{% picklist "print-group" ""|and_choice:day|and_choice:location selected="day" single=True label=_("Print by") submit=False %}{% endwith %}
   </div>
   <p class="cal2-muted mt-3 mb-0" data-export-count role="status"></p>
   <div class="cal2-actions">
-    <button type="button" class="btn btn-primary" data-export-print>Print</button>
-    <button type="button" class="btn" data-export-csv>Download CSV</button>
-    <button type="button" class="btn" data-export-close>Cancel</button>
+    <button type="button" class="btn btn-primary" data-export-print>{% translate "Print" %}</button>
+    <button type="button" class="btn" data-export-csv>{% translate "Download CSV" %}</button>
+    <button type="button" class="btn" data-export-close>{% translate "Cancel" context "button" %}</button>
   </div>
 </dialog>
 <script src="{% static 'js/calendar_export.js' %}" defer></script>
