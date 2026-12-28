@@ -76,8 +76,10 @@ BUILT_IN_NOTICE = pgettext_noop(
     "with the tournament, or without one until an administrator deletes them.\n\n"
     "How long it is kept: until an organizer deletes it, or until the tournament is "
     'archived if you do not tick "Retain my data" below; then your personal details are '
-    "blanked. Your name, the roles you had, the nights and the decision of a bed request and "
-    "your registration for RoboCup stay in the tournament's records. Your proof of travel is "
+    "blanked. These stay in the tournament's records: your name and your roles, what was decided "
+    "and commented about your application, the nights and the decision of a bed request, your "
+    "registration for RoboCup, your matches as a referee, your check-ins and your food vouchers. "
+    "Your proof of travel is "
     "deleted at the archive in any case. You can "
     "ask to retract your application on its page, and you can ask the organizers to correct "
     "or delete your data.\n\n"
