@@ -9,9 +9,9 @@
     <dt>{% translate "Nights" %}</dt>
     <dd>{{ confirmed|default:asked }}</dd>
     {% if bed.person.arrival_at %}<dt>{% translate "Arrival" %}</dt>
-    <dd>{{ bed.person.arrival_at|date:"SHORT_DATETIME_FORMAT" }}</dd>{% endif %}
+    <dd>{{ bed.person.arrival_at|date:"SHORT_DATETIME_FORMAT" }} {{ bed.person.arrival_at|date:"T" }}</dd>{% endif %}
     {% if bed.person.departure_at %}<dt>{% translate "Departure" %}</dt>
-    <dd>{{ bed.person.departure_at|date:"SHORT_DATETIME_FORMAT" }}</dd>{% endif %}
+    <dd>{{ bed.person.departure_at|date:"SHORT_DATETIME_FORMAT" }} {{ bed.person.departure_at|date:"T" }}</dd>{% endif %}
     {% if bed.note %}<dt>{% translate "Note" context "volunteer application" %}</dt>
     <dd class="desc">{{ bed.note|linebreaksbr }}</dd>{% endif %}
     {% if files or bed.proof_link %}<dt>{% translate "Proof of travel" %}</dt>
