@@ -26,24 +26,37 @@ uv run --group browser python scripts/translation_page
 
 It writes `translations.html`, one file that opens without a server. It runs the tests that open
 the translated pages and takes the pictures from them, which takes some minutes; the usual test
-run does nothing of this. `--same-pictures` keeps the pictures and only reads the translations
-again. The browser is installed once with `uv run --group browser playwright install chromium`.
+run does nothing of this. A few of these tests fail only here, because they compare a text that
+carries the invisible mark for the pictures; the page is still made. `--same-pictures` keeps the
+pictures and only reads the translations again. The browser is installed once with
+`uv run --group browser playwright install chromium`.
+
+Texts that no test shows on a page, such as those of mails and of many script messages, have no
+picture. The page lists them last, with their place in the code.
 
 An agent looks at the pictures before it writes a translation: they are in
 `.translation-page/pictures/`, and `index.json` there says where each text stands on them.
 
-Reviewers need only the page. They correct or confirm translations, download
-`translations.json` and send it back. Then:
+Send `translations.html` to the reviewers. They need only this file and a browser. They confirm
+or correct translations, download `translations.json` and send it back to you. A corrected text
+is in the download only after they pressed "Use my text". Then put the file on a branch and open
+a pull request:
 
 ```bash
+git switch main
+git pull
 git switch -c i18n/reviewed
 python manage.py translations apply translations.json
+python manage.py translations check
 git commit -m "docs(i18n): reviewed translations" locale
+git push -u origin i18n/reviewed
+gh pr create
 ```
 
 `apply` writes the reviewed texts and removes their `# agent-translated` lines. It refuses a text
 that lost a placeholder such as `{date}`, and one whose English or translation changed after the
-page was made.
+page was made. It lists each refused text and leaves its translation as it was: create a new page
+to have those reviewed again.
 
 Without the page, a person who reviewed a translation removes its `# agent-translated` line.
 Privacy and consent texts (context `consent`) are shown in English until that line is gone.
