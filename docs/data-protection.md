@@ -380,7 +380,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *The symposium answer* is shown to the same people and grants nothing. It is masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
     application.
-  - The built-in privacy notice does not mention Cvent yet. The transfer happens only for
+  - The built-in privacy notice names Cvent and what is passed on. The transfer happens only for
     volunteers who ask, or whom the international side (the junior execs and the international
     approvers) adds.
 
