@@ -363,14 +363,17 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def _my_application(self) -> dict | None:
         """The caller's state as a volunteer here, also when an organizer added them by hand;
-        None without one, once declined, or when the tournament is over."""
+        None without one, once declined, or when the tournament they were accepted for is over."""
         person = self.tournament.people.filter(user=self.request.user).first()
-        if person is None or person.status == Person.Status.DECLINED or is_over(self.tournament):
+        if person is None or person.status == Person.Status.DECLINED:
+            return None
+        waiting = person.status != Person.Status.APPROVED
+        if not waiting and is_over(self.tournament):
             return None
         return {
             "url": volunteer_page_url(self.tournament),
             "state": application_state(person),
-            "waiting": person.status != Person.Status.APPROVED,
+            "waiting": waiting,
         }
 
     def _todo_panel(self):
