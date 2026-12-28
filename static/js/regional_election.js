@@ -396,8 +396,10 @@
             return;
           }
           say("Locking the key…");
-          const locked = await ballot.lockKey(ownKey(vote).secret, input.value);
-          const answer = await rcj.api.post(urls.copy, { slot: vote.slot, key: vote.key, locked: locked });
+          // The copy names the key it was made from: the vote may get another key while it is locked.
+          const key = ownKey(vote);
+          const locked = await ballot.lockKey(key.secret, input.value);
+          const answer = await rcj.api.post(urls.copy, { slot: vote.slot, key: key.publicKey, locked: locked });
           if (!answer.ok) {
             say(answer.message || "The copy was not stored.");
             return;
