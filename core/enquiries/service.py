@@ -15,6 +15,7 @@ from django.utils.translation import gettext
 
 from core.enquiries.mailboxes import mailbox_of
 from core.enquiries.models import Enquiry, EnquiryMessage
+from core.enquiries.questions import may_be_named
 from core.enquiries.threads import MESSAGE_ID, new_message_id
 from core.mail.language import language_of_address
 from core.mail.models import OutboundEmail
@@ -188,10 +189,25 @@ def _answered_message_id(enquiry) -> str:
     return last if last and MESSAGE_ID.fullmatch(last) else ""
 
 
-def _footer(enquiry, reply_to: str) -> str:
+def _knows_tournament(enquiry) -> bool:
+    """Whether a reply may name the tournament: the asker wrote to its mailbox, or it is public,
+    or they see it or have a volunteer record there (``questions.may_be_named``)."""
+    return (
+        enquiry.source == Enquiry.Source.EMAIL
+        or enquiry.tournament.is_public
+        or enquiry.person_id is not None
+        or (enquiry.asker is not None and bool(may_be_named(enquiry.asker, [enquiry])))
+    )
+
+
+def _footer(enquiry, reply_to: str, *, named: bool) -> str:
     """The line under a reply, in the asker's language."""
     tournament = enquiry.tournament
     with translation.override(language_of_address(tournament, enquiry.from_email)):
+        if not named:
+            return gettext(
+                "Please do not answer this e-mail. To write to us again, use %(link)s"
+            ) % {"link": full_url(contact_url())}
         if reply_to:
             return gettext(
                 "You can answer this e-mail. Your answer reaches the same people at %(tournament)s."
@@ -208,13 +224,14 @@ def queue_reply(enquiry, author, body: str, *, resolve: bool = False) -> Enquiry
 
     An answer to that e-mail goes to the tournament's mailbox (Reply-To) and joins the enquiry
     by the reply's signed Message-ID. The row keeps those headers, so it carries them whenever
-    it is sent."""
+    it is sent. An asker who may not know the tournament gets neither its name nor its mailbox."""
     tournament = enquiry.tournament
     body = clean_text(body)
-    mailbox = mailbox_of(tournament)
+    named = _knows_tournament(enquiry)
+    mailbox = mailbox_of(tournament) if named else None
     reply_to = mailbox.address if mailbox else ""
     message_id = new_message_id(enquiry, reply_to)
-    footer = _footer(enquiry, reply_to)
+    footer = _footer(enquiry, reply_to, named=named)
     headers = {"Message-ID": message_id}
     if reply_to:
         headers["Reply-To"] = reply_to

@@ -95,6 +95,8 @@ def test_a_reply_goes_to_the_asker_names_the_mailbox_and_stays_text(
     in progress, reply and resolve: resolved); without a mailbox it says not to answer and with
     one it names it; refused by the mail server it is kept as not sent and the enquiry still
     waits; the text is escaped."""
+    enquiry.tournament.is_public = True  # so the e-mail may name it
+    enquiry.tournament.save()
     for number, (action, status) in enumerate(
         [("reply", Status.IN_PROGRESS), ("reply_resolve", Status.RESOLVED)]
     ):
@@ -175,12 +177,13 @@ def test_the_reply_is_sent_after_the_tournament_lock_is_released(host_client, en
 
 
 def test_the_outbox_sends_a_reply_left_unsent_by_a_crash_unless_it_is_stale(
-    host_client, host, tournament, settings, monkeypatch
+    host_client, host, public_tournament, settings, monkeypatch
 ):
     """A request interrupted after committing the reply is recovered by the outbox once its claim
     expires: reply, reply and resolve, and resolve followed by a new question from the asker
     (the enquiry then waits again); an old resolve does not override a newer reply; a reply to
     a mailbox that changed hands is dropped."""
+    tournament = public_tournament  # so the replies may name its mailbox
     settings.PUBLIC_BASE_URL = "https://scores.example.org"
     later = lambda: timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1)  # noqa: E731
 

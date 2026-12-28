@@ -312,14 +312,26 @@ def test_a_stale_page_changes_no_letter(organizer, tour, post):
     assert not VisaLetter.objects.exists() and len(mail.outbox) == 2
 
 
-def test_after_a_change_to_cvent_a_letter_can_only_be_removed(cvent, organizer, post):
-    person, other = _asking(cvent), _asking(cvent)
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [("visa_letters_by", VisaLettersBy.CVENT), ("approval_mode", ApprovalMode.REGULAR)],
+)
+def test_once_the_organizers_no_longer_send_a_letter_can_only_be_removed(
+    tour, organizer, post, setting, value
+):
+    person, other = _asking(tour), _asking(tour)
     VisaLetter.objects.create(person=person, file=_pdf(), original_name="letter.pdf")
+    setattr(tour, setting, value)
+    tour.save(update_fields=[setting])
 
-    assert [r.person for r in organizer.get(_url(cvent)).context["rows"]] == [person]
+    page = organizer.get(_url(tour))
+    assert [r.person for r in page.context["rows"]] == [person]
+    home = organizer.get(reverse("tournament:people", kwargs={"slug": tour.slug}))
+    assert f'href="{_url(tour)}"' in home.content.decode()
     post("upload", other, letter=_pdf())
     assert not VisaLetter.objects.filter(person=other).exists()
-    post("remove", person)
+    data = {"action": "remove", "person": person.pk}
+    assert organizer.post(_url(tour), data, follow=True).status_code == 200
     assert not VisaLetter.objects.exists()
 
 

@@ -27,6 +27,7 @@ from core.people.applications import OPEN, UNDECIDED, decidable_count
 from core.people.approval_models import ApprovalGroup, ApprovalMode
 from core.people.approvers import group_sides
 from core.people.models import Person
+from core.people.names import shown_role_name
 from core.people.registration import international_seats
 from core.people.role_edit import opens_roles_page
 from core.people.role_tokens import role_names
@@ -393,14 +394,11 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         else frozenset()
     )
     letters_to_send = None
-    if (
-        approval_mode == ApprovalMode.INTERNATIONAL
-        and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps()
-    ):
-        if letters_by == VisaLettersBy.ORGANIZERS:
+    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps():
+        if approval_mode == ApprovalMode.INTERNATIONAL and letters_by == VisaLettersBy.ORGANIZERS:
             letters_to_send = to_send_count(slug)
         elif letters_left:
-            letters_to_send = 0  # letters from before the change to Cvent, to remove
+            letters_to_send = 0  # letters from when the organizers sent them, to remove
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
@@ -480,9 +478,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
         # says "referee", so the account chip must not say only the staff role.
-        ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)
+        labels = ["Referee", *labels] if is_referee else labels
+        ctx["role_label"] = ", ".join(shown_role_name(label) for label in labels)
     elif is_referee and not ctx.get("role_label"):
-        ctx["role_label"] = "Referee"
+        ctx["role_label"] = shown_role_name("Referee")
     return ctx, current_league, section
 
 

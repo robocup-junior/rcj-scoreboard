@@ -125,7 +125,8 @@ def test_someone_elses_translation_is_not_overwritten(host_client, written, role
     data = _posted(host_client.get(url).context["form"], tr_de_name="Kurier")
     written.other_languages = []
     written.save()
-    assert host_client.post(url, data).status_code == 409
+    refused = host_client.post(url, data)
+    assert refused.status_code == 409 and "Kurier" in refused.content.decode()
 
 
 def test_the_languages_of_a_tournament(host_client, written, role):
@@ -198,6 +199,16 @@ def test_a_join_link_and_a_sleeping_block_can_be_translated(host_client, client,
     data = _posted(form, action="create", label="Crew", tr_de_label="x" * 101)
     host_client.post(_url("join_link_create", written), data)
     assert not JoinLink.objects.filter(label="Crew").exists()
+
+    # So is one for a language that left the settings after the page was opened.
+    written.other_languages = []
+    written.save()
+    data = _posted(form, action="create", label="Crew", tr_de_label="Trupp")
+    refused = host_client.post(_url("join_link_create", written), data)
+    assert refused.status_code == 409 and "Trupp" in refused.content.decode()
+    assert not JoinLink.objects.filter(label="Crew").exists()
+    written.other_languages = ["de"]
+    written.save()
 
     block = AccommodationBlock.objects.create(
         tournament=written, name="Gym", beds=10, is_default=True
