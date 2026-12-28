@@ -81,6 +81,8 @@ BUILT_IN_NOTICE = pgettext_noop(
     "deleted at the archive in any case. You can "
     "ask to retract your application on its page, and you can ask the organizers to correct "
     "or delete your data.\n\n"
+    "If you send this form without signing in, it is kept for at most 3 days, until you open the "
+    "link we e-mail you. Opening the link creates an account for your address if there is none.\n\n"
     'Your account can keep a profile: it is saved when you send a new application with "Retain my '
     'data" ticked, or save the page "Profile". Once you have one, every new application updates '
     "it. It holds your answers about yourself and the "
