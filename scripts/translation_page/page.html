@@ -47,13 +47,15 @@ dialog{width:min(1140px,96vw);height:92vh;padding:0;border:1px solid var(--line)
   <label>Show <select id="filter">
     <option value="all">all texts</option>
     <option value="todo">texts to review</option>
+    <option value="open">my changes, not confirmed yet</option>
     <option value="missing">missing translations</option>
     <option value="none">texts without a picture</option>
   </select></label>
   <input type="search" id="search" placeholder="Find a text" aria-label="Find a text">
   <span id="count" role="status"></span>
   <button id="download" class="main">Download reviewed translations</button>
-  <span class="hint">Your work stays in this browser. When you are done, download the file and send it back.</span>
+  <span class="hint">Compare each text with the pictures. Press “Looks right”, or correct the text and press “Use my text”. Your work stays in this browser. When you are done, download the file and send it to the person who gave you this page.</span>
+  <span class="hint warn" id="open" role="status" hidden></span>
 </header>
 <main></main>
 <dialog aria-label="Whole page"><div class="bar"><b></b><button>Close</button></div><div class="full"></div></dialog>
@@ -121,6 +123,9 @@ function lost(text, forms) {
   return fits ? null : many;
 }
 
+// A changed text goes into the download only after "Use my text".
+const unconfirmed = (translation) => !translation.done && !same(translation.forms, translation.original);
+
 function outline([x, y, w, h], scale, left, top) {
   const box = make("span", "box");
   box.style.cssText = `left:${(x - left) * scale - 4}px;top:${(y - top) * scale - 4}px;width:${w * scale + 8}px;height:${h * scale + 8}px`;
@@ -169,11 +174,11 @@ function field(text, code) {
     const now = translation.done ? "reviewed" : translation.state;
     const filled = translation.forms.every((form) => form.trim());
     const needed = filled ? lost(text, translation.forms) : null;
-    state.className = "state " + now;
-    state.textContent = LABELS[now];
+    const edited = !same(translation.forms, translation.original), open = unconfirmed(translation);
+    state.className = "state " + (open ? "changed" : now);
+    state.textContent = open ? "not confirmed yet" : LABELS[now];
     warning.hidden = !needed;
     if (needed) warning.textContent = needed.length ? `Keep these parts as they are: ${needed.join(" ")}` : "Leave out the parts in %, {} or <>: the English text has none.";
-    const edited = !same(translation.forms, translation.original);
     button.hidden = translation.done || (now === "reviewed" && !edited);
     button.disabled = !filled || !!needed;
     button.textContent = edited ? "Use my text" : "Looks right";
@@ -212,6 +217,9 @@ function count() {
     return `${DATA.languages[code].name}: ${done} of ${DATA.texts.length} reviewed`;
   }).join(" · ");
   $("#download").disabled = !Object.keys(DATA.languages).some((code) => DATA.texts.some((text) => text.translations[code].done));
+  const open = DATA.texts.flatMap((text) => Object.values(text.translations)).filter(unconfirmed).length;
+  $("#open").hidden = !open;
+  $("#open").textContent = `${open === 1 ? "1 text you changed is" : `${open} texts you changed are`} not in the download yet. Press “Use my text” below each one. To find them, choose “my changes, not confirmed yet” under Show.`;
 }
 function render() {
   const codes = chosen(), filter = $("#filter").value, words = $("#search").value.trim().toLowerCase();
@@ -220,6 +228,7 @@ function render() {
   for (const text of DATA.texts) {
     const translations = codes.map((code) => text.translations[code]);
     if (filter === "todo" && translations.every(reviewed)) continue;
+    if (filter === "open" && !translations.some(unconfirmed)) continue;
     if (filter === "missing" && !translations.some((one) => one.state === "missing" && !one.done)) continue;
     if (filter === "none" && text.places.length) continue;
     if (words && ![...text.english, ...translations.flatMap((one) => one.forms)].some((one) => one.toLowerCase().includes(words))) continue;
@@ -235,7 +244,7 @@ function render() {
     if (text.note) right.append(make("p", "note", text.note));
     fields.append(...codes.map((code) => field(text, code)));
     right.append(fields);
-    if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file above says where it is used."));
+    if (!text.places.length) left.append(make("p", "none", text.hidden ? `No picture: “${text.hidden}” holds this text where it is not visible, for example as the title of the browser tab.` : "No picture: no test shows this text on a page. The file below says where it is used."));
     const show = (places) => left.append(...places.flatMap((place) => {
       const times = place[1].length;
       const how = place[1].every((box) => box[4]) && UNSEEN[place[1][0][4]];
