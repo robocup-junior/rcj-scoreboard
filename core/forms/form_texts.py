@@ -8,10 +8,12 @@ qualifications, which have a page of their own.
 """
 
 import re
-import zoneinfo
 from dataclasses import dataclass, replace
 
 from django import forms
+from django.conf import settings
+from django.utils import translation
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import FORM_STALE, ModelForm
@@ -21,10 +23,6 @@ from core.forms.translations import TranslationsMixin
 from core.forms.travel import TRAVEL_TIMES
 from core.i18n import content
 from core.people.form_text_models import FORM_TEXT_MAX, FormText
-
-#: The built-in help text of a time (``core.forms.datetime.localize_datetime_fields``) in any
-#: language: a few words, a colon and the zone's name.
-ZONE_LINE = re.compile(r"[^.:\n]+: ?([\w+-]+(?:/[\w+-]+)*)\.\s*")
 
 INTRODUCTION = "introduction"
 NOTICE = "availability.notice"
@@ -138,14 +136,13 @@ def apply_texts(form, tournament) -> None:
 
 
 def _without_zone(text: str) -> str:
-    def line(match):
-        try:
-            zoneinfo.ZoneInfo(match[1])
-        except zoneinfo.ZoneInfoNotFoundError, ValueError, OSError:
-            return match[0]
-        return ""
-
-    return ZONE_LINE.sub(line, text).strip()
+    """``text`` without the built-in line that names a zone
+    (``core.forms.datetime.localize_datetime_fields``), in any language of the app."""
+    for language, _name in settings.LANGUAGES:
+        with translation.override(language):
+            before, after = (gettext("Time zone: %(zone)s.") % {"zone": "\0"}).split("\0")
+        text = re.sub(re.escape(before) + r"[\w/+-]+" + re.escape(after) + r"\s*", "", text)
+    return text.strip()
 
 
 def _apply_field(field, name, row) -> list[Row]:
