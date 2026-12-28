@@ -67,6 +67,17 @@ def test_a_file_finds_its_names_in_any_case(tournament):
     assert ReqDifference.objects.filter(node__name="Finals").exists()
 
 
+def test_names_lose_the_spaces_around_them_as_on_the_forms(tournament):
+    data = example_data()
+    data["root"]["children"][0]["children"][1]["name"] = "  Soccer "
+    data["root"]["lines"][0]["item"] = "Table "
+
+    listfile.load_file(tournament, data, None)
+
+    assert ReqNode.objects.filter(tournament=tournament, name="Soccer").exists()
+    assert ReqItem.objects.filter(tournament=tournament, name__startswith="Table").count() == 1
+
+
 def test_a_league_with_nothing_of_its_own_keeps_a_copy_of_what_it_gets(tournament):
     data = example_data()
     del data["root"]["children"][0]["children"][1]["children"]  # Soccer: teams alone
@@ -127,6 +138,14 @@ BROKEN = {
         lambda data: _arena(data)["lines"][0]["differences"][0].update(area="Podium"),
         "Arena, line 'Lamp'",
         "no competition area 'Podium' right below.",
+    ),
+    "a difference for an area named by a yes": (
+        lambda data: (
+            _arena(data)["children"][0].update(name="True"),
+            _arena(data)["lines"][0]["differences"][0].update(area=True),
+        ),
+        "Arena, line 'Lamp'",
+        "no competition area True right below.",
     ),
     "a difference for no area in particular": (
         lambda data: _arena(data)["lines"][0]["differences"][1].pop("field_no"),

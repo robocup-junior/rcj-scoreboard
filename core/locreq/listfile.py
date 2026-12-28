@@ -91,9 +91,15 @@ def _flag(value, where: str) -> bool:
     return value
 
 
+def _key(name: str) -> str:
+    """What two names are compared by: as on the forms, without the spaces around them and in
+    any case."""
+    return name.strip().casefold()
+
+
 def _once(seen: set[str], name: str, where: str) -> None:
-    """Refuse a name that is there already; as on the forms, in any case."""
-    key = name.casefold()
+    """Refuse a name that is there already."""
+    key = _key(name)
     if key in seen:
         raise ListFileError(f"{where}: the name is in the file twice.")
     seen.add(key)
@@ -105,6 +111,8 @@ def _checked(obj, where: str, exclude: tuple[str, ...]):
         raise ListFileError(f"{where}: a text holds a character a list cannot store.")
     for field in obj._meta.concrete_fields:
         value = getattr(obj, field.attname)
+        if isinstance(field, models.CharField) and isinstance(value, str):
+            setattr(obj, field.attname, value.strip())  # as a form field does
         # Django would cut 1.5 down to 1 without a word.
         fraction = isinstance(value, float) and math.isfinite(value) and not value.is_integer()
         if isinstance(field, models.IntegerField) and (fraction or isinstance(value, bool)):
@@ -147,7 +155,7 @@ class _Loader:
                 where,
                 ("tournament",),
             )
-            if item_type.name.casefold() == OTHER_TYPE.casefold():
+            if _key(item_type.name) == _key(OTHER_TYPE):
                 self.other = item_type
             for entry in row.get("items", []):
                 if isinstance(entry, str):
@@ -157,18 +165,18 @@ class _Loader:
 
     def _item(self, item_type: ReqItemType, name: str, league_specific: bool) -> ReqItem:
         where = f"Item {name!r}"
-        if name.casefold() in self.items:
+        if _key(name) in self.items:
             raise ListFileError(f"{where}: the name is in the file twice.")
         item = ReqItem(
             tournament=self.tournament, type=item_type, name=name, league_specific=league_specific
         )
-        self.items[name.casefold()] = _checked(item, where, ("tournament", "type"))
+        self.items[_key(name)] = _checked(item, where, ("tournament", "type"))
         self.counts["items"] += 1
         return item
 
     def item(self, name: str) -> ReqItem:
-        if name.casefold() in self.items:
-            return self.items[name.casefold()]
+        if _key(name) in self.items:
+            return self.items[_key(name)]
         if self.other is None:
             self.other = _checked(
                 ReqItemType(tournament=self.tournament, name=OTHER_TYPE, position=1000),
@@ -208,7 +216,7 @@ class _Loader:
         children, names = {}, set()
         for index, child in enumerate(row.get("children", [])):
             _once(names, child.get("name", ""), f"{where} / {child.get('name', '')}")
-            children[child.get("name", "").casefold()] = self.node(child, node, index, where)
+            children[_key(child.get("name", ""))] = self.node(child, node, index, where)
         for line, line_row in lines:
             for difference in line_row.get("differences", []):
                 self._difference(line, difference, node, children, where)
@@ -218,7 +226,8 @@ class _Loader:
         where = f"{where}, line {line.item.name!r}, difference"
         target = node
         if row.get("area") is not None:
-            target = children.get(str(row["area"]).casefold())
+            named = isinstance(row["area"], str)  # ``true`` is not the area "True"
+            target = children.get(_key(row["area"])) if named else None
             if target is None or not target.is_area:
                 raise ListFileError(f"{where}: no competition area {row['area']!r} right below.")
         _checked(
@@ -259,11 +268,11 @@ class _Loader:
         while league is not None and league.kind != ReqNode.Kind.LEAGUE:
             league = league.parent
         rows = league.team_estimates.all() if league else []
-        known = {row.label.casefold(): row for row in rows}
-        missing = [label for label in labels if label.casefold() not in known]
+        known = {_key(row.label): row for row in rows}
+        missing = [label for label in labels if _key(label) not in known]
         if missing:
             raise ListFileError(f"{where}: the league has no teams row {missing[0]!r}.")
-        area.divisions.set([known[label.casefold()] for label in labels])
+        area.divisions.set([known[_key(label)] for label in labels])
 
     def line(self, node: ReqNode, row: dict, parent: ReqLine | None, position: int, where: str):
         name = row.get("item", "")
