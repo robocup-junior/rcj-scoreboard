@@ -401,6 +401,11 @@ class MatchEventsAPIView(View):
     end of its day, for a phone that was offline.
     """
 
+    def dispatch(self, request, *args, **kwargs):
+        # Before the limits and the sign-in, which take time that the phone's clock did not.
+        self.received_at = timezone.now()
+        return super().dispatch(request, *args, **kwargs)
+
     @method_decorator(ratelimit(key=client_ip, rate=LIVE_ADDRESS_RATE, method="POST", block=False))
     @method_decorator(
         ratelimit(key=capability_token_key, rate=LIVE_RATE, method="POST", block=False)
@@ -433,7 +438,7 @@ class MatchEventsAPIView(View):
             return _json(413, ok=False, reason="too_large")
         if tournament.is_archived:
             return _json(423, ok=False, reason="archived")
-        now = timezone.now()
+        now = self.received_at
         results = []
         if batch.events:
             checked = live_events.check_events(batch, match)

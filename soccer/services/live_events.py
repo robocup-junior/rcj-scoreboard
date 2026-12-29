@@ -21,6 +21,7 @@ from operator import attrgetter
 from auditlog.models import LogEntry
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, Subquery
 from django.utils import timezone
 
@@ -39,12 +40,18 @@ _MAX_SEQ = 2**31 - 1
 _MAX_ROBOTS = 10
 #: A send time further back than this is a corrected phone clock, not a batch out of order.
 _REORDER_WINDOW = datetime.timedelta(minutes=1)
-#: The events that change the score or hand it to another phone: the audit log has them.
-_SCORE_EVENTS = frozenset({"goal", "goal_removed", "takeover"})
+_CLOCK = ("game_stage", "game_ms", "remaining_ms", "running")
+_MS = datetime.timedelta(milliseconds=1)
+#: How late a second may tick on a phone.
+_SLACK_MS = 50
+#: Delivery times never differ this much: the phone's clock was set.
+_CLOCK_WAS_SET = datetime.timedelta(seconds=5)
+#: The two clocks may drift apart, so the quickest delivery counts less with time.
+_LAG_GROWS = 0.001
 #: Two goals of one team this close together may be one goal counted twice.
 DOUBLE_GOAL_WINDOW = datetime.timedelta(seconds=5)
 #: What the audit log says about them. ``key`` is the phone.
-_LOGGED_FIELDS = ("type", "home", "away", "at", "key", "data")
+_LOGGED_FIELDS = ("type", "home", "away", "game_stage", "game_ms", "at", "key", "data")
 _STAGES = frozenset(LiveEvent.GameStage.values)
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+")
 _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
@@ -332,11 +339,7 @@ def store_events(match, batch, checked, now) -> list[dict]:
     if fresh:
         _follow(match, batch, fresh, now)
         LiveEvent.objects.bulk_create(fresh)
-        log_bulk(
-            [event for event in fresh if event.type in _SCORE_EVENTS],
-            action=LogEntry.Action.CREATE,
-            changes_for=_logged_changes,
-        )
+        log_bulk(fresh, action=LogEntry.Action.CREATE, changes_for=_logged_changes)
     return results
 
 
@@ -358,25 +361,55 @@ def _follow(match, batch, fresh, now):
             seen.add(run)
             state = LiveState(pk=state.pk if state else None, match=match)
             state.key, state.run, state.seq = event.key, event.run, 0
-        if run == (state.key, state.run) and event.seq > state.seq:
-            state.seq = event.seq
-            newest = event
+        if run != (state.key, state.run) or event.seq <= state.seq:
+            continue
+        state.seq = event.seq
+        newest = event
+        # A heartbeat sent after this batch may have arrived first; its clock and times stay.
+        overtaken = (
+            state.sent_at is not None
+            and batch.sent_at < state.sent_at <= batch.sent_at + _REORDER_WINDOW
+        )
+        if not overtaken:
+            reading = {name: getattr(event, name) for name in _CLOCK}
+            set_clock(state, reading, at=event.at, sent_at=batch.sent_at, now=now)
     if newest is None:
         return
     state.home, state.away = newest.home, newest.away
-    # A heartbeat sent after this batch may have arrived first; its clock and times stay.
-    overtaken = (
-        state.sent_at is not None
-        and batch.sent_at < state.sent_at <= batch.sent_at + _REORDER_WINDOW
-    )
-    if not overtaken:
-        for field in ("game_stage", "game_ms", "remaining_ms", "running"):
-            setattr(state, field, getattr(newest, field))
-        # Both times are the phone's, so their difference holds even when its clock is wrong.
-        state.as_of = now - max(batch.sent_at - newest.at, datetime.timedelta())
-        state.sent_at = batch.sent_at
-        state.last_seen = now
     state.save()
+
+
+def set_clock(state, reading, *, at, sent_at, now):
+    """Move ``state`` to the clock its sender read at ``at``, by the sender's own clock.
+
+    ``state.lag`` is the server's clock minus the sender's, by the quickest delivery so far: a
+    slow one does not move the game time. A reading in whole seconds is up to a second behind.
+    It only corrects a running clock that it contradicts, because that one counts from the exact
+    time of its start.
+    """
+    lag = now - sent_at
+    if state.lag is not None:
+        known = state.lag + (now - state.last_seen) * _LAG_GROWS
+        if abs(lag - known) < _CLOCK_WAS_SET:
+            lag = min(lag, known)
+            state.as_of += lag - state.lag
+    state.lag, state.sent_at, state.last_seen = lag, sent_at, now
+    as_of = min(at + lag, now)
+    game_ms, remaining_ms = reading["game_ms"], reading["remaining_ms"]
+    if (
+        state.running
+        and reading["running"]
+        and state.game_stage == reading["game_stage"]
+        and state.game_ms + state.remaining_ms == game_ms + remaining_ms
+    ):
+        ahead = state.game_ms + (as_of - state.as_of) / _MS - game_ms
+        rounded = 999 if game_ms % 1000 == 0 else 0
+        if -_SLACK_MS <= ahead <= rounded + _SLACK_MS:
+            return
+        if 0 < ahead < 2 * rounded:
+            game_ms, remaining_ms = game_ms + rounded, max(0, remaining_ms - rounded)
+    state.game_stage, state.running = reading["game_stage"], reading["running"]
+    state.game_ms, state.remaining_ms, state.as_of = game_ms, remaining_ms, as_of
 
 
 def apply_clock(match, batch, now) -> bool:
@@ -387,12 +420,17 @@ def apply_clock(match, batch, now) -> bool:
     """
     if batch.clock is None:
         return False
-    reading = {name: value for name, value in batch.clock.items() if name not in ("home", "away")}
     in_order = Q(sent_at__lte=batch.sent_at) | Q(sent_at__gt=batch.sent_at + _REORDER_WINDOW)
-    followed = LiveState.objects.filter(
-        in_order, match=match, key=batch.key, run=batch.clock["run"]
-    )
-    return bool(followed.update(**reading, as_of=now, last_seen=now, sent_at=batch.sent_at))
+    with transaction.atomic():
+        followed = LiveState.objects.select_for_update().filter(
+            in_order, match=match, key=batch.key, run=batch.clock["run"]
+        )
+        state = followed.first()
+        if state is None:
+            return False
+        set_clock(state, batch.clock, at=batch.sent_at, sent_at=batch.sent_at, now=now)
+        state.save(update_fields=[*_CLOCK, "as_of", "lag", "sent_at", "last_seen"])
+    return True
 
 
 # --- Going on with a match on another phone ---------------------------------------------

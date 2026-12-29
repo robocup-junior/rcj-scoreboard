@@ -3,6 +3,7 @@
 import datetime as dt
 import html
 import json
+import random
 import uuid
 
 import pytest
@@ -12,6 +13,7 @@ from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
 
+from core.activity.page import ActivityFilter, activity_queryset
 from core.models import Tournament
 from soccer.api.views import MatchEventsAPIView
 from soccer.models import LiveEvent, LiveState, Match, MatchCapabilityToken
@@ -281,9 +283,16 @@ def test_a_minute_of_heartbeats_and_events_stays_under_the_limit(send, phone):
         send(phone.batch(phone.goal()))
 
 
-def test_only_score_events_are_in_the_audit_log(send, phone, match, minted):
+def test_every_event_is_logged_and_only_the_goals_show_unasked(
+    send, phone, match, minted, tournament
+):
     send(phone.batch(phone.start(), phone.goal(), phone.event("clock_stop")))
-    entry = LogEntry.objects.get_for_model(LiveEvent).get()
+    send(phone.batch())  # a heartbeat is no change
+    logged = LogEntry.objects.get_for_model(LiveEvent)
+    assert logged.count() == 3
+    entry = (activity_queryset(tournament, ActivityFilter()) & logged).get()
+    asked = activity_queryset(tournament, ActivityFilter(categories=("game_state",)))
+    assert {e.changes_dict["type"][1] for e in asked} == {"clock_start", "clock_stop"}
     assert entry.actor_id == minted[2].pk
     assert entry.changes_dict["type"][1] == "goal"
     assert entry.changes_dict["key"][1] == phone.key
@@ -338,6 +347,30 @@ def test_a_goal_overtaken_by_a_heartbeat_keeps_the_newer_clock(send, phone, matc
     send(goal)
     state = LiveState.objects.get(match=match)
     assert (state.home, state.game_ms, state.last_seen) == (1, 5000, heard)
+
+
+@pytest.mark.parametrize(("start_seen", "beats"), [(True, 5), (False, 40)])
+def test_the_game_time_stays_within_100_ms_of_the_phone(start_seen, beats):
+    """Whole seconds, slow deliveries now and then, and a phone whose clock is 37 s off."""
+    rng, ms = random.Random(1), dt.timedelta(milliseconds=1)
+    began = dt.datetime(2026, 7, 1, 10, tzinfo=dt.UTC)
+    phone_ahead = dt.timedelta(seconds=37)
+    state = LiveState(running=False, game_stage="first_half", game_ms=0, remaining_ms=600_000)
+    errors = []
+    for beat in range(0 if start_seen else 1, 100):
+        sent = began + beat * 2310 * ms
+        now = sent + rng.choice((20, 25, 40, 400)) * ms
+        game_ms = beat * 2310 // 1000 * 1000
+        reading = {
+            "game_stage": "first_half",
+            "game_ms": game_ms,
+            "remaining_ms": 600_000 - game_ms,
+            "running": True,
+        }
+        told = sent + phone_ahead
+        live_events.set_clock(state, reading, at=told, sent_at=told, now=now)
+        errors.append(abs(state.game_ms + (now - state.as_of) / ms - (now - began) / ms))
+    assert max(errors[beats:]) < 100
 
 
 @pytest.mark.sweep
@@ -583,7 +616,7 @@ def test_a_takeover_is_in_the_audit_log(send, live, phone, match):
     send(phone.batch(phone.start()))
     second, takeover = _take_over(live(), match.code)
     send(second.batch(takeover))
-    entry = LogEntry.objects.get_for_model(LiveEvent).get()
+    entry = LogEntry.objects.get_for_model(LiveEvent).get(additional_data__category="gameplay")
     assert entry.changes_dict["type"][1] == "takeover"
     assert entry.changes_dict["key"][1] == second.key
 

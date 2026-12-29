@@ -24,7 +24,7 @@ from django.db.models import BooleanField, Q, QuerySet
 from django.db.models.expressions import RawSQL
 from django.utils import dateformat
 
-from core.activity.tags import ACCESS, EVENTS, GAMEPLAY, ID_KEYS, SETUP, SOURCES
+from core.activity.tags import ACCESS, EVENTS, GAME_STATE, GAMEPLAY, ID_KEYS, SETUP, SOURCES
 from core.i18n.content import LEVEL
 from core.models import Team, Tournament
 
@@ -83,6 +83,7 @@ CATEGORY_CHOICES = (
     (SETUP, "Setup"),
     (ACCESS, "Permissions"),
     (IMPORTS, "Imports"),
+    (GAME_STATE, "Game state (hidden unless ticked)"),
 )
 CATEGORY_LABELS = dict(CATEGORY_CHOICES)
 #: ``event=`` also takes the action columns.
@@ -341,6 +342,8 @@ def activity_queryset(tournament: Tournament, flt: ActivityFilter) -> QuerySet[L
         if IMPORTS in flt.categories:
             wanted = wanted | Q(additional_data__source="import")
         qs = qs.filter(wanted)
+    if GAME_STATE not in (*flt.categories, flt.event):
+        qs = qs.exclude(additional_data__category=GAME_STATE)
     tz = ZoneInfo(tournament.timezone)
     if flt.date_from is not None and (start := _midnight(flt.date_from, tz)) is not None:
         qs = qs.filter(timestamp__gte=start)

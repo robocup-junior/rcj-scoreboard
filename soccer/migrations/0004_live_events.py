@@ -25,6 +25,7 @@ class Migration(migrations.Migration):
                 ('away', models.PositiveSmallIntegerField()),
                 ('seq', models.PositiveIntegerField()),
                 ('as_of', models.DateTimeField()),
+                ('lag', models.DurationField(null=True)),
                 ('last_seen', models.DateTimeField()),
                 ('sent_at', models.DateTimeField()),
                 ('match', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='live_state', to='soccer.match')),
