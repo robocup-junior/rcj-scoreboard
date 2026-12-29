@@ -22,7 +22,6 @@ from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.decorators import ratelimit
 
-from core.archive_views import TournamentLockedPostMixin
 from core.i18n import choice
 from core.ical import links
 from core.ical.export import ExportRequest, build_calendar, etag_for, uid_host
@@ -31,6 +30,7 @@ from core.ical.providers import collect_items
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
+    TournamentLockedPostMixin,
     role_denied_message,
 )
 from core.people.models import Person

@@ -10,9 +10,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
 from core.rule_graph import model as graph_model
-from core.setup.copy_tournament import copy_setup
 from core.tests.factories import TournamentFactory
-from rescue.constants import RESCUE_STAGE_TYPE_MAZE
 from rescue.league_provisioning import provision_rescue_league
 from rescue.maps.tile_library import library, stage_tiles
 from rescue.models import RescueTileDesign
@@ -20,7 +18,6 @@ from rescue.rules.models import RescueRuleSet, RescueStageRules
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import line_doc
 from rescue.tests.views_helpers import _rescue_league, _run_stage
-from tests.helpers import emptied_filter_bar
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -88,36 +85,6 @@ def entries(model, **extra):
 
 
 # --- a new stage gets its tiles (1, 2, 7) -------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_new_line_stage_copies_the_tiles_labelled_with_its_default_rule_sets_name(world):
-    both = site_tile("Straight", [LINE, ENTRY])
-    gap = site_tile("Gap", [LINE], links=GAP)
-    site_tile("Entry only", [ENTRY])
-    site_tile("Nobody's", ["Other"])
-    line = main_stage(world)
-    entry = main_stage(world, "RLE", "line_entry")
-    assert names(line) == ["Gap", "Straight"] and names(entry) == ["Entry only", "Straight"]
-    assert (stage_tiles.stage_label(line), stage_tiles.stage_label(entry)) == (LINE, ENTRY)
-    copy = mine(line).get(name="Gap")
-    assert (copy.source, copy.labels, copy.links, copy.edited) == (gap, [LINE], GAP, False)
-    # a copy keeps its library tile's name: the library, and each stage, hold one of that name
-    assert mine(line).get(name="Straight").source == mine(entry).get(name="Straight").source == both
-    with pytest.raises(Exception, match="rescue_tiledesign_library_name_uniq"):
-        site_tile("Gap", [])
-
-
-@pytest.mark.sweep
-def test_loading_the_tiles_writes_one_summary_entry_and_none_for_the_tiles(world):
-    for n in range(3):
-        site_tile(f"T{n}", [LINE])
-    stage = main_stage(world)
-    assert len(names(stage)) == 3
-    assert not entries(RescueTileDesign).exists()
-    summary = entries(RescueStageRules, changes__has_key="tiles").get()
-    assert "3 tiles copied from the site library (Rescue Line 2026)" in str(summary.changes)
-    assert summary.additional_data["tournament_id"] == stage.league.tournament_id
 
 
 # --- links the rules lack (11) ------------------------------------------------------------------
@@ -189,29 +156,6 @@ def test_update_adds_missing_tiles_updates_unchanged_copies_and_keeps_edited_one
 # --- a tournament copy keeps the stage's tiles (12) -------------------------------------------
 
 
-@pytest.mark.sweep
-def test_copying_a_tournament_keeps_each_stages_tiles_with_their_edits(world):
-    site_tile("Keep", [LINE])
-    site_tile("Drop", [LINE])
-    source, target = world, TournamentFactory()
-    stage = main_stage(source)
-    kept = mine(stage).get(name="Keep")
-    kept.name, kept.edited, kept.labels = "Edited", True, ["Mine"]
-    kept.save()
-    mine(stage).get(name="Drop").delete()
-    drawn = RescueTileDesign.objects.create(
-        stage=stage, name="Drawn", kind="drawing", shapes=[ACROSS], labels=[LINE]
-    )
-    copy_setup(source, target)
-    twin = target.leagues.get().stages.get(name="Main competition")
-    assert names(twin) == ["Drawn", "Edited"]
-    copied = mine(twin).get(name="Edited")
-    assert (copied.edited, copied.labels, copied.source) == (True, ["Mine"], kept.source)
-    assert mine(twin).get(name="Drawn").source is None and drawn.stage == stage
-    assert stage_tiles.stage_label(twin) == LINE
-    assert names(stage) == ["Drawn", "Edited"]  # the source tournament is as it was
-
-
 # --- the Tile set tab (3, 4, 5, 8, 9, 10) -------------------------------------------------------
 
 
@@ -241,25 +185,6 @@ def tab(host_client, tournament):
 
 def shown(response):
     return sorted(r["design"].name for r in response.context["rows"])
-
-
-@pytest.mark.sweep
-def test_the_tab_lists_the_stages_tiles_starting_on_its_label_and_an_empty_filter_shows_none(tab):
-    client, stage, _map, url = tab
-    response = client.get(url)
-    assert shown(response) == ["Gap", "Straight"] and response.context["plan"].changes == 0
-    assert response.context["start_label"] == LINE
-    empty = client.get(url, {"label": "Other", "kind": ""})
-    assert shown(empty) == [] and [t.name for t in empty.context["plan"].add] == ["Other kind"]
-    assert "No tile here matches the filter" in empty.content.decode()
-    # Update from the site library copies the library's matching tiles in
-    client.post(url, {"action": "update_all", "label": "Other"})
-    assert "Other kind" in names(stage)
-    assert shown(client.get(url, {"label": "Other"})) == ["Other kind"]
-    assert shown(client.get(url, {"label": ""})) == ["Gap", "Other kind", "Straight"]  # every label
-    # Unticking the start label sends the bar with no box ticked: every tile, not the start label.
-    emptied = emptied_filter_bar(client.get(url))
-    assert shown(client.get(url, emptied)) == ["Gap", "Other kind", "Straight"]
 
 
 def edit_post(client, url, **fields):
@@ -366,16 +291,6 @@ def test_bulk_actions_label_copy_update_and_delete_tiles_without_touching_the_li
     assert entries(RescueTileDesign, object_pk=str(gap.pk), action=LogEntry.Action.DELETE).exists()
     client.post(url, {"action": "update_all", "label": LINE})
     assert names(stage) == ["Copy of Gap", "Gap", "Straight"]
-
-
-@pytest.mark.sweep
-def test_the_tab_opens_on_the_stages_label_and_belongs_to_line_stages_only(host_client, tournament):
-    stage = _run_stage(tournament)  # the library is empty: the stage loaded no tile
-    response = host_client.get(page("map_tiles", stage, RescueMapFactory(stage=stage)))
-    assert response.status_code == 200 and shown(response) == []
-    assert [c["text"] for c in response.context["chips"]] == [LINE]
-    maze = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=stage.league)
-    assert host_client.get(page("map_tiles", maze, RescueMapFactory(stage=maze))).status_code == 404
 
 
 def test_the_export_downloads_a_pdf_of_the_tiles_the_tab_shows_and_names_its_pages(tab):

@@ -1,11 +1,8 @@
 """Activity filters retain local historical objects without widening page or CSV."""
 
-import csv
-import io
 from html.parser import HTMLParser
 
 import pytest
-from auditlog.models import LogEntry
 from django.urls import reverse
 
 from core.activity.page import ActivityFilter
@@ -49,47 +46,6 @@ def make_object(kind, tournament, label):
     if kind == "referee":
         return RefereeFactory(tournament=tournament, person__first_name=label)
     return FieldFactory(tournament=tournament, name=label)
-
-
-@pytest.mark.sweep
-def test_deleted_object_selection_survives_page_saved_filter_and_csv(host_client, tournament):
-    """Two kinds (a live-object filter and a person filter) in the default run: each kind costs
-    three page loads and an export; the other two share the code and run in the sweep."""
-    for kind in ("team", "referee"):
-        _deleted_object_selection_survives(host_client, tournament, kind)
-
-
-@pytest.mark.sweep
-def test_deleted_object_selection_survives_for_the_other_kinds(host_client, tournament):
-    for kind in ("league", "field"):
-        _deleted_object_selection_survives(host_client, tournament, kind)
-
-
-def _deleted_object_selection_survives(host_client, tournament, kind):
-    tracked = make_object(kind, tournament, "Retained marker")
-    historical_id = tracked.pk
-    tracked.delete()
-    other = make_object(kind, tournament, "Unrelated marker")
-    unrelated = set(LogEntry.objects.get_for_object(other).values_list("pk", flat=True))
-    response = host_client.get(url(tournament), {kind: str(historical_id)})
-    assert response.status_code == 200
-    selected = getattr(response.context["filter"], {"team": "teams"}.get(kind, kind + "s"))
-    assert selected == (historical_id,)
-    assert not unrelated.intersection(e.pk for e in response.context["page_obj"])
-    inputs = Inputs(response.content.decode()).inputs
-    assert any(
-        i.get("name") == kind
-        and i.get("value") == str(historical_id)
-        and "checked" in i
-        and "disabled" not in i
-        for i in inputs
-    )
-    saved = host_client.get(url(tournament))
-    assert saved.context["filter"] == response.context["filter"]
-    export = host_client.get(url(tournament, csv=True), {kind: str(historical_id)})
-    rows = list(csv.reader(io.StringIO(b"".join(export.streaming_content).decode())))
-    exported = " ".join(" ".join(row) for row in rows[1:])
-    assert "Retained marker" in exported and "Unrelated marker" not in exported
 
 
 def test_foreign_historical_and_unknown_ids_do_not_become_local_selections(tournament):

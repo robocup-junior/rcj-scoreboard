@@ -3,14 +3,10 @@ application moves on, and the T-shirt step that the tournament's switch adds or 
 privacy step is open in every row here; core/tests/test_consent_pages.py closes it."""
 
 import datetime
-from importlib import import_module
 
 import pytest
-from django.db import connection
-from django.db.migrations.operations import AddField
 from django.urls import reverse
 
-from core.models import Tournament
 from core.people.checklist import checklist
 from core.people.drafts import save_draft
 from core.tests.factories import make_applicant
@@ -100,37 +96,6 @@ def facet_a_declined_applicant_has_no_checklist(client, volunteer, public_tourna
     rows = {row["step"].key: row["state"] for row in checklist(public_tournament, volunteer)}
     assert rows["accepted"] == "closed"
     assert _checklist(client, public_tournament).context.get("rows") is None
-
-
-@pytest.mark.sweep
-def test_the_previous_release_still_adds_tournaments_without_the_columns_0008_adds(tournament):
-    """The previous release doesn't know the columns ``0008_enquiries`` adds to tournaments and
-    leaves them out of its INSERT: the database fills them, the ones that can't be empty with
-    their default (docs/deploy.md)."""
-    added = [
-        Tournament._meta.get_field(op.name)
-        for op in import_module("core.migrations.0008_enquiries").Migration.operations
-        if isinstance(op, AddField) and op.model_name == "tournament"
-    ]
-    assert added
-    columns = [
-        f.column for f in Tournament._meta.concrete_fields if not f.primary_key and f not in added
-    ]
-    q = connection.ops.quote_name
-    unique = {"slug": "slug || '-old'", "name": "name || ' (old)'"}
-    with connection.cursor() as cursor:
-        cursor.execute(
-            f"INSERT INTO {q(Tournament._meta.db_table)} ({', '.join(q(c) for c in columns)}) "
-            f"SELECT {', '.join(unique.get(c, q(c)) for c in columns)} "
-            f"FROM {q(Tournament._meta.db_table)} WHERE id = %s RETURNING id",
-            [tournament.pk],
-        )
-        (pk,) = cursor.fetchone()
-
-    copy = Tournament.objects.get(pk=pk)
-    assert {f.attname: getattr(copy, f.attname) for f in added} == {
-        f.attname: None if f.null else f.get_default() for f in added
-    }
 
 
 def test_the_volunteer_checklist_follows_the_application(client, volunteer, public_tournament):

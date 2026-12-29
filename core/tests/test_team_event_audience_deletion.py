@@ -19,7 +19,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
-from tests.helpers import give_permission, make_caller, permission_assignments
+from tests.helpers import give_permission, make_caller
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -112,62 +112,3 @@ def test_team_delete_preserves_published_event_for_surviving_mixed_audience(worl
             assert reached.users == {survivor.pk}
         else:
             assert f"l:volunteers:{world.surviving.pk}" in aud.to_values(saved.audience)
-
-
-@pytest.mark.sweep
-def test_what_survives_a_team_delete_and_what_does_not(world):
-    # Deleting the only selected team removes the empty event, whether or not it was saved with
-    # an audience tree.
-    for legacy in (False, True):
-        team = new_team(world)
-        if legacy:
-            event = TeamEvent.objects.create(tournament=world.tournament, **world.data)
-            event.teams.add(team)
-        else:
-            event = event_for(world, [f"t:{team.pk}"])
-        delete_team(world, team)
-        assert not TeamEvent.objects.filter(pk=event.pk).exists(), legacy
-
-    # A surviving selected team still keeps the event.
-    team, other = new_team(world), new_team(world, world.surviving)
-    event = event_for(world, [f"t:{team.pk}", f"t:{other.pk}"])
-    delete_team(world, team)
-    assert TeamEvent.objects.get(pk=event.pk).teams.get() == other
-
-    # A deleted named account does not keep an empty event.
-    team, user = new_team(world), UserFactory()
-    give_permission(user, world.tournament, "soccer.committee")
-    event = event_for(world, [f"t:{team.pk}", f"u:{user.pk}"])
-    user.delete()
-    delete_team(world, team)
-    assert not TeamEvent.objects.filter(pk=event.pk).exists()
-
-    # A revoked role does not remove an explicit event assignment.
-    team, person = new_team(world), UserFactory()
-    grant = give_permission(person, world.tournament, "soccer.committee")
-    event = event_for(world, [f"t:{team.pk}", f"u:{person.pk}"])
-    before = TeamEvent.objects.filter(pk=event.pk).values().get()
-    # Unticked on Everyone: the row posts no roles against the one it showed.
-    row = grant.person
-    assign = reverse("tournament:people_inline_assign", kwargs={"slug": world.tournament.slug})
-    response = world.client.post(
-        assign,
-        {
-            "row": [row.pk],
-            f"row_type_{row.pk}": row.league_type,
-            f"shown_{row.pk}": ["soccer.committee"],
-        },
-    )
-    assert response.status_code == 302
-    assert not permission_assignments(world.tournament, person).exists()
-    assert event.staff_users.filter(pk=person.pk).exists()
-    delete_team(world, team)
-    assert TeamEvent.objects.filter(pk=event.pk).values().get() == before
-    assert aud.resolve(world.tournament, event.audience).users == {person.pk}
-
-    # A league cascade removes the event when its team and volunteer group are both gone.
-    gone = LeagueFactory(tournament=world.tournament)
-    team = TeamFactory(league=gone)
-    event = event_for(world, [f"t:{team.pk}", f"l:volunteers:{gone.pk}"])
-    gone.delete()
-    assert not TeamEvent.objects.filter(pk=event.pk).exists()

@@ -6,13 +6,12 @@ from functools import cached_property
 from uuid import uuid4
 
 from django.contrib import messages
-from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import RoleRequiredMixin
+from core.ids import parse_pk as _int
+from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
 from core.people.cvent_export import cvent_file, person_league
 from core.people.models import Person
 from core.people.registration import (
@@ -32,13 +31,6 @@ from core.people.registration_models import RegistrationCase
 from core.web.nav import safe_next_url
 
 State = RegistrationCase.State
-
-
-def _int(value) -> int | None:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
 
 
 def _report(request, sent: str, failed: str):
@@ -195,6 +187,6 @@ class RegistrationExportView(CventCasesGate, View):
         name, content, ids = cvent_file(self.tournament)
         files[download_id] = {"ids": ids, "name": name}
         request.session[self.file_key] = files
-        response = HttpResponse(content, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="{name}"'
-        return response
+        from core.csv_io import csv_response
+
+        return csv_response(content, name)

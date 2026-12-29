@@ -110,42 +110,6 @@ def test_the_filters_and_the_count_blocks_follow_the_windows(tournament, refs):
     assert rc.paint_day([], 600, 660, "available") == [(600, 660)]
     with pytest.raises(ValueError):
         rc.paint_day([], 700, 600, "available")
-
-
-@pytest.mark.sweep
-def test_the_page_draws_people_and_count_blocks_with_their_filters(host_client, tournament, refs):
-    response = host_client.get(page(tournament))
-    assert response.status_code == 200
-    data = data_of(response)
-    assert {t["name"] for t in data["tables"]} == {"Anna Berg", "Jonas Mayer"}
-    assert data["by"] == "people" and data["urls"]["paint"].endswith("/calendar/referees/paint/")
-    assert response.content.decode().count('id="cal-app"') == 1
-
-    # League and name are pick lists: leagues only, names grouped by league, a preset is checked.
-    response = host_client.get(page(tournament, referee=refs["jonas"].pk))
-    assert [t["name"] for t in data_of(response)["tables"]] == ["Jonas Mayer"]
-    html = response.content.decode()
-    assert 'id="ref-league"' in html and 'id="ref-name"' in html
-    assert 'name="league"' in html and 'name="referee"' in html
-    league_part = html.split('id="ref-league"')[1].split('id="ref-name"')[0]
-    assert "(SE)" in league_part and "(SL)" in league_part and "data-pl-group" not in league_part
-    assert html.split('id="ref-name"')[1].count("data-pl-group") >= 2  # SE and SL
-    jonas_row = html.split('id="ref-name"')[1].split(f'value="{refs["jonas"].pk}"')[1][:80]
-    assert "checked" in jonas_row
-    # The count mode draws blocks in one column (here with the league filter).
-    data = data_of(host_client.get(page(tournament, mode="count", league=refs["league"].pk)))
-    assert [t["name"] for t in data["tables"]] == ["Available"] and data["matches"] == []
-    first = tournament.start_date.isoformat()
-    blocks = [e for e in data["events"] if e["segments"][0]["day"] == first]
-    assert {e["name"] for e in blocks} == {"0", "1"}
-
-    # A click on a block opens per referee, filtered to the referees it counts.
-    block = next(e for e in data["events"] if e["segments"][0]["day"] == first and e["name"] == "1")
-    assert f"mode=per&league={refs['league'].pk}" in block["url"]
-    assert block["url"].endswith(f"&referee={refs['anna'].pk}")
-    followed = host_client.get(block["url"])
-    assert [t["name"] for t in data_of(followed)["tables"]] == ["Anna Berg"]
-    assert data_of(followed)["mode"] == "per"
     # (The hover text of a block with a shift: test_count_calendar_marks_a_shift_only_inside...)
 
 

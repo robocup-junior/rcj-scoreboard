@@ -14,6 +14,24 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
 
+from core.csv_io import (
+    COUNTRY_CODES as _COUNTRY_CODES,
+)
+from core.csv_io import (
+    EXTRA_CELLS_KEY as _EXTRA_CELLS_KEY,
+)
+from core.csv_io import (
+    ParsedImport,
+    ParsedRow,
+    read_csv,
+    summarize,
+)
+from core.csv_io import (
+    check_length as _check_length,
+)
+from core.csv_io import (
+    email_validator as _email_validator,
+)
 from core.csv_safe import csv_safe, csv_unsafe
 from core.models import Person
 from core.people.models import REFEREE_WISH
@@ -24,16 +42,6 @@ from core.people.service import (
     builtin_role_names,
     held_permissions,
     refused_message,
-)
-from core.teams.csv_import import (
-    _COUNTRY_CODES,
-    _EXTRA_CELLS_KEY,
-    ParsedImport,
-    ParsedRow,
-    _check_length,
-    _email_validator,
-    read_csv,
-    summarize,
 )
 
 # Documented order for the header row shown on the upload page.
