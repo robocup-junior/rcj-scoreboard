@@ -88,9 +88,10 @@ def default_day(tournament, dates: list[str]) -> str:
 class CalendarData:
     """Builds the dict for one tournament and one caller (``staff``)."""
 
-    def __init__(self, tournament, staff, shortfalls=None):
+    def __init__(self, tournament, staff, shortfalls=None, *, without=frozenset()):
         self.tournament = tournament
         self.staff = staff
+        self.without = without
         self.shortfalls = shortfalls
         self.days = event_days(tournament)
         self.slug = tournament.slug
@@ -300,6 +301,7 @@ class CalendarData:
             locations=self._fields_raw,
             days=self.days,
             shortfalls=self.shortfalls,
+            without=self.without,
         )
 
     def build(self) -> dict:
@@ -357,9 +359,10 @@ class CalendarData:
         }
 
 
-def build_calendar_data(tournament, staff, shortfalls=None) -> dict:
-    """``shortfalls``: the caller's ``RoleShortfalls``, if the page needs them again."""
-    return CalendarData(tournament, staff, shortfalls).build()
+def build_calendar_data(tournament, staff, shortfalls=None, *, without=frozenset()) -> dict:
+    """``shortfalls``: the caller's ``RoleShortfalls``, if the page needs them again.
+    ``without``: the calendar items a plan is about to replace (``FeedContext.without``)."""
+    return CalendarData(tournament, staff, shortfalls, without=without).build()
 
 
 # --- the Fields & rooms page (``core.views.locations``): locations and venue-wide items --------

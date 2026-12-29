@@ -53,6 +53,9 @@ class FeedContext:
     days: tuple | list = ()
     #: The caller's ``RoleShortfalls``, when the page reads them for more than the feed.
     shortfalls: RoleShortfalls | None = None
+    #: Pks of the calendar items a plan is about to replace: drafts are left out, published
+    #: ones shown as cancelled.
+    without: frozenset = frozenset()
 
     @cached_property
     def tz(self) -> zoneinfo.ZoneInfo:

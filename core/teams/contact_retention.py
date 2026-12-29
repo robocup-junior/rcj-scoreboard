@@ -34,7 +34,7 @@ from core.notifications.archive import (
     forget_planner_state,
     planner_addresses,
 )
-from core.people.accommodation import proofs_to_delete
+from core.people.accommodation_archive import proofs_to_delete
 from core.people.rejection_notice import lock_rejection_notices_for_archive
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
 

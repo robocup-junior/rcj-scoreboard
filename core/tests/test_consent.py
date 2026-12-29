@@ -19,7 +19,7 @@ from core.tests.volunteer_form_helpers import volunteer as volunteer
 
 pytestmark = pytest.mark.django_db
 
-REFUSED = "Confirm that you have read the privacy notice."
+REFUSED = "Confirm that you have read and accept the privacy notice."
 
 
 @pytest.fixture

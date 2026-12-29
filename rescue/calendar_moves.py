@@ -36,15 +36,15 @@ from django.utils.translation import gettext_lazy as _
 
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.api_replies import BadRequest, ask_confirm, json_reply, read_confirm, refuse
-from core.calendar.busy import holds
+from core.calendar.busy import Hold, holds
 from core.calendar.feed import Mover, register_mover
 from core.calendar.hours import TournamentHours, day_label, move_text, tournament_days
 from core.concurrency import check_token
 from core.mixins import archived_response
-from core.models import Field
+from core.models import Field, Stage
 from core.people import seats as people
 from core.roles import Cap
-from core.team_events.service import events_overlapping, field_event_spans, seats_overlapping
+from core.team_events.service import BlockingEvents, field_event_spans
 from core.team_events.writes import band_warnings
 from rescue.models import RescueRun, RunPerson
 
@@ -121,13 +121,12 @@ def open_windows(hours, field, league, days, tz):
     )
 
 
-def _place_checks(run, start, end, location, tz, when, amber):
+def _place_checks(move, league, hours, tz, when, amber):
     """The checks a match move makes on its table (``soccer.schedule.changes``
     ``placement_problems``): the tournament's days, the location's hours for the run's league,
     and a test field the run is not already on. Each asks through ``amber``."""
-    tournament = run.stage.league.tournament
-    league = run.stage.league
-    days = tournament_days(tournament)
+    start, end, location = move.start, move.end, move.location
+    days = tournament_days(league.tournament)
     first, last = tournament_span(days, tz)
     if start < first or end > last:
         amber(
@@ -143,7 +142,6 @@ def _place_checks(run, start, end, location, tz, when, amber):
                 "last": day_label(days[-1]),
             },
         )
-    hours = TournamentHours(tournament, [location])
     windows = open_windows(hours, location, league, days, tz)
     if windows is None:
         # No hours set: nothing limits the run, but one in the night is most likely a plan that
@@ -163,7 +161,7 @@ def _place_checks(run, start, end, location, tz, when, amber):
             gettext("%(field)s is not open for %(league)s at %(when)s.")
             % {"field": location.name, "league": league.abbrev, "when": when},
         )
-    if location.is_test and location.pk != run.field_id:
+    if location.is_test and location.pk != move.run.field_id:
         amber(
             TEST_FIELD,
             gettext("%(field)s is a test field: the schedule generator never puts runs there.")
@@ -178,94 +176,188 @@ def _not_usable(name, league) -> str:
     }
 
 
-def evaluate_run_move(
-    run, start, location, *, moving=(), judges=None, resized=False, run_names=None
-) -> RunVerdict:
+@dataclass
+class RunMove:
+    """``run`` on ``location`` from ``start`` to ``end``, to be checked. ``judges`` (``{user id:
+    user}``) are the ones it will have. ``resized``: the run has a new length (or is a new run),
+    so it may end somewhere new even where it starts as before. ``label``: only for a run that is
+    not saved yet, what it is called; the other moves of the batch then clash with it."""
+
+    run: RescueRun
+    start: datetime.datetime
+    end: datetime.datetime
+    location: Field | None
+    judges: dict
+    resized: bool = False
+    label: str = ""
+
+    def hold(self) -> Hold:
+        """What the proposed run takes, as ``core.calendar.busy.holds`` tells of a saved one."""
+        return Hold(
+            kind="run",
+            pk=None,
+            start=self.start,
+            end=self.end,
+            label=self.label,
+            location_id=self.location.pk,
+            team_ids=frozenset([self.run.team_id] if self.run.team_id else ()),
+            user_ids=frozenset(self.judges),
+            referee_ids=frozenset(),
+            short=self.label,
+            place=self.location.name,
+            stage_id=self.run.stage_id,
+        )
+
+
+def evaluate_run_move(run, start, location, *, moving=(), judges=None, resized=False) -> RunVerdict:
     """What moving ``run`` to ``start`` on ``location`` means. ``moving`` names the other runs
     moving in the same request (a shift), which are not counted as in the way. ``judges``
     (``{user id: user}``) are the judges the run will have when the run page changes them;
     by default the ones seated on it. ``resized``: the run page gives the run a new length (a
-    new map), so it may end somewhere new even where it starts as before. ``run_names``
-    (``{run id: name}``) names runs the page shows without a number (a proposed one)."""
-    tournament = run.stage.league.tournament
+    new map)."""
+    if judges is None:
+        seats = RunPerson.objects.filter(run=run).select_related("user")
+        judges = {seat.user_id: seat.user for seat in seats}
+    move = RunMove(run, start, start + run.length, location, judges, resized)
+    (verdict,) = evaluate_run_moves(run.stage.league, [move], exclude_runs={run.pk, *moving})
+    return verdict
+
+
+def evaluate_run_moves(league, moves: list[RunMove], *, exclude_runs=()) -> list[RunVerdict]:
+    """What each of ``moves``, runs of ``league``, means. Everything is read once for all of them,
+    so a whole plan costs the queries of one run. ``exclude_runs``: pks of saved runs that are not
+    in the way of any of them."""
+    tournament = league.tournament
     tz = zoneinfo.ZoneInfo(tournament.timezone)
-    verdict = RunVerdict(played=run.status in RescueRun.PLAYED_STATUSES)
-    league = run.stage.league
-    if location is None or not Field.usable_by(league).filter(pk=location.pk).exists():
-        name = location.name if location is not None else gettext("That location")
-        verdict.refused.append(_not_usable(name, league))
-        return verdict
-    run_names = run_names or {}
-    end = start + run.length
+    usable = set(
+        Field.usable_by(league)
+        .filter(pk__in={move.location.pk for move in moves if move.location})
+        .values_list("pk", flat=True)
+    )
+    verdicts = [RunVerdict(played=m.run.status in RescueRun.PLAYED_STATUSES) for m in moves]
+    allowed = []
+    for move, verdict in zip(moves, verdicts, strict=True):
+        if move.location is not None and move.location.pk in usable:
+            allowed.append((move, verdict))
+        else:
+            name = move.location.name if move.location is not None else gettext("That location")
+            verdict.refused.append(_not_usable(name, league))
+    if not allowed:
+        return verdicts
+
+    lo, hi = min(move.start for move, _ in allowed), max(move.end for move, _ in allowed)
+    locations = {move.location.pk: move.location for move, _ in allowed}
+    # The locations, the teams and the judges (core.calendar.busy, the check every move shares),
+    # and the proposed runs themselves, a refused one included.
+    held = holds(
+        tournament,
+        lo,
+        hi,
+        location_ids=locations,
+        team_ids={move.run.team_id for move, _ in allowed if move.run.team_id},
+        user_ids={user_id for move, _ in allowed for user_id in move.judges},
+        exclude_runs=exclude_runs,
+    )
+    proposed = {id(move): move.hold() for move in moves if move.label and move.location}
+    if proposed:
+        held = _in_calendar_order(tournament, held, list(proposed.values()))
+    item_spans = field_event_spans(tournament, locations, start=lo, end=hi)
+    # Avoid and Try to avoid periods of the runs' league ask first, as they do for a match.
+    periods = band_warnings(
+        tournament,
+        [{"key": id(m), "starts_at": m.start, "ends_at": m.end} for m, _ in allowed],
+        lambda _item: {league.pk},
+    )
+    events = BlockingEvents(tournament, lo, hi)
+    # Like the match page: a save that leaves the run's slot as it is (a new judge) is not asked
+    # about its dates, hours or test field again.
+    placed = [
+        move
+        for move, _ in allowed
+        if move.resized
+        or move.start != move.run.start_time
+        or move.location.pk != move.run.field_id
+    ]
+    hours = (
+        TournamentHours(tournament, list({m.location.pk: m.location for m in placed}.values()))
+        if placed
+        else None
+    )
+    for move, verdict in allowed:
+        own = proposed.get(id(move))
+        _evaluate(
+            move,
+            verdict,
+            league,
+            tz,
+            hours=hours if move in placed else None,
+            held=[h for h in held if h is not own and h.clashes(move.start, move.end)],
+            items=[
+                name
+                for start, end, name in item_spans.get(move.location.pk, ())
+                if start < move.end and move.start < end
+            ],
+            periods=periods[id(move)],
+            events=events,
+        )
+    return verdicts
+
+
+def _in_calendar_order(tournament, held, proposed: list[Hold]) -> list[Hold]:
+    """``held`` with the ``proposed`` runs where ``holds`` lists them once they are saved: by
+    stage, start and pk, a new run after the ones there."""
+    rank = {
+        pk: i
+        for i, pk in enumerate(
+            Stage.objects.filter(league__tournament=tournament).values_list("pk", flat=True)
+        )
+    }
+    matches = [hold for hold in held if hold.kind == "match"]
+    runs = [hold for hold in held if hold.kind == "run"] + proposed
+    return matches + sorted(runs, key=lambda hold: (rank[hold.stage_id], hold.start))
+
+
+def _evaluate(move, verdict, league, tz, *, hours, held, items, periods, events) -> None:
+    """Fill ``verdict`` of one move with what is in its way: ``held`` and ``items`` (the names of
+    calendar items on its location) during it, the ``periods`` it is inside, and the ``events`` of
+    its team and judges. ``hours`` is ``None`` when the run stays where it is."""
+    start, end, location = move.start, move.end, move.location
     when = f"{_hhmm(start, tz)}-{_hhmm(end, tz)} {end.astimezone(tz):%Z}"
 
     def amber(kind, line):
         verdict.kinds.add(kind)
         verdict.soft.append(line)
 
-    # Like the match page: a save that leaves the run's slot as it is (a new judge) is not asked
-    # about its dates, hours or test field again.
-    if resized or start != run.start_time or location.pk != run.field_id:
-        _place_checks(run, start, end, location, tz, when, amber)
-
-    users = (
-        judges
-        if judges is not None
-        else {
-            seat.user_id: seat.user
-            for seat in RunPerson.objects.filter(run=run).select_related("user")
-        }
-    )
-    # The location, the team and the judges (core.calendar.busy, the check every move shares).
-    held = holds(
-        tournament,
-        start,
-        end,
-        location_ids=[location.pk],
-        team_ids=[run.team_id] if run.team_id else (),
-        user_ids=users,
-        exclude_runs={run.pk, *moving},
-    )
+    if hours is not None:
+        _place_checks(move, league, hours, tz, when, amber)
     for hold in held:
         if hold.location_id == location.pk:
             amber(
                 LOCATION,
                 gettext("%(field)s already has %(item)s at %(when)s.")
-                % {"field": location.name, "item": _hold_name(hold, run_names), "when": when},
+                % {"field": location.name, "item": hold.label, "when": when},
             )
-    for _s, _e, name in field_event_spans(tournament, [location.pk], start=start, end=end).get(
-        location.pk, []
-    ):
+    for name in items:
         amber(
             LOCATION,
             gettext("%(field)s is held by the calendar item %(item)s at %(when)s.")
             % {"field": location.name, "item": name, "when": when},
         )
-    # Avoid and Try to avoid periods of the run's league ask first, as they do for a match.
-    span = {"key": run.pk, "starts_at": start, "ends_at": end}
-    for warning in band_warnings(tournament, [span], lambda _item: {league.pk})[run.pk]:
+    for warning in periods:
         amber(
             AVOID_PERIOD,
             gettext("%(warning)s at %(when)s.") % {"warning": warning.text, "when": when},
         )
 
-    if run.team_id:
-        team = run.team
+    if move.run.team_id:
+        team = move.run.team
         busy = [hold for hold in held if team.pk in hold.team_ids]
-        runs = [hold for hold in busy if hold.kind == "run"]
-        if runs:
-            booked = RescueRun.objects.select_related("field").in_bulk({hold.pk for hold in runs})
-            for hold in runs:
-                other = booked[hold.pk]
+        for hold in busy:
+            if hold.kind == "run":
                 amber(
                     TEAM,
                     gettext("%(team)s already has %(run)s on %(field)s.")
-                    % {
-                        "team": team.name,
-                        "run": run_names.get(other.pk)
-                        or gettext("run %(number)s") % {"number": other.reference},
-                        "field": other.field.name,
-                    },
+                    % {"team": team.name, "run": hold.short, "field": hold.place},
                 )
         for hold in busy:
             if hold.kind == "match":
@@ -274,18 +366,12 @@ def evaluate_run_move(
                     gettext("%(team)s already plays %(match)s then.")
                     % {"team": team.name, "match": hold.label},
                 )
-        for event in events_overlapping(tournament, [team.pk], start, end):
+        for event in events.of_teams([team.pk], start, end):
             amber(TEAM, _in_item(team.name, event.name))
 
-    for line in judge_lines(tournament, users, start, end, held, run_names=run_names):
+    for line in judge_lines(events, move.judges, start, end, held):
         amber(JUDGE, line)
     verdict.soft = list(dict.fromkeys(verdict.soft))
-    return verdict
-
-
-def _hold_name(hold, run_names) -> str:
-    """The match or run in the way, as ``run_names`` calls it or by its own label."""
-    return (run_names.get(hold.pk) if hold.kind == "run" else None) or hold.label
 
 
 def _in_item(name, item) -> str:
@@ -295,10 +381,11 @@ def _in_item(name, item) -> str:
     }
 
 
-def judge_lines(tournament, users, start, end, held, *, run_names=None) -> list[str]:
+def judge_lines(events, users, start, end, held) -> list[str]:
     """What keeps the judges ``users`` (``{user id: user}``) busy during ``[start, end)``: the
     runs and matches among ``held`` (``core.calendar.busy.holds`` of that span) they are on, and
-    the calendar items seating them. The run move check and bulk judge assignment share it."""
+    the calendar items seating them among ``events`` (``BlockingEvents``). The run move check and
+    bulk judge assignment share it."""
     lines = []
     for hold in held:
         for user_id in sorted(hold.user_ids & set(users)):
@@ -306,14 +393,14 @@ def judge_lines(tournament, users, start, end, held, *, run_names=None) -> list[
             if hold.kind == "run":
                 lines.append(
                     gettext("%(name)s is already on %(run)s then.")
-                    % {"name": name, "run": _hold_name(hold, run_names or {})}
+                    % {"name": name, "run": hold.label}
                 )
             else:
                 lines.append(
                     gettext("%(name)s referees %(match)s then.")
                     % {"name": name, "match": hold.label}
                 )
-    for name, user_id in seats_overlapping(tournament, users, start, end):
+    for name, user_id in events.seating(users, start, end):
         lines.append(_in_item(_name(users[user_id]), name))
     return lines
 

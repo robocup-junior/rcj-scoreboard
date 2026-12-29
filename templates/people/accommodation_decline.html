@@ -1,0 +1,37 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load i18n ui %}
+{# Decline one request for a bed (core.views.accommodation.AccommodationDeclineView): the e-mail to edit, then decline with or without it. Needs bed, nights, pill, token, to, language, language_name, subject, body, back; stale when a post was refused because the request changed. #}
+
+{% block title %}{% blocktranslate trimmed with name=bed.person.full_name %}Decline bed: {{ name }}{% endblocktranslate %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+
+{% block tournament_content %}
+<p class="small mb-1"><a href="{{ back }}">{% translate "Accommodation" %}</a></p>
+<h2 class="h4 mb-3">{% blocktranslate trimmed with name=bed.person.full_name %}Decline the bed of {{ name }}{% endblocktranslate %}</h2>
+{% if stale %}<div class="alert alert-warning" role="alert">{{ stale }} {% include "_latest_link.html" %}</div>{% endif %}
+{% card title=_("E-mail to the volunteer") id="bed-decline" %}
+  <p class="card-intro">{% if nights %}{% blocktranslate trimmed %}Asked for {{ nights }}.{% endblocktranslate %}{% else %}{% translate "Asked for no night." %}{% endif %} <span class="pill {{ pill.0 }}">{{ pill.1 }}</span> {% translate "Nothing is declined until you choose one of the buttons. The application stays as it is." %}</p>
+  <form method="post" action="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}" id="bed-decline-form">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ back }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <div class="mb-2">
+      <label class="form-label" for="bed-decline-to">{% translate "To" context "message" %}</label>
+      <input class="form-control" id="bed-decline-to" value="{{ to|default:_('No e-mail address') }}" readonly>
+    </div>
+    <div class="mb-2">
+      <label class="form-label" for="bed-decline-subject">{% translate "Subject" context "message" %}</label>
+      <input class="form-control" id="bed-decline-subject" name="subject" lang="{{ language }}" value="{{ subject }}" maxlength="255" required>
+    </div>
+    <div class="mb-2">
+      <label class="form-label" for="bed-decline-body">{% translate "Text" %}</label>
+      <textarea class="form-control font-monospace" id="bed-decline-body" name="body" lang="{{ language }}" rows="10" required aria-describedby="bed-decline-body-help">{{ body }}</textarea>
+      <div class="form-text" id="bed-decline-body-help">{% translate "The default text from Messages, Templates: Bed declined. A change here is only for this e-mail." %}{% if language_name %} {% blocktranslate trimmed with language=language_name %}It is written in {{ language }}.{% endblocktranslate %}{% endif %}</div>
+    </div>
+    {% card_actions %}
+      {% if to %}<button class="btn btn-danger" type="submit" form="bed-decline-form" name="action" value="send">{% translate "Decline and send" %}</button>{% endif %}
+      <button class="btn btn-outline-danger" type="submit" form="bed-decline-form" name="action" value="skip" formnovalidate>{% translate "Decline without an e-mail" %}</button>
+      <a class="btn" href="{{ back }}">{% translate "Cancel" context "button" %}</a>
+    {% endcard_actions %}
+  </form>
+{% endcard %}
+{% endblock %}

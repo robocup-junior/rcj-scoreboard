@@ -17,7 +17,7 @@
 </div>
 
 {# The Table/Grid/On site switch (in the filter bar) swaps only this part in place (tab_swap.js). #}
-<div data-swap-part="people-list">
+<div data-swap-part="people-list" id="people-list">
 {% if layout == "onsite" %}
 {% include "people/_onsite.html" %}
 {% else %}
@@ -68,7 +68,7 @@
           {{ person.get_english_proficiency_display|default:"—" }}
         </td>
         <td data-label="{% translate "Experience" %}" class="text-end">
-          {{ person.experience_count }}
+          {{ person.tournaments_worked }}
         </td>
         <td data-label="{% translate "Preferences" %}">
           {% if person.preferences %}{{ person.preferences|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}
@@ -86,19 +86,12 @@
                     aria-label="{% blocktranslate trimmed with name=person.full_name %}Roles of {{ name }}{% endblocktranslate %}">
               <span data-role-summary>{{ person.role_summary|join:", "|default:"—" }}</span>
             </button>
-            <div class="dropdown-menu role-picker-menu">
-              {# data-role-type: people.js shows general roles, the row's league type's roles, and whatever is ticked. #}
-              {% for cell in person.role_cells %}
-                <label class="form-check dropdown-item">
-                  <input class="form-check-input" type="checkbox" name="row_roles_{{ person.pk }}"
-                         value="{{ cell.option.token }}" data-role-type="{{ cell.option.league_type }}"{% if cell.option.referee %} data-shown-role{% endif %}
-                         {% if cell.drop_warning %}data-drop-warning="{{ cell.drop_warning }}"{% endif %}
-                         {% if cell.checked %}checked title="{{ cell.title }}"{% endif %}>
-                  <span class="form-check-label">{{ cell.option.label }}</span>
-                </label>
-              {% empty %}
+            {# Only the roles held: people.js adds the others from the template below on first opening. #}
+            <div class="dropdown-menu role-picker-menu" data-role-menu>
+              {% for cell in person.role_cells %}{% include "people/_role_choice.html" with option=cell.option %}{% endfor %}
+              {% if not role_options %}
                 <span class="dropdown-item-text text-muted">{% if is_host %}{% translate "No roles yet; add them under Roles." %}{% else %}{% translate "No roles yet." %}{% endif %}</span>
-              {% endfor %}
+              {% endif %}
             </div>
           </div>
         </td>
@@ -115,6 +108,7 @@
     </tbody>
   </table>
 </div>
+<template data-role-choices>{% for option in role_options %}{% include "people/_role_choice.html" %}{% endfor %}</template>
 {% endif %}
 
 {# Autosave handles this with JS on; people.js hides the button. #}
@@ -123,6 +117,13 @@
   <span class="form-text align-self-center">{% translate "Saves the league and roles of every row shown." %}</span>
 </div>
 </form>
+{% if page.paginator.num_pages > 1 %}
+<nav class="d-flex gap-2 align-items-center mt-3" aria-label="{% translate "Pages of people" %}">
+  {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary d-print-none" href="{% querystring page=page.previous_page_number from=None %}#people-list">&larr; {% translate "Previous" context "page" %}</a>{% endif %}
+  <span class="text-muted">{% blocktranslate trimmed with number=page.number total=page.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}</span>
+  {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary d-print-none" href="{% querystring page=page.next_page_number from=next_from %}#people-list">{% translate "Next" context "page" %} &rarr;</a>{% endif %}
+</nav>
+{% endif %}
 <p class="form-text mt-2">{% translate "Roles that give permissions (Built-in roles) act on the person's sign-in account. A role you cannot give is not offered here." %}</p>
 {% elif state.values %}
   <p class="text-muted">{% translate "Nobody matches this filter." %}</p>

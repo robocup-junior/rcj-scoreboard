@@ -7,12 +7,19 @@ import re
 from urllib.parse import urlencode
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory
 from inspection.tests.factories import staff_client
 from interviews.models import Interview, InterviewAssignment, InterviewScore
-from interviews.tests.factories import InterviewTemplateFactory, interviewer_user, score_by_title
+from interviews.tests.factories import (
+    InterviewFactory,
+    InterviewTemplateFactory,
+    interviewer_user,
+    score_by_title,
+)
 from tests.helpers import pick_rows
 
 pytestmark = pytest.mark.django_db
@@ -151,6 +158,19 @@ def test_interview_filters_keep_choices_comments_are_private_and_hosts_see_every
     separator), Templates has none; the team page shows comments to the committee only;
     reopening makes a submitted score editable again; the hub lists the interviews of every
     sport for hosts. All on one `client`: each step logs in again."""
+    # Status and the Ranking page's Interviews tab read every rubric together, so one more
+    # interview adds no read. This comes first: Status remembers the filter chosen below.
+    ranking = reverse("soccer:ranking_interviews", kwargs={"slug": tournament.slug})
+    for tab in (_url("status", tournament), ranking):
+        reads = []
+        for _ in range(2):
+            with CaptureQueriesContext(connection) as queries:
+                assert organizer_client.get(tab).status_code == 200
+            tables = ('FROM "interviews_interviewblock"', 'FROM "interviews_interviewquestion"')
+            reads.append([sum(table in q["sql"] for q in queries) for table in tables])
+            InterviewFactory(league=league, name="One more")
+        assert reads[0] == reads[1] and all(reads[0]), tab
+        Interview.objects.filter(name="One more").delete()
     poster, lab = _two_interviews(league)
     comma = Interview.objects.create(league=league, name="Talk, part 2")
     Interview.objects.create(league=league, name="Talk")  # a piece of the comma name

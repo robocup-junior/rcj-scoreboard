@@ -15,8 +15,9 @@ from functools import cached_property
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
@@ -65,6 +66,8 @@ from core.people.service import (
     refused_message,
 )
 from core.people.updates import note_unread, referee_updated_ids
+from core.people.visa_letters import letter_of
+from core.people.visa_models import detach_letter
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
@@ -187,11 +190,15 @@ def _reviewer_drop_warnings(people, tournament) -> dict[int, dict[str, str]]:
 
 NOT_SET = "none"
 
+#: People on one page of the table or the grid.
+PAGE_SIZE = 50
+
 
 class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
     """Everyone: the organizers, then every approved person with their roles (table or grid,
-    saved as they are ticked); organizers also get the On site layout, check-ins and food
-    vouchers (``core.views.onsite``). Its POST adds and removes organizers (organizers only)."""
+    saved as they are ticked), :data:`PAGE_SIZE` to a page; organizers also get the On site layout,
+    check-ins and food vouchers (``core.views.onsite``). Its POST adds and removes organizers
+    (organizers only)."""
 
     required_caps = {"GET": Cap.VOLUNTEERS_MANAGE, "POST": Cap.TOURNAMENT_HOSTS_MANAGE}
     template_name = "people/list.html"
@@ -248,12 +255,11 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         return in_discipline(people, self.sport) if self.sport else people
 
     def get_queryset(self):
+        """Everyone the filters leave, on every page: the badges print them all."""
         if self.layout == "onsite":  # it lists its own rows
             return Person.objects.none()
         filters = self.filters
-        qs = self.tournament.people.filter(status=Person.Status.APPROVED).annotate(
-            experience_count=Count("experience", distinct=True)
-        )
+        qs = self.tournament.people.filter(status=Person.Status.APPROVED)
         if filters["q"]:
             query = filters["q"]
             qs = qs.filter(
@@ -299,13 +305,36 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         )
         return qs.distinct().order_by(not_set, by_type, "last_name", "first_name", "id")
 
+    def get(self, request, *args, **kwargs):
+        """Next names the person it starts from (``from``): a role saved on the open page can take
+        people out of the filter, and the page number alone would then skip as many. The address
+        ends up with the number of the page that lists that person, without ``from``."""
+        if "from" not in request.GET:
+            return super().get(request, *args, **kwargs)
+        params = request.GET.copy()
+        start = params.pop("from")[-1]
+        pks = self.listed_pks(self.get_queryset())
+        if start in pks:
+            params["page"] = pks.index(start) // PAGE_SIZE + 1
+        return redirect(f"{request.path}?{params.urlencode()}#people-list")
+
+    @staticmethod
+    def listed_pks(people) -> list[str]:
+        return [str(pk) for pk in people.values_list("pk", flat=True)]
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        people = ctx["people"]
-        attach_role_summaries(people, self.options)
         if self.request.GET.get("badges") == "1":
+            attach_role_summaries(ctx["people"], self.options)
             self.template_name = "badges/preview.html"
-            return {**ctx, **people_badge_context(self, people)}
+            return {**ctx, **people_badge_context(self, ctx["people"])}
+        pks = self.listed_pks(ctx["people"])
+        page = Paginator(pks, PAGE_SIZE).get_page(self.request.GET.get("page"))
+        end = page.number * PAGE_SIZE
+        people = list(ctx["people"][end - PAGE_SIZE : end])
+        attach_role_summaries(people, self.options)
+        ctx["page"], ctx["people"] = page, people
+        ctx["next_from"] = pks[end] if page.has_next() else None
         ctx["is_host"] = self.is_host
         ctx["may_manage_organizers"] = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()
         if ctx["may_manage_organizers"]:
@@ -356,7 +385,7 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
             filter_bar_context(
                 self.filter_spec,
                 self.filter_state,
-                shown=len(people),
+                shown=page.paginator.count,
                 total=self.in_scope().count(),
                 noun="person",
                 plural="people",
@@ -383,7 +412,6 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
         given_by = _given_by(people)
         for person in people:
             person.given_by = given_by.get(person.pk, {})
-            person.role_cells = role_cells(person, self.options, warnings.get(person.pk, {}))
         if self.layout == "grid":
             ctx["grid_groups"] = grid_groups(
                 self.tournament.leagues.all(),
@@ -395,6 +423,10 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
                 person.grid_cells = grid_cells(
                     person, ctx["grid_groups"], warnings.get(person.pk, {})
                 )
+        else:
+            ctx["role_options"] = self.options
+            for person in people:
+                person.role_cells = held_cells(person, self.options, warnings.get(person.pk, {}))
         return ctx
 
     # -- organizers -------------------------------------------------------------------
@@ -510,9 +542,14 @@ def grid_cells(person, groups, warnings=None) -> list[dict]:
     ]
 
 
-def role_cells(person, options, warnings) -> list[dict]:
-    """The table layout's role picker for ``person``: every role the page offers."""
-    return [{"option": option, **_cell(person, option.token, warnings)} for option in options]
+def held_cells(person, options, warnings) -> list[dict]:
+    """The table layout's role picker for ``person`` as the page sends it: the roles they hold.
+    ``people.js`` adds the other ``options`` when the picker opens."""
+    return [
+        {"option": option, **_cell(person, option.token, warnings)}
+        for option in options
+        if option.token in person.assigned_tokens
+    ]
 
 
 def assignment_stats(tournament, sport="") -> dict:
@@ -817,12 +854,15 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
         from soccer.models import Referee
 
         Referee.objects.filter(person=self.object).delete()
+        detach_letter(self.object)
         return super().form_valid(form)
 
     def get_confirm_warning(self):
         warning = _(
-            "Their roles, preferences and ticked experience go with them, and with their "
+            "Their roles, preferences and past tournaments go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
+        if letter_of(self.object):
+            warning += " " + _("Their visa letter stays under People, Visa letters.")
         loss = None if self._refusal else referee_delete_loss(self.object)
         return f"{warning} {loss}" if loss else warning

@@ -140,8 +140,8 @@ class _Api(CapabilityRequiredMixin, View):
 class CalendarDataView(_Api):
     """The page's data again, for a refresh after a write or a change of Show by or the filters
     (``schedule.view``), with the page's query string: the same as the page opened with it, plus
-    the list and the Show by bar as HTML. ``?venue=1`` is the Fields & rooms page's cut
-    (``core.calendar.page.venue_only``); ``?league_page=<pk>`` a league page's
+    the Show by bar as HTML and, with ``?view=list``, the list. ``?venue=1`` is the Fields &
+    rooms page's cut (``core.calendar.page.venue_only``); ``?league_page=<pk>`` a league page's
     (``core.calendar.page.league_only``); ``?window=<day>`` the small calendar's
     (``core.calendar.page.window_only``: the data only). ``?notices=1`` (the Calendar page, which
     shows them) adds the clash notices above it as HTML (``notices_html``)."""
@@ -183,16 +183,18 @@ class CalendarDataView(_Api):
             data=data,
             list_data=list_data,
         )
+        # No request: the context processors would load the whole page shell for each fragment.
         by_html = render_to_string(
-            "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}, request
+            "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}
         )
-        day_html = render_to_string("calendar/_day_select.html", context, request)
+        day_html = render_to_string("calendar/_day_select.html", context)
         reply = {
             **data,
-            "list_html": list_html(context, request),
             "by_html": by_html,
             "day_html": day_html,
         }
+        if context["view"] == "list":
+            reply["list_html"] = list_html(context, request)
         if query.get("notices"):
             reply["notices_html"] = clash_notices_html(self.tournament, self.staff)
         return json_reply(reply)

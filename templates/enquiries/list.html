@@ -10,7 +10,7 @@
   <h2 class="h4 mb-0">{% translate "Enquiries" %}</h2>
   {% if is_organizer %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_mailbox' slug=tournament.slug %}">{% translate "Mailbox settings" %}</a>{% endif %}
 </div>
-<p class="small mb-2">{% url 'tournament:contact' slug=tournament.slug as contact_url %}{% if mailbox.address %}{% blocktranslate trimmed with address=mailbox.address %}Questions from volunteers, messages from the <a href="{{ contact_url }}">contact form</a> and e-mails to {{ address }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}Questions from volunteers, messages from the <a href="{{ contact_url }}">contact form</a>.{% endblocktranslate %}{% endif %}</p>
+<p class="small mb-2">{% url 'core:contact' as contact_url %}{% if mailbox.address %}{% blocktranslate trimmed with slug=tournament.slug address=mailbox.address %}Questions from volunteers, messages from the <a href="{{ contact_url }}?tournament={{ slug }}">contact page</a> and e-mails to {{ address }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with slug=tournament.slug %}Questions from volunteers, messages from the <a href="{{ contact_url }}?tournament={{ slug }}">contact page</a>.{% endblocktranslate %}{% endif %}</p>
 {% page_tabs tabs label=_("Enquiries by status") %}
 
 <form method="get" class="fbar-row d-flex flex-wrap gap-2 align-items-end mb-3">
@@ -80,6 +80,6 @@
     {% else %}{% blocktranslate trimmed with address=mailbox.address %}Mailbox {{ address }} has not been read yet.{% endblocktranslate %}{% endif %}
   </p>
 {% else %}
-  <p class="form-text">{% blocktranslate trimmed with tournament=tournament.name %}No mailbox is read for {{ tournament }}. Enquiries come from the contact form and from volunteers' questions.{% endblocktranslate %}</p>
+  <p class="form-text">{% blocktranslate trimmed with tournament=tournament.name %}No mailbox is read for {{ tournament }}. Enquiries come from the contact page.{% endblocktranslate %}</p>
 {% endif %}
 {% endblock %}

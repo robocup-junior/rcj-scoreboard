@@ -432,6 +432,21 @@ msgstr "Feldarten: %(n)s von %(total)s"
 
 # agent-translated
 #: static/js/calendar_app.js
+msgid "Try again"
+msgstr "Noch einmal versuchen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "The list could not be loaded."
+msgstr "Die Liste konnte nicht geladen werden."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Loading the list…"
+msgstr "Die Liste wird geladen…"
+
+# agent-translated
+#: static/js/calendar_app.js
 msgid "%(n)s location"
 msgid_plural "%(n)s locations"
 msgstr[0] "%(n)s Ort"
@@ -455,6 +470,29 @@ msgstr[1] "%(n)s Kalendereinträge zu sehen"
 #: static/js/calendar_app.js
 msgid "Grid size reset to the default"
 msgstr "Das Raster hat wieder die normale Größe"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Could not reach the server, so it is not known whether the last item was unscheduled."
+msgstr ""
+"Der Server war nicht erreichbar. Deshalb ist unklar, ob der letzte Eintrag noch angesetzt ist."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(done)s item is unscheduled."
+msgid_plural "%(done)s items are unscheduled."
+msgstr[0] "%(done)s Eintrag ist nicht mehr angesetzt."
+msgstr[1] "%(done)s Einträge sind nicht mehr angesetzt."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(done)s of %(count)s items are unscheduled. The others stay."
+msgstr "%(done)s von %(count)s Einträgen sind nicht mehr angesetzt. Die anderen bleiben."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "%(done)s of %(count)s items were unscheduled before this one."
+msgstr "%(done)s von %(count)s Einträgen waren vor diesem schon nicht mehr angesetzt."
 
 # agent-translated
 #: static/js/calendar_app.js static/js/item_commands.js

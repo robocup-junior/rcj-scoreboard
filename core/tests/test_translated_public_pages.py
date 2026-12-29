@@ -15,7 +15,6 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
-    add_staff,
     make_applicant,
     make_rescue_league,
 )

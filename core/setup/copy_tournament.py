@@ -58,6 +58,7 @@ from core.models import (
 )
 from core.people.accommodation_models import AccommodationBlock
 from core.people.consent import own_notice, save_notice
+from core.people.form_text_models import FormText
 from core.people.onsite_models import CheckinPoint
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.team_events.models import VENUE_KINDS
@@ -115,6 +116,9 @@ _COPIED = {
     "message text": ngettext_lazy("%(count)s message text", "%(count)s message texts", "count"),
     "privacy notice": ngettext_lazy(
         "%(count)s privacy notice", "%(count)s privacy notices", "count"
+    ),
+    "volunteer form text": (  # not translated: a key
+        ngettext_lazy("%(count)s volunteer form text", "%(count)s volunteer form texts", "count")
     ),
     "check-in points": ngettext_lazy(
         "%(count)s check-in point", "%(count)s check-in points", "count"
@@ -222,6 +226,7 @@ def copy_setup(source, target) -> CopyReport:
     _copy_interviews(source, target, leagues, report)
     _copy_mail_texts(source, target, report)
     _copy_privacy_notice(source, target, report)
+    _copy_form_texts(source, target, report)
     _copy_checkin_points(source, target, shift, report)
     roles = _copy_roles(source, target, leagues, report)
     _copy_accommodation(source, target, roles, report)
@@ -564,6 +569,13 @@ def _copy_privacy_notice(source, target, report) -> None:
         report.add("privacy notice")
 
 
+def _copy_form_texts(source, target, report) -> None:
+    """The texts of the volunteer form that the source's organizers changed."""
+    for text in source.form_texts.all():
+        FormText.objects.create(**_values(text, tournament_id=target.pk))
+        report.add("volunteer form text")  # not translated: a key
+
+
 def _copy_checkin_points(source, target, shift, report) -> None:
     """The source's check-in points, never who was checked in. A point on a day the target does
     not have is on any day."""
@@ -677,7 +689,7 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
     made with the tournament) keeps the target's default choice, made on the create form. A
     built-in role is the target's role carrying the same permission set, or its general
     referee role, whatever either is named; it takes the source role's description and its
-    beds_loc_only. Returns each source role's pk -> the target's role."""
+    beds_loc_only and whether the volunteer form offers it. Returns each source role's pk -> the target's role."""
     defaults = set(source.default_roles.values_list("pk", flat=True))
     roles = {}
     for role in source.roles.order_by("pk"):
@@ -699,7 +711,10 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 for language, texts in role.translations.items()
             }
             builtin.beds_loc_only = role.beds_loc_only
-            builtin.save(update_fields=["description", "translations", "beds_loc_only"])
+            builtin.on_volunteer_form = role.on_volunteer_form
+            builtin.save(
+                update_fields=["description", "translations", "beds_loc_only", "on_volunteer_form"]
+            )
             roles[role.pk] = builtin
             continue
         copy, created = Role.objects.get_or_create(
@@ -714,6 +729,7 @@ def _copy_roles(source, target, leagues, report) -> dict[int, Role]:
                 "description": role.description,
                 "translations": deepcopy(role.translations),
                 "beds_loc_only": role.beds_loc_only,
+                "on_volunteer_form": role.on_volunteer_form,
             },
         )
         roles[role.pk] = copy

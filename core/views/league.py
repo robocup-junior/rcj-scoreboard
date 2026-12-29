@@ -316,11 +316,14 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             )
             .order_by("order")
         )
-        todo_ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=[self.league])
-        todo_items = league_todo(self.league, ctx=todo_ctx)
+        # Without a role here nobody sees a to-do, so a visitor's page does not load them.
+        todo_ctx, todo_items = None, []
+        if self.staff.has_role:
+            todo_ctx = TodoContext.load(self.tournament, staff=self.staff, leagues=[self.league])
+            todo_items = league_todo(self.league, ctx=todo_ctx)
         summaries = (
             todo_ctx.data["soccer"].summaries
-            if "soccer" in todo_ctx.data
+            if todo_ctx is not None and "soccer" in todo_ctx.data
             else fixture_summaries(stages, with_changes=False)
         )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
@@ -514,7 +517,7 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         """The "To do" panel (staff only) and the one Next step for the bottom bar."""
         ctx["todo_panel"] = None
         ctx["todo_next"] = None
-        if not self.staff.has_role:
+        if todo_ctx is None:
             return
         archived = self.tournament.is_archived
         ctx["todo_panel"] = build_panel(

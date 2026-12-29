@@ -14,12 +14,6 @@ from core.web.widgets import PickList
 class ApplicationRulesForm(ModelForm):
     approval_hold_hours = Tournament._meta.get_field("approval_hold_hours").formfield(min_value=1)
     draft_reminder_days = Tournament._meta.get_field("draft_reminder_days").formfield(min_value=1)
-    availability_days_before = Tournament._meta.get_field("availability_days_before").formfield(
-        required=False
-    )
-    availability_days_after = Tournament._meta.get_field("availability_days_after").formfield(
-        required=False
-    )
 
     class Meta:
         model = Tournament
@@ -27,35 +21,27 @@ class ApplicationRulesForm(ModelForm):
             "approval_mode",
             "approval_hold_hours",
             "peer_approval_from",
-            "volunteer_applications_close_on",
             "draft_reminder_days",
-            "availability_days_before",
-            "availability_days_after",
-            "tshirts_enabled",
+            "visa_letters_by",
             "checkin_enabled",
             "vouchers_enabled",
-            "asks_dietary",
         )
         widgets = {
             "approval_mode": PickList(single=True, label=_("Approval mode")),
+            "visa_letters_by": PickList(single=True, label=_("Who sends visa letters?")),
             "peer_approval_from": forms.DateInput(attrs={"type": "date"}),
-            "volunteer_applications_close_on": forms.DateInput(attrs={"type": "date"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.approval_mode != ApprovalMode.INTERNATIONAL:
+            del self.fields["visa_letters_by"]  # only international tournaments ask
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs["class"] = "form-check-input d-block"
                 continue
             if not isinstance(field.widget, PickList):
                 field.widget.attrs["class"] = "form-control"
-
-    def clean_availability_days_before(self):
-        return self.cleaned_data["availability_days_before"] or 0
-
-    def clean_availability_days_after(self):
-        return self.cleaned_data["availability_days_after"] or 0
 
     @property
     def peer_approval_turned_off(self) -> bool:

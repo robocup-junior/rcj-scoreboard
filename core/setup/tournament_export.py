@@ -6,15 +6,16 @@ import re
 from collections import defaultdict
 from decimal import Decimal
 from io import TextIOWrapper
+from pathlib import PurePosixPath
 from shutil import copyfileobj
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from django.apps import apps
 from django.core.files.storage import default_storage
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Exists, OuterRef, Q
 from django.template.loader import render_to_string
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from core.activity.audit import scoped_models
 from core.activity.page import tournament_entries
@@ -108,6 +109,7 @@ _LEFT_OUT = {
     "core.Tournament.volunteer_applications_close_on": "volunteer sign-up setting",
     "core.Tournament.draft_reminder_days": "volunteer sign-up setting",
     "core.Tournament.tshirts_enabled": "volunteer sign-up setting",
+    "core.Tournament.visa_letters_by": "volunteer sign-up setting",
     "core.Tournament.main_language": "language of the volunteer texts, not a competition record",
     "core.Tournament.other_languages": "language of the volunteer texts, not a competition record",
     "core.Tournament.asks_dietary": "volunteer sign-up setting",
@@ -181,6 +183,7 @@ _LEFT_OUT = {
     "core.ApplicationMarker": PERSONAL,
     "core.ApplicationDecision": PERSONAL,
     "core.ApplicationDraft": PERSONAL,
+    "core.UnconfirmedApplication": PERSONAL,
     "core.PersonComment": PERSONAL,
     "core.ApprovalGroup": SETUP,
     "core.ApprovalGroupMember": SETUP,
@@ -206,10 +209,12 @@ _LEFT_OUT = {
     "core.AccommodationBlock": SETUP,
     "core.AccommodationRequest": PERSONAL,
     "core.ProofFile": PERSONAL,
+    "core.VisaLetter": PERSONAL,
     "core.CalendarExportLink": TOKEN,
     "core.ContactKind": "labels of team contact records, which the copy leaves out",
     "core.EventCategory": SETUP,
     "core.JoinLink": TOKEN,
+    "core.FormText": SETUP,
     "core.MailTemplate": MAIL,
     "core.Mailing": MAIL,
     "core.NotificationOptIn": "subscriber e-mail address and manage token",
@@ -234,7 +239,6 @@ _LEFT_OUT = {
     "core.TeamFollow": "follower e-mail address and unsubscribe token",
     "core.TodoDismissal": UI_STATE,
     "core.TournamentMembership": ACCOUNT,
-    "core.VolunteerEvent": "volunteer sign-up choices, not a competition record",
     "documents.CabinetFile": UPLOAD,
     "documents.Document.linked_files": "Cabinet files the description links to; the copy leaves out the Cabinet",
     "documents.Document.type": "template the document was copied from; only Update from template reads it",
@@ -302,6 +306,43 @@ def catalog():
 # The portal stores relative image URLs in rich text. Never copy a live capability
 # into the ZIP, even when the answer points to another submission's image.
 _IMAGE_URL = re.compile(r"/t/[-\w]+/documents/images/([-\w]+)/")
+
+#: Handed-in files whose format is already compressed: photos, video, audio, PDFs, archives and the
+#: office files that are ZIPs themselves.
+_COMPRESSED = frozenset(
+    [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+        ".heic",
+        ".avif",
+        ".mp4",
+        ".m4v",
+        ".mov",
+        ".webm",
+        ".mkv",
+        ".avi",
+        ".mp3",
+        ".m4a",
+        ".ogg",
+        ".pdf",
+        ".zip",
+        ".gz",
+        ".tgz",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".rar",
+        ".docx",
+        ".xlsx",
+        ".pptx",
+        ".odt",
+        ".ods",
+        ".odp",
+    ]
+)
 
 
 def _handed_in(tournament):
@@ -418,15 +459,20 @@ def _people(judged):
         yield user.pk, user.get_full_name() or user.email
 
 
-def _interview_results(tournament):
+def _interview_results(tournament, evaluations):
     # The Interviews tab of the Ranking page, row for row: each league's scoring graph is
-    # evaluated once for all of its interviews.
-    interviews = Interview.objects.filter(league__tournament=tournament).select_related("league")
-    league, evaluation = None, None
+    # evaluated once for all of its interviews, and kept in ``evaluations`` for its standings.
+    interviews = (
+        Interview.objects.filter(league__tournament=tournament)
+        .select_related("league")
+        .prefetch_related("review_blocks__questions")
+    )
     for interview in interviews.order_by("league__order", "league", "pk"):
-        if interview.league != league:
-            league, evaluation = interview.league, overall.evaluate(interview.league)
-        for row in InterviewsTabMixin.card(league, interview, evaluation)["rows"]:
+        league = interview.league
+        if league.pk not in evaluations:
+            with translation.override("en"):  # the archive reads the same for everybody
+                evaluations[league.pk] = overall.evaluate(league)
+        for row in InterviewsTabMixin.card(league, interview, evaluations[league.pk])["rows"]:
             value = row["value"]
             yield (
                 interview.league.abbrev,
@@ -442,6 +488,15 @@ def _interview_results(tournament):
             )
 
 
+def _member(name):
+    """The entry of a handed-in file: stored as it is when its format is already compressed, which
+    deflating again only slows down."""
+    entry = ZipInfo(name)
+    packed = PurePosixPath(name).suffix.lower() in _COMPRESSED
+    entry.compress_type = ZIP_STORED if packed else ZIP_DEFLATED
+    return entry
+
+
 def _files(archive, names):
     """Copies each file under its storage name, which tournament.json lists in each version's
     files and each inline image's file. Returns the names missing from storage."""
@@ -452,7 +507,7 @@ def _files(archive, names):
         except FileNotFoundError:
             missing.append(name)
             continue
-        with source, archive.open(name, "w") as member:
+        with source, archive.open(_member(name), "w") as member:
             copyfileobj(source, member)
     return missing
 
@@ -467,7 +522,7 @@ def _csv(archive, name, headers, rows):
         writer.writerows(map(csv_safe, row) for row in rows)
 
 
-def _standings(archive, tournament, generated):
+def _standings(archive, tournament, generated, evaluations):
     for league in tournament.leagues.order_by("order", "pk"):
         provider = _providers.get(league.league_type)
         if provider is None:
@@ -478,7 +533,7 @@ def _standings(archive, tournament, generated):
             if re.fullmatch(r"[A-Z0-9]{1,10}", league.abbrev)
             else f"league-{league.pk}"
         )
-        for stage, sections in provider.tables(league):
+        for stage, sections in provider.tables(league, evaluations.pop(league.pk, None)):
             suffix = f"stage-{stage.pk}" if stage else "overall"
             page = render_to_string(
                 "tournament/export_standings.html",
@@ -500,6 +555,7 @@ def write_export(file, tournament):
     scores = InterviewScore.objects.filter(
         only["interviews.InterviewScore"], interview__league__tournament=tournament
     )
+    evaluations = {}  # league pk -> its overall.evaluate, until its standings are written
     with ZipFile(file, "w", compression=ZIP_DEFLATED) as archive:
         _csv(
             archive,
@@ -518,7 +574,7 @@ def write_export(file, tournament):
             archive,
             "interview-results.csv",
             "league interview_id interview team_id team scored expected points max_points result",
-            _interview_results(tournament),
+            _interview_results(tournament, evaluations),
         )
         _csv(
             archive,
@@ -540,7 +596,7 @@ def write_export(file, tournament):
                 stream.write("\n")
                 json.dump(record, stream, cls=DjangoJSONEncoder, ensure_ascii=False)
             stream.write("\n]\n")
-        _standings(archive, tournament, generated)
+        _standings(archive, tournament, generated, evaluations)
         missing = _files(archive, handed_in_files)
         # Last, so it can list the files missing from storage.
         archive.writestr(

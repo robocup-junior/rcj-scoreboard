@@ -106,7 +106,7 @@ def parse(raw: bytes) -> Parsed | None:
 def receive(address: str, raw: bytes, *, uid_key: str) -> EnquiryMessage | None:
     """Store the e-mail ``raw`` that arrived in the mailbox ``address``. It joins the enquiry it
     answers (a signed Message-ID of ours, of a tournament that reads this mailbox); else it opens
-    a new one: for the person who has the sender's address, or in General as an unknown sender in
+    a new one: for the person who has the sender's address, or under "Something else" as an unknown sender in
     the tournament that takes those. Returns the stored message; None when it was stored before.
 
     Raises ``Unprocessable`` when the e-mail names no sender address (the caller sets it aside),

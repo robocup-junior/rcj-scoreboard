@@ -1,10 +1,14 @@
 """Accommodation (Shape 4): who may ask for a bed, the beds each night, and the decisions.
 
-An accepted volunteer asks for a bed on the nights they need one. The nights offered are those
-of the days volunteers can help (``availability_days``), each shown between the day it starts
-on and the next (``Thu 8 - Fri 9``); the ones first ticked are the nights of the days they said
-they can help. They show they travel to the tournament with files, a link or both; a missing
-proof only warns. A confirmer can give other nights than those asked (``confirmed_nights``).
+A volunteer asks for a bed on the nights they need one, with their application or later on
+their volunteer page. The nights offered are those between the first and the last day
+volunteers can help (``availability_days``), each shown between the day it starts on and the
+next (``Thu 8 - Fri 9``); the ones first ticked lie between two days they said they can help.
+The request waits with the application: the confirmers see and decide it once the volunteer is
+accepted (:func:`open_requests`). An accepted volunteer shows they travel to the tournament
+with files, a link or both; a missing proof only warns. A confirmer can give other nights than
+those asked (``confirmed_nights``). When they arrive and leave is asked of every volunteer and
+stored on the person, not here.
 
 The beds come in blocks (``AccommodationBlock``), which nest: a bed counts toward its block and
 every block around it, so a block's beds cap its whole subtree. A block, and the total, has the
@@ -14,7 +18,7 @@ first role names (in the order of the role list), else the default block. Once a
 a request its block is frozen on it, so a later role change does not move the bed; the LOC
 gets a to-do when the roles then name other blocks (:func:`beds_astray`). A night's bed is
 *taken* once a side confirmed it, on the confirmed nights; a request nobody confirmed yet, sent
-back or declined holds no bed. The Overview shows the nights asked for beside the taken beds.
+back, declined or on the waiting list holds no bed. The Overview shows the nights asked for beside the taken beds.
 
 The bed confirmers are those who manage all volunteers and, while the tournament offers beds,
 the members of its approver groups. Each confirms for a side (:func:`confirm_side`). In the
@@ -32,12 +36,17 @@ can only confirm it early, and it is final by itself after the tournament's hold
 (``core.people.accommodation_change``). Until then the volunteer sees the bed as it was. A final
 change of the nights sends "Accommodation confirmed" again.
 
-A volunteer who changes their nights or times after a decision asks again; one whose request was
+A confirmer of either side can put a request on the waiting list for a bed (``core.people.accommodation_waiting_list``),
+which mails the volunteer and does not touch the application. It counts in no night, neither as
+taken nor as pending; nobody gets a bed automatically. New nights keep the place on the list.
+
+A volunteer who changes their nights after another decision asks again (a new arrival or departure
+time does not, as many learn it only later); one whose request was
 sent back asks again with their next save. Proof of travel never changes the state.
 
 The proof is deleted with the request (the volunteer unticks "I need a bed", or the application
 is deleted) and, for everyone, when the tournament is archived with the site switch
-``archive_deletes_data`` on or later through "Delete kept data" (:func:`delete_proofs`).
+``archive_deletes_data`` on or later through "Delete kept data" (``core.people.accommodation_archive``).
 """
 
 import datetime
@@ -115,8 +124,8 @@ def confirm_side(user, tournament, staff) -> str | None:
 
 
 def may_ask(person) -> bool:
-    """Whether ``person`` may ask for a bed: an accepted volunteer of a tournament that offers
-    beds."""
+    """Whether ``person`` may change their request and show their proof on the volunteer page:
+    an accepted volunteer of a tournament that offers beds."""
     return (
         person is not None
         and person.status == Person.Status.APPROVED
@@ -130,6 +139,14 @@ def request_of(person) -> AccommodationRequest | None:
         return person.accommodation
     except AccommodationRequest.DoesNotExist:
         return None
+
+
+def open_requests(tournament):
+    """The requests the confirmers see: those of accepted volunteers, and any already decided.
+    One sent with an application waits for its decision."""
+    return AccommodationRequest.objects.filter(person__tournament=tournament).filter(
+        Q(person__status=Person.Status.APPROVED) | ~Q(state=State.ASKED)
+    )
 
 
 def has_proof(request) -> bool:
@@ -181,16 +198,28 @@ def night_label(key) -> str:
 
 
 def offered_nights(tournament) -> list[Night]:
-    """The nights a volunteer can ask a bed for: the night of each day volunteers can help."""
-    return [Night(day) for day in availability_days(tournament)]
+    """The nights a volunteer can ask a bed for: those between the first and the last day
+    volunteers can help."""
+    return [Night(day) for day in availability_days(tournament)[:-1]]
+
+
+def nights_with(tournament, keys) -> list[Night]:
+    """The offered nights and those of ``keys`` (asked or confirmed before the days changed)."""
+    days = {night.day for night in offered_nights(tournament)}
+    days.update(datetime.date.fromisoformat(key) for key in keys)
+    return [Night(day) for day in sorted(days)]
 
 
 def prefilled_nights(person) -> list[str]:
-    """The nights first ticked for ``person``: the night of each day they can help."""
+    """The nights first ticked for ``person``: those between two days they can help."""
     from core.people.availability import day_picks
 
-    offered = {night.key for night in offered_nights(person.tournament)}
-    return sorted(key for key in (day.isoformat() for day in day_picks(person)) if key in offered)
+    helping = set(day_picks(person))
+    return [
+        night.key
+        for night in offered_nights(person.tournament)
+        if {night.day, night.day + _ONE_DAY} <= helping
+    ]
 
 
 def held(request) -> tuple[int | None, list[str]] | None:
@@ -366,7 +395,7 @@ def astray(tournament, picks, seen=None) -> dict[int, list[str]]:
 
 
 #: The states of a bed the LOC has yet to confirm or decline: its block can still move.
-LOC_OPEN = (State.ASKED, State.REWORK, State.CONFIRMED_INTERNATIONAL)
+LOC_OPEN = (State.ASKED, State.REWORK, State.WAITLISTED, State.CONFIRMED_INTERNATIONAL)
 #: The states of a bed the LOC confirmed: its block stays where the LOC left it.
 LOC_CONFIRMED = (State.CONFIRMED_LOCAL, State.CONFIRMED)
 
@@ -512,7 +541,6 @@ class Ledger:
 
     def __init__(self, tournament):
         self.tournament = tournament
-        self.nights = offered_nights(tournament)
         self.blocks = block_tree(tournament)
         self.by_pk = {block.pk: block for block in self.blocks}
         self.names = {block.pk: block.name for block in self.blocks}
@@ -520,7 +548,7 @@ class Ledger:
         self.default = next((block.pk for block in self.blocks if block.is_default), None)
         self.rank = role_rank(tournament)
         self.requests = list(
-            AccommodationRequest.objects.filter(person__tournament=tournament)
+            open_requests(tournament)
             .select_related("person__tournament", "international_by", "decided_by", "changed_by")
             .prefetch_related(
                 "files",
@@ -530,6 +558,9 @@ class Ledger:
                 ),
             )
             .order_by("person__last_name", "person__first_name", "pk")
+        )
+        self.nights = nights_with(
+            tournament, {key for request in self.requests for key in current_nights(request)}
         )
         by_person = role_blocks(tournament, rank=self.rank)
         self.block_of = {
@@ -731,23 +762,26 @@ def roles_label(person) -> str:
 
 
 def save_request(
-    person, *, nights, note, arrival_at, departure_at, proof_link, proof_note, uploads, remove
+    person, *, nights, note, proof_link=None, proof_note=None, uploads=(), remove=()
 ) -> tuple[AccommodationRequest, bool]:
-    """Save ``person``'s request: the nights, the note and times, the proof (``uploads`` added,
-    the files of the pks ``remove`` deleted). Returns the request and whether a decision went
-    back to "asked" (the nights or times changed after one, or it was sent back)."""
+    """Save ``person``'s request: the nights, the note, the proof (None keeps its link or note,
+    ``uploads`` are added, the files of the pks ``remove`` deleted). Returns the request and
+    whether a decision went back to "asked" (the nights changed after one, or it was sent
+    back)."""
     request = request_of(person) or AccommodationRequest(person=person)
     nights = sorted(nights)
-    asked = (nights, arrival_at, departure_at)
-    changed = asked != (request.nights, request.arrival_at, request.departure_at)
     reopened = request.pk is not None and (
-        request.state == State.REWORK or (changed and request.state != State.ASKED)
+        request.state == State.REWORK
+        or (nights != request.nights and request.state not in (State.ASKED, State.WAITLISTED))
     )
     if reopened:
         _clear(request)
         request.state = State.ASKED
-    request.nights, request.arrival_at, request.departure_at = asked
-    request.note, request.proof_link, request.proof_note = note, proof_link, proof_note
+    request.nights, request.note = nights, note
+    if proof_link is not None:
+        request.proof_link = proof_link
+    if proof_note is not None:
+        request.proof_note = proof_note
     request.save()
     if remove:
         ProofFile.objects.filter(request=request, pk__in=remove).delete()
@@ -756,6 +790,15 @@ def save_request(
             request=request, file=upload, original_name=upload.name[:255], size=upload.size
         )
     return request, reopened
+
+
+def record_bed_request(person, asked: dict | None) -> None:
+    """What an application says about a bed: ``asked`` holds the nights and the note, is empty
+    for no bed, and None when the form did not ask (nothing changes)."""
+    if asked:
+        save_request(person, **asked)
+    elif asked is not None:
+        withdraw(person)
 
 
 def withdraw(person) -> bool:
@@ -801,15 +844,24 @@ def _drop_change(request):
 def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     """The unsaved "Accommodation confirmed" mail of ``request``, naming its confirmed nights
     (``${nights}``)."""
+    return bed_mail(
+        request,
+        MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
+        dedupe_key=dedupe_key,
+        nights=partial(nights_count, request.confirmed_nights),
+    )
+
+
+def bed_mail(request, purpose, **kwargs) -> OutboundEmail:
+    """The unsaved mail of ``purpose`` to the volunteer about their bed ``request``."""
     person = request.person
     return volunteer_mail(
         person.tournament,
-        MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
+        purpose,
         reader=person,
         applicant=person,
         page="tournament:volunteer_accommodation",
-        dedupe_key=dedupe_key,
-        nights=partial(nights_count, request.confirmed_nights),
+        **kwargs,
     )
 
 
@@ -910,7 +962,8 @@ def apply_change(request) -> bool:
     return changed
 
 
-def _decide(request, state, *, side, by, note):
+def decide(request, state, *, side, by, note=""):
+    """Put ``request`` in ``state``, which holds no bed: what was confirmed is cleared."""
     _guard(request, side)
     _clear(request)
     request.state, request.decision_note = state, note
@@ -920,12 +973,12 @@ def _decide(request, state, *, side, by, note):
 
 def send_back(request, *, side, by, note):
     """Send ``request`` back to the volunteer with ``note``; their next save asks again."""
-    _decide(request, State.REWORK, side=side, by=by, note=note)
+    decide(request, State.REWORK, side=side, by=by, note=note)
 
 
 def decline(request, *, side, by, note=""):
     """Decline ``request``: it holds no bed any more."""
-    _decide(request, State.DECLINED, side=side, by=by, note=note)
+    decide(request, State.DECLINED, side=side, by=by, note=note)
 
 
 def undo(request, *, side):
@@ -942,39 +995,3 @@ def undo(request, *, side):
 def to_confirm(ledger, side) -> int:
     """How many of the ledger's requests wait for ``side``'s confirmation."""
     return sum(1 for request in ledger.requests if ledger.waits_for(request, side))
-
-
-# --- archive ----------------------------------------------------------------------------------
-
-
-def proofs_to_delete(tournament):
-    """The requests of ``tournament`` that hold a proof of travel: archiving deletes it for
-    everyone, whatever "Retain my data" says."""
-    return (
-        AccommodationRequest.objects.filter(person__tournament=tournament)
-        .filter(Q(files__isnull=False) | Q(proof_link__gt="") | Q(proof_note__gt=""))
-        .distinct()
-    )
-
-
-def delete_proofs(tournament) -> int:
-    """Delete every proof of travel in ``tournament`` (the stored files with their rows);
-    returns how many volunteers had one. The caller holds the archiving audit context."""
-    requests = list(proofs_to_delete(tournament))
-    ProofFile.objects.filter(request__in=requests).delete()
-    for request in requests:
-        request.proof_link = request.proof_note = ""
-        request.save(update_fields=["proof_link", "proof_note", "updated_at"])
-    return len(requests)
-
-
-#: A request's personal details an archive blanks for those who did not tick "Retain my data".
-UNRETAINED_DETAILS = Q(accommodation__note__gt="") | Q(accommodation__arrival_at__isnull=False)
-UNRETAINED_DETAILS |= Q(accommodation__departure_at__isnull=False)
-
-
-def blank_details(people) -> None:
-    """Blank the note and the times of the requests of ``people``; the nights stay a record."""
-    for request in AccommodationRequest.objects.filter(person__in=people):
-        request.note, request.arrival_at, request.departure_at = "", None, None
-        request.save(update_fields=["note", "arrival_at", "departure_at", "updated_at"])

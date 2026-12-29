@@ -26,11 +26,9 @@ ENGLISH_VIEWS = frozenset(
         "tournament:people_import_template",
         "tournament:referee_import_template",
         "tournament:registration_export",
-        "tournament:saved_screen",  # until #902
         "tournament:stage_standings_pdf",
         "tournament:team_badges_pdf",
         "tournament:team_import_template",
-        "tournament:venue_screen",  # until #902
     }
 )
 ENGLISH_NAMESPACES = frozenset({"admin", "soccer_api"})
@@ -84,11 +82,4 @@ UNCHECKED = (
     "templates/500.html",
     # HTML tags inside template strings, no text
     "templates/components/card.html",
-    # until #902
-    "core/calendar/screen.py",
-    "core/calendar/screen_setting.py",
-    "core/views/venue_screen.py",
-    "templates/calendar/_door_slot.html",
-    "templates/calendar/screen.html",
-    "templates/screens/empty.html",
 )

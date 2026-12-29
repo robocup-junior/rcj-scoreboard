@@ -51,7 +51,7 @@ def counts_for(referee) -> PastEventCounts:
         .distinct()
         .count()
     )
-    return PastEventCounts(worked, person.experience.count())
+    return PastEventCounts(worked, person.tournaments_worked)
 
 
 def fill_if_blank(referee) -> bool:

@@ -9,6 +9,8 @@ import zoneinfo
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cached_property, partial
+from operator import attrgetter
 
 from django.db.models import Q
 from django.utils.text import format_lazy
@@ -71,6 +73,26 @@ def _clash(a_start, a_end, b_start, b_end) -> bool:
     return a_start < b_end and b_start < a_end
 
 
+class _Taken:
+    """What a calendar item, saved or proposed (``probe``), keeps busy and how a warning names it.
+    ``crew()`` gives the referee and account ids of the people running it, read when first asked."""
+
+    def __init__(self, item, name, team_ids, crew, *, pk=None, probe=None):
+        self.start, self.end, self.field_ids = item.starts_at, item.ends_at, item.field_ids
+        self.name, self.team_ids, self.pk, self.probe = name, team_ids, pk, probe
+        self._crew = crew
+
+    @cached_property
+    def crew(self) -> tuple[set[int], set[int]]:
+        return self._crew()
+
+    def has(self, person: Person) -> bool:
+        referee_ids, user_ids = self.crew
+        return person.referee_id in referee_ids or (
+            person.user_id is not None and person.user_id in user_ids
+        )
+
+
 @dataclass(frozen=True)
 class Person:
     """Someone running an event: a referee row, an account, or both (one person)."""
@@ -127,9 +149,15 @@ def _probe_people(probe: Probe, people: dict) -> list[Person]:
 
 
 def overlap_warnings(
-    tournament, probes: list[Probe], directory=None, *, compare_probes=False
+    tournament,
+    probes: list[Probe],
+    directory=None,
+    *,
+    compare_probes=False,
+    without=frozenset(),
 ) -> dict[object, list[EventWarning]]:
-    """Warnings per probe key: games, Rescue runs and other events in the way.
+    """Warnings per probe key: games, Rescue runs and other events in the way, but the events
+    whose pk is in ``without``. With ``compare_probes`` the probes are in each other's way too.
 
     Everything is read in a handful of queries for all the probes together, so a series of
     150 slots is as cheap as one event.
@@ -179,12 +207,37 @@ def overlap_warnings(
         referee_ids=staff_referee_ids,
     )
     events = list(
-        _blocking(tournament, lo, hi).prefetch_related(
+        _blocking(tournament, lo, hi, without=without).prefetch_related(
             "teams", "leagues", "staff_referees", "staff_users", "fields"
         )
     )
     members = audiences(events)
     directory = directory or audience_module.Directory(tournament)
+
+    def crew_of(event):
+        return (
+            audience_readers.referee_ids(event, directory),
+            audience_readers.user_ids(event, directory),
+        )
+
+    taken = [
+        _Taken(event, event.name, members[event.pk], partial(crew_of, event), pk=event.pk)
+        for event in events
+    ]
+    if compare_probes:
+        taken += [
+            _Taken(
+                other,
+                other.name or _("another proposed calendar item"),
+                other.team_ids,
+                partial(attrgetter("staff_referee_ids", "staff_user_ids"), other),
+                probe=other,
+            )
+            for other in probes
+            if other.blocks
+        ]
+        if any(probe.name for probe in probes):  # in the order the calendar has once saved
+            taken.sort(key=attrgetter("start"))
 
     for probe in probes:
         out = result[probe.key]
@@ -272,45 +325,25 @@ def overlap_warnings(
                     time=_clock(run.start, tz),
                 )
                 out.append(EventWarning(TEAM_RUN, text))
-        for event in events:
-            if event.pk == probe.exclude_pk or not _clash(
-                probe.starts_at, probe.ends_at, event.starts_at, event.ends_at
-            ):
+        for item in taken:
+            if item.probe is probe or (item.pk is not None and item.pk == probe.exclude_pk):
                 continue
-            label = _at(event.name, _span_label(event.starts_at, event.ends_at, tz))
-            for team_id in sorted(probe.team_ids & members[event.pk], key=names.get):
-                out.append(EventWarning(TEAM_EVENT, _also_in(names[team_id], label)))
-            for shared in sorted(probe.field_ids & event.field_ids, key=field_names.get):
-                out.append(EventWarning(FIELD_EVENT, _held_by(field_names[shared], label)))
-            referee_ids = audience_readers.referee_ids(event, directory)
-            user_ids = audience_readers.user_ids(event, directory)
-            for person in crew:
-                if person.referee_id in referee_ids or (
-                    person.user_id is not None and person.user_id in user_ids
-                ):
-                    out.append(EventWarning(STAFF_EVENT, _also_runs(person.name, label)))
-        for other in probes if compare_probes else ():
-            if other is probe or not _clash(
-                probe.starts_at, probe.ends_at, other.starts_at, other.ends_at
-            ):
+            if not _clash(probe.starts_at, probe.ends_at, item.start, item.end):
                 continue
-            label = _at(
-                _("another proposed calendar item"),
-                _span_label(other.starts_at, other.ends_at, tz),
-            )
-            for team_id in sorted(probe.team_ids & other.team_ids, key=names.get):
+            label = _at(item.name, _span_label(item.start, item.end, tz))
+            for team_id in sorted(probe.team_ids & item.team_ids, key=names.get):
                 out.append(EventWarning(TEAM_EVENT, _also_in(names[team_id], label)))
-            for shared in sorted(probe.field_ids & other.field_ids, key=field_names.get):
+            for shared in sorted(probe.field_ids & item.field_ids, key=field_names.get):
                 out.append(EventWarning(FIELD_EVENT, _held_by(field_names[shared], label)))
-            other_crew = _probe_people(other, people)
             for person in crew:
-                if person in other_crew:
+                if item.has(person):
                     out.append(EventWarning(STAFF_EVENT, _also_runs(person.name, label)))
     return result
 
 
-def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
-    """``{event pk: number of overlap warnings}`` for the host list's conflicts column."""
+def conflict_count(tournament, events: list[TeamEvent], *, without=frozenset()) -> dict[int, int]:
+    """``{event pk: number of overlap warnings}`` for the host list's conflicts column, not
+    counting the events whose pk is in ``without``."""
     members = audiences(events)
     directory = audience_module.Directory(tournament)
     probes = [
@@ -328,7 +361,8 @@ def conflict_count(tournament, events: list[TeamEvent]) -> dict[int, int]:
         if not event.is_cancelled and not event.is_info and not event.is_venue
     ]
     return {
-        key: len(found) for key, found in overlap_warnings(tournament, probes, directory).items()
+        key: len(found)
+        for key, found in overlap_warnings(tournament, probes, directory, without=without).items()
     }
 
 

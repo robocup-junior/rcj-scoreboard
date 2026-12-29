@@ -1,4 +1,4 @@
-"""Role and past-event setup forms (split from ``core.forms.volunteer``)."""
+"""Role setup forms (split from ``core.forms.volunteer``)."""
 
 from auditlog.models import LogEntry
 from django import forms
@@ -11,7 +11,7 @@ from core.forms.team import PinnedParentUniqueMixin
 from core.forms.translations import TranslationsMixin
 from core.i18n.content import other_languages
 from core.mail.models import MailTemplate
-from core.models import League, Role, VolunteerEvent
+from core.models import League, Role
 from core.people.approval_models import ApprovalMode
 from core.people.names import built_in_role_name
 from core.people.role_tokens import league_label, role_names
@@ -340,10 +340,3 @@ class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
         # bulk_create skips auditlog: one CREATE entry per league's role.
         log_bulk(roles, action=LogEntry.Action.CREATE, changes_for=created_changes)
         return roles
-
-
-class VolunteerEventForm(_TournamentPinnedForm):
-    class Meta:
-        model = VolunteerEvent
-        fields = ["name", "year"]
-        labels = {"name": _("Name"), "year": _("Year")}

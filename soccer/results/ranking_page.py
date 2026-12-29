@@ -96,7 +96,8 @@ class OverallView(_SoccerRanking):
         ctx = super().get_context_data(**kwargs)
         cards = []
         for league in self.filtered(ctx):
-            ranking = award_ranking(league)
+            evaluation = overall.evaluate(league)
+            ranking = award_ranking(league, evaluation)
             conflicts = conflict_reasons(
                 self.request.user, league, [row.team for row in ranking.rows]
             )
@@ -133,7 +134,7 @@ class OverallView(_SoccerRanking):
                     "ranking": ranking,
                     "rows": rows,
                     "maxima": maxima,
-                    "summary": self.overall_summary(league, ranking.error),
+                    "summary": self.overall_summary(league, evaluation),
                 }
             )
         ctx["cards"] = cards

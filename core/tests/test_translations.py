@@ -282,7 +282,7 @@ def _reviewed(english, was, forms, context=None, state="agent"):
 
 
 def test_reviewed_translations_are_taken_over(tmp_path, monkeypatch):
-    monkeypatch.setattr(catalogs, "folder", lambda language: tmp_path)
+    monkeypatch.setattr(catalogs, "folder", lambda *_: tmp_path)
     nights = _entry(
         "One night",
         msgid_plural="%(n)s nights",

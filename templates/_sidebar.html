@@ -9,11 +9,17 @@
   <a class="side-item{% if view_name == 'core:shortlink_list' %} active{% endif %}" href="{% url 'core:shortlink_list' %}">
     <span class="icon">&#128279;</span><span>{% translate "Short links" %}</span>
   </a>
+  <a class="side-item{% if 'core:past_tournament_' in view_name %} active{% endif %}" href="{% url 'core:past_tournament_list' %}">
+    <span class="icon">&#127942;</span><span>{% translate "Past tournaments" %}</span>
+  </a>
   <a class="side-item{% if view_name == 'core:backup_status' %} active{% endif %}" href="{% url 'core:backup_status' %}">
     <span class="icon">&#128190;</span><span>{% translate "Backups" %}</span>
   </a>
   <a class="side-item{% if view_name == 'core:mail_sending' %} active{% endif %}" href="{% url 'core:mail_sending' %}">
     <span class="icon">&#9993;</span><span>{% translate "Sending messages" %}</span>
+  </a>
+  <a class="side-item{% if view_name == 'core:question_list' or view_name == 'core:question_detail' %} active{% endif %}" href="{% url 'core:question_list' %}">
+    <span class="icon">?</span><span>{% translate "Questions" %}{% with waiting=nav_question_count %}{% if waiting %} ({{ waiting }}){% endif %}{% endwith %}</span>
   </a>
 {% endif %}
 
@@ -61,9 +67,6 @@
       {% if nav_my_application_url %}
         <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
           <span class="icon">☺</span><span>{% translate "Your application" %}</span>
-        </a>
-        <a class="side-item{% if view_name == 'tournament:volunteer_checklist' or view_name == 'tournament:volunteer_ask' %} active{% endif %}" href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">
-          <span class="icon">☑</span><span>{% translate "Your checklist" %}</span>
         </a>
       {% endif %}
       {% if nav_low_role and "inspection.record" in nav_soccer_caps %}
@@ -215,12 +218,12 @@
             <button type="button" class="side-toggle" aria-expanded="true" aria-controls="nav-people"
                     aria-label="{% translate "People: show or hide its pages" %}"></button>
             <a class="side-item{% if nav_section_key == 'people' %} active{% endif %}" href="{{ nav_people.0.url }}">
-              <span class="icon">☺</span><span>{% translate "People" %}</span>{% for item in nav_people %}{% if item.badge %}<span class="side-badge side-fold-badge" title="{% blocktranslate trimmed with count=item.badge %}Waiting for approval ({{ count }}){% endblocktranslate %}">{{ item.badge }}</span>{% endif %}{% endfor %}
+              <span class="icon">☺</span><span>{% translate "People" %}</span>{% for item in nav_people %}{% if item.badge %}<span class="side-badge side-fold-badge" title="{{ item.badge_title }} ({{ item.badge }})">{{ item.badge }}</span>{% endif %}{% endfor %}
             </a>
           </div>
           <div class="side-fold-body" id="nav-people">
             {% for item in nav_people %}
-              <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="{% blocktranslate trimmed with count=item.badge %}Waiting for approval ({{ count }}){% endblocktranslate %}">{{ item.badge }}</span>{% endif %}</a>
+              <a class="side-item nested{% if item.active %} active{% endif %}" href="{{ item.url }}"><span>{{ item.label }}</span>{% if item.badge %}<span class="side-badge" title="{{ item.badge_title }} ({{ item.badge }})">{{ item.badge }}</span>{% endif %}</a>
             {% endfor %}
           </div>
         </div>

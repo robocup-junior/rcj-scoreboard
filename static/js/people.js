@@ -1,6 +1,7 @@
 // Everyone (table and grid): autosave a row as soon as its league type or roles change.
 // The table's role picker shows general roles, the roles of the row's league type, and
-// anything already ticked (built-in roles carry their sport as their type); the grid shows
+// anything already ticked (built-in roles carry their sport as their type); a row arrives with
+// the boxes of the roles held and gets the others when its picker first opens. The grid shows
 // every role to everyone. Unticking a reviewer role that drops submitted reviews asks first
 // (data-drop-warning). A save the server refuses having changed nothing (data.revert) puts the
 // row back as it was last saved. Without JS both post through the "Save" fallback button. The filter
@@ -33,6 +34,28 @@
       });
     }
     summarise(row);
+  }
+
+  // Put a copy of every role the page offers ([data-role-choices]) into the row's picker, in the
+  // page's order; the boxes of the roles held, which the row came with, stay as they are.
+  function fillPicker(menu) {
+    var row = menu.closest("tr[data-volunteer-row]");
+    var choices = document.querySelector("template[data-role-choices]");
+    if (!row || !choices || menu.hasAttribute("data-filled")) return;
+    menu.setAttribute("data-filled", "");
+    var own = {};
+    menu.querySelectorAll("[data-role-type]").forEach(function (box) {
+      own[box.value] = box.closest("label");
+    });
+    choices.content.querySelectorAll("label").forEach(function (choice) {
+      var label = own[choice.querySelector("input").value];
+      if (!label) {
+        label = document.importNode(choice, true);
+        label.querySelector("input").name = "row_roles_" + row.dataset.volunteerRow;
+      }
+      menu.append(label);
+    });
+    syncRoles(row);
   }
 
   // The picker button shows the ticked roles on one line; CSS truncates the overflow.
@@ -204,6 +227,11 @@
       summarise(row);
       save(row);
     }
+  });
+
+  document.addEventListener("show.bs.dropdown", function (event) {
+    var menu = event.target.parentElement.querySelector("[data-role-menu]");
+    if (menu) fillPicker(menu);
   });
 
   function init() {

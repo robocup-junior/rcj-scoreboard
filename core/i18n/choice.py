@@ -46,6 +46,13 @@ def activate(request):
     translation.activate(chosen(request) or _preferred(request) or ENGLISH)
 
 
+def fix(request, code):
+    """Show the rest of this request in ``code``, for a page whose address names its language (a
+    TV in the hall). A language we do not have changes nothing."""
+    if supported(code):
+        translation.activate(code)
+
+
 def set_cookie(response, request, code):
     response.set_cookie(
         settings.LANGUAGE_COOKIE_NAME,

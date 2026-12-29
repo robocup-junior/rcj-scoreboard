@@ -41,9 +41,10 @@ from soccer.publish.snapshot import published_view
 from soccer.schedule.timing import effective_match_duration
 
 
-def public_data(tournament, *, league=None) -> dict:
-    """The public feed, including the calendar's pre-rendered list view."""
-    return _with_list(public_items(tournament, leagues=None if league is None else [league]))
+def public_data(tournament, *, league=None, with_list=False) -> dict:
+    """The public feed; ``with_list`` adds the calendar's pre-rendered list view."""
+    data = public_items(tournament, leagues=None if league is None else [league])
+    return _with_list(data) if with_list else data
 
 
 def public_items(tournament, *, leagues=None) -> dict:
@@ -76,13 +77,14 @@ def public_items(tournament, *, leagues=None) -> dict:
     return data
 
 
-def team_data(team) -> dict:
+def team_data(team, *, with_list=False) -> dict:
     """What ``team`` sees of its own schedule: its matches, runs and calendar items, cancelled
-    ones included (the team is told), never another team's."""
+    ones included (the team is told), never another team's. ``with_list`` as in ``public_data``."""
     tournament = team.league.tournament
     matches = team_matches(team, *_MATCH_RELATED)
     runs = _runs(RescueRun.objects.filter(team=team, stage__league=team.league))
-    return _with_list(_build(tournament, matches, runs, events_for_team(team, public=False)))
+    data = _build(tournament, matches, runs, events_for_team(team, public=False))
+    return _with_list(data) if with_list else data
 
 
 _MATCH_RELATED = (

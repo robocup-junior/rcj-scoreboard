@@ -39,7 +39,7 @@
       <tbody>
         {% for config in configs %}
           <tr>
-            <td class="stack-title" data-label="{% translate "Display" %}">{{ config.name }}</td>
+            <td class="stack-title" data-label="{% translate "Display" %}">{{ config.name }}{% if config.language_name %}<span class="cell-sub">{% blocktranslate trimmed with language=config.language_name %}in {{ language }}{% endblocktranslate %}</span>{% endif %}</td>
             <td data-label="{% translate "Leagues" %}">{% for league in config.leagues.all %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
             <td data-label="{% translate "Panels" %}">{{ config.panel_labels|join:", " }}</td>
             <td data-label="{% translate "Public" %}">{% if config.public %}<span class="pill ok text-nowrap">{% translate "Public" %}</span>{% else %}<span class="pill mute text-nowrap">{% translate "Not public" %}</span>{% endif %}</td>
@@ -138,6 +138,12 @@
     {% translate "No setup needed: copy a link and open it on a TV at the venue." %}{% if can_edit %} {% if ready_tickable %}{% translate "Tick Public to list a display for visitors on the tournament page, then press Save." %}{% else %}{% translate "Tick Public to list a display for visitors on the tournament page." %}{% endif %}{% endif %}
     {% if can_edit and ready_locked %}{% translate "A row without a tick also shows leagues you do not set up; the organizers tick it." %}{% endif %}
   </p>
+  {% if ready_languages %}
+  <nav class="card-intro d-flex flex-wrap align-items-center gap-2" aria-label="{% translate "Language of the links" %}">
+    <span class="small">{% translate "Language of the links" %}</span>
+    {% for code, name in ready_languages %}<a class="btn btn-sm btn-outline-secondary{% if code == ready_language %} active{% endif %}" href="?lang={{ code }}#step-ready"{% if code == ready_language %} aria-current="true"{% endif %}{% if code %} lang="{{ code }}"{% endif %}>{{ name }}</a>{% endfor %}
+  </nav>
+  {% endif %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="{% translate "Ready-made displays" %}">
       <thead><tr><th scope="col">{% translate "Display" %}</th><th scope="col">{% translate "Shows" %}</th><th scope="col">{% translate "Public" %}</th><th scope="col" class="text-end">{% translate "Actions" %}</th></tr></thead>

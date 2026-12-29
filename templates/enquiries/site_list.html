@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load i18n %}
+{# Questions without a tournament (core.enquiries.site_views.QuestionListView). #}
+
+{% block title %}{% translate "Questions" %} · RCJ Scoreboard{% endblock %}
+
+{% block topbar_crumbs %}
+  <a href="{% url 'core:home' %}">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% translate "Questions" %}</span>
+{% endblock %}
+
+{% block content %}
+<div class="main-head">
+  <div>
+    <h1>{% translate "Questions" %}</h1>
+    <p class="text-muted">{% url 'core:contact' as contact_url %}{% blocktranslate trimmed %}Questions sent with “None / other” on the <a href="{{ contact_url }}">contact page</a>. Answer them here, or hand them to a tournament. Every site admin gets an e-mail about a new one.{% endblocktranslate %}</p>
+  </div>
+</div>
+<div class="page">
+  {% if questions %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack">
+      <thead>
+        <tr>
+          <th scope="col">{% translate "Question" %}</th>
+          <th scope="col">{% translate "From" context "sender" %}</th>
+          <th scope="col">{% translate "Topic" %}</th>
+          <th scope="col">{% translate "Sent" context "time" %}</th>
+          <th scope="col" class="text-end">{% translate "Actions" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for question in questions %}
+          <tr data-question="{{ question.pk }}">
+            <td class="stack-title">
+              <a href="{% url 'core:question_detail' pk=question.pk %}">{{ question.subject }}</a>
+              {% if question.awaits_staff %}<span class="pill warn">{% translate "waits for an answer" %}</span>{% else %}<span class="pill ok">{% translate "answered" %}</span>{% endif %}
+            </td>
+            <td data-label="{% translate "From" context "sender" %}"><div class="stack-cell">{{ question.from_name|default:question.from_email }}{% if question.from_name %} <span class="muted small">{{ question.from_email }}</span>{% endif %}</div></td>
+            <td data-label="{% translate "Topic" %}"><div class="stack-cell">{{ question.category_label }}</div></td>
+            <td data-label="{% translate "Sent" context "time" %}"><div class="stack-cell">{{ question.created_at|date:"j M Y, H:i T" }}</div></td>
+            <td data-label="{% translate "Actions" %}" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'core:question_detail' pk=question.pk %}">{% translate "Open" context "button" %}<span class="visually-hidden">: {{ question.subject }}</span></a></div></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if total > page %}<p class="form-text">{% blocktranslate trimmed %}{{ page }} of {{ total }} are shown, those that wait for an answer first.{% endblocktranslate %}</p>{% endif %}
+  {% else %}
+    <p class="text-muted">{% translate "No questions." %}</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -26,7 +26,6 @@ from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
     OTHER_TEMPLATES,
     _MailScopeMixin,
-    _open_connection,
     _report_compose_result,
     _template_pool,
     send_outbound_email,
@@ -729,7 +728,6 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         sent = errors = unsent = 0
         deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
         connection = get_connection()
-        _open_connection(connection)
         try:
             recipients = _by_key(found)
             message = GroupMessage(mailing, recipients, request.build_absolute_uri)

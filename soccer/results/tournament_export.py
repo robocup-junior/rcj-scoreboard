@@ -145,14 +145,14 @@ def _points(title, rows):
     )
 
 
-def tables(league):
+def tables(league, evaluation=None):
     """The printed tables of ``league``, in English whoever downloads the file."""
     with translation.override("en"):
-        return list(_tables(league))
+        return list(_tables(league, evaluation))
 
 
-def _tables(league):
-    overall = award_ranking(league)
+def _tables(league, evaluation):
+    overall = award_ranking(league, evaluation)
     yield (
         None,
         [

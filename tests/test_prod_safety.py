@@ -1,7 +1,11 @@
 import datetime
 import os
+import re
+import runpy
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -17,6 +21,8 @@ from rcj_scoreboard.caches import (
     keep_counters_for_their_window,
 )
 from rcj_scoreboard.hosts import is_loopback_host
+
+ROOT = Path(__file__).resolve().parent.parent
 
 LOOPBACK = ["localhost", "LOCALHOST", "localhost.", ".localhost", "*.localhost", "::1", "[::1]"]
 LOOPBACK += ["127.0.0.1", "127.0.0.2", "127.255.255.254"]
@@ -70,7 +76,7 @@ def _boot_settings(**overrides):
     }
     return subprocess.run(
         [sys.executable, "-c", "import django; django.setup()"],
-        cwd=Path(__file__).resolve().parent.parent,
+        cwd=ROOT,
         env=env,
         capture_output=True,
         text=True,
@@ -188,3 +194,78 @@ def test_the_counter_cache_keeps_its_counters_for_the_hour_and_does_not_cull_a_l
     for i in range(400):
         cache.add(f"client-{i}", 1, 3600)
     assert cache.get("a-site") == 7, "a burst of clients culled a live counter"
+
+
+#: Read by settings.py and left out of the stack on purpose: they have safe production defaults,
+#: or (the last two) only the image build and the tests set them.
+NOT_IN_THE_STACK = {
+    "SESSION_COOKIE_SECURE",
+    "CSRF_COOKIE_SECURE",
+    "SECURE_SSL_REDIRECT",
+    "SECURE_HSTS_SECONDS",
+    "SECURE_HSTS_INCLUDE_SUBDOMAINS",
+    "SECURE_HSTS_PRELOAD",
+    "USE_MANIFEST_STATIC",
+    "ALLOW_PER_PROCESS_CACHE",
+}
+
+
+def test_every_setting_reaches_the_stack_and_its_example_file():
+    """A variable the compose file does not pass on never reaches the containers, whatever the
+    operator enters in Portainer."""
+    settings_py = (ROOT / "rcj_scoreboard/settings.py").read_text()
+    compose = (ROOT / "docker-compose.portainer.yml").read_text()
+    example = (ROOT / ".env.portainer.example").read_text()
+
+    read = set(re.findall(r'\benv(?:\.\w+)?\(\s*"([A-Z0-9_]+)"', settings_py))
+    passed_on = set(re.findall(r"^      ([A-Z0-9_]+): ", compose, re.M))
+    assert read - passed_on == NOT_IN_THE_STACK
+
+    asked_for = set(re.findall(r"\$\{([A-Z0-9_]+)", compose))
+    listed = re.findall(r"^#?([A-Z][A-Z0-9_]+)=", example, re.M)
+    assert sorted(listed) == sorted(asked_for)
+
+    assert "environment: &app-environment" in compose.split("\n  scheduler:")[0]
+    assert "environment: *app-environment" in compose.split("\n  scheduler:")[1]
+
+
+def test_a_bulk_mail_request_fits_the_gunicorn_timeout():
+    from rcj_scoreboard import settings as module
+
+    timeout = runpy.run_path(str(ROOT / "gunicorn.conf.py"))["timeout"]
+    assert timeout > module.MAIL_BATCH_SECONDS + module.EMAIL_TIMEOUT
+
+
+@pytest.mark.parametrize("check_status", [0, 1])
+def test_the_scheduler_checks_the_configuration_once_before_its_loops(tmp_path, check_status):
+    log = tmp_path / "log"
+    log.touch()
+    python = tmp_path / "python"
+    python.write_text(
+        f'#!/bin/sh\necho "$*" >> "{log}"\n[ "$2" != check ] || exit {check_status}\n'
+    )
+    python.chmod(0o755)
+    process = subprocess.Popen(
+        ["sh", str(ROOT / "scripts/run-scheduler.sh")],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,  # its own process group, so the loops' sleeps end with the test
+    )
+    try:
+        if check_status:
+            assert process.wait(timeout=30) != 0, "the container stops, and Docker restarts it"
+            assert log.read_text().splitlines() == ["manage.py check"]
+            return
+        deadline = time.monotonic() + 30
+        while len(calls := log.read_text().splitlines()) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert calls[0] == "manage.py check"
+        assert sorted(calls[1:]) == [
+            "manage.py generate_regular_notifications --skip-checks",
+            "manage.py send_due_notifications --skip-checks",
+        ]
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()

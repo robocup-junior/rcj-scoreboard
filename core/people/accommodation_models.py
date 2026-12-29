@@ -3,10 +3,9 @@ request for one.
 
 The beds come in blocks (``AccommodationBlock``), which nest: a block inside another counts
 toward it too. Each role names the block its volunteers sleep in (``Role.accommodation_block``);
-a volunteer whose roles name none sleeps in the default block. An accepted volunteer asks for a
-bed on the nights
-they need one (``AccommodationRequest``) and shows they travel to the tournament: files
-(``ProofFile``), a link, or both. The rules live in ``core.people.accommodation``.
+a volunteer whose roles name none sleeps in the default block. A volunteer asks for a bed on
+the nights they need one (``AccommodationRequest``) with their application or later, and, once
+accepted, shows they travel to the tournament: files (``ProofFile``), a link, or both. The rules live in ``core.people.accommodation``.
 
 The proof of travel is personal: only the volunteer and the bed confirmers see it, and it is
 deleted when the request is withdrawn and when the tournament is archived. A retracted
@@ -82,6 +81,7 @@ class AccommodationRequest(models.Model):
         CONFIRMED_INTERNATIONAL = "international", _("Confirmed by the international side")
         CONFIRMED_LOCAL = "loc", _("Confirmed by the LOC")
         CONFIRMED = "confirmed", pgettext_lazy("bed request", "Confirmed")
+        WAITLISTED = "waitlist", _("Waiting list")
         REWORK = "rework", pgettext_lazy("bed request", "Sent back")
         DECLINED = "declined", pgettext_lazy("bed request", "Declined")
 
@@ -93,8 +93,6 @@ class AccommodationRequest(models.Model):
     #: The nights a confirmer gave (they can differ from ``nights``); empty until confirmed.
     confirmed_nights = models.JSONField(default=list, blank=True)
     note = models.TextField(blank=True, default="")
-    arrival_at = models.DateTimeField(null=True, blank=True)
-    departure_at = models.DateTimeField(null=True, blank=True)
     proof_link = models.URLField(max_length=500, blank=True, default="")
     proof_note = models.CharField(
         max_length=200,
@@ -122,7 +120,8 @@ class AccommodationRequest(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        help_text="Who confirmed for the LOC, declined or sent the request back.",  # not translated
+        help_text="Who confirmed for the LOC, "  # not translated
+        "declined, sent the request back or put it on the waiting list.",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
     change_nights = models.JSONField(default=list, blank=True)

@@ -13,6 +13,7 @@
           <th scope="col">{% translate "Approved by" %}</th>
           <th scope="col">{% translate "Hold ends" %}</th>
         {% endif %}
+        {% if tab == "waitlist" %}<th scope="col">{% translate "On the list since" %}</th>{% endif %}
         <th scope="col" class="text-end">{% translate "Decision" %}</th>
       </tr>
     </thead>

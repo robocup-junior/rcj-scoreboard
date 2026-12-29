@@ -7,9 +7,9 @@ stamps hand-written ones. A ``pre_save`` guard on ``LogEntry`` refuses anything 
 
 The one exception is ``SITE_MODELS``: a short, fixed list of records that sit above any
 tournament (accounts, region-admin grants, organizer requests, short links, the site settings,
-backup runs). Their entries carry ``"scope": "site"`` instead of a tournament, never appear on
-a tournament's Activity page, and are read with ``site_entries()``. Any other entry without a
-tournament is still refused.
+backup runs) or that its organizers must not see (unconfirmed applications). Their entries carry
+``"scope": "site"`` instead of a tournament, never appear on a tournament's Activity page, and are
+read with ``site_entries()``. Any other entry without a tournament is still refused.
 
 Update entries also carry ``additional_data["unchanged"]``: the record's other audited
 fields as they stood, so the Activity page can show the whole row before and after.
@@ -66,19 +66,25 @@ SITE_MODELS = frozenset(
     {
         "core.User",
         "core.RegionAdmin",
+        "core.VolunteerProfile",
         "core.OrganizerRequest",
         "core.ShortLink",
+        "core.PastTournament",
         "core.SiteSettings",
         "core.BackupRun",
+        "core.UnconfirmedApplication",
     }
 )
 #: ``additional_data["scope"]`` of a site entry.
 SITE_SCOPE = "site"
 _SITE: set[type[Model]] = set()
-#: Tournament-scoped models that may still hold a few rows without a tournament (the built-in
-#: mail templates, until W3-M2-fu copies them into every tournament). Those rows write no
+#: Tournament-scoped models that may also hold rows without a tournament (``unscoped_rows``): the
+#: site's own rows that tournaments copy (mail templates, check-in points, document types, rule
+#: sets and others) and the contact page's questions to the site admins. Those rows write no
 #: entry; every row with a tournament is audited as usual.
 _UNSCOPED_ROWS: set[type[Model]] = set()
+#: Those of them whose row without a tournament may be given one later (``may_join_tournament``).
+_MAY_JOIN: set[type[Model]] = set()
 #: ``additional_data`` flag of a many-to-many entry that lists exactly the members changed.
 LINKS_EXACT = "links_exact"
 #: Keys the audit layer writes; markers and ``extra`` may not set them. ``source`` and
@@ -278,13 +284,16 @@ def _cache_tournament_id(sender, instance, **kwargs):
 
 
 def _refuse_tournament_move(sender, instance, raw=False, **kwargs):
-    """A row keeps its tournament for life, so its audit trail never splits."""
+    """A row keeps its tournament for life, so its audit trail never splits. A row that had none
+    may be given one only where its model allows it: nothing was logged about it before."""
     path = _SCOPES[sender]
     if raw or instance.pk is None or path == "self":
         return
     attname = sender._meta.get_field(path.split("__")[0]).attname
     stored = sender._base_manager.filter(pk=instance.pk).values_list(attname, path).first()
     if stored is None or stored[0] == getattr(instance, attname):
+        return
+    if stored[1] is None and sender in _MAY_JOIN:
         return
     if stored[1] != tournament_id_for(instance):
         raise AuditScopeError(f"{sender.__name__} {instance.pk} cannot move tournaments")
@@ -306,10 +315,15 @@ def audit_register(
     *,
     tournament: str,
     unscoped_rows: bool = False,
+    may_join_tournament: bool = False,
     mask_label_on_delete: bool = False,
     **auditlog_kwargs,
 ) -> None:
-    """``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
+    """``may_join_tournament``: a row without a tournament (``unscoped_rows``) may be moved into
+    one. A site row that tournaments copy must not be: a copy that forgets to make a new row would
+    take the site's own away.
+
+    ``mask_label_on_delete``: when a row is deleted, its entries (the delete's too) keep
     ``REDACTED`` in place of its ``str()``, for a label that is personal data while the row is
     shown to those who may read it. Whatever the site switch ``archive_deletes_data`` says: with
     it off, archiving deletes no such row, and an explicit delete must not leave the label
@@ -317,6 +331,8 @@ def audit_register(
     audit_scope(model, tournament=tournament)
     if unscoped_rows:
         _UNSCOPED_ROWS.add(model)
+    if may_join_tournament:
+        _MAY_JOIN.add(model)
     auditlog.register(model, **auditlog_kwargs)
     _log_exact_links(model)
     if mask_label_on_delete:
@@ -432,7 +448,8 @@ def _find_set_null(sender, instance, **kwargs):
         rows = field.model._base_manager.filter(**{field.name: instance})
         if hops:
             rows = rows.select_related("__".join(hops))  # tournament_id_for without queries
-        found += [(field, row) for row in rows]
+        unscoped = field.model in _UNSCOPED_ROWS
+        found += [(field, row) for row in rows if not (unscoped and _scope_is_missing(row))]
     instance._audit_set_null = found
 
 

@@ -6,15 +6,22 @@ import json
 import re
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from core.calendar.component import plan_calendar
+from core.mixins import staff_snapshot
 from core.models import Field, Person, TeamEvent, tournament_tz
+from core.team_events import service
+from core.team_events.writes import probe_items
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory, TeamFactory
 from interviews import schedule as sch
 from interviews.models import InterviewAssignment
 from interviews.tests.factories import InterviewFactory, interviewer_user
 from soccer.tests.factories import MatchFactory, MatchRefereeFactory, RefereeFactory
+from tests.helpers import event
 
 UTC = datetime.UTC
 
@@ -219,6 +226,119 @@ def test_the_plan_goes_around_matches_groups_teams_and_says_what_does_not_fit(wo
     ]
     assert plan.slots[0].name == "Interview: Team 1, Team 2"
     assert not TeamEvent.objects.exists()
+
+
+def publish(name):
+    item = TeamEvent.objects.get(name=name)
+    item.published_at = timezone.now()
+    item.save()
+
+
+@pytest.mark.django_db
+def test_the_check_before_saving_says_what_the_saved_items_clash_with(world):
+    """Slots dropped on each other and on what is there, one with nobody assigned, while a draft
+    and a published item are replaced: the check gives the warnings, in their order, that the
+    calendar gives for the items once they are saved."""
+    w = world
+    tournament, (one, two, three), room = w["tournament"], w["teams"], w["room"]
+    run(w, save=True, end=datetime.time(9, 30))  # Team 1 and Team 2, both replaced below
+    publish("Interview: Team 1")
+    late = TeamFactory(league=w["league"], name="Late")  # nobody interviews them
+    event(tournament, name="Setup", leagues=[w["league"]], scheduling="avoid", hour=9)
+    event(tournament, name="Photos", teams=[one, late], field=room, hour=9).staff_users.add(
+        w["interviewers"][0]
+    )
+    MatchFactory(
+        stage=StageFactory(league=w["league"]),
+        home_team=two,
+        away_team=three,
+        field=room,
+        scheduled_start=event(tournament, name="Note", scheduling="info", hour=9).ends_at,
+        duration=minutes(10),
+    )
+    rows = sch.slots_json(tournament, run(w, save=False, replace=True).slots)
+    day = tournament.start_date.isoformat()
+    for row, start in zip(rows, ("09:10", "09:05", "09:20", "09:10"), strict=True):
+        end = f"{start[:3]}{int(start[3:]) + 15}"
+        row["start"], row["end"] = f"{day}T{start}", f"{day}T{end}"
+
+    checked = sch.apply(tournament, [w["interview"]], json.dumps(rows), replace=True, save=False)
+
+    sch.apply(tournament, [w["interview"]], json.dumps(rows), replace=True, save=True)
+    for slot in checked:
+        saved = TeamEvent.objects.get(name=slot.name, status=TeamEvent.Status.SCHEDULED)
+        data, items = sch._form(slot)
+        assert slot.warnings == probe_items(tournament, data, items, exclude_pk=saved.pk)[0]
+    assert {warning.kind for slot in checked for warning in slot.warnings} == {
+        service.AVOID_BAND,
+        service.FIELD_EVENT,
+        service.FIELD_GAME,
+        service.STAFF_EVENT,
+        service.TEAM_EVENT,
+        service.TEAM_GAME,
+        service.TEAM_TRANSITION,
+    }
+
+
+@pytest.mark.django_db
+def test_slots_either_side_of_a_clock_change_clash_as_the_saved_items_do(world):
+    """02:00 becomes 03:00 in Berlin that night: 20 minutes from 01:50 last until 03:10."""
+    w = world
+    tournament = w["tournament"]
+    rows = sch.slots_json(tournament, run(w, save=False).slots)[:2]
+    tournament.timezone = "Europe/Berlin"
+    tournament.start_date = tournament.end_date = datetime.date(2027, 3, 28)
+    tournament.save()
+    for row, start, end in zip(rows, ("01:50", "03:00"), ("02:10", "03:20"), strict=True):
+        row["start"], row["end"] = f"2027-03-28T{start}", f"2027-03-28T{end}"
+
+    checked = sch.apply(tournament, [w["interview"]], json.dumps(rows), replace=False, save=False)
+
+    for slot in checked:
+        assert service.FIELD_EVENT in {warning.kind for warning in slot.warnings}
+
+
+@pytest.mark.django_db
+def test_a_preview_and_a_check_only_read_and_ask_as_much_for_24_slots_as_for_one(world, host):
+    """The world of 24 teams takes most of a second to build."""
+    w = world
+    tournament, chosen = w["tournament"], [w["interview"]]
+    for n in range(4, 25):
+        team = TeamFactory(league=w["league"], name=f"Team {n}")
+        for user in w["interviewers"]:
+            InterviewAssignment.objects.create(
+                interview=w["interview"], team=team, interviewer=user
+            )
+    run(w, save=True, end=datetime.time(15))
+    publish("Interview: Team 1")
+    staff = staff_snapshot(host, tournament)
+
+    def queries(end):
+        """How many statements the preview and the check of its slots send; none may write."""
+        with CaptureQueriesContext(connection) as preview:
+            plan = sch.preview(
+                tournament,
+                chosen,
+                [w["room"]],
+                [tournament.start_date],
+                datetime.time(9),
+                end,
+                replace=True,
+                calendar=lambda slots, without: plan_calendar(
+                    tournament, staff, [(s.start, s.end, s.room) for s in slots], without=without
+                ),
+            )
+        posted = json.dumps(sch.slots_json(tournament, plan.slots))
+        with CaptureQueriesContext(connection) as check:
+            sch.apply(tournament, chosen, posted, replace=True, save=False)
+        sent = [q["sql"] for q in (*preview, *check)]
+        assert not [sql for sql in sent if not sql.startswith("SELECT")]
+        return len(plan.slots), len(preview), len(check)
+
+    one, *alone = queries(datetime.time(9, 15))
+    many, *together = queries(datetime.time(15))
+    assert (one, many) == (1, 24)
+    assert together == alone
 
 
 # --- The page -------------------------------------------------------------------------

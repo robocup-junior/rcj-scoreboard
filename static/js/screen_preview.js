@@ -37,6 +37,7 @@
       results: value("results_per_location"),
       top: value("standings_top"),
       qr: flag("qr"),
+      lang: value("language"),
       size,
       orient,
       preview: "1",

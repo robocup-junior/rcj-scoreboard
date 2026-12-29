@@ -102,10 +102,10 @@ def _set_by_hand(row):
     return "Organizer override" if getattr(row, "overridden", False) else ""
 
 
-def tables(league):
+def tables(league, evaluation=None):
     """The staff's Rescue rankings: places set by hand are in, marked as in the soccer tables."""
     with translation.override("en"):  # the files are in English: ``incomplete`` is sentences
-        rows = compute_overall(league).rows
+        rows = compute_overall(league, evaluation).rows
     overall = place_overrides.apply(rows, place_overrides.overall_overrides(league))
     yield (
         None,

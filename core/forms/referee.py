@@ -204,7 +204,7 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
         add_regions_fields(self, self.instance.regions or [])
         if self.instance.experience_level is None:
             # Not set yet: show what the volunteer's ticked past tournaments suggest.
-            ticked = person.experience.count()
+            ticked = person.tournaments_worked
             suggested = suggested_level(ticked)
             if suggested is not None:
                 self.initial["experience_level"] = suggested

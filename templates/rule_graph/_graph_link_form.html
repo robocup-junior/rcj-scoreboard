@@ -7,7 +7,7 @@
   {% if notes %}<div class="alert alert-info" role="status"><ul class="mb-0">{% for p in notes %}<li>{{ p.message }}</li>{% endfor %}</ul></div>{% endif %}
   {% for f in fields %}{% include "rule_graph/_graph_field.html" %}{% endfor %}
   <div class="d-flex flex-wrap gap-2 mt-3">
-    <button type="submit" class="btn btn-primary" data-rg-apply>{% translate "Apply" context "button" %}</button>
+    <button type="submit" class="btn btn-primary" data-rg-apply>{% translate "Apply" context "changes" %}</button>
     <button type="button" class="btn btn-outline-secondary" data-rg-close>{% translate "Cancel" context "button" %}</button>
     <button type="button" class="btn btn-outline-danger ms-auto" data-rg-remove-link="{{ link.id }}">{% translate "Remove link" %}</button>
   </div>

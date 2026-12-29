@@ -1,8 +1,10 @@
-"""Accommodation (Shape 4): the confirmers' overview and decision page, the Blocks tab, the
-volunteer's request page and the proof files. The rules are in ``core.people.accommodation``."""
+"""Accommodation (Shape 4): the confirmers' overview and decision page, the Blocks tab and the
+proof files. The rules are in ``core.people.accommodation``; the volunteer asks on their page
+(``core.views.volunteer_sections``)."""
 
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect
@@ -11,15 +13,17 @@ from django.utils.translation import gettext_lazy, pgettext, pgettext_lazy
 from django.views import View
 from django.views.generic import TemplateView
 
+from core.concurrency import Stale, posted_token_matches, token_for
 from core.forms.accommodation import (
     AccommodationSettingsForm,
     ConfirmForm,
-    VolunteerAccommodationForm,
     block_formset,
     night_days,
 )
+from core.i18n.content import other_languages
 from core.ids import parse_pk
 from core.mail.models import MailTemplate
+from core.mail.volunteer_texts import address
 from core.mixins import (
     CapabilityRequiredMixin,
     LoginRequiredVisibleMixin,
@@ -42,22 +46,19 @@ from core.people.accommodation import (
     decline,
     has_proof,
     held,
-    may_ask,
     night_words,
     offered_nights,
-    prefilled_nights,
-    request_of,
+    open_requests,
     roles_label,
-    save_request,
     send_back,
     to_confirm,
     undo,
-    withdraw,
 )
 from core.people.accommodation_change import confirm_change, final_at
-from core.people.accommodation_models import AccommodationRequest, ProofFile
+from core.people.accommodation_decline import can_decline, decline_and_tell, declined_text
+from core.people.accommodation_models import ProofFile
+from core.people.accommodation_waiting_list import LISTABLE, waitlist
 from core.people.approval_models import Side
-from core.people.models import Person
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from core.web.ui import tab_items
@@ -70,6 +71,7 @@ STATE_PILLS = {
     State.CONFIRMED_LOCAL: ("warn", gettext_lazy("confirmed by the LOC")),
     State.CONFIRMED: ("ok", pgettext_lazy("bed request", "confirmed")),
     State.REWORK: ("warn", pgettext_lazy("bed request", "sent back")),
+    State.WAITLISTED: ("warn", pgettext_lazy("bed request", "on the waiting list")),
     State.DECLINED: ("danger", pgettext_lazy("bed request", "declined")),
 }
 PROVISIONAL_STATES = (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL)
@@ -150,9 +152,11 @@ class BedConfirmersGate(RoleRequiredMixin):
 
 
 class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
-    """``people/accommodation/``: the beds per night, the alerts and the requests; decline,
-    undo and the international side's "Confirm now" of a change post here, a confirmation on
-    the request's own page."""
+    """``people/accommodation/``: the beds per night, the alerts, the requests and the
+    waiting list for a bed (longest wait first); undo, the waiting list and the
+    international side's "Confirm now" of a change post here, a confirmation and a decline on the
+    request's own pages. A post about a request that changed since the page was loaded does nothing and
+    gets the page as it is now, saying who changed it."""
 
     template_name = "people/accommodation.html"
 
@@ -173,6 +177,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
             rows.append(
                 {
                     "request": request,
+                    "token": token_for(request),
                     "roles": roles_label(request.person),
                     "block": ledger.names.get(ledger.block_of[request.pk], ""),
                     "nights": night_words(nights),
@@ -192,22 +197,26 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
                     "can_confirm": not locked
                     and (
                         ledger.waits_for(request, side)
-                        or request.state in (State.REWORK, State.DECLINED)
+                        or request.state in (State.REWORK, State.DECLINED, State.WAITLISTED)
                     ),
                     "can_change": side == Side.LOCAL and request.state == State.CONFIRMED,
                     "can_confirm_change": changing and side == Side.INTERNATIONAL,
-                    "can_decline": not locked and request.state != State.DECLINED,
+                    "can_decline": can_decline(request, side),
+                    "can_waitlist": request.state in LISTABLE,
                     "can_undo": not locked
                     and request.state != State.ASKED
                     and not (side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL),
                 }
             )
+        listed = [row for row in rows if row["request"].state == State.WAITLISTED]
+        listed.sort(key=lambda row: row["at"])
         kwargs.update(
             tabs=_tabs(self, "overview"),
             ledger=ledger,
             night_rows=ledger.rows(),
             alerts=ledger.alerts(),
-            rows=rows,
+            rows=[row for row in rows if row["request"].state != State.WAITLISTED],
+            listed=listed,
             waiting=to_confirm(ledger, side),
             side=side,
             max_files=MAX_FILES,
@@ -218,20 +227,33 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
     def locked_post(self, request, *args, **kwargs):
         back = redirect(safe_next_url(request) or self.url("tournament:accommodation"))
         bed = (
-            AccommodationRequest.objects.filter(
-                person__tournament=self.tournament, pk=parse_pk(request.POST.get("request"))
-            )
+            open_requests(self.tournament)
+            .filter(pk=parse_pk(request.POST.get("request")))
             .select_related("person")
             .first()
         )
         if bed is None:
             messages.error(request, _("Pick a request."))
             return back
+        if not posted_token_matches(token_for(bed), request.POST):
+            return self.render_to_response(self.get_context_data(stale=Stale(bed)), status=409)
         name, action, side = bed.person.full_name, request.POST.get("action"), self.side
         try:
-            if action == "decline":
-                decline(bed, side=side, by=request.user)
-                messages.success(request, _("Declined %(name)s's bed.") % {"name": name})
+            if action == "waitlist":
+                if waitlist(bed, side=side, by=request.user):
+                    messages.success(
+                        request,
+                        _("Put %(name)s's request on the waiting list.") % {"name": name},
+                    )
+                else:
+                    messages.warning(
+                        request,
+                        _(
+                            "Put %(name)s's request on the waiting list, but the e-mail could not "
+                            "be sent."
+                        )
+                        % {"name": name},
+                    )
             elif action == "undo":
                 undo(bed, side=side)
                 messages.success(request, _("%(name)s's request is open again.") % {"name": name})
@@ -257,19 +279,108 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         return back
 
 
-class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
-    """``people/<pk>/accommodation/``: one request with its proof, and the decision on it."""
+def _all_nights(bed) -> set:
+    """Every night ``bed`` names, asked or given: offered even if the days changed since."""
+    return {*bed.nights, *current_nights(bed)}
 
-    template_name = "people/accommodation_confirm.html"
+
+class _OneBedView(TournamentLockedPostMixin, BedConfirmersGate, TemplateView):
+    """A page about the request of the volunteer ``pk``."""
 
     def bed(self):
         return (
-            AccommodationRequest.objects.filter(
-                person__tournament=self.tournament, person__pk=self.kwargs["pk"]
-            )
+            open_requests(self.tournament)
+            .filter(person__pk=self.kwargs["pk"])
             .select_related("person")
             .first()
         )
+
+    def _none(self):
+        messages.info(self.request, _("This volunteer has not asked for a bed."))
+        return redirect(self.url("tournament:accommodation"))
+
+
+class AccommodationDeclineView(_OneBedView):
+    """``people/<pk>/accommodation/decline/``: the e-mail that tells the volunteer, for whoever
+    declines to edit. POST ``action=send`` declines the bed and sends it, ``action=skip`` declines
+    without it. Opening the page decides nothing."""
+
+    template_name = "people/accommodation_decline.html"
+
+    def _back(self):
+        return safe_next_url(self.request) or self.url("tournament:accommodation")
+
+    def _refused(self, bed):
+        messages.error(
+            self.request,
+            _("You cannot decline %(name)s's bed now.") % {"name": bed.person.full_name},
+        )
+        return redirect(self._back())
+
+    def _editor(self, bed, typed=None, *, stale=None):
+        """``typed``: the posted subject and text, to keep; default: the saved text."""
+        language, *text = declined_text(bed)
+        subject, body = typed or text
+        shown = dict(settings.LANGUAGES)[language] if other_languages(self.tournament) else ""
+        context = self.get_context_data(
+            bed=bed,
+            nights=night_words(bed.nights, long=True),
+            pill=STATE_PILLS[bed.state],
+            token=token_for(bed),
+            to=address(bed.person),
+            language=language,
+            language_name=shown,
+            subject=subject,
+            body=body,
+            back=self._back(),
+            stale=stale,
+        )
+        return self.render_to_response(context, status=409 if stale else 200)
+
+    def get(self, request, *args, **kwargs):
+        bed = self.bed()
+        if bed is None:
+            return self._none()
+        return self._editor(bed) if can_decline(bed, self.side) else self._refused(bed)
+
+    def locked_post(self, request, *args, **kwargs):
+        bed = self.bed()
+        if bed is None:
+            return self._none()
+        subject = " ".join(request.POST.get("subject", "").split())
+        body = request.POST.get("body", "").strip()
+        if not posted_token_matches(token_for(bed), request.POST):
+            return self._editor(bed, (subject, body), stale=Stale(bed))
+        if not can_decline(bed, self.side):
+            return self._refused(bed)
+        name, action = bed.person.full_name, request.POST.get("action")
+        if action == "skip":
+            decline(bed, side=self.side, by=request.user)
+            messages.success(
+                request, _("Declined %(name)s's bed. No e-mail went out.") % {"name": name}
+            )
+        elif action != "send":
+            messages.error(request, _("Choose whether the e-mail goes out."))
+            return self._editor(bed, (subject, body))
+        elif not subject or not body:
+            messages.error(request, _("The e-mail needs a subject and a text."))
+            return self._editor(bed, (subject, body))
+        elif decline_and_tell(bed, side=self.side, by=request.user, subject=subject, html=body):
+            messages.success(
+                request, _("Declined %(name)s's bed and sent the e-mail.") % {"name": name}
+            )
+        else:
+            messages.warning(
+                request,
+                _("Declined %(name)s's bed, but the e-mail could not be sent.") % {"name": name},
+            )
+        return redirect(self._back())
+
+
+class AccommodationConfirmView(_OneBedView):
+    """``people/<pk>/accommodation/``: one request with its proof, and the decision on it."""
+
+    template_name = "people/accommodation_confirm.html"
 
     def get(self, request, *args, **kwargs):
         bed = self.bed()
@@ -279,13 +390,10 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         form = ConfirmForm(
             tournament=self.tournament,
             blocks=ledger.blocks,
+            asked=_all_nights(bed),
             initial={"nights": current_nights(bed), "block": str(ledger.block_of[bed.pk] or "")},
         )
         return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
-
-    def _none(self):
-        messages.info(self.request, _("This volunteer has not asked for a bed."))
-        return redirect(self.url("tournament:accommodation"))
 
     def get_context_data(self, *, bed, ledger, ask=(), **kwargs):
         block_id = ledger.block_of[bed.pk]
@@ -364,7 +472,12 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
         if bed is None:
             return self._none()
         ledger = Ledger(self.tournament)
-        form = ConfirmForm(request.POST, tournament=self.tournament, blocks=ledger.blocks)
+        form = ConfirmForm(
+            request.POST,
+            tournament=self.tournament,
+            blocks=ledger.blocks,
+            asked=_all_nights(bed),
+        )
         if not form.is_valid():
             return self.render_to_response(self.get_context_data(bed=bed, ledger=ledger, form=form))
         data, name, side = form.cleaned_data, bed.person.full_name, self.side
@@ -402,7 +515,9 @@ class AccommodationConfirmView(TournamentLockedPostMixin, BedConfirmersGate, Tem
             # Nothing is saved: the same decision again, with the beds over to say yes to.
             post = request.POST.copy()
             post["override"] = exc.text
-            form = ConfirmForm(post, tournament=self.tournament, blocks=ledger.blocks)
+            form = ConfirmForm(
+                post, tournament=self.tournament, blocks=ledger.blocks, asked=_all_nights(bed)
+            )
             form.is_valid()
             context = self.get_context_data(bed=bed, ledger=ledger, form=form, ask=exc.lines)
             return self.render_to_response(context)
@@ -486,8 +601,12 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
             tabs=_tabs(self, "blocks"),
             nights=nights,
             offered=night_words([night.key for night in nights], long=True),
-            night_labels={night.key: night.label for night in nights},
-            rules_url=self.url("tournament:applications_rules"),
+            night_labels={
+                night.key: night.label
+                for form in (kwargs["settings_form"], *kwargs["formset"])
+                for night in form.nights
+            },
+            rules_url=self.url("tournament:applications_form") + "#form-settings",
             mail_url=self.url("tournament:mail_template_edit", pk=text.pk)
             if text
             else self.url("tournament:mail_template_list"),
@@ -513,108 +632,6 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
         formset.save_blocks(tournament)
         messages.success(request, _("Saved the accommodation."))
         return redirect(self.url("tournament:accommodation_blocks"))
-
-
-class VolunteerAccommodationView(
-    TournamentLockedPostMixin, LoginRequiredVisibleMixin, TemplateView
-):
-    """``volunteer/accommodation/``: the signed-in volunteer's request for a bed and their proof
-    of travel. Someone who may not ask sees why."""
-
-    template_name = "people/volunteer_accommodation.html"
-
-    def person(self) -> Person | None:
-        return (
-            self.tournament.people.filter(user=self.request.user)
-            .select_related("tournament")
-            .first()
-        )
-
-    def get_context_data(self, *, person, form=None, **kwargs):
-        bed = request_of(person) if person else None
-        if form is None and may_ask(person):
-            initial = {"need_bed": bed is not None, "nights": prefilled_nights(person)}
-            if bed is not None:
-                initial.update(
-                    nights=bed.nights,
-                    note=bed.note,
-                    arrival_at=bed.arrival_at,
-                    departure_at=bed.departure_at,
-                    proof_link=bed.proof_link,
-                    proof_note=bed.proof_note,
-                )
-            form = VolunteerAccommodationForm(
-                tournament=self.tournament, request=bed, initial=initial
-            )
-        pill = STATE_PILLS[bed.state] if bed else None
-        if bed and bed.state in PROVISIONAL_STATES:
-            pill = ("warn", pgettext("bed request", "pending confirmation"))
-        kwargs.update(
-            person=person,
-            bed=bed,
-            form=form,
-            days=night_days(form["nights"]) if form else [],
-            files=list(bed.files.all()) if bed else [],
-            proof=bool(bed) and has_proof(bed),
-            pill=pill,
-            # While a change waits, confirmed_nights still holds the last final stay.
-            confirmed=night_words(bed.confirmed_nights, long=True)
-            if bed and bed.state == State.CONFIRMED and bed.confirmed_nights != bed.nights
-            else "",
-            asked=night_words(bed.nights, long=True) if bed else "",
-            approved=person is not None and person.status == Person.Status.APPROVED,
-        )
-        return super().get_context_data(**kwargs)
-
-    def get(self, request, *args, **kwargs):
-        return self.render_to_response(self.get_context_data(person=self.person()))
-
-    def locked_post(self, request, *args, **kwargs):
-        person = self.person()
-        back = redirect(self.url("tournament:volunteer_accommodation"))
-        if not may_ask(person):
-            messages.error(request, _("You cannot ask for a bed at this tournament."))
-            return back
-        # Read the stored files under the tournament lock so two uploads cannot use one slot.
-        bed = request_of(person)
-        form = VolunteerAccommodationForm(
-            request.POST, request.FILES, tournament=self.tournament, request=bed
-        )
-        if not form.is_valid():
-            return self.render_to_response(self.get_context_data(person=person, form=form))
-        data = form.cleaned_data
-        if not data["need_bed"]:
-            if withdraw(person):
-                messages.success(
-                    request, _("You need no bed: your request and its proof are deleted.")
-                )
-            else:
-                messages.info(request, _('Nothing saved. Tick "I need a bed" to ask for one.'))
-            return back
-        bed, reopened = save_request(
-            person,
-            nights=data["nights"],
-            note=data["note"],
-            arrival_at=data["arrival_at"],
-            departure_at=data["departure_at"],
-            proof_link=data["proof_link"],
-            proof_note=data["proof_note"],
-            uploads=data["files"],
-            remove=data["remove"],
-        )
-        messages.success(
-            request,
-            _("Saved. It goes to the organizers again.") if reopened else _("Saved your request."),
-        )
-        if not has_proof(bed):
-            messages.warning(
-                request,
-                _(
-                    "Your proof of travel is missing. The organizers see this when they confirm "
-                    "your bed."
-                ),
-            )
-        return back
 
 
 class AccommodationFileView(LoginRequiredVisibleMixin, View):

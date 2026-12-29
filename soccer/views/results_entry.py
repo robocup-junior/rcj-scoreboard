@@ -8,8 +8,10 @@ from itertools import groupby
 from operator import attrgetter
 from urllib.parse import urlencode
 
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.template.context_processors import csrf
+from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.generic import View
@@ -380,4 +382,8 @@ class MatchEntryRowView(MatchMixin, CapabilityRequiredMixin, View):
             match.row_state = "readonly"
             match.status_display = _("Archived · read-only")
         context = self.get_context_data(m=match, display_tz=tz, refapp_prefix="popup-refapp-")
-        return render(request, "soccer/_match_entry_popup.html", context)
+        # Of the context processors the row needs only the CSRF token of its forms; the others
+        # would load the whole page shell.
+        return HttpResponse(
+            render_to_string("soccer/_match_entry_popup.html", {**context, **csrf(request)})
+        )

@@ -1,4 +1,4 @@
-"""The tournament's own privacy notice on Volunteer applications, Settings."""
+"""The tournament's own privacy notice on Volunteer applications, Form."""
 
 from django import forms
 from django.utils.translation import gettext_lazy as _

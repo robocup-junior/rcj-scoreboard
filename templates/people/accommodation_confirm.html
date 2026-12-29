@@ -14,9 +14,7 @@
 {% if waits %}<p class="small mb-1">{% timezone tournament.timezone %}{% if final_at %}{% blocktranslate trimmed with who=waits when=final_at|date:when_format %}It waits for {{ who }}, and is final on its own on {{ when }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with who=waits %}It waits for {{ who }}.{% endblocktranslate %}{% endif %}{% endtimezone %}</p>{% endif %}
 {% if astray %}<div class="alert alert-warning small" role="alert" id="accommodation-astray">{% blocktranslate asvar and_word %} and {% endblocktranslate %}{% blocktranslate trimmed with name=bed.person.full_name block=astray.0 blocks=astray.1|join:and_word %}{{ name }}'s bed is in {{ block }}, but their roles now name {{ blocks }}.{% endblocktranslate %} {% if local %}{% translate 'Keep it, or move the bed with "Approve with changes".' %}{% else %}{% translate "The LOC checks it: the beds are theirs to allocate." %}{% endif %}</div>{% endif %}
 {% if frozen %}<p class="small text-muted">{% translate "The block is kept with the confirmation; a role change does not move this bed." %}</p>{% endif %}
-{% timezone tournament.timezone %}
-{% if bed.arrival_at or bed.departure_at %}<p class="small mb-1">{% if bed.arrival_at %}{% blocktranslate trimmed with when=bed.arrival_at|date:when_format %}Arrives {{ when }}.{% endblocktranslate %} {% endif %}{% if bed.departure_at %}{% blocktranslate trimmed with when=bed.departure_at|date:when_format %}Leaves {{ when }}.{% endblocktranslate %}{% endif %}</p>{% endif %}
-{% endtimezone %}
+<p class="small mb-1">{% include "people/_travel_answer.html" with person=bed.person %}</p>
 {% if bed.note %}<p class="small mb-2">{% blocktranslate trimmed with note=bed.note %}Note from the volunteer: {{ note }}{% endblocktranslate %}</p>{% endif %}
 
 {% card title=_("Proof of travel") id="accommodation-proof" %}

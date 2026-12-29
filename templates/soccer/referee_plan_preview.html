@@ -24,7 +24,7 @@
       {% translate "D j M H:i T" context "date format" as when_format %}
       <div class="table-responsive">
       <table class="table table-sm align-middle" aria-label="{% translate "Proposed changes" %}">
-        <thead><tr><th scope="col">{% translate "Apply" context "button" %}</th><th scope="col">{% translate "Match" %}</th><th scope="col">{% translate "Importance" %}</th><th scope="col">{% translate "Now" %}</th><th scope="col">{% translate "Proposed" %}</th></tr></thead>
+        <thead><tr><th scope="col">{% translate "Apply" context "changes" %}</th><th scope="col">{% translate "Match" %}</th><th scope="col">{% translate "Importance" %}</th><th scope="col">{% translate "Now" %}</th><th scope="col">{% translate "Proposed" %}</th></tr></thead>
         <tbody>
           {% for pk, row in changes %}
             <tr>

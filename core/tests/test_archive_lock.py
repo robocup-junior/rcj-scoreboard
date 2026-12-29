@@ -62,6 +62,8 @@ pytestmark = pytest.mark.django_db
 
 READ_ONLY = frozenset(
     {
+        "tournament:contact",  # redirects to the contact page
+        "tournament:volunteer_ask",
         "tournament:registration_export",
         "tournament:qualifications",
         "tournament:onsite_catering",  # the caterer's counts
@@ -108,6 +110,7 @@ READ_ONLY = frozenset(
         "tournament:mail_enquiries",
         "tournament:volunteer_checklist",
         "tournament:accommodation_file",
+        "tournament:visa_letter_file",
         "tournament:mail_detail",
         "tournament:notification_log",
         "tournament:notification_lookup",
@@ -147,10 +150,13 @@ READ_ONLY = frozenset(
         "tournament:applications_approved",
         "tournament:applications_declined",
         "tournament:applications_held",
+        "tournament:applications_waitlist",
         "tournament:applications_drafts",
         "tournament:applications_mail",
         "tournament:applications_mail_detail",
         "tournament:applications_settings",
+        "tournament:applications_form",
+        "tournament:applications_form_preview",
         "tournament:join_links",
         "tournament:join_link_new",
         "tournament:join_link_edit",
@@ -193,9 +199,11 @@ READ_ONLY = frozenset(
 LOCKED = frozenset(
     {
         "tournament:registration",
+        "tournament:visa_letters",
         "tournament:accommodation",
         "tournament:accommodation_blocks",
         "tournament:accommodation_confirm",
+        "tournament:accommodation_decline",
         "tournament:volunteer_accommodation",
         "tournament:screen_ready_public",
         "tournament:screen_create",
@@ -210,10 +218,8 @@ LOCKED = frozenset(
         "tournament:volunteer_retract",
         "tournament:onsite",  # check-ins and vouchers on the desk
         "tournament:onsite_points",
-        "tournament:volunteer_ask",
         "tournament:applications_notice",
         "tournament:applications_notice_mail",
-        "tournament:contact",
         "tournament:mail_enquiry_detail",
         "tournament:mail_enquiry_mailbox",
         "portal:calendar",
@@ -282,6 +288,8 @@ LOCKED = frozenset(
         "tournament:application_comment",
         "tournament:application_rejection",
         "tournament:applications_rules",
+        "tournament:applications_form_settings",
+        "tournament:applications_form_text",
         "tournament:applications_response_times",
         "tournament:applications_groups",
         "tournament:applications_remind_drafts",
@@ -432,9 +440,6 @@ LOCKED = frozenset(
         "tournament:qualification_create",
         "tournament:qualification_edit",
         "tournament:qualification_delete",
-        "tournament:past_event_create",
-        "tournament:past_event_edit",
-        "tournament:past_event_delete",
         "tournament:calendar_paint",
         "tournament:calendar_move",
         "tournament:calendar_swap",
@@ -524,14 +529,26 @@ ROOT = {
     "accounts:login": R_NONE,
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
+    "core:apply_sent": R_NONE,
+    "core:apply_confirm": R_JOIN,  # posts to the volunteer form or the join page
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
+    # An archived tournament is not among the choices, and writing to one takes its lock
+    # (core/enquiries/tests).
+    "core:profile": R_NONE,  # your account's answers; an application keeps its own
+    "core:contact": R_NONE,
+    "core:question_list": R_NONE,
+    "core:question_detail": R_NONE,
     "core:shortlink_list": R_NONE,
     "core:shortlink_create": R_NONE,  # site-wide short links, not tournament rows
     "core:shortlink_edit": R_NONE,
     "core:shortlink_delete": R_NONE,
     "core:shortlink_qr": R_NONE,
+    "core:past_tournament_list": R_NONE,  # the site list, not tournament rows
+    "core:past_tournament_create": R_NONE,
+    "core:past_tournament_edit": R_NONE,
+    "core:past_tournament_delete": R_NONE,
     "documents:types": R_NONE,  # the site template library, not tournament rows
     "documents:types_export": R_NONE,
     "documents:type_edit": R_NONE,
@@ -585,7 +602,8 @@ ROOT = {
     "core:notify_manage": R_PRIVACY,
     "core:notify_confirm": R_PRIVACY,
     "core:notify_follow": R_PRIVACY,
-    "core:join": R_NONE,  # the code entry form; writes nothing
+    "core:volunteer_list": R_NONE,  # the list and the code entry form; writes nothing
+    "core:join": R_NONE,  # redirects to it
     "core:join_code": R_JOIN,
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row
     "core:organizer_request_list": R_NONE,
@@ -732,8 +750,20 @@ def _international_approver(world) -> Client:
     return client
 
 
+def _international_host(world) -> Client:
+    """The visa letters page's writer: an organizer of an international tournament."""
+    with unlogged_writes("test data: visa letters are only in an international tournament"):
+        Tournament.objects.filter(pk=world.tournament.pk).update(
+            approval_mode=ApprovalMode.INTERNATIONAL
+        )
+    return new_client("host", world)
+
+
 # Routes no world caller may write to, with the writer the sanity checks use instead.
-OWN_WRITERS = {"tournament:registration": _international_approver}
+OWN_WRITERS = {
+    "tournament:registration": _international_approver,
+    "tournament:visa_letters": _international_host,
+}
 
 
 def writer_for(route, method: str, sport, world) -> str:

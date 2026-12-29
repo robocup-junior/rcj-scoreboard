@@ -10,14 +10,17 @@ a decision is made: it records the move and, when the move accepts, finishes the
 Regular mode: one approval accepts.
 International mode: an approval holds the application, with the roles its approver picked,
 until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
-out into that approval and its roles (:func:`expire_holds`). An application nobody approved
-never runs out. A veto rejects it until the side that vetoed lifts it.
+out into that approval and its roles (:func:`expire_holds`). A hold is about the application as
+it was approved: once the volunteer changes it, it waits for a new decision
+(:func:`end_changed_hold`). An application nobody approved never runs out. A veto rejects it
+until the side that vetoed lifts it; one that was on the waiting list then has its place there
+again (:func:`waitlist_steps`).
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -66,11 +69,13 @@ def _link(link) -> list:
 def _sent(person) -> dict:
     """What ``person`` sent, JSON-safe: every part a re-send rewrites
     (``core.people.applications.record_application``; a held one keeps when they applied), their
-    request to retract it, and the join link as an organizer may edit it (:func:`_link`). Reads
-    their days, custom qualification values, review offers and the link's roles, which the
-    lists prefetch."""
-    from core.people.applications import DETAILS  # it imports this module
+    request for a bed, their request to retract the application, and the join link as an organizer
+    may edit it (:func:`_link`). Reads their bed request, days, custom qualification values,
+    review offers and the link's roles, which the lists prefetch."""
+    from core.people.accommodation import request_of  # both import this module
+    from core.people.applications import DETAILS
 
+    bed = request_of(person)
     return {
         **snapshot(person),
         "name": [person.first_name, person.last_name],
@@ -78,6 +83,7 @@ def _sent(person) -> dict:
         "referee": person.referee_answers or {},
         "join_link": _link(person.join_link),
         "retraction": str(person.retraction_requested_at or ""),
+        "bed": [bed.nights, bed.note] if bed else None,
         "days": sorted(
             [row.starts_at.isoformat(), row.ends_at.isoformat()]
             for row in person.availability.all()
@@ -101,12 +107,15 @@ def _digest(person) -> str:
 def seen_state(person, mode) -> str:
     """What a decide form shows of ``person``'s application, as the ``seen`` token it posts: the
     approval mode, the state (status, sides and the hold's end, which tells two holds apart),
-    when they applied, and a keyed digest of what they sent (:func:`_sent`). The decide view
+    the last decision (which tells an application put back to Waiting from one that never left
+    it), when they applied, and a keyed digest of what they sent (:func:`_sent`). The decide view
     refuses a decision whose token no longer matches: it would take a step the decider never
     saw, such as confirming a hold started while their dialog was open, or decide an
     application sent again since, with other wishes or through another join link, one whose
-    join link was edited since or one its applicant asked to retract."""
+    join link was edited since or one its applicant asked to retract. Reads their decisions,
+    which the lists prefetch."""
     status, held, vetoed, until = _state(person)
+    last = max((step.pk for step in person.application_decisions.all()), default="")
     return "|".join(
         (
             mode,
@@ -114,6 +123,7 @@ def seen_state(person, mode) -> str:
             held,
             vetoed,
             until.isoformat() if until else "",
+            str(last),
             person.applied_at.isoformat() if person.applied_at else "",
             _digest(person),
         )
@@ -126,13 +136,15 @@ STEP_NAMES = {
     A.CONFIRM: "confirm",
     A.VETO: "decline",
     A.LIFT_VETO: "lift",
+    A.WAITLIST: "waitlist",
+    A.UNLIST: "unlist",
 }
 
 
 def step_name(move) -> str:
     """The ``decision`` a button posts for the step ``move`` takes: ``approve`` when an approval
-    accepts, ``hold`` when it starts a hold, ``confirm``, ``decline`` or ``lift``. The decide
-    view refuses a decision whose button named another step than the one it would take now."""
+    accepts, ``hold`` when it starts a hold, ``confirm``, ``decline``, ``lift``, ``waitlist`` or
+    ``unlist``. The decide view refuses a decision whose button named another step than the one it would take now."""
     if move.action == A.APPROVE:
         return "hold" if move.status == S.HELD else "approve"
     return STEP_NAMES[move.action]
@@ -230,7 +242,7 @@ def plan(
 
     # The next hold check accepts these roles. A late confirmation must not replace them.
     if (
-        action in (A.APPROVE, A.VETO)
+        action in (A.APPROVE, A.VETO, A.WAITLIST)
         and status == S.HELD
         and person.hold_until is not None
         and now >= person.hold_until
@@ -240,7 +252,7 @@ def plan(
         raise Refused(_("The hold has run out. The next hold check will accept the application."))
 
     if action == A.APPROVE:
-        if status == S.APPLIED:
+        if status in (S.APPLIED, S.WAITLISTED):
             if not international:
                 return to(S.APPROVED)
             side = _pick(sides)
@@ -258,10 +270,21 @@ def plan(
         return to(S.APPROVED, side=side, step=A.CONFIRM)
 
     if action == A.VETO:
-        if status not in (S.APPLIED, S.HELD):
+        if status not in (S.APPLIED, S.HELD, S.WAITLISTED):
             raise Refused(DECIDED)
         side = _pick((sides - {held}) or sides) if international else ""
         return to(S.DECLINED, held, side, side=side)
+
+    if action == A.WAITLIST:
+        if status not in (S.APPLIED, S.HELD):
+            raise Refused(DECIDED)
+        # A hold ends here: from the list, an approval starts a new one.
+        return to(S.WAITLISTED, side=_pick((sides - {held}) or sides) if international else "")
+
+    if action == A.UNLIST:
+        if status != S.WAITLISTED:
+            raise Refused(_("Only an application on the waiting list can be put back to Waiting."))
+        return to(S.APPLIED, side=_pick(sides) if international else "")
 
     if action == A.LIFT_VETO:
         if status != S.DECLINED:
@@ -275,6 +298,17 @@ def plan(
     raise Refused(_("Unknown decision."))
 
 
+def waitlist_steps(people) -> dict[int, ApplicationDecision]:
+    """``{person id: step}`` for those of ``people`` whose application was on the waiting list
+    when it was vetoed: their last step before the veto (and any earlier veto and lift), which
+    put it there. Lifting the veto gives them that place again."""
+    steps = ApplicationDecision.objects.filter(person__in=people).exclude(
+        action__in=(A.VETO, A.LIFT_VETO)
+    )
+    last = {step.person_id: step for step in steps.order_by("created_at", "id")}
+    return {pk: step for pk, step in last.items() if step.action == A.WAITLIST}
+
+
 def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDecision:
     """Save ``move`` on ``person`` and log it, returning the log row. ``roles``: those an
     approval that starts a hold gives if it runs out (:func:`expire_holds`).
@@ -283,7 +317,9 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
     was planned from, someone else decided it in the meantime: the move is :class:`Refused` and
     nothing is written, so of two people deciding at once only one succeeds. The status goes
     through :func:`core.people.service.set_status` (reviewer rows follow; leaving Declined
-    cancels the open rejection notice). A veto leaves its row as a pending rejection notice.
+    cancels the open rejection notice). A veto leaves its row as a pending rejection notice. A
+    lifted veto puts back on the waiting list who was there, with who put them there and when
+    (:func:`waitlist_steps`); who lifted it is in the log.
     """
     with transaction.atomic():
         # No key update: a send under the notice lock inserts mail naming the person, and its
@@ -291,13 +327,20 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
         current = Person.objects.select_for_update(no_key=True).get(pk=person.pk)
         if _state(current) != move.was:
             raise Refused(STALE)
+        by, since = actor, None
+        if move.action == A.LIFT_VETO and move.status == S.APPLIED:
+            listed = waitlist_steps([person]).get(person.pk)
+            if listed:
+                move = replace(move, status=S.WAITLISTED)
+                by, since = listed.actor, listed.created_at
         set_status(
             person,
             move.status,
-            by=actor,
+            by=by,
             held_side=move.held_side,
             vetoed_side=move.vetoed_side,
             hold_until=move.hold_until,
+            decided_at=since,
         )
         return ApplicationDecision.objects.create(
             person=person,
@@ -308,6 +351,16 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
             roles=[role.pk for role in roles],
             notice_state=(ApplicationDecision.NoticeState.PENDING if move.action == A.VETO else ""),
         )
+
+
+def end_changed_hold(person) -> bool:
+    """``person`` changed their application: if it is Held, the approval was of what they had
+    sent before, so it is Waiting again and the next approval starts a new hold. Logged with no
+    actor. Returns whether a hold ended. The caller holds the tournament lock."""
+    if person.status != S.HELD:
+        return False
+    record(person, Move(S.APPLIED, "", "", None, "", A.CHANGED, _state(person)), actor=None)
+    return True
 
 
 @dataclass(frozen=True)

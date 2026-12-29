@@ -1,6 +1,6 @@
 """Volunteer profile + the two host-configurable setup tables.
 
-``VolunteerForm`` carries proxy fields the model has no column for: ticked experience,
+``VolunteerForm`` carries proxy fields the model has no column for:
 assigned roles (built-in and custom, addressed by token), the days and times they can help, an
 opt-in login account and how many of each document they can review (``documents.review_offers``).
 The view pins ``tournament`` and calls :meth:`VolunteerForm.sync_related` after save,
@@ -14,18 +14,24 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext, pgettext_lazy
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
-from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
+from core.forms.dietary import (
+    DIETARY_FIELDS,
+    clean_dietary,
+    dietary_fields,
+    dietary_section_present,
+    fill_dietary_text,
+)
+from core.forms.past_tournaments import PastTournamentsField
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.roles import (
     RoleDescriptionForm,  # noqa: F401
     RoleRulesForm,  # noqa: F401
-    VolunteerEventForm,  # noqa: F401
     VolunteerRoleCreateForm,  # noqa: F401
     VolunteerRoleForm,  # noqa: F401
     _TournamentPinnedForm,
 )
 from core.forms.spoken import SpokenLanguagesField
-from core.models import League, Person, VolunteerEvent
+from core.models import League, Person
 from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
 from core.people.availability import availability_problems, save_days, uncovered_assignments
@@ -70,12 +76,9 @@ class VolunteerForm(
             "volunteers help with one."
         ),
     )
-    experience = forms.ModelMultipleChoiceField(
-        queryset=VolunteerEvent.objects.none(),
-        widget=PickList(noun=pgettext_lazy("after a number", "past tournaments selected")),
-        required=False,
-        label=_("RoboCup experience"),
-        help_text=_("Tick every past tournament this volunteer worked at."),
+    past_tournaments = PastTournamentsField(
+        label=_("RoboCup tournaments they have been to"),
+        help_text=_("Volunteer and Organizer / committee count as experience."),
     )
     languages = SpokenLanguagesField(
         required=False,
@@ -134,12 +137,15 @@ class VolunteerForm(
             "email",
             "gender",
             "age",
+            "region",
             "country",
             "english_proficiency",
             "tshirt_size",
             "languages",
+            "past_tournaments",
             "dietary",
             "dietary_note",
+            "other_limitations",
             "notes",
             "preferences",
         ]
@@ -160,6 +166,7 @@ class VolunteerForm(
             "notes": forms.Textarea(attrs={"rows": 3}),
             "preferences": forms.Textarea(attrs={"rows": 3}),
             "gender": PickList(single=True, label=_("Gender")),
+            "region": PickList(single=True, rows=8, label=_("Region")),
             "country": PickList(single=True, rows=8, label=_("Country")),
             "english_proficiency": PickList(single=True, label=_("English proficiency")),
             "tshirt_size": PickList(single=True, label=_("T-shirt size")),
@@ -209,7 +216,7 @@ class VolunteerForm(
             # stored size (the size list shows that one ticked), never as a blank one.
             self.data = self.data.copy()
             self.data[size] = self.instance.tshirt_size
-        for name in ("gender", "country", "english_proficiency", "tshirt_size"):
+        for name in ("gender", "region", "country", "english_proficiency", "tshirt_size"):
             if name not in self.fields:
                 continue
             # An empty single pick names its none row, never Django's "---------".
@@ -220,11 +227,11 @@ class VolunteerForm(
         # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
         if tournament.asks_dietary and dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=False))
+            fill_dietary_text(self)
         else:
             for name in DIETARY_FIELDS:
                 del self.fields[name]
         self.fields["languages"].offer_stored(self.instance.languages)
-        self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)
         self.fields[DAYS_FIELD].label = _("Days they can help")
@@ -264,7 +271,6 @@ class VolunteerForm(
             if posted:
                 self.shown_roles = sorted(self._shown)
             initial = {
-                "experience": list(volunteer.experience.values_list("pk", flat=True)),
                 "assigned_roles": sorted(held),
                 "link_account": volunteer.user_id is not None,
             }
@@ -329,6 +335,7 @@ class VolunteerForm(
 
     def clean(self):
         cleaned = super().clean()
+        clean_dietary(self, cleaned)
 
         # Field-level twins of the partial unique constraints, which would otherwise
         # surface as non-field errors.
@@ -540,7 +547,6 @@ class VolunteerForm(
         Returns the staff role keys newly granted (``core.people.role_tokens.assign_roles``).
         """
         data = self.cleaned_data
-        volunteer.experience.set(data["experience"])
         save_days(volunteer, self.availability_picks(), days=self.availability_changed_days())
         referee = getattr(volunteer, "referee", None)
         if referee is not None:

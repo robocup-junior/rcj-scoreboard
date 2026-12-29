@@ -40,6 +40,9 @@ def not_shown(request) -> Http404:
 #: The 403 page's sentence for each role a view asks for: ``RoleRequiredMixin.required_role``, or
 #: what a view gives ``role_denied_message``.
 _DENIED = {
+    "the organizers": gettext_lazy(
+        "This page is only for the organizers of %(tournament)s, its region admins and site admins."
+    ),
     "organizers": gettext_lazy(
         "This page is only for organizers of %(tournament)s, its region admins and site admins."
     ),

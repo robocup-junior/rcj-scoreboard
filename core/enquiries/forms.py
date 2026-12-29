@@ -1,21 +1,25 @@
-"""The forms of enquiries: asking (the public contact form, a volunteer's question), answering
-and sorting (staff), and choosing the tournament's mailbox (organizers)."""
+"""The forms of enquiries: asking (the contact page), answering and sorting (staff), handing a
+question to a tournament (site admins), and choosing the tournament's mailbox (organizers)."""
 
 from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from django.utils.translation import gettext, pgettext, pgettext_lazy
+from django.utils.translation import gettext, pgettext
 from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.enquiries.access import assignment_scopes
 from core.enquiries.mailboxes import accounts_for
 from core.enquiries.models import Enquiry, EnquiryMailbox
-from core.models import League
+from core.enquiries.questions import TOPICS
+from core.models import League, Tournament
 from core.web.widgets import PickList
 
 #: The longest text a form takes. An e-mail may be longer (``service.MAX_BODY``).
 MESSAGE_MAX = 5000
+#: What the contact page posts for "None / other". No slug has a "/", and an empty value would
+#: read like no choice at all.
+NO_TOURNAMENT = "none/other"
 
 
 def _message_field(label: str, help_text: str = "", rows: int = 6) -> forms.CharField:
@@ -41,32 +45,37 @@ def _league_needs_sport(form) -> None:
     if data.get("category") != Enquiry.Category.LEAGUE:
         data["sport"] = ""
     elif not data.get("sport"):
-        form.add_error("sport", gettext("Choose the league."))
+        form.add_error("sport", _("Choose the league."))
 
 
 class ContactForm(forms.Form):
-    """The public contact form. ``website`` is a trap for programs that fill every field: people
-    do not see it, and a message that fills it is dropped."""
+    """The contact page's form. ``tournaments`` are those the sender may write to. Someone signed
+    in is asked for no name or address. ``website`` is a trap for programs that fill every field:
+    people do not see it, and a message that fills it is dropped."""
 
-    name = forms.CharField(label=_("Your name"), max_length=200)
-    email = forms.EmailField(label=_("Your e-mail address"), max_length=254)
+    tournament = forms.ChoiceField(
+        label=_("Which tournament is it about?"),
+        error_messages={"required": _("Choose a tournament or “None / other”.")},
+        # Nothing is ticked when the tournament chosen before takes no questions any more.
+        widget=PickList(
+            single=True,
+            start_empty=True,
+            empty=_("Nothing chosen"),
+            label=_("Which tournament is it about?"),
+        ),
+        help_text=_(
+            "Pick “None / other” for a general question, for example how to become a volunteer "
+            "or trouble with signing in."
+        ),
+    )
     category = forms.ChoiceField(
         label=_("What is it about?"),
-        choices=[
-            (Enquiry.Category.LEAGUE, _("A league")),
-            (Enquiry.Category.ACCOMMODATION, _("Accommodation")),
-            (Enquiry.Category.REGISTRATION, _("Registration")),
-            (Enquiry.Category.GENERAL, _("Something else")),
-        ],
+        choices=list(TOPICS.items()),
         initial=Enquiry.Category.GENERAL,
         widget=PickList(single=True, label=_("What is it about?")),
     )
-    sport = forms.ChoiceField(
-        label=_("Which league?"),
-        required=False,
-        widget=PickList(single=True, label=_("Which league?")),
-    )
-    subject = forms.CharField(label=pgettext_lazy("message", "Subject"), max_length=200)
+    name = forms.CharField(label=_("Your name"), max_length=200)
+    email = forms.EmailField(label=_("Your e-mail address"), max_length=254)
     message = _message_field(_("Your message"))
     website = forms.CharField(
         label=_("Website (leave this empty)"),
@@ -75,16 +84,19 @@ class ContactForm(forms.Form):
         widget=forms.TextInput(attrs={"tabindex": "-1", "autocomplete": "off"}),
     )
 
-    def __init__(self, *args, tournament, **kwargs):
+    def __init__(self, *args, tournaments, user, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["sport"].choices = [
-            ("", pgettext("league", "None")),
-            *_sport_choices(tournament),
+        self.tournaments = {tournament.slug: tournament for tournament in tournaments}
+        self.fields["tournament"].choices = [
+            *((slug, tournament.name) for slug, tournament in self.tournaments.items()),
+            (NO_TOURNAMENT, _("None / other")),
         ]
+        if user.is_authenticated:
+            del self.fields["name"], self.fields["email"]
 
-    def clean(self):
-        _league_needs_sport(self)
-        return self.cleaned_data
+    def clean_tournament(self):
+        """The tournament itself; None for "None / other"."""
+        return self.tournaments.get(self.cleaned_data["tournament"])
 
     @property
     def is_trapped(self) -> bool:
@@ -92,16 +104,28 @@ class ContactForm(forms.Form):
         return bool((self.data.get("website") or "").strip())
 
 
-class AskForm(forms.Form):
-    """A signed-in volunteer's question."""
-
-    message = _message_field(_("Your question"))
-
-
 class MessageForm(forms.Form):
     """What the staff write on an enquiry: a reply to the asker, or a note for the staff."""
 
     body = _message_field(_("Text"), rows=6)
+
+
+class HandOverForm(forms.Form):
+    """Which tournament takes a question sent without one."""
+
+    tournament = forms.ModelChoiceField(
+        Tournament.objects.filter(is_archived=False).order_by("-start_date", "name"),
+        label=_("Tournament"),
+        empty_label=None,
+        widget=PickList(single=True, label=_("Tournament")),
+        error_messages={"required": _("Choose the tournament.")},
+    )
+    note = forms.CharField(
+        label=_("Note for the organizers (optional)"),
+        required=False,
+        max_length=MESSAGE_MAX,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
 
 
 class EnquiryUpdateForm(ModelForm):

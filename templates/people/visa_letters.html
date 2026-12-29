@@ -1,0 +1,117 @@
+{% extends "tournament/_base_tournament.html" %}
+{% load i18n tz role_marks %}
+{# The visa letters the organizers send (core.views.visa_letters): one row per accepted volunteer who asked, with a dialog to upload the letter. #}
+
+{% block tournament_content %}
+{% translate "j M" context "date format" as day_format %}{% translate "j M Y" context "date format" as date_format %}
+{% url 'tournament:applications_settings' slug=tournament.slug as settings_url %}
+<h2 class="h4 mb-3">{% translate "Visa letters" %}</h2>
+{% if sends %}
+<p class="small mb-2">{% translate "Accepted volunteers who asked for a visa invitation letter." %} {% blocktranslate trimmed %}This page is here because the <a href="{{ settings_url }}#applications-rules">setting "Who sends visa letters?"</a> says that the organizers send them.{% endblocktranslate %} {% blocktranslate trimmed with n=to_send %}{{ n }} to send.{% endblocktranslate %}</p>
+{% else %}
+<p class="small mb-2">{% if international %}{% blocktranslate trimmed %}The organizers do not send the visa letters of this tournament. To send them here, choose "The organizers" under <a href="{{ settings_url }}#applications-rules">"Who sends visa letters?"</a>.{% endblocktranslate %}{% else %}{% translate "Only an international tournament sends visa letters." %}{% endif %}{% if rows %} {% translate "These volunteers still have a letter uploaded before." %}{% endif %}</p>
+{% endif %}
+
+{% if rows %}
+{% timezone tournament.timezone %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">{% translate "Name" %}</th>
+        <th scope="col">{% translate "Country" %}</th>
+        <th scope="col">{% translate "Applied" %}</th>
+        <th scope="col">{% translate "State" %}</th>
+        <th scope="col" class="text-end">{% translate "Actions" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr id="visa-letter-{{ row.person.pk }}">
+        <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
+        <td data-label="{% translate "Country" %}">{{ row.person.country.name|default:"—" }}</td>
+        <td data-label="{% translate "Applied" %}" class="text-nowrap">{{ row.person.applied_at|date:date_format|default:"—" }}</td>
+        <td data-label="{% translate "State" %}" class="text-nowrap">
+          {% if not row.letter %}<span class="pill warn">{% translate "To send" %}</span>
+          {% elif not row.opens %}<span class="pill warn">{% if sends and row.to_send %}{% translate "Upload again" %}{% else %}{% translate "Cannot open it" %}{% endif %}</span><div><small class="text-muted">{% translate "Their account changed" %}</small></div>
+          {% elif row.mail_failed %}<span class="pill warn">{% translate "E-mail not sent" %}</span>
+          {% elif row.mail.sent_at %}<span class="pill ok">{% blocktranslate trimmed with date=row.mail.sent_at|date:day_format %}Sent {{ date }}{% endblocktranslate %}</span>
+          {% else %}<span class="pill mute">{% translate "Sending e-mail" %}</span>{% endif %}
+          {% if not row.accepted %}<div><small class="text-muted">{% translate "Not accepted any more" %}</small></div>{% elif not row.person.visa_letter %}<div><small class="text-muted">{% translate "No longer asks for one" %}</small></div>{% endif %}
+        </td>
+        <td class="text-end stack-actions" data-label="">
+          {% if row.letter %}
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:visa_letter_file' slug=tournament.slug file_pk=row.letter.pk %}">{% translate "Download" context "button" %}</a>
+          <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="person" value="{{ row.person.pk }}">
+            <input type="hidden" name="token" value="{{ row.token }}">
+            {% if sends and row.accepted and row.mail_failed %}<button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="resend">{% translate "Send again" %}</button>{% endif %}
+            <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove" data-confirm-label="{% translate "Remove the letter" %}" data-confirm-danger data-confirm-button="{% blocktranslate trimmed with name=row.person.full_name %}Remove the letter of {{ name }}? They can no longer download it.{% endblocktranslate %}">{% translate "Remove" context "button" %}</button>
+          </form>
+          {% if sends and row.accepted %}<button type="button" class="btn btn-sm btn-outline-secondary" data-open-dialog="visa-upload-{{ row.person.pk }}">{% translate "Replace" context "button" %}</button>{% endif %}
+          {% else %}
+          <button type="button" class="btn btn-sm btn-primary" data-open-dialog="visa-upload-{{ row.person.pk }}">{% translate "Upload letter" %}</button>
+          {% endif %}
+          {% if sends and row.accepted %}
+          <dialog class="wizard-dialog text-start" id="visa-upload-{{ row.person.pk }}" aria-labelledby="visa-upload-{{ row.person.pk }}-title">
+            <form method="post" enctype="multipart/form-data">
+              {% csrf_token %}
+              <input type="hidden" name="person" value="{{ row.person.pk }}">
+              <input type="hidden" name="token" value="{{ row.token }}">
+              <h2 class="h6" id="visa-upload-{{ row.person.pk }}-title">{% blocktranslate trimmed with name=row.person.full_name %}Visa letter for {{ name }}{% endblocktranslate %}</h2>
+              <label class="form-label" for="visa-file-{{ row.person.pk }}">{% translate "Letter (PDF)" %}</label>
+              <input class="form-control" type="file" name="letter" id="visa-file-{{ row.person.pk }}" accept="application/pdf" required aria-describedby="visa-help-{{ row.person.pk }}">
+              <p class="form-text" id="visa-help-{{ row.person.pk }}">{% blocktranslate trimmed %}Up to {{ max_mb }} MB.{% endblocktranslate %} {% if row.address %}{% blocktranslate trimmed with email=row.address %}{{ email }} gets an e-mail at once. Only the account with this address can download the letter, on their volunteer page.{% endblocktranslate %}{% else %}{% translate "They have no e-mail address: add one on their page before you upload." %}{% endif %} {% translate "Check the name in the letter first." %}</p>
+              <div class="wizard-dialog-actions">
+                <button type="button" class="btn" data-close-dialog>{% translate "Cancel" context "button" %}</button>
+                <button type="submit" name="action" value="upload" class="btn btn-primary">{% translate "Upload and send" %}</button>
+              </div>
+            </form>
+          </dialog>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endtimezone %}
+{% elif sends %}
+<p class="small text-muted">{% translate "No accepted volunteer asked for a visa letter yet." %}</p>
+{% endif %}
+{% if kept %}
+<h3 class="h5 mt-4" id="kept-letters">{% translate "Letters of deleted applications" %}</h3>
+<p class="small mb-2">{% translate "These volunteers' applications are deleted. Their letters stay in the tournament's records, and only the people who manage all volunteers can open them." %}</p>
+{% timezone tournament.timezone %}
+<div class="table-wrap">
+  <table class="table table-sm align-middle stack">
+    <thead>
+      <tr>
+        <th scope="col">{% translate "Name" %}</th>
+        <th scope="col">{% translate "Uploaded" %}</th>
+        <th scope="col" class="text-end">{% translate "Actions" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for letter in kept %}
+      <tr>
+        <td class="stack-title">{{ letter.name }}</td>
+        <td data-label="{% translate "Uploaded" %}" class="text-nowrap">{{ letter.uploaded_at|date:date_format }}</td>
+        <td class="text-end stack-actions" data-label="">
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:visa_letter_file' slug=tournament.slug file_pk=letter.pk %}">{% translate "Download" context "button" %}</a>
+          <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="letter" value="{{ letter.pk }}">
+            <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="remove_kept" data-confirm-label="{% translate "Remove the letter" %}" data-confirm-danger data-confirm-button="{% blocktranslate trimmed with name=letter.name %}Remove the letter of {{ name }}? It is deleted for good.{% endblocktranslate %}">{% translate "Remove" context "button" %}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endtimezone %}
+{% endif %}
+{% if sends %}<p class="small text-muted mt-2">{% translate "The scoreboard does not ask for passport details. If the letter needs them, ask the volunteer. The text of the e-mail is under Messages, Templates: Visa letter." %}</p>{% endif %}
+{% endblock %}

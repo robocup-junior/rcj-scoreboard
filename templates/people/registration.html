@@ -4,14 +4,10 @@
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">{% translate "Cvent registration" %}</h2>
-<p class="small mb-2">{% blocktranslate trimmed with attending=symposium|length %}
-  Accepted volunteers who asked for help with their RoboCup registration, and those added here. {{ open_count }} not registered yet, {{ attending }} said they will attend the RoboCup Symposium.
-{% endblocktranslate %}</p>
+<p class="small mb-2">{% if tournament.visa_letters_by == "cvent" %}{% blocktranslate trimmed with attending=symposium|length %}Accepted volunteers who asked for help with their RoboCup registration or for a visa letter, and those added here. {{ open_count }} not registered yet, {{ attending }} said they will attend the RoboCup Symposium.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with attending=symposium|length %}Accepted volunteers who asked for help with their RoboCup registration, and those added here. {{ open_count }} not registered yet, {{ attending }} said they will attend the RoboCup Symposium.{% endblocktranslate %}{% endif %}</p>
 
 {% card title=_("Cvent file") id="registration-file" %}
-  <p class="card-intro">{% blocktranslate trimmed %}
-    The volunteers not registered yet, in the columns the slot manager takes. Downloading changes nothing. Once you uploaded the file or sent it to the slot manager, record it: the people in the file you downloaded who are still requested are then sent.
-  {% endblocktranslate %}</p>
+  <p class="card-intro">{% translate "The volunteers not registered yet, in the columns the slot manager takes." %}{% if tournament.visa_letters_by == "cvent" %} {% translate "The last column says who asked for a visa letter. Someone registered who asks for one later is in the next file too." %}{% endif %} {% translate "Downloading changes nothing. Once you uploaded the file or sent it to the slot manager, record it: the people in the file you downloaded who are still requested are then sent." %}</p>
   <form method="post" class="d-flex flex-wrap gap-2">
     {% csrf_token %}
     <input type="hidden" name="download_id" value="{{ download_id }}">
@@ -27,7 +23,7 @@
       {% plural %}
       {{ file_name }}: {{ total }} volunteers, {{ requested }} still requested.
     {% endblocktranslate %}</p>
-    {% if file.file_changed %}<p class="small text-warning-emphasis mb-2">{% translate "Someone joined the list since then. Recording this file sends only the people in it." %}</p>{% endif %}
+    {% if file.file_changed %}<p class="small text-warning-emphasis mb-2">{% translate "The list has changed since then. Recording this file counts only the people and the letters in it." %}</p>{% endif %}
     <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="sent">{% translate "Record this file as sent" %}</button>
   </form>
   {% endfor %}
@@ -44,6 +40,7 @@
         <th scope="col">{% translate "League" %}</th>
         <th scope="col">{% translate "Country" %}</th>
         <th scope="col">{% translate "Asked" context "Cvent registration" %}</th>
+        <th scope="col">{% translate "Visa letter" %}</th>
         <th scope="col">{% translate "Symposium" %}</th>
         <th scope="col">{% translate "State" %}</th>
         <th scope="col" class="text-end">{% translate "Actions" %}</th>
@@ -55,7 +52,8 @@
         <td class="stack-title">{{ row.person.full_name }}{% role_mark row.person %}<div><small class="text-muted">{{ row.person.email }}</small></div></td>
         <td data-label="{% translate "League" %}">{{ league }}</td>
         <td data-label="{% translate "Country" %}">{{ row.person.country.name|default:"—" }}</td>
-        <td data-label="{% translate "Asked" context "Cvent registration" %}">{% if row.person.registration_support %}{% translate "Yes" %}{% elif row.added_by %}{% blocktranslate with email=row.added_by.email %}Added by {{ email }}{% endblocktranslate %}{% else %}{% translate "Added" context "Cvent registration" %}{% endif %}</td>
+        <td data-label="{% translate "Asked" context "Cvent registration" %}">{% if row.person.registration_support %}{% translate "Yes" %}{% elif row.asked %}{% translate "Visa letter only" %}{% else %}{% if row.added_by %}{% blocktranslate trimmed with email=row.added_by.email %}Added by {{ email }}{% endblocktranslate %}{% else %}{% translate "Added" context "Cvent registration" %}{% endif %}{% endif %}</td>
+        <td data-label="{% translate "Visa letter" %}">{% if row.person.visa_letter %}{% translate "Asked" context "Cvent registration" %}{% if row.letter_waits and row.state != "requested" %}<div><small class="text-muted">{% translate "Not in a sent file yet" %}</small></div>{% endif %}{% else %}{% translate "No" %}{% endif %}</td>
         <td data-label="{% translate "Symposium" %}">{% if row.person.symposium_attending %}{% translate "Yes" %}{% else %}{% translate "No" %}{% endif %}</td>
         <td data-label="{% translate "State" %}" class="text-nowrap">
           {% if row.state == "registered" %}<span class="pill ok">{% blocktranslate with date=row.case.registered_at|date:day_format %}Registered {{ date }}{% endblocktranslate %}</span>{% if row.person.pk in unsent %}<div><small class="text-muted">{% translate "E-mail not sent" %}</small></div>{% endif %}
@@ -86,7 +84,7 @@
   </table>
 </div>
 {% endtimezone %}
-<p class="small text-muted">{% translate "Mark registered sends the text Registered in Cvent at once. Edit it under Messages, Templates. When it could not be sent, Send again tries once more." %}</p>
+<p class="small text-muted">{% translate "Mark registered sends the text Registered in Cvent at once. Edit it under Messages, Templates. When it could not be sent, Send again tries once more." %}{% if tournament.visa_letters_by == "cvent" %} {% translate "Cvent does not tell us when it has sent a visa letter, so this page cannot show it." %}{% endif %}</p>
 {% else %}
 <p class="small text-muted">{% translate "Nobody asked for help with their registration yet." %}</p>
 {% endif %}

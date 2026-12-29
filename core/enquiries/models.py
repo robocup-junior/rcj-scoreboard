@@ -12,7 +12,9 @@ SPORT_CHOICES = [(sport.value, sport.label) for sport in SPORTS_ORDERED]
 
 
 class Enquiry(models.Model):
-    """One question to a tournament, with its status and who looks after it."""
+    """One question to a tournament, with its status and who looks after it. Without a
+    tournament it is a general question from the contact page, which the site admins answer or
+    hand to a tournament (``core.enquiries.site``)."""
 
     class Source(models.TextChoices):
         QUESTION = "question", _("Volunteer question")
@@ -23,7 +25,8 @@ class Enquiry(models.Model):
         LEAGUE = "league", _("A league")
         ACCOMMODATION = "accommodation", _("Accommodation")
         REGISTRATION = "registration", _("Registration")
-        GENERAL = "general", _("General")
+        VISA = "visa", _("Visa letter")
+        GENERAL = "general", _("Something else")
 
     class Status(models.TextChoices):
         OPEN = "open", pgettext_lazy("question", "Open")
@@ -32,7 +35,11 @@ class Enquiry(models.Model):
         CLOSED = "closed", pgettext_lazy("question", "Closed")
 
     tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="enquiries"
+        "core.Tournament",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="enquiries",
     )
     #: The volunteer who asked, or whose address the sender used. Empty: nobody we know.
     person = models.ForeignKey(
@@ -75,7 +82,11 @@ class Enquiry(models.Model):
         indexes = [models.Index(fields=["tournament", "status"])]
 
     def __str__(self) -> str:
-        return self.subject
+        """The label in the audit log. The contact page asks for no subject, so there
+        ``subject`` is the start of the message, which the log never keeps."""
+        if self.source == self.Source.EMAIL:
+            return self.subject
+        return f"Enquiry {self.pk} from the contact page"
 
     @property
     def is_done(self) -> bool:
