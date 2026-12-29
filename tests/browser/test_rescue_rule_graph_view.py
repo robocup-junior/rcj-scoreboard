@@ -711,7 +711,9 @@ def test_the_palette_adds_nodes_by_click_drop_and_keyboard_and_tidy_up_lays_them
 def test_save_warns_before_it_drops_a_typed_year_or_graph_edits(page, context, live_server):
     sign_in(context, live_server, UserFactory(is_superuser=True))
     graph = empty_graph("line", "Regional")
-    row = RescueRuleSet.objects.create(name="Regional", league_type="line", year=2030, definition=graph)
+    row = RescueRuleSet.objects.create(
+        name="Regional", league_type="line", year=2030, definition=graph
+    )
     page.goto(live_server.url + reverse("rescue_rules:library_edit", args=[row.pk]))
     page.wait_for_function("window.RuleGraph")
     kinds = []
