@@ -105,7 +105,8 @@ def _same(embedded_type: dict, source: dict) -> bool:
 def diff_embedded(doc: dict, sources: dict[str, dict]) -> list[dict]:
     """The embedded types of ``doc`` whose source changed: ``[{"id", "name", "source", "changes"}]``.
     ``sources`` maps a ``source`` to the type document there now (:func:`sources_of`); a type whose
-    source is not in it (deleted, built in) is left out."""
+    source is not in it (deleted, built in), or is a type of another id there (a file from another
+    installation may carry any source), is left out."""
     return [
         {
             "id": t["id"],
@@ -114,7 +115,9 @@ def diff_embedded(doc: dict, sources: dict[str, dict]) -> list[dict]:
             "changes": type_changes(t, {**sources[t["source"]], "id": t["id"]}),
         }
         for t in doc["types"]
-        if t["source"] in sources and not _same(t, sources[t["source"]])
+        if t["source"] in sources
+        and sources[t["source"]]["id"] == t["id"]
+        and not _same(t, sources[t["source"]])
     ]
 
 
@@ -216,8 +219,7 @@ def _stored(map_row: RescueMap) -> dict:
 
 def sources_of(doc: dict, stage) -> dict[str, dict]:
     """The type documents ``doc``'s embedded types come from now, by ``source``: site library rows
-    and ``stage``'s own rows only (a file may name any id; another stage's rows stay unseen, and a
-    row of another type id is no source)."""
+    and ``stage``'s own rows only (a file may name any id; another stage's rows stay unseen)."""
     wanted = {"library": set(), "stage": set()}
     for t in doc["types"]:
         kind, _, pk = t["source"].partition(":")
@@ -226,14 +228,7 @@ def sources_of(doc: dict, stage) -> dict[str, dict]:
     rows = RescueElementType.objects.filter(
         Q(pk__in=wanted["library"], stage=None) | Q(pk__in=wanted["stage"], stage=stage)
     )
-    return _matching(doc, {ref(row): row.document for row in rows})
-
-
-def _matching(doc: dict, sources: dict[str, dict]) -> dict[str, dict]:
-    """``sources`` without those that are another type than the one of ``doc`` naming them (a file
-    from another installation may carry any id)."""
-    named = {(t["source"], t["id"]) for t in doc["types"]}
-    return {source: d for source, d in sources.items() if (source, d["id"]) in named}
+    return {ref(row): row.document for row in rows}
 
 
 def map_diff(map_row: RescueMap) -> list[dict]:
@@ -256,16 +251,35 @@ def rescore_candidates(stage) -> list[dict]:
     return [c for c in found if c["changes"]]
 
 
-def up_to_date(doc: dict, stage) -> dict:
+def _untouched(t: dict) -> bool:
+    """A copy of a stage or library type that is still what it was taken as."""
+    return t["source"].startswith(("stage:", "library:")) and t["hash"] == schema.content_hash(t)
+
+
+def up_to_date(doc: dict, stage, *, stored: dict | None = None) -> dict:
     """``doc`` with each of ``stage``'s types that was saved since the map took its copy (its
     ``hash``) brought up to date; what the map itself changed in a copy stays otherwise. For a
-    document about to be stored from somewhere else: a builder page, a draft, a file, a duplicate."""
-    doc = _as_stage_types(doc, _own_refs(stage))
+    document about to be stored from somewhere else: a builder page, a draft, a file, a duplicate.
+
+    ``stored``: what the map holds now, for a builder page. Its untouched copy of a type the stage
+    no longer has wins over an older untouched one of the page, as no row brings that up to date."""
+    own = _own_refs(stage)
+    doc = _as_stage_types(doc, own)
+    kept = {
+        t["id"]: t
+        for t in (stored["types"] if stored else [])
+        if t["id"] not in own and _untouched(t)
+    }
+    for t in doc["types"]:
+        new = kept.get(t["id"])
+        if new is not None and _untouched(t) and t["hash"] != new["hash"]:
+            doc = update_embedded(doc, t["id"], new)
     sources = sources_of(doc, stage)
     for t in doc["types"]:
         source = sources.get(t["source"])
         if (
             source is not None
+            and source["id"] == t["id"]
             and t["source"].startswith("stage:")
             and t["hash"] != schema.content_hash(source)
         ):
@@ -311,22 +325,12 @@ def save_updated_types(map_row: RescueMap, *, user, reason: str) -> list[dict]:
     return changes
 
 
-def without_untouched_types(definition: dict, stage) -> dict:
-    """``definition`` with each untouched copy of one of ``stage``'s types cut to its id: what a
-    builder page is compared by before it saves. A saved type alone then refuses no page, as saving
+def without_untouched_types(definition: dict) -> dict:
+    """``definition`` with each untouched copy of a type cut to its id: what a builder page is
+    compared by before it saves. A saved or deleted type alone then refuses no page, as saving
     brings the page's copy up to date (:func:`up_to_date`)."""
-    own = _own_refs(stage)
-    return {
-        **definition,
-        "types": [
-            {"id": t["id"]}
-            if t["id"] in own
-            and t["source"].startswith(("stage:", "library:"))
-            and t["hash"] == schema.content_hash(t)
-            else t
-            for t in definition["types"]
-        ],
-    }
+    types = [{"id": t["id"]} if _untouched(t) else t for t in definition["types"]]
+    return {**definition, "types": types}
 
 
 def _meaning_changed(old: dict, new: dict) -> bool:
@@ -366,8 +370,7 @@ def update_stage_maps(stage, rows: list[RescueElementType]) -> int:
             doc = map_format.read(map_row.definition)
         except map_format.MapFormatError:
             continue
-        adopted = _as_stage_types(doc, own)
-        updated, changes = _brought_up_to_date(adopted, _matching(adopted, sources))
+        updated, changes = _brought_up_to_date(_as_stage_types(doc, own), sources)
         if not changes:
             continue
         map_row.definition = updated
