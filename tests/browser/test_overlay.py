@@ -29,6 +29,7 @@ def _open(page, field):
 
 
 def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field):
+    """What the page's scripts do by themselves. Slow: it loads a page and asks three times."""
     page.clock.install()
     _open(page, field)
     page.evaluate("window.sameDocument = true")
@@ -78,6 +79,7 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
 def test_only_the_plates_cover_the_video_and_long_names_fit(
     page, public_tournament, league, stage, field
 ):
+    """What covers the video is layout. Slow: it loads a page."""
     match = MatchFactory(
         stage=stage,
         field=field,

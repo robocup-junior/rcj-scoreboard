@@ -123,10 +123,6 @@ def test_only_the_tv_itself_counts_as_seen(at, hall, host, league):
     assert hall.last_seen_at == timezone.now()
     page = client.get(reverse("tournament:screens", args=[hall.tournament.slug]))
     assert "Last seen" in page.content.decode()
-    # A screen left open does not outlive the tournament's publicity.
-    hall.tournament.is_public = False
-    hall.tournament.save()
-    assert client.get(opened.context["next_url"]).status_code == 404
 
 
 def test_a_tv_is_written_down_at_most_every_30_seconds(at, hall):

@@ -6,13 +6,9 @@
 
   const EVERY = 10000;
   const match = document.getElementById("overlay-match");
-  const feed = document.querySelector("[data-live-feed]");
   let shown = match.innerHTML; // as the server sent it, without the score
 
   function take(page) {
-    // A page open for more than a day needs a new pass for its next WebSocket.
-    const pass = page.querySelector("[data-live-feed]")?.dataset.pass;
-    if (feed && pass) feed.dataset.pass = pass;
     const now = page.getElementById("overlay-match")?.innerHTML ?? "";
     if (now === shown) return;
     shown = now;
