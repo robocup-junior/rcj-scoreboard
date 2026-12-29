@@ -7,10 +7,10 @@ class LiveReading(models.Model):
     """The clock and score at one moment of one ``run`` (one start of the match on one phone)."""
 
     class GameStage(models.TextChoices):
-        FIRST_HALF = "first_half"
-        HALF_TIME = "half_time"
-        SECOND_HALF = "second_half"
-        FULL_TIME = "full_time"
+        FIRST_HALF = "first_half", "First half"
+        HALF_TIME = "half_time", "Half-time"
+        SECOND_HALF = "second_half", "Second half"
+        FULL_TIME = "full_time", "Full time"
 
     #: The phone's Ed25519 public key, base64url without padding.
     key = models.CharField(max_length=43)

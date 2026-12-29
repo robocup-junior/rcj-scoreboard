@@ -12,12 +12,6 @@ from soccer.models import LiveEvent, LiveState, Match
 from soccer.services.live_events import continued_runs, of_runs
 
 _SHOWN = ("goal", "goal_removed", "stage_change", "takeover", "match_end")
-_PERIODS = {
-    "first_half": "First half",
-    "half_time": "Half-time",
-    "second_half": "Second half",
-    "full_time": "Full time",
-}
 
 
 @dataclass
@@ -53,11 +47,12 @@ def _text(event, match, phone):
         return "Start"
     if event.type == "match_end":
         return "Ended early" if event.data["reason"] == "ended_early" else "Full time"
-    return _PERIODS[event.game_stage]
+    return event.get_game_stage_display()
 
 
 def timeline(match) -> list[Moment]:
-    """The run that the live score follows and the runs it goes on with, by the phones' clocks."""
+    """The run that the live score follows, after the runs it goes on with. Each in the order of
+    its events, as the clocks of two phones need not agree."""
     state = LiveState.objects.filter(match=match).first()
     if state is None:
         return []
@@ -66,9 +61,9 @@ def timeline(match) -> list[Moment]:
     phones = {key: number for number, key in enumerate(dict.fromkeys(r[1] for r in runs), 1)}
     events = LiveEvent.objects.filter(
         of_runs(runs), Q(type__in=_SHOWN) | Q(type="clock_start", game_ms=0)
-    )
+    ).defer("payload", "signature")
     moments, started = [], False
-    for event in events.defer("payload", "signature").order_by("at", "seq"):
+    for event in sorted(events, key=lambda e: (runs.index((e.match_id, e.key, e.run)), e.seq)):
         if event.type == "clock_start":
             if started:
                 continue
@@ -91,4 +86,4 @@ def timeline(match) -> list[Moment]:
         moments.append(
             Moment(match.reported_at, "Result saved", match.home_goals, match.away_goals)
         )
-    return sorted(moments, key=lambda moment: moment.at)
+    return moments

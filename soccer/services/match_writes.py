@@ -342,9 +342,11 @@ def parse_device_time(raw):
         parsed = datetime.datetime.fromisoformat(raw.strip())
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             return None
-        return parsed.astimezone(datetime.UTC)
+        parsed = parsed.astimezone(datetime.UTC)
     except ValueError, OverflowError:
         return None
+    # Year 1 or 9999 would break every page that shows the time in the tournament's zone.
+    return parsed if 2000 <= parsed.year < 2100 else None
 
 
 def parse_optional_points(body, errors):
