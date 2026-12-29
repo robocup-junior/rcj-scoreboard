@@ -6,8 +6,16 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from core.locreq import moves, order, page, snapshots
-from core.locreq.models import ReqLine, ReqNode, ReqOrderStatus, ReqSnapshot, ReqTeamEstimate
+from core.locreq.models import (
+    ReqEditor,
+    ReqLine,
+    ReqNode,
+    ReqOrderStatus,
+    ReqSnapshot,
+    ReqTeamEstimate,
+)
 from core.locreq.text import amount, counting, plain
+from core.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -285,6 +293,23 @@ def test_a_line_no_longer_counted_per_area_leaves_its_single_areas_behind(venue)
     lamp = venue.line("Arena", "Lamp")  # the file gave two single arenas their own number
 
     assert _lost(venue, _changed(lamp, basis="team")) == [
+        "Arena, no. 2: Lamp not needed",
+        "Arena, no. 3: Lamp 5",
+    ]
+
+
+def test_everyone_who_edits_the_list_of_a_deleted_number_is_told(venue, user, host):
+    # The number is a single arena's, on the line's own competition area: its league's editors
+    # and those of the levels above edit that list.
+    other = UserFactory()
+    for node, who in [("Line", user), ("Line", other), (ROOT, host), ("Soccer", UserFactory())]:
+        ReqEditor.objects.create(node=venue.node(node), user=who)
+    lost = moves.lost_numbers(venue.tree, _changed(venue.line("Arena", "Lamp"), basis="team"))
+
+    told = moves.told(venue.tree, lost, actor=other)
+
+    assert set(told) == {user, host}
+    assert [one.text for one in told[user]] == [
         "Arena, no. 2: Lamp not needed",
         "Arena, no. 3: Lamp 5",
     ]

@@ -340,9 +340,8 @@ def test_moving_a_line_asks_before_it_deletes_own_numbers(venue, organizer, user
     assert ReqDifference.objects.filter(pk=own.pk).exists()
 
     note = "Sockets are now ordered once for the hall <b>."
-    done = _move(
-        organizer, venue, socket, reach="here", place="team_area", lost=str(own.pk), lost_note=note
-    )
+    shown = {"lost": asked.context["lost_key"], "lost_note": note}
+    done = _move(organizer, venue, socket, reach="here", place="team_area", **shown)
 
     assert done.status_code == 302
     socket.refresh_from_db()
@@ -358,16 +357,22 @@ def test_moving_a_line_asks_before_it_deletes_own_numbers(venue, organizer, user
     "confirm",
     [
         {"lost": "0", "lost_note": "why"},  # another list of numbers than the page showed
-        {"lost": "own", "lost_note": " "},  # nothing to tell the league
+        {"lost_note": " "},  # nothing to tell the league
+        {"lost_note": "why", "changed": True},  # the league changed its number meanwhile
     ],
 )
 def test_a_move_that_is_not_confirmed_changes_nothing(venue, organizer, moved_socket, confirm):
     socket, own = moved_socket
-    confirm = {**confirm, "lost": str(own.pk) if confirm["lost"] == "own" else confirm["lost"]}
+    asked = _move(organizer, venue, socket, reach="here", place="team_area")
+    shown = {"lost": asked.context["lost_key"], **confirm}
+    if shown.pop("changed", False):
+        own.quantity = 12
+        own.save()
 
-    response = _move(organizer, venue, socket, reach="here", place="team_area", **confirm)
+    response = _move(organizer, venue, socket, reach="here", place="team_area", **shown)
 
     assert response.status_code == 200
+    assert f"Line: Socket {own.quantity}" in response.content.decode()
     socket.refresh_from_db()
     assert socket.reach == "leagues"
     assert ReqDifference.objects.filter(pk=own.pk).exists()

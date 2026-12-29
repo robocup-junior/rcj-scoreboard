@@ -393,9 +393,9 @@ class LineUpdateView(FormPageMixin, TournamentLockedPostMixin, _LineMixin, Updat
         request = self.request
         self.reload()
         lost = moves.lost_numbers(self.tree, form.instance)
-        told = moves.told(self.tree, lost, self.node, request.user) if lost else {}
-        # The numbers the page listed: another list than that one is asked about again.
-        key = ",".join(str(pk) for pk in sorted(one.difference.pk for one in lost))
+        told = moves.told(self.tree, lost, request.user) if lost else {}
+        # The numbers as the page listed them: a list that differs is asked about again.
+        key = moves.key(lost)
         note = request.POST.get("lost_note", "").strip()[: self.NOTE_LENGTH]
         confirmed = request.POST.get("lost") == key
         if lost and (not confirmed or (told and not note)):

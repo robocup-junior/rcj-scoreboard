@@ -6,6 +6,7 @@ counting and is on no page any more. The edit form asks before it deletes them, 
 who edit the lists that held them are told (``core.locreq.mail``).
 """
 
+import hashlib
 from copy import copy
 from dataclasses import dataclass
 
@@ -52,10 +53,17 @@ def lost_numbers(tree: Tree, changed: ReqLine) -> list[Lost]:
     return sorted(lost, key=lambda one: (one.node.name, one.line.pk, one.difference.field_no))
 
 
-def told(tree: Tree, lost: list[Lost], owner: ReqNode, actor) -> dict:
-    """``{user: [Lost]}``: who is told that their numbers are gone. For each number, the editors
-    of the level, league or area that gave it and of what lies between it and ``owner``, the
-    line's own node. Not ``actor``, who deletes them."""
+def key(lost: list[Lost]) -> str:
+    """Names exactly these numbers as they are stored now: the page that lists them sends it
+    back, and a number that was changed or added since gives another key."""
+    stamps = sorted(f"{one.difference.pk}:{one.difference.updated_at.isoformat()}" for one in lost)
+    return hashlib.sha256("|".join(stamps).encode()).hexdigest()[:32]
+
+
+def told(tree: Tree, lost: list[Lost], actor) -> dict:
+    """``{user: [Lost]}``: who is told that their numbers are gone. For each number, everyone
+    who may edit the list it is from: the editors of the level or league that gave it, or that
+    its competition area belongs to, and of the levels above. Not ``actor``, who deletes them."""
     editors: dict[int, list] = {}
     named = ReqEditor.objects.filter(node__tournament=tree.tournament).select_related("user")
     for editor in named.order_by("user__email"):
@@ -63,8 +71,6 @@ def told(tree: Tree, lost: list[Lost], owner: ReqNode, actor) -> dict:
     out: dict = {}
     for one in lost:
         for node in (one.node, *tree.ancestors(one.node)):
-            if node.pk == owner.pk:
-                break
             for user in editors.get(node.pk, []):
                 if user.pk != actor.pk and user.is_active and user.email:
                     out.setdefault(user, []).append(one)
