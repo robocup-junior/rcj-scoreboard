@@ -31,7 +31,7 @@
     {% include "people/_travel_times.html" %}
 
     <h3 class="h6 mt-3 mb-1" id="accommodation-proof">{% translate "Proof of travel" %}</h3>
-    <p class="card-intro">{% blocktranslate trimmed %}
+    <p class="card-intro">{% blocktranslate trimmed context "consent" %}
       Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no longer need a bed, and when the tournament is archived.
     {% endblocktranslate %}</p>
     {% if bed and not proof %}<div class="alert alert-warning small" role="status">{% translate "Your proof of travel is missing. You can still save. The organizers see this note when they confirm your bed." %}</div>{% endif %}
@@ -54,7 +54,7 @@
     {% endif %}{% endfor %}
 
     <button class="btn btn-sm btn-primary" type="submit">{% translate "Save" context "button" %}</button>
-    <p class="small text-muted mt-2 mb-0">{% blocktranslate trimmed %}
+    <p class="small text-muted mt-2 mb-0">{% blocktranslate trimmed context "consent" %}
     Untick "I need a bed" and save to withdraw your request: its proof of travel is deleted with it.
   {% endblocktranslate %}</p>
   {% endcard %}
