@@ -1,0 +1,14 @@
+    return {
+        "id": key,
+        "name": name,
+        "kind": RescueTileDesign.Kind.DRAWING,
+        "role": design.get("role", "normal"),
+        "shapes": shapes,
+        "edges": connections.design_edges({**design, "shapes": shapes}),
+        "links": sets.canonical_links(design.get("links", [])),
+        "svg": drawing.to_svg(shapes),
+        "paths": document_paths(connections.design_paths({**design, "shapes": shapes})),
+        "labels": list(labels),
+        "lost_links": list(lost_links),
+        "library": library,
+    }

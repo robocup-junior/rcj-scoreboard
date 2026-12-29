@@ -1,0 +1,12 @@
+    return {
+        "id": key,
+        "name": name,
+        "kind": RescueTileDesign.Kind.DRAWING,
+        "role": design.get("role", "normal"),
+        "shapes": shapes,
+        "links": sets.canonical_links(design.get("links", [])),
+        **(_prepared(shapes) or _work_out(shapes)),
+        "labels": list(labels),
+        "lost_links": list(lost_links),
+        "library": library,
+    }

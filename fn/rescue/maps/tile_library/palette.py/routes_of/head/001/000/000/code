@@ -1,0 +1,2 @@
+    if found := _prepared(shapes):
+        return found["routes"]

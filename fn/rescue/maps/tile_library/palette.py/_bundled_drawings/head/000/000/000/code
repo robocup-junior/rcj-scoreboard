@@ -1,0 +1,3 @@
+    return frozenset(
+        json.dumps(drawing.canonical_shapes(tile["shapes"])) for tile in _bundled_file()["tiles"]
+    )

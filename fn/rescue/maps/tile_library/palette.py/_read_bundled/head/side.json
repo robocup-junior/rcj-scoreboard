@@ -1,0 +1,70 @@
+{
+ "path": "rescue/maps/tile_library/palette.py",
+ "blob": "07616c0665f1af066236dd0e757bea57cd6b98e9",
+ "s": 135,
+ "e": 156,
+ "sig": "def _read_bundled() -\u003e list[dict]",
+ "lines": {
+  "0": {
+   "s": 139,
+   "e": 139,
+   "deltaCode": "data = _bundled_file()"
+  },
+  "0.0": {
+   "s": 139,
+   "e": 139,
+   "deltaCode": "data = _bundled_file()"
+  },
+  "0.0.0": {
+   "s": 139,
+   "e": 139,
+   "deltaCode": "data = _bundled_file()"
+  },
+  "1": {
+   "s": 140,
+   "e": 155,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 140,
+   "e": 140,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 140,
+   "e": 140
+  },
+  "1.1": {
+   "s": 141,
+   "e": 141,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 141,
+   "e": 141
+  },
+  "1.2": {
+   "s": 142,
+   "e": 155,
+   "fixed": true
+  },
+  "1.2.0": {
+   "s": 142,
+   "e": 155
+  },
+  "2": {
+   "s": 156,
+   "e": 156,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 156,
+   "e": 156,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 156,
+   "e": 156
+  }
+ }
+}

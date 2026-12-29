@@ -1,0 +1,476 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(rescue): work out bundled Line tiles once per process"
+    }
+  ],
+  "intro": "The Rescue Line map builders now work out each bundled tile drawing once per process and reuse the result.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(rescue): work out bundled Line tiles once per process"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nThe pages where people build a RoboCupJunior Rescue Line map worked out how the line runs through each of the 82 bundled tiles (the ones that come with the app) on every visit, although these tiles only change with a deploy. The bundled tiles a page offers are now worked out once per process and the result is kept in memory. Repeat visits use 4 to 38 times less CPU.\n\n## Special things to note\n\n- A tile is matched by its drawing, not by its name or id. The site library (the database copy of the tiles, which admins can edit) and each competition stage's own copy of the tiles reuse the result for every tile whose drawing is unchanged. Any other drawing is worked out on every call, so an edited tile shows its new geometry on the next visit.\n- A saved map stores its own copy of the tiles it uses. The code that reads the map and checks its line (`format.py`, `line_route.py` and `path_checks.py` in `rescue/maps/`) is not changed, and it works out those copies on every visit, bundled or not. Only the routes and tile data sent to the browser reuse the kept result, so a page with a saved map speeds up by a smaller factor than one with an empty map.\n- The first visit in each worker process does the work. On the public builder it took 1.4 to 1.5 seconds of CPU both before and after this PR, which includes what Django loads on its first request. I did not measure the tile work in it separately.\n\n## Measurements\n\nThe public builder is open to anyone and starts with an empty map. The stage builder edits a saved map of one competition stage and offers the stage's own copy of the 82 tiles, which its hosts can change. A custom tile is one whose drawing does not come with the app.\n\nI compared `main` at e702af939 with this branch on the same two databases, one with an empty site library and one with the 82 tiles loaded into it. CPU is the median process time of 5 repeat visits through the Django test client. A geometry pass is one run of `connections._tracks`, the function that follows the lines of one tile. Before this PR, a tile on offer from the database took three.\n\n| Page | Geometry passes | CPU before | CPU after |\n|---|---|---|---|\n| Public builder, site library empty | 82 → 0 | 286 ms | 14 ms |\n| Public builder, site library loaded | 246 → 0 | 835 ms | 22 ms |\n| Stage builder, the map holds one custom tile | 257 → 11 | 913 ms | 91 ms |\n| Stage builder, the map holds 12 bundled tiles | 340 → 82 | 1130 ms | 273 ms |\n\nOn all four pages the tile data, the saved map's data and the response size are the same before and after. The passes that remain are for the tiles stored in the map. On these two maps the unchanged code takes 6 or 7 passes for each tile per visit, which adds up to 82 for the 12 bundled tiles (that this is also the number of tiles in the app is a coincidence). The custom tile takes 7 there and 4 more for the data sent to the browser: 3 to list it among the tiles on offer and 1 for its routes in the copy of the map.\n\nI do not know whether the site library is loaded on production, so I cannot say which of the first two rows applies there. The machine was busy with other work during the timings; the pass counts do not depend on that.\n\n## Change outline\n\nA tile's geometry has four parts: its edges (the points where a line meets the edge of the tile), its SVG, its paths (which side leads to which) and its routes (the exact entry and exit points of each way through the tile). Edges, paths and routes take one geometry pass each.\n\nWhat happens for each tile in `rescue/maps/tile_library/palette.py`, where `canonical_shapes` writes a drawing in one standard form so that equal drawings compare as equal:\n\n```diff\n _entry(tile)\n   shapes = canonical_shapes(tile)\n-  edges, svg, paths = work out from shapes\n+  if shapes is a bundled drawing\n+    edges, svg, paths, routes = copy of the result kept for this process\n+  else\n+    edges, svg, paths, routes = work out from shapes\n```\n\nWith an empty site library, `main` al"
+    },
+    {
+      "id": "S3",
+      "name": "commit 73c1a9a",
+      "text": "perf(rescue): work out bundled Line tiles once per process\n\nThe app comes with drawings of 82 RoboCupJunior Rescue Line tiles,\noffered in the pages where people put a Line map together (the map\nbuilders). Previously every visit to a builder worked out each\ntile's routes, the exact ways a robot can follow the line through it.\nAdmins can also load the tiles into the site library, an editable copy\nin the database. Once they had, each visit worked out the tiles' edge\npoints, SVG and paths (which side leads to which) as well. This commit\nworks out each bundled drawing on offer in a builder once and keeps the\nresult in memory until the process ends. With the library loaded, a\nrepeat visit to the public builder drops from 835 to 22 ms of CPU.\n\nA tile is matched by its drawing, not by its name or id, so an unchanged\ncopy in the site library or in a competition stage's own set of tiles\nalso uses the kept result. A drawing that differs from the bundled ones\nis worked out on every call, so no result has to be cleared after an\nedit.\n\n- Keep the edge points, SVG, paths and routes of each bundled drawing in\n  `rescue/maps/tile_library/palette.py`, at most one result per drawing\n- Return deep copies, so a caller cannot change the kept result\n- In `rescue/views/map_elements.py`, take the routes from `palette.py`\n  for the tiles on offer, and for the copy of a saved map's tiles that\n  is sent to the browser\n- Do not change the code that reads a saved map and checks its line\n  (`format.py`, `line_route.py` and `path_checks.py` in `rescue/maps/`):\n  it works out the tiles stored in the map on each visit\n- Test the reuse, the copies and edited drawings in the existing Rescue\n  tests"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "_work_out",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "routes_of",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "_prepared",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "_bundled_drawings",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "_entry"
+    },
+    {
+      "id": "F6",
+      "file": "rescue/views/map_elements.py",
+      "fn": "with_routes"
+    },
+    {
+      "id": "F7",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "_bundled_geometry",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "_bundled_file",
+      "status": "new"
+    },
+    {
+      "id": "F9",
+      "file": "rescue/maps/tile_library/palette.py",
+      "fn": "_read_bundled"
+    },
+    {
+      "id": "F10",
+      "file": "rescue/views/map_elements.py",
+      "fn": "_palette_entry"
+    }
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The Rescue Line map builders now work out each bundled tile drawing once per process and reuse the result.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S3"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "A bundled drawing is worked out only once",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A tile's geometry is its edge points, its SVG, its paths (which side leads to which) and its routes (the exact ways through the tile). The new `_work_out` function computes all four from the drawing's shapes.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A tile counts as bundled when its canonical shapes match a drawing that ships with the app. The canonical shapes are the drawing written in one standard form. The match therefore ignores the tile's name and id.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The builders worked out this geometry again on each visit, at least for the routes of every tile on offer.",
+            "cites": [
+              {
+                "source": "S3"
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_prepared` returns a deep copy of the kept result for a bundled drawing, and it returns `None` for any other drawing.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors give this reason for the change: \"these tiles only change with a deploy\".",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The set of bundled drawings and each bundled result are cached with `functools.cache` until the process ends. The bundled file is now read through `_bundled_file`, which both `_bundled_drawings` and `_read_bundled` use.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The tiles on offer carry their routes from the start",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`_entry` computed the edges, SVG and paths itself, and `_palette_entry` computed the routes separately.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_entry` takes all four from `_prepared`, or from `_work_out` when the drawing is not bundled. `_palette_entry` only copies `d[\"routes\"]`.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "An edited or custom drawing is still worked out on every call, so no kept result has to be cleared after an edit.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors report that a repeat visit to the public builder, with the site library (the editable database copy of the tiles) loaded, drops from 835 ms to 22 ms of CPU.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A saved map's routes can reuse the kept result",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A saved map stores its own copy of the tiles it uses, and `with_routes` adds routes to that copy before it is sent to the browser.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`with_routes` called `connections.design_routes` for every design in the map.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`with_routes` calls `palette.routes_of`, which returns the kept routes for a bundled drawing and computes them for any other.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors state that the code that reads a saved map and checks its line is not changed. That code still works out the stored tiles on each visit.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`_work_out` and `routes_of` now pass only `shapes` to the `connections` functions. Before, `_entry` passed the whole design and `with_routes` passed the result of `connections.document_design`. Please check that no other field affects edges, paths or routes.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The lookup key is `json.dumps(shapes)` without sorted keys. Please check that `drawing.canonical_shapes` gives the same key order for database rows, map files and the bundled file.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_entry` now computes routes for every tile that is not bundled. Please check whether any caller of `_entry` does not need routes and would now pay for them.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`_palette_entry` now requires a `routes` key. Please check that every dictionary passed to it comes from `_entry`.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The deep copy in `_prepared` is what stops a caller from changing the kept result, so please check that no other path calls `_bundled_geometry` directly.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The module docstring in `palette.py` now lists `routes` as part of a palette design.",
+            "cites": [
+              {
+                "path": "rescue/maps/tile_library/palette.py",
+                "start": 4,
+                "end": 15
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The docstring of `with_routes` now says that routes are always taken from the shapes and never from the file.",
+            "cites": [
+              {
+                "path": "rescue/views/map_elements.py",
+                "start": 162,
+                "end": 164
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`map_elements.py` no longer imports `connections`.",
+            "cites": [
+              {
+                "path": "rescue/views/map_elements.py",
+                "start": 19,
+                "end": 19
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The public builder test removes `connections._tracks` (the function that follows a tile's lines) and checks that a second visit returns the same palette.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_public_builders.py",
+                "start": 74,
+                "end": 95
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A new test in `test_tile_library.py` checks that an unchanged bundled drawing is reused, that changes to a returned copy do not stick, and that an edited drawing is worked out each time.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_tile_library.py",
+                "start": 311,
+                "end": 334
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 1,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.0632183
+  }
+}

@@ -1,0 +1,48 @@
+{
+ "path": "rescue/maps/tile_library/palette.py",
+ "blob": "9bad52d2240dca20d94d77286c4ade2f3416a447",
+ "s": 39,
+ "e": 54,
+ "sig": "def _entry(key, name, design, *, library, labels, lost_links) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 40,
+   "e": 40
+  },
+  "0.0": {
+   "s": 40,
+   "e": 40
+  },
+  "0.0.0": {
+   "s": 40,
+   "e": 40
+  },
+  "1": {
+   "s": 41,
+   "e": 54,
+   "delta": [
+    "design",
+    "shapes",
+    "svg"
+   ]
+  },
+  "1.0": {
+   "s": 41,
+   "e": 54,
+   "delta": [
+    "design",
+    "shapes",
+    "svg"
+   ]
+  },
+  "1.0.0": {
+   "s": 41,
+   "e": 54,
+   "delta": [
+    "design",
+    "shapes",
+    "svg"
+   ]
+  }
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "path": "rescue/maps/tile_library/palette.py",
+ "blob": "07616c0665f1af066236dd0e757bea57cd6b98e9",
+ "s": 50,
+ "e": 51,
+ "sig": "def _bundled_file() -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 51,
+   "e": 51
+  },
+  "0.0": {
+   "s": 51,
+   "e": 51
+  },
+  "0.0.0": {
+   "s": 51,
+   "e": 51
+  }
+ }
+}

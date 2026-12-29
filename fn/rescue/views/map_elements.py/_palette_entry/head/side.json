@@ -1,0 +1,24 @@
+{
+ "path": "rescue/views/map_elements.py",
+ "blob": "1199ce57aff0ae257a37afb2164e59427bf4475d",
+ "s": 249,
+ "e": 256,
+ "sig": "def _palette_entry(d) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 251,
+   "e": 256,
+   "deltaCode": "\"routes\": d[\"routes\"],"
+  },
+  "0.0": {
+   "s": 251,
+   "e": 256,
+   "deltaCode": "\"routes\": d[\"routes\"],"
+  },
+  "0.0.0": {
+   "s": 251,
+   "e": 256,
+   "deltaCode": "\"routes\": d[\"routes\"],"
+  }
+ }
+}

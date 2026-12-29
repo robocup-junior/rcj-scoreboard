@@ -1,0 +1,75 @@
+{
+ "path": "rescue/views/map_elements.py",
+ "blob": "1199ce57aff0ae257a37afb2164e59427bf4475d",
+ "s": 162,
+ "e": 170,
+ "sig": "def with_routes(doc) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 165,
+   "e": 166,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 165,
+   "e": 166,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 165,
+   "e": 166
+  },
+  "1": {
+   "s": 167,
+   "e": 167,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 167,
+   "e": 167,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 167,
+   "e": 167
+  },
+  "2": {
+   "s": 168,
+   "e": 169,
+   "deltaCode": "design[\"routes\"] = palette.routes_of(de…"
+  },
+  "2.0": {
+   "s": 168,
+   "e": 168,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 168,
+   "e": 168
+  },
+  "2.1": {
+   "s": 169,
+   "e": 169,
+   "deltaCode": "design[\"routes\"] = palette.routes_of(de…"
+  },
+  "2.1.0": {
+   "s": 169,
+   "e": 169,
+   "deltaCode": "design[\"routes\"] = palette.routes_of(de…"
+  },
+  "3": {
+   "s": 170,
+   "e": 170,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 170,
+   "e": 170,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 170,
+   "e": 170
+  }
+ }
+}

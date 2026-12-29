@@ -1,0 +1,1 @@
+    return json.loads(library.BUNDLED.read_text(encoding="utf-8"))

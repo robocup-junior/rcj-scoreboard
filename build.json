@@ -1,0 +1,121 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "73c1a9a5a23454d8acff182f2e9ca2a41fae0525",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 895,
+  "title": "perf(rescue): work out bundled Line tiles once per process",
+  "body": "## Why the change\n\nThe pages where people build a RoboCupJunior Rescue Line map worked out how the line runs through each of the 82 bundled tiles (the ones that come with the app) on every visit, although these tiles only change with a deploy. The bundled tiles a page offers are now worked out once per process and the result is kept in memory. Repeat visits use 4 to 38 times less CPU.\n\n## Special things to note\n\n- A tile is matched by its drawing, not by its name or id. The site library (the database copy of the tiles, which admins can edit) and each competition stage's own copy of the tiles reuse the result for every tile whose drawing is unchanged. Any other drawing is worked out on every call, so an edited tile shows its new geometry on the next visit.\n- A saved map stores its own copy of the tiles it uses. The code that reads the map and checks its line (`format.py`, `line_route.py` and `path_checks.py` in `rescue/maps/`) is not changed, and it works out those copies on every visit, bundled or not. Only the routes and tile data sent to the browser reuse the kept result, so a page with a saved map speeds up by a smaller factor than one with an empty map.\n- The first visit in each worker process does the work. On the public builder it took 1.4 to 1.5 seconds of CPU both before and after this PR, which includes what Django loads on its first request. I did not measure the tile work in it separately.\n\n## Measurements\n\nThe public builder is open to anyone and starts with an empty map. The stage builder edits a saved map of one competition stage and offers the stage's own copy of the 82 tiles, which its hosts can change. A custom tile is one whose drawing does not come with the app.\n\nI compared `main` at e702af939 with this branch on the same two databases, one with an empty site library and one with the 82 tiles loaded into it. CPU is the median process time of 5 repeat visits through the Django test client. A geometry pass is one run of `connections._tracks`, the function that follows the lines of one tile. Before this PR, a tile on offer from the database took three.\n\n| Page | Geometry passes | CPU before | CPU after |\n|---|---|---|---|\n| Public builder, site library empty | 82 → 0 | 286 ms | 14 ms |\n| Public builder, site library loaded | 246 → 0 | 835 ms | 22 ms |\n| Stage builder, the map holds one custom tile | 257 → 11 | 913 ms | 91 ms |\n| Stage builder, the map holds 12 bundled tiles | 340 → 82 | 1130 ms | 273 ms |\n\nOn all four pages the tile data, the saved map's data and the response size are the same before and after. The passes that remain are for the tiles stored in the map. On these two maps the unchanged code takes 6 or 7 passes for each tile per visit, which adds up to 82 for the 12 bundled tiles (that this is also the number of tiles in the app is a coincidence). The custom tile takes 7 there and 4 more for the data sent to the browser: 3 to list it among the tiles on offer and 1 for its routes in the copy of the map.\n\nI do not know whether the site library is loaded on production, so I cannot say which of the first two rows applies there. The machine was busy with other work during the timings; the pass counts do not depend on that.\n\n## Change outline\n\nA tile's geometry has four parts: its edges (the points where a line meets the edge of the tile), its SVG, its paths (which side leads to which) and its routes (the exact entry and exit points of each way through the tile). Edges, paths and routes take one geometry pass each.\n\nWhat happens for each tile in `rescue/maps/tile_library/palette.py`, where `canonical_shapes` writes a drawing in one standard form so that equal drawings compare as equal:\n\n```diff\n _entry(tile)\n   shapes = canonical_shapes(tile)\n-  edges, svg, paths = work out from shapes\n+  if shapes is a bundled drawing\n+    edges, svg, paths, routes = copy of the result kept for this process\n+  else\n+    edges, svg, paths, routes = work out from shapes\n```\n\nWith an empty site library, `main` already runs `_entry` once per process for the bundled tiles. Only their routes are worked out on each visit, by the views, which is why the first row of the table starts at one pass per tile. The views in `rescue/views/map_elements.py` now take the routes from `palette.py`:\n\n```diff\n _palette_entry(tile on offer)\n-  routes = connections.design_routes(tile)\n+  routes = tile[\"routes\"]\n\n with_routes(saved map)   # the copy of the map sent to the browser\n   for each tile stored in the map\n-    routes = connections.design_routes(tile)\n+    routes = palette.routes_of(tile)   # reuses a kept result, or works it out\n```\n\nThe new cache keeps one result per bundled drawing (80 at most, because two pairs of tiles have the same drawing), and a deploy restarts the process and clears the results. Callers get deep copies, so changing the returned data does not change the next visit.\n\nThe tests in `test_tile_library.py` and `test_public_builders.py` check the reuse, the copies, and that an edited drawing is worked out every time. There are no model, migration, URL or permission changes.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/895",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "_work_out",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "new",
+   "changed": 8
+  },
+  {
+   "name": "routes_of",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "_prepared",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "new",
+   "changed": 6
+  },
+  {
+   "name": "_bundled_drawings",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "new",
+   "changed": 5
+  },
+  {
+   "name": "_entry",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "changed",
+   "changed": 4
+  },
+  {
+   "name": "with_routes",
+   "file": "rescue/views/map_elements.py",
+   "status": "changed",
+   "changed": 4
+  },
+  {
+   "name": "_bundled_geometry",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "new",
+   "changed": 3
+  },
+  {
+   "name": "_bundled_file",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "new",
+   "changed": 2
+  },
+  {
+   "name": "_read_bundled",
+   "file": "rescue/maps/tile_library/palette.py",
+   "status": "changed",
+   "changed": 2
+  },
+  {
+   "name": "_palette_entry",
+   "file": "rescue/views/map_elements.py",
+   "status": "changed",
+   "changed": 2
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_an_unchanged_bundled_drawing_is_worked_out_once_and_an_edited_one_every_time",
+   "file": "rescue/tests/test_tile_library.py",
+   "status": "new",
+   "changed": 24,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_fresh_site_offers_the_bundled_types_and_tiles_and_no_rules",
+   "file": "rescue/tests/test_public_builders.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "rescue/maps/tile_library/palette.py",
+   "lines": 11
+  },
+  {
+   "file": "rescue/tests/test_public_builders.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/tests/test_tile_library.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/views/map_elements.py",
+   "lines": 2
+  }
+ ],
+ "unsupported": [],
+ "calls": 34,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 0.34800539999999996,
+ "created": "2026-12-29T01:53:56Z"
+}

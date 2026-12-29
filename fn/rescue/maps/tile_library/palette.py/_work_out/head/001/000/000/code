@@ -1,0 +1,6 @@
+    return {
+        "edges": connections.design_edges(design),
+        "svg": drawing.to_svg(shapes),
+        "paths": document_paths(connections.design_paths(design)),
+        "routes": connections.design_routes(design),
+    }

@@ -1,0 +1,1 @@
+    for design in out["tile_set"]["designs"].values():

@@ -1,0 +1,67 @@
+{
+ "file": "rescue/views/map_elements.py",
+ "fn": "with_routes",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s3: hides what changed inside a line: show design_routes and document_design (the old value, in place, e.g. as the argument it is); the code under it removed connections, design_routes, document_design; name at least 2 of them"
+ ],
+ "added": [
+  19,
+  164,
+  169,
+  255
+ ],
+ "deleted": [
+  19,
+  164,
+  169,
+  255
+ ],
+ "hunks": [
+  {
+   "os": 19,
+   "oc": 1,
+   "ns": 19,
+   "nc": 1
+  },
+  {
+   "os": 164,
+   "oc": 1,
+   "ns": 164,
+   "nc": 1
+  },
+  {
+   "os": 169,
+   "oc": 1,
+   "ns": 169,
+   "nc": 1
+  },
+  {
+   "os": 255,
+   "oc": 1,
+   "ns": 255,
+   "nc": 1
+  }
+ ],
+ "h2b": {
+  "162": 162,
+  "163": 163,
+  "165": 165,
+  "166": 166,
+  "167": 167,
+  "168": 168,
+  "170": 170
+ },
+ "p2b": {
+  "164": 164,
+  "169": 169
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 10,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.0916359
+ }
+}

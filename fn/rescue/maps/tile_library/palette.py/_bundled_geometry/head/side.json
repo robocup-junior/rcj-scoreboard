@@ -1,0 +1,21 @@
+{
+ "path": "rescue/maps/tile_library/palette.py",
+ "blob": "07616c0665f1af066236dd0e757bea57cd6b98e9",
+ "s": 61,
+ "e": 63,
+ "sig": "@functools.cache def _bundled_geometry(drawn) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 63,
+   "e": 63
+  },
+  "0.0": {
+   "s": 63,
+   "e": 63
+  },
+  "0.0.0": {
+   "s": 63,
+   "e": 63
+  }
+ }
+}

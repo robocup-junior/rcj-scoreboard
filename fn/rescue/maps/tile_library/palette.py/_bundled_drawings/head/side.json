@@ -1,0 +1,21 @@
+{
+ "path": "rescue/maps/tile_library/palette.py",
+ "blob": "07616c0665f1af066236dd0e757bea57cd6b98e9",
+ "s": 54,
+ "e": 58,
+ "sig": "@functools.cache def _bundled_drawings() -\u003e frozenset[str]",
+ "lines": {
+  "0": {
+   "s": 56,
+   "e": 58
+  },
+  "0.0": {
+   "s": 56,
+   "e": 58
+  },
+  "0.0.0": {
+   "s": 56,
+   "e": 58
+  }
+ }
+}

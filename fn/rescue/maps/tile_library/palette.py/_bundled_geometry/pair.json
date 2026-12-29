@@ -1,0 +1,61 @@
+{
+ "file": "rescue/maps/tile_library/palette.py",
+ "fn": "_bundled_geometry",
+ "rule3": "fn",
+ "status": "new",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  61,
+  62,
+  63
+ ],
+ "deleted": [],
+ "hunks": [
+  {
+   "os": 4,
+   "oc": 1,
+   "ns": 4,
+   "nc": 1
+  },
+  {
+   "os": 8,
+   "oc": 4,
+   "ns": 8,
+   "nc": 5
+  },
+  {
+   "os": 38,
+   "oc": 0,
+   "ns": 40,
+   "nc": 43
+  },
+  {
+   "os": 47,
+   "oc": 1,
+   "ns": 90,
+   "nc": 0
+  },
+  {
+   "os": 49,
+   "oc": 2,
+   "ns": 92,
+   "nc": 1
+  },
+  {
+   "os": 97,
+   "oc": 1,
+   "ns": 139,
+   "nc": 1
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 1,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.006452
+ }
+}

@@ -1,0 +1,1 @@
+        design["routes"] = palette.routes_of(design)

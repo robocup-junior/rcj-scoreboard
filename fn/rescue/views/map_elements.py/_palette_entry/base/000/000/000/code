@@ -1,0 +1,6 @@
+    return {
+        **{k: d[k] for k in ("id", "name", "kind", "role", "shapes", "edges", "links")},
+        "paths": d["paths"],
+        "labels": d["labels"],
+        "routes": connections.design_routes(connections.document_design(d)),
+    }

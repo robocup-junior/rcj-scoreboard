@@ -1,0 +1,14 @@
+        design = {
+            "role": tile.get("role", "normal"),
+            "shapes": tile["shapes"],
+            "links": tile["links"],
+        }
+        found.append(
+            _entry(
+                f"bundled-{tile['id']}",
+                tile["name"],
+                design,
+                library=True,
+                labels=data["rule_sets"],
+            )
+        )
