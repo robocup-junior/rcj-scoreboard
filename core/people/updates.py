@@ -166,8 +166,12 @@ def application_parts(person) -> dict:
         "referee": normalized_answers(person.referee_answers),
         "reviews": offer_counts(person),
         "bed": (person.staying_with_team, (bed.nights, bed.note) if bed else None),
-        # Not the "I don't know yet": the form shows it for a time never asked for, too.
-        "travel": (person.arrival_at, person.departure_at),
+        "travel": (
+            person.arrival_at,
+            person.arrival_unknown,
+            person.departure_at,
+            person.departure_unknown,
+        ),
         "registration": (
             person.registration_support,
             person.symposium_attending,

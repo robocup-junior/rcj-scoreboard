@@ -69,8 +69,8 @@ BUILT_IN_NOTICE = pgettext_noop(
     "organizers and the people managing all its volunteers see what you state; the caterer gets "
     "counts of the dietary requirements without names.\n\n"
     "If you are to be registered for RoboCup, your name, e-mail address, country, league, the day "
-    "you applied and the state of the registration are passed on to Cvent, the company whose "
-    "system RoboCup uses for that.\n\n"
+    "you applied, the state of the registration and when it last changed are passed on to Cvent, "
+    "the company whose system RoboCup uses for that.\n\n"
     "How long it is kept: until an organizer deletes it, or until the tournament is "
     'archived if you do not tick "Retain my data" below; then your personal details are '
     "blanked. These stay in the tournament's records: your name and your roles, what was decided "

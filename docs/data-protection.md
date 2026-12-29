@@ -363,7 +363,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     to those who can see it (see "The days and the team").
   - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
     added and are not registered yet: last and first name, e-mail, the league or sport they
-    work in, country, when they applied, and the case's state. Someone on the international
+    work in, country, when they applied, the case's state and when it last changed. Someone on the international
     side downloads it and uploads it to Cvent or sends it to the slot manager. The site
     sends it nowhere by itself. Volunteers who did not ask and were not added are never in it.
   - *The case:* requested, sent (when and by whom), registered (when and by whom). Marking

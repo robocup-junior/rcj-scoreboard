@@ -220,12 +220,18 @@ def test_the_tournament_page_says_that_someone_is_accepted_and_as_what(client, a
 
 
 @pytest.mark.parametrize(
-    ("open_", "referee", "state"),
-    [(True, False, "todo"), (False, False, "missing"), (False, True, "todo")],
+    ("open_", "referee", "source", "state"),
+    [
+        (True, False, "standalone", "todo"),
+        (False, False, "standalone", "missing"),
+        (False, True, "standalone", "todo"),
+        (True, True, "slot_manager", "missing"),
+    ],
 )
-def test_the_size_is_a_thing_to_do_only_while_the_form_can_be_sent(open_, referee, state):
+def test_the_size_is_a_thing_to_do_only_while_the_form_can_be_sent(open_, referee, source, state):
     tournament = _open("Cup")
     tournament.tshirts_enabled, tournament.accept_volunteer_requests = True, open_
+    tournament.people_source = source
     tournament.save()
     person = make_applicant(tournament=tournament, status="approved", tshirt_size="", referee=False)
     if referee:
