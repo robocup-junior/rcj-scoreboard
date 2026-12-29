@@ -383,6 +383,7 @@ def league_turns(tournament, setting, now) -> list[tuple[League | None, list]]:
     Rotate: one turn per league; combined: one turn for all, each row naming its league. The
     screen's shape plays no part, so a TV group reads this once for all of its shapes."""
     tz = tournament_tz(tournament)
+    now = timezone.localtime(now, tz)
     leagues = list(setting.leagues)
     days = []
     if set(setting.panels) - {STANDINGS}:  # standings alone need no schedule
@@ -416,5 +417,4 @@ def paginate(setting, turns, shape) -> list[Page]:
 
 def pages(tournament, setting, shape, now=None) -> list[Page]:
     """The pages ``setting`` shows in ``shape``, never none."""
-    now = timezone.localtime(now or timezone.now(), tournament_tz(tournament))
-    return paginate(setting, league_turns(tournament, setting, now), shape)
+    return paginate(setting, league_turns(tournament, setting, now or timezone.now()), shape)
