@@ -38,6 +38,7 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
     assert not feed.sockets  # nothing to follow yet
 
     now = timezone.now()
+    visitors = TeamFactory(league=league, name="Unbroken" * 14)
     first, second = (
         MatchFactory(
             stage=stage,
@@ -45,7 +46,7 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
             scheduled_start=now + minutes * dt.timedelta(minutes=1),
             duration=dt.timedelta(minutes=25),
             home_team=TeamFactory(league=league, name=name),
-            away_team=TeamFactory(league=league, name="Unbroken" * 14),
+            away_team=visitors,
         )
         for name, minutes in (("Early Birds", -20), (LONG, -1))
     )
