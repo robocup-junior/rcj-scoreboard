@@ -1,6 +1,6 @@
 {% load locreq_tags %}
-{# One of the two ticks of an order row. Context: row, step, at (when it was ticked), was (the
-   total it was ticked for), more (how much the row has grown since), word, can_tick. #}
+{% comment %}One of the two ticks of an order row. Context: row, step, at (when it was ticked), was (the
+total it was ticked for), more (how much the row has grown since), word, can_tick.{% endcomment %}
 {% if at %}<span class="locreq-done">✓ {{ at|date:"j M Y" }}</span>{% if more %} <span class="pill accent">{{ more|amount:row.unit }} more since</span><div class="locreq-note">ticked for {{ was|amount:row.unit }}</div>{% endif %}{% elif not can_tick %}<span class="text-muted">Not yet</span>{% endif %}
 {% if can_tick %}
   <form class="locreq-tick" method="post" action="{% url 'tournament:locreq_order' slug=tournament.slug %}">

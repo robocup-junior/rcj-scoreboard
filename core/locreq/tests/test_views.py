@@ -353,8 +353,10 @@ def test_a_tick_is_for_the_total_the_page_showed(venue, organizer):
 
     response = _tick(organizer, venue, shown)
 
+    page = response.content.decode()
     assert response.status_code == 409
-    assert "Chair asks for 64 now, not 61" in response.content.decode()
+    assert "Chair asks for 64 now, not 61" in page
+    assert "{#" not in page  # a template comment over two lines would be printed
     assert not ReqOrderStatus.objects.exists()
 
 
