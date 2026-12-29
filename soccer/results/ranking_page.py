@@ -154,11 +154,9 @@ class OverallView(_SoccerRanking):
         notes it."""
         maxima = maxima_of(overall.graph_of(league))
         teams = {team.pk: team for team in league.teams.all()}
-        conflicts = conflict_reasons(request.user, league, list(teams.values()))
+        with override("en"):  # the reasons are only noted in the activity log
+            conflicts = conflict_reasons(request.user, league, list(teams.values()))
         blocked = not self.staff.everything
-        if conflicts and not blocked:
-            with override("en"):  # noted in the activity log, which is in English
-                conflicts = conflict_reasons(request.user, league, list(teams.values()))
         errors, changes = {}, []
         for team_id, team in teams.items():
             if team_id in conflicts and blocked:
