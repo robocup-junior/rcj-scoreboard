@@ -9,8 +9,12 @@
 .locreq-lines td.locreq-actions { white-space: nowrap; text-align: right; }
 
 /* The lists of one page share their columns, so the numbers line up from list to list. On a
-   narrow screen the list keeps its width and scrolls sideways in its .table-responsive. */
+   narrow screen the list keeps its width and scrolls sideways in its .table-wrap, which shows an
+   arrow while there is more to the side. Its cells still wrap: the columns have fixed widths. */
 .locreq-own { table-layout: fixed; min-width: 46rem; }
+@media screen and (max-width: 760px) {
+  .table-wrap .table.locreq-own th, .table-wrap .table.locreq-own td { white-space: normal; }
+}
 .locreq-own th:nth-child(2) { width: 17%; }
 .locreq-own th:nth-child(3) { width: 10%; }
 .locreq-own th:nth-child(4) { width: 7%; }

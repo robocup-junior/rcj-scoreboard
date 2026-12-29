@@ -7,22 +7,22 @@
 {% block tournament_content %}
 <link rel="stylesheet" href="{% static 'css/locreq.css' %}">
 {% include "_error_summary.html" %}
-<p class="text-muted">Everything the organizers provide, added up over all leagues. What a league brings itself is not on this list. {% if rows %}{{ acquired }} of {{ rows|length }} acquired, {{ set_up }} set up.{% endif %}</p>
+<p class="text-muted">Everything the organizers provide, added up over all leagues, one row for each size or kind of an item. What a league brings itself is not on this list. {% if rows %}{{ acquired }} of {{ rows|length }} acquired, {{ set_up }} set up.{% if grown %} <strong>{{ grown }} row{{ grown|pluralize }} need{{ grown|pluralize:"s," }} more than when {{ grown|pluralize:"it was,they were" }} ticked.</strong>{% endif %}{% endif %}</p>
 {% if not rows %}
   <p class="text-muted">Nothing to order yet.</p>
 {% else %}
-<div class="table-responsive">
+<div class="table-wrap">
 <table class="table table-sm align-middle" aria-label="Order list">
   <thead><tr><th>Item type</th><th>Item</th><th class="text-end">Total</th><th>For</th><th>Acquired</th><th>Set up</th></tr></thead>
   <tbody>
     {% for row in rows %}
       <tr id="order-{{ row.key }}">
         <td>{% ifchanged row.item.type_id %}{{ row.item.type.name }}{% endifchanged %}</td>
-        <td>{{ row.name }}{% for kind, share in row.kind_list %}<div class="locreq-note">{{ share|plain }}: {{ kind|default:"no size, kind or detail given" }}</div>{% endfor %}</td>
+        <td>{{ row.name }}{% if row.specification %} <span class="locreq-note">{{ row.specification }}</span>{% endif %}</td>
         <td class="text-end mono">{{ row.total|amount:row.unit }}</td>
         <td class="small">{% for holder, share in row.share_list %}<a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=holder.pk %}">{{ holder.short_name|default:holder.name }}</a> {{ share|plain }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
-        <td>{% include "locreq/_order_tick.html" with step="acquired" at=row.status.acquired_at word="Acquired" %}</td>
-        <td>{% include "locreq/_order_tick.html" with step="set_up" at=row.status.set_up_at word="Set up" %}</td>
+        <td>{% include "locreq/_order_tick.html" with step="acquired" at=row.status.acquired_at was=row.status.acquired_total more=row.acquired_more word="Acquired" %}</td>
+        <td>{% include "locreq/_order_tick.html" with step="set_up" at=row.status.set_up_at was=row.status.set_up_total more=row.set_up_more word="Set up" %}</td>
       </tr>
     {% endfor %}
   </tbody>

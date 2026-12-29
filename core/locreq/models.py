@@ -24,6 +24,9 @@ _USER = settings.AUTH_USER_MODEL
 _QUANTITY = {"max_digits": 10, "decimal_places": 2}
 MAX_COUNT = 999  # of one competition area; far above any venue, and it bounds what a page counts
 _METRES = {"max_digits": 7, "decimal_places": 2, "null": True, "blank": True}
+# A total of an order row as it was when the row was ticked: wide enough for the largest numbers
+# the fields above take.
+_TOTAL = {"max_digits": 40, "decimal_places": 2, "null": True, "blank": True}
 
 
 def _by(**kwargs):
@@ -393,30 +396,39 @@ class ReqEditor(models.Model):
 class ReqOrderStatus(models.Model):
     """How far the organizers are with one row of the order list: acquired, set up.
 
-    A row is an item in a unit; ``node`` is set for a league-specific row (whose it is).
+    A row is an item of one size or kind in a unit; ``node`` is set for a league-specific row
+    (whose it is). A tick keeps the total it was given for, so the list can say when the row
+    has grown since.
     """
 
     item = models.ForeignKey(ReqItem, on_delete=models.CASCADE, related_name="order_statuses")
     unit = models.CharField(max_length=4, choices=ReqLine.Unit.choices, default=ReqLine.Unit.PIECES)
+    kind = models.CharField(
+        max_length=300,
+        blank=True,
+        help_text="The size or kind of the row, as rows are told apart (core.locreq.order.kind).",
+    )
     node = models.ForeignKey(
         ReqNode, on_delete=models.CASCADE, null=True, blank=True, related_name="order_statuses"
     )
     acquired_at = models.DateTimeField(null=True, blank=True)
     acquired_by = _by()
+    acquired_total = models.DecimalField(**_TOTAL)
     set_up_at = models.DateTimeField(null=True, blank=True)
     set_up_by = _by()
+    set_up_total = models.DecimalField(**_TOTAL)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["item", "unit", "node"]
+        ordering = ["item", "unit", "kind", "node"]
         constraints = [
             models.UniqueConstraint(
-                fields=["item", "unit"],
+                fields=["item", "unit", "kind"],
                 condition=Q(node__isnull=True),
                 name="reqorderstatus_unique_shared_row",
             ),
             models.UniqueConstraint(
-                fields=["item", "unit", "node"], name="reqorderstatus_unique_league_row"
+                fields=["item", "unit", "kind", "node"], name="reqorderstatus_unique_league_row"
             ),
         ]
 

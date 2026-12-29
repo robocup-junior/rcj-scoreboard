@@ -21,6 +21,7 @@ from core.locreq.models import (
 )
 from core.locreq.order import order_rows
 from core.locreq.tests.conftest import EXAMPLE
+from core.mail.models import OutboundEmail
 from core.tests.factories import UserFactory
 from core.web import crud
 
@@ -337,11 +338,12 @@ def test_the_organizers_tick_and_untick_a_row(venue, organizer, host):
 
     status = ReqOrderStatus.objects.get()
     assert (status.acquired_by, status.set_up_at) == (host, None)
+    assert status.acquired_total == 61  # what the row asked for when it was ticked
 
     _tick(organizer, venue, _chairs(venue), done="0", token=token_for(status))
 
     status.refresh_from_db()
-    assert (status.acquired_at, status.acquired_by) == (None, None)
+    assert (status.acquired_at, status.acquired_by, status.acquired_total) == (None, None, None)
 
 
 def test_a_tick_someone_else_changed_meanwhile_is_not_overwritten(venue, organizer):
@@ -404,6 +406,16 @@ def test_an_editor_is_named_by_e_mail_once(venue, organizer, host):
 
     editor = ReqEditor.objects.get(node=line)
     assert (editor.user.email.lower(), editor.added_by) == ("new.editor@example.test", host)
+    # The new editor is told once, with what they edit and where.
+    [mail] = OutboundEmail.objects.filter(to_email__iexact="new.editor@example.test")
+    assert "editor of the venue requirements of Line" in mail.html_body
+    assert _url(venue.tournament, "locreq") in mail.html_body
+
+
+def test_editors_read_each_others_addresses(venue, line_editor, user):
+    page = line_editor.get(_url(venue.tournament, "locreq")).content.decode()
+
+    assert user.email in page
 
 
 @pytest.mark.parametrize(

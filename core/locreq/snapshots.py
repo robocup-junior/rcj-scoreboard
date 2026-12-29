@@ -1,15 +1,39 @@
 """A copy of one node's list, kept as it was: last year's list, the list at the deadline.
 
 The copy is plain JSON a template prints without the live rows: items by name, numbers as
-text, totals as they were counted when it was taken.
+text, totals as they were counted when it was taken, and with each line the single competition
+areas that differed and what the same areas built another way added.
 """
 
-from core.locreq.models import ReqLine, ReqNode, ReqSnapshot
+from core.locreq.models import ReqDifference, ReqLine, ReqNode, ReqSnapshot
 from core.locreq.text import amount, counting, plain
 from core.locreq.totals import Received, Tree
 
 
+def _singles(line: ReqLine, singles: list[ReqDifference]) -> list[dict]:
+    """The single competition areas that differed: "No. 2: not needed"."""
+    return [
+        {
+            "no": single.field_no,
+            "text": "not needed" if single.not_needed else amount(single.quantity, line.unit),
+        }
+        for single in singles
+    ]
+
+
+def _below(tree: Tree, line: ReqLine, area: ReqNode) -> list[dict]:
+    """What the same areas built another way add to ``line``: "Finals adds 1"."""
+    if not area.is_area or line.parent_id:
+        return []
+    return [
+        {"name": variant.name, "adds": amount(quantity, line.unit)}
+        for variant in tree.variants(area)
+        if (quantity := tree.variant_quantity(line, variant)) is not None
+    ]
+
+
 def _line(tree: Tree, line: ReqLine) -> dict:
+    owner = tree.owner(line)
     return {
         "item": line.item.name,
         "specification": line.specification,
@@ -17,6 +41,8 @@ def _line(tree: Tree, line: ReqLine) -> dict:
         "provider": line.provider,
         "priority": line.get_priority_display(),
         "total": amount(tree.total(line), line.unit),
+        "singles": _singles(line, tree.singles(line, owner)),
+        "below": _below(tree, line, owner),
         "parts": [_line(tree, part) for part in tree.parts(line)],
     }
 
@@ -32,10 +58,10 @@ def _lines(tree: Tree, node: ReqNode, place: str) -> list[dict]:
 def _received(tree: Tree, node: ReqNode) -> list[dict]:
     """The lines of the levels and the league above, as ``node`` got them: with its own number
     where it differed."""
-    return [_from_above(row) for row in tree.received(node)]
+    return [_from_above(tree, row) for row in tree.received(node)]
 
 
-def _from_above(row: Received) -> dict:
+def _from_above(tree: Tree, row: Received) -> dict:
     line = row.line
     return {
         "item": line.item.name,
@@ -48,6 +74,9 @@ def _from_above(row: Received) -> dict:
         "provider": line.provider,
         "priority": line.get_priority_display(),
         "total": amount(row.total, line.unit),
+        "differs": row.differs,
+        "singles": _singles(line, row.singles),
+        "below": _below(tree, line, row.node),
     }
 
 

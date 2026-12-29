@@ -217,8 +217,11 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('unit', models.CharField(choices=[('pcs', 'pieces'), ('m', 'metres'), ('m2', 'square metres')], default='pcs', max_length=4)),
+                ('kind', models.CharField(blank=True, help_text='The size or kind of the row, as rows are told apart (core.locreq.order.kind).', max_length=300)),
                 ('acquired_at', models.DateTimeField(blank=True, null=True)),
+                ('acquired_total', models.DecimalField(blank=True, decimal_places=2, max_digits=40, null=True)),
                 ('set_up_at', models.DateTimeField(blank=True, null=True)),
+                ('set_up_total', models.DecimalField(blank=True, decimal_places=2, max_digits=40, null=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('acquired_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
                 ('item', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='order_statuses', to='core.reqitem')),
@@ -226,7 +229,7 @@ class Migration(migrations.Migration):
                 ('set_up_by', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
             ],
             options={
-                'ordering': ['item', 'unit', 'node'],
+                'ordering': ['item', 'unit', 'kind', 'node'],
             },
         ),
         migrations.CreateModel(
@@ -372,11 +375,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='reqorderstatus',
-            constraint=models.UniqueConstraint(condition=models.Q(('node__isnull', True)), fields=('item', 'unit'), name='reqorderstatus_unique_shared_row'),
+            constraint=models.UniqueConstraint(condition=models.Q(('node__isnull', True)), fields=('item', 'unit', 'kind'), name='reqorderstatus_unique_shared_row'),
         ),
         migrations.AddConstraint(
             model_name='reqorderstatus',
-            constraint=models.UniqueConstraint(fields=('item', 'unit', 'node'), name='reqorderstatus_unique_league_row'),
+            constraint=models.UniqueConstraint(fields=('item', 'unit', 'kind', 'node'), name='reqorderstatus_unique_league_row'),
         ),
         migrations.AddConstraint(
             model_name='reqsharemember',

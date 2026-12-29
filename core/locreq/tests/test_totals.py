@@ -201,19 +201,32 @@ def test_the_order_list_adds_up_what_the_organizers_provide(venue):
     ]
     by_holder = {venue.tree.nodes[pk].name: share for pk, share in rows[0].shares.items()}
     assert by_holder == {ROOT: 6, "Line": 51, "Soccer": 4}
-    assert rows[0].kind_list == []
 
 
-def test_a_row_of_the_order_list_says_how_much_of_each_kind(venue):
+def test_another_size_of_an_item_is_a_row_of_its_own(venue):
     chair = venue.line(ROOT, "Chair").item
-    ReqLine.objects.create(
-        node=venue.node("Soccer"), item=chair, quantity=3, specification="with armrests"
-    )
+    for node, quantity, size in [("Soccer", 3, "with armrests"), (ROOT, 2, " With  Armrests ")]:
+        ReqLine.objects.create(
+            node=venue.node(node), item=chair, quantity=quantity, specification=size
+        )
 
-    row = order.order_rows(venue.reload())[0]
+    rows = order.order_rows(venue.reload())[:2]
 
-    assert (row.name, row.total) == ("Chair", 64)
-    assert row.kind_list == [("with armrests", 3), ("", 61)]
+    assert [(row.name, row.specification, row.total) for row in rows] == [
+        ("Chair", "", 61),
+        ("Chair", "with armrests", 5),
+    ]
+    assert rows[0].key != rows[1].key
+
+
+@pytest.mark.parametrize("ticked_for, more", [(50, 11), (61, None), (70, None), (None, None)])
+def test_a_ticked_row_says_how_much_it_has_grown_since(venue, ticked_for, more):
+    chair = venue.line(ROOT, "Chair").item
+    ReqOrderStatus.objects.create(item=chair, unit="pcs", acquired_total=ticked_for)
+
+    row = order.order_rows(venue.tree)[0]
+
+    assert (row.total, row.acquired_more, row.set_up_more) == (61, more, None)
 
 
 def test_a_tick_stays_with_its_row_of_the_order_list(venue):
@@ -258,6 +271,13 @@ def test_loading_keeps_a_copy_of_every_list_with_its_totals(venue):
     arena = line["areas"][0]
     assert (arena["name"], arena["count"], arena["divisions"]) == ("Arena", 4, ["Entry"])
     assert [a["name"] for a in arena["areas"]] == ["Finals"]
+    # One area of several differed, and the finals set-up added something: the copy keeps both.
+    lamp = arena["lines"][0]
+    assert [(single["no"], single["text"]) for single in lamp["singles"]] == [
+        (2, "not needed"),
+        (3, "5"),
+    ]
+    assert lamp["below"] == [{"name": "Finals", "adds": "1"}]
     assert copies["Soccer"].data["areas"][0]["size"] == "2.43 m x 1.82 m"
 
 

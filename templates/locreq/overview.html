@@ -13,7 +13,8 @@
   <p class="text-muted">There is no list yet.{% if organizer %} Start one or load a list file on the <a href="{% url 'tournament:locreq_setup' slug=tournament.slug %}">set-up page</a>.{% endif %}</p>
 {% else %}
 <p class="text-muted">What every league needs at the venue. A line on a level counts for every league or competition area below it; a level, a league or a single competition area can give its own number. Open a row to read its lists. Lines counted per day count {{ days }} day{{ days|pluralize }}.</p>
-<div class="table-responsive">
+<p class="text-muted">An editor is the person who fills in the list of a level or league and of everything below it, usually someone from that league's committee. The organizers enter the editors{% if organizer %} on the set-up page{% endif %}.</p>
+<div class="table-wrap">
 <table class="table table-sm align-middle locreq-tree" aria-label="Levels and leagues">
   <thead><tr><th>Name</th><th>Kind</th><th class="text-end">Competition areas</th><th class="text-end">Teams</th><th class="text-end">Own lines</th><th>Editors</th></tr></thead>
   <tbody>

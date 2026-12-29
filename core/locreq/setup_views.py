@@ -3,6 +3,7 @@ who edits which part, and keep the item list.
 """
 
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Count
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
@@ -13,6 +14,13 @@ from core.ids import parse_pk
 from core.locreq import listfile, totals
 from core.locreq.forms import ReqItemForm, ReqItemTypeForm
 from core.locreq.models import ReqEditor, ReqItem, ReqItemType, ReqNode
+from core.mail.volunteer_texts import (
+    Purpose,
+    claim,
+    compose,
+    ensure_volunteer_texts,
+    send_claimed,
+)
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from core.views.auth import _get_or_create_user
@@ -24,6 +32,26 @@ class _OrganizerMixin(CapabilityRequiredMixin):
 
     def get_success_url(self):
         return self.url("tournament:locreq_setup")
+
+
+def _tell(node: ReqNode, user) -> None:
+    """Mail a new editor what they edit and where: the tournament's "role assigned" text, as a
+    new organizer gets it. The mail is saved with the editor and goes out once that is stored; a
+    failed send leaves its error on the mail in the organizers' outbox."""
+    tournament = node.tournament
+    text = ensure_volunteer_texts(tournament)[Purpose.ROLE_ASSIGNED]
+    mail = compose(
+        tournament,
+        Purpose.ROLE_ASSIGNED,
+        to=user.email,
+        subject=text.subject,
+        html=text.html_body,
+        applicant=user,
+        role_names=f"editor of the venue requirements of {node.name}",
+        page="tournament:locreq",
+    )
+    if claim(mail):
+        transaction.on_commit(lambda: send_claimed(mail))
 
 
 class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
@@ -119,7 +147,8 @@ class SetupView(_OrganizerMixin, TournamentLockedPostMixin, TemplateView):
             node=node, user=user, defaults={"added_by": request.user}
         )
         if created:
-            messages.success(request, f"{user.email} now edits {node.name}.")
+            _tell(node, user)
+            messages.success(request, f"{user.email} now edits {node.name}. They get an e-mail.")
         else:
             messages.info(request, f"{user.email} already edits {node.name}.")
         return redirect(self.get_success_url() + "#editors")

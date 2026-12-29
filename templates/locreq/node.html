@@ -32,7 +32,7 @@
 <section id="teams">
   <h3 class="h5 mt-4">Teams</h3>
   {% if estimates %}
-  <div class="table-responsive">
+  <div class="table-wrap">
   <table class="table table-sm align-middle" aria-label="Teams">
     <thead><tr><th>Division</th><th class="text-end">Last season</th><th class="text-end">At least</th><th class="text-end">Expected</th><th class="text-end">At most</th><th class="text-end">Team members per team</th><th></th></tr></thead>
     <tbody>
@@ -60,7 +60,7 @@
 <section id="lines">
   {% for group in groups %}
     <h3 class="h5 mt-4">{{ group.title }}</h3>
-    <div class="table-responsive">
+    <div class="table-wrap">
     <table class="table table-sm align-middle locreq-lines locreq-own" aria-label="{{ group.title }}">
       <thead><tr><th>Item</th><th>Counting</th><th>Priority</th><th class="text-end">Total</th><th></th></tr></thead>
       <tbody>
@@ -100,7 +100,7 @@
   <h3 class="h5 mt-4">{% if node.kind == "league" %}Competition areas{% elif node.is_area %}The same areas built another way{% else %}Below {{ node.name }}{% endif %}</h3>
   {% if node.is_area %}<p class="text-muted">For the same competition areas set up differently, for example for another division. The lines of {{ node.name }} are not counted again there.</p>{% endif %}
   {% if below %}
-  <div class="table-responsive">
+  <div class="table-wrap">
   <table class="table table-sm align-middle locreq-tree" aria-label="Below {{ node.name }}">
     <thead><tr><th>Name</th><th>Kind</th><th class="text-end">Competition areas</th><th class="text-end">Teams</th></tr></thead>
     <tbody>

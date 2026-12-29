@@ -128,11 +128,12 @@ class OverviewView(VenueMixin, TemplateView):
         editors: dict[int, list[str]] = {}
         named = ReqEditor.objects.filter(node__tournament=self.tournament).select_related("user")
         for editor in named.order_by("user__email"):
-            # An address is for the organizers, who entered it; the editors read names.
-            name = editor.user.get_full_name() or (
-                editor.user.email if self.organizer else "someone without a name yet"
+            # Everyone on these pages is an organizer or an editor, and they write to each other.
+            user = editor.user
+            name = user.get_full_name()
+            editors.setdefault(editor.node_id, []).append(
+                f"{name} ({user.email})" if name else user.email
             )
-            editors.setdefault(editor.node_id, []).append(name)
         ctx["rows"] = [
             {
                 "node": node,
@@ -632,8 +633,8 @@ class TeamsDeleteView(_TeamsMixin, ConfirmDeleteView):
 
 
 class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
-    """Everything the organizers provide, added up by item. The organizers tick what they have
-    acquired and what is set up; everyone else reads the ticks."""
+    """Everything the organizers provide, added up by item and size. The organizers tick what
+    they have acquired and what is set up; everyone else reads the ticks."""
 
     template_name = "locreq/order.html"
     write_denied = "Only the organizers tick the order list."
@@ -652,6 +653,7 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
             rows=rows,
             acquired=sum(1 for r in rows if r.status and r.status.acquired_at),
             set_up=sum(1 for r in rows if r.status and r.status.set_up_at),
+            grown=sum(1 for r in rows if r.acquired_more or r.set_up_more),
             can_tick=ctx["open_for_changes"] and self.organizer,
         )
         return ctx
@@ -663,7 +665,9 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
         row = rows.get(request.POST.get("key"))
         if row is None or step not in self.STEPS:
             raise Http404
-        status = row.status or ReqOrderStatus(item=row.item, unit=row.unit, node=row.node)
+        status = row.status or ReqOrderStatus(
+            item=row.item, unit=row.unit, kind=row.kind, node=row.node
+        )
         if row.status is not None:
             try:
                 check_token(status, request.POST.get("token"))
@@ -676,5 +680,7 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
         done = request.POST.get("done") == "1"
         setattr(status, f"{step}_at", timezone.now() if done else None)
         setattr(status, f"{step}_by", request.user if done else None)
+        # The total the tick was given for: the list says when the row has grown since.
+        setattr(status, f"{step}_total", row.total if done else None)
         status.save()
         return redirect(self.url("tournament:locreq_order") + f"#order-{row.key}")

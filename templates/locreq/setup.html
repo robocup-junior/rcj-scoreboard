@@ -30,8 +30,8 @@
 
 <section id="editors">
 <h3 class="h5 mt-4">Editors</h3>
-<p class="text-muted">An editor changes the lines of a level or league and of everything below it. Everyone named here reads all lists. Organizers read all lists too, and change lines only where they are editors.</p>
-<div class="table-responsive">
+<p class="text-muted">An editor is the person who fills in the list of a level or league, usually someone from that league's committee: its lines, its team numbers and its competition areas, and everything below it. A new editor gets an e-mail with the link. Everyone named here reads all lists and sees the other editors' addresses. Organizers read all lists too, and change lines only where they are editors.</p>
+<div class="table-wrap">
 <table class="table table-sm align-middle locreq-tree" aria-label="Editors">
   <thead><tr><th>Level or league</th><th>Editors</th></tr></thead>
   <tbody>
@@ -70,7 +70,7 @@
 <section id="items">
 <h3 class="h5 mt-4">Items</h3>
 <p class="text-muted">The names the lines pick from. A league-specific item is ordered per league; every other item is added up over all leagues on the order list. An item that is switched off stays on its lines and can no longer be picked.</p>
-<div class="table-responsive">
+<div class="table-wrap">
 <table class="table table-sm align-middle" aria-label="Items">
   <thead><tr><th>Item type</th><th>Item</th><th class="text-end">Lines</th><th></th></tr></thead>
   <tbody>
@@ -90,7 +90,7 @@
 {% if can_edit %}<p><a class="btn btn-sm" href="{% url 'tournament:locreq_item_add' slug=tournament.slug %}">Add an item</a></p>{% endif %}
 
 <h3 class="h5 mt-4">Item types</h3>
-<div class="table-responsive">
+<div class="table-wrap">
 <table class="table table-sm align-middle" aria-label="Item types">
   <thead><tr><th>Item type</th><th class="text-end">Items</th><th></th></tr></thead>
   <tbody>
