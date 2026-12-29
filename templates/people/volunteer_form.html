@@ -1,5 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load i18n tz %}
+{% load i18n static tz %}
+{# The volunteer page (core.views.volunteer_form): the application form before it is sent; afterwards the checklist, the sections of the form, which fold, the bed of an accepted volunteer, their questions and Retract. #}
 
 {% block title %}{% translate "Volunteer" context "page title" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
@@ -10,14 +11,16 @@
 
 {% block tournament_content %}
 <div class="page" style="max-width:720px">
-  <h2 class="h4 mb-3">{% translate "Apply to volunteer" %}</h2>
+  <h2 class="h4 mb-3">{% if folds %}{% translate "Your application" %}{% else %}{% translate "Apply to volunteer" %}{% endif %}</h2>
   {% if user.is_authenticated and not slot_manager %}
-    <p class="small"><a href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">{% translate "Your checklist" %}</a> · <a href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">{% translate "Your data" %}</a>{% if tournament.accommodation_enabled %} · <a href="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}">{% translate "Accommodation" %}</a>{% endif %} · <a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">{% translate "Ask the organizers a question" %}</a> · <a href="{% url 'tournament:contact' slug=tournament.slug %}">{% translate "Contact form" %}</a></p>
+    <p class="small"><a href="{% url 'core:profile' %}#data-{{ tournament.slug }}">{% translate "Your data" %}</a> · <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}">{% translate "Contact" %}</a></p>
   {% else %}
-    {% url 'tournament:contact' slug=tournament.slug as contact_url %}
+    {% url 'core:contact' as contact_page %}
+    {% with contact_url=contact_page|add:'?tournament='|add:tournament.slug %}
     <p class="small">{% blocktranslate trimmed %}
       A question before you apply? <a href="{{ contact_url }}">Write to the organizers</a>.
     {% endblocktranslate %}</p>
+    {% endwith %}
   {% endif %}
 
   {% if slot_manager %}
@@ -25,6 +28,7 @@
     <p class="text-muted mt-2 mb-0">{% blocktranslate trimmed with tournament=tournament.name %}
       {{ tournament }} takes volunteer applications in the slot manager. If you were given a join link or code, use that instead.
     {% endblocktranslate %}</p>
+    {% if folds %}{% include "people/_checklist.html" %}{% endif %}
   {% elif rate_limited %}
     <p>
       {% blocktranslate trimmed %}
@@ -38,39 +42,19 @@
       <div class="panel-head">
         <div class="panel-title" id="request-status-title">
           {% translate "Your request" %}
-          {% if volunteer_request.status == "approved" %}<span class="pill ok">{% translate "approved" context "volunteer application" %}</span>
-          {% else %}<span class="pill warn">{% translate "pending" context "volunteer application" %}</span>{% endif %}
+          <span class="pill warn">{% if volunteer_request.status == "waitlist" %}{% translate "On the waiting list" context "volunteer application" %}{% else %}{% translate "pending" context "volunteer application" %}{% endif %}</span>
         </div>
       </div>
       <div class="panel-body">
-        {% if volunteer_request.status == "approved" %}
-          <p>
-            {% if volunteer_request.decided_at %}
-              {% blocktranslate trimmed with date=volunteer_request.decided_at|date:"SHORT_DATE_FORMAT" %}
-              The organizers approved your request on {{ date }}.
-              {% endblocktranslate %}
-            {% endif %}
-            {% if as_referee %}
-              {% blocktranslate trimmed with tournament=tournament.name %}
-              You are on the referee list of {{ tournament }}.
-              {% endblocktranslate %}
-            {% else %}
-              {% blocktranslate trimmed with tournament=tournament.name %}
-              You are now a volunteer at {{ tournament }}.
-              {% endblocktranslate %}
-            {% endif %}
-          </p>
-          {% if as_referee %}
-          <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">{% translate "My schedule" %} →</a>
-          {% else %}
-          <a class="btn btn-primary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">{% translate "Tournament overview" %} →</a>
-          {% endif %}
-        {% else %}
           <p class="mb-2">
+            {% if volunteer_request.status == "waitlist" %}
+            {% translate "We cannot offer you a place at the moment, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
+            {% else %}
             {% blocktranslate trimmed with date=volunteer_request.applied_at|date:"SHORT_DATETIME_FORMAT" email=request.user.email %}
             Sent {{ date }}. The organizers have not decided yet. You will get an email at
             <strong>{{ email }}</strong> once they do.
             {% endblocktranslate %}
+            {% endif %}
           </p>
           <dl class="kv mb-0">
             <dt>{% translate "Name" context "volunteer application" %}</dt>
@@ -83,12 +67,15 @@
               <dt>{% translate "Note" context "volunteer application" %}</dt>
               <dd class="desc">{{ volunteer_request.application_note|linebreaksbr }}</dd>
             {% endif %}
+            {% if asked_nights %}
+              <dt>{% translate "Accommodation" %}</dt>
+              <dd>{% blocktranslate %}You asked for a bed: {{ asked_nights }}{% endblocktranslate %}</dd>
+            {% endif %}
           </dl>
-        {% endif %}
       </div>
     </div>
     {% endtimezone %}
-    {% include "people/_retract.html" %}
+    {% include "people/_checklist.html" %}
   {% else %}
     {% if denied_request %}
       {% timezone tournament.timezone %}
@@ -97,6 +84,22 @@
         Your application of {{ date }} was not accepted, so you
         cannot send it again. Contact the organizers if you have questions.
         {% endblocktranslate %}
+      </div>
+      {% endtimezone %}
+    {% endif %}
+
+    {% if waiting_request %}
+      {% timezone tournament.timezone %}
+      <div class="alert alert-info" role="status" data-waiting>
+        {% if waiting_request.status == "waitlist" %}
+        {% translate "We cannot offer you a place at the moment, so you are on the waiting list. We keep your application and write to you if a place opens. You do not have to do anything." %}
+        {% else %}
+        {% blocktranslate trimmed with date=waiting_request.applied_at|date:"SHORT_DATETIME_FORMAT" email=request.user.email %}
+        Sent {{ date }}. The organizers have not decided yet. You will get an email at
+        <strong>{{ email }}</strong> once they do.
+        {% endblocktranslate %}
+        {% endif %}
+        {% translate "Until then you can change anything below and send it again: the organizers see what changed." %}
       </div>
       {% endtimezone %}
     {% endif %}
@@ -119,17 +122,23 @@
           {% endblocktranslate %}
         {% endif %}
         {% if not closed %}{% translate "Send the form again to change anything in it: the organizers see what changed." %}{% endif %}
+        {% if not approved_request.applied_at %}
+          <span data-profile-hint>{% url 'core:profile' as profile_url %}{% blocktranslate trimmed %}
+          The organizers added you. If you save your answers in <a href="{{ profile_url }}">your profile</a>, your next application starts with them.
+          {% endblocktranslate %}</span>
+        {% endif %}
         <a href="{% if as_referee %}{% url 'tournament:my_matches' slug=tournament.slug %}{% else %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endif %}">{% if as_referee %}{% translate "My schedule" %}{% else %}{% translate "Tournament overview" %}{% endif %} →</a>
       </div>
       {% endtimezone %}
     {% endif %}
+
+    {% if folds %}{% include "people/_checklist.html" %}{% endif %}
 
     {% if closed %}
       {% if approved_request %}
         <p>{% blocktranslate trimmed with tournament=tournament.name %}
           {{ tournament }} is not taking changes to applications right now.
         {% endblocktranslate %}</p>
-        {% include "people/_retract.html" %}
       {% else %}
       <p>
         {% blocktranslate trimmed with tournament=tournament.name %}
@@ -148,17 +157,24 @@
         </p>
       {% endif %}
     {% elif not denied_request %}
-      {% if not approved_request %}
+      {% if not folds %}
+      {% include "people/_introduction.html" %}
       {% translate "j M" context "date format" as day_format %}
       <p>
         {{ tournament.start_date|date:day_format }} – {{ tournament.end_date|date:"SHORT_DATE_FORMAT" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
+        {% if user.is_authenticated %}
         {% blocktranslate trimmed with tournament=tournament.name email=request.user.email %}
         Ask the organizers of {{ tournament }} to add you as a volunteer. You are signed in as
         <strong>{{ email }}</strong>; you will get an email there once they decide.
         {% endblocktranslate %}
+        {% else %}
+        {% blocktranslate trimmed with tournament=tournament.name %}
+        Tell the organizers of {{ tournament }} how you can help.
+        {% endblocktranslate %}
+        {% endif %}
       </p>
       {% endif %}
-      {% if past_closing and not approved_request %}
+      {% if past_closing and not folds %}
         <div class="alert alert-warning" role="status" data-late-banner>
           {% blocktranslate trimmed with date=tournament.volunteer_applications_close_on|date:"SHORT_DATE_FORMAT" %}
           Applications closed on {{ date }}.
@@ -179,14 +195,20 @@
           {% endif %}
         </div>
       {% endif %}
-      <form method="post" novalidate>
+      <form method="post" action="{% url 'tournament:volunteer_form' slug=tournament.slug %}" id="registration-form" novalidate>
         {% csrf_token %}
         {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}
-        {% if approved_request %}{% translate "Send changes" as submit_label %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
+        {% if folds %}{% translate "Send changes" as submit_label %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
         {% include "people/_application_cards.html" with cancel_url=cancel_url draft_button=can_save_draft %}
       </form>
-      {% if approved_request %}{% include "people/_retract.html" %}{% endif %}
     {% endif %}
   {% endif %}
+
+  {% if not rate_limited %}
+    {% if bed_section and tournament.is_archived %}{% if bed_section.bed %}{% include "people/_accommodation_archived.html" with bed=bed_section.bed pill=bed_section.pill confirmed=bed_section.confirmed asked=bed_section.asked files=bed_section.files %}{% endif %}{% elif bed_section %}{% with form=bed_section.form bed=bed_section.bed pill=bed_section.pill confirmed=bed_section.confirmed asked=bed_section.asked days=bed_section.days files=bed_section.files proof=bed_section.proof %}{% include "people/_accommodation_section.html" %}{% endwith %}{% endif %}
+    {% if questions is not None %}{% include "people/_questions.html" %}{% endif %}
+    {% if folds %}{% include "people/_retract.html" %}{% endif %}
+  {% endif %}
+  <script src="{% static 'js/open_section.js' %}" defer></script>
 </div>
 {% endblock %}

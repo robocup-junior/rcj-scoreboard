@@ -1,4 +1,4 @@
-"""The tournament's own privacy notice on Volunteer applications, Settings."""
+"""The tournament's own privacy notice on Volunteer applications, Form."""
 
 from django import forms
 

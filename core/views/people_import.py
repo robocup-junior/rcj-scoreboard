@@ -187,8 +187,8 @@ def volunteer_replace_text(rows, tournament) -> dict:
     existing = Person.objects.in_bulk(pks)
 
     def _extra(_volunteer, data):
-        if data.get("experience_pks"):
-            return [f"past tournaments replaced by the {len(data['experience_pks'])} in the file"]
+        if data.get("past_tournaments"):
+            return [f"past tournaments replaced by the {len(data['past_tournaments'])} in the file"]
         return []
 
     def _by(created: int) -> str:
@@ -265,6 +265,10 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
     def post(self, request, *args, **kwargs):
         key = _session_key_for(self.tournament)
         stash = request.session.get(key)
+        if stash and any("past_tournaments" not in row["data"] for row in stash["rows"]):
+            # Previewed before core migration 0026: its past tournaments are ids of rows that
+            # are gone, so the file has to be uploaded again.
+            stash = None
         ticked = request.POST.get("confirm_staff") == "on"
         if stash and not secrets.compare_digest(
             str(request.POST.get("preview_id", "")), str(stash.get("preview_id", ""))
@@ -370,11 +374,11 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
             value = data[field_name]
             if creating or value not in (None, ""):  # sparse update: blank cell = leave alone
                 setattr(volunteer, field_name, value)
+        if data["past_tournaments"]:
+            volunteer.past_tournaments = data["past_tournaments"]
         volunteer.full_clean()
         volunteer.save()
 
-        if data["experience_pks"]:
-            volunteer.experience.set(data["experience_pks"])
         # Who actually works where is decided in the scoreboard, so a re-import of the
         # registration export never touches assignments a host already made.
         if creating and data["assigned_role_specs"]:

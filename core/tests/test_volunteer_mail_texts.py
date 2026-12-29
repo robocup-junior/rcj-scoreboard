@@ -31,6 +31,7 @@ VOLUNTEER_PURPOSES = {
     Purpose.APPLICATION_RECEIVED,
     Purpose.ACCEPTED,
     Purpose.REJECTED,
+    Purpose.WAITLISTED,
     Purpose.ROLE_ASSIGNED,
     Purpose.APPROVAL_WAITING,
     Purpose.PENDING_APPROVALS,
@@ -39,6 +40,9 @@ VOLUNTEER_PURPOSES = {
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,
     Purpose.ACCOMMODATION_CONFIRMED,
+    Purpose.BED_WAITLISTED,
+    Purpose.BED_DECLINED,
+    Purpose.VISA_LETTER,
 }
 
 

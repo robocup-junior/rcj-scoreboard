@@ -494,6 +494,9 @@ fieldset:disabled .score-reset { display: none; }
 .review-count input { width: 5.5rem; flex: none; }
 .review-count .invalid-feedback { flex-basis: 100%; }
 .review-counts.is-enhanced .review-counts-nojs { display: none; }
+/* What a tick asks for more, shown only while it is ticked. */
+.tick-more-group:not(:has(> .form-check input:checked)) > .tick-more { display: none; }
+
 /* The referee card (people/_referee_card.html) and the times of each day (people/_availability_times.html) on the volunteer form. */
 .card-block[hidden] { display: none; }
 .referee-card-nojs, .avail-nojs { display: none; }
@@ -699,6 +702,19 @@ fieldset:disabled .score-reset { display: none; }
 .language-list button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 14px; text-align: left; }
 .language-list button:hover, .language-list button[aria-current] { background: var(--accent-soft); }
 @media (max-width: 760px) { .language-list button { min-height: 44px; } }
+
+/* Which RoboCup tournaments somebody has been to (templates/widgets/past_tournaments.html). */
+.past-list { max-height: 26rem; margin-top: 8px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.past-year { position: sticky; top: 0; z-index: 1; padding: 6px 12px; background: var(--surface-2); color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.past-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 12px; border-top: 1px solid var(--line); }
+.past-row > span { flex: 1 1 14rem; }
+.past-row > .form-select { flex: 0 0 auto; width: 13rem; max-width: 100%; }
+.past-row:has(option:checked:not([value=""])) > span { font-weight: 600; }
+.past-row[hidden] { display: none; }
+.past-own { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-top: 12px; }
+.past-own-name { flex: 1 1 14rem; }
+@media (max-width: 760px) { .past-row > .form-select { min-height: 44px; } }
+
 /* The warning and refusal summary that schedule confirmations and the rescue run page share. */
 .soccer-error-summary { padding: 20px 22px; margin-bottom: 24px; background: var(--danger-soft); border: 1px solid #d8b7be; border-left: 3px solid var(--danger); border-radius: 6px; overflow-wrap: anywhere; scroll-margin-top: 65px; }
 .soccer-error-summary h2 { font-size: 15px; margin: 0 0 8px; }

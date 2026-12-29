@@ -230,6 +230,30 @@ the database, so code that does not know them can still add tournaments and role
 - **Proxy:** remove the `location ~ ^/t/[^/]+/volunteer/accommodation/$` block from the nginx
   config (see the upload size table above).
 
+## Notes for the volunteer form release (#841, #842, #843, #852; migration core 0023_volunteer_form)
+
+- **Deploy:** adds the answers of the new form to `core_person`, and moves `arrival_at` and
+  `departure_at` there from `core_accommodationrequest` with the stored times. A database trigger
+  clears the travel answers and `other_limitations` when a tournament is archived, for volunteers
+  without "Retain my data", unless the site keeps data at the archive.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and
+  adds one core migration that undoes `0023`; `0023` and `core/migrations/_archive_guards.py` stay
+  as they are. `makemigrations core` on the restored models writes the schema part. By hand, put
+  these in order: drop the `core_archive_application` trigger and its function first (what `remove`
+  in `0023` does), because archiving a tournament would fail if the function outlived the columns
+  it names; add `arrival_at` and `departure_at` to `core_accommodationrequest` again; copy the
+  times back (what `to_request` in `0023` does); delete the bed requests in the state `asked` of
+  people who are not accepted, with their audit entries, because the old code lists every request
+  among the beds to confirm; then drop the new columns of `core_person`. Put
+  `_archive_guards.suspend` before the changes of the tables and `_archive_guards.restore` after
+  them, as `0023` does. The `migrate` at container start applies it before gunicorn starts. The
+  times of volunteers without a bed request, and all new answers, are lost.
+- The built-in privacy notice names the other limitations now. A site that kept the earlier text
+  shows the new sentence only after a site admin saves the notice. Do that before a tournament asks.
+- The addresses `/volunteer/checklist/`, `/volunteer/accommodation/` and `/volunteer/retract/`
+  redirect to the matching section of `/volunteer/`; the accommodation address still takes the
+  uploads, so the upload limit above stays.
+
 ## Notes for the Cvent registration release (Prehistoriq shape 7)
 
 This release tracks where an accepted volunteer of an international tournament stands with their
@@ -644,6 +668,65 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   approval groups and their members, comments, decisions, drafts, the late flag on each person
   and each tournament's approval settings. Mail templates with the new purposes and outbound
   mail of kind `volunteer` stay in the database, with values the old code does not list.
+
+## Notes for the visa letters release (#851, migration core 0028_visa_letters)
+
+- The Cvent file has a 16th, last column, "Visa Invitation Letter" (Yes or No). International
+  tournaments start with Cvent as the sender, so volunteers who asked only for a visa letter are now
+  on the Cvent registration page and in that file.
+- **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
+  stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
+  If you go back to the old app but keep the schema, deleting a volunteer keeps their letter, and
+  deleting a tournament deletes the rows of its letters but not the files: then delete the files in
+  that folder that no row of `core_visaletter` names.
+
+## Notes for the volunteer form settings release (#853, migration core 0029_volunteer_form_settings)
+
+- **After the deploy of #841 to #853:** the built-in privacy notice says more than before: bed and
+  proof of travel, Cvent, visa letters, the contact page, applications sent without signing in, the
+  profile, and what stays after the archive. A site that kept the earlier text shows the new one
+  only once a site admin saves it in the Django admin. Do that after the last of these releases. A
+  tournament with its own notice needs the same additions.
+- Adds the table `core_formtext` and `on_volunteer_form` on `core_role`, which starts ticked for
+  every role.
+- **Going back:** roll forward (AGENTS.md § Migrations). A revert PR restores the old code and adds a
+  core migration that drops both; `makemigrations core` on the restored models writes it. The old code
+  offers every role again and shows the built-in texts, and the organizers' own texts are lost.
+
+## Notes for the waiting lists release (#845, #846; migration core 0024_waiting_lists)
+
+- **Going back:** the old code does not know the status and the bed request state `waitlist`: those
+  people would be on no tab, and its accommodation page fails on such a request. The migration that
+  reverts this one starts with a `RunPython` step that moves everyone on the waiting list back to
+  Waiting (`waitlist` to `applied`), sets those requests back to `asked`, clears their `decided_by`
+  and `decided_at`, and writes the audit entries.
+
+## Notes for applying without signing in (#849, migration core 0027_unconfirmed_application)
+
+- **Going back:** the migration that reverts this one deletes the applications whose address is not
+  confirmed yet. Their links stop working, and those people have to apply again.
+- `LOGIN_EMAILS_PER_HOUR` also counts applications sent by addresses that have no account.
+
+## Notes for the profile and past tournaments release (#848, #850; migration core 0026_profile_and_past_tournaments)
+
+- Past RoboCup tournaments are one list for the whole site now. The migration adds 59 of them; site
+  admins change the list under Past tournaments.
+- Each tournament's own list goes. What volunteers had ticked stays in their details as "Volunteer",
+  under the name and year it had, even when the site's list spells that tournament differently.
+  Two ticks of the same year whose names differ only in upper and lower case become one.
+- An import preview of volunteers that was open during the upgrade asks for the file again.
+- **Going back:** the migration that reverts this one deletes every volunteer profile and the
+  region of every application, and brings back the old tables empty. The answers about past
+  tournaments, with the ticks moved by it, are lost.
+
+## Notes for the contact page release (#847, migration core 0025_enquiry_without_tournament)
+
+- **Going back:** the old code shows questions without a tournament nowhere, and leaves them
+  alone. The migration that reverts this one makes `Enquiry.tournament` required again and fails
+  while such questions exist: hand them to a tournament or delete them on Questions first, while
+  this release still runs, because the old code has no Questions page. It also sets enquiries of
+  the category `visa` to `general`, and ends with the `set_delete_actions` step of 0025, because
+  altering the foreign key drops its cascade in the database.
 
 ## Notes for the volunteer to-dos release (#723, migration core 0012)
 

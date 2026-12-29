@@ -79,6 +79,12 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     day.locator("[data-avail-from-to]").check()
     expect(times).to_be_visible()
 
+    # The team's name is asked only of someone who travels with one.
+    team = page.get_by_label("Team name", exact=True)
+    expect(team).to_be_hidden()
+    page.get_by_label("I am travelling with a competing team", exact=True).check()
+    team.fill("RoboOtters")
+
     # Stage 4: a whole day and a window are saved.
     day.locator("[data-avail-whole]").check()
     second = _day(page, 1)
@@ -87,12 +93,13 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     second.locator('input[type="time"]').nth(0).fill("10:00")
     second.locator('input[type="time"]').nth(1).fill("12:30")
     page.get_by_role("button", name="Add Runner", exact=True).click()
-    page.get_by_label("I have read this privacy notice", exact=True).check()
+    page.get_by_label("I have read and accept the privacy notice", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
-    expect(page.get_by_text("pending", exact=True)).to_be_visible()
+    expect(page.locator("[data-waiting]")).to_be_visible()
     person = Person.objects.get(user=page.user)
     start = smoke.tournament.start_date
     picks = day_picks(person)
+    assert person.team_name == "RoboOtters"
     assert picks[start] is None
     assert picks[start + datetime.timedelta(days=1)] == (datetime.time(10), datetime.time(12, 30))
 

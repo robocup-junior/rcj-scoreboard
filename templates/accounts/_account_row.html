@@ -4,11 +4,9 @@
   <span class="icon">◉</span>
   <span>{{ display_name }}{% if role_label %} · {{ role_label }}{% endif %}</span>
 </div>
-{% if tournament %}
-  <a class="side-item{% if request.resolver_match.view_name == 'tournament:volunteer_data' %} active{% endif %}" href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">
-    <span class="icon" aria-hidden="true">◉</span><span>{% translate "Your data" %}</span>
-  </a>
-{% endif %}
+<a class="side-item{% if request.resolver_match.view_name == 'core:profile' %} active{% endif %}" href="{% url 'core:profile' %}">
+  <span class="icon" aria-hidden="true">◉</span><span>{% translate "Profile" %}</span>
+</a>
 <form method="post" action="{% url 'accounts:logout' %}" class="side-item side-logout-form">
   {% csrf_token %}
   <button type="submit" class="side-logout-button">
