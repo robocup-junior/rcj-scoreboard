@@ -7,7 +7,6 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from soccer.services import live_socket
-from soccer.services.live_push import live_pass
 
 register = template.Library()
 
@@ -28,6 +27,6 @@ def live_feed(tournament):
         '<script src="{}" defer></script>',
         static("css/live_scores.css"),
         reverse("soccer:live_scores", args=[tournament.slug]),
-        live_pass(tournament) if live_socket.served else "",
+        live_socket.pass_for(tournament),
         static("js/live_scores.js"),
     )

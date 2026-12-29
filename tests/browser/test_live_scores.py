@@ -14,7 +14,7 @@ from core.models import tournament_tz
 from core.tests.factories import FieldFactory, TeamFactory
 from soccer.services import live_socket
 from soccer.tests.factories import MatchFactory
-from soccer.tests.test_live_pages import live
+from soccer.tests.live_page import live
 from tests.browser.conftest import assert_no_console_errors
 
 
@@ -122,6 +122,12 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     _connected(page, feed, 2)
     feed.say(states=[], all=True)
     expect(place).to_be_hidden()
+
+    # The server ends it now and then: the page asks for a new pass and comes back.
+    feed.sockets[-1].close(code=live_socket.PASS_EXPIRED["code"])
+    _connected(page, feed, 3)
+    feed.say(states=[_state(feed, match)], all=True)
+    expect(place).to_be_visible()
     assert_no_console_errors(page)
 
 

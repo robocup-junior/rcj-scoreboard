@@ -13,9 +13,9 @@ from soccer.api import phone_socket
 from soccer.models import LiveEvent, LiveState
 from soccer.services import live_events, live_push, live_socket
 from soccer.tests.factories import MatchFactory
+from soccer.tests.live_page import Page
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.tests.simulated_phone import SimulatedPhone
-from soccer.tests.test_live_pages import Page
 
 
 class PhoneSocket(Page):
