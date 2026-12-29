@@ -436,11 +436,12 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
     @cached_property
     def target(self) -> Person:
         """The person of the URL, of this tournament only. A missing or foreign pk is a 404 for
-        those who see the application lists; anyone else gets the refusal a person of the
-        tournament would give them, so the answer does not say whose pk it is."""
+        the organizers, who decide every application. Anyone else gets the refusal a person of
+        the tournament they do not decide would give them, so the answer does not say whose pk
+        it is: a committee is refused the same way for another sport's applicant."""
         person = self.tournament.people.filter(pk=self.kwargs["pk"]).first()
         if person is None:
-            if Cap.STAFF_GRANT in self.staff.caps():
+            if Cap.TOURNAMENT_SETTINGS in self.staff.caps():
                 raise Http404
             raise PermissionDenied(self.permission_denied_message())
         return person
