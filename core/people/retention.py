@@ -11,12 +11,12 @@ qualifications, the warnings recorded with their decisions (they quote those val
 note of their request for a bed. What stays: the name, the sign-in account, the status and roles
 they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
-collected, their Cvent registration (asked for, sent, registered), the nights and decision of
-their request for a bed, and the two answers themselves. So the tournament's records (who
-refereed which match, who did which job, who was there) stay as they were.
+collected, their Cvent registration (asked for, sent, registered), the visa letter the organizers
+uploaded, the nights and decision of their request for a bed, and the two answers themselves. So
+the tournament's records (who refereed which match, who did which job, who was there) stay as they
+were.
 
-The proof of travel of every request for a bed is deleted, whatever "Retain my data" says, and so
-is every visa letter the organizers uploaded.
+The proof of travel of every request for a bed is deleted, whatever "Retain my data" says.
 
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
 application, so its "Retain my data" was never given. The same goes for the applications whose
@@ -49,7 +49,6 @@ from core.people.approval_models import (
 )
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import PersonQualification
-from core.people.visa_letters import delete_letters
 
 #: The blanked fields and their blank values (callables: a fresh empty list or dict each time).
 BLANK = {
@@ -123,18 +122,17 @@ def drafts_to_delete(tournament):
 
 class Blanked(NamedTuple):
     """What :func:`blank_unretained_people` did: volunteers blanked, drafts deleted, proofs of
-    travel and visa letters deleted."""
+    travel deleted."""
 
     people: int
     drafts: int
     proofs: int
-    letters: int
 
 
 def blank_unretained_people(tournament, actor=None) -> Blanked:
     """Blank the personal details of everyone in ``tournament`` who did not tick "Retain my
-    data", and delete the drafts nobody sent, the unconfirmed applications, every proof of travel
-    and every visa letter. The caller holds the tournament row lock in its transaction."""
+    data", and delete the drafts nobody sent, the unconfirmed applications and every proof of
+    travel. The caller holds the tournament row lock in its transaction."""
     people = list(people_to_blank(tournament))
     with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
         for person in people:
@@ -151,5 +149,4 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
         drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
         UnconfirmedApplication.objects.filter(tournament=tournament).delete()
         proofs = delete_proofs(tournament)
-        letters = delete_letters(tournament)
-    return Blanked(people=len(people), drafts=drafts, proofs=proofs, letters=letters)
+    return Blanked(people=len(people), drafts=drafts, proofs=proofs)
