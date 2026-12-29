@@ -1,4 +1,5 @@
-"""The to-dos about live events: a result they disagree with, two goals within seconds.
+"""The to-dos about live events: a result they disagree with, a goal that came late from a replaced
+phone, two goals within seconds.
 
 ``soccer.todo`` calls this where a league's stage items are built.
 """
@@ -9,6 +10,8 @@ from django.urls import reverse
 
 from core.roles import Cap
 from core.setup.todo import PHASE_STAGES
+from soccer.models import Match
+from soccer.services.live_timeline import clock, goal_text
 
 
 def live_mismatch_items(league, ctx, matches) -> list:
@@ -44,6 +47,49 @@ def live_mismatch_items(league, ctx, matches) -> list:
     ]
 
 
+def late_goal_items(league, ctx, matches) -> list:
+    """ "A goal of match 12 arrived late": the match had gone on with another phone without it."""
+    return [
+        ctx.item(
+            # With the newest one: a dismissed item comes back when another goal arrives late.
+            key=f"league:{league.pk}:late_goal:{match.pk}:{match.late_goals[-1].event_id}",
+            league=league,
+            stage=match.stage,
+            phase=PHASE_STAGES,
+            step="late_goal",
+            title=f"A goal of match {match.code} arrived late",
+            hint=(
+                "Another phone had gone on with the match without it: "
+                f"{', '.join(_late_goal(event, match) for event in match.late_goals)}. "
+                "Compare with the timeline on the match page. "
+                f"{_FIX[match.status]}, or dismiss this if the score already has it."
+            ),
+            url=reverse(
+                "soccer:match_edit",
+                kwargs={"slug": ctx.tournament.slug, "number": match.number},
+            )
+            + "#timeline",
+            cap=Cap.RESULTS_CORRECT,
+            required=False,
+            during_event=True,
+            due=None,
+            done=False,
+        )
+        for match in matches
+        if match.stage.league_id == league.pk
+    ]
+
+
+_FIX = {
+    Match.Status.SCHEDULED: "Ask the referee to correct the score in the app",
+    Match.Status.COMPLETED: "Correct the result",
+}
+
+
+def _late_goal(event, match):
+    return f"{goal_text(event, match)} at {clock(event)} game time"
+
+
 def double_goal_items(league, ctx, pairs) -> list:
     """ "Check two goals in match 12": one team scored twice within seconds."""
     return [
@@ -76,8 +122,7 @@ def double_goal_items(league, ctx, pairs) -> list:
 
 
 def _goal(event):
-    minutes, seconds = divmod(event.game_ms // 1000, 60)
-    return f"{event.home}:{event.away} at {minutes}:{seconds:02d} game time"
+    return f"{event.home}:{event.away} at {clock(event)} game time"
 
 
 def _seconds(gap):
