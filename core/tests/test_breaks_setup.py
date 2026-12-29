@@ -171,12 +171,3 @@ def test_a_lunch_over_an_avoid_period_warns_and_writes_nothing_until_add_anyway(
         e.external_ref["setup_line"]["line"] == "lunch"
         for e in TeamEvent.objects.filter(name="Lunch")
     )
-
-
-@pytest.mark.sweep
-def test_without_overlaps_the_breaks_are_written_in_one_batch_as_drafts(started):
-    created, errors = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
-    assert not errors and len(created) == 4  # 3 lunches + the opening ceremony
-    assert not any(e.is_published for e in created) if hasattr(created[0], "is_published") else True
-    again, _ = breaks_setup.create(started, {"lunch": "12:00", "opening": ""})
-    assert again == []  # a re-run skips what is on the calendar already

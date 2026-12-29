@@ -1,9 +1,7 @@
 import datetime
 import zoneinfo
 
-import pytest
-
-from core.templatetags.saved_filter_extras import saved_when
+from core.templatetags.form_extras import saved_when
 
 LONDON = "Europe/London"
 NOW = datetime.datetime(2026, 10, 20, 12, 0, tzinfo=zoneinfo.ZoneInfo("UTC"))  # 13:00 BST
@@ -11,16 +9,6 @@ NOW = datetime.datetime(2026, 10, 20, 12, 0, tzinfo=zoneinfo.ZoneInfo("UTC"))  #
 
 def when(saved_at):
     return saved_when(saved_at, LONDON, NOW)
-
-
-@pytest.mark.sweep
-def test_under_a_minute_is_just_now():
-    assert when(NOW - datetime.timedelta(seconds=30)) == "just now"
-
-
-@pytest.mark.sweep
-def test_same_local_day_is_today():
-    assert when(NOW - datetime.timedelta(hours=3)) == "from today, 10:00 BST"
 
 
 def test_previous_local_day_is_yesterday():

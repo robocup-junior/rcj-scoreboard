@@ -15,8 +15,7 @@ from django.utils.translation import ngettext
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
-from core.archive import TournamentArchived, lock_tournament
-from core.archive_views import TournamentLockedPostMixin
+from core.archive import lock_tournament
 from core.backups.health import current_health
 from core.calendar.public import page_context, public_data
 from core.calendar.ready_displays import public_choices
@@ -30,11 +29,12 @@ from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
     RegionAdminRequiredMixin,
-    archived_response,
+    TournamentLockedPostMixin,
 )
 from core.models import (
     League,
     NotificationSettings,
+    SiteSettings,
     Team,
     Tournament,
     TournamentMembership,
@@ -53,7 +53,6 @@ from core.referees.schedule import (
     partition_assignments,
     published_assignments,
 )
-from core.retention_switch import deletes_data
 from core.roles import Cap
 from core.scopes import (
     can_create_tournaments,
@@ -513,14 +512,11 @@ class TournamentVisibilityView(CapabilityRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         make_public = request.POST.get("public") == "1"
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                if tournament.is_public != make_public:
-                    tournament.is_public = make_public
-                    tournament.save(update_fields=["is_public", "updated_at"])
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk)
+            if tournament.is_public != make_public:
+                tournament.is_public = make_public
+                tournament.save(update_fields=["is_public", "updated_at"])
         messages.success(
             request,
             "The tournament is now public: anyone with the link can see it."
@@ -713,7 +709,7 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["deletes_data"] = deletes_data()
+        ctx["deletes_data"] = SiteSettings.deletes_data()
         ctx["kept"] = kept = kept_data(self.tournament)
         ctx["purge_count"] = kept.contacts
         ctx["blank_count"] = kept.people

@@ -38,7 +38,7 @@ from core.people.approval_models import (
 from core.people.models import Person, share_leagues
 from core.people.service import held_permissions
 from core.roles import Cap, Sport
-from core.scopes import staff_snapshot
+from core.scopes import staff_snapshots_for
 
 _UNKNOWN = object()
 
@@ -171,11 +171,9 @@ def candidate_users(tournament) -> list:
 def notice_handlers(tournament, person) -> list:
     """The accounts that may send or skip ``person``'s rejection notice: those who approve for
     them (:func:`approver_sides`), as the rejection page allows."""
-    return [
-        user
-        for user in candidate_users(tournament)
-        if approver_sides(user, tournament, staff_snapshot(user, tournament), person)
-    ]
+    users = candidate_users(tournament)
+    snapshots = staff_snapshots_for(users, tournament)
+    return [user for user in users if approver_sides(user, tournament, snapshots[user.pk], person)]
 
 
 def notify_hold(person, decision) -> int:
@@ -184,11 +182,11 @@ def notify_hold(person, decision) -> int:
     confirm it. Returns how many were queued."""
     tournament = person.tournament
     other = Side.INTERNATIONAL.value if person.held_side == Side.LOCAL else Side.LOCAL.value
+    users = [u for u in candidate_users(tournament) if u.pk != decision.actor_id]
+    snapshots = staff_snapshots_for(users, tournament)
     queued = 0
-    for user in candidate_users(tournament):
-        if user.pk == decision.actor_id:
-            continue
-        if other in approver_sides(user, tournament, staff_snapshot(user, tournament), person):
+    for user in users:
+        if other in approver_sides(user, tournament, snapshots[user.pk], person):
             queued += queue(
                 volunteer_mail(
                     tournament,
@@ -234,8 +232,10 @@ def queue_pending_digest(tournament, now) -> int:
         return 0
     day = timezone.localdate(now, timezone=tournament_tz(tournament)).isoformat()
     queued = 0
-    for user in candidate_users(tournament):
-        staff = staff_snapshot(user, tournament)
+    users = candidate_users(tournament)
+    snapshots = staff_snapshots_for(users, tournament)
+    for user in users:
+        staff = snapshots[user.pk]
         theirs = awaiting_approval(user, tournament, staff, waiting, holders, now)
         if theirs:
             oldest = min(person.applied_at or person.created_at for person in theirs)

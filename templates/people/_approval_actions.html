@@ -1,4 +1,4 @@
-{% load approval_tags %}
+{% load form_extras %}
 {# The steps open to the viewer on one application: approve, veto and lift the veto. Needs person (can_approve, can_veto and can_lift of core.views.application_panels.mark_steps; an approval also needs the role picker and step of core.people.applications.add_role_picks) and tournament; actions_class adds classes to the buttons' row. The page loads js/dialogs.js when person.can_approve. An approval opens the role dialog, drawn after the row: .row-actions draws its forms inline. An approval that would start a hold with no role to give (person.cannot_hold) is no button but a note. Every form posts next, so the decision ends on the page it was made on, and seen, the application the page shows: the view refuses the step if the application changed since. #}
 {% url 'tournament:application_decide' slug=tournament.slug pk=person.pk as decide_action %}
 {% if person.can_approve or person.can_veto or person.can_lift %}

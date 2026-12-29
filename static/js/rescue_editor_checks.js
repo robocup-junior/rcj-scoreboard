@@ -21,12 +21,7 @@
   const DELAY = 400;
   const FIXABLE = ["victim-no-wall", "victim-forbidden", "cognitive-rings", "design-unavailable", "input-removed", "entry-refused"];
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => { if (attrs[k] !== false && attrs[k] !== undefined) node.setAttribute(k, attrs[k] === true ? "" : attrs[k]); });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = (...a) => root.rcj.el(...a);
 
   // What each fixable problem does to a document; returns whether it did something.
   const FIXES = {
@@ -165,7 +160,7 @@
       const body = new FormData();
       body.append("csrfmiddlewaretoken", form.querySelector("[name=csrfmiddlewaretoken]").value);
       body.append("action", "elements_preview");
-      body.append("definition_json", JSON.stringify(ed.doc));
+      body.append("definition_json", JSON.stringify(ed.snapshot ? ed.snapshot() : ed.doc));
       fetch(form.getAttribute("action") || root.location.href, { method: "POST", body, credentials: "same-origin" })
         .then((r) => r.text().then((text) => ({ ok: r.ok, text })))
         .then((res) => {

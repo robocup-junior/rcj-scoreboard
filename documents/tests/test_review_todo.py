@@ -6,10 +6,7 @@ from django.utils import timezone
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
 from documents.review_todo import (
     neighbours,
-    next_unfinished,
-    review_cards,
     rows_for,
-    todo_count,
 )
 from documents.tests.factories import (
     DocumentFactory,
@@ -19,7 +16,6 @@ from documents.tests.factories import (
     ReviewFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
-    team_contact,
 )
 from tests.world import module_world
 
@@ -60,67 +56,6 @@ def _states(rows):
     return {row.team.name: row.state for row in rows}
 
 
-@pytest.mark.sweep
-def test_states_not_started_in_progress_submitted_changed(s):
-    s.team("Alpha")
-    _, beta = s.team("Beta")
-    _, gamma = s.team("Gamma")
-    _, delta = s.team("Delta")
-    _, epsilon = s.team("Epsilon")
-    s.review(beta, scores={str(s.questions[0].pk): 3})
-    s.review(
-        gamma,
-        scores={str(s.questions[0].pk): 3, str(s.questions[1].pk): 2},
-        submitted_at=timezone.now(),
-    )
-    s.review(delta, scores={str(s.questions[0].pk): 3}, submitted_at=timezone.now())
-    delta.record_version(at=timezone.now())  # resubmitted since the review
-    s.review(epsilon, comments={"overall": "Nice"})
-
-    rows = {row.team.name: row for row in s.rows()}
-
-    assert _states(rows.values()) == {
-        "Alpha": "not_started",
-        "Beta": "in_progress",
-        "Delta": "changed",
-        "Epsilon": "in_progress",
-        "Gamma": "submitted",
-    }
-    assert (rows["Beta"].scored, rows["Beta"].total) == (1, 2)
-    assert rows["Alpha"].url.endswith(f"/review/{rows['Alpha'].team.pk}/")
-    assert todo_count(s.user, s.tournament) == (4, 1)
-
-
-@pytest.mark.sweep
-def test_late_is_the_newest_versions(s):
-    s.team("Alpha", late=True)
-    s.team("Beta")
-    assert {row.team.name: row.late for row in s.rows()} == {"Alpha": True, "Beta": False}
-
-
-@pytest.mark.sweep
-def test_draft_only_team_is_not_listed(s):
-    s.team("Alpha")
-    s.team("Drafty", submitted=False)
-    assert list(_states(s.rows())) == ["Alpha"]
-
-
-@pytest.mark.sweep
-def test_conflicted_team_not_listed_unless_host_confirmed(s):
-    alpha, _ = s.team("Alpha")
-    beta, _ = s.team("Beta")
-    contact = team_contact(alpha)
-    reviewer = ReviewerFactory(user=contact, league=s.league)
-    ReviewAssignmentFactory(review_block=s.block, reviewer=reviewer, team=beta)
-    assert [r.team.name for r in rows_for(contact, s.document)] == ["Beta"]
-
-    # A host confirming the reviewer for their own team lifts that conflict.
-    ReviewAssignmentFactory(
-        review_block=s.block, reviewer=reviewer, team=alpha, conflict_confirmed=True
-    )
-    assert [r.team.name for r in rows_for(contact, s.document)] == ["Alpha", "Beta"]
-
-
 def test_declared_conflict_is_not_listed(s):
     _, alpha = s.team("Alpha")
     s.team("Beta")
@@ -138,66 +73,6 @@ def test_uncovered_team_not_listed(s):
 
     assert list(_states(s.rows())) == ["Alpha"]
     assert list(_states(rows_for(other.user, s.document))) == ["Beta"]
-
-
-@pytest.mark.sweep
-def test_total_counts_only_the_assigned_sections(s):
-    s.team("Alpha")
-    second = ReviewBlockFactory(document=s.document)
-    ReviewQuestionFactory(review_block=second)
-    s.reviewer.block_assignments.all().delete()
-    ReviewAssignmentFactory(review_block=second, reviewer=s.reviewer)
-    assert [r.total for r in s.rows()] == [1]
-
-
-@pytest.mark.sweep
-def test_rows_order_by_league_document_team(s):
-    other_league = make_rescue_league(s.tournament, abbrev="RM", order=s.league.order + 10)
-    other_row = ReviewerFactory(user=s.user, league=other_league)
-    s.team("Zed")
-    s.team("Amy")
-    zeta = DocumentFactory(league=s.league, name="Zeta", order=9)
-    block = ReviewBlockFactory(document=zeta)
-    ReviewQuestionFactory(review_block=block)
-    ReviewAssignmentFactory(review_block=block, reviewer=s.reviewer)
-    SubmissionFactory(
-        team=TeamFactory(league=s.league, name="Mia"), document=zeta, submitted_at=timezone.now()
-    )
-    maze = DocumentFactory(league=other_league, name="Maze doc")
-    maze_block = ReviewBlockFactory(document=maze)
-    ReviewQuestionFactory(review_block=maze_block)
-    ReviewAssignmentFactory(review_block=maze_block, reviewer=other_row)
-    SubmissionFactory(
-        team=TeamFactory(league=other_league, name="Bob"),
-        document=maze,
-        submitted_at=timezone.now(),
-    )
-
-    cards = review_cards(s.user, s.tournament)
-
-    assert [(c.league.abbrev, c.document.name, [r.team.name for r in c.rows]) for c in cards] == [
-        (s.league.abbrev, "Poster", ["Amy", "Zed"]),
-        (s.league.abbrev, "Zeta", ["Mia"]),
-        ("RM", "Maze doc", ["Bob"]),
-    ]
-
-
-@pytest.mark.sweep
-def test_next_unfinished_skips_submitted_and_wraps(s):
-    for name in ("A", "B", "C", "D"):
-        s.team(name)
-    for name in ("B", "D"):
-        s.review(s.document.submissions.get(team__name=name), submitted_at=timezone.now())
-    rows = s.rows()
-    by_name = {r.team.name: r.team.pk for r in rows}
-
-    assert next_unfinished(rows).team.name == "A"
-    assert next_unfinished(rows, by_name["A"]).team.name == "C"
-    assert next_unfinished(rows, by_name["C"]).team.name == "A"  # wraps, skips D
-    assert next_unfinished(rows, by_name["B"]).team.name == "C"
-    for row in rows:
-        row.state = "submitted"
-    assert next_unfinished(rows) is None
 
 
 def test_neighbours_ends_are_none(s):

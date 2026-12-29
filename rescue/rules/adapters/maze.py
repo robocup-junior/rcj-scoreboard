@@ -8,8 +8,7 @@ tile as the map's walls say (``rescue.maps.maze_linear``), never as the judge ma
 from __future__ import annotations
 
 from rescue.maps.legacy_editor import EDGES, editor_definition
-from rescue.rules.adapters.binds import MAZE_ITEMS
-from rescue.rules.adapters.common import map_count
+from rescue.rules.adapters.binds import MAZE_ITEMS, map_count
 from rescue.run_writes import InvalidJudgeLog
 
 

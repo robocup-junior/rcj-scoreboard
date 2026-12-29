@@ -45,13 +45,9 @@ def free_id(base: str, league: str, stage) -> str:
 
 def free_name(taken, name: str) -> str:
     """``name``, else ``name (2)``, ``name (3)``, ...: the first not in ``taken`` (any case)."""
-    taken = {t.lower() for t in taken}
-    candidate, n = name, 1
-    while candidate.lower() in taken:
-        n += 1
-        suffix = f" ({n})"
-        candidate = name[: NAME_MAX - len(suffix)] + suffix
-    return candidate
+    from core.web.library_copy import free_name as _free_name
+
+    return _free_name(taken, name, NAME_MAX)
 
 
 @transaction.atomic

@@ -5,6 +5,7 @@ that text once both its subject and its body are up to date, and everyone else t
 message mixes two languages.
 """
 
+import secrets
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -13,8 +14,15 @@ from django.utils import translation
 from core.i18n import content
 from core.mail.html_text import html_to_text
 from core.mail.language import FIELDS, languages_by_address
+from core.mail.models import OutboundEmail
 from core.mail.recipients import open_reviews
-from core.mail.views import _batch_deadlines, _build_variables, portal_link, render_template
+from core.mail.views import (
+    _append_open_pixel,
+    _batch_deadlines,
+    _build_variables,
+    portal_link,
+    render_template,
+)
 
 
 @dataclass(frozen=True)
@@ -57,14 +65,14 @@ class GroupMessage:
         self._languages = languages_by_address(
             self.tournament, [email for _team, email in recipients]
         )
-        self._recipient_rule = mailing.recipient_rule
+        self._mailing = mailing
         self._teams = [team for team in recipients.values() if team is not None]
         self._deadlines: dict[str, dict] = {}
         self._absolute = absolute
 
     @cached_property
     def _reviews(self) -> dict:
-        return open_reviews(self._recipient_rule, self.tournament)
+        return open_reviews(self._mailing.recipient_rule, self.tournament)
 
     def wanted_language(self, email: str) -> str:
         """The language the reader would get if the message had a text in it."""
@@ -78,10 +86,11 @@ class GroupMessage:
         codes = content.readable(self.tournament, language)
         return next(self.texts[code] for code in codes if code in self.texts)
 
-    def rendered(self, email, team, tracking_token) -> dict:
+    def rendered(self, email, team, *, open_pixel_request=None) -> dict:
         """The fields of the recipient's ``OutboundEmail``. Someone who is no team's contact has
         no team variables, which come out empty."""
         text = self.text_for(email)
+        tracking_token = secrets.token_urlsafe(32)
         reviews = self._reviews.get(email.lower(), "")
         variables = {"tournament_name": self.tournament.name, "open_reviews": reviews}
         click_map: dict = {}
@@ -93,11 +102,23 @@ class GroupMessage:
             variables["portal_url"], click_map = portal_link(
                 team, tracking_token, text.parts, self._absolute
             )
+        html_body = render_template(text.html_body, variables, html=True)
+        if open_pixel_request is not None:
+            html_body = _append_open_pixel(html_body, open_pixel_request, tracking_token)
         return {
-            "subject": render_template(text.subject, variables),
-            "html_body": render_template(text.html_body, variables, html=True),
-            "plain_body": render_template(text.plain_body, variables),
+            "tournament": self.tournament,
+            "mailing": self._mailing,
+            "team": team,
+            "sport": team.league.league_type if team is not None else "",
+            "team_name": team.name if team is not None else "",
+            "tracking_token": tracking_token,
             "click_map": click_map,
+            "to_email": email,
+            "subject": render_template(text.subject, variables)[:255],
+            "html_body": html_body,
+            "plain_body": render_template(text.plain_body, variables),
+            "status": OutboundEmail.Status.QUEUED,
+            "kind": self._mailing.purpose or OutboundEmail.Kind.COMPOSE,
         }
 
     def _deadlines_in(self, text: Text) -> dict:

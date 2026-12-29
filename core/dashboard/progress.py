@@ -17,7 +17,7 @@ from inspection.nav import HUB_CAPS, HUB_SPORTS
 from inspection.service import day_bounds
 from inspection.status import rows as inspection_rows
 from interviews.models import Interview
-from interviews.scoring import counting_scores_qs
+from interviews.status import counting_scores_qs
 from rescue.models import RescueRun
 from soccer.models import Match
 
