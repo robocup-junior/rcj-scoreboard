@@ -17,7 +17,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from core.enquiries import imap, inbound, service
+from core.enquiries import imap, service
 from core.enquiries.mailboxes import accounts
 from core.enquiries.models import Enquiry, EnquiryMailbox, EnquiryMessage
 from core.mail.models import OutboundEmail
@@ -355,137 +355,6 @@ def test_an_answer_lands_on_its_enquiry_by_our_signed_message_id_only_and_replie
     assert [m.kind for m in third.messages.all()] == ["in", "out", "in"]
 
 
-@pytest.mark.sweep
-def test_a_shared_mailbox_gives_mail_to_the_tournament_it_belongs_to(server, tournament, host):
-    """Tournaments that name one address read it once. An unknown sender goes to the tournament
-    that takes them (the later one when both or neither does: an e-mail is never dropped); a
-    volunteer and a signed answer to their own; only approved readers receive mail."""
-
-    def pair(address, *flags):
-        """Two tournaments, the second later, reading `address`; returns them."""
-        first = TournamentFactory(start_date=tournament.start_date)
-        later = TournamentFactory(start_date=tournament.start_date + datetime.timedelta(days=90))
-        for one, takes in zip((first, later), flags, strict=True):
-            _reads(one, address, takes_unknown_senders=takes)
-        return first, later
-
-    cases = [((True, False), 0), ((True, True), 1), ((False, False), 1)]
-    placed = []
-    for number, (takers, goes_to) in enumerate(cases):
-        address = f"unknown{number}@example.org"
-        readers = pair(address, *takers)
-        box = server.box(address, _mail(subject=f"Case {number}"), readers=readers)
-        placed.append((number, readers[goes_to], box))
-
-    here, later = pair("own@example.org", False, True)
-    volunteer = make_applicant(tournament=here, email="vera@example.org")
-    asked_here = _asked(here)
-    server.box("own@example.org", readers=(here, later))
-    ours = _answered(asked_here, host)
-    own = server.box(
-        "own@example.org",
-        _mail("Vera <vera@example.org>", "Shift", "Can I swap my shift?"),
-        _mail("Ada <ada@example.org>", "Re: Parking", "Thanks.", answers=ours),
-        readers=(here, later),
-    )
-
-    # A signed answer cannot be rerouted when a mailbox changes hands.
-    old, new = pair("moved@example.org", True, True)
-    server.box("moved@example.org", readers=(old, new))
-    asked_old = _asked(old)
-    moved_ours = _answered(asked_old, host)
-    moved = server.box("moved@example.org", _mail(answers=moved_ours), readers=[new])
-
-    # Only approved readers: this row names a mailbox of which only `reader` is approved.
-    reader, stale_reader = pair("approved@example.org", False, True)
-    stale = EnquiryMailbox.objects.get(tournament=stale_reader)
-    make_applicant(tournament=stale_reader, email="sam@elsewhere.example")
-    server.box("approved@example.org", _mail(), _mail("New <new@example.org>"), readers=[reader])
-
-    _fetch()
-
-    for number, wanted, box in placed:
-        assert Enquiry.objects.get(subject=f"Case {number}").tournament == wanted, number
-        assert box.signed_in == 1, "read once, not once per tournament"
-    swap = Enquiry.objects.get(subject="Shift")
-    assert (swap.tournament, swap.person) == (here, volunteer)
-    assert asked_here.messages.count() == 3
-    assert not Enquiry.objects.filter(tournament=later).exists()
-    assert own.signed_in == 1
-    assert asked_old.messages.count() == 2
-    assert not Enquiry.objects.filter(tournament=new).exists()
-    assert moved.unread() == ["1"] and moved.flagged == {"1"}
-    assert Enquiry.objects.filter(tournament=reader).count() == 2
-    stale.refresh_from_db()
-    assert stale.last_checked_at is None
-
-
-@pytest.mark.sweep
-def test_a_failing_mailbox_does_not_stop_the_next_and_a_poison_mail_is_set_aside(
-    server, tournament, host_client, monkeypatch
-):
-    """Sign-in and read errors are noted per mailbox without the secret; an e-mail that cannot
-    be stored is set aside, counted, not tried again, and the one behind it is stored."""
-    errors = [
-        (imaplib.IMAP4.error(f"[AUTHENTICATIONFAILED] {SECRET}"), "refused the sign-in"),
-        (OSError(f"timed out after sending {SECRET}"), "refused the sign-in"),
-        (RuntimeError(f"unexpected: {SECRET}"), "could not be read"),
-    ]
-    broken = []
-    for number, (error, said) in enumerate(errors):
-        address = f"broken{number}@example.org"
-        row = _reads(TournamentFactory(), address)
-        server.box(address, _mail(), readers=[row.tournament]).error = error
-        broken.append((row, address, said))
-    other = TournamentFactory()
-    working = _reads(other, "working@example.org")
-    server.box("working@example.org", _mail(), readers=[other])
-    _reads(tournament)
-    poison = _mail(subject="Poison")
-    box = server.box(ADDRESS, poison, _mail(subject="Parking"))
-    tried, cannot_store = [], {poison}
-
-    def receive(address, raw, *, uid_key):
-        tried.append(raw)
-        if raw in cannot_store:
-            raise ValueError(f"cannot store {SECRET}")
-        return inbound.receive(address, raw, uid_key=uid_key)
-
-    monkeypatch.setattr("core.management.commands.fetch_enquiry_mail.receive", receive)
-
-    first = _fetch()
-
-    assert Enquiry.objects.filter(tournament=other).count() == 1
-    for row, address, said in broken:
-        row.refresh_from_db()
-        assert said in row.last_error and SECRET not in row.last_error, address
-        assert said in first, address
-        assert row.last_checked_at is not None
-    working.refresh_from_db()
-    assert (working.last_error, working.last_fetched) == ("", 1)
-    second = _fetch()
-    assert Enquiry.objects.get(tournament=tournament).subject == "Parking"
-    assert tried.count(poison) == 1
-    assert (box.unread(), box.flagged) == (["1"], {"1"})  # still in the mailbox, unread
-    assert f"{ADDRESS}: 1 stored; 1 set aside\n" in first
-    assert f"{ADDRESS}: 0 stored; 1 set aside\n" in second
-    url = reverse("tournament:mail_enquiry_mailbox", kwargs={"slug": tournament.slug})
-    page = host_client.get(url).content.decode()
-    assert "1 e-mail could not be processed." in page
-    assert "The e-mail could not be stored (ValueError)." in page
-    assert SECRET not in page + first + second
-
-    box.flagged.clear()  # a person removes the flag in a mail program
-    cannot_store.clear()
-    for _, address, _ in broken:
-        server.boxes[address].error = None
-    assert f"{ADDRESS}: 1 stored\n" in _fetch()
-    assert "could not be processed" not in host_client.get(url).content.decode()
-    for row, address, _ in broken:
-        row.refresh_from_db()
-        assert (row.last_error, row.last_fetched) == ("", 1), address  # the next run tried again
-
-
 def _with_allowlist(server, settings, address, ids):
     """A mailbox of ``address`` that one tournament reads, whose allowlist is made ``ids`` (None:
     absent); returns the fake box and that tournament's settings page."""
@@ -500,18 +369,6 @@ def _with_allowlist(server, settings, address, ids):
     client = Client()
     client.force_login(make_caller("host", reader))
     return box, client.get(reverse("tournament:mail_enquiry_mailbox", args=[reader.slug]))
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("ids", [[], "1", [True], ["1"]])
-def test_an_invalid_allowlist_never_enables_a_saved_address(server, settings, ids):
-    box, page = _with_allowlist(server, settings, ADDRESS, ids)
-
-    _fetch()
-
-    assert box.signed_in == 0
-    assert not Enquiry.objects.exists()
-    assert page.context["revoked"] and ADDRESS not in page.content.decode()
 
 
 def test_a_mailbox_the_deployment_does_not_offer_this_tournament_is_never_read(

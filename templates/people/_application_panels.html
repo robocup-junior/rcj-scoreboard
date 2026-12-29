@@ -10,7 +10,6 @@
       <a class="btn btn-sm btn-outline-secondary ms-2" href="{% url 'tournament:application_rejection' slug=tournament.slug pk=person.pk %}?next={{ request.get_full_path|urlencode }}">Send the e-mail</a>
     {% endif %}
   </div>
-  {% if person.can_approve %}<script src="{% static 'js/dialogs.js' %}"></script>{% endif %}
 {% endif %}
 {% card title="Decisions" id="decisions" flush=True %}
   <p class="card-intro">Every approval and veto, with who made it and when.</p>

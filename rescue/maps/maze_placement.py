@@ -58,24 +58,30 @@ def is_border(doc: dict, x: int, y: int, z: int, side: str) -> bool:
     return not (0 <= nx < size["width"] and 0 <= ny < size["length"]) or [nx, ny] in doc["holes"]
 
 
-def has_wall(doc: dict, x: int, y: int, z: int, side: str) -> bool:
+def has_wall(doc: dict, x: int, y: int, z: int, side: str, *, border_is_wall: bool = True) -> bool:
     if is_border(doc, x, y, z, side):
-        return True
+        return border_is_wall
     wx, wy, wz, wside = canonical_edge(x, y, z, side)
     return any(
         w["x"] == wx and w["y"] == wy and w["z"] == wz and w["side"] == wside for w in doc["walls"]
     )
 
 
-def set_wall(doc: dict, tile, side: str, on: bool) -> bool:
-    """Set or clear the wall on the edge ``side`` of ``tile``; whether anything changed. The outer
-    wall cannot be changed."""
+def set_wall(
+    doc: dict,
+    tile,
+    side: str,
+    on: bool,
+    *,
+    border_error: str = "The outer wall can't be changed.",
+) -> bool:
+    """Set or clear the wall on the edge ``side`` of ``tile``; whether anything changed."""
     x, y, z = spot_of(doc, tile)
     if side not in SIDES:
         raise PlacementError("Choose a tile edge.")
     if is_border(doc, x, y, z, side):
-        raise PlacementError("The outer wall can't be changed.")
-    if has_wall(doc, x, y, z, side) == on:
+        raise PlacementError(border_error)
+    if has_wall(doc, x, y, z, side, border_is_wall=False) == on:
         return False
     wx, wy, wz, wside = canonical_edge(x, y, z, side)
     if on:
@@ -173,7 +179,7 @@ def place(doc: dict, type_id: str, tile, where: str | None = None) -> dict:
             f"Choose a {'tile edge' if key == 'wall' else 'tile corner'} for {name}."
         )
     where = where if key else None
-    if doc.get("league_type") == "entry":
+    if doc.get("league_type") == "entry" and doc.get("league") != "line":
         if type_id in ENTRY_REFUSED:
             raise PlacementError("Rescue Maze Entry has no ramps, stairs or blue tiles.")
         if element_type["placement"] == "wall":

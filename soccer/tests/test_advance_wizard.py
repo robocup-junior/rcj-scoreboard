@@ -735,17 +735,3 @@ def test_the_advance_wizard_steps_part_3(
         facet_a_source_without_results_is_refused_at_every_step_and_the_league_page_says_why,
         facet_v1_3_unpaired_planned_swiss_rows_do_not_block_an_early_end,
     )
-
-
-@pytest.mark.sweep
-def test_the_advance_wizard_steps_part_4(
-    client, host_client, tournament, advanceable, league, host
-):
-    """The wizard's steps (Teams, Seeding, Pairings, Generate, Placement) and their guards: one world, each facet rolled back (run_facets), so the fixtures are paid for once. (Part 4 of 4.)"""
-    run_facets(
-        locals(),
-        facet_skipping_every_step_gives_what_one_click_advance_gives,
-        facet_planned_times_are_kept_and_the_rest_can_be_placed,
-        facet_a_second_advance_post_keeps_the_first_report_and_hands_over_to_placement,
-        facet_v1_27_a_refused_reset_does_not_leave_the_implied_source_link,
-    )

@@ -126,9 +126,19 @@
       const dh = Math.abs(ty - gy);
       const dv = Math.abs(tx - gx);
       if (dh <= dv) {
-        out.edge = gy < doc.size.length ? { x: cx, y: gy, side: "north", dist: dh } : { x: cx, y: doc.size.length - 1, side: "south", dist: dh };
+        out.edge =
+          gy < 0 || gy > doc.size.length
+            ? null
+            : gy < doc.size.length
+              ? { x: cx, y: gy, side: "north", dist: dh }
+              : { x: cx, y: doc.size.length - 1, side: "south", dist: dh };
       } else {
-        out.edge = gx < doc.size.width ? { x: gx, y: cy, side: "west", dist: dv } : { x: doc.size.width - 1, y: cy, side: "east", dist: dv };
+        out.edge =
+          gx < 0 || gx > doc.size.width
+            ? null
+            : gx < doc.size.width
+              ? { x: gx, y: cy, side: "west", dist: dv }
+              : { x: doc.size.width - 1, y: cy, side: "east", dist: dv };
       }
       out.rim = null;
       if (!onMap) {

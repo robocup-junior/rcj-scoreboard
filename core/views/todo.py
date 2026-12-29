@@ -6,14 +6,13 @@ from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import TodoDismissal
 from core.roles import Cap
 from core.setup.todo import State, can_dismiss, tournament_todo
+from core.web.nav import safe_next_url
 
 
 class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
@@ -28,12 +27,9 @@ class _TodoWriteView(TournamentLockedPostMixin, CapabilityRequiredMixin, View):
         return {item.key: item for items in grouped.values() for item in items}
 
     def done_url(self):
-        target = self.request.POST.get("next", "")
-        if target and url_has_allowed_host_and_scheme(
-            target, allowed_hosts={self.request.get_host()}, require_https=self.request.is_secure()
-        ):
-            return target
-        return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug})
+        return safe_next_url(self.request, post_only=True) or reverse(
+            "tournament:dashboard", kwargs={"slug": self.tournament.slug}
+        )
 
 
 class TodoDismissView(_TodoWriteView):

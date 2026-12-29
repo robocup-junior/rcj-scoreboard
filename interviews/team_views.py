@@ -4,15 +4,15 @@ organizers only."""
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
-from django.utils import timezone
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
+from core.mixins import TournamentLockedPostMixin
 from core.models import Team, User
 from documents.graphs.rubric import scores_for_interview
 from documents.scoring import question_top
+from documents.scoring_views import clear_conflict_record, reopen_record
 from interviews.hub import InterviewsScopeMixin
 from interviews.models import InterviewAssignment, InterviewScore
 from interviews.status import PILLS, STATES, blocks_of, state_of, total_of
@@ -108,12 +108,7 @@ class ScoreReopenView(_ScoreAction):
     def locked_post(self, request, *args, **kwargs):
         interview, team = self.team_and_interview()
         score = self.score(interview, team, submitted_at__isnull=False)
-        score.submitted_at = None
-        score.reopened_at = timezone.now()
-        score.reopen_requested_at = None
-        score.save(
-            update_fields=["submitted_at", "reopened_at", "reopen_requested_at", "updated_at"]
-        )
+        reopen_record(score)
         name = score.interviewer.get_full_name() or score.interviewer.email
         messages.success(
             request,
@@ -129,9 +124,7 @@ class ConflictClearView(_ScoreAction):
     def locked_post(self, request, *args, **kwargs):
         interview, team = self.team_and_interview()
         score = self.score(interview, team, conflict_declared_at__isnull=False)
-        score.conflict_declared_at = None
-        score.conflict_reason = ""
-        score.save(update_fields=["conflict_declared_at", "conflict_reason", "updated_at"])
+        clear_conflict_record(score)
         name = score.interviewer.get_full_name() or score.interviewer.email
         messages.success(request, f"Cleared {name}'s conflict with {team.name}.")
         return redirect(self.team_url(interview, team))

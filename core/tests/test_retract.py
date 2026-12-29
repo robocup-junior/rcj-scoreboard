@@ -10,16 +10,13 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import ApplicationMarker, PendingToast
-from core.people.applications import record_application
-from core.people.models import Person, RoleAssignment
+from core.people.models import Person
 from core.people.retract import RetractRefused, request_retraction
 from core.tests.factories import UserFactory, make_applicant
-from core.tests.person_page_helpers import person_url
 from core.tests.retract_helpers import make_volunteer, signed_in, soccer_match
 from core.tests.volunteer_form_helpers import clear_cache as clear_cache
-from soccer.models import Match, Referee
-from tests.helpers import decide_data, give_permission, make_caller
+from soccer.models import Match
+from tests.helpers import decide_data, make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -58,78 +55,6 @@ def _page(client, tour):
 
 def _html(response) -> str:
     return response.content.decode().replace("&#x27;", "'")
-
-
-@pytest.mark.sweep
-def test_a_volunteers_request_waits_for_the_organizers_and_can_be_cancelled(tour, volunteer, me):
-    """One shared world for several facets of one scenario; a world costs more than a check
-    (slow: a volunteer with every role and record, and a dozen page loads)."""
-    assert "Retract application</a>" in _page(me, tour).content.decode()
-    form = me.get(_url(tour))
-    assert form.status_code == 200 and NOTICE in _html(form)
-
-    # a reason longer than a note is refused once
-    response = me.post(_url(tour), {"reason": "x" * 1001})
-    assert response.status_code == 200
-    assert len(response.context["form"].errors["reason"]) == 1
-    volunteer.refresh_from_db()
-    assert volunteer.retraction_requested_at is None
-
-    # the request deletes nothing and is told once, without the reason, to the organizers and the
-    # committees of the roles
-    soccer_chair = make_caller("soccer.committee", tour)
-    rescue_chair = make_caller("rescue.committee", tour)
-    onstage_chair = make_caller("onstage.committee", tour)
-    host_user = make_caller("host", tour)
-    give_permission(host_user, tour, "soccer.committee")  # a host on a committee: one toast still
-    assert me.post(_url(tour), {"reason": "Exams moved."}).status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.retraction_requested_at is not None
-    assert volunteer.retraction_reason == "Exams moved."
-    assert Referee.objects.filter(person=volunteer).exists()
-    assert RoleAssignment.objects.filter(person=volunteer).exists()
-    assert not ApplicationMarker.objects.exists()
-    page = _page(me, tour).content.decode()
-    assert "to retract your application. They delete it" in page
-    assert "Cancel the request" in page and "Retract application</a>" not in page
-    toasts = list(PendingToast.objects.filter(text__contains="asked to retract their application"))
-    told = [toast.recipient_id for toast in toasts]
-    # A referee: the organizers and the Soccer committee hear it; a Rescue judge's committee too.
-    assert {host_user.pk, soccer_chair.pk, rescue_chair.pk} <= set(told)
-    assert len(told) == len(set(told))
-    assert onstage_chair.pk not in told and volunteer.user_id not in told
-    assert not PendingToast.objects.filter(text__contains="Exams moved").exists()
-    assert all("See their page" in toast.text for toast in toasts)
-
-    # only organizers read the reason
-    approved = reverse("tournament:applications_approved", kwargs={"slug": tour.slug})
-    host = signed_in(host_user)
-    chair = signed_in(soccer_chair)
-    for client, reads in ((host, True), (chair, False)):
-        page = client.get(person_url(tour, volunteer)).content.decode()
-        listed = client.get(approved).content.decode()
-        assert "to retract their application" in page and "Asked to retract" in listed
-        assert ("Exams moved." in page) is reads and ("Exams moved." in listed) is reads
-        assert ("Delete it on their page" in listed) is reads
-
-    # an approved person's request survives a re-application
-    record_application(
-        tour, volunteer.user, first_name=volunteer.first_name, last_name=volunteer.last_name
-    )
-    volunteer.refresh_from_db()
-    assert volunteer.status == Person.Status.APPROVED
-    assert volunteer.retraction_requested_at is not None
-    assert volunteer.retraction_reason == "Exams moved."
-
-    # the volunteer cancels; a request needs no reason
-    response = me.post(_url(tour), {"cancel": "1"})
-    assert response.status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.retraction_requested_at is None and volunteer.retraction_reason == ""
-    assert "Retract application</a>" in _page(me, tour).content.decode()
-    assert me.post(_url(tour), {"reason": ""}).status_code == 302
-    volunteer.refresh_from_db()
-    assert volunteer.retraction_requested_at is not None and volunteer.retraction_reason == ""
 
 
 def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):

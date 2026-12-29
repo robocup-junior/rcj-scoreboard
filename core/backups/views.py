@@ -1,6 +1,13 @@
 """The site admins' backup page: how the scheduled backups are doing, and "Back up now"."""
 
+import subprocess
+import sys
+from datetime import datetime, timedelta
+
+from auditlog.context import disable_auditlog
+from django.conf import settings
 from django.contrib import messages
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -9,13 +16,49 @@ from django.views.generic import TemplateView
 from django_ratelimit.decorators import ratelimit
 
 from core.backups.health import backup_health, last_good_runs
-from core.backups.launch import close_stuck_runs, start_manual_backup
 from core.backups.models import BackupRun
 from core.management.commands.backup_nightly import tournament_requested
-from core.shorturl import SiteAdminRequiredMixin
+from core.mixins import SiteAdminRequiredMixin
 
 #: Runs listed on the page. During a tournament a run starts every five minutes.
 RECENT_RUNS = 50
+#: A run with no result after this long has stopped (the container restarted mid-dump).
+STUCK_AFTER = timedelta(hours=1)
+
+
+def close_stuck_runs(now: datetime) -> None:
+    stuck = BackupRun.objects.filter(
+        status=BackupRun.Status.RUNNING, started_at__lt=now - STUCK_AFTER
+    ).select_for_update()
+    with transaction.atomic(), disable_auditlog():
+        for run in stuck:
+            run.finish(error="Stopped without a result within an hour.")
+
+
+def start_manual_backup(user) -> BackupRun | None:
+    """Record a running manual backup and spawn ``backup_nightly`` once committed."""
+    try:
+        with transaction.atomic():
+            run = BackupRun.objects.create(kind=BackupRun.Kind.MANUAL, started_by=user)
+    except IntegrityError:  # core_backuprun_one_manual_running
+        return None
+    transaction.on_commit(lambda: _spawn(run))
+    return run
+
+
+def _spawn(run: BackupRun) -> None:
+    command = [sys.executable, str(settings.BASE_DIR / "manage.py"), "backup_nightly"]
+    try:
+        subprocess.Popen(
+            [*command, "--run", str(run.pk)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        with disable_auditlog():
+            run.finish(error=f"Could not start the backup: {exc}")
 
 
 class BackupAdminMixin(SiteAdminRequiredMixin):

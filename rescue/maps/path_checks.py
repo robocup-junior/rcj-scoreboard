@@ -23,8 +23,8 @@ from __future__ import annotations
 
 from collections import deque
 
-from rescue.elements.schema import effect, role_tiles
-from rescue.maps import floors, line_route, line_zone
+from rescue.elements.schema import effect, floor_links, role_tiles
+from rescue.maps import line_route, line_zone
 from rescue.maps.maze_linear import analyse
 from rescue.maps.tile_library import connections
 from rescue.rules.layout.check import MUST, NOTE, TODO
@@ -319,7 +319,7 @@ def _open_edges(doc: dict) -> dict[tuple, list[tuple]]:
     width, length, floor_count = (doc["size"][k] for k in ("width", "length", "floors"))
     walls = {(w["side"], w["x"], w["y"], w["z"]) for w in doc["walls"]}
     holes = {(x, y) for x, y in doc["holes"]}
-    changes = floors.floor_links(doc)
+    changes = floor_links(doc)
     out = {}
     for z in range(floor_count):
         for y in range(length):

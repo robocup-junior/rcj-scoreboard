@@ -11,9 +11,7 @@ from core.views.locations import OldFieldsPageView
 from core.views.people import RescuePeopleListView
 from core.views.sport import SportOverviewView
 from rescue import (
-    judging_line,
-    judging_maze,
-    judging_simulation,
+    judging_views,
     ranking_page,
     run_page,
     technical_challenge,
@@ -21,7 +19,7 @@ from rescue import (
 from rescue.elements import views as element_views
 from rescue.maps.tile_library import stage_views as tile_views
 from rescue.rules import views as rules_views
-from rescue.views import map_check, map_targets
+from rescue.views import map_check
 from rescue.views import maps as map_views
 from rescue.views import ranking as ranking_views
 from rescue.views import runs as run_views
@@ -112,7 +110,7 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/stages/<int:pk>/rescue/maps/<int:map_pk>/targets/pdf/",
-        map_targets.RescueMapTargetsPdfView.as_view(),
+        map_views.RescueMapTargetsPdfView.as_view(),
         name="stage_map_targets_pdf",
     ),
     path(
@@ -197,17 +195,17 @@ urlpatterns = [
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge/",
-        judging_line.RescueRunJudgeLineView.as_view(),
+        judging_views.RescueRunJudgeLineView.as_view(),
         name="stage_run_judge_line",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-sim/",
-        judging_simulation.RescueSimulationJudgeView.as_view(),
+        judging_views.RescueSimulationJudgeView.as_view(),
         name="stage_run_judge_simulation",
     ),
     path(
         "leagues/<str:abbrev>/rescue/stages/<int:pk>/runs/<int:run_pk>/judge-maze/",
-        judging_maze.RescueRunJudgeMazeView.as_view(),
+        judging_views.RescueRunJudgeMazeView.as_view(),
         name="stage_run_judge_maze",
     ),
     path(

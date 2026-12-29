@@ -1,5 +1,5 @@
 /* The tournament calendar (calendar/app.html, static/js/calendar_*.js). Tokens come from rcj-theme.css. */
-.cal2 { --rh: 1.5px; --hatch: rgba(120, 100, 90, .35); display: grid; gap: .7rem; }
+.cal2 { --hatch: rgba(120, 100, 90, .35); display: grid; gap: .7rem; }
 .cal2 [hidden] { display: none !important; }
 .cal2.sliced [data-slice-hide] { display: none !important; }
 .cal2-fulltoggle { margin-left: auto; }
@@ -295,7 +295,6 @@
 @media (max-width: 800px) { .cal2-rem-cols { grid-template-columns: 1fr; } }
 .cal2-rem-level { display: block; margin: .3rem 0; }
 .cal2-rem-editor { margin-top: .6rem; padding: .5rem; background: var(--bs-light, #f6f6f8); border-radius: 6px; }
-.cal2-rem-n { width: 5rem; }
 .cal2-rem-sel ul { margin: .3rem 0; padding-left: 1.1rem; font-size: .9rem; }
 .cal2-error { color: var(--bs-danger, #b00020); }
 
@@ -421,4 +420,22 @@
 @media (max-width: 800px) {
   .cal2-ro .cal2-row { grid-template-columns: 5.6rem 1fr; gap: .1rem .5rem; }
   .cal2-ro .cal2-nocheck, .cal2-ro .cal2-kind { display: none; }
+}
+
+/* Calendar print/export dialog (templates/calendar/_export.html). */
+#cal2-export { max-height: 92dvh; overflow-y: auto; }
+#cal2-export .form-label { margin-bottom: .2rem; }
+#cal2-export .pl-field { display: block; }
+#cal2-export [data-choices] { margin-bottom: .75rem; min-width: 0; }
+#cal2-paper { display: none; }
+@media print {
+  body:has(> #cal2-paper) > :not(#cal2-paper) { display: none !important; }
+  #cal2-paper { display: block; font-size: 10pt; line-height: 1.35; color: black; }
+  #cal2-paper section + section { break-before: page; }
+  #cal2-paper table { width: 100%; }
+  #cal2-paper tr { break-inside: avoid; }
+  #cal2-paper th, #cal2-paper td { padding: .5em .7em; text-align: left; vertical-align: top; border-bottom: 1px solid #bbb; overflow-wrap: anywhere; }
+  #cal2-paper th { border-bottom: 1pt solid black; }
+  #cal2-paper td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #cal2-paper .cal2-paper-title { font-size: 18pt; font-weight: bold; margin-top: .2em; }
 }

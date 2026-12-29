@@ -13,7 +13,6 @@
       {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
     </p>
   {% endif %}
-  <script defer src="{% static 'js/todo_review.js' %}"></script>
   <div id="todo-dashboard">
     {% include "_saved_filter_bar.html" with state=todo_filter.state chips=todo_filter.chips count_label=todo_filter.count_label controls="tournament/_todo_filter_controls.html" live=1 %}
     {% if todo_filter.every_note %}

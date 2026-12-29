@@ -1,4 +1,4 @@
-{% load static publish_reminder publish_bar %}
+{% load static publish_bar %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="{% static 'css/rcj-map-editors.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-components.css' %}">
     <link rel="stylesheet" href="{% static 'css/public.css' %}">
+    <script src="{% static 'js/rcj.js' %}"></script>
     <script src="{% static 'js/local_time.js' %}" defer></script>
   </head>
   <body>
@@ -171,8 +172,7 @@
       </footer>
     </div>
 
-    <script src="{% static 'js/rcj.js' %}" defer></script>
-    <script src="{% static 'js/scroll-keep.js' %}" defer></script>
+    <script src="{% static 'js/rcj-behaviors.js' %}" defer></script>
     {% if nav_show_results_desk %}
       {# The Ctrl+K match popup (kbar.js): a results-entry row for one match. Its Tab order is #}
       {# home score, away score, Save; the close button comes last in the DOM. #}
@@ -182,7 +182,6 @@
         <button type="button" class="match-popup-close" data-popup-close aria-label="Close">&times;</button>
       </dialog>
       <script src="{% static 'js/match_stepper.js' %}" defer></script>
-      <script src="{% static 'js/reveal_when.js' %}" defer></script>
       <script src="{% static 'js/match_results_entry.js' %}" defer></script>
     {% endif %}
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
@@ -192,26 +191,14 @@
     {% if tournament and request.user.is_authenticated %}
       <script src="{% static 'js/sidebar_pins.js' %}" defer></script>
     {% endif %}
-    <script src="{% static 'js/datetime_open_month.js' %}" defer></script>
     <script src="{% static 'js/form_checks.js' %}" defer></script>
-    <script src="{% static 'js/confirm_forms.js' %}" defer></script>
-    <script src="{% static 'js/copy_link.js' %}" defer></script>
     <script src="{% static 'js/kbar.js' %}" defer></script>
-    <script src="{% static 'js/row-link.js' %}" defer></script>
     <script src="{% static 'js/deadline_local.js' %}" defer></script>
-    <script src="{% static 'js/error_summary.js' %}" defer></script>
     <script src="{% static 'js/picklist.js' %}" defer></script>
-    <script src="{% static 'js/scroll_hints.js' %}" defer></script>
-    <script src="{% static 'js/auto-submit.js' %}" defer></script>
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>
-    <script src="{% static 'js/saved_filters.js' %}" defer></script>
-    <script src="{% static 'js/select_rows.js' %}" defer></script>
     <script src="{% static 'js/tab_swap.js' %}" defer></script>
-    <script src="{% static 'js/cards_remember.js' %}" defer></script>
     <script src="{% static 'js/table_sort.js' %}" defer></script>
     <script src="{% static 'js/people.js' %}" defer></script>
-    <script src="{% static 'js/popover_details.js' %}" defer></script>
-    <script src="{% static 'js/role_mark.js' %}" defer></script>
     {% include "_dialog.html" %}
   </body>
 </html>

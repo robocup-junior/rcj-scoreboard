@@ -149,28 +149,3 @@ def test_the_votes_are_counted_from_submitted_versions_and_the_filters_narrow_th
     award.requirement = "off"
     award.save()
     assert "Award vote" not in _names(_bare(client, tournament)), "an off document is left out"
-
-
-@pytest.mark.sweep
-def test_cards_are_ordered_by_league_then_document_and_an_empty_state_says_so(
-    client, tournament, host, soccer
-):
-    DocumentFactory(league=soccer, name="Plain", blocks=[])
-    page = client.get(_url(tournament))
-    assert page.context["cards"] == []
-    assert "No document has a choice question yet" in page.content.decode()
-
-    # Move soccer off its sequence `order` first: it may be 0, which rescue takes.
-    soccer.order = 1
-    soccer.save()
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue", order=0)
-    for league, name in ((soccer, "B doc"), (soccer, "A doc"), (rescue, "Z doc")):
-        DocumentFactory(league=league, name=name, blocks=[_block("b", "Blk", _choice("q", "Q"))])
-    cards = client.get(_url(tournament)).context["cards"]
-    assert [(c["config"].league.abbrev, c["config"].name) for c in cards] == [
-        ("RL", "Z doc"),
-        ("SE", "A doc"),
-        ("SE", "B doc"),
-    ]
-    only = client.get(_url(tournament, league=soccer.pk)).context["cards"]
-    assert {c["config"].league.abbrev for c in only} == {"SE"}

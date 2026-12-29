@@ -18,6 +18,7 @@ from soccer.models import (
     KNOCKOUT_BRACKET,
     KNOCKOUT_FINAL_THIRD,
     KNOCKOUT_PAGE_PLAYOFF,
+    KNOCKOUT_SINGLE_ROUND,
     SOCCER_LEAGUE_APP,
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -51,7 +52,9 @@ def knockout_spec(name: str, knockout_format: str | None, size: int) -> StageSpe
         STAGE_TYPE_SINGLE_ELIM,
         se_bracket_size=size,
         knockout_format=fmt,
-        third_place_match=not (fmt == KNOCKOUT_PAGE_PLAYOFF and size == 3),
+        third_place_match=not (
+            fmt == KNOCKOUT_SINGLE_ROUND or (fmt == KNOCKOUT_PAGE_PLAYOFF and size == 3)
+        ),
     )
 
 
@@ -66,6 +69,11 @@ def check_plan(specs) -> None:
                 KNOCKOUT_BRACKET: spec.se_bracket_size in SUPPORTED_SE_BRACKET_SIZES,
                 KNOCKOUT_PAGE_PLAYOFF: spec.se_bracket_size in (3, 4),
                 KNOCKOUT_FINAL_THIRD: spec.se_bracket_size == 4,
+                KNOCKOUT_SINGLE_ROUND: bool(
+                    spec.se_bracket_size
+                    and spec.se_bracket_size >= 2
+                    and spec.se_bracket_size % 2 == 0
+                ),
             }.get(getattr(spec, "knockout_format", KNOCKOUT_BRACKET), False)
             if not ok:
                 raise ValidationError(f"{spec.name}: {spec.se_bracket_size} is not a valid size.")

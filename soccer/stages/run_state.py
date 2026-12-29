@@ -8,6 +8,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from core.models import TIEBREAK_CRITERIA, League, Stage, StageEntry
+from soccer.fixtures.single_elim import is_planned_row
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, STAGE_TYPE_SINGLE_ELIM, Match, SoccerStageConfig
 from soccer.results import stage_ranking as ranking
 from soccer.results import standings
@@ -96,29 +97,53 @@ def get_stage_run_state(stage: Stage) -> StageRunState:
     )
 
 
-def _eligibility_reason(source, target, source_is_complete, rows) -> IneligibilityReason | None:
+def target_block_reason(
+    target: Stage | None, *, expected_source: Stage | None = None
+) -> tuple[IneligibilityReason, str] | None:
+    """Shared target-stage readiness gates for ``run_state`` and ``advance_state``."""
     if target is None:
-        return IneligibilityReason.NO_NEXT_STAGE
+        return IneligibilityReason.NO_NEXT_STAGE, "No next stage."
     config: SoccerStageConfig | None = getattr(target, "soccer_config", None)
     if config is None:
-        return IneligibilityReason.TARGET_NO_CONFIG
-    # DB-unreachable today (config constraint / same-league next stage); kept for auto_seed parity.
+        return IneligibilityReason.TARGET_NO_CONFIG, "Target stage has no SoccerStageConfig."
     if target.stage_type == STAGE_TYPE_SINGLE_ELIM and config.se_bracket_size is None:
-        return IneligibilityReason.TARGET_NO_BRACKET_SIZE
+        return IneligibilityReason.TARGET_NO_BRACKET_SIZE, "Target stage has no bracket size set."
     if config.seed_source_stage_id is None:
-        return IneligibilityReason.TARGET_NO_SEED_SOURCE
-    if config.seed_source_stage_id != source.id:
-        return IneligibilityReason.TARGET_SEED_SOURCE_OTHER_STAGE
+        return IneligibilityReason.TARGET_NO_SEED_SOURCE, "Target stage has no seed source."
+    if expected_source is not None and config.seed_source_stage_id != expected_source.id:
+        return (
+            IneligibilityReason.TARGET_SEED_SOURCE_OTHER_STAGE,
+            "Target stage seeds from a different stage.",
+        )
     if config.seed_source_stage.league_id != target.league_id:
-        return IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN
-    if Match.objects.filter(stage=target).exists():
-        return IneligibilityReason.TARGET_HAS_MATCHES
+        return (
+            IneligibilityReason.TARGET_SOURCE_INVARIANTS_BROKEN,
+            "Source and target are in different leagues.",
+        )
+    # A bracket planned ahead (rows without teams) is filled by Advance.
+    if any(not is_planned_row(m) for m in Match.objects.filter(stage=target)):
+        return (
+            IneligibilityReason.TARGET_HAS_MATCHES,
+            "Target already has fixtures. Cannot re-advance.",
+        )
     if target.entries.filter(
         status__in=[StageEntry.Status.ADVANCED, StageEntry.Status.ELIMINATED]
     ).exists():
-        return IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES
+        return (
+            IneligibilityReason.TARGET_HAS_PIPELINE_ENTRIES,
+            "Target already has advanced/eliminated entries.",
+        )
     if target.entries.filter(frozen_at__isnull=False).exists():
-        return IneligibilityReason.TARGET_FROZEN
+        return (
+            IneligibilityReason.TARGET_FROZEN,
+            "Target has locked teams. Delete all matches of the target stage first.",
+        )
+    return None
+
+
+def _eligibility_reason(source, target, source_is_complete, rows) -> IneligibilityReason | None:
+    if blocked := target_block_reason(target, expected_source=source):
+        return blocked[0]
     if not source_is_complete:
         return IneligibilityReason.SOURCE_INCOMPLETE
     if not _is_rank_ascending(rows):

@@ -36,48 +36,22 @@
 
   function setLeagues(fs, ticked) {
     ticking = true;
-    for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.checked = ticked.includes(box.value);
-    const list = fs.querySelector('[data-picklist]');
-    if (list && list.picklist) list.picklist.set(ticked);
-    window.RCJLocLeagues.sync(fs.querySelector('[data-loc-leagues-drop]'));
+    window.RCJLocLeagues.setLeagues(fs, ticked);
     ticking = false;
   }
 
   function setGroup(group, type, leagues) {
-    const typed = TYPED.includes(group);
-    el.typeRow.hidden = !typed;
-    for (const box of form.querySelectorAll('[data-loc-type]')) {
-      const mine = box.dataset.locType === group;
-      const radios = [...box.querySelectorAll('input[type="radio"]')];
-      box.hidden = !mine;
-      for (const r of radios) r.disabled = !mine;
-      if (!mine || !radios.length) continue;
-      const want = type && radios.some((r) => r.value === type) ? type : radios[0].value;
-      for (const r of radios) r.checked = r.value === want;
-      const list = box.querySelector('[data-picklist]');
-      if (list && list.picklist) list.picklist.refresh();
-    }
-    for (const fs of form.querySelectorAll('[data-loc-leagues]')) {
-      const mine = fs.dataset.locLeagues === group;
-      fs.disabled = !mine; // a disabled fieldset is neither shown nor sent
-      fs.hidden = !mine;
-      if (!mine) continue;
-      const allowed = new Set((DATA.writableLeagues[group] || []).map(String));
-      for (const box of fs.querySelectorAll('input[type="checkbox"][name="leagues"]')) box.disabled = !allowed.has(box.value);
-      setLeagues(fs, (leagues || []).map(String));
-    }
-    // The More options as on the edit card: Test field for typed fields, Feature field for soccer.
-    for (const n of form.querySelectorAll('[data-loc-typed-only]')) n.hidden = !typed;
-    for (const n of form.querySelectorAll('[data-loc-soccer-only]')) n.hidden = group !== 'soccer';
-    form.querySelector('[data-loc-more]').hidden = !typed;
+    window.RCJLocLeagues.setGroup({
+      root: form, typeRow: el.typeRow, group, type, picked: leagues,
+      writableLeagues: DATA.writableLeagues, typedGroups: TYPED, hideLeagues: true, onSetLeagues: setLeagues,
+    });
+    form.querySelector('[data-loc-more]').hidden = !TYPED.includes(group);
   }
 
   /* The leagues set to the chosen soccer type ("Other" ticks none). */
   function tickTypeLeagues() {
     if (groupValue() !== 'soccer' || leaguesTouched) return;
-    const want = Object.entries(DATA.leagueTypes).filter(([, t]) => t === typeValue()).map(([pk]) => pk);
-    const fs = fieldset('soccer');
-    setLeagues(fs, [...fs.querySelectorAll('input[name="leagues"]')].filter((b) => !b.disabled && want.includes(b.value)).map((b) => b.value));
+    window.RCJLocLeagues.tickSoccerLeagues(fieldset('soccer'), DATA.leagueTypes, typeValue(), setLeagues);
   }
 
   function defaultPrefix() {

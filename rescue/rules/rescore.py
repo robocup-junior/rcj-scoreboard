@@ -32,10 +32,11 @@ from rescue.rules.service import (
     NoRuleSet,
     RulesCannotScore,
     compute,
-    compute_from_inputs,
+    compute_v2,
     rule_set_for,
     stored_payload,
     unusable_reason,
+    wanted_variant,
 )
 from rescue.run_writes import InvalidJudgeLog
 
@@ -66,7 +67,9 @@ class Row:
 
 
 def _runs(stage):
-    runs = RescueRun.objects.filter(stage=stage).select_related("team", "map", "rule_version")
+    runs = RescueRun.objects.filter(stage=stage).select_related(
+        "team", "map", "rule_version", "stage__league"
+    )
     return runs.exclude(status__in=RescueRun.UNPLAYED_STATUSES).order_by("start_time", "id")
 
 
@@ -114,6 +117,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     rule_set = rule_set_for(stage)
     current = version_hash(rule_set.definition, rule_set.layout)
     unusable = unusable_reason(rule_set.definition)
+    is_entry = wanted_variant(stage) == "entry"
     runs = _runs(stage)
     if run_ids is not None:
         runs = runs.filter(pk__in=run_ids)
@@ -146,7 +150,7 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log)
+                compute_v2(run, log, rule_set.definition, rule_set.layout, entry=is_entry)
                 if v2
                 else compute(run, payload, rule_set.definition, stored=True)
             )
