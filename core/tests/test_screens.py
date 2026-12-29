@@ -15,6 +15,7 @@ from django.utils.translation import pgettext
 from core.calendar.ready_displays import display_path
 from core.calendar.screen import pages
 from core.calendar.screen_setting import Setting
+from core.i18n import catalogs
 from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.tests.factories import MatchFactory
@@ -417,9 +418,13 @@ def test_a_display_opens_in_its_own_language_else_in_the_browsers(
     german_browser = Client(headers={"accept-language": "de"})
     assert _language(_show(german_browser, tv)) == "de"
     # The next page of the link keeps the language, and so do its panel links.
-    page = Client().get(display_path(t.slug, fixed)).context
+    shown = Client().get(display_path(t.slug, fixed))
+    page = shown.context
     assert "lang=de" in page["next_url"]
     assert all("lang=de" in link["url"] for link in page["panel_links"])
+    # The live scores make their texts in the browser, so the page loads that language's texts.
+    texts = reverse("core:script_catalog", args=["de", catalogs.script_version("de")])
+    assert texts in shown.content.decode()
 
     # The Displays page hands out links of the ready-made displays in one language.
     screens = reverse("tournament:screens", args=[t.slug])
