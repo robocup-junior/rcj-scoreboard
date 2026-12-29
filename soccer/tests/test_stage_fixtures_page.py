@@ -246,7 +246,7 @@ def placed(rr, tournament):
     other = StageFactory(
         league=rr.league, name="Knockout", order=rr.order + 1, stage_type="single_elim"
     )
-    foreign = MatchFactory(
+    MatchFactory(
         stage=other,
         home_team=rr.teams[0],
         away_team=rr.teams[2],
@@ -254,7 +254,7 @@ def placed(rr, tournament):
         scheduled_start=at(tournament, 10),
         field=table,
     )
-    rr.ms, rr.other, rr.foreign, rr.table = ms, other, foreign, table
+    rr.ms, rr.other, rr.table = ms, other, table
     return rr
 
 
@@ -264,16 +264,7 @@ def facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage(host_
     assert f'data-stage="{placed.pk}"' in body and 'class="cal2 cal2-embed"' in body
     assert f"All times in <strong>{placed.league.tournament.timezone}</strong>" in body
     assert "Calendar" in body and 'data-view-btn="list"' in body  # the Calendar | List toggle
-
-    def row(match):
-        return re.search(
-            rf'<li class="([^"]*)" data-item="match:{match.pk}" data-state="(\w+)"', body
-        )
-
-    # This stage's match in front, the other one faded (the list shows the same).
-    assert row(placed.ms[0]).group(2) == "show" and row(placed.foreign).group(2) == "grey"
-    assert "is-grey" in row(placed.foreign).group(1)
-    assert "data-row-select" in body
+    assert "data-row-select" not in body  # the grid is shown: the list's rows are not in the page
     # No Show by in the embed; the filters wait behind the Full calendar toggle (hidden in the slice).
     assert "Show by" not in body
     for summary in ("data-league-summary", "data-team-summary"):

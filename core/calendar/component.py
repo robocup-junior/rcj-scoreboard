@@ -1,9 +1,9 @@
 """The context of the calendar component: the page (``calendar/app.html``) and the stage
 fixtures page embed the same ``calendar/_component.html`` with it.
 
-The embed passes its ``stage``: matches of other stages and leagues are then shown *faded*
-(state ``grey``, as a chip greys them), and moving one asks first (F4b). The browser applies
-the same rule in ``static/js/calendar_core.js`` (``matchState``): keep the two in step.
+The embed passes its ``stage``: the browser then shows matches of other stages and leagues
+*faded* (state ``grey``, as a chip greys them; ``matchState`` in ``static/js/calendar_core.js``),
+and moving one asks first (F4b).
 """
 
 from __future__ import annotations
@@ -174,8 +174,6 @@ def app_page_context(
                 row["state"] = event_state(state, row["data"], leagues, teams)
             else:
                 row["state"] = match_state(state, row["data"], leagues)
-                if stage is not None and row["data"].get("stage") != stage.pk:
-                    row["state"] = "grey"
             if field_state(state, row["data"], location_types) == HIDE:
                 row["state"] = HIDE
             row["selected_scope"] = scope_badge(row.get("data", {}).get("scope"), leagues, teams)
