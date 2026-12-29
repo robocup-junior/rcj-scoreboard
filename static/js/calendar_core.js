@@ -18,8 +18,9 @@
  * another file uses. A value that is assigned again while the page runs is read and written
  * as C.<name> everywhere, never copied into a local name: C.D (the dataset; reload() replaces
  * it), C.LG, C.TEAM, C.TBL, C.MATCH and C.EVENT (its indexes), C.WIN, C.PXM, C.LW, C.G, C.gridW,
- * C.FLASH and C.SHIFT. What never changes (constants, functions, S, PROP, REM) a later file takes
- * from C once, at its top; what a later file declares is reached as C.<name> when it is used.
+ * C.FLASH, C.SHIFT, C.LISTED and C.LOADING. What never changes (constants, functions, S, PROP,
+ * REM) a later file takes from C once, at its top; what a later file declares is reached as
+ * C.<name> when it is used.
  */
 (() => {
   'use strict';
@@ -77,6 +78,9 @@
   // the first syncUrl rewrites the address.
   const QS = new URLSearchParams(location.search);
   const REVIEW = STAGE == null && !VENUE && !WINDOW && !RO && QS.has('review') ? { focus: QS.get('focus') || '' } : null;
+  // The list's rows are in the page and match C.D. They come only while the list is shown; every
+  // reload of the grid drops them, and switching to the list asks for them (loadList).
+  C.LISTED = !RO && S.view === 'list';
   C.FLASH = new Set(); // the keys blinking after "Review on the calendar"
   const bulk = [];
 
@@ -249,12 +253,14 @@
     return { status: r.status, json };
   }
   const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.';
-  /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
-  async function write(url, payload) {
+  /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. Answers
+     {ok, reload, cancelled}: ``reload`` when the page's data is out of date now (write reads it
+     again; several writes in a row do so once, at their end). */
+  async function submit(url, payload) {
     let confirm = {};
     for (let round = 0; round < 6; round++) {
       const r = await post(url, Object.assign({}, payload, { confirm }));
-      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; }
+      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); return { ok: true, reload: true }; }
       const j = r.json;
       if (r.status === 409 && j.needs_confirm) {
         const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && rcj.dialog.isSuppressed('swap');
@@ -268,7 +274,7 @@
           });
           ok = res.ok;
         }
-        if (!ok) return false;
+        if (!ok) return { ok: false, reload: false, cancelled: true };
         confirm = {
           kinds: j.kinds || [], strong: !!j.strong, accepted: j.accepted || [], faded: !!j.faded, swap: !!j.swap,
           referees: j.referees != null ? j.referees : confirm.referees, leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
@@ -277,46 +283,54 @@
       }
       if (r.status === 423 || j.reason === 'archived') {
         toast(ARCHIVED, 'bad');
-        await reload();
-        return false;
+        return { ok: false, reload: true };
       }
       toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) { showLatest(); await reload(); }
-      return false;
+      if (j.stale) showLatest();
+      return { ok: false, reload: !!j.stale };
     }
-    return false;
+    return { ok: false, reload: false };
+  }
+  async function write(url, payload) {
+    const done = await submit(url, payload);
+    if (done.reload) await reload();
+    return done.ok;
   }
   /* The page's data again, from the data endpoint with the page's query (Show by, its filters)
      or with ``query`` (an in-place change of Show by: the URL follows only once it arrived, with
      ``push`` a new history entry). Answers true when the data came, false when it did not, and
      null for an answer overtaken by a newer request (ignored). */
   let reloads = 0;
+  C.LOADING = false; // a reload is on its way
   // The clash notices above the Calendar page ({% clash_notices %}): filled again with the data.
   // A stage page's embed leaves them to its page (stage_fixtures.js: that stage's notices only).
   const NOTICES = STAGE == null && !WINDOW ? document.querySelector('[data-clash-host]') : null;
   async function reload(query = null, push = false) {
-    const mine = ++reloads;
-    // The small calendar asks for its days' cut (core.calendar.page.window_only).
-    const q = query || (WINDOW ? new URLSearchParams({ window: winDays().join(',') }) : new URLSearchParams(location.search));
+    const mine = ++reloads, view = S.view, list = $('[data-list-host]');
+    C.LOADING = true;
+    if (list && view !== 'list') { C.LISTED = false; list.replaceChildren(); }
+    // The small calendar asks for its days' cut (core.calendar.page.window_only); a read-only one
+    // is no part of the page's query.
+    const q = query || new URLSearchParams(WINDOW ? { window: winDays().join(',') } : RO ? '' : location.search);
     let ok = false, fresh = null;
     try {
       const url = new URL(C.D.urls.data, location.href);
       q.forEach((v, k) => url.searchParams.append(k, v));
       url.searchParams.set('next', location.pathname + '?' + q.toString());
+      if (!WINDOW) url.searchParams.set('view', view);
       if (NOTICES) url.searchParams.set('notices', '1');
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
       if (r.status === 401) { rcj.api.signIn(await r.json()); return null; }
       // Any other HTML answer (a proxy's page) is a failure too.
       if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) { fresh = await r.json(); ok = true; }
-    } catch (e) { /* keep what we have */ }
+    } catch (e) { /* keep what we have */ } finally { if (mine === reloads) C.LOADING = false; }
     if (mine !== reloads) return null;
     if (ok) {
-      C.D = fresh;
+      C.D = { urls: C.D.urls, ...fresh }; // the read-only feed names no urls: the page's stay
       if (query && !WINDOW && !RO) {
         try { history[push ? 'pushState' : 'replaceState'](null, '', location.pathname + '?' + query.toString()); } catch (e) { /* ignore */ }
       }
-      const list = $('[data-list-host]');
-      if (list && typeof C.D.list_html === 'string') list.innerHTML = C.D.list_html;
+      if (list && typeof C.D.list_html === 'string') { list.innerHTML = C.D.list_html; C.LISTED = true; }
       const bar = $('[data-by-bar]');
       if (bar && typeof C.D.by_html === 'string') {
         bar.innerHTML = C.D.by_html;
@@ -341,7 +355,8 @@
     if (ok) syncDaySelect();
     for (const k of [...S.sel]) if (!C.MATCH[k] && !(k.startsWith('event:') && C.EVENT[k.slice(6)])) S.sel.delete(k);
     C.renderAll();
-    root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: C.D } }));
+    root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: C.D, ok } }));
+    C.loadList(view === 'list'); // switched to the list meanwhile, or its rows did not come
     return ok;
   }
 
@@ -551,7 +566,7 @@
   Object.assign(C, {
     root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, PXM_BASE, CSRF, PUB_WORDS, S, REVIEW, bulk, hhmm, clamp, h, index,
     realMatches, realEvents, fieldName, mkey, plusDays, realKey, hue, worst, chip, matchState, eventState, itemState,
-    selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, showLatest, ask, post, ARCHIVED, write, reload,
+    selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, showLatest, ask, post, ARCHIVED, submit, write, reload,
     pickOf, pickSet, syncDaySelect, winDays, shownDays, Y, SLICE, sliceKey, sliceTables, applySlice, inLane, columns,
     laneLayout, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
     teamsText, roleMark, peopleTitle, cardBody,

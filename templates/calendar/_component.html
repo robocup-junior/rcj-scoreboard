@@ -156,7 +156,8 @@
   </div>
 
   <section class="cal2-list" data-list-host aria-label="Calendar list"{% if view != "list" %} hidden{% endif %}>
-    {% include "calendar/_app_list.html" %}
+    {# Only while the list is shown: calendar_app.js asks for the rows when it is switched to. #}
+    {% if view == "list" %}{% include "calendar/_app_list.html" %}{% endif %}
   </section>
 
   <div class="cal2-bar cal2-selbar cal2-idle" role="toolbar" aria-label="Selection" data-selbar data-venue-hide>
