@@ -20,12 +20,7 @@
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
   var finals = []; // {button, type}: kinds a graph holds exactly one of
 
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
+  var el = window.rcj.el;
 
   function paragraph(title, text) {
     var p = el("p", "mb-2");

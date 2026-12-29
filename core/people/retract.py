@@ -17,8 +17,8 @@ Three rules decide whether an application may go, for the request and the deleti
   entered): the page hides the button and says why.
 * Django's deletion collector, run over the person and their referee record, must reach only the
   models of :data:`DELETED_WITH_APPLICATION` and nothing it would protect (``PROTECT`` /
-  ``RESTRICT``) or null out. ``core.OutboundEmail`` is listed only to have its ``person`` link
-  cleared (``SET_NULL``): the mail row stays. A model nobody classified refuses the deletion, so
+  ``RESTRICT``) or null out. ``core.OutboundEmail`` and ``core.VisaLetter`` are listed only to
+  have their ``person`` link cleared (``SET_NULL``): the rows stay. A model nobody classified refuses the deletion, so
   a new table that points at a person can never be deleted (or crash the delete) unnoticed:
   ``core/tests/test_application_delete.py`` makes every such table pick a side.
 """
@@ -27,19 +27,21 @@ from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_noop
 
 from core.people.models import ApplicationMarker, Person
+from core.people.visa_models import detach_letter
 
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
 #: days, qualification values, the roles given), the review numbers they offered, their referee
 #: record with its leagues and conflicts, the event seats of that record, their enquiries with
 #: the messages, their Cvent registration case, and their accommodation request with its proof of
-#: travel (the stored files go with the rows). Their volunteer mail stays in the outbox, only its
-#: link to them (``OutboundEmail.person``) is cleared, as their address stays on it.
+#: travel (the stored files go with the rows). Two stay and only lose their link to the person: their
+#: volunteer mail in the outbox (``OutboundEmail``) and their visa letter (``VisaLetter``), a record
+#: of the tournament that is kept under their name.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
-        "core.Person_experience",
         "core.RoleAssignment",
         "core.PersonAvailability",
         "core.ApplicationDecision",
@@ -56,6 +58,7 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.RegistrationCase",
         "core.AccommodationRequest",
         "core.ProofFile",
+        "core.VisaLetter",
         "core.OutboundEmail",
     }
 )
@@ -67,7 +70,7 @@ DELETED_WITH_APPLICATION = frozenset(
 #: tournament: :func:`helped` refuses first, the collector would too.
 BLOCKS_DELETION = frozenset({"soccer.MatchReferee", "core.Checkin", "core.VoucherIssue"})
 
-LOCKED_LINE = (
+LOCKED_LINE = gettext_noop(
     "You've already helped at this tournament, so your application can't be retracted. "
     "Ask the organizers to change it."
 )
@@ -75,7 +78,12 @@ LOCKED_LINE = (
 
 #: The statuses Retract application is shown for, and the only ones an application is deleted in: a
 #: declined person keeps their record (the decline and the organizers' notes).
-_RETRACTABLE = (Person.Status.APPLIED, Person.Status.HELD, Person.Status.APPROVED)
+_RETRACTABLE = (
+    Person.Status.APPLIED,
+    Person.Status.HELD,
+    Person.Status.WAITLISTED,
+    Person.Status.APPROVED,
+)
 
 
 #: The on-site records (``core.people.onsite``) among the work checks.
@@ -268,13 +276,13 @@ def retraction_refusal(person) -> str | None:
     """Why ``person`` (None: the caller has no application here) may not ask to retract, in
     the volunteer's words; None when they may."""
     if person is None:
-        return "You have no application here."
+        return gettext("You have no application here.")
     if not retractable(person):
         if person.status == Person.Status.DECLINED:
-            return "Your request was declined, so there is nothing to retract."
-        return "The organizers added you, so only they change or remove you."
+            return gettext("Your request was declined, so there is nothing to retract.")
+        return gettext("The organizers added you, so only they change or remove you.")
     if helped(person):
-        return LOCKED_LINE
+        return gettext(LOCKED_LINE)
     return None
 
 
@@ -345,6 +353,7 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
         _release_future_seats(person)
     except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
         raise RetractRefused(str(exc)) from exc
+    detach_letter(person)
     referees = list(Referee.objects.filter(person=person))
     collector = Collector(using=person._state.db)
     try:

@@ -6,13 +6,12 @@ from functools import cached_property
 from uuid import uuid4
 
 from django.contrib import messages
-from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import RoleRequiredMixin
+from core.ids import parse_pk as _int
+from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
 from core.people.cvent_export import cvent_file, person_league
 from core.people.models import Person
 from core.people.registration import (
@@ -32,13 +31,6 @@ from core.people.registration_models import RegistrationCase
 from core.web.nav import safe_next_url
 
 State = RegistrationCase.State
-
-
-def _int(value) -> int | None:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
 
 
 def _report(request, sent: str, failed: str):
@@ -99,20 +91,24 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
         tournament = self.tournament
         download_id = self.reserve_download()
         rows = case_rows(tournament)
-        open_ids = {row.person.pk for row in rows if row.state != State.REGISTERED}
-        requested = {row.person.pk for row in rows if row.state == State.REQUESTED}
+        listed = {row.person.pk for row in rows if row.in_file}
+        letters = {row.person.pk for row in rows if row.letter_waits}
+        requested = {
+            row.person.pk for row in rows if row.state == State.REQUESTED or row.letter_waits
+        }
         downloads = []
         for key, downloaded in reversed(self.request.session[self.file_key].items()):
             if not downloaded:
                 continue
             in_file = set(downloaded["ids"])
+            unnamed = letters - set(downloaded.get("letters", []))
             downloads.append(
                 {
                     "download_id": key,
                     "name": downloaded["name"],
                     "file_count": len(in_file),
                     "file_requested": len(in_file & requested),
-                    "file_changed": not open_ids <= in_file,
+                    "file_changed": bool(unnamed) or not listed <= in_file,
                 }
             )
         return super().get_context_data(
@@ -120,7 +116,7 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
             downloads=downloads,
             rows=[(row, person_league(row.person)) for row in rows],
             unsent=unsent(tournament, rows),
-            open_count=len(open_ids),
+            open_count=sum(row.state != State.REGISTERED for row in rows),
             symposium=list(symposium_people(tournament)),
             addable=[(p.pk, p.full_name) for p in not_asking(tournament)],
             **kwargs,
@@ -139,7 +135,9 @@ class RegistrationView(TournamentLockedPostMixin, CventCasesGate, TemplateView):
                 return back
             downloaded = files.pop(download_id)
             request.session[self.file_key] = files
-            changed = confirm_sent(tournament, downloaded["ids"], request.user)
+            # A download from before the letters column has no "letters".
+            letters = downloaded.get("letters")
+            changed = confirm_sent(tournament, downloaded["ids"], letters, request.user)
             noun = "volunteer" if changed == 1 else "volunteers"
             messages.success(request, f"Recorded {changed} {noun} as sent to the slot manager.")
             return back
@@ -192,9 +190,9 @@ class RegistrationExportView(CventCasesGate, View):
         if download_id not in files or files[download_id] is not None:
             messages.error(request, "This download link has expired. Use the new link below.")
             return redirect(self.url("tournament:registration"))
-        name, content, ids = cvent_file(self.tournament)
-        files[download_id] = {"ids": ids, "name": name}
+        name, content, ids, letters = cvent_file(self.tournament)
+        files[download_id] = {"ids": ids, "letters": letters, "name": name}
         request.session[self.file_key] = files
-        response = HttpResponse(content, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="{name}"'
-        return response
+        from core.csv_io import csv_response
+
+        return csv_response(content, name)

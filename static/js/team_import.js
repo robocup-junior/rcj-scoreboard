@@ -8,9 +8,9 @@
  * is what the re-import hint reads later.
  */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.TeamImport = factory();
-})(typeof self !== "undefined" ? self : this, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./local_time.js"));
+  else root.TeamImport = factory(root.RCJLocalTime);
+})(typeof self !== "undefined" ? self : this, function (localTime) {
   "use strict";
 
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -62,10 +62,9 @@
     return { options, added };
   }
 
-  /** "5 Nov 14:20" */
+  /** "5 Nov 14:20 CET", in the browser's zone */
   function formatWhen(date) {
-    const pad = (n) => (n < 10 ? "0" + n : "" + n);
-    return date.getDate() + " " + MONTHS[date.getMonth()] + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+    return date.getDate() + " " + MONTHS[date.getMonth()] + " " + localTime.clockText(date);
   }
 
   /** What an import leaves on the question: its filter, when, how many it added and the ids that matched. */

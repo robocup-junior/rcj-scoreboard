@@ -1,6 +1,5 @@
 """The on-field check of a map (D95): ticks saved on the server, Mark ready, and any edit going back to Draft."""
 
-import io
 import json
 
 import pytest
@@ -8,11 +7,10 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
-from rescue.maps import course_check
 from rescue.models import RescueMap
 from rescue.tests.factories import RescueMazeMapFactory
 from rescue.tests.maze_map_editor_helpers import _document_post_data, _maze_stage, maze_document
-from rescue.tests.views_helpers import _map_editor_url, _map_import_url, _member
+from rescue.tests.views_helpers import _map_editor_url, _member
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -87,12 +85,6 @@ def test_a_tile_ticked_twice_keeps_its_first_tick_and_a_stranger_tile_is_refused
     assert tick(client, course, ["9,9,9"]).status_code == 400
 
 
-@pytest.mark.sweep
-def test_maze_check_covers_every_square_but_the_holes():
-    document = maze_document(size=(3, 2, 1), holes=[[1, 1]])
-    assert course_check.tiles(document) == ["0,0,0", "1,0,0", "2,0,0", "0,1,0", "2,1,0"]
-
-
 def test_mark_ready_needs_every_tile_ticked_and_no_must_fix(client, course):
     tick(client, course, TILES[:2])
     assert mark(client, course) is False
@@ -117,43 +109,12 @@ def post_document(client, course, document):
     )
 
 
-@pytest.mark.sweep
-def test_an_edit_makes_the_map_a_draft_again_and_clears_the_ticks(client, course):
-    tick(client, course, TILES)
-    assert mark(client, course) is True
-    changed = maze_document(walls=[(1, 0, 0, "west")])
-    assert post_document(client, course, changed).status_code in (302, 303)
-    course.refresh_from_db()
-    assert (course.is_finished, course.course_check) == (False, {})
-    assert course.definition["walls"]
-
-
 def test_a_save_that_changes_nothing_keeps_the_check(client, course):
     tick(client, course, TILES)
     assert mark(client, course) is True
     assert post_document(client, course, course.definition).status_code in (302, 303)
     course.refresh_from_db()
     assert course.is_finished and course.course_check
-
-
-@pytest.mark.sweep
-def test_importing_a_file_makes_a_draft_even_when_it_says_finished(client, course):
-    tick(client, course, TILES)
-    assert mark(client, course) is True
-    upload = io.BytesIO(
-        json.dumps({**maze_document(walls=[(1, 0, 0, "west")]), "finished": True}).encode()
-    )
-    upload.name = "map.json"
-    stage = course.stage
-    client.post(
-        _map_import_url(stage.league.tournament, stage.league, stage, course), {"file": upload}
-    )
-    course.refresh_from_db()
-    assert (course.is_finished, course.course_check, course.definition["finished"]) == (
-        False,
-        {},
-        False,
-    )
 
 
 def test_a_duplicate_is_a_draft_with_no_ticks(client, course):

@@ -7,7 +7,7 @@
 {% block confirm_lead %}
   {% if person.retraction_requested_at %}
     {% timezone tournament.timezone %}
-    <p>{{ person.first_name }} asked on {{ person.retraction_requested_at|date:"Y-m-d" }} to retract their application.</p>
+    <p>{{ person.first_name }} asked on {{ person.retraction_requested_at|date:"j M Y" }} to retract their application.</p>
     {% endtimezone %}
   {% endif %}
   {% if confirm_refused %}<div class="alert alert-danger" role="alert">{{ confirm_refused }}</div>{% endif %}
@@ -17,6 +17,7 @@
   <strong>This cannot be undone.</strong>
   This deletes for good their application with its wishes, answers, days and notes, their roles and their referee record with its leagues and conflicts, and frees the matches, runs, reviews, interviews and calendar items they were still to do. Their account stays.
   Their name, e-mail, the date, the kind and the reason below are kept, for this tournament's organizers only.
+  {% if person.visa_letter_file %}Their visa letter is kept, too, under People, Visa letters.{% endif %}
 {% endblock %}
 
 {% block confirm_form_extra %}

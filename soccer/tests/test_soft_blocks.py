@@ -177,7 +177,7 @@ def _manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host):
     assert error.value.needs_confirm
     assert (
         "Try to avoid calendar item" in error.value.errors[0]
-        and "Lunch meeting (09:00-09:45)" in error.value.errors[0]
+        and f"Lunch meeting (09:00-{at(tournament, 9, 45):%H:%M %Z})" in error.value.errors[0]
     )
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 12)
@@ -186,7 +186,10 @@ def _manual_move_into_a_soft_block_warns_then_confirms_and_logs(stage, host):
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9, 30)
     entry = LogEntry.objects.filter(object_pk=str(match.pk), actor=host).latest("pk")
-    assert entry.changes_dict["confirmed_soft_block"][1] == "Lunch meeting (09:00-09:45)"
+    assert (
+        entry.changes_dict["confirmed_soft_block"][1]
+        == f"Lunch meeting (09:00-{at(tournament, 9, 45):%H:%M %Z})"
+    )
 
 
 def _a_real_clash_is_not_waved_through_by_the_soft_confirmation(stage):

@@ -6,6 +6,7 @@ from datetime import datetime
 
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext
 
 from core.models import Stage, StageEntry, StageRound
 from core.visibility import Visibility
@@ -55,6 +56,8 @@ class TeamAppointment:
     # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
     ends: datetime | None = None
     key: str = ""
+    # False while ``venue`` only says that there is none yet.
+    placed: bool = True
     # "match", "run" or "event": the template shows a badge for the last.
     kind: str = "match"
 
@@ -74,10 +77,11 @@ def team_schedule(team, *, public=False):
         rows.append(
             TeamAppointment(
                 when=match.scheduled_start,
-                title=f"Soccer vs {match.side_label_for_teams(opponent_side)}",
-                venue=match.field.name if match.field else "Field to be confirmed",
+                title=gettext("Soccer vs %(opponent)s")
+                % {"opponent": match.side_label_for_teams(opponent_side)},
+                venue=match.field.name if match.field else gettext("Field to be confirmed"),
                 stage=match.stage.name,
-                round=f"Match {match.sequence}",
+                round=gettext("Match %(number)s") % {"number": match.sequence},
                 finished=(
                     match.scheduled_start is not None and match.scheduled_start < timezone.now()
                 )
@@ -85,6 +89,7 @@ def team_schedule(team, *, public=False):
                 else match.status in Match.TERMINAL_STATUSES,
                 ends=_match_end(match),
                 key=f"match-{match.pk}",
+                placed=match.field is not None,
             )
         )
     rows.extend(_event_rows(team, public=public))
@@ -103,7 +108,7 @@ def team_schedule(team, *, public=False):
         rows.append(
             TeamAppointment(
                 when=run.start_time,
-                title=f"Rescue run {run.reference}",
+                title=gettext("Rescue run %(number)s") % {"number": run.reference},
                 venue=run.field.name,
                 stage=run.stage.name,
                 round=run.round.name if run.round else "",
@@ -139,7 +144,7 @@ def _event_rows(team, *, public):
 
     now = timezone.now()
     rows = []
-    from core.team_events.categories import attach_labels
+    from core.team_events.categories import attach_labels, shown_label
 
     for event in attach_labels(team.league.tournament, events_for_team(team, public=public)):
         cancelled = event.is_cancelled
@@ -147,10 +152,10 @@ def _event_rows(team, *, public):
             TeamAppointment(
                 when=event.starts_at,
                 title=event.name,
-                venue=event.place_label or "Location to be confirmed",
-                stage=event.get_kind_display(),
+                venue=event.place_label or gettext("Location to be confirmed"),
+                stage=str(shown_label(event)),
                 round="",
-                status="Cancelled" if cancelled else "",
+                status=gettext("Cancelled") if cancelled else "",
                 finished=cancelled or event.ends_at < now,
                 kind="event",
             )
@@ -185,17 +190,20 @@ def _planned_rounds(team, *, public):
             )
             if m.status != Match.Status.CANCELLED and m.scheduled_start is not None
         ]
-        label = f"Round {round_.index}"
-        title = f"Soccer {label.lower()}: opponent and field to be decided"
+        title = gettext("Soccer round %(number)s: opponent and field to be decided") % {
+            "number": round_.index
+        }
         if not matches:
             appointments.append(
                 TeamAppointment(
                     when=None,
                     title=title,
-                    venue="To be decided",
+                    venue=gettext("To be decided"),
                     stage=round_.stage.name,
-                    round=f"{label} (not yet scheduled)",
+                    round=gettext("Round %(number)s (not yet scheduled)")
+                    % {"number": round_.index},
                     finished=False,
+                    placed=False,
                 )
             )
             continue
@@ -206,14 +214,18 @@ def _planned_rounds(team, *, public):
             TeamAppointment(
                 when=first,
                 title=title,
-                venue="To be decided",
+                venue=gettext("To be decided"),
                 stage=round_.stage.name,
-                round=(
-                    f"{label} · between {first.astimezone(tz):%H:%M} and {last.astimezone(tz):%H:%M}"
-                ),
+                round=gettext("Round %(number)s · between %(start)s and %(end)s")
+                % {
+                    "number": round_.index,
+                    "start": f"{first.astimezone(tz):%H:%M}",
+                    "end": f"{last.astimezone(tz):%H:%M %Z}",
+                },
                 finished=public and last < timezone.now(),
                 ends=last,
                 key=f"round-{round_.pk}",
+                placed=False,
             )
         )
     return appointments

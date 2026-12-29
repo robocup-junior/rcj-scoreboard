@@ -1,4 +1,4 @@
-/* A planner's preview on the small calendar (calendar/_mini.html, calendar_app.js in window mode):
+/* A planner's preview on the small calendar (calendar/_mini.html, calendar_core.js in window mode):
  * the interview Schedule tab (templates/interviews/schedule.html) and the Rescue stage's Runs page
  * (templates/rescue/run_overview.html). The planned slots are the proposed layer, every planned day
  * side by side, next to the location groups the page names. A drag there fires
@@ -40,7 +40,7 @@
     const to = Math.min(1440, Math.ceil((Math.max(...items.map((i) => i.end)) + MARGIN) / 15) * 15);
     const held = new Set(items.map((i) => i.tables[0]));
     const tables = cal.data().tables.filter((t) => held.has(t.id) || groups.includes(t.group)).map((t) => t.id);
-    // calendar_app.js puts an item in the lane when it holds no card column (cardsIn).
+    // calendar_core.js puts an item in the lane when it holds no card column (cardsIn).
     const lane = cal.data().events.some((e) => (e.venue || !(e.held || []).length) && e.segments.some((s) => days.includes(s.day)));
     cal.setProposed(items);
     cal.setWindow({ day: days[0], days, from, to, tables, lane });
@@ -65,22 +65,35 @@
     });
   }
 
-  let seq = 0;
   const unchecked = new Set(); // slots changed since the last check that came back
-  async function check() {
-    if (input) input.value = JSON.stringify(slots);
-    if (!form) return;
-    const mine = ++seq;
-    say('Checking…');
+  let checking = false, changed = false;
+  async function ask() {
     const body = new FormData(form);
     body.set('probe', '1');
     let r = null, j = {};
     try {
       // getAttribute: an <input name="action"> in the form shadows form.action.
-      r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       j = await r.json();
-    } catch (e) { /* offline, or an answer that is not JSON: said below */ }
-    if (mine !== seq) return; // a newer change is being checked
+    } catch (e) { /* offline, no answer in time, or one that is not JSON: said by check */ }
+    return [r, j];
+  }
+
+  // One check runs at a time. Changes made meanwhile are checked together once it has answered,
+  // and that answer, about slots that have moved since, is dropped.
+  async function check() {
+    if (input) input.value = JSON.stringify(slots);
+    if (!form) return;
+    say('Checking…');
+    changed = true;
+    if (checking) return;
+    checking = true;
+    let r, j;
+    while (changed) {
+      changed = false;
+      [r, j] = await ask();
+    }
+    checking = false;
     if (!r || !r.ok || !Array.isArray(j.items)) {
       // Saving goes past warnings, so a changed slot must not keep its old "no warnings".
       const reason = 'Not checked after the change. Change it again or preview again.';

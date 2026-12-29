@@ -222,7 +222,7 @@ def _placement_label(match: Match, tz) -> str:
     if match.scheduled_start is None:
         return ""
     local = match.scheduled_start.astimezone(tz)
-    return f"{local:%a %H:%M} {match.field.name if match.field_id else ''}".strip()
+    return f"{local:%a %H:%M %Z} {match.field.name if match.field_id else ''}".strip()
 
 
 def _match_sections(stage, matches, tz, *, can_move: bool) -> list[tuple[str, list[dict]]]:

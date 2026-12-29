@@ -185,6 +185,11 @@ def test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shif
     _select_and_preview(page, a, b, 30)
     expect(ghosts).to_have_count(2)
     assert {g[:5] for g in ghosts.all_text_contents()} == {"09:30", "10:30"}
+    # Loading the list's rows (the first switch to the list) keeps the preview.
+    page.locator('[data-view-btn="list"]').click()
+    expect(page.locator(f'[data-item="match:{a.pk}"]')).to_be_visible()
+    page.locator('[data-view-btn="calendar"]').click()
+    expect(ghosts).to_have_count(2)
     page.locator("[data-shift-cancel]").click()
     expect(ghosts).to_have_count(0)
     expect(page.locator("[data-shift-bar]")).to_be_hidden()

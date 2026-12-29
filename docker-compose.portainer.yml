@@ -57,8 +57,10 @@ services:
       NOTIFY_EMAILS_PER_HOUR: "${NOTIFY_EMAILS_PER_HOUR:-2000}"
       NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR: "${NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR:-6}"
       FOLLOW_EMAILS_PER_HOUR: "${FOLLOW_EMAILS_PER_HOUR:-200}"
+      NOTIFIER_STALE_SECONDS: "${NOTIFIER_STALE_SECONDS:-180}"
       DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL}"
       DJANGO_LOG_LEVEL: "${DJANGO_LOG_LEVEL:-INFO}"
+      LOG_JSON: "${LOG_JSON:-1}"
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
       # Safe only because the TLS proxy sets (and strips inbound) X-Forwarded-Proto.
       USE_X_FORWARDED_PROTO: "1"
@@ -69,6 +71,9 @@ services:
       TRUSTED_PROXY_HOPS: "${TRUSTED_PROXY_HOPS:-1}"
       # Site-wide hourly ceiling on login-link emails (see docs/deploy.md).
       LOGIN_EMAILS_PER_HOUR: "${LOGIN_EMAILS_PER_HOUR:-500}"
+      REFEREE_SOLVER_ENABLED: "${REFEREE_SOLVER_ENABLED:-1}"
+      ICAL_EXPORT_MAX_EVENTS: "${ICAL_EXPORT_MAX_EVENTS:-5000}"
+      SLOT_MANAGER_URL: "${SLOT_MANAGER_URL:-}"
       MEDIA_ROOT: /data/media
       # Optional "deployed commit" badge (see start-web.sh); all three or none.
       PORTAINER_URL: "${PORTAINER_URL:-}"
@@ -112,7 +117,8 @@ services:
     healthcheck:
       # Fails when the sending loop missed NOTIFIER_STALE_SECONDS (3 minutes), the timed-work
       # loop missed 15 minutes, the last pass failed, or PUBLIC_BASE_URL is missing.
-      test: ["CMD", "python", "manage.py", "send_due_notifications", "--check"]
+      # --skip-checks: run-scheduler.sh ran the system checks when the container started.
+      test: ["CMD", "python", "manage.py", "send_due_notifications", "--check", "--skip-checks"]
       interval: 60s
       timeout: 30s
       retries: 3

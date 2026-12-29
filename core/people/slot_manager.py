@@ -9,7 +9,7 @@ links themselves are never changed, so switching back to "Entered here" makes th
 from django.conf import settings
 from django.shortcuts import render
 
-from core.people.applications import AWAITING
+from core.people.applications import OPEN
 
 
 def slot_manager_url() -> str:
@@ -32,14 +32,14 @@ def slot_manager_notice(request, tournament, *, title, text, status=200):
 
 
 class SlotManagerNoticeMixin:
-    """For the Volunteer applications pages: a tournament whose volunteers apply in the slot
-    manager answers with a short notice instead, once no application from before waits
-    (Ruling AV: those stay decidable here). Place it after the access mixin, so the caller's
-    access is checked first."""
+    """For the Volunteer applications page: a tournament whose volunteers apply in the slot
+    manager answers with a short notice instead, once nothing from before is ``OPEN`` (Ruling AV:
+    those stay decidable here). Place it after the access mixin, so the caller's access is
+    checked first."""
 
     def dispatch(self, request, *args, **kwargs):
         tournament = self.tournament
-        if tournament.uses_slot_manager and not tournament.people.filter(AWAITING).exists():
+        if tournament.uses_slot_manager and not tournament.people.filter(OPEN).exists():
             return slot_manager_notice(
                 request,
                 tournament,

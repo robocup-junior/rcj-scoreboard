@@ -26,7 +26,14 @@ from collections import defaultdict
 from functools import cached_property
 from typing import NamedTuple
 
+from django.utils.formats import date_format
+from django.utils.translation import pgettext
+
 from core.calendar.availability import Window, digest, intersect_windows, merge
+
+#: The one default daily playing time (LF-03): 09:00 to 17:00.
+DEFAULT_DAY_START = datetime.time(9, 0)
+DEFAULT_DAY_END = datetime.time(17, 0)
 
 #: ``None`` = no limit (the league has no hours and neither has its tournament).
 LeagueWindow = list[Window] | None
@@ -63,7 +70,7 @@ def move_text(old: datetime.datetime, new: datetime.datetime) -> str:
 
 def day_label(day: datetime.date) -> str:
     """``Sat 14 Mar``: a tournament day as the volunteer pages name it."""
-    return f"{day:%a} {day.day} {day:%b}"
+    return date_format(day, pgettext("date format", "D j M"))
 
 
 class TournamentHours:

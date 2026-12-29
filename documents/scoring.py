@@ -20,7 +20,9 @@ def counting_documents(league, documents=None) -> list[Document]:
     """The documents of ``league`` that feed its ranking: on, scored and counting. ``documents``:
     the league's documents when the caller already has them (saves the query)."""
     if documents is None:
-        documents = Document.objects.on().filter(league=league)
+        documents = (
+            Document.objects.on().filter(league=league).prefetch_related("review_blocks__questions")
+        )
     return [
         d
         for d in sorted(documents, key=lambda d: (d.order, d.pk))
@@ -95,12 +97,17 @@ def payload_max_points(payload) -> Decimal:
     )
 
 
-def rubric_questions(document) -> list:
-    """The document's rubric questions in order. Reads the blocks and their questions in at most
-    two queries (none when the caller prefetched ``review_blocks__questions``)."""
+def rubric_blocks(document) -> list:
+    """The rubric blocks of a document or an interview with their questions, in order. Reads them
+    in at most two queries (none when the caller prefetched ``review_blocks__questions``)."""
     blocks = list(document.review_blocks.all())
     prefetch_related_objects(blocks, "questions")
-    return [q for block in blocks for q in block.questions.all()]
+    return blocks
+
+
+def rubric_questions(document) -> list:
+    """The questions of ``rubric_blocks``, in order."""
+    return [q for block in rubric_blocks(document) for q in block.questions.all()]
 
 
 def document_max_points(document) -> Decimal:

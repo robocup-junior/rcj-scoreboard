@@ -23,8 +23,6 @@ import itertools
 import zoneinfo
 from decimal import Decimal
 
-from core.calendar.availability import AVAILABLE, UNAVAILABLE
-
 EXPERIENCE_CHOICES = [
     ("any", "Any"),
     ("experienced", "Experienced"),
@@ -138,13 +136,9 @@ def clip(row, day: datetime.date, tz) -> Window | None:
 
 
 def merge(windows) -> list[Window]:
-    out: list[Window] = []
-    for s, e in sorted(windows):
-        if out and s <= out[-1][1]:
-            out[-1] = (out[-1][0], max(out[-1][1], e))
-        else:
-            out.append((s, e))
-    return out
+    from core.calendar.availability import merge as _merge
+
+    return _merge(windows)
 
 
 def day_windows(rows, day, tz) -> list[Window]:
@@ -153,22 +147,9 @@ def day_windows(rows, day, tz) -> list[Window]:
 
 def paint_day(windows, start: int, end: int, mode: str) -> list[Window]:
     """``windows`` after painting ``[start, end)`` available (join) or not available (cut)."""
-    if mode not in (AVAILABLE, UNAVAILABLE):
-        raise ValueError(mode)
-    if end <= start:
-        raise ValueError("end must be after start")
-    if mode == AVAILABLE:
-        return merge([*windows, (start, end)])
-    out: list[Window] = []
-    for s, e in merge(windows):
-        if e <= start or s >= end:
-            out.append((s, e))
-            continue
-        if s < start:
-            out.append((s, start))
-        if e > end:
-            out.append((end, e))
-    return out
+    from core.calendar.availability import paint as _paint
+
+    return _paint(windows, start=start, end=end, mode=mode)
 
 
 def write_day(referee, day, new: list[Window], tz) -> None:
@@ -261,7 +242,7 @@ def assignments(tournament, referees):
 
 def _group(role: str) -> tuple[int, str, str]:
     """(order, key, header) of the column group of a person whose first role is ``role``."""
-    from core.people import service as people
+    from core.people import seats as people
 
     if role == people.REFEREE:
         return (0, "referee", "Referees")
@@ -283,9 +264,11 @@ def build_data(
     may_paint=False,
     per_url="",
     base=None,
+    shortfalls=None,
 ):
     """The calendar page's data (``base``, else built) with people as the columns, or, for
     ``count``, one pseudo column and a block per constant count of available referees.
+    ``shortfalls``: the ``RoleShortfalls`` ``base`` was built with.
 
     Per person: the referees passing the filters (their hours painted as a location's), then
     everyone seated on a shown match, run or calendar item (unless the filters name referees);
@@ -293,9 +276,11 @@ def build_data(
     seat also in the "Missing people" column. ``per_url`` is the People page with the current
     filters: a count block links to it with ``&referee=`` for each referee it counts."""
     from core.calendar.page import Copies, band_events, build_calendar_data, column, event_cards
-    from core.people import service as people
+    from core.people import seats as people
+    from core.people.role_shortfalls import RoleShortfalls
 
-    data = base if base is not None else build_calendar_data(tournament, staff)
+    shortfalls = shortfalls or RoleShortfalls(tournament, staff)
+    data = base if base is not None else build_calendar_data(tournament, staff, shortfalls)
     tz = _tz(tournament)
     referees = filter_referees(
         tournament, league_ids=league_ids, experience=experience, q=q, only=only
@@ -395,6 +380,9 @@ def build_data(
         others.items(), key=lambda kv: (kv[1][0], kv[1][1].casefold())
     ):
         columns[key] = {**column(key, name, group[1], group[2]), "roles": roles}
+    for key, text in shortfalls.by_seat.items():
+        if key in columns:
+            columns[key]["mark"] = text
 
     copies = Copies()
     missing = []

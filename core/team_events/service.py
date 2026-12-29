@@ -15,6 +15,9 @@ import datetime
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cached_property
+
+from django.db.models import prefetch_related_objects
 
 from core import audience as audience_module
 from core import audience_readers
@@ -78,6 +81,10 @@ class Probe:
     staff_user_ids: frozenset[int] = frozenset()
     #: Clear time a team needs around this slot (its other items may not come closer).
     transition: datetime.timedelta = datetime.timedelta()
+    #: What the other probes of the batch call this slot; empty: "another proposed calendar item".
+    name: str = ""
+    #: Does it keep its teams, table and people busy for the other probes (not "Info only")?
+    blocks: bool = True
 
 
 # --- Who an event is for ---------------------------------------------------------------
@@ -117,8 +124,6 @@ def audiences(events: Iterable[TeamEvent]) -> dict[int, set[int]]:
     """
     events = list(events)
     if events:
-        from django.db.models import prefetch_related_objects
-
         prefetch_related_objects(
             events,
             *(
@@ -234,20 +239,23 @@ def venue_events(tournament, kinds) -> list[tuple[TeamEvent, int | None]]:
     return found
 
 
-def labelled_events(tournament, scheduling) -> list[tuple[TeamEvent, int | None]]:
+def labelled_events(
+    tournament, scheduling, *, without=frozenset()
+) -> list[tuple[TeamEvent, int | None]]:
     """Like ``venue_events``, for every scheduled event whose scheduling is ``scheduling``
-    (``avoid`` or ``try``), whatever its category. An item scoped to single teams only has no
-    league to block, so it adds no entry."""
+    (``avoid`` or ``try``), whatever its category, but the ones whose pk is in ``without``. An
+    item scoped to single teams only has no league to block, so it adds no entry."""
     rows = (
-        TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
+        TeamEvent.objects.filter(
+            tournament=tournament, status=TeamEvent.Status.SCHEDULED, scheduling=scheduling
+        )
+        .exclude(pk__in=without)
         .prefetch_related("leagues")
         .order_by("starts_at", "pk")
     )
     leagues = list(tournament.leagues.all())
     found = []
     for event in rows:
-        if event.scheduling != scheduling:
-            continue
         ids = scope_league_ids(event, leagues)
         for league_id in [None] if ids is None else sorted(ids):
             found.append((event, league_id))
@@ -306,10 +314,12 @@ def unschedulable_leagues(staff, tournament, league_ids: Iterable[int], *, edita
     ]
 
 
-def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
+def scope_league_ids_of_data(tournament, data: dict, leagues=None) -> set[int]:
     """Every league a to-be-saved audience (``data``: ``audience``, else disciplines, leagues,
-    teams) touches. Everyone touches every league; without an audience, nothing selected does."""
-    leagues = list(tournament.leagues.all())
+    teams) touches. Everyone touches every league; without an audience, nothing selected does.
+    ``leagues``: the tournament's, when the caller has read them."""
+    if leagues is None:
+        leagues = list(tournament.leagues.all())
     a = data.get("audience")
     if a is not None:
         ids = audience_readers.league_ids_in(a, leagues)
@@ -336,13 +346,15 @@ def scope_league_ids_of_data(tournament, data: dict) -> set[int]:
 # --- Busy time -------------------------------------------------------------------------
 
 
-def _blocking(tournament, start, end, *, include_try=True):
+def _blocking(tournament, start, end, *, include_try=True, without=frozenset()):
     """Scheduled events that keep teams, tables and people busy. "Info only" events and the
-    venue-level kinds (read by ``venue_events``) never do."""
+    venue-level kinds (read by ``venue_events``) never do. ``without``: pks to leave out, the
+    events a plan is about to replace."""
     qs = (
         TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
         .exclude(scheduling="info")
         .exclude(kind__in=VENUE_KINDS)
+        .exclude(pk__in=without)
     )
     if start is not None:
         qs = qs.filter(ends_at__gt=start)
@@ -354,7 +366,13 @@ def _blocking(tournament, start, end, *, include_try=True):
 
 
 def team_event_spans(
-    tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None, include_try=True
+    tournament,
+    team_ids: Iterable[int] | None = None,
+    *,
+    start=None,
+    end=None,
+    include_try=True,
+    without=frozenset(),
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
     """``{team id: [(start, end, event name), ...]}``: scheduled events keep a team busy.
 
@@ -363,9 +381,9 @@ def team_event_spans(
     """
     wanted = None if team_ids is None else set(team_ids)
     events = list(
-        _blocking(tournament, start, end, include_try=include_try).prefetch_related(
-            "teams", "leagues"
-        )
+        _blocking(
+            tournament, start, end, include_try=include_try, without=without
+        ).prefetch_related("teams", "leagues")
     )
     members = audiences(events)
     spans: dict[int, list] = defaultdict(list)
@@ -405,17 +423,26 @@ def staff_event_spans(
 
 
 def field_event_spans(
-    tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None, include_try=True
+    tournament,
+    field_ids: Iterable[int] | None = None,
+    *,
+    start=None,
+    end=None,
+    include_try=True,
+    without=frozenset(),
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
     """``{field id: [(start, end, event name), ...]}``: tables held by a scheduled event."""
-    qs = _blocking(tournament, start, end, include_try=include_try).filter(fields__isnull=False)
-    if field_ids is not None:
-        qs = qs.filter(fields__in=list(field_ids))
+    wanted = None if field_ids is None else set(field_ids)
+    qs = _blocking(tournament, start, end, include_try=include_try, without=without).filter(
+        fields__isnull=False
+    )
+    if wanted is not None:
+        qs = qs.filter(fields__in=wanted)
     spans: dict[int, list] = defaultdict(list)
     for field_id, starts_at, ends_at, name in qs.values_list(
         "fields", "starts_at", "ends_at", "name"
     ):
-        if field_ids is None or field_id in set(field_ids):
+        if wanted is None or field_id in wanted:
             spans[field_id].append((starts_at, ends_at, name))
     for field_spans in spans.values():
         field_spans.sort()
@@ -423,12 +450,14 @@ def field_event_spans(
 
 
 def team_event_intervals(
-    tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None
+    tournament, team_ids: Iterable[int] | None = None, *, start=None, end=None, without=frozenset()
 ) -> dict[int, list[Span]]:
     """``team_event_spans`` without the names."""
     return {
         team_id: [(s, e) for s, e, _ in spans]
-        for team_id, spans in team_event_spans(tournament, team_ids, start=start, end=end).items()
+        for team_id, spans in team_event_spans(
+            tournament, team_ids, start=start, end=end, without=without
+        ).items()
     }
 
 
@@ -444,36 +473,54 @@ def field_event_intervals(
     }
 
 
+class BlockingEvents:
+    """The scheduled events that keep teams and people busy during ``[start, end)``, read once
+    (when first asked) and then asked about any number of spans inside it."""
+
+    def __init__(self, tournament, start, end, *, exclude_pk=None):
+        self.tournament = tournament
+        self._rows = _blocking(tournament, start, end).exclude(pk=exclude_pk)
+
+    @cached_property
+    def _events(self) -> list[TeamEvent]:
+        return list(self._rows.prefetch_related("teams", "leagues"))
+
+    @cached_property
+    def _teams(self) -> dict[int, set[int]]:
+        return audiences(self._events)
+
+    @cached_property
+    def _users(self) -> dict[int, set[int]]:
+        prefetch_related_objects(self._events, "staff_referees", "staff_users")
+        directory = audience_module.Directory(self.tournament)
+        return {event.pk: audience_readers.user_ids(event, directory) for event in self._events}
+
+    def _during(self, start, end) -> list[TeamEvent]:
+        return [e for e in self._events if e.starts_at < end and start < e.ends_at]
+
+    def of_teams(self, team_ids: Iterable[int], start, end) -> list[TeamEvent]:
+        """The events that keep any of ``team_ids`` busy during ``[start, end)``."""
+        wanted = set(team_ids)
+        return [event for event in self._during(start, end) if self._teams[event.pk] & wanted]
+
+    def seating(self, user_ids: Iterable[int], start, end) -> list[tuple[str, int]]:
+        """``[(item name, user id), ...]``: each event during ``[start, end)`` that keeps one of
+        ``user_ids`` busy: seated on it (as an account or as the referee row of that account) or
+        reached by its audience ("every soccer referee"), as ``staff_event_spans`` keeps a referee
+        off matches. One pair per person and item, so two people on one item are both named."""
+        wanted = set(user_ids)
+        if not wanted:
+            return []
+        return [
+            (event.name, user_id)
+            for event in self._during(start, end)
+            for user_id in sorted(self._users[event.pk] & wanted)
+        ]
+
+
 def events_overlapping(
     tournament, team_ids: Iterable[int], start, end, *, exclude_pk=None
 ) -> list[TeamEvent]:
     """Scheduled events that keep any of ``team_ids`` busy during ``[start, end)``."""
-    wanted = set(team_ids)
-    events = list(
-        _blocking(tournament, start, end)
-        .exclude(pk=exclude_pk)
-        .prefetch_related("teams", "leagues")
-    )
-    members = audiences(events)
-    return [event for event in events if members[event.pk] & wanted]
-
-
-def seats_overlapping(tournament, user_ids: Iterable[int], start, end) -> list[tuple[str, int]]:
-    """``[(item name, user id), ...]``: each scheduled item during ``[start, end)`` that keeps
-    one of ``user_ids`` busy: seated on it (as an account or as the referee row of that account)
-    or reached by its audience ("every soccer referee"), as ``staff_event_spans`` keeps a referee
-    off matches. One pair per person and item, so two people on one item are both named."""
-    wanted = set(user_ids)
-    if not wanted:
-        return []
-    events = list(
-        _blocking(tournament, start, end).prefetch_related(
-            "teams", "leagues", "staff_referees", "staff_users"
-        )
-    )
-    directory = audience_module.Directory(tournament)
-    return [
-        (event.name, user_id)
-        for event in events
-        for user_id in sorted(audience_readers.user_ids(event, directory) & wanted)
-    ]
+    events = BlockingEvents(tournament, start, end, exclude_pk=exclude_pk)
+    return events.of_teams(team_ids, start, end)

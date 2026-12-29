@@ -5,7 +5,8 @@ import pytest
 from django.urls import reverse
 
 from core.people.models import Person, RoleAssignment
-from core.people.service import assigned_tokens, give_role, referee_role
+from core.people.role_tokens import assigned_tokens
+from core.people.service import give_role, referee_role
 from core.tests.factories import LeagueFactory
 from core.tests.person_page_helpers import person_page_data, person_url
 from core.tests.retract_helpers import signed_in, soccer_match

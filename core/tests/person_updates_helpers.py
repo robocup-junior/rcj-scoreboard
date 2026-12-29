@@ -42,7 +42,7 @@ def volunteer(tour):
         gender="female",
         age=30,
         tshirt_size="m",
-        languages="English",
+        languages="en",
         application_note="First note",
         applied_at=timezone.now(),
         decided_at=timezone.now(),

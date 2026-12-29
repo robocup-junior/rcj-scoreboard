@@ -10,74 +10,49 @@ from copy import deepcopy
 
 from django.db import transaction
 
-from core.web.library_copy import library_copy_name
-from documents.rubric import rubric_seed
-from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
-from interviews.rubric import sync_interview_rubric
+from core.web.library_copy import TemplateLibrary
+from core.web.library_copy import free_name as _free_name
+from documents.rubric import rubric_seed, sync_rubric
+from interviews.models import (
+    SETTING_FIELDS,
+    Interview,
+    InterviewBlock,
+    InterviewQuestion,
+    InterviewTemplate,
+)
+
+
+def sync_interview_rubric(interview, payload) -> None:
+    """Diff-sync a validated rubric tree onto ``interview``'s blocks and questions."""
+    sync_rubric(
+        interview,
+        payload,
+        block_model=InterviewBlock,
+        question_model=InterviewQuestion,
+        owner_field="interview",
+    )
+
 
 #: What a tournament copy takes from its library template.
 TEMPLATE_FIELDS = ("audience", "name", "description", "rubric", *SETTING_FIELDS)
+_LIB = TemplateLibrary(InterviewTemplate, TEMPLATE_FIELDS)
 
 
-def _take_from(copy: InterviewTemplate, site: InterviewTemplate) -> None:
-    for name in TEMPLATE_FIELDS:
-        setattr(copy, name, deepcopy(getattr(site, name)))
-
-
-@transaction.atomic
 def copy_to_tournament(tournament, site_templates) -> list[InterviewTemplate]:
-    """Editable copies of ``site_templates`` for ``tournament``, linked to their source and carrying
-    its ``uid``. A library template the tournament already has a copy of is skipped."""
-    done = set(
-        InterviewTemplate.objects.filter(tournament=tournament, source__isnull=False).values_list(
-            "source_id", flat=True
-        )
-    )
-    copies = []
-    for site in site_templates:
-        if site.pk in done:
-            continue
-        copy = InterviewTemplate(tournament=tournament, source=site, uid=site.uid)
-        _take_from(copy, site)
-        copy.save()
-        copies.append(copy)
-    return copies
+    return _LIB.copy_to_tournament(tournament, site_templates)
 
 
-@transaction.atomic
 def copy_in_library(site: InterviewTemplate) -> InterviewTemplate:
-    """A new site library template ``Copy of <name>`` with the description, settings and rubric of
-    ``site``. Linked to nothing: no tournament copy is a copy of it."""
-    taken = InterviewTemplate.objects.filter(tournament__isnull=True).values_list("name", flat=True)
-    copy = InterviewTemplate()
-    _take_from(copy, site)
-    copy.name = library_copy_name(
-        taken, site.name, InterviewTemplate._meta.get_field("name").max_length
-    )
-    copy.save()
-    return copy
+    return _LIB.copy_in_library(site)
 
 
-@transaction.atomic
 def update_from_library(template: InterviewTemplate) -> None:
-    """Replace every setting of the tournament copy with its library template's current state.
-    Interviews made from the copy are not touched. The caller makes sure it has a source."""
-    _take_from(template, template.source)
-    template.save()
+    _LIB.update_from_library(template)
 
 
 def free_name(league, name: str) -> str:
-    """``name``, or ``name (2)``, ``name (3)`` and so on: the first that no interview of
-    ``league`` has (any case)."""
-    taken = {
-        n.lower() for n in Interview.objects.filter(league=league).values_list("name", flat=True)
-    }
-    candidate, n = name, 1
-    while candidate.lower() in taken:
-        n += 1
-        suffix = f" ({n})"
-        candidate = name[: Interview._meta.get_field("name").max_length - len(suffix)] + suffix
-    return candidate
+    taken = Interview.objects.filter(league=league).values_list("name", flat=True)
+    return _free_name(taken, name, Interview._meta.get_field("name").max_length)
 
 
 def new_interview(league, template, name="") -> Interview:

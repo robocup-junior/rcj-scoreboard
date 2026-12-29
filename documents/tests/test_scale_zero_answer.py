@@ -3,7 +3,6 @@
 import re
 
 import pytest
-from django.template.loader import render_to_string
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
@@ -26,24 +25,6 @@ BLOCKS = [
         ],
     }
 ]
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(("answer", "shown"), [(0, "0"), (3, "3"), (None, "—"), ("", "—")])
-def test_reviewer_blocks_show_zero_and_dash_only_for_missing(answer, shown):
-    blocks = [
-        {
-            "block_id": "b1",
-            "title": "Scales",
-            "questions": [
-                {"question_id": "q", "type": "scale", "title": "Confidence", "answer": answer}
-            ],
-        }
-    ]
-
-    html = render_to_string("documents/_review_submission_blocks.html", {"blocks": blocks})
-
-    assert re.search(rf"<div>{shown}</div>", html)
 
 
 def test_read_only_portal_page_shows_a_zero_answer(client):

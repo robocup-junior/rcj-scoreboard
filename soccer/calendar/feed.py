@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from core.calendar.feed import FeedContext, minutes, register
 from core.models import League, Stage
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from soccer.fixtures.labels import humanize_placeholder
 from soccer.importance import choice_of as importance_choice

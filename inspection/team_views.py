@@ -15,30 +15,35 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.formats import date_format
 from django.views.generic import TemplateView, View
 
-from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import Team, tournament_tz
 from core.roles import Cap
 from core.web.nav import safe_next_url
 from inspection.checklists import points_for
-from inspection.forms import PhotoForm, build_inspection_form_class
+from inspection.forms import build_inspection_form_class
 from inspection.models import (
     Inspection,
     InspectionCondition,
     InspectionPoint,
     InspectionResult,
-    Photo,
     Robot,
 )
 from inspection.nav import HUB_SPORTS, team_url
-from inspection.photo_slots import league_plan, missing_required, plan_of
+from inspection.photo_slots import (
+    league_plan,
+    missing_required,
+    numbered,
+    photo_context,
+    plan_of,
+    slot_blocks,
+)
 from inspection.photos import ROBOT_PHOTO_MAX_BYTES
 from inspection.record import record_entry
 from inspection.rules import Need, attach_occasion_starts, day_clearances, worst_status
@@ -74,10 +79,6 @@ STATUS_WORDS = {
 EXTRA_INSPECTION = "Extra inspection"
 
 
-def form_error_text(form):
-    return "; ".join(e for errors in form.errors.values() for e in errors)
-
-
 def scoped_robot(tournament, team, profile, raw) -> Robot:
     """Robot ``raw`` of ``team`` within the profile's robots per team; anything else 404s.
     An archived tournament is read-only: a GET must not insert rows either."""
@@ -90,55 +91,7 @@ def scoped_robot(tournament, team, profile, raw) -> Robot:
     return robot
 
 
-def _wants_json(request) -> bool:
-    return request.headers.get("X-Requested-With") == "fetch"
-
-
-def photo_context(photos, day=None) -> dict:
-    """``photos`` newest first: the one shown, the older ones behind it. With ``day``, only a
-    photo of that day is shown; anything earlier stays behind it."""
-    photos = list(photos)
-    newest = photos[0] if photos and (day is None or photos[0].photo_date == day) else None
-    return {"newest": newest, "older": photos[1:] if newest else photos, "count": len(photos)}
-
-
-# Upload order: a robot photo's number is its place in it (``slot_blocks``, ``numbered``).
-UPLOAD_ORDER = ("created_at", "pk")
-
-
-def slot_blocks(robot, slots, day=None):
-    """The robot's photos by slot: one block per slot of ``slots`` (with ``missing`` set for a
-    required slot that has no photo of ``day``) and the rest (the "Other photos", also the
-    photos of a slot the checklist no longer has). Every photo carries its ``number``: its place
-    among the robot's photos in upload order, the first one 1 (as ``numbered`` gives it)."""
-    photos = list(robot.photos.order_by(*UPLOAD_ORDER))
-    for number, photo in enumerate(photos, start=1):
-        photo.number = number
-    photos.reverse()  # newest first
-    keys = {slot["key"] for slot in slots}
-    blocks = []
-    for slot in slots:
-        shown = photo_context([p for p in photos if p.slot == slot["key"]], day)
-        blocks.append(
-            {
-                "slot": slot,
-                "photos": shown,
-                "missing": slot["required"] and day is not None and shown["newest"] is None,
-            }
-        )
-    return blocks, photo_context([p for p in photos if p.slot not in keys])
-
-
-def numbered(photos, robot):
-    """``photos`` (of ``robot``), each with its ``number`` as ``slot_blocks`` gives it."""
-    order = robot.photos.order_by(*UPLOAD_ORDER).values_list("pk", flat=True)
-    numbers = {pk: index for index, pk in enumerate(order, start=1)}
-    for photo in photos:
-        photo.number = numbers[photo.pk]
-    return photos
-
-
-class _TeamMixin(CapabilityRequiredMixin):
+class TeamInspectionMixin(CapabilityRequiredMixin):
     """Resolve the URL's team and gate on ``inspection.record`` in the team's league, so an
     inspector of one sport is refused (403) the teams of another."""
 
@@ -255,7 +208,7 @@ class _TeamMixin(CapabilityRequiredMixin):
         )
 
 
-class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
+class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
     """The team page, a recorded inspection, the form for a new one; POST records it."""
 
     template_name = "inspection/team.html"
@@ -641,7 +594,7 @@ class TeamView(TournamentLockedPostMixin, _TeamMixin, TemplateView):
         return message + ")."
 
 
-class RobotClearView(TournamentLockedPostMixin, _TeamMixin, View):
+class RobotClearView(TournamentLockedPostMixin, TeamInspectionMixin, View):
     """The committee clears a robot's open Conditional; the note says why."""
 
     required_caps = Cap.INSPECTION_OVERRIDE
@@ -673,7 +626,7 @@ class RobotClearView(TournamentLockedPostMixin, _TeamMixin, View):
         return redirect(next_url) if next_url else self.redirect_to_team(robot)
 
 
-class RobotRenameView(TournamentLockedPostMixin, _TeamMixin, View):
+class RobotRenameView(TournamentLockedPostMixin, TeamInspectionMixin, View):
     """Give a robot a name (shown as "Robot 2 · Striker"); blank removes it."""
 
     def locked_post(self, request, *args, **kwargs):
@@ -689,141 +642,4 @@ class RobotRenameView(TournamentLockedPostMixin, _TeamMixin, View):
                 request,
                 f"{words} is now called {name}." if name else "Robot name removed.",
             )
-        return self.redirect_to_team(robot)
-
-
-class PhotoUploadView(_TeamMixin, View):
-    """Add a photo of a robot (``robot`` = its number) or, without one, of the team. ``fetch``
-    callers get JSON, others a redirect back."""
-
-    def shown_label(self, slot, occasion, raw_point, recorded):
-        """The label the form showed for ``slot``. A point's or occasion's form lists its point's
-        checklist as it is now, and two checklists may label one key differently; a stale form
-        may still send a slot only the ``recorded`` plan (``plan_of``) asks for. ``post`` has
-        checked that one of the plans asks for ``slot``."""
-        point = self.recording_point(occasion, raw_point) if occasion or raw_point else None
-        shown = point.checklist.photo_slots if point else ()
-        return next(
-            s["label"] for s in (*shown, *recorded.slots, *self.plan.slots) if s["key"] == slot
-        )
-
-    def fail(self, message, robot=None):
-        if _wants_json(self.request):
-            return JsonResponse({"ok": False, "error": message}, status=400)
-        messages.error(self.request, f"Could not upload photo: {message}")
-        return self.redirect_to_team(robot)
-
-    def post(self, request, *args, **kwargs):
-        self.require_inspection()
-        has_robot = request.POST.get("robot") or request.GET.get("robot")
-        robot = self.posted_robot() if has_robot else None
-        form = PhotoForm(request.POST, request.FILES)
-        if not form.is_valid():
-            return self.fail(form_error_text(form), robot)
-        photo = form.save(commit=False)
-        today = tournament_today(self.tournament)
-        photo.uploaded_by = request.user
-        photo.photo_date = today
-        if robot is not None:
-            # A photo joins today's inspection when that inspection asked for its slot (its
-            # version). A slot only the checklists as they are now ask for is for a new
-            # inspection: the photo waits unlinked, and saving that inspection adopts it. A
-            # photo from a match's or run's form (``occasion``) or a point's form (``point``) is
-            # that one's: it joins only its record, never another record of the same day.
-            inspections = robot.inspections.select_related("checklist_version")
-            occasion = request.POST.get("occasion", "")
-            point = parse_pk(request.POST.get("point", ""))
-            if occasion:
-                recorded = inspections.filter(occasion=occasion).first()
-            elif point is not None:
-                recorded = inspections.filter(
-                    point_id=point, inspection_date=today, occasion=""
-                ).first()
-            else:
-                recorded = inspections.filter(inspection_date=today).order_by("-pk").first()
-            asked_plan = plan_of(recorded, self.plan)
-            asked = asked_plan.keys
-            is_other = photo.slot == Photo.SLOT_OTHER
-            if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
-                return self.fail("that photo is not asked for on this team's checklists.", robot)
-            photo.robot = robot
-            photo.inspection = recorded if is_other or photo.slot in asked else None
-        else:
-            photo.slot = Photo.SLOT_OTHER  # the team photo has no slots
-            photo.team = self.team
-        photo.thumbnail.save(form.thumbnail.name, form.thumbnail, save=False)
-        with transaction.atomic():
-            # Uploads for one robot take turns, so two at once never count the same number.
-            if robot is not None:
-                # no_key: an inspection saved for the robot meanwhile need not wait.
-                Robot.objects.select_for_update(no_key=True).filter(pk=robot.pk).first()
-            photo.save()
-            number = numbered([photo], robot)[0].number if robot is not None else None
-        if robot is None:
-            saved = "Team photo saved"
-        elif is_other:
-            saved = f"Photo {number} saved"
-        else:
-            label = self.shown_label(photo.slot, occasion, request.POST.get("point"), asked_plan)
-            # A committee may name a slot "Wiring photo": no "Wiring photo photo saved".
-            saved = f"{label} saved" if label.lower().endswith("photo") else f"{label} photo saved"
-        reduced = (
-            f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
-            if request.POST.get("reduced")
-            else ""
-        )
-        message = f"{saved}{reduced}."
-        if _wants_json(request):
-            return JsonResponse(
-                {
-                    "ok": True,
-                    "id": photo.pk,
-                    "url": self.url(
-                        "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
-                    ),
-                    "thumb": self.url(
-                        "inspection:photo_image", team_pk=self.team.pk, photo_pk=photo.pk
-                    )
-                    + "?variant=thumb",
-                    "number": number,
-                    "message": message,
-                }
-            )
-        messages.success(request, message)
-        return self.redirect_to_team(robot)
-
-
-class _PhotoMixin(_TeamMixin):
-    def photo(self) -> Photo:
-        return get_object_or_404(
-            Photo, Q(robot__team=self.team) | Q(team=self.team), pk=self.kwargs["photo_pk"]
-        )
-
-
-class PhotoServeView(_PhotoMixin, View):
-    """Stream a photo behind the inspection gate; MEDIA_URL is not served in production.
-
-    ``?variant=thumb`` serves the thumbnail (the original when there is none yet).
-    """
-
-    def get(self, request, *args, **kwargs):
-        photo = self.photo()
-        field = (
-            photo.thumbnail
-            if request.GET.get("variant") == "thumb" and photo.thumbnail
-            else photo.image
-        )
-        try:
-            return FileResponse(field.open("rb"))
-        except FileNotFoundError as exc:
-            raise Http404("Photo file is missing from storage.") from exc
-
-
-class PhotoDeleteView(_PhotoMixin, View):
-    def post(self, request, *args, **kwargs):
-        self.require_inspection()
-        photo = self.photo()
-        robot = photo.robot
-        photo.delete()
-        messages.success(request, "Photo deleted.")
         return self.redirect_to_team(robot)
