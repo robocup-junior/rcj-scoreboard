@@ -207,7 +207,7 @@ class TeamEvent(models.Model):
         help_text="Where the grid restarts. Only with a custom restart.",
     )
     # The people running the event are linked records, so it shows on their own schedule. Each
-    # link carries the person's role on the item (core.people.service); "" is a named person without a
+    # link carries the person's role on the item (core.people.seats); "" is a named person without a
     # seat (shown as Staff).
     staff_referees = models.ManyToManyField(
         "soccer.Referee",
@@ -310,7 +310,7 @@ class TeamEvent(models.Model):
         self._loaded_kind = self.kind
 
     def __str__(self):
-        return f"{self.name} ({self.starts_at:%Y-%m-%d %H:%M})"
+        return f"{self.name} ({self.starts_at:%-d %b %Y %H:%M %Z})"
 
     def save(self, *args, **kwargs):
         self.apply_default_scheduling()
@@ -387,7 +387,7 @@ class TeamEvent(models.Model):
         return publish_state.state(self)
 
     def seat_keys(self) -> list[str]:
-        """``"user:<id>"`` / ``"referee:<id>"`` of the people seated on it (a role, core.people.service),
+        """``"user:<id>"`` / ``"referee:<id>"`` of the people seated on it (a role, core.people.seats),
         from the live rows (the prefetch cache when there is one)."""
         if not self.pk:
             return []
@@ -398,7 +398,7 @@ class TeamEvent(models.Model):
         """``snapshot`` without today's seated people: seats are staff information, so taking or
         freeing one (also for someone named at the last Publish) is never a change for teams."""
         from core.people.audience import without_people
-        from core.people.service import split_key
+        from core.people.seats import split_key
 
         if not snapshot:
             return snapshot
@@ -419,7 +419,7 @@ class TeamEvent(models.Model):
 
     def publish_snapshot(self) -> dict:
         """The working values as a snapshot: what people would see if it were published now.
-        Who is seated (a person with a role, core.people.service) is staff information: it is left out,
+        Who is seated (a person with a role, core.people.seats) is staff information: it is left out,
         so seating someone neither changes what teams were told nor marks the item changed.
         Readers of the published view lay the live seats back over it
         (``core.team_events.service.published_view``, ``core.audience.seen``)."""

@@ -1,18 +1,21 @@
 {% extends "accounts/_auth_page.html" %}
+{% load i18n %}
 
-{% block title %}Check Your Email · RCJ Scoreboard{% endblock %}
-{% block topbar_crumbs %}<span class="cur">Check your email</span>{% endblock %}
-{% block auth_heading %}Check your email{% endblock %}
+{% block title %}{% translate "Check your email" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "Check your email" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "Check your email" %}{% endblock %}
 {% block auth_sub %}{{ message }}{% endblock %}
 
 {% block auth_body %}
 <p class="mb-0" style="color:var(--ink-2)">
-  The link expires in 1 hour and works only in this browser.
+  {% translate "The link expires in 1 hour and works only in this browser." %}
 </p>
 {% if new_accounts_busy %}
 <p class="mb-0 mt-2" style="color:var(--ink-2)">
-  Too many sign-in requests right now, so no link can be sent to an address that has no
-  account yet. If you do not receive one, try again later.
+  {% blocktranslate trimmed %}
+    Too many sign-in requests right now, so no link can be sent to an address that has no
+    account yet. If you do not receive one, try again later.
+  {% endblocktranslate %}
 </p>
 {% endif %}
 {% endblock %}

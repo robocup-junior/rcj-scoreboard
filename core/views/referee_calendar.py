@@ -214,7 +214,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                         "pk": row.pk,
                         "referee": row.referee,
                         "code": m.code,
-                        "when": f"{local:%H:%M}",
+                        "when": f"{local:%H:%M %Z}",
                         "start": local,
                     }
                 )

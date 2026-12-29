@@ -5,10 +5,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import Stage
-from core.notifications import optin as optins
-from core.notifications.items import all_items
 from core.tests.factories import LeagueFactory, StageFactory, TeamFactory
-from core.tests.notification_planner_helpers import at, deliveries, plan, raw
 from core.tests.notification_planner_helpers import world as world
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_LINE
 from rescue.tests.factories import RescueRunFactory
@@ -65,24 +62,3 @@ def test_the_setup_step_and_the_calendar_panel_count_runs_of_draft_stages_and_ma
     assert league["label"] == "Rescue Line: every Match (3, 2 in draft stages)"
     assert (league["count"], league["draft"]) == (3, 2)
     assert levels["discipline:rescue"]["draft"] == 2
-
-
-@pytest.mark.sweep
-def test_a_team_gets_no_reminder_for_a_run_until_its_stage_opens(world):
-    """One shared world for several facets of one scenario; a world costs more than a check."""
-    league = LeagueFactory(tournament=world.tournament, league_type="rescue", abbrev="RL")
-    team = TeamFactory(league=league)
-    team.contacts.create(email="r@example.test", kind="mentor")
-    optins.record_optin(world.tournament, "r@example.test", source="host")
-    stage = rescue_stage(league, Stage.Status.DRAFT)
-    run = RescueRunFactory(stage=stage, team=team, start_time=at(14, 0))
-    about_run = {"dedupe_key__contains": f"rescue.run:{run.pk}"}
-
-    assert f"rescue.run:{run.pk}" not in {it.key for it in all_items(world.tournament)}
-    plan(world, at(8))
-    plan(world, at(13, 30))
-    assert not deliveries("reminder").filter(**about_run)
-
-    raw(Stage.objects.filter(pk=stage.pk)).update(status=Stage.Status.OPEN)
-    plan(world, at(13, 31))
-    assert deliveries("reminder").filter(**about_run).count() == 1

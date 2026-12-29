@@ -13,7 +13,8 @@ from django.urls import reverse
 from core.forms.availability import availability_initial
 from core.people.availability import day_picks, save_days
 from core.people.models import Person
-from core.people.service import assigned_tokens
+from core.people.role_tokens import assigned_tokens
+from core.people.spoken import split_languages
 from core.tests.factories import LeagueFactory, StageFactory, UserFactory
 from soccer.models import Referee
 from soccer.tests.factories import (
@@ -85,12 +86,15 @@ def person_page_data(person, card=None, **fields) -> dict:
         "gender": person.gender,
         "age": "" if person.age is None else person.age,
         "country": person.country.code if person.country else "",
+        "region": person.region,
         "english_proficiency": person.english_proficiency,
         "tshirt_size": person.tshirt_size,
-        "languages": person.languages,
+        "languages": split_languages(person.languages),
         "notes": person.notes,
         "preferences": person.preferences,
-        "experience": list(person.experience.values_list("pk", flat=True)),
+        "past_tournaments": [
+            f"{past['role']}|{past['year']}|{past['name']}" for past in person.past_tournaments
+        ],
         "disciplines": person.discipline_list,
         "assigned_roles": sorted(assigned_tokens([person])[person.pk]),
         "confirm_availability": "keep",  # a day left out goes; its matches stay assigned

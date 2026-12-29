@@ -19,6 +19,7 @@ has none.
 from __future__ import annotations
 
 import datetime
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db.models import Count
@@ -180,8 +181,8 @@ def rows(
     skipped), for ``day`` (today by default), ordered by league, team name, then point.
 
     ``q`` (part of a team's name) and ``team_ids`` narrow the teams before anything else is
-    read, so the cost follows the rows shown: a constant number of queries per league, however
-    many teams it has. ``occasion_key`` (a match or run) keeps its teams and judges them for it
+    read, so the cost follows the rows shown: a number of queries that grows with the sports, not
+    with the leagues or teams. ``occasion_key`` (a match or run) keeps its teams and judges them for it
     in place of their next one, on its own local date (today when unscheduled) as the gate does.
     Filters on a row's status are ``select``'s."""
     now = now or timezone.now()
@@ -201,38 +202,58 @@ def rows(
         # Its own record can be made after its day, up to today.
         upto = max(judged_on, today)
     out = []
-    for league in inspected_leagues(leagues):
-        setup = LeagueInspection.objects.get(league=league)
-        points = list(
-            InspectionPoint.objects.filter(league=league, active=True).order_by("order", "pk")
-        )
-        found = league.teams.order_by("name")
-        if q:
-            found = found.filter(name__icontains=q)
-        if team_ids is not None:
-            found = found.filter(pk__in=team_ids)
-        teams = list(found)
+    leagues = inspected_leagues(leagues)
+    # Read for every league at once, so the query count does not grow with the leagues.
+    setups = {s.league_id: s for s in LeagueInspection.objects.filter(league__in=leagues)}
+    points_of = defaultdict(list)
+    for point in InspectionPoint.objects.filter(league__in=leagues, active=True).order_by(
+        "order", "pk"
+    ):
+        points_of[point.league_id].append(point)
+    found = Team.objects.filter(league__in=leagues).order_by("name")
+    if q:
+        found = found.filter(name__icontains=q)
+    if team_ids is not None:
+        found = found.filter(pk__in=team_ids)
+    by_pk = {league.pk: league for league in leagues}
+    teams_of = defaultdict(list)
+    for team in found:
+        team.league = by_pk[team.league_id]
+        teams_of[team.league_id].append(team)
+    every_team = [team for listed in teams_of.values() for team in listed]
+    if not every_team:
+        return out
+    robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=every_team)}
+    inspections = list(
+        Inspection.objects.filter(robot__team__in=every_team, inspection_date__lte=upto)
+        .select_related("point")
+        .order_by("robot_id", "-inspection_date", "-pk")
+    )
+    sports = {league.league_type for league in leagues if teams_of[league.pk]}
+    attach_occasion_starts(inspections, sports)
+    history = defaultdict(list)
+    for inspection in inspections:
+        history[inspection.robot_id].append(inspection)
+    occasions, open_keys = {}, set()
+    for sport in sports:
+        hooks = hooks_for(sport)
+        teams = [t for t in every_team if by_pk[t.league_id].league_type == sport]
+        if chosen is not None:
+            found_occasions = {team.pk: chosen[0] for team in teams}
+        else:
+            found_occasions = _occasions(teams, hooks, day, today, now)
+        occasions |= found_occasions
+        # A played match or run (an earlier day, a chosen one) is no longer inspected for.
+        if hooks:
+            open_keys |= hooks.open_keys(o.key for o in found_occasions.values())
+    for league in leagues:
+        teams = teams_of[league.pk]
         if not teams:
             continue
-        robots = {(r.team_id, r.number): r for r in Robot.objects.filter(team__in=teams)}
-        history = {}
-        inspections = list(
-            Inspection.objects.filter(robot__team__in=teams, inspection_date__lte=upto)
-            .select_related("point")
-            .order_by("robot_id", "-inspection_date", "-pk")
-        )
-        attach_occasion_starts(inspections, {league.league_type})
-        for inspection in inspections:
-            history.setdefault(inspection.robot_id, []).append(inspection)
+        points = points_of[league.pk]
         hooks = hooks_for(league.league_type)
-        if chosen is not None:
-            occasions = {team.pk: chosen[0] for team in teams}
-        else:
-            occasions = _occasions(teams, hooks, day, today, now)
-        # A played match or run (an earlier day, a chosen one) is no longer inspected for.
-        open_keys = hooks.open_keys(o.key for o in occasions.values()) if hooks else set()
         need = NEED_TEXT[Need.PREGAME_INSPECTION].format(noun=hooks.noun) if hooks else ""
-        count = robots_per_team(setup)
+        count = robots_per_team(setups[league.pk])
         for team in teams:
             occasion = occasions.get(team.pk)
             shown = occasion.dated(day, tz) if occasion else None

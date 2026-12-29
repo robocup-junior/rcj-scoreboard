@@ -4,13 +4,17 @@ import datetime
 import re
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from core.calendar.screen import pages
+from core.calendar.screen_setting import Setting
 from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
-from core.tests.factories import FieldFactory, LeagueFactory
-from core.views import screens as screens_view
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -219,85 +223,56 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
     assert _show(client_for("rescue.judge"), soccer_tv, preview="1").status_code == 404
 
 
-@pytest.mark.sweep
-def test_a_saved_screen_cycles_its_configurations_and_groups_keep_their_screens_together(
-    monkeypatch, host_client, tournament, league
+def test_a_tv_group_of_several_shapes_turns_together_and_reads_its_data_once(
+    monkeypatch, public_tournament, stage
 ):
-    t = tournament
-    client = Client()  # a visitor
-    screen = Screen.objects.create(tournament=t, name="Hall")
-    screen.configs.add(_config(t, "Hall", league))
-    # A saved screen is public only, and an unknown code is not found.
-    assert _show(host_client, screen).status_code == 404
-    # A host previews it while the tournament is still private.
-    assert _show(host_client, screen, preview="1").status_code == 200
-    t.is_public = True
-    t.save(update_fields=["is_public"])
-    assert _show(client, screen).status_code == 200
-    assert _show(client, screen).context["page_bar"] is None  # one page: no page bar
-    missing = reverse("tournament:saved_screen", args=[t.slug, "zzzzzzzz"])
-    assert client.get(missing).status_code == 404
-    # A screen with nothing to show says so.
-    spare = Screen.objects.create(tournament=t, name="Spare")
-    response = _show(client, spare)
-    assert response.status_code == 200
-    assert "nothing to show yet" in response.content.decode()
-
-    # A screen with two configurations cycles through both: the cycle is 30 s from midnight,
-    # 0-9 the first configuration, 10-29 the second.
-    cycling = Screen.objects.create(tournament=t, name="Cycling")
-    cycling.configs.set([_config(t, "C1", league, 10), _config(t, "C2", league, 20)])
-    seen = []
-    for second in (5, 15, 31):
-        _at(monkeypatch, t, 0, 0, second)
-        response = _show(client, cycling)
-        context = response.context
-        seen.append(
-            (
-                context["number"],
-                context["setting"].seconds,
-                context["refresh_seconds"],
-                context["page_bar"]["elapsed"],
-            )
+    """Enough matches to fill a second page of the largest shape, and a request per TV and
+    second."""
+    t = public_tournament
+    small_league = LeagueFactory(tournament=t, order=stage.league.order + 1)
+    small_stage = StageFactory(league=small_league)
+    for n in range(24):
+        MatchFactory(
+            stage=stage if n else small_stage,
+            field=FieldFactory(tournament=t, name=f"Field {n:02d}"),
+            scheduled_start=datetime.datetime.combine(
+                t.start_date, datetime.time(14), tzinfo=tournament_tz(t)
+            ),
         )
-        # The footer gives the page length, not the seconds left of it.
-        assert f"Every {context['setting'].seconds}s" in response.content.decode()
-    # The page bar starts filled by the seconds of the page already gone.
-    assert seen == [(1, 10, 5, 5), (2, 20, 15, 5), (1, 10, 9, 1)]
-
-    # Screens of a group show the same page at the same time; the door's own configuration is
-    # not shown while it is in the group.
+    matches = _config(t, "Matches", stage.league, 10)
+    matches.leagues.add(small_league)
+    matches.panels, matches.per_location = ["next"], 1
+    matches.save()
     group = ScreenGroup.objects.create(tournament=t, name="Halls")
-    group.configs.set([_config(t, "First", league, 10), _config(t, "Second", league, 20)])
-    hall = Screen.objects.create(tournament=t, name="Hall TV", group=group)
-    door = Screen.objects.create(tournament=t, name="Door", group=group)
-    door.configs.add(_config(t, "Own", league, 30))
-    _at(monkeypatch, t, 9, 0, 15)
-    shown = [_show(client, s).context for s in (hall, door)]
-    assert [(c["number"], c["total"], c["refresh_seconds"]) for c in shown] == [(2, 2, 15)] * 2
-    assert {c["setting"].seconds for c in shown} == {20}
-    assert shown[0]["next_url"] == reverse("tournament:saved_screen", args=[t.slug, hall.code])
-
-    # Grouped screens of different shapes change configuration together.
+    standings = _config(t, "Standings", stage.league, 20)
+    standings.panels = ["standings"]
+    standings.save()
+    group.configs.set([matches, standings])
     big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
+    _at(monkeypatch, t, 9, 0, 0)
+    with CaptureQueriesContext(connection) as one_shape:
+        _show(Client(), big)
     small = Screen.objects.create(tournament=t, name="Small", group=group, size="15")
-    real_pages = screens_view.pages
-    # The first configuration takes two pages on the big screen and one on the small one.
-    monkeypatch.setattr(
-        screens_view,
-        "pages",
-        lambda t, setting, shape, now: (
-            real_pages(t, setting, shape, now)
-            * (2 if setting.seconds == 10 and shape.size == "42" else 1)
-        ),
-    )
-    _at(monkeypatch, t, 9, 0, 15)
-    shown = [_show(client, s).context for s in (big, small)]
-    # Second 15 is still the first configuration's second slot on both screens.
-    assert [(c["setting"].seconds, c["refresh_seconds"]) for c in shown] == [(10, 5)] * 2
-    _at(monkeypatch, t, 9, 0, 25)
-    shown = [_show(client, s).context for s in (big, small)]
-    assert [(c["setting"].seconds, c["refresh_seconds"]) for c in shown] == [(20, 15)] * 2
+    Screen.objects.create(tournament=t, name="Door", group=group, size="27", orientation="portrait")
+    with CaptureQueriesContext(connection) as three_shapes:
+        _show(Client(), big)
+    assert len(three_shapes) == len(one_shape)
+
+    # The 23 matches of the first league take two pages on the big screen, one on the small one,
+    # which shows it again while the big one is on its second.
+    setting = Setting.from_config(matches)
+    own = {s: pages(t, setting, s.shape(), timezone.now()) for s in (big, small)}
+    assert [len(found) for found in own.values()] == [3, 2]
+    for second, slot, left in ((0, 0, 10), (9, 0, 1), (10, 1, 10), (29, 2, 1), (30, None, 20)):
+        _at(monkeypatch, t, 9, 0, second)
+        for screen in (big, small):
+            shown = _show(Client(), screen).context
+            assert (shown["total"], shown["refresh_seconds"]) == (4, left), (screen, second)
+            if slot is None:
+                assert shown["setting"].seconds == 20, screen
+                continue
+            page = own[screen][slot % len(own[screen])]
+            assert (shown["league"], shown["sections"]) == (page.league, page.sections), second
 
 
 def _post_ready(client, t, shown, public):

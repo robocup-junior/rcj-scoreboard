@@ -25,6 +25,7 @@ from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at, open_field, slot_25
 
 ANON_REDIRECT = "login"
+GERMAN_BROWSER = {"HTTP_ACCEPT_LANGUAGE": "de-DE,de;q=0.9,en;q=0.5"}
 
 
 def assert_access(client_for, url, *, method="get", data=None, **expected):
@@ -419,6 +420,14 @@ def shown_rules(page) -> dict:
     as it was loaded: each field's shown value."""
     form = page.context["rules_form"]
     return {name: "" if (value := form[name].value()) is None else value for name in form.fields}
+
+
+def shown_form_settings(page) -> dict:
+    """What the settings of the volunteer form on ``page`` (the Form tab's response) post as they
+    were loaded: an unticked box posts nothing."""
+    form = page.context["settings_form"]
+    values = {name: form[name].value() for name in form.fields}
+    return {name: value for name, value in values.items() if value not in (None, False)}
 
 
 def _wait_until_blocked(pid, timeout=10):

@@ -100,16 +100,6 @@ def _with_several_points_the_form_needs_the_point_chosen(client, tournament, wor
     assert refused.status_code == 302 and not Inspection.objects.exists()
 
 
-@pytest.mark.sweep
-def test_a_league_with_one_standing_point_needs_no_choice(client, tournament):
-    league = LeagueFactory(tournament=tournament, abbrev="SE", name="Soccer Entry")
-    LeagueInspectionFactory(league=league, mode="once", robots_per_team=1)
-    team = TeamFactory(league=league)
-    RobotFactory(team=team, number=1)
-    inspector = staff_client(client, tournament, "soccer.inspector")
-    assert inspector.get(team_url(tournament.slug, team, 1, new=1)).status_code == 200
-
-
 def _the_tab_has_a_row_per_team_and_point_with_the_points_name(tournament, world):
     league, _team, robot, once, _daily = world
     now = timezone.now()

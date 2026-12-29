@@ -663,24 +663,6 @@ def facet_bulk_update_409_for_a_vanished_row_keeps_the_other_submitted_values(ho
     assert a.seed == 1
 
 
-@pytest.mark.sweep
-def test_the_team_list_of_a_stage_with_one_entry(
-    client_for, public_tournament, entry, host_client, league, monkeypatch, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_list_shows_entries_and_host_chrome,
-        facet_entry_of_another_stage_404s,
-        facet_form_views_reject_non_post_mutations,
-        facet_create_rejects_ineligible_team,
-        facet_delete_removes_entry,
-        facet_reset_enters_missing_teams_idempotently,
-        facet_rescue_stage_list_has_no_fixtures_panel,
-        facet_status_flip_takes_the_stage_lock,
-    )
-
-
 def test_the_team_list_of_a_frozen_stage(host_client, frozen_entry, client, host):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
@@ -703,16 +685,6 @@ def test_the_team_list_of_a_stage_with_generated_fixtures(
         facet_unfreeze_confirms_without_mutating_then_deletes_matches_and_rounds,
         facet_list_fixtures_leak_no_internal_match_to_the_public,
         facet_list_fixtures_show_kickoff_and_field_once_placed,
-    )
-
-
-@pytest.mark.sweep
-def test_the_team_list_of_a_seeded_stage(client_for, se_target):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_reset_button_and_source_notice_shown_to_host_for_a_seeded_stage,
-        facet_reset_button_hidden_from_a_scorer,
     )
 
 

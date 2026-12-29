@@ -1,30 +1,30 @@
 {% extends "portal/base.html" %}
-{% load ui tz document_tags %}
+{% load i18n ui tz document_tags %}
 
 {% block portal_content %}
 <div class="team-portal-columns">
   <div class="team-portal-stack">
-    {% card title="To do" id="portal-todo" flush=True %}
-      {% if required_count %}{% card_pills %}<span class="pill {% if handed_in_count == required_count %}ok{% else %}accent{% endif %}">{{ handed_in_count }} of {{ required_count }} submitted</span>{% endcard_pills %}{% endif %}
+    {% card title=_("To do") id="portal-todo" flush=True %}
+      {% if required_count %}{% card_pills %}<span class="pill {% if handed_in_count == required_count %}ok{% else %}accent{% endif %}">{% blocktranslate trimmed %}{{ handed_in_count }} of {{ required_count }} submitted{% endblocktranslate %}</span>{% endcard_pills %}{% endif %}
       {% if todo %}
         <div class="team-task-list">
           {% for row in todo %}
             <a class="team-task" href="{{ row.url }}">
-              <div><h3>{{ row.config.name }}{% if not row.required %} <span class="pill ok">Optional</span>{% endif %}</h3>
-                <p><span class="pill {{ row.pill }}">{{ row.label }}</span>{% if row.status.total %} {{ row.status.answered }} of {{ row.status.total }} question{{ row.status.total|pluralize }} answered.{% endif %}{% if row.deadline %} Due {% deadline_label row.deadline row.config tournament %}{% if row.closed %} (closed){% endif %}{% endif %}</p>
+              <div><h3>{{ row.config.name }}{% if not row.required %} <span class="pill ok">{% translate "Optional" %}</span>{% endif %}</h3>
+                <p><span class="pill {{ row.pill }}">{{ row.label }}</span>{% if row.status.total %} {% blocktranslate trimmed with answered=row.status.answered count total=row.status.total %}{{ answered }} of {{ total }} question answered.{% plural %}{{ answered }} of {{ total }} questions answered.{% endblocktranslate %}{% endif %}{% if row.deadline %} {% deadline_label row.deadline row.config tournament as deadline %}{% if row.closed %}{% blocktranslate trimmed %}Due {{ deadline }} (closed){% endblocktranslate %}{% else %}{% blocktranslate trimmed %}Due {{ deadline }}{% endblocktranslate %}{% endif %}{% endif %}</p>
               </div>
               <span class="team-task-action">{{ row.action }}</span>
             </a>
           {% endfor %}
         </div>
       {% elif required_count %}
-        {% card_empty "Everything is submitted." %}
+        {% card_empty _("Everything is submitted.") %}
       {% else %}
-        {% card_empty "Nothing is required of your team right now." %}
+        {% card_empty _("Nothing is required of your team right now.") %}
       {% endif %}
     {% endcard %}
     {% if handed_in %}
-      {% card title="Handed in" id="portal-handed-in" count=handed_in|length flush=True %}
+      {% card title=_("Handed in") id="portal-handed-in" count=handed_in|length flush=True %}
         <div class="team-task-list">
           {% for row in handed_in %}
             <a class="team-task" href="{{ row.url }}">
@@ -36,13 +36,13 @@
       {% endcard %}
     {% endif %}
     {% if new_file_count %}
-      {% card title="Handouts" id="portal-new-files" %}
-        <p class="team-portal-note"><a href="{% url 'portal:files' slug=tournament.slug team_pk=team.pk %}">{{ new_file_count }} new file{{ new_file_count|pluralize }} from organizers</a></p>
+      {% card title=_("Handouts") id="portal-new-files" %}
+        <p class="team-portal-note"><a href="{% url 'portal:files' slug=tournament.slug team_pk=team.pk %}">{% blocktranslate trimmed count count=new_file_count %}{{ count }} new file from organizers{% plural %}{{ count }} new files from organizers{% endblocktranslate %}</a></p>
       {% endcard %}
     {% endif %}
   </div>
   <div class="team-portal-stack">
-    {% card title="Coming up" id="portal-events" %}
+    {% card title=_("Coming up") id="portal-events" %}
       {% if events %}
         <ul class="team-event-list">
           {% for row in events %}
@@ -53,10 +53,10 @@
           {% endfor %}
         </ul>
       {% else %}
-        {% card_empty "Nothing is scheduled yet." %}
+        {% card_empty _("Nothing is scheduled yet.") %}
       {% endif %}
     {% endcard %}
-    {% card title="Calendar" id="portal-calendar" %}
+    {% card title=_("Calendar") id="portal-calendar" %}
       {% include "calendar/_readonly.html" with cal=calendar_card %}
     {% endcard %}
     {% include "portal/_stay_up_to_date.html" %}

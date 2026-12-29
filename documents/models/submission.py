@@ -133,7 +133,7 @@ class SubmissionVersion(models.Model):
         ordering = ["-saved_at", "-pk"]
 
     def __str__(self):
-        return f"{self.submission} version {self.saved_at:%Y-%m-%d %H:%M}"
+        return f"{self.submission} version {self.saved_at:%-d %b %Y %H:%M %Z}"
 
     def files_for(self, question_id):
         """The files kept for ``question_id``, in the order the team added them."""

@@ -10,11 +10,11 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, Exists, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
-from core.enquiries.access import waiting_count
+from core.enquiries.access import site_waiting_count, waiting_count
 from core.models import (
     League,
     PendingToast,
@@ -23,13 +23,17 @@ from core.models import (
     Tournament,
     TournamentMembership,
 )
-from core.people.applications import decidable_count
+from core.people.applications import OPEN, UNDECIDED, decidable_count
 from core.people.approval_models import ApprovalGroup, ApprovalMode
 from core.people.approvers import group_sides
 from core.people.models import Person
+from core.people.names import shown_role_name
 from core.people.registration import international_seats
 from core.people.role_edit import opens_roles_page
-from core.people.service import JUDGE, role_names
+from core.people.role_tokens import role_names
+from core.people.seats import JUDGE
+from core.people.visa_letters import to_send_count
+from core.people.visa_models import VisaLetter, VisaLettersBy
 from core.roles import Cap
 from core.scopes import (
     has_link_beyond_roles,
@@ -59,6 +63,8 @@ _EMPTY_NAV = {
     "display_name": None,
     "role_label": None,
     "nav_tournament_leagues": [],
+    # Called by the sidebar, for a site admin outside a tournament only.
+    "nav_question_count": site_waiting_count,
     # The Leagues tree: one core.sports.NavSport per sport the tournament has.
     "nav_sports": [],
     # The current page sits in one of nav_sports' branches, which marks it there.
@@ -198,11 +204,13 @@ def people_links(
     application_count,
     *,
     slot_manager=False,
+    applications_open=False,
     junior_exec=False,
     on_site=False,
     on_site_view=False,
     registration=False,
     accommodation=False,
+    visa_letters: int | None = None,
 ) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
@@ -210,8 +218,9 @@ def people_links(
     organizers'; Roles is organizers', any sport committee's (``opens_roles_page``) and a
     ``junior_exec``'s (``core.people.role_edit.is_junior_exec``), the gate of the page.
     Volunteers of a ``slot_manager`` tournament apply there: Volunteer
-    applications stays while applications from before still wait (Ruling AV), else it leads
-    organizers to its Settings tab (past tournaments) and is gone for the rest. Such a
+    applications stays while applications from before still wait or are on the waiting list
+    (``applications_open``, Ruling AV), else it leads organizers to its Settings tab (past
+    tournaments) and is gone for the rest. Such a
     tournament serves no join links (Ruling BA): there is no Join links item, and its page is
     only a notice. On site is for those who manage all volunteers, ``on_site``: while the
     tournament checks volunteers in, hands out food vouchers or asks for dietary requirements.
@@ -220,7 +229,8 @@ def people_links(
     international tournament (``registration``, ``core.people.registration.works_cases``), not
     the LOC's. Accommodation is for those who manage all volunteers and, while the tournament
     offers beds, an approver group's members (``accommodation``,
-    ``core.people.accommodation.confirm_side``)."""
+    ``core.people.accommodation.confirm_side``). Visa letters is there while the organizers send
+    them; ``visa_letters`` is how many are still to send, ``None`` without the page."""
     caps = snapshot.caps()
     if not caps & _PEOPLE_CAPS and not junior_exec and not registration and not accommodation:
         return []
@@ -228,8 +238,8 @@ def people_links(
     items = []
     if Cap.VOLUNTEERS_MANAGE in caps:
         items.append(("Everyone", "people", ("person_", "people_import"), ""))
-    applications = ("application", "past_event_")
-    if Cap.STAFF_GRANT in caps and (not slot_manager or application_count):
+    applications = ("application",)
+    if Cap.STAFF_GRANT in caps and (not slot_manager or applications_open):
         items.append(("Volunteer applications", "applications", applications, ""))
     elif slot_manager and Cap.TOURNAMENT_VOLUNTEERS_MANAGE in caps:
         items.append(("Volunteer applications", "applications_settings", applications, ""))
@@ -244,6 +254,12 @@ def people_links(
         items.append(("On site", "people", ("onsite",), "?view=onsite"))
     if registration:
         items.append(("Cvent registration", "registration", ("registration_",), ""))
+    if visa_letters is not None:
+        items.append(("Visa letters", "visa_letters", ("visa_letters_",), ""))
+    badges = {
+        "applications": (application_count, "Waiting for approval"),
+        "visa_letters": (visa_letters, "Visa letters to send"),
+    }
     namespace, _, page = (view_name or "").rpartition(":")
     in_on_site = on_site_item and on_site_view
     return [
@@ -252,7 +268,8 @@ def people_links(
             "url": reverse(f"tournament:{name}", kwargs={"slug": slug}) + query,
             "active": namespace == "tournament"
             and (page.startswith(others) or (page == name and bool(query) == in_on_site)),
-            "badge": application_count if name == "applications" else 0,
+            "badge": badges.get(name, (0, ""))[0],
+            "badge_title": badges.get(name, (0, ""))[1],
         }
         for label, name, others, query in items
     ]
@@ -260,7 +277,7 @@ def people_links(
 
 def has_application_page(user, slug, is_referee) -> bool:
     """Whether ``/volunteer/`` shows ``user`` more than a closed notice: a referee, an applied
-    person always, an approved one while the tournament is public and not archived, a declined
+    person always, an approved one while the tournament is not archived, a declined
     one only while requests are open."""
     if is_referee:
         return True
@@ -271,24 +288,24 @@ def has_application_page(user, slug, is_referee) -> bool:
         return False
     tournament = person.tournament
     if person.status == Person.Status.APPROVED:
-        return tournament.is_public and not tournament.is_archived
-    waiting = person.status in (Person.Status.APPLIED, Person.Status.HELD)
-    return waiting or tournament.accepts_volunteer_requests
+        return not tournament.is_archived
+    return person.status in UNDECIDED or tournament.accepts_volunteer_requests
 
 
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
-    # One query for the caller's membership, how volunteers apply and how they are approved, and
-    # whether anything is on site.
-    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = (
+    # One query for the caller's membership, how volunteers apply and how they are approved, who
+    # sends the visa letters and whether one is stored, and whether anything is on site.
+    row = (
         Tournament.objects.filter(slug=slug)
         .annotate(
             membership_role=Subquery(
                 TournamentMembership.objects.filter(user=user, tournament=OuterRef("pk")).values(
                     "role"
                 )[:1]
-            )
+            ),
+            letters_left=Exists(VisaLetter.objects.filter(tournament=OuterRef("pk"))),
         )
         .values_list(
             "pk",
@@ -296,12 +313,26 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "people_source",
             "approval_mode",
             "accommodation_enabled",
+            "visa_letters_by",
+            "letters_left",
             "checkin_enabled",
             "vouchers_enabled",
             "asks_dietary",
         )
         .first()
-    ) or (None, None, None, None, None)
+    )
+    if row is None:
+        return {}, None, None
+    (
+        tournament_id,
+        membership_role,
+        people_source,
+        approval_mode,
+        accommodation,
+        letters_by,
+        letters_left,
+        *on_site,
+    ) = row
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -328,6 +359,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         slug=slug,
         is_admin=user.is_superuser or is_tournament_region_admin,
         membership_role=membership_role,
+        request=request,
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
@@ -356,6 +388,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     application_count = (
         decidable_count(user, slug, snapshot) if Cap.STAFF_GRANT in snapshot.caps() else 0
     )
+    slot_manager = people_source == Tournament.PeopleSource.SLOT_MANAGER
     # Junior execs (who open Roles) and the case workers of Cvent registration
     # (``core.people.registration.works_cases``) exist only in an international tournament: one
     # query there answers both, none elsewhere.
@@ -364,6 +397,12 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         if approval_mode == ApprovalMode.INTERNATIONAL
         else frozenset()
     )
+    letters_to_send = None
+    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps():
+        if approval_mode == ApprovalMode.INTERNATIONAL and letters_by == VisaLettersBy.ORGANIZERS:
+            letters_to_send = to_send_count(slug)
+        elif letters_left:
+            letters_to_send = 0  # letters from when the organizers sent them, to remove
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
@@ -390,7 +429,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             slug,
             getattr(match, "view_name", None),
             application_count,
-            slot_manager=people_source == Tournament.PeopleSource.SLOT_MANAGER,
+            slot_manager=slot_manager,
+            applications_open=slot_manager
+            and Cap.STAFF_GRANT in snapshot.caps()
+            and bool(application_count or decidable_count(user, slug, snapshot, OPEN)),
             junior_exec=ApprovalGroup.Kind.JUNIOR_EXECS in seats,
             on_site=any(on_site),
             # Everyone shows Table for ?view=onsite on a sport's page (core.views.onsite).
@@ -398,6 +440,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             and request.GET.get("sport") not in League.Type.values,
             registration=bool(seats),
             accommodation=bool(accommodation) and bool(seats or group_sides(user, tournament_id)),
+            visa_letters=letters_to_send,
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league
@@ -439,9 +482,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
         # says "referee", so the account chip must not say only the staff role.
-        ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)
+        labels = ["Referee", *labels] if is_referee else labels
+        ctx["role_label"] = ", ".join(shown_role_name(label) for label in labels)
     elif is_referee and not ctx.get("role_label"):
-        ctx["role_label"] = "Referee"
+        ctx["role_label"] = shown_role_name("Referee")
     return ctx, current_league, section
 
 

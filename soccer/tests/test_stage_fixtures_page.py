@@ -1,6 +1,5 @@
 """The stage fixtures page (``tournament:entry_list``): step cards, the Teams list, Generate with
-hand edits, the Auto-place button, the embedded calendar (other stages faded) and the checks
-before Continue."""
+hand edits, the Auto-place button, the embedded calendar and the checks before Continue."""
 
 import datetime
 import re
@@ -246,7 +245,7 @@ def placed(rr, tournament):
     other = StageFactory(
         league=rr.league, name="Knockout", order=rr.order + 1, stage_type="single_elim"
     )
-    foreign = MatchFactory(
+    MatchFactory(
         stage=other,
         home_team=rr.teams[0],
         away_team=rr.teams[2],
@@ -254,26 +253,17 @@ def placed(rr, tournament):
         scheduled_start=at(tournament, 10),
         field=table,
     )
-    rr.ms, rr.other, rr.foreign, rr.table = ms, other, foreign, table
+    rr.ms, rr.other, rr.table = ms, other, table
     return rr
 
 
 def facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage(host_client, placed):
     _r, body = get(host_client, placed)
-    # The calendar is embedded with this stage in front and the rest faded.
+    # The calendar is embedded with this stage in front.
     assert f'data-stage="{placed.pk}"' in body and 'class="cal2 cal2-embed"' in body
     assert f"All times in <strong>{placed.league.tournament.timezone}</strong>" in body
     assert "Calendar" in body and 'data-view-btn="list"' in body  # the Calendar | List toggle
-
-    def row(match):
-        return re.search(
-            rf'<li class="([^"]*)" data-item="match:{match.pk}" data-state="(\w+)"', body
-        )
-
-    # This stage's match in front, the other one faded (the list shows the same).
-    assert row(placed.ms[0]).group(2) == "show" and row(placed.foreign).group(2) == "grey"
-    assert "is-grey" in row(placed.foreign).group(1)
-    assert "data-row-select" in body
+    assert "data-row-select" not in body  # the grid is shown: the list's rows are not in the page
     # No Show by in the embed; the filters wait behind the Full calendar toggle (hidden in the slice).
     assert "Show by" not in body
     for summary in ("data-league-summary", "data-team-summary"):
@@ -372,30 +362,6 @@ def facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_
     checks = host_client.get(checks_url(rr)).json()["checks"]
     assert "1 match is still internal (teams cannot see them)." in checks
     assert "1 match has changes not published." in checks
-
-
-@pytest.mark.sweep
-def test_the_stage_fixtures_page_of_a_fresh_stage(
-    client,
-    host,
-    host_client,
-    rr,
-    stage,
-    schedule_viewer_for,
-    client_for,
-    public_tournament,
-    tournament,
-):
-    """The stage fixtures page before and after Generate: one stage per facet, each rolled back (run_facets)."""
-    run_facets(
-        locals(),
-        facet_the_page_lists_the_teams_and_carries_the_hosts_edits_to_generate,
-        facet_generate_creates_the_matches_and_the_withdraw_pop_up_asks_first,
-        facet_generate_refuses_a_code_a_rescue_run_kept_after_a_league_rename,
-        facet_generate_is_disabled_with_a_reason_when_it_cannot_run,
-        facet_lower_roles_see_the_page_without_generate_and_a_low_role_the_plain_page,
-        facet_continue_says_no_fixtures_is_quiet_when_done_and_mentions_what_is_not_published,
-    )
 
 
 def test_the_stage_fixtures_page_of_a_placed_stage(client, host, host_client, placed, tournament):

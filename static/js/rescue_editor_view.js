@@ -25,7 +25,7 @@
   const MAX_SCALE = 9;
 
   function mount(ed, host) {
-    const svg = S("svg", { class: "med-svg", tabindex: "0", role: "application", "aria-label": "The map. Arrow keys move the cursor, Enter uses the tool." });
+    const svg = S("svg", { class: "med-svg", tabindex: "0", role: "application", "aria-label": gettext("The map. Arrow keys move the cursor, Enter uses the tool.") });
     host.prepend(svg);
     const defs = S("defs", {}, svg);
     const hatch = S("pattern", { id: "med-hatch", width: 9, height: 9, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
@@ -126,9 +126,19 @@
       const dh = Math.abs(ty - gy);
       const dv = Math.abs(tx - gx);
       if (dh <= dv) {
-        out.edge = gy < doc.size.length ? { x: cx, y: gy, side: "north", dist: dh } : { x: cx, y: doc.size.length - 1, side: "south", dist: dh };
+        out.edge =
+          gy < 0 || gy > doc.size.length
+            ? null
+            : gy < doc.size.length
+              ? { x: cx, y: gy, side: "north", dist: dh }
+              : { x: cx, y: doc.size.length - 1, side: "south", dist: dh };
       } else {
-        out.edge = gx < doc.size.width ? { x: gx, y: cy, side: "west", dist: dv } : { x: doc.size.width - 1, y: cy, side: "east", dist: dv };
+        out.edge =
+          gx < 0 || gx > doc.size.width
+            ? null
+            : gx < doc.size.width
+              ? { x: gx, y: cy, side: "west", dist: dv }
+              : { x: doc.size.width - 1, y: cy, side: "east", dist: dv };
       }
       out.rim = null;
       if (!onMap) {
@@ -540,15 +550,19 @@
     const bar = document.createElement("div");
     bar.className = "med-zoom";
     bar.setAttribute("role", "group");
-    bar.setAttribute("aria-label", "Zoom");
-    [["+", "Zoom in", () => view.zoomBy(1.25)], ["−", "Zoom out", () => view.zoomBy(0.8)], ["Fit", "Fit the map to the window", () => view.fit()]].forEach(([text, label, fn]) => {
+    bar.setAttribute("aria-label", gettext("Zoom"));
+    [
+      ["in", "+", gettext("Zoom in"), () => view.zoomBy(1.25)],
+      ["out", "−", gettext("Zoom out"), () => view.zoomBy(0.8)],
+      ["fit", pgettext("zoom button", "Fit"), gettext("Fit the map to the window"), () => view.fit()],
+    ].forEach(([zoom, text, label, fn]) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "btn btn-sm";
       b.textContent = text;
       b.title = label;
       b.setAttribute("aria-label", label);
-      b.dataset.zoom = text === "+" ? "in" : text === "Fit" ? "fit" : "out";
+      b.dataset.zoom = zoom;
       b.addEventListener("click", fn);
       bar.appendChild(b);
     });

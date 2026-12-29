@@ -5,6 +5,7 @@ import uuid
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 from core.models import League
 from documents.models.blocks import validate_blocks_shape
@@ -27,9 +28,9 @@ class Document(models.Model):
     sport's Ranking page."""
 
     class Requirement(models.TextChoices):
-        REQUIRED = "required", "Required"
-        OPTIONAL = "optional", "Optional"
-        OFF = "off", "Off"
+        REQUIRED = "required", _("Required")
+        OPTIONAL = "optional", _("Optional")
+        OFF = "off", _("Off")
 
     class LatePolicy(models.TextChoices):
         CLOSED = "closed", "Closed at the deadline"

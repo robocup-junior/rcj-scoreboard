@@ -16,7 +16,6 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import CreateView, TemplateView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.ready_displays import (
     NEXT_MATCHES,
     ROOM_DOORS,
@@ -24,10 +23,10 @@ from core.calendar.ready_displays import (
     public_displays,
     ready_displays,
 )
-from core.calendar.screen import pages
+from core.calendar.screen import league_turns, paginate
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import HiddenReadyDisplay, League, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.roles import Cap
 from core.scopes import leagues_for
@@ -74,9 +73,10 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
             # A configuration whose leagues were all deleted shows nothing, never every league.
             if not setting.leagues:
                 continue
-            own = pages(tournament, setting, shape, now)
-            others = (len(pages(tournament, setting, other, now)) for other in shapes - {shape})
-            slots = max(len(own), max(others, default=0))
+            turns = league_turns(tournament, setting, now)
+            by_shape = {each: paginate(setting, turns, each) for each in shapes}
+            own = by_shape[shape]
+            slots = max(map(len, by_shape.values()))
             page_list.extend(own[slot % len(own)] for slot in range(slots))
         if not page_list:
             return render(
