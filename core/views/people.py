@@ -388,7 +388,6 @@ class PeopleListView(PeopleLayoutMixin, _PeopleAccessMixin, ListView):
                 shown=page.paginator.count,
                 total=self.in_scope().count(),
                 noun="person",
-                plural="people",
                 q_label=_("Name or e-mail"),
                 choices=(
                     ("league_type", _("Sport"), dict(discipline_pick)),

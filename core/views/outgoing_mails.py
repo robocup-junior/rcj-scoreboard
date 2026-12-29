@@ -26,6 +26,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.activity.audit import log_change
+from core.mail import reasons
 from core.mail.models import Mailing, OutboundEmail
 from core.mail.views import _MailScopeMixin
 from core.mixins import TournamentLockedPostMixin
@@ -434,10 +435,10 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
         now = timezone.now()
         with transaction.atomic():
             if action == "send_now":
-                reason = f"Sent now by {request.user.email}"  # not translated: core.mail.reasons
+                reason = reasons.SENT_NOW % {"who": request.user.email}
                 new = {"send_after": now, "reason": reason}
             else:
-                reason = f"Dropped by {request.user.email}."  # not translated: core.mail.reasons
+                reason = reasons.DROPPED % {"who": request.user.email}
                 new = {"status": Status.DROPPED, "reason": reason}
             # By hand: the send log is audit-scoped but not auditlog-registered.
             changes = {name: [str(getattr(mail, name)), str(value)] for name, value in new.items()}
@@ -518,7 +519,7 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 subject=f"Schedule changes for {self.tournament.name} ({count} item"
                 f"{'s' if count > 1 else ''})",  # not translated: the record of a message
                 status=Status.DROPPED,
-                reason=f"Dropped by {request.user.email}.",  # not translated: core.mail.reasons
+                reason=reasons.DROPPED % {"who": request.user.email},
                 team=teams[0] if len(teams) == 1 else None,
                 sport=sport,
                 team_name=team_name,

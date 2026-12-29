@@ -13,7 +13,7 @@ from core.i18n.content import other_languages
 from core.mail.models import MailTemplate
 from core.models import League, Role
 from core.people.approval_models import ApprovalMode
-from core.people.names import built_in_role_name
+from core.people.names import built_in_role_name, shown_role_name
 from core.people.role_tokens import league_label, role_names
 from core.people.service import BUILTIN_BY_LABEL, builtin_role_names
 from core.roles import ROLES
@@ -171,7 +171,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _Tournamen
         names = role_names(tournament)
         self.fields["merge_into"].choices = [
             ("", _("No, keep it a custom role")),
-            *((key, names[key]) for key in ROLES),
+            *((key, shown_role_name(names[key])) for key in ROLES),
         ]
         self.fields["sport"].choices = _sport_choices()
         league_field = self.fields["league"]

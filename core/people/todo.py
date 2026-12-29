@@ -59,9 +59,10 @@ from django.utils.translation import gettext_lazy
 from core.calendar.hours import day_label
 from core.enquiries import access
 from core.enquiries.models import Enquiry, EnquiryMessage
+from core.i18n.sentences import joined
 from core.models import League
 from core.people import response_times
-from core.people.accommodation import astray_where, beds_astray, confirm_side, each_and
+from core.people.accommodation import astray_where, beds_astray, confirm_side
 from core.people.applications import decidable_applications
 from core.people.approval_models import Side
 from core.people.approvers import (
@@ -469,7 +470,7 @@ def _changes(ctx: TodoContext, viewer: _Viewer):
                 person.pk,
                 title=_("%(name)s changed their application after it was accepted")
                 % {"name": person.full_name},
-                hint=hint % {"parts": each_and(what), "day": _day(ctx, since) if since else ""},
+                hint=hint % {"parts": joined(what), "day": _day(ctx, since) if since else ""},
                 url=_row_url(viewer, "applications_approved", person),
                 due=_due(ctx, "changes", since),
                 # The leagues wished for when accepted count too: those committees settle it.
@@ -495,7 +496,7 @@ def _blocks(ctx: TodoContext, viewer: _Viewer):
                     "Their bed is in %(where)s; their roles name %(blocks)s. Keep it, or move the "
                     "bed with Approve with changes."
                 )
-                % {"where": astray_where(bed, block), "blocks": each_and(names)},
+                % {"where": astray_where(bed, block), "blocks": joined(names)},
                 url=viewer.url("accommodation_confirm", pk=bed.person_id),
                 due=None,
                 # Covers the blocks: a dismissed item comes back when the roles name others.
@@ -506,7 +507,7 @@ def _blocks(ctx: TodoContext, viewer: _Viewer):
 
 def _requirements(ctx: TodoContext, viewer: _Viewer):
     for short in RoleShortfalls(ctx.tournament, ctx.staff).by_person.values():
-        roles = each_and(shown_role_label(role, ctx.tournament) for role in short.roles)
+        roles = joined(shown_role_label(role, ctx.tournament) for role in short.roles)
         yield (
             short.since,
             _item(

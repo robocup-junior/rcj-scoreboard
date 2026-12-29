@@ -14,6 +14,7 @@ import uuid
 import zoneinfo
 from collections import defaultdict
 from collections.abc import Iterable
+from contextlib import nullcontext
 from dataclasses import replace
 
 from auditlog.models import LogEntry
@@ -30,8 +31,8 @@ from core import audience_readers
 from core.activity.audit import log_change
 from core.archive import lock_tournament
 from core.calendar.hours import day_time, move_text
+from core.i18n.sentences import joined
 from core.models import Field, Team, Tournament
-from core.sentences import joined
 from core.team_events.categories import default_scheduling
 from core.team_events.models import INFO, VENUE_KINDS, TeamEvent
 from core.team_events.overlaps import _clash, overlap_warnings, summarise
@@ -279,6 +280,11 @@ _PLAIN = (
 )
 
 
+def _language_of_warnings(confirm: bool):
+    """Confirmed warnings are only logged, in English; others are shown to whoever saves."""
+    return override("en") if confirm else nullcontext()
+
+
 def _confirmation_note(warnings) -> str:
     """For the Activity log, which is kept in English."""
     with override("en"):
@@ -310,11 +316,12 @@ def save_team_event(
         if errors := _check(tournament, data, event=event):
             raise TeamEventError(errors)
         warnings = []
-        if data.get("status", getattr(event, "status", None)) != TeamEvent.Status.CANCELLED:
-            probe = _probe(tournament, data, key="one", exclude_pk=event.pk if event else None)
-            warnings = overlap_warnings(tournament, [probe])["one"]
-            warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
-        warnings += table_warnings(data)
+        with _language_of_warnings(confirm):
+            if data.get("status", getattr(event, "status", None)) != TeamEvent.Status.CANCELLED:
+                probe = _probe(tournament, data, key="one", exclude_pk=event.pk if event else None)
+                warnings = overlap_warnings(tournament, [probe])["one"]
+                warnings += date_warnings(tournament, data["starts_at"], data["ends_at"])
+            warnings += table_warnings(data)
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         return _write_event(tournament, data, event, warnings)
@@ -481,17 +488,18 @@ def save_team_events(
             if errors := _check(tournament, data):
                 raise TeamEventError(errors)
             datas.append(data)
-        flat = probe_items(tournament, form_data, items)
         warnings: list[EventWarning] = []
-        for i in sorted(flat):
-            warnings += [w for w in flat[i] if w not in warnings]
-        for data in datas:
-            warnings += [w for w in table_warnings(data) if w not in warnings]
-            warnings += [
-                w
-                for w in date_warnings(tournament, data["starts_at"], data["ends_at"])
-                if w not in warnings
-            ]
+        with _language_of_warnings(confirm):
+            flat = probe_items(tournament, form_data, items)
+            for i in sorted(flat):
+                warnings += [w for w in flat[i] if w not in warnings]
+            for data in datas:
+                warnings += [w for w in table_warnings(data) if w not in warnings]
+                warnings += [
+                    w
+                    for w in date_warnings(tournament, data["starts_at"], data["ends_at"])
+                    if w not in warnings
+                ]
         if warnings and not confirm:
             raise TeamEventNeedsConfirmation(warnings)
         series = str(uuid.uuid4()) if len(datas) > 1 else ""

@@ -21,6 +21,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, pgettext
 
 from core.affiliation import organization_keys, regions_overlap
+from core.i18n.sentences import joined
 
 KIND_TEAM = "team"
 KIND_ORGANIZATION = "organization"
@@ -173,6 +174,4 @@ def label(match, conflicted: Collection[int] | Mapping[int, Collection[str]]) ->
             sides.append(side_text(side, name, kinds_of.get(team_id)))
     if not sides:
         return None
-    if len(sides) == 2:
-        sides = [_("%(words)s and %(last)s") % {"words": sides[0], "last": sides[1]}]
-    return _("conflict of interest with the %(teams)s") % {"teams": sides[0]}
+    return _("conflict of interest with the %(teams)s") % {"teams": joined(sides)}

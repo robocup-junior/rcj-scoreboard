@@ -29,7 +29,7 @@ from django.utils.translation import gettext_lazy, ngettext
 
 from core.activity.audit import log_bulk, updated_changes
 from core.calendar.hours import day_time
-from core.sentences import joined
+from core.i18n.sentences import joined
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee
 from soccer.schedule import problems as kinds

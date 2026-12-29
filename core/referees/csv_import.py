@@ -36,6 +36,7 @@ from core.csv_io import (
     file_error as _file_error,
 )
 from core.csv_safe import csv_unsafe
+from core.i18n.sentences import joined
 from core.models import League, PersonAvailability, Team
 from core.notifications.wording import fmt_when
 from core.people.availability import check_window_in_tournament, format_window
@@ -551,9 +552,7 @@ def _unassign_lines(matches, data) -> list[dict]:
             for team in (match.home_team, match.away_team)
             if team is not None and team.pk in added
         ]
-        if len(names) == 2:
-            names = [_("%(words)s and %(last)s") % {"words": names[0], "last": names[1]}]
-        lines.append({"match": match.code, "teams": names[0]})
+        lines.append({"match": match.code, "teams": joined(names)})
     return lines
 
 

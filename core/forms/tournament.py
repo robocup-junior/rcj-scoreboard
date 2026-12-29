@@ -222,7 +222,9 @@ class TournamentSettingsForm(ModelForm):
         )
         if self.instance.pk and "default_roles" in self.fields:
             # Each role by the name it has here (organizers may rename the built-in ones).
-            self.fields["default_roles"].choices = _default_role_choices(role_names(self.instance))
+            self.fields["default_roles"].choices = _default_role_choices(
+                {key: shown_role_name(name) for key, name in role_names(self.instance).items()}
+            )
         if self.is_bound and "people_source" in self.fields:
             source = self["people_source"]
             if source.data in source.field.empty_values:

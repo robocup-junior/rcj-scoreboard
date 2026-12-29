@@ -882,12 +882,6 @@ msgid "The name is too long (%(max)s characters at most)."
 msgstr "Der Name ist zu lang (höchstens %(max)s Zeichen)."
 
 # agent-translated
-#: core/sentences.py core/people/accommodation.py core/referees/csv_import.py
-#: core/web/library_copy.py soccer/referees/conflicts.py
-msgid "%(words)s and %(last)s"
-msgstr "%(words)s und %(last)s"
-
-# agent-translated
 #: core/shorturl.py
 msgid "Internal label -- never shown to visitors."
 msgstr "Interne Bezeichnung. Besucher*innen sehen sie nie."
@@ -1889,6 +1883,42 @@ msgstr "Zuweisung eines Interviews"
 msgctxt "kind of record"
 msgid "interview score"
 msgstr "Interviewpunkte"
+
+# agent-translated
+#: core/activity/kinds.py
+msgctxt "kind of record"
+msgid "visa letter"
+msgstr "Visumsbrief"
+
+# agent-translated
+#: core/activity/kinds.py
+msgctxt "kind of record"
+msgid "match capability token"
+msgstr "Zugangscode für ein Spiel"
+
+# agent-translated
+#: core/activity/kinds.py
+msgctxt "kind of record"
+msgid "volunteer profile"
+msgstr "Volunteer-Profil"
+
+# agent-translated
+#: core/activity/kinds.py
+msgctxt "kind of record"
+msgid "unconfirmed application"
+msgstr "unbestätigte Bewerbung"
+
+# agent-translated
+#: core/activity/kinds.py
+msgctxt "kind of record"
+msgid "form text"
+msgstr "Formulartext"
+
+# agent-translated
+#: core/activity/kinds.py
+msgctxt "kind of record"
+msgid "outbound email"
+msgstr "ausgehende E-Mail"
 
 # agent-translated
 #: core/activity/page.py
@@ -6827,6 +6857,11 @@ msgstr ""
 "schon gewünscht hat, behält den Wunsch."
 
 # agent-translated
+#: core/i18n/sentences.py core/people/accommodation.py
+msgid "%(words)s and %(last)s"
+msgstr "%(words)s und %(last)s"
+
+# agent-translated
 #: core/ical/links.py core/ical/views.py
 msgid "Calendar link created."
 msgstr "Kalenderlink erstellt."
@@ -7688,8 +7723,7 @@ msgid "No recipients selected."
 msgstr "Keine Empfänger*innen ausgewählt."
 
 # agent-translated
-#: core/mail/volunteer_texts.py core/notifications/reminders_describe.py core/referees/windows.py
-#: core/teams/contact_retention.py
+#: core/mail/volunteer_texts.py core/referees/windows.py core/teams/contact_retention.py
 msgid "and"
 msgstr "und"
 
@@ -34162,8 +34196,8 @@ msgstr "Es gibt keine gültigen Links zur Schiedsrichter-App, die Du sperren kö
 #: soccer/views/overall_results.py
 msgid "The final ranking of %(league)s is now public (with the places you set by hand, if any)."
 msgstr ""
-"Die Endplatzierung von %(league)s ist jetzt öffentlich (auch mit Plätzen, die Du von Hand gesetzt "
-"hast)."
+"Die Endplatzierung von %(league)s ist jetzt öffentlich (auch mit Plätzen, die Du von Hand "
+"gesetzt hast)."
 
 # agent-translated
 #: soccer/views/overall_results.py

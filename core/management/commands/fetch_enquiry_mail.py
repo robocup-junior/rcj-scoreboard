@@ -26,6 +26,7 @@ from core.archive import TournamentArchived
 from core.enquiries import imap
 from core.enquiries.inbound import NoReader, Unprocessable, receive
 from core.enquiries.mailboxes import accounts, live_readers, read_addresses
+from core.mail import reasons
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,6 @@ NOT_MARKED_READ = gettext_noop(
 )
 READ_FAILED = gettext_noop("The mailbox could not be read.")
 NOT_HANDED_OVER = gettext_noop("The e-mail server did not hand the e-mail over.")
-NOT_STORED = "The e-mail could not be stored ({error})."  # not translated: core.mail.reasons
 NOT_SET_ASIDE = gettext_noop(
     "An e-mail could not be processed, and the mailbox did not take the flag that sets it aside."
 )
@@ -76,7 +76,7 @@ def fetch(address: str) -> Run:
                 except Exception as exc:
                     # The reason names the error's type: never its text, which may quote the
                     # e-mail.
-                    reason = NOT_STORED.format(error=type(exc).__name__)
+                    reason = reasons.NOT_STORED % {"error": type(exc).__name__}
                 else:
                     run.stored += message is not None
                     if not mailbox.mark_read(uid):

@@ -15,6 +15,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext, ngettext_lazy
 from django.views import View
 
+from core.i18n.sentences import joined
 from core.ids import parse_pk
 from core.mixins import SiteAdminRequiredMixin
 from core.web.saved_filters import (
@@ -129,8 +130,7 @@ def update_plan_text(add, refresh, kept, noun: str, filter_text: str) -> str:
     if refresh:
         newer = ngettext("%(count)s newer version", "%(count)s newer versions", len(refresh))
         parts.append(newer % {"count": len(refresh)})
-    if len(parts) == 2:
-        parts = [_("%(words)s and %(last)s") % {"words": parts[0], "last": parts[1]}]
+    parts = [joined(parts)] if parts else []
     texts = [
         _("The site library has %(what)s for %(filter)s.") % {"what": what, "filter": filter_text}
         for what in parts

@@ -18,6 +18,7 @@ from django.utils.formats import date_format
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext, pgettext
 
+from core.i18n.sentences import joined
 from core.notifications import items as item_providers
 from core.notifications import reminders
 from core.notifications.models import ReminderRule
@@ -143,11 +144,7 @@ def _words(minutes: list[int], at=(), tz=None) -> str:
     if minutes:
         parts.append(reminders.before(minutes))
     parts += [_at_words(a, tz) for a in at]
-    return _and(parts) if parts else pgettext("reminders", "none")
-
-
-def _and(parts) -> str:
-    return f" {_('and')} ".join(parts)
+    return joined(parts) if parts else pgettext("reminders", "none")
 
 
 def _at_words(moment, tz) -> str:
@@ -177,7 +174,7 @@ def _level_name(level: dict, names: dict) -> str:
 
 def _every(categories, labels, level: dict, where: str) -> str:
     """ "every Match and every Lunch", with " of <place>" below the tournament."""
-    every = _and(_("every %(category)s") % {"category": labels.get(c, c)} for c in categories)
+    every = joined(_("every %(category)s") % {"category": labels.get(c, c)} for c in categories)
     if level["type"] == "tournament":
         return every
     return _("%(items)s of %(place)s") % {"items": every, "place": where}

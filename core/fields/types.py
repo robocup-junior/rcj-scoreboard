@@ -12,9 +12,9 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
 from core.activity.audit import seed_context
+from core.i18n.sentences import joined
 from core.models import OTHER_TABLE_TYPE, Field, FieldType, League, Tournament
 from core.seeded_vocab import clean_vocab_name, ensure_seeded, unique_slug
-from core.sentences import joined
 
 SOCCER = FieldType.Group.SOCCER
 RESCUE = FieldType.Group.RESCUE

@@ -24,9 +24,9 @@ Create a page that shows every text beside pictures of the places that use it:
 uv run --group browser python scripts/translation_page
 ```
 
-It writes `translations.html`, one file that opens without a server. It runs the tests that open
-the translated pages and takes the pictures from them, which takes some minutes; the usual test
-run does nothing of this. A few of these tests fail only here, because they compare a text that
+It writes `translations.html`, one file that opens without a server. It runs the test
+suite without the browser tests and takes pictures of the pages it opens, which takes about half an
+hour; the usual test run does nothing of this. A few of these tests fail only here, because they compare a text that
 carries the invisible mark for the pictures; the page is still made. `--same-pictures` keeps the
 pictures and only reads the translations again. The browser is installed once with
 `uv run --group browser playwright install chromium`.

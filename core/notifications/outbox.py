@@ -33,6 +33,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext_noop
 
 from core.activity.audit import log_change, updated_changes
+from core.mail import reasons
 from core.mail.group_message import GroupMessage
 from core.mail.models import TEST_MODE_REASON, Mailing
 from core.mail.views import send_outbound_email
@@ -112,7 +113,7 @@ def _requeue_stale(now) -> int:
     # A row that keeps killing the process must end too, like any other failing row.
     OutboundEmail.objects.filter(pk__in=stale().filter(attempts__gte=MAX_ATTEMPTS)).update(
         status=Status.ERROR,
-        reason=f"Did not finish {MAX_ATTEMPTS} times; giving up.",  # not translated
+        reason=reasons.NOT_FINISHED % {"count": MAX_ATTEMPTS},
     )
     return OutboundEmail.objects.filter(pk__in=stale()).update(
         status=Status.QUEUED,
@@ -494,15 +495,14 @@ def _send_one(
             only=settled,
             status=Status.QUEUED,
             send_after=now + wait,
-            reason=f"Sending failed (attempt {mail.attempts}); "
-            f"trying again at {(now + wait):%H:%M} UTC.",  # not translated
+            reason=reasons.TRYING_AGAIN % {"attempt": mail.attempts, "time": f"{now + wait:%H:%M}"},
         )
         result.retried += 1
     else:
         _finish(
             mail,
             only=settled,
-            reason=f"Sending failed {mail.attempts} times; giving up.",  # not translated
+            reason=reasons.FAILED % {"count": mail.attempts},
         )
         result.failed += 1
 

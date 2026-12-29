@@ -43,10 +43,10 @@ from core.concurrency import page_submitted
 from core.fields import types as field_types
 from core.fields.setup import DEFAULT_PREFIX, MAX_BULK, NamesError, add_fields, derive_short_name
 from core.forms.field import ANY_LEAGUE, LISTED_LEAGUES, FieldForm
+from core.i18n.sentences import joined
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import Field, League
 from core.roles import Cap
-from core.sentences import joined
 from core.views.calendar import grid_size, may_write_field
 from core.web.nav import safe_next_url
 from core.web.widgets import PickGroup

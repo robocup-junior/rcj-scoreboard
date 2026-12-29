@@ -130,6 +130,12 @@ KINDS = (
     pgettext_noop("kind of record", "interview question"),
     pgettext_noop("kind of record", "interview assignment"),
     pgettext_noop("kind of record", "interview score"),
+    pgettext_noop("kind of record", "visa letter"),
+    pgettext_noop("kind of record", "match capability token"),
+    pgettext_noop("kind of record", "volunteer profile"),
+    pgettext_noop("kind of record", "unconfirmed application"),
+    pgettext_noop("kind of record", "form text"),
+    pgettext_noop("kind of record", "outbound email"),
 )
 
 

@@ -110,7 +110,8 @@
   document.addEventListener("submit", function (e) {
     if (!e.target.matches("[data-language-form]")) return;
     // A filter changes the address without a new page: come back to what is shown now.
-    e.target.elements.next.value = location.pathname + location.search;
+    const next = e.target.elements.next; // left out where the address answers no GET
+    if (next) next.value = location.pathname + location.search;
     if (!entered) return;
     if (!window.confirm(gettext("Switch the language? What you entered on this page and did not save is lost."))) {
       e.preventDefault();

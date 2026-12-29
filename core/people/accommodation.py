@@ -52,7 +52,7 @@ is deleted) and, for everyone, when the tournament is archived with the site swi
 import datetime
 from collections import Counter
 from dataclasses import dataclass
-from functools import partial, reduce
+from functools import partial
 
 from django.db.models import Prefetch, Q
 from django.utils import timezone
@@ -61,6 +61,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext, pgettext
 
 from core.calendar.hours import availability_days, day_label
+from core.i18n.sentences import joined
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import send_now, volunteer_mail
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
@@ -265,14 +266,6 @@ def _and(words) -> str:
     return _("%(words)s and %(last)s") % {"words": ", ".join(words[:-1]), "last": words[-1]}
 
 
-def each_and(words) -> str:
-    """``A and B and C``; "" for none."""
-    return reduce(
-        lambda said, word: _("%(words)s and %(last)s") % {"words": said, "last": word},
-        list(words) or [""],
-    )
-
-
 # --- blocks and counts ------------------------------------------------------------------------
 
 
@@ -471,7 +464,7 @@ def astray_warnings(tournament, people, before) -> list[str]:
         % {
             "name": bed.person.full_name,
             "where": astray_where(bed, block),
-            "blocks": each_and(names),
+            "blocks": joined(names),
         }
         for bed, block, names in beds_astray(tournament, people)
         if bed.person_id not in before

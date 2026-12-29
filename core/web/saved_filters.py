@@ -178,7 +178,7 @@ def sport_key(base: str, sport: str | None = None) -> str:
 
 
 #: The count of a filtered list by its ``noun``: (when filtered, unfiltered).
-_TRANSLATED_COUNTS = {
+_COUNTS = {
     "application": (
         ngettext_lazy(
             "%(shown)s of %(total)s application", "%(shown)s of %(total)s applications", "total"
@@ -284,17 +284,11 @@ _TRANSLATED_COUNTS = {
 }
 
 
-def count_label(
-    shown: int, total: int, noun: str, *, filtered: bool, plural: str | None = None
-) -> str:
-    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active, translated for the
-    nouns of ``_TRANSLATED_COUNTS``; for any other, ``plural`` overrides the default
-    ``noun + "s"`` ("rounds" of "round")."""
-    if noun in _TRANSLATED_COUNTS:
-        some, every = _TRANSLATED_COUNTS[noun]
-        return (some if filtered else every) % {"shown": shown, "total": total}
-    unit = noun if total == 1 else plural or f"{noun}s"
-    return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"  # not translated
+def count_label(shown: int, total: int, noun: str, *, filtered: bool) -> str:
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active. ``noun`` is a key
+    of ``_COUNTS``."""
+    some, every = _COUNTS[noun]
+    return (some if filtered else every) % {"shown": shown, "total": total}
 
 
 def filter_chips(
@@ -340,7 +334,6 @@ def filter_bar_context(
     shown: int,
     total: int,
     noun: str,
-    plural: str = "",
     choices: tuple = (),
     next_url: str | None = None,
     q_label: str = gettext_lazy("Name"),
@@ -354,7 +347,7 @@ def filter_bar_context(
     field, as ``(field, label, {value: text})``, after them (a ``multi`` field: one chip per
     value). The chips come from ``filter_chips``: a chip's remove link carries every other
     active value and the emptied field. ``next_url`` (the validated Back target) rides along so
-    the Back link survives filtering. ``plural`` as in :func:`count_label`.
+    the Back link survives filtering.
     """
     values = state.values
     active = {}  # field -> (label, text, raw GET value)
@@ -381,5 +374,5 @@ def filter_bar_context(
     return {
         "state": state,
         "chips": filter_chips(spec, active, next_url, state.carry),
-        "count_label": count_label(shown, total, noun, filtered=bool(values), plural=plural),
+        "count_label": count_label(shown, total, noun, filtered=bool(values)),
     }

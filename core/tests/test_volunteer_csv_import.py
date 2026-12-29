@@ -2,6 +2,7 @@ import csv
 import io
 
 import pytest
+from django.utils import translation
 
 from core.models import PastTournament
 from core.people.csv_import import (
@@ -306,6 +307,8 @@ def facet_bad_values_error_but_keep_the_row_renderable(tournament):
 
 
 def facet_choice_labels_are_accepted_as_well_as_values(tournament):
+    with translation.override("de"):  # the label "Other", whoever uploads the file
+        assert _parse(tournament, {**PERSON, "gender": "Other"}).rows[0].data["gender"] == "unisex"
     row = _parse(
         tournament, {**PERSON, "english_proficiency": "Fluent", "gender": "Female", "age": "31"}
     ).rows[0]

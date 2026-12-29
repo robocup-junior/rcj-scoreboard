@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django.utils.translation import override
 
 from core.csv_io import (
     COUNTRY_CODES as _COUNTRY_CODES,
@@ -210,9 +211,10 @@ def _match_choice(value: str, choices, field_name: str, errors: dict) -> str:
     if not value:
         return ""
     wanted = value.lower()
-    for choice in choices:
-        if wanted == choice.value:  # the labels are translated; in English they are the values
-            return choice.value
+    with override("en"):  # a file reads the same whoever uploads it
+        for choice in choices:
+            if wanted in (choice.value.lower(), str(choice.label).lower()):
+                return choice.value
     errors[field_name] = _("Not one of %(choices)s: %(value)s") % {
         "choices": " / ".join(choices.values),
         "value": repr(value),

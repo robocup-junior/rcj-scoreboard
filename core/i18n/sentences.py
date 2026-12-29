@@ -5,8 +5,9 @@ from functools import reduce
 from django.utils.translation import gettext as _
 
 
-def joined(words: list[str]) -> str:
+def joined(words) -> str:
     """``A and B and C``; empty without words."""
+    words = list(words)
     if not words:
         return ""
     return reduce(
