@@ -20,9 +20,8 @@ from core.forms.notice import NoticeForm
 from core.forms.volunteer_form_settings import VolunteerFormSettingsForm
 from core.i18n import content
 from core.mixins import CapabilityRequiredMixin
-from core.people.consent import current_notice
+from core.people.consent import current_notice, notice_mail_recipients
 from core.people.form_text_models import FormText
-from core.people.notice_mail import notice_mail_recipients
 from core.roles import Cap
 from core.views.application_settings import _SettingsWrite
 from core.views.applications import application_tabs
