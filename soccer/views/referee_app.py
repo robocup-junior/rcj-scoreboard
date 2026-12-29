@@ -17,7 +17,8 @@ class RefereeAppLandingView(View):
     """Fallback for ``/r/<token>/`` when the app is not installed; never echoes the token."""
 
     def get(self, request, token):
-        context = {"store_url": settings.REFEREE_APP_STORE_URL}
+        # No language menu: it would carry this address, and so the token.
+        context = {"store_url": settings.REFEREE_APP_STORE_URL, "language_menu": []}
         return no_store(render(request, "soccer/referee_app_landing.html", context))
 
 

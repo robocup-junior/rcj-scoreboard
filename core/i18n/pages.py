@@ -82,6 +82,8 @@ UNCHECKED = (
     # the Django admin, and the page the server shows without the app
     "core/models/site.py",
     "templates/500.html",
+    # HTML tags inside template strings, no text
+    "templates/components/card.html",
     # until #902
     "core/calendar/screen.py",
     "core/calendar/screen_setting.py",

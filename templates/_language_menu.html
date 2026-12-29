@@ -7,7 +7,7 @@
   </summary>
   <form method="post" action="{% url 'core:set_language' %}" class="language-list" data-language-form>
     {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% if language_next %}<input type="hidden" name="next" value="{{ language_next }}">{% endif %}
     {% for code, name in language_menu %}
       <button type="submit" name="language" value="{{ code }}" lang="{{ code }}"{% if code == page_language %} aria-current="true"{% endif %}>{{ name }}</button>
     {% endfor %}

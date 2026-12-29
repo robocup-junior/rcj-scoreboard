@@ -119,9 +119,12 @@ def _clean(text: str, relpath: str) -> str:
     return text
 
 
+_PLACEHOLDER = re.compile(r"%\(\w+\)s")  # its name is for translators, not for readers
+
+
 def hits_in(text: str, relpath: str, banned: list[Banned]) -> list[str]:
     """The banned words found in one piece of text, as ``word (term)``."""
-    text = _clean(text, relpath)
+    text = _PLACEHOLDER.sub(" ", _clean(text, relpath))
     found = []
     for b in banned:
         if b.glob == OPEN_GLOB:
@@ -264,7 +267,7 @@ def template_texts(path: Path) -> list[tuple[int, str]]:
 
     # String literals handed to includes or printed by variables are shown to people.
     for m in _TAG_QUOTED.finditer(src):
-        args = m.group(2)
+        args = re.sub(r"\bcontext\s+([\"']).*?\1", "", m.group(2))  # for translators
         if m.group(1) == "include":
             args = args.split(" with ", 1)[1] if " with " in args else ""
         for lit in _STR_LIT.finditer(args):
@@ -363,6 +366,10 @@ def python_strings(path: Path) -> list[tuple[int, str]]:
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
             owner = getattr(getattr(func, "value", None), "id", "")
+            if name.startswith(("pgettext", "npgettext")):  # the context is for translators
+                skip.add(id(node.args[0]))
+            if name == "pgettext_noop" and path.name == "kinds.py":  # the models' own names
+                skip.update(id(arg) for arg in node.args)
             if name in _NON_TEXT_CALLS and owner != "messages":
                 for arg in ast.walk(node):
                     if isinstance(arg, ast.Constant):
@@ -612,6 +619,9 @@ def test_no_banned_word_in_rendered_pages(host_client, tournament, league):
 # Button texts that start with "Save" and name something else on purpose. Growing this needs the
 # user's OK, like ALLOWED. Text -> reason.
 SAVE_ALLOWED: dict[str, str] = {
+    "Save with the localhost link Save with the localhost links": (
+        "a second submit next to Save, in the warning about links that only open on one computer"
+    ),
     "Save the suggested reminders": (
         "the one-time acceptance of the suggested defaults, next to per-place saves"
     ),

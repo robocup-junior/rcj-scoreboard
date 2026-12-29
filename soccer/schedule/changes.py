@@ -77,7 +77,7 @@ _UNPLACED_WORDS = {
     UnplacedReason.INSUFFICIENT_REFEREES: gettext_lazy("insufficient referees"),
     UnplacedReason.WAITS_FOR_SCHEDULE: gettext_lazy("waits for schedule"),
     UnplacedReason.TEAM_REST: gettext_lazy("team rest"),
-    UnplacedReason.TEAM_EVENT: gettext_lazy("team event"),
+    UnplacedReason.TEAM_EVENT: gettext_lazy("calendar item"),
 }
 
 

@@ -340,7 +340,7 @@ def _reapply(tournament, user, availability):
 def facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(assigned):
     t = assigned.tournament
     german = "%(name)s ist für %(match)s eingeteilt (%(time)s)"
-    with mock.patch("core.referees.csv_import.gettext", return_value=german):
+    with mock.patch("core.referees.csv_import._", return_value=german):
         person = _reapply(
             t,
             assigned.user,

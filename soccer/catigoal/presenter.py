@@ -37,7 +37,7 @@ _ROW_LABELS = {
     "teams": gettext_lazy("Teams"),
     "fields": gettext_lazy("Fields"),
     "matches": gettext_lazy("Matches"),
-    "events": gettext_lazy("Events"),
+    "events": gettext_lazy("Calendar items"),
     "referees": pgettext_lazy("table column", "Referees"),
 }
 

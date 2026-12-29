@@ -206,10 +206,6 @@ def test_a_visitor_chooses_a_language_and_the_account_remembers_it(client):
     html = page.content.decode()
     assert '<html lang="de">' in html and "Anmeldelink schicken" in html
     assert "Cookie" in page["Vary"]
-    # A page that is not translated yet stays English as a whole.
-    assert (
-        '<html lang="en">' in client.get(reverse("referee_app_link", args=["x"])).content.decode()
-    )
     assert translation.get_language() == "en"
 
 

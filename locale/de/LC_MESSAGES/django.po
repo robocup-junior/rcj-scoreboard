@@ -2673,7 +2673,7 @@ msgstr[0] "%(count)s Interview"
 msgstr[1] "%(count)s Interviews"
 
 # agent-translated
-#: core/dashboard/schedule.py templates/stage/autoplace_report.html
+#: core/dashboard/schedule.py soccer/catigoal/presenter.py templates/stage/autoplace_report.html
 #: templates/team/withdraw_confirm.html
 msgid "Calendar items"
 msgstr "Kalendereinträge"
@@ -17096,12 +17096,13 @@ msgstr[1] "%(name)s gelöscht; %(count)s Kontakte haben jetzt die Art %(target)s
 # agent-translated
 #: core/views/errors.py
 msgid "To get access, ask a site admin."
-msgstr "Wenn Du Zugriff brauchst, frag einen Site-Admin."
+msgstr "Wenn Du Zugriff brauchst, frag einen Website-Admin."
 
 # agent-translated
 #: core/views/errors.py
 msgid "To get access, ask a site admin to make your account a region admin."
-msgstr "Wenn Du Zugriff brauchst, bitte einen Site-Admin, Dein Konto zum Region-Admin zu machen."
+msgstr ""
+"Wenn Du Zugriff brauchst, bitte einen Website-Admin, Dein Konto zum Regions-Admin zu machen."
 
 # agent-translated
 #: core/views/errors.py
@@ -17109,8 +17110,8 @@ msgid ""
 "To get access, ask an organizer of the tournament or your region admin to give your account the "
 "role it needs. Site admins can grant any role."
 msgstr ""
-"Wenn Du Zugriff brauchst, bitte das Organisationsteam des Turniers oder Deinen Region-Admin, "
-"Deinem Konto die nötige Rolle zu geben. Site-Admins können jede Rolle vergeben."
+"Wenn Du Zugriff brauchst, bitte das Organisationsteam des Turniers oder Deinen Regions-Admin, "
+"Deinem Konto die nötige Rolle zu geben. Website-Admins können jede Rolle vergeben."
 
 # agent-translated
 #: core/views/errors.py
@@ -28807,11 +28808,6 @@ msgstr "Spiele"
 
 # agent-translated
 #: soccer/catigoal/presenter.py
-msgid "Events"
-msgstr "Kalendereinträge"
-
-# agent-translated
-#: soccer/catigoal/presenter.py
 msgid "%(n)s league (%(names)s)"
 msgid_plural "%(n)s leagues (%(names)s)"
 msgstr[0] "%(n)s Liga (%(names)s)"
@@ -30245,9 +30241,9 @@ msgid "team rest"
 msgstr "zu kurze Pause für ein Team"
 
 # agent-translated
-#: soccer/schedule/changes.py
-msgid "team event"
-msgstr "Termin eines Teams"
+#: soccer/schedule/changes.py templates/calendar/_component.html
+msgid "calendar item"
+msgstr "Kalendereintrag"
 
 # agent-translated
 #: soccer/schedule/changes.py
@@ -35413,11 +35409,6 @@ msgstr "Spiel"
 #: templates/calendar/_component.html
 msgid "run"
 msgstr "Lauf"
-
-# agent-translated
-#: templates/calendar/_component.html
-msgid "calendar item"
-msgstr "Kalendereintrag"
 
 # agent-translated
 #: templates/calendar/_component.html

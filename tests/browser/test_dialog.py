@@ -281,7 +281,9 @@ def test_ck_dialog_23_25_a_data_confirm_form_and_a_category_delete_ask_and_publi
         assert page.evaluate("rcj.dialog.current.node === document.querySelector('.rcj-dialog')")
         assert dialog.evaluate("node => node.matches(':modal')")
         expect(page.locator("#publish-prompt")).to_be_hidden()  # the no-JavaScript question
-        expect(dialog.locator('[data-rcj="title"]')).to_have_text("Publish this one too?")
+        expect(dialog.locator('[data-rcj="title"]')).to_have_text(
+            "Publish these too?" if count > 1 else "Publish this one too?"
+        )
         expect(dialog.locator('[data-rcj="body"]')).to_have_text(
             "Everything else in this round is published. "
             + ("Publish this one too?" if count == 1 else f"Publish these {count} too?")

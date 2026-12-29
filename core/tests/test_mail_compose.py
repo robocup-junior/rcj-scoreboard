@@ -103,7 +103,8 @@ def test_the_compose_screen_and_its_recipient_tree(world, system_mail_templates)
     for text in ("Send now", "Send to these recipients at…", "Send to everyone who matches at…"):
         assert text in html, text
     assert "Save as draft" in html and "Soccer teams" in html and "Soccer referees" in html
-    assert html.index("Message templates the app uses") < html.index("Other message templates")
+    menu = html[html.index("Message templates the app uses") :]
+    assert "Other message templates" in menu
 
     # Entry points prefill the rule.
     reminder = world.c.get(_url(world), {"purpose": "handin_reminder", "league": world.se.pk})

@@ -83,6 +83,16 @@ class LanguageMiddleware:
             activate(request)
 
 
+def _way_back(request) -> str:
+    """This page's address, to open it again in another language. "" for a page that answers a
+    POST under an address that shows nothing by itself."""
+    if request.method not in ("GET", "HEAD"):
+        view = getattr(request.resolver_match and request.resolver_match.func, "view_class", None)
+        if view is None or not hasattr(view, "get") or "get" not in view.http_method_names:
+            return ""
+    return request.get_full_path()
+
+
 def languages(request):
     """Context processor: the language menu."""
     if not getattr(request, "translated_page", False):
@@ -90,5 +100,6 @@ def languages(request):
     current = translation.get_language()
     return {
         "language_menu": options(),
+        "language_next": _way_back(request),
         "language_script": "" if current == ENGLISH else catalogs.script_version(current),
     }
