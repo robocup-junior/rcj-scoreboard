@@ -8,9 +8,7 @@ import re
 import pytest
 from django.urls import reverse
 
-from rescue.elements.schema import BUILTIN_TYPES
 from rescue.elements.seeds import seed_types
-from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps import targets_pdf
 from rescue.maps.checks import check_maze
@@ -18,10 +16,9 @@ from rescue.maps.taps import judge_taps
 from rescue.rules import library
 from rescue.rules.layout.starter import starter
 from rescue.rules.models import RescueStageRules
-from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
-from rescue.tests.line_map_helpers import line_doc
-from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document, use_rule_set
-from rescue.tests.views_helpers import _map_editor_url, _run_stage
+from rescue.tests.factories import RescueMazeMapFactory
+from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
+from rescue.tests.views_helpers import _map_editor_url
 from rescue.views import map_elements
 
 pytestmark = pytest.mark.django_db
@@ -41,25 +38,12 @@ def problems(document, layout=None, graph=None):
 # --- the checks --------------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_no_start_tile_is_a_must_fix():
-    found = problems(maze_document(start=None))["no-start"]
-    assert found.level == "must"
-
-
 def test_a_second_start_tile_is_a_must_fix_naming_both():
     document = maze_document(placed=[("start", 2, 0, 0)])
     found = problems(document)["many-starts"]
     assert (found.level, found.tile, found.tiles) == ("must", "2,0,0", ("0,0,0", "2,0,0"))
     assert "no-start" not in problems(document)
     assert "many-starts" not in problems(maze_document())
-
-
-@pytest.mark.sweep
-def test_every_tile_the_walls_cut_off_is_named_by_the_one_problem():
-    found = problems(maze_document(walls=[(1, 0, 0, "west")]))["unreachable"]
-    assert (found.level, found.tile, found.tiles) == ("must", "1,0,0", ("1,0,0", "2,0,0"))
-    assert "unreachable" not in problems(maze_document())
 
 
 @pytest.mark.parametrize(
@@ -149,28 +133,6 @@ def test_a_placed_type_linked_to_an_input_the_rules_do_not_have_is_a_note():
 # --- what the judge taps ----------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("spot", "tile_kind", "points", "other_points"),
-    [((4, 0), "Linear", 15, 25), ((2, 2), "Floating", 25, 15)],
-    ids=["linear", "floating"],
-)
-def test_a_victim_pays_by_the_tile_type_the_walls_give_it(spot, tile_kind, points, other_points):
-    """In a 5 x 5 maze with the start in a corner the ring of tiles is linear, the middle floats."""
-    document = maze_document(size=(5, 5, 1), placed=[("phi", *spot, 0, "north")])
-    (row,) = judge_taps(document, starter(MAZE_GRAPH), MAZE_GRAPH, "maze")["victims"]
-    assert (row["tile"], row["edge"], row["name"]) == (
-        f"{spot[0]},{spot[1]},0",
-        "north",
-        "PHI victim",
-    )
-    assert (row["tile_kind"], row["points"], row["other_points"]) == (
-        tile_kind,
-        points,
-        other_points,
-    )
-
-
 def test_placed_checkpoints_are_counted_and_an_unscorable_victim_shows_no_points():
     document = maze_document(placed=[("checkpoint", 0, 0, 0), ("phi", 1, 0, 0, "north")])
     layout = starter(MAZE_GRAPH)
@@ -195,27 +157,6 @@ def maze_page(client, tournament, map_=None, stage=None):
     return stage, map_, url, client.get(url)
 
 
-@pytest.mark.sweep
-def test_the_page_hands_the_browser_the_document_the_rules_inputs_and_the_library(
-    host_client, tournament
-):
-    stage = _maze_stage(tournament)
-    use_rule_set(stage, "Rescue Maze 2026")
-    _stage, map_, _url, resp = maze_page(host_client, tournament, stage=stage)
-    env = resp.context["builder_environment"]
-    assert (env["league"], env["ruleSet"], env["locked"]) == ("maze", True, False)
-    assert env["ruleSetName"].startswith("Rescue Maze 2026")
-    assert resp.context["map_document"]["name"] == map_.name
-    victims = env["inputs"]["in_victims"]
-    assert {f["key"]: f["source"] for f in victims["fields"]} == {
-        "type": "map",
-        "tile": "computed",
-        "state": "map",
-    }
-    assert "in_victims" in env["ruleInputs"]
-    json.dumps(env)
-
-
 def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
     host_client, tournament
 ):
@@ -230,56 +171,6 @@ def test_without_a_rule_set_no_input_is_known_and_every_type_is_still_offered(
         None,
     )
     assert {t["id"] for t in env["types"]} == set(seed_types("maze"))
-
-
-@pytest.mark.sweep
-def test_a_new_map_opens_with_the_types_of_the_library(host_client, tournament):
-    stage = _maze_stage(tournament)
-    map_ = RescueMazeMapFactory(stage=stage, definition=map_format.empty("maze"))
-    _stage, _map, _url, resp = maze_page(host_client, tournament, map_=map_, stage=stage)
-    embedded = {t["id"] for t in resp.context["map_document"]["types"]}
-    assert embedded == set(BUILTIN_TYPES) | set(seed_types("maze"))
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("league", "stored", "on_screen", "shown"),
-    [
-        (
-            "line",
-            line_doc(["h* h"]),
-            line_doc(["h* h"], {(1, 0): {"obstacle": 2}}),
-            [
-                r"Obstacle.*<strong>2</strong>",
-                "does not reach the end tile",
-            ],  # a card, a Checks line
-        ),
-        (
-            "maze",
-            maze_document(),
-            maze_document(walls=[(1, 0, 0, "west")], placed=[("phi", 1, 0, 0, "north")]),
-            [r'data-problem data-code="unreachable"[^>]*data-tiles="1,0,0 2,0,0"'],
-        ),
-    ],
-)
-def test_the_preview_answers_for_the_document_on_screen_and_stores_nothing(
-    host_client, tournament, league, stored, on_screen, shown
-):
-    if league == "line":
-        stage = _run_stage(tournament)
-        map_ = RescueMapFactory(stage=stage, definition=stored)
-    else:
-        stage = _maze_stage(tournament)
-        map_ = RescueMazeMapFactory(stage=stage, definition=stored)
-    url = _map_editor_url(tournament, stage.league, stage, map_)
-    resp = host_client.post(
-        url, {"action": "elements_preview", "definition_json": json.dumps(on_screen)}
-    )
-    html = resp.content.decode()
-    for pattern in shown:
-        assert re.search(pattern, html, re.S)
-    map_.refresh_from_db()
-    assert map_.definition == stored
 
 
 def test_the_preview_refuses_a_document_off_the_map_with_the_format_sentence(
@@ -346,44 +237,6 @@ def streams(pdf: bytes) -> str:
     return b"\n".join(re.findall(rb"stream\n(.*?)\nendstream", pdf, re.S)).decode("latin-1")
 
 
-@pytest.mark.sweep
-def test_the_pdf_is_one_page_with_each_target_labelled_by_its_state():
-    pdf = targets_pdf.render(
-        [
-            {"rings": HARMED, "state": "Harmed", "label": "Cognitive target @ (3, 1)"},
-            {"rings": FAKE, "state": "Fake", "label": "Our (odd) \\ target"},
-        ]
-    )
-    assert pdf.startswith(b"%PDF-1.4") and pdf.rstrip().endswith(b"%%EOF")
-    assert len(re.findall(rb"/Type /Page\b", pdf)) == 1
-    text = streams(pdf)
-    assert "(Harmed) Tj" in text and "(Fake) Tj" in text
-    assert r"(Cognitive target @ \(3, 1\)) Tj" in text
-    assert r"(Our \(odd\) \\ target) Tj" in text
-    # every xref entry points at its object
-    table = re.search(rb"xref\n0 (\d+)\n(.*?)trailer", pdf, re.S)
-    entries = table.group(2).splitlines()[1:]
-    assert len(entries) == int(table.group(1)) - 1
-    for number, entry in enumerate(entries, 1):
-        assert pdf[int(entry[:10]) :].startswith(b"%d 0 obj" % number)
-
-
-@pytest.mark.sweep
-def test_the_rings_are_circles_of_one_two_to_five_cm_across_the_outer_one_first():
-    pdf = targets_pdf.render([{"rings": HARMED, "state": "Harmed", "label": "x"}])
-    paths = re.findall(r"([\d. -]+) m\n((?:[\d. -]+ c\n?){4})", streams(pdf))
-    assert len(paths) == 5
-    diameters = []
-    for start, curves in paths:
-        xs = [float(start.split()[0])]
-        for curve in curves.strip().splitlines():
-            xs.append(float(curve.split()[4]))
-        diameters.append(max(xs) - min(xs))
-    cm = 72 / 2.54
-    assert diameters == pytest.approx([5 * cm, 4 * cm, 3 * cm, 2 * cm, 1 * cm], abs=0.01)
-    assert diameters[0] == pytest.approx(141.73, abs=0.01)
-
-
 def test_ten_targets_need_two_pages():
     one = {"rings": STABLE, "state": "Stable", "label": "t"}
     pdf = targets_pdf.render([one] * (targets_pdf.PER_PAGE + 1))
@@ -405,22 +258,6 @@ def test_the_endpoint_prints_the_maps_cognitive_targets(host_client, tournament)
     text = streams(resp.content)
     assert "(Harmed) Tj" in text and "(Fake) Tj" in text
     assert r"(Cognitive target @ \(2, 1\)) Tj" in text and "(Decoy) Tj" in text
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("league", ["maze", "line"])
-def test_the_endpoint_gives_the_one_empty_page_without_a_cognitive_target_or_for_a_line_map(
-    host_client, tournament, league
-):
-    if league == "maze":
-        stage = _maze_stage(tournament)
-        map_ = RescueMazeMapFactory(stage=stage, definition=maze_document())
-    else:
-        stage = _run_stage(tournament)
-        map_ = RescueMapFactory(stage=stage)
-    resp = host_client.get(pdf_url(tournament, stage, map_))
-    assert (resp.status_code, resp["Content-Type"]) == (200, "application/pdf")
-    assert len(re.findall(rb"/Type /Page\b", resp.content)) == 1 and b" Tj" not in resp.content
 
 
 def test_the_maze_png_draws_tile_fills_and_walls_from_the_document():

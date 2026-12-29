@@ -278,7 +278,7 @@ def test_sport_routes_with_another_leagues_abbreviation(kind, public, settings, 
     ["soccer:robot_module_register", "soccer:robot_module_attach"],
 )
 def test_valid_inspection_posts_cannot_address_a_team_in_another_league(name, settings, tmp_path):
-    from soccer.module_forms import ModuleForm
+    from soccer.forms import ModuleForm
 
     settings.MEDIA_ROOT = tmp_path
     world = build_world(True)

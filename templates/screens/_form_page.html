@@ -14,7 +14,6 @@
 {% block topbar_crumbs_extra %}{% if page_crumb %}<span class="sep">/</span><span class="cur">{{ page_crumb }}</span>{% endif %}{% endblock %}
 
 {% block tournament_content %}
-<link rel="stylesheet" href="{% static 'css/tournament_settings.css' %}">
 <div class="screen-form{% block form_layout %}{% endblock %}">
   <form method="post" id="screen-form" novalidate>
     {% csrf_token %}{{ form.token }}

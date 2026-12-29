@@ -24,9 +24,9 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.activity.audit import log_change
-from core.archive_views import TournamentLockedPostMixin
 from core.mail.models import Mailing, OutboundEmail
 from core.mail.views import _MailScopeMixin
+from core.mixins import TournamentLockedPostMixin
 from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
 from core.notifications.audience import audience

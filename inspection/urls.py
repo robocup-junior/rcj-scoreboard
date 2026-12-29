@@ -2,7 +2,7 @@
 
 from django.urls import include, path
 
-from inspection import checklist_views, hub, setup_views, site_views, team_views
+from inspection import checklist_views, hub, photo_views, setup_views, site_views, team_views
 
 #: The hub and its tabs, mounted under ``/t/<slug:slug>/`` for every sport (``?sport=``).
 tournament_urls = [
@@ -28,17 +28,17 @@ tournament_urls = [
     ),
     path(
         "inspection/teams/<int:team_pk>/photos/",
-        team_views.PhotoUploadView.as_view(),
+        photo_views.PhotoUploadView.as_view(),
         name="photo_upload",
     ),
     path(
         "inspection/teams/<int:team_pk>/photos/<int:photo_pk>/image/",
-        team_views.PhotoServeView.as_view(),
+        photo_views.PhotoServeView.as_view(),
         name="photo_image",
     ),
     path(
         "inspection/teams/<int:team_pk>/photos/<int:photo_pk>/delete/",
-        team_views.PhotoDeleteView.as_view(),
+        photo_views.PhotoDeleteView.as_view(),
         name="photo_delete",
     ),
 ]

@@ -35,15 +35,7 @@
   // Every row is built from DOM nodes: text goes in with textContent and values with .value or
   // setAttribute, never through innerHTML, so a cell key, a type name or a number saved in the log
   // is never read as markup. el(tag, attrs, ...children): a child is a node or text.
-  function el(tag, attrs, ...children) {
-    const node = document.createElement(tag);
-    for (const [name, value] of Object.entries(attrs || {})) {
-      if (value === false || value === null || value === undefined) continue;
-      node.setAttribute(name, value === true ? "" : String(value));
-    }
-    node.append(...children);
-    return node;
-  }
+  const el = window.rcj.el;
   // A saved count as a whole number of at least 0 (the log is judge input).
   const count = (value) => Math.max(0, parseInt(value, 10) || 0);
 

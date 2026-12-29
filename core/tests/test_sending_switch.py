@@ -22,7 +22,6 @@ from core.activity.audit import site_entries
 from core.mail.models import TEST_MODE_REASON, Mailing
 from core.models import NotifierStatus, OutboundEmail, SiteSettings
 from core.notifications import outbox, sending_views
-from core.sending_switch import sends_mail
 from core.tests.factories import OutboundEmailFactory, TournamentFactory
 from core.tests.test_mailing import scheduled
 from tests.helpers import make_caller
@@ -134,18 +133,18 @@ def test_run_now_says_when_the_scheduler_itself_ran_and_sends_what_is_due(
 def test_a_site_admin_switches_sending_in_django_admin_and_each_change_is_logged(
     admin_client, admin_user
 ):
-    assert not sends_mail()
+    assert not SiteSettings.sends_mail()
 
     admin_client.post(reverse("admin:core_sitesettings_add"), {"mail_sending_enabled": "on"})
 
-    assert sends_mail()
+    assert SiteSettings.sends_mail()
     (entry,) = site_entries().filter(content_type__model="sitesettings")
     assert entry.actor == admin_user
     assert entry.changes_dict["mail_sending_enabled"][1] == "True"
 
     admin_client.post(reverse("admin:core_sitesettings_change", args=[entry.object_pk]), {})
 
-    assert not sends_mail()
+    assert not SiteSettings.sends_mail()
     latest = site_entries().filter(content_type__model="sitesettings").first()
     assert latest.action == LogEntry.Action.UPDATE
     assert latest.changes_dict["mail_sending_enabled"] == ["True", "False"]
@@ -164,7 +163,7 @@ def test_the_previous_release_still_saves_site_settings_without_the_switch_colum
         )
 
     assert SiteSettings.objects.get().mail_sending_enabled is False
-    assert not sends_mail()
+    assert not SiteSettings.sends_mail()
 
 
 def test_run_now_runs_both_commands_and_one_failing_does_not_stop_the_other(

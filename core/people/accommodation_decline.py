@@ -4,13 +4,17 @@ whoever declines edits first and may leave out (``core.views.accommodation``).""
 from core.mail.language import reader_language
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import compose, editable_text, send_now
-from core.people.accommodation import State, bed_locked, decline
+from core.people.accommodation import State, decline
+from core.people.approval_models import Side
 
 PURPOSE = MailTemplate.Purpose.BED_DECLINED
 
 
 def can_decline(request, side) -> bool:
-    return request.state != State.DECLINED and not bed_locked(request, side)
+    """A bed the LOC confirmed for good is the LOC's alone to decline."""
+    if side != Side.LOCAL and request.state == State.CONFIRMED:
+        return False
+    return request.state != State.DECLINED
 
 
 def declined_text(request) -> tuple[str, str, str]:

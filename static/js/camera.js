@@ -27,12 +27,7 @@
     return reason() === "";
   }
 
-  function el(tag, className, text) {
-    var node = document.createElement(tag);
-    node.className = className || "";
-    if (text) node.textContent = text;
-    return node;
-  }
+  var el = window.rcj.el;
 
   function button(label, onClick, className) {
     var b = el("button", className || "btn btn-outline-secondary", label);
