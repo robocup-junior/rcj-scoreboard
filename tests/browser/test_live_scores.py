@@ -74,6 +74,7 @@ def _connected(page, feed, count=1):
 def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     page, feed, public_tournament, league, stage
 ):
+    """What the page's script does by itself. Slow: it reconnects, once after up to 3 s."""
     match = MatchFactory(
         stage=stage,
         field=FieldFactory(tournament=public_tournament),
@@ -132,6 +133,7 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
 
 
 def test_without_a_websocket_the_page_asks(page, public_tournament, league, stage):
+    """Only the script fills in the score. Slow: it loads a page."""
     match = MatchFactory(
         stage=stage,
         field=FieldFactory(tournament=public_tournament),
@@ -146,6 +148,7 @@ def test_without_a_websocket_the_page_asks(page, public_tournament, league, stag
 def test_a_long_name_makes_room_for_the_score_on_a_venue_screen(
     page, feed, public_tournament, league, stage
 ):
+    """Whether a line fits is layout. Slow: it loads a page."""
     t = public_tournament
     long = "The Extraordinarily Long Named Robot Team From Far Away"
     match = MatchFactory(
