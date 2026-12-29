@@ -7,7 +7,7 @@ Row ids are stable: a stretch is ``cp:<n>`` (the n-th checkpoint) or ``last``; a
 ``<type or input>@x,y,z#<n>`` (the tile's n-th direction the route drives over it: a hazard scores
 once per direction); a Maze placement is the element's own id (``<type>@x,y,z#<wall>``). Nothing here
 names a victim marker: what a placement gives its row comes from the ``link`` values of its type, the
-attributes of the placement and the rings it holds.
+attributes of the placement and the option it has.
 """
 
 from __future__ import annotations

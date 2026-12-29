@@ -252,6 +252,24 @@ def test_the_reverse_gives_the_old_types_and_placements_back():
 
 
 @pytest.mark.django_db(transaction=False)
+def test_a_placement_of_an_any_victim_type_keeps_its_victim_type_both_ways():
+    migration = importlib.import_module("rescue.migrations.0011_element_type_options")
+    any_type = {**old_type("smiley"), "link": {"input": "in_victims", "values": {}}}
+    elements = [
+        {"id": f"v{n}", "type": "smiley", "attrs": {"type": t, "state": "harmed"}}
+        for n, t in enumerate(("smiley", "cognitive", "smiley"))
+    ]
+    converted = migration.convert_map({"types": [any_type], "elements": elements}, {})
+    new = validate_type(converted["types"][0])
+    given = {o["id"]: o["values"] for o in new["options"]}
+    assert [given[e["option"]] for e in converted["elements"]] == [
+        {"state": "harmed", "type": e["attrs"]["type"]} for e in elements
+    ]
+    back = migration.restore_map(converted, {})
+    assert [e["attrs"] for e in back["elements"]] == [e["attrs"] for e in elements]
+
+
+@pytest.mark.django_db(transaction=False)
 def test_the_reverse_draws_rings_that_give_what_an_edited_option_gave():
     migration = importlib.import_module("rescue.migrations.0011_element_type_options")
     new = migration.convert_type(old_type("cognitive"))

@@ -124,6 +124,11 @@ def test_the_options_of_a_victim_type_are_a_table_with_an_icon_each(page, contex
     pick(page.locator("[data-element-form] [data-picklist]").nth(1), "Victims")
     rows = page.locator("[data-option-row]")
     expect(rows).to_have_count(2)  # one for each victim state of the rules
+    # stage: another input does not take the victims' rows along
+    pick(page.locator("[data-element-form] [data-picklist]").nth(1), "Blue tiles")
+    expect(rows).to_have_count(0)
+    pick(page.locator("[data-element-form] [data-picklist]").nth(1), "Victims")
+    expect(rows).to_have_count(2)
     # stage: a row is added, named, given an uploaded icon and moved to the top
     page.get_by_role("button", name="Add an option").click()
     expect(page.locator(":focus")).to_have_attribute("aria-label", "Name of option 3")

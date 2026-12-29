@@ -11,6 +11,7 @@ from contextlib import suppress
 
 from core.rule_graph import model as graph_model
 from core.rule_graph.evaluate import NodeError, evaluate
+from rescue.elements import options as element_options
 from rescue.judge.rows import line_stretches, maze_victims
 from rescue.maps import elements
 from rescue.maps import model as map_model
@@ -27,7 +28,9 @@ def _count(doc: dict, input_id: str, league: str) -> int:
     placed tiles' designs too)."""
     matched = map_model.elements_for(doc, input_id)
     if league != elements.LINE:
-        return len(matched)
+        types = map_model.types(doc)
+        options = (element_options.option_of(types[e["type"]], e) for e in matched)
+        return sum(not (o and o["none"]) for o in options)
     placed = sum(map_model.count_of(e) for e in matched)
     designs = doc["tile_set"]["designs"]
     return placed + sum(

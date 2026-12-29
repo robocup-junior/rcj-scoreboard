@@ -173,6 +173,32 @@ def _picked(old: dict, options: list[dict], attrs: dict) -> str:
     return next((o["id"] for o in options if not o["values"] and not o["none"]), ids[0])
 
 
+def _own_values(old: dict, attrs: dict) -> dict:
+    """What a placement said that only an option can give now: its attributes that are no field of
+    its type (a type of "Any" victim type left the victim type to the placement)."""
+    fixed = (old.get("link") or {}).get("values") or {}
+    skip = {f["key"] for f in old.get("fields", [])} | set(fixed) | {"state", "name"}
+    return {k: v for k, v in attrs.items() if k not in skip and isinstance(v, str)}
+
+
+def _giving(options: list[dict], picked: str, own: dict) -> str:
+    """The id of an option that gives what ``picked`` gives and ``own``, added when none does."""
+    option = next(o for o in options if o["id"] == picked)
+    if not own or option["none"]:
+        return picked
+    values = dict(sorted({**option["values"], **own}.items()))
+    if (option["icon"] or {}).get("kind") == "rings":
+        option["values"] = values  # one option per ring total: it cannot be doubled
+        return picked
+    label = ", ".join(own[k] for k in sorted(own))
+    wanted = {**option, "name": f"{option['name']} ({label})", "values": values}
+    for other in options:
+        if (other["name"], other["values"]) == (wanted["name"], values):
+            return other["id"]
+    options.append({**wanted, "id": _id(f"{picked}-{label}")})
+    return _told_apart(options)[-1]["id"]
+
+
 def listed_states(definition) -> set:
     """The keys of the "state" choice field of a rule graph's victims list."""
     try:
@@ -210,7 +236,7 @@ def convert_map(definition, hashes: dict[str, str], listed: set = frozenset()):
         old, new = converted.get(element.get("type"), (None, {}))
         if options := new.get("options"):
             attrs = dict(element.get("attrs") or {})
-            option = _picked(old, options, attrs)
+            option = _giving(options, _picked(old, options, attrs), _own_values(old, attrs))
             attrs.pop("state", None)
             element = {**element, "attrs": attrs, "option": option}
             element.pop("reset", None)
@@ -306,10 +332,12 @@ def restore_type(doc: dict) -> dict:
         out["fields"] = [
             {**f, "decides": "state"} if f["kind"] == "rings" else f for f in doc.get("fields", [])
         ]
-    elif link and len(options) == 1:  # the state the type fixed
-        (only,) = options
-        state = only["values"].get("state") or (only["id"] == "unharmed" and "unharmed")
-        if state:
+    elif link:
+        states = {
+            o["values"].get("state") or (o["id"].split("-")[0] == "unharmed" and "unharmed")
+            for o in options
+        }
+        if len(states) == 1 and (state := states.pop()):  # the state the type fixed
             out["link"] = {**link, "values": {**link["values"], "state": state}}
     return out
 

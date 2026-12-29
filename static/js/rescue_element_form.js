@@ -392,8 +392,15 @@
     }
     draw();
   }
+  var linked = chosen("link_input");
+  var kept = {}; // input id -> its rows, so switching back finds them
   form.addEventListener("change", function (e) {
-    if (e.target.name === "link_input") start();
+    if (e.target.name === "link_input") {
+      kept[linked] = rows;
+      linked = e.target.value;
+      rows = kept[linked] || [];
+      start();
+    }
     else if (/^icon/.test(e.target.name)) draw(); // the rows that show the type's icon
   });
   start();
