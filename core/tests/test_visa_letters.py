@@ -437,7 +437,7 @@ def test_a_letter_outlives_the_archive_and_its_application(
     for reader, status in ((user, 404), (committee, 404), (host, 200)):
         response = signed_in(reader).get(url)
         assert response.status_code == status
-        response.close()
+        assert status == 404 or b"".join(response.streaming_content) == PDF
     assert visa_letters.letter_of(applied_again) is None
 
     # Whatever the setting says now, the organizers find it, and only they remove it.
