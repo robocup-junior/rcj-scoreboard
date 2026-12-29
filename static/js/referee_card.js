@@ -35,4 +35,15 @@
   }
 
   update();
+
+  // "Want to referee" implies "Can referee": ticking under Want ticks under Can at once.
+  document.addEventListener("change", function (event) {
+    var wanted = event.target;
+    if (!wanted.matches || !wanted.matches('input[type="checkbox"][name="wanted_leagues"]') || !wanted.checked) return;
+    var can = document.querySelector('input[type="checkbox"][name="leagues"][value="' + CSS.escape(wanted.value) + '"]');
+    if (can && !can.checked) {
+      can.checked = true;
+      can.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
 })();

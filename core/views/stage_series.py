@@ -17,9 +17,9 @@ from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.forms.stage import STAGE_NAME_HELP
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.models import League
 from core.roles import Cap, Sport
 from core.web.widgets import league_label
@@ -189,22 +189,19 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             leagues = [lg for lg in leagues if lg.abbrev == selected]
         errors: dict[str, str] = {}
         summary = []
-        try:
-            with transaction.atomic():
-                lock_tournament(self.tournament.pk)
-                for league in leagues:
-                    rows = posted[league.abbrev]
-                    if not rows:
-                        continue
-                    try:
-                        with transaction.atomic():
-                            result = series.apply_series(league, rows, actor=request.user)
-                    except series.SeriesError as exc:
-                        errors[league.abbrev] = str(exc)
-                        continue
-                    summary.append((league, result))
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            lock_tournament(self.tournament.pk)
+            for league in leagues:
+                rows = posted[league.abbrev]
+                if not rows:
+                    continue
+                try:
+                    with transaction.atomic():
+                        result = series.apply_series(league, rows, actor=request.user)
+                except series.SeriesError as exc:
+                    errors[league.abbrev] = str(exc)
+                    continue
+                summary.append((league, result))
         if errors:
             # Leagues without a problem are saved; the others show their problem.
             self._report(request, summary)
@@ -225,8 +222,6 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 with transaction.atomic():
                     lock_tournament(self.tournament.pk)
                     result = series.copy_series(source, target, actor=request.user)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
             except series.SeriesError as exc:
                 messages.error(request, f"{target.abbrev}: {exc}")
             else:

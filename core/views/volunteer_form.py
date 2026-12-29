@@ -19,7 +19,7 @@ from django.utils.translation import gettext as _
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.concurrency import posted_token_matches
 from core.enquiries.questions import earlier_questions
 from core.forms.availability import availability_initial
@@ -30,7 +30,7 @@ from core.forms.referee_card import card_initial
 from core.forms.retract import RetractRequestForm
 from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
-from core.mixins import LoginRequiredVisibleMixin, archived_response
+from core.mixins import LoginRequiredVisibleMixin
 from core.models import PendingToast
 from core.people.accommodation import may_ask, night_words, record_bed_request, request_of
 from core.people.applications import (
@@ -220,14 +220,11 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     def _save_draft(self, request):
         """Keep what a new applicant typed so far, as typed, to finish later. Someone whose
         application is already here has none: they send their changes."""
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                saved = not tournament.people.filter(user=request.user).exists()
-                if saved:
-                    save_draft(tournament, request.user, _draft_data(self.get_form()))
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk)
+            saved = not tournament.people.filter(user=request.user).exists()
+            if saved:
+                save_draft(tournament, request.user, _draft_data(self.get_form()))
         if saved:
             messages.success(request, _("Draft saved."))
         return redirect("tournament:volunteer_form", slug=self.tournament.slug)
@@ -424,8 +421,6 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         except Rejected as exc:
             messages.error(self.request, str(exc))
             return redirect("tournament:volunteer_form", slug=tournament.slug)
-        except TournamentArchived as exc:
-            return archived_response(self.request, exc.tournament)
         if person.status in UNDECIDED and changing:
             messages.success(self.request, _("Your changes are saved."))
             return redirect("tournament:volunteer_form", slug=tournament.slug)

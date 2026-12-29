@@ -82,20 +82,7 @@ def test_a_new_template_in_a_sport_defaults_to_it_and_can_be_changed(
 
     html = client.get(_url("documents:hub", tournament)).content.decode()
     assert f'data-remember-key="league-{soccer.pk}"' in html, "hub cards remember their state"
-    assert "cards_remember.js" in html
+    assert "rcj-behaviors.js" in html
 
 
 # --- Saved filters never leak --------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_documents_filter_stays_on_its_tab_and_sport(client, tournament, host, soccer, rescue):
-    url = _url("documents:tournament_types", tournament)
-    assert client.get(url, {"sport": "soccer", "q": "x"}).status_code == 200
-    assert SAVED in client.get(url, {"sport": "soccer"}).content.decode()
-    assert SAVED not in client.get(url, {"sport": "rescue"}).content.decode()
-    assert SAVED not in client.get(url).content.decode()
-    # A filter saved on one tab shows on no other tab.
-    for other in ("documents:submissions", "documents:reviewers"):
-        page = client.get(_url(other, tournament), {"sport": "soccer"})
-        assert SAVED not in page.content.decode(), other

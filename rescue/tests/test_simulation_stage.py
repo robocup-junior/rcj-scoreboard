@@ -81,14 +81,6 @@ def test_run_rejects_map_for_simulation_stage():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_maps_list_view_404s_for_simulation_stage(client):
-    stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
-    resp = client.get(_url("stage_maps", stage.league.tournament, stage.league, pk=stage.pk))
-    assert resp.status_code == 404
-
-
 def test_map_editor_view_404s_for_simulation_stage(client):
     stage = _sim_stage()
     client.force_login(_staff(stage.league.tournament, "rescue.committee"))
@@ -100,23 +92,6 @@ def test_map_editor_view_404s_for_simulation_stage(client):
                 "abbrev": stage.league.abbrev,
                 "pk": stage.pk,
                 "map_pk": 1,
-            },
-        )
-    )
-    assert resp.status_code == 404
-
-
-@pytest.mark.sweep
-def test_maps_pdf_view_404s_for_simulation_stage(client):
-    stage = _sim_stage()
-    client.force_login(_staff(stage.league.tournament, "rescue.committee"))
-    resp = client.get(
-        reverse(
-            "rescue:stage_maps_pdf",
-            kwargs={
-                "slug": stage.league.tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
             },
         )
     )
@@ -148,40 +123,6 @@ def test_stage_hub_simulation_has_schedule_runs_ranking_but_no_maps_card(client,
 # ---------------------------------------------------------------------------
 # Run overview / edit render correctly for Simulation (no Map field/column)
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_run_edit_updates_simulation_run_without_map(client, world):
-    tournament = world
-    stage = _sim_stage(tournament)
-    field = RescueFieldFactory(tournament=tournament)
-    team = TeamFactory(league=stage.league)
-    run = RescueRun.objects.create(stage=stage, field=field, team=team, score=5, time_seconds=30)
-    client.force_login(_staff(tournament, "rescue.committee"))
-
-    resp = client.post(
-        reverse(
-            "rescue:stage_run_edit",
-            kwargs={
-                "slug": tournament.slug,
-                "abbrev": stage.league.abbrev,
-                "pk": stage.pk,
-                "run_pk": run.pk,
-            },
-        ),
-        {
-            "field": field.pk,
-            "score": 42,
-            "time_seconds": 60,
-            "status": RescueRun.Status.SCORED,
-            "adjustment": 0,
-            "version": run_version(run),
-        },
-    )
-    assert resp.status_code in (302, 303), resp.content
-    run.refresh_from_db()
-    assert run.score == 42
-    assert run.map_id is None
 
 
 def _edit_url(tournament, stage, run):

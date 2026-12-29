@@ -28,7 +28,7 @@ from core.tests.factories import (
 from documents.tests.factories import DocumentFactory
 from inspection.status import rows
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
-from interviews.scoring import counting_scores_qs
+from interviews.status import counting_scores_qs
 from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
 from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory, report_match
 

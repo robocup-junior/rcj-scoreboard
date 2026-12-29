@@ -21,7 +21,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='enquiry',
             name='category',
-            field=models.CharField(choices=[('league', 'A league'), ('accommodation', 'Accommodation'), ('registration', 'Registration'), ('visa', 'Visa letter'), ('general', 'General')], default='general', max_length=13),
+            field=models.CharField(choices=[('league', 'A league'), ('accommodation', 'Accommodation'), ('registration', 'Registration'), ('visa', 'Visa letter'), ('general', 'Something else')], default='general', max_length=13),
         ),
         migrations.AlterField(
             model_name='enquiry',

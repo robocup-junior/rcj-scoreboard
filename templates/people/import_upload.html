@@ -1,15 +1,6 @@
 {% extends "crud/form.html" %}
 
-{% block form_fields %}
-{% if file_errors %}
-  <div class="alert alert-danger" role="alert">
-    <ul class="mb-0">
-      {% for err in file_errors %}<li>{{ err }}</li>{% endfor %}
-    </ul>
-  </div>
-{% endif %}
-{{ block.super }}
-{% endblock %}
+{% block error_summary %}{% include "_error_summary.html" with summary_errors=file_errors %}{% endblock %}
 
 {% block form_after %}
 <div class="card mt-4">

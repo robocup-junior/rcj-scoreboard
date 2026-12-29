@@ -197,7 +197,3 @@ class ContactRedirectView(PublicOrMemberMixin, _ToContactPage):
 
 class VolunteerAskRedirectView(OwnRecordVisibleMixin, _ToContactPage):
     """``/t/<slug>/volunteer/ask/``: where volunteers asked before the one contact page."""
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
