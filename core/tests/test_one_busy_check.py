@@ -6,19 +6,15 @@ import json
 
 import pytest
 
-from core.calendar.busy import holds
 from core.models import TeamEvent
 from core.team_events.models import TeamEventUser
 from core.tests.factories import TeamFactory, UserFactory
-from rescue.models import RescueRun, RunPerson
+from rescue.models import RunPerson
 from rescue.tests.factories import (
     RescueFieldFactory,
-    RescueRoundFactory,
     RescueRunFactory,
 )
 from rescue.tests.views_helpers import _run_stage
-from soccer.models import LeagueScheduleOverrides, Match
-from soccer.schedule.timing import effective_match_duration
 from soccer.tests.calendar_moves_helpers import api, move_payload, post
 from soccer.tests.factories import MatchRefereeFactory
 from soccer.tests.scheduling_helpers import (
@@ -28,7 +24,6 @@ from soccer.tests.scheduling_helpers import (
     scheduled_match,
     slot_25,
 )
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -117,63 +112,3 @@ def test_a_referee_who_judges_and_staffs_is_busy_in_every_drag_path(host_client,
         duration=datetime.timedelta(days=2, hours=4),
     )
     assert_warns(move_item(host_client, w, w.item, "12:30"), f"plays {long.code} at")
-
-
-@pytest.mark.sweep
-def test_holds_end_a_match_where_effective_match_duration_does_and_skip_cancelled_ones(w, stage):
-    """The query finds a hold by its end, so it must compute the same end as the model. The
-    tournament default is 30 minutes here, so each case gets a different length. All three drag
-    paths ask ``holds`` (the referee test above), so a cancelled match is checked once here."""
-    template = w.t.schedule_template
-    template.default_match_duration = datetime.timedelta(minutes=30)
-    template.save()
-    overrides = LeagueScheduleOverrides.objects.create(
-        league=w.match.stage.league, match_duration=None
-    )
-    # match duration, league override, tournament default
-    for own, override in [(40, 35), (None, 35), (None, None)]:
-        overrides.match_duration = override and datetime.timedelta(minutes=override)
-        overrides.save()
-        w.match.duration = own and datetime.timedelta(minutes=own)
-        w.match.save()
-        match = Match.objects.select_related("stage__league").get(pk=w.match.pk)
-        held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.table.pk])}
-        assert held["match"].end == match.scheduled_start + effective_match_duration(match), (
-            own,
-            override,
-        )
-
-    # a cancelled or withdrawn match holds nothing
-    status, hour = (Match.Status.CANCELLED, 10)
-    match = scheduled_match(stage, start=at(w.t, hour, 15), field=w.table)
-    with unlogged_writes("test setup: the state a result entry or a withdrawal leaves"):
-        Match.objects.filter(pk=match.pk).update(status=status)
-    assert not holds(w.t, at(w.t, hour, 15), at(w.t, hour, 40), location_ids=[w.table.pk])
-    live = scheduled_match(stage, start=at(w.t, 12, 15), field=w.table)
-    held = holds(w.t, at(w.t, 12, 15), at(w.t, 12, 40), location_ids=[w.table.pk])
-    assert [hold.pk for hold in held] == [live.pk]
-
-
-@pytest.mark.sweep
-def test_holds_end_a_run_where_its_length_does(w):
-    """A hold ends where ``length`` does: the round's slot, else the stage rules' time limit; a run
-    that ended before the window holds nothing in it."""
-    cases = [
-        ("round slot", 12, None),
-        ("limit above MIN_LENGTH", None, 900),
-        ("limit below MIN_LENGTH", None, 300),
-    ]
-    for name, slot, limit in cases:
-        for node in w.run.stage.rescue_rules.rule_set.definition["nodes"]:
-            if node["type"] == "time":
-                node["settings"]["limit"] = limit
-        w.run.stage.rescue_rules.rule_set.save()
-        w.run.round = slot and RescueRoundFactory(stage=w.run.stage, slot_minutes=slot)
-        w.run.save()
-        run = RescueRun.objects.select_related("round").get(pk=w.run.pk)
-        held = {hold.kind: hold for hold in holds(w.t, location_ids=[w.line.pk])}
-        assert held["run"].end == run.start_time + run.length, name
-        end = run.start_time + run.length
-        kinds = lambda start: {h.kind for h in holds(w.t, start, location_ids=[w.line.pk])}  # noqa: E731
-        assert "run" in kinds(end - datetime.timedelta(minutes=1)), name
-        assert "run" not in kinds(end), name

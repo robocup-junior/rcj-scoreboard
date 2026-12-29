@@ -18,6 +18,7 @@ from core.concurrency import FORM_STALE, posted_token_matches
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League
 from core.roles import Cap
+from core.web.nav import safe_next_url
 from soccer.results.award_ranking import override_token
 
 #: The largest value a ranking point setting may take (a typo guard, far above any real use).
@@ -38,8 +39,7 @@ class AwardOverrideView(CapabilityRequiredMixin, LeagueScopedMixin, View):
     back_url_name = "soccer:ranking_overall"
 
     def _back(self):
-        nxt = self.request.POST.get("next", "")
-        if nxt.startswith("/") and not nxt.startswith("//"):
+        if nxt := safe_next_url(self.request):
             return redirect(nxt)
         return redirect(self.back_url_name, slug=self.tournament.slug)
 

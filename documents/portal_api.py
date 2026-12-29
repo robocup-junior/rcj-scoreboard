@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.views.generic import View
 
 from core.archive import locks_tournament
+from core.mixins import TournamentScopedMixin
 from core.roles import Cap
 from documents.file_serving import serve_file
 from documents.forms import AnswerImageUploadForm
@@ -163,7 +164,11 @@ class AnswerFileRemoveView(_DraftEndpoint):
         data = self.json_body(request)
         question_id = data.get("question_id") if data else None
         file_id = data.get("file_id") if data else None
-        if not isinstance(question_id, str) or not isinstance(file_id, int):
+        if (
+            not isinstance(question_id, str)
+            or isinstance(file_id, bool)
+            or not isinstance(file_id, int)
+        ):
             return _error("Send the question_id and the file_id.")
         try:
             revision = remove_answer_file(self.submission, question_id, file_id)
@@ -257,3 +262,23 @@ class AnswerImageUploadView(_DraftEndpoint):
             kwargs={"slug": self.tournament.slug, "key": image.access_key},
         )
         return JsonResponse({"url": url})
+
+
+class AnswerImageView(TournamentScopedMixin, View):
+    """Serve one inline answer image by its unguessable ``access_key``."""
+
+    def get(self, request, *args, **kwargs):
+        from django.http import FileResponse, Http404
+        from django.shortcuts import get_object_or_404
+
+        image = get_object_or_404(
+            SubmissionImage,
+            access_key=kwargs["key"],
+            submission__team__league__tournament=self.tournament,
+        )
+        try:
+            response = FileResponse(image.file.open("rb"))
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
+        except FileNotFoundError as exc:
+            raise Http404("Answer image is missing from storage.") from exc

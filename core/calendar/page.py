@@ -22,8 +22,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.calendar import feed as calendar_feed
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.calendar.filters import HIDE
+from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.fields import types as field_types
 from core.models import OTHER_TABLE_TYPE, Field, FieldType
 from core.numbering import natural_name_key

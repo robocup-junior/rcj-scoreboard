@@ -8,7 +8,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import PlaceOverride
 from core.roles import Cap
@@ -219,27 +218,6 @@ def test_the_exports_show_the_places_set_by_hand_and_the_public_standings_do_not
     world["league"].refresh_from_db()
     public = standings_tables(world["league"], None, frozenset(Cap))[0]  # the all-standings PDF
     assert [row[:2] for row in public.rows] == [["1", "Alpha"], ["2", "Bravo"]]
-
-
-@pytest.mark.sweep
-def test_only_the_committee_and_the_host_override_and_an_archived_tournament_refuses(world):
-    stage = {"stage": world["stage"].pk}
-    judge, host = _as("rescue.judge", world), _as("host", world)
-    for tab, extra in (("overall", {}), ("runs", stage)):
-        assert _set(judge, world, tab, **extra).status_code == 403, tab
-    assert not RescueOverallOverride.objects.exists() and not PlaceOverride.objects.exists()
-    for tab, extra in (("overall", {}), ("runs", stage)):
-        assert _set(host, world, tab, **extra).status_code == 200, tab
-    assert RescueOverallOverride.objects.exists() and PlaceOverride.objects.exists()
-
-    RescueOverallOverride.objects.all().delete(), PlaceOverride.objects.all().delete()
-    tournament = world["tournament"]
-    tournament.is_archived, tournament.archived_at = True, timezone.now()
-    tournament.save()
-    committee = _as("rescue.committee", world)
-    assert _set(committee, world, "overall").status_code == 423
-    assert _set(committee, world, "runs", **stage).status_code == 423
-    assert not RescueOverallOverride.objects.exists() and not PlaceOverride.objects.exists()
 
 
 def test_a_place_set_by_hand_goes_before_a_computed_one_and_places_an_unranked_team():

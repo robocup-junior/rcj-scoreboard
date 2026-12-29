@@ -66,8 +66,7 @@ from inspection.models import (
     LeagueInspection,
 )
 from interviews.models import Interview, InterviewTemplate
-from interviews.rubric import sync_interview_rubric
-from interviews.templates_lib import rubric_payload
+from interviews.templates_lib import rubric_payload, sync_interview_rubric
 from rescue.league_provisioning import ADDABLE_STAGES, provision_rescue_league
 from rescue.models import (
     RescueLeagueConfig,
@@ -544,6 +543,8 @@ def _copy_badge_kinds(source, target, report) -> None:
             _copy_artwork_file(kind.artwork, copy.artwork, "artwork")
             and _copy_artwork_file(kind.artwork_original, copy.artwork_original, "original")
         ):
+            if copy.artwork:
+                copy.artwork.delete(save=False)
             copy.artwork = copy.artwork_original = copy.artwork_name = ""
             report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")
         copies.append(copy)
@@ -594,6 +595,8 @@ def _copy_standings_template(source, target, report) -> None:
         _copy_artwork_file(saved.background, copy.background, "artwork")
         and _copy_artwork_file(saved.original, copy.original, "original")
     ):
+        if copy.background:
+            copy.background.delete(save=False)
         report.dropped.append("the standings template (file missing)")
         return
     copy.save()
@@ -658,7 +661,7 @@ def _copy_accommodation(source, target, roles, report) -> None:
             copy = blocks[block.pk]
             copy.parent = blocks[block.parent_id]
             copy.save(update_fields=["parent"])
-    report.add("accommodation blocks")
+    report.add("accommodation blocks", len(blocks))
     for role in source.roles.filter(accommodation_block__isnull=False).order_by("pk"):
         copy = roles.get(role.pk)
         if copy is not None and copy.accommodation_block_id is None:

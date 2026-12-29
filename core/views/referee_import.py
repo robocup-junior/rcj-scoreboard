@@ -3,10 +3,7 @@
 Gated like the rest of the referee roster: ``referees.manage`` in soccer.
 """
 
-import csv
 import datetime
-import io
-import logging
 import uuid
 import zoneinfo
 from decimal import Decimal
@@ -15,18 +12,14 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.http import HttpResponse
 from django.shortcuts import redirect, render
-from django.utils.http import content_disposition_header
-from django.views import View
-from django.views.generic.edit import FormView
 
 from core.activity.audit import import_context
 from core.affiliation import region_name
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.csv_safe import csv_safe
 from core.forms.referee import RefereeImportUploadForm
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.models import League, Person, PersonAvailability, Team
 from core.notifications import optin
 from core.people.availability import check_window_in_tournament, format_window
@@ -53,10 +46,14 @@ from core.referees.csv_import import (
     normalize_name,
     parse_referee_file,
     referee_email,
-    windows_from_iso,
 )
+from core.referees.windows import windows_from_iso
 from core.roles import Cap, Sport
-from core.web.crud import FormPageMixin
+from core.web.csv_import import (
+    CsvImportConfirmView,
+    CsvImportUploadView,
+    CsvTemplateDownloadView,
+)
 from soccer.models import (
     Referee,
     RefereeLeagueEligibility,
@@ -69,8 +66,6 @@ from soccer.referees.assignments import (
     settle_affiliation_conflicts,
     update_conflicts,
 )
-
-logger = logging.getLogger(__name__)
 
 # ``ParsedRow.diff`` keys, in the words the upload guide uses.
 _DIFF_LABELS = {
@@ -272,31 +267,28 @@ class _RefereeImportAccessMixin(CapabilityRequiredMixin):
     capability_sport = Sport.SOCCER
 
 
-class RefereeImportTemplateView(_RefereeImportAccessMixin, View):
+class RefereeImportTemplateView(_RefereeImportAccessMixin, CsvTemplateDownloadView):
     """The ready-made template, written for this tournament so it uploads unchanged."""
 
-    http_method_names = ["get", "head", "options"]
+    columns = COLUMNS
 
-    def get(self, request, *args, **kwargs):
-        out = io.StringIO()
-        writer = csv.writer(out)
-        writer.writerow(COLUMNS)
-        writer.writerows(template_rows(self.tournament))
-        response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = content_disposition_header(
-            as_attachment=True, filename=f"referees-{self.tournament.slug}.csv"
-        )
-        return response
+    def get_filename(self) -> str:
+        return f"referees-{self.tournament.slug}.csv"
+
+    def get_rows(self):
+        return template_rows(self.tournament)
 
 
-class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView):
+class RefereeImportUploadView(_RefereeImportAccessMixin, CsvImportUploadView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
     """
 
     form_class = RefereeImportUploadForm
+    file_field_name = "file"
     template_name = "referee/import_upload.html"
+    preview_template_name = "referee/import_preview.html"
     submit_label = "Preview import"
 
     def get_form_title(self):
@@ -312,15 +304,13 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
             overnight_example=f"{day:%Y-%m-%d} 20:00 - {next_day:%Y-%m-%d} 00:00", **kwargs
         )
 
-    def form_valid(self, form):
-        upload = form.cleaned_data["file"]
-        parsed = parse_referee_file(upload, upload.name, self.tournament)
-        if parsed.file_errors:
-            # 400 like a failed form save (``FailedSaveStatusMixin``) and the team import.
-            return self.render_to_response(
-                self.get_context_data(form=form, file_errors=parsed.file_errors), status=400
-            )
+    def session_key(self) -> str:
+        return _session_key_for(self.tournament)
 
+    def parse_upload(self, uploaded_file):
+        return parse_referee_file(uploaded_file, uploaded_file.name, self.tournament)
+
+    def prepare_preview(self, parsed):
         display_rows = _display_rows(parsed.rows, self.tournament)
         preview_id = uuid.uuid4().hex
         has_errors = parsed.summary["error"] > 0
@@ -346,8 +336,9 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
             team_conflicts=team_conflicts,
             unlinks=unlinks,
         )
+        stash = None
         if not context["has_errors"] and context["importable"]:
-            self.request.session[_session_key_for(self.tournament)] = {
+            stash = {
                 "preview_id": preview_id,
                 "timezone": self.tournament.timezone,
                 "rows": [
@@ -366,17 +357,18 @@ class RefereeImportUploadView(FormPageMixin, _RefereeImportAccessMixin, FormView
                 "team_conflicts": team_conflicts,
                 "unlinks": unlinks,
             }
-        return render(self.request, "referee/import_preview.html", context)
+        return context, stash
 
 
 class _ImportAborted(Exception):
     """Raised inside the transaction to roll back with a user-facing reason."""
 
 
-class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
+class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
     """Apply the stashed rows atomically; overwrites need an explicit tick."""
 
-    http_method_names = ["post", "options"]
+    log_prefix = "referee_import"
+    import_url_name = "tournament:referee_import"
 
     def post(self, request, *args, **kwargs):
         key = _session_key_for(self.tournament)
@@ -436,8 +428,6 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     set(stash["columns"]),
                     confirm_unlink=request.POST.get("confirm_unlink") == "on",
                 )
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
         except ImportNeedsConfirmation as exc:
             return self.fail(
                 f"Import refused: {exc} Upload the file again and tick the box to unassign "
@@ -453,15 +443,7 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
         send_outbox(self.outbox)
 
         summary = stash["summary"]
-        logger.info(
-            "referee_import_confirm_success",
-            extra={
-                "tournament_id": self.tournament.pk,
-                "actor_email": request.user.email,
-                "create_count": summary["create"],
-                "update_count": summary["update"],
-            },
-        )
+        self.log_success(summary)
         unchanged = summary.get("unchanged", 0)
         messages.success(
             request,
@@ -734,14 +716,6 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, View):
                     "with a team the file marks as a conflict (not shown in the preview). "
                     "Please re-upload."
                 ) from None
-
-    def fail(self, message):
-        logger.warning(
-            "referee_import_confirm_failed",
-            extra={"tournament_id": self.tournament.pk, "actor_email": self.request.user.email},
-        )
-        messages.error(self.request, message)
-        return redirect(self.url("tournament:referee_import"))
 
 
 def _sync(existing, *, key, wanted, create):

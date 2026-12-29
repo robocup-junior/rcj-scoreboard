@@ -13,10 +13,14 @@ from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import lock_tournament
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, posted_token_matches
 from core.forms.team import TeamContactFormSet, TeamEditForm, TeamForm, TeamWithdrawForm
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    PublicOrMemberMixin,
+    TournamentLockedPostMixin,
+)
 from core.models import League, ReminderRule, Team, TeamFollow, tournament_tz
 from core.notifications import reminders
 from core.notifications.audience import follows_on

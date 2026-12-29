@@ -1,5 +1,5 @@
 {% load form_extras %}{% comment %} The days someone can help (core.forms.availability), one row per tournament day: a tick, and
-  once ticked "Whole day" / "From-to", and the two times only for From-to. static/js/availability.js
+  once ticked "Whole day" / "From-to", and the two times only for From-to. static/js/rcj-behaviors.js
   does that; without it every row shows its tick and both times. The server ignores the times of an
   unticked day and reads an empty pair as the whole day. Used by the volunteer form and the person
   form. Needs ``form``. {% endcomment %}
@@ -28,4 +28,3 @@
     {% endfor %}
   </ul>
 </div>
-{% load static %}<script src="{% static 'js/availability.js' %}" defer></script>

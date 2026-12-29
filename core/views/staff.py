@@ -9,9 +9,9 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.forms.join import JoinLinkForm, JoinSettingsForm
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.models import TodoDismissal
 from core.people.applications import SENTENCES, WAITING, _role_names, join_summary, link_sports
 from core.people.join_links import ensure_default_join_links
@@ -126,26 +126,22 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         shown = request.POST.getlist("fields")
         names = [name for name in JoinSettingsForm.Meta.fields if not shown or name in shown]
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                form = JoinSettingsForm(request.POST, instance=tournament, fields=names)
-                if form.stale:
-                    return render(
-                        request,
-                        "crud/conflict.html",
-                        {
-                            "form": form,
-                            "latest_url": safe_next_url(request)
-                            or self.url("tournament:join_links"),
-                        },
-                        status=409,
-                    )
-                for name in names:
-                    setattr(tournament, name, name in request.POST)
-                tournament.save(update_fields=[*names, "updated_at"])
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk)
+            form = JoinSettingsForm(request.POST, instance=tournament, fields=names)
+            if form.stale:
+                return render(
+                    request,
+                    "crud/conflict.html",
+                    {
+                        "form": form,
+                        "latest_url": safe_next_url(request) or self.url("tournament:join_links"),
+                    },
+                    status=409,
+                )
+            for name in names:
+                setattr(tournament, name, name in request.POST)
+            tournament.save(update_fields=[*names, "updated_at"])
         messages.success(request, "Saved how people join.")
         return redirect(safe_next_url(request) or self.url("tournament:join_links"))
 

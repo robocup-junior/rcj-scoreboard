@@ -16,8 +16,8 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
+from core.mixins import TournamentLockedPostMixin
 from core.web.nav import append_next, safe_next_url
 from core.web.ui import tab_list
 from documents.rubric import PostedRubric, points_line
@@ -32,11 +32,11 @@ from interviews.hub import (
 )
 from interviews.models import InterviewTemplate
 from interviews.nav import TEMPLATES_LIST
-from interviews.rubric import sync_interview_rubric
 from interviews.templates_lib import (
     copy_to_tournament,
     new_interview,
     rubric_payload,
+    sync_interview_rubric,
     update_from_library,
 )
 
@@ -259,7 +259,7 @@ class TemplatesView(
         ctx = super().get_context_data(**kwargs)
         leagues, shown_leagues, spec, state = self.filtered()
         everything, library = self.own_templates(), self.library()
-        copies = {t.source_id: t for t in everything if t.source_id}
+        own_all = list(everything)
         if self.sport:
             everything = everything.filter(audience__in=["", self.sport])
             library = library.filter(audience__in=["", self.sport])
@@ -282,21 +282,22 @@ class TemplatesView(
             }
             for t in shown.select_related("source").annotate(in_use=Count("interviews"))
         ]
+        from core.web.library_copy import choose_audience, library_entries
+
         offered = audience_choices(self.form_sports())
-        values = [value for value, _ in offered]
         ctx.update(
             rows=rows,
-            library=[
-                {
-                    "template": site,
-                    "copy": copies.get(site.pk),
-                    "original_url": reverse("interviews:library_edit", kwargs={"pk": site.pk}),
-                }
-                for site in library
-            ],
+            library=library_entries(
+                library,
+                own_all,
+                item_key="template",
+                original_url_fn=lambda site: reverse(
+                    "interviews:library_edit", kwargs={"pk": site.pk}
+                ),
+            ),
             new_url=self.url("interviews:template_new"),
             new_for_choices=offered,
-            new_for=self.sport if self.sport in values else values[0],
+            new_for=choose_audience(self.sport, offered),
             is_site_admin=self.request.user.is_superuser,
             **self.filter_context(leagues, spec, state, shown=len(rows), total=everything.count()),
         )
@@ -305,13 +306,15 @@ class TemplatesView(
     def locked_post(self, request, *args, **kwargs):
         if request.POST.get("action") != "copy":
             raise Http404
-        site = self.library().filter(pk=parse_pk(request.POST.get("template", "")) or 0).first()
-        if site is None:
-            messages.error(request, "That template is not in the library.")
-        elif copy_to_tournament(self.tournament, [site]):
-            messages.success(request, f"Copied {site.name} to this tournament.")
-        else:
-            messages.info(request, f"{site.name} is already copied to this tournament.")
+        from core.web.library_copy import copy_library_item
+
+        copy_library_item(
+            request,
+            library_qs=self.library(),
+            pk_param="template",
+            noun="template",
+            copy_fn=lambda site: copy_to_tournament(self.tournament, [site]),
+        )
         return redirect(self.list_url())
 
 
@@ -324,9 +327,11 @@ class TemplateNewView(_TournamentTemplates, TournamentLockedPostMixin, Interview
         if not name:
             messages.error(request, "Give the new template a name.")
             return redirect(self.list_url())
-        offered = [value for value, _ in audience_choices(self.form_sports())]
-        posted = request.POST.get("audience")
-        audience = posted if posted in offered else offered[0]
+        from core.web.library_copy import choose_audience
+
+        audience = choose_audience(
+            request.POST.get("audience", ""), audience_choices(self.form_sports())
+        )
         template = InterviewTemplate.objects.create(
             tournament=self.tournament, name=name[:120], audience=audience
         )

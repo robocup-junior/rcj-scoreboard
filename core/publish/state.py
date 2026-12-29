@@ -20,6 +20,9 @@ An item class provides ``published_at``, ``published_snapshot`` (JSON or null) a
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from django.db.models import prefetch_related_objects
 from django.utils import timezone
 
 DRAFT = "draft"
@@ -112,6 +115,37 @@ def discard(item) -> list[str]:
         return []
     item.restore_snapshot(item.published_snapshot)
     return words
+
+
+@dataclass(frozen=True)
+class EventState:
+    event: object
+    state: str
+
+
+def event_states(tournament) -> list[EventState]:
+    """The tournament's team events with their publish state."""
+    from core.models import TeamEvent
+
+    # A draft that was called off has nothing to publish; a published one tells its cancel.
+    events = list(
+        TeamEvent.objects.filter(tournament=tournament).exclude(
+            status=TeamEvent.Status.CANCELLED, published_at__isnull=True
+        )
+    )
+    compared = [e for e in events if e.published_snapshot is not None]
+    if compared:
+        prefetch_related_objects(
+            compared,
+            "leagues",
+            "teams",
+            "staff_referees",
+            "staff_users",
+            "fields",
+            "teameventuser_set",
+            "teameventreferee_set",
+        )
+    return [EventState(e, state(e)) for e in events]
 
 
 def set_published(items, action: str, *, now=None) -> list:

@@ -24,8 +24,8 @@ from rescue.map_render import render_line_map_png, render_maze_map_png
 from rescue.maps import format as map_format
 from rescue.maps import line_zone, targets_pdf
 from rescue.maps.elements import MAZE
+from rescue.maps.targets_pdf import targets_of
 from rescue.views.map_elements import public_builder_context, public_cards, with_routes
-from rescue.views.map_targets import targets_of
 
 #: The largest document a POST here is read from, in characters (a 100 by 100 map is well under it).
 MAX_BODY = 1_000_000

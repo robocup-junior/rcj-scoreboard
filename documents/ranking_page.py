@@ -13,19 +13,9 @@ from django.urls import reverse
 from django.utils.functional import cached_property
 
 from core.archive import locks_tournament
-from core.mixins import CapabilityRequiredMixin
 from core.roles import Cap
-from core.scopes import leagues_for
 from core.sports import RANKING_LIST
-from core.web.picklists import league_filter_groups
-from core.web.saved_filters import (
-    FilterSpec,
-    filter_bar_context,
-    leagues_cleaner,
-    resolve_filters,
-    sport_key,
-)
-from core.web.ui import tab_items
+from core.web.sport_tabs import SportTabMixin, resolve_league_filter
 from documents.graphs import overall, rubric
 from documents.scoring import counting_documents
 
@@ -67,52 +57,32 @@ def _piece(name, row, count) -> str:
     return f"{name} {_base_weight(row['weight'])}" + (f" ({', '.join(notes)})" if notes else "")
 
 
-class RankingPageMixin(CapabilityRequiredMixin):
+class RankingPageMixin(SportTabMixin):
     required_caps = Cap.LEAGUE_CONFIGURE
     #: ``League.Type`` value of the sport; the page sets ``capability_sport`` to the same.
     sport = ""
     #: ``(key, label, url name)`` of the sport's tabs.
     tabs = ()
     active_tab = "overall"
+    keep_sport = False
 
     @cached_property
     def leagues(self) -> list:
         """The sport's leagues the caller configures, in league order."""
-        return list(
-            leagues_for(
-                self.request.user, self.tournament, Cap.LEAGUE_CONFIGURE, self.sport
-            ).order_by("order", "name")
-        )
+        return self.scoped_leagues()
 
     def filtered(self, ctx) -> list:
         """The leagues the saved filter keeps; adds the filter bar to ``ctx``."""
-        spec = FilterSpec(
-            key=sport_key(RANKING_LIST, self.sport),
-            fields={
-                "league": leagues_cleaner(self.tournament, within={lg.pk for lg in self.leagues})
-            },
-            multi=frozenset({"league"}),
+        lf = resolve_league_filter(
+            self.request,
+            self.tournament,
+            list_key=RANKING_LIST,
+            leagues=self.leagues,
+            sport=self.sport,
+            carry=(),
         )
-        state = resolve_filters(self.request, self.tournament, spec)
-        chosen = {league.pk for league in state.values.get("league", [])}
-        shown = [lg for lg in self.leagues if not chosen or lg.pk in chosen]
-        ctx.update(
-            {
-                "league_groups": league_filter_groups(self.leagues),
-                "selected_leagues": sorted(chosen),
-                **filter_bar_context(
-                    spec, state, shown=len(shown), total=len(self.leagues), noun="league"
-                ),
-            }
-        )
-        return shown
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["tabs"] = tab_items(self.request, self.tabs, self.active_tab, slug=self.tournament.slug)
-        ctx["tournament"] = self.tournament
-        ctx["sport"] = self.sport
-        return ctx
+        ctx.update(lf.context())
+        return lf.leagues
 
     # -- saving ------------------------------------------------------------------------------
 
