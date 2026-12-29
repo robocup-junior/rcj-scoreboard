@@ -665,7 +665,7 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
         "tile": world.stage_tile.pk,
         "module_pk": world.module.pk,
         "photo_pk": world.photo.pk,
-        "key": world.answer_image.access_key,
+        "key": "introduction" if "/form/texts/" in path else world.answer_image.access_key,
         "file": world.badge_kind.artwork.name,
     }
     kwargs = {}

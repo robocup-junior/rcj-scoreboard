@@ -564,7 +564,7 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
                 for form in (kwargs["settings_form"], *kwargs["formset"])
                 for night in form.nights
             },
-            rules_url=self.url("tournament:applications_rules"),
+            rules_url=self.url("tournament:applications_form") + "#form-settings",
             mail_url=self.url("tournament:mail_template_edit", pk=text.pk)
             if text
             else self.url("tournament:mail_template_list"),

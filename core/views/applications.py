@@ -380,8 +380,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
 
 def application_tabs(view, active, *, updated=0) -> list[dict]:
     """The Volunteer applications tab bar. Drafts shows to those who manage volunteers, Held
-    while the tournament decides in international mode or someone is held, Settings to
-    organizers. Every tab but Settings carries how many it lists, and Accepted also how many of
+    while the tournament decides in international mode or someone is held, Form and
+    Settings to organizers. Every other tab carries how many it lists, and Accepted also how many of
     them are ``updated`` ("Accepted (5, 2 updated)")."""
     tournament = view.tournament
     count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
@@ -399,6 +399,8 @@ def application_tabs(view, active, *, updated=0) -> list[dict]:
         hidden.add("drafts")
     if not view.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE):
         hidden.add("settings")
+    if not view.holds(Cap.TOURNAMENT_SETTINGS):
+        hidden.add("form")
     if not shows_held(view, counts["held"]):
         hidden.add("held")
     spec = [tab for tab in APPLICATION_TABS if tab[0] not in hidden]

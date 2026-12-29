@@ -5,8 +5,9 @@
   const fold = (text) => text.trim().toLowerCase();
 
   function setUp(text) {
-    const list = text.form
-      ?.querySelector('[data-picklist] input[name$="dietary"]')
+    // The preview on the Form tab has no form around the fields.
+    const list = (text.form || document)
+      .querySelector('[data-picklist] input[name$="dietary"]')
       ?.closest("[data-picklist]");
     if (!list) return;
     const boxes = [...list.querySelectorAll('input[name$="dietary"]')];

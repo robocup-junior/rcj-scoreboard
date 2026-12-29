@@ -69,6 +69,7 @@ def _the_drafts_tab_counts_the_drafts_for_those_who_manage_volunteers(
         "Waiting list",
         "Accepted",
         "Declined",
+        "Form",
         "Settings",
     ]
     # A committee manages its sport's volunteers and sets no tournament rules.

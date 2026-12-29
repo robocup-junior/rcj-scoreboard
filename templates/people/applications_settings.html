@@ -1,11 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui picklist_tags %}
-{# Volunteer applications, Settings tab (organizers): the rules, the privacy notice, who may approve, and the draft reminder. #}
+{# Volunteer applications, Settings tab (organizers): the rules, who may approve, and the draft reminder. #}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
 <h2 class="h4 mb-3">Volunteer applications</h2>
 {% page_tabs tabs label="Volunteer applications" %}
+{% if is_organizer %}<p class="small">What the form asks and offers, its texts and the privacy notice are under <a href="{% url 'tournament:applications_form' slug=tournament.slug %}">Form</a>.</p>{% endif %}
 
 {% card title="Peer approval" id="applications-deciders" %}
   <form method="post" action="{% url 'tournament:join_link_settings' slug=tournament.slug %}">
@@ -67,38 +68,6 @@
     </div>
     <button class="btn btn-sm btn-primary" type="submit">Save</button>
   </form>
-{% endcard %}
-
-{% card title="Privacy notice" id="applications-notice" %}
-  <p class="card-intro">Volunteers confirm this text when they send their application. Leave the field empty to show the site's notice. Every saved text is kept: a volunteer's page names the one they confirmed and offers a newer one to confirm. Nobody gets an e-mail about a change unless you send it below.</p>
-  <form method="post" action="{% url 'tournament:applications_notice' slug=tournament.slug %}">
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    {{ notice_form.token }}
-    {% include "tournament/_form_field.html" with field=notice_form.body %}
-    {% include "_translations.html" with form=notice_form %}
-    <button class="btn btn-sm btn-primary mt-2" type="submit">Save</button>
-  </form>
-  {% if not notice_form.notice.body %}
-    <p class="form-label mt-3 mb-1">Shown now: the site's notice</p>
-    {% if notice_shown %}
-      <div class="border rounded p-2" data-site-notice>{{ notice_shown.body|linebreaksbr }}</div>
-    {% else %}
-      <p class="text-muted mb-0" data-site-notice>The site has no notice text, so volunteers are shown none and confirm none.</p>
-    {% endif %}
-  {% endif %}
-  <div class="border-top mt-3 pt-3" data-notice-mail>
-    {% if notice_mail_count %}
-      <p class="mb-2">{{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }} confirmed an older text and {{ notice_mail_count|pluralize:"has,have" }} not had an e-mail about this one. The e-mail is the text Privacy notice changed, under Messages, Templates; it links their page "Your data".</p>
-      <form method="post" action="{% url 'tournament:applications_notice_mail' slug=tournament.slug %}">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-        <button class="btn btn-sm btn-outline-primary" type="submit">E-mail {{ notice_mail_count }} volunteer{{ notice_mail_count|pluralize }}</button>
-      </form>
-    {% else %}
-      <p class="text-muted mb-0">No volunteer needs an e-mail about the notice: none confirmed an older text, or each has had one about this text.</p>
-    {% endif %}
-  </div>
 {% endcard %}
 
 {% card title="Approvers and junior execs" id="applications-groups" %}

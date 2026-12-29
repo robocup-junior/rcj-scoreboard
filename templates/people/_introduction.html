@@ -1,0 +1,8 @@
+{% load i18n %}
+{# The tournament's own introduction above the volunteer form (core.forms.form_texts), with a link down to the form. #}
+{% if form.introduction %}
+<div class="mb-3" data-introduction>
+  <div class="text-break">{{ form.introduction|urlize|linebreaks }}</div>
+  <p class="mb-0"><a href="#registration-form" target="_self">{% translate "Registration form below" %} ↓</a></p>
+</div>
+{% endif %}

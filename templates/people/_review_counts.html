@@ -6,7 +6,7 @@
   announcing it under the wishes; without it every row shows, with a note. Needs ``form``.
   {% endcomment %}
 {% if form.review_documents %}
-{% card title=_("Documents you can review") id="review-counts" collapsible=folds collapsed=open_sections|folded:"review-counts" %}
+{% card title=form.titles.review_counts id="review-counts" collapsible=folds collapsed=open_sections|folded:"review-counts" %}
 <div class="review-counts" data-review-counts
      data-picker="{% if "wish_roles" in form.fields %}{{ form.wish_roles.html_name }}{% endif %}"
      data-always="{{ form.review_always|join:' ' }}"
