@@ -22,7 +22,7 @@ WHO_SEES = (
     ("Accommodation", "Everyone who manages volunteers"),
     ("Registration", "Everyone who manages volunteers"),
     ("Visa letter", "Everyone who manages volunteers"),
-    ("General", "Everyone who manages volunteers"),
+    ("Something else", "Everyone who manages volunteers"),
 )
 
 
