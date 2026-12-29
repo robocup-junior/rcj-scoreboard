@@ -17,7 +17,6 @@ from django.utils import timezone
 from core.activity.audit import REDACTED
 from core.forms.application_settings import ApplicationRulesForm
 from core.mail.models import OutboundEmail
-from core.models import Tournament
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
@@ -441,11 +440,21 @@ def test_a_letter_outlives_the_archive_and_its_application(
     assert visa_letters.letter_of(applied_again) is None
 
     # Whatever the setting says now, the organizers find it, and only they remove it.
-    Tournament.objects.filter(pk=tour.pk).update(approval_mode=ApprovalMode.REGULAR)
+    tour.approval_mode = ApprovalMode.REGULAR
+    tour.save(update_fields=["approval_mode"])
     assert _url(tour) in organizer.get(_url(tour, "dashboard")).content.decode()
     with django_capture_on_commit_callbacks(execute=True):
         organizer.post(_url(tour), {"action": "remove_kept", "letter": letter.pk})
     assert not VisaLetter.objects.exists() and not path.exists()
+
+
+def test_the_letter_of_someone_added_by_hand_stays_when_they_are_deleted(organizer, tour, post):
+    person = _asking(tour)
+    post("upload", person, letter=_pdf())
+    url = _url(tour, "person_delete", pk=person.pk)
+    assert "visa letter stays" in organizer.get(url).content.decode()
+    organizer.post(url)
+    assert not Person.objects.exists() and VisaLetter.objects.get().person is None
 
 
 def test_only_a_letter_without_an_application_is_removed_as_a_kept_one(organizer, tour, post):

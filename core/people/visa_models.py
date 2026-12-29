@@ -60,6 +60,16 @@ class VisaLetter(models.Model):
         return "Visa letter"
 
 
+def detach_letter(person) -> None:
+    """Before ``person`` is deleted: their letter stays (``core.people.visa_letters.kept_letters``),
+    without its link to them. The delete would clear the link, too, but leave no entry in the
+    activity log."""
+    letter = VisaLetter.objects.filter(person=person).first()
+    if letter is not None:
+        letter.person = None
+        letter.save(update_fields=["person"])
+
+
 @receiver(post_delete, sender=VisaLetter)
 def _delete_visa_letter(sender, instance, **kwargs):
     """Remove the stored file with its row: on a replacement or a removal."""

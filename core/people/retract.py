@@ -30,6 +30,7 @@ from django.utils import timezone
 from django.utils.translation import gettext, gettext_noop
 
 from core.people.models import ApplicationMarker, Person
+from core.people.visa_models import detach_letter
 
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
 #: days, qualification values, the roles given), the review numbers they offered, their referee
@@ -352,6 +353,7 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
         _release_future_seats(person)
     except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
         raise RetractRefused(str(exc)) from exc
+    detach_letter(person)
     referees = list(Referee.objects.filter(person=person))
     collector = Collector(using=person._state.db)
     try:
