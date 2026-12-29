@@ -123,6 +123,24 @@ def test_a_text_of_pages_and_scripts_has_one_translation(tmp_path, monkeypatch):
     assert "translate it differently: 'Save'" in problem
 
 
+def test_a_translation_somebody_started_is_not_filled_from_the_other_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalogs, "folder", lambda *_: tmp_path)
+    messages = {
+        domain: _messages(_entry("%(n)s team", msgid_plural="%(n)s teams"))
+        for domain in catalogs.DOMAINS
+    }
+    monkeypatch.setattr(catalogs, "source_messages", lambda: messages)
+    forms = {"django": ("%(n)s Gruppe", ""), "djangojs": ("%(n)s Team", "%(n)s Teams")}
+    for domain, texts in forms.items():
+        entry = _entry(
+            "%(n)s team", msgid_plural="%(n)s teams", msgstr_plural=dict(enumerate(texts))
+        )
+        _catalog(entry).save(str(tmp_path / f"{domain}.po"))
+    assert catalogs.update() == 1
+    (kept,) = catalogs.load(tmp_path / "django.po")
+    assert tuple(kept.msgstr_plural.values()) == forms["django"]
+
+
 def test_a_changed_text_keeps_its_translation_as_a_proposal():
     old = _catalog(_entry("Save your answers", "Antworten speichern"), _entry("Gone", "Weg"))
     messages = _messages(_entry("Save your answers now"))

@@ -305,7 +305,8 @@ def shared(pages, scripts):
 
 def _fill(entry, twin):
     """Translate ``entry`` like the same text in the other file, if it has nothing yet."""
-    if not is_translated(entry) and is_translated(twin) and not twin.fuzzy:
+    started = entry.msgstr or any(entry.msgstr_plural.values())
+    if not started and is_translated(twin) and not twin.fuzzy:
         entry.msgstr, entry.msgstr_plural = twin.msgstr, dict(twin.msgstr_plural)
         entry.tcomment, entry.flags, entry.previous_msgid = twin.tcomment, [], None
         entry.previous_msgid_plural = None

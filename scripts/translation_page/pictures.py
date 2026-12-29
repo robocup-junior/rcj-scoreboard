@@ -5,13 +5,14 @@ import json
 import re
 from mimetypes import guess_type
 from pathlib import Path
+from urllib.parse import quote
 
 from django.contrib.staticfiles import finders
 from marking import BITS, END, START, tagged
 from PIL import Image
 
 WIDTH = 1100
-TALLEST = 16_000  # WebP holds no more; what is further down gets its picture from another page
+TALLEST = 16_000  # WebP holds no more, so a taller page gets several pictures
 ADDRESS = "http://translation.page"
 
 # Where every tagged text is: [number, how, x, y, width, height]. "how" names the attribute that
@@ -71,6 +72,15 @@ def _states(tab, lists):
             button.click()
             yield
             tab.keyboard.press("Escape")
+
+
+def _picture(tab, top):
+    """The page from ``top`` on, at most ``TALLEST`` high."""
+    width, height = tab.evaluate(
+        "[document.documentElement.scrollWidth, document.documentElement.scrollHeight]"
+    )
+    clip = {"x": 0, "y": top, "width": width, "height": min(TALLEST, max(1, height - top))}
+    return Image.open(io.BytesIO(tab.screenshot(full_page=True, clip=clip))).convert("RGB")
 
 
 def _tagging_script(keys):
@@ -159,37 +169,38 @@ def take(folder: Path, keys):
         for page in _to_open(pages, seen):
             # Under its own address: scripts read it.
             documents.clear()
-            documents[page["path"]] = page["html"]
+            address = quote(page["path"])  # a path may hold a "#"
+            documents[address] = page["html"]
             # A tab of its own: a script of the last page may still want to go somewhere.
             tab = context.new_page()
             tab.on("dialog", lambda dialog: dialog.dismiss())
-            tab.goto(ADDRESS + page["path"], wait_until="load")
+            tab.goto(ADDRESS + address, wait_until="load")
             shown = set()
             # Opening every list takes long: once for each kind of page.
             for _ in _states(tab, lists=page["kind"] not in listed):
-                boxes = {}
-                for number, how, *box in tab.evaluate(_FIND, [START, END, BITS[0]]):
-                    if box[1] + box[3] > TALLEST:
+                parts = {}  # by where the picture starts: a tall page needs several
+                for number, how, x, y, *size in tab.evaluate(_FIND, [START, END, BITS[0]]):
+                    top = max(0, int(y // TALLEST)) * TALLEST
+                    box = [*(round(side) for side in (x, y - top, *size)), how]
+                    parts.setdefault(top, {}).setdefault(number, []).append(box)
+                for top, boxes in sorted(parts.items()):
+                    if boxes.keys() <= shown:
                         continue
-                    boxes.setdefault(number, []).append([*(round(side) for side in box), how])
-                if boxes.keys() <= shown:
-                    continue
-                shown |= boxes.keys()
-                image = Image.open(io.BytesIO(tab.screenshot(full_page=True)))
-                image = image.crop((0, 0, image.width, min(image.height, TALLEST)))
-                packed = io.BytesIO()
-                image.convert("RGB").save(packed, "WEBP", quality=60, method=4)
-                seen.append(
-                    {
-                        "kind": page["kind"],
-                        "name": page["title"],
-                        "w": image.width,
-                        "h": image.height,
-                        "image": packed.getvalue(),
-                        "boxes": boxes,
-                        "shows": {(page["kind"], number) for number in boxes},
-                    }
-                )
+                    shown |= boxes.keys()
+                    image = _picture(tab, top)
+                    packed = io.BytesIO()
+                    image.save(packed, "WEBP", quality=60, method=4)
+                    seen.append(
+                        {
+                            "kind": page["kind"],
+                            "name": page["title"],
+                            "w": image.width,
+                            "h": image.height,
+                            "image": packed.getvalue(),
+                            "boxes": boxes,
+                            "shows": {(page["kind"], number) for number in boxes},
+                        }
+                    )
             listed.add(page["kind"])
             tab.close()
         browser.close()

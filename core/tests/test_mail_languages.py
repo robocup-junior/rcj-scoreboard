@@ -10,9 +10,9 @@ from core.mail.language import text_for
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import (
     Purpose,
+    editable_text,
     ensure_volunteer_texts,
     grant_mails,
-    rejection_text,
     volunteer_mail,
 )
 from core.people.accommodation import confirmed_mail
@@ -149,7 +149,7 @@ def test_the_digest_counts_in_german():
 
 
 def test_the_rejection_editor_opens_in_the_language_of_the_applicant(written, greta):
-    language, _subject, html = rejection_text(greta)
+    language, _subject, html = editable_text(greta, Purpose.REJECTED)
     assert language == "de"
     assert "können wir Dich leider nicht" in html
 
