@@ -21,6 +21,21 @@ from core.tests.volunteer_form_helpers import volunteer as volunteer
 
 pytestmark = pytest.mark.django_db
 
+
+@pytest.mark.parametrize("by_hand", [True, False])
+def test_someone_added_by_hand_is_pointed_to_their_profile(
+    client, volunteer, public_tournament, by_hand
+):
+    person = make_applicant(tournament=public_tournament, user=volunteer, status="approved")
+    if by_hand:
+        person.applied_at = None
+        person.save(update_fields=["applied_at"])
+
+    html = client.get(volunteer_url(public_tournament)).content.decode()
+
+    assert ("data-profile-hint" in html) is by_hand
+
+
 PAGE = "/profile/"
 ABOUT = {"gender": "female", "region": "austria", "age": "31", "languages": ["de"]}
 
