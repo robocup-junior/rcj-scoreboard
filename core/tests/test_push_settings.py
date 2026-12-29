@@ -85,6 +85,8 @@ def test_the_key_is_stored_encrypted_and_never_shown_or_logged(admin_client, key
         ({"project_id": "other"}, "belongs to the project other"),
         ({"private_key": "topsecret"}, "not a service account key"),
         ({"client_email": None}, "not a service account key"),
+        ({"client_email": "a" * 400}, "not a service account key"),
+        ({"private_key_id": 12345678}, "not a service account key"),
         ({"token_uri": "https://evil.example/token"}, "not for a Google service account"),
         ({"type": "authorized_user"}, "not for a Google service account"),
         (b"topsecret", "not a service account key"),
@@ -97,6 +99,7 @@ def test_a_wrong_key_is_refused_without_quoting_it(admin_client, key, spoil, say
     data = spoil if isinstance(spoil, bytes) else {**key, **spoil}
     page = admin_client.post(reverse(ADD), {**VALUES, "push_key": upload(data)}).content.decode()
     assert says in page and "topsecret" not in page
+    assert "Needed for push" not in page
     assert not SiteSettings.objects.exists()
 
 
@@ -115,11 +118,7 @@ def test_after_a_change_of_the_secret_key_the_settings_say_to_enter_it_again(
     admin_client, key, settings
 ):
     admin_client.post(reverse(ADD), {**VALUES, "push_key": upload(key)})
-    old = settings.SECRET_KEY
-    settings.SECRET_KEY, settings.SECRET_KEY_FALLBACKS = "another", [old]
-    assert fcm.configured_sender()
-    fcm._credentials.cache_clear()
-    settings.SECRET_KEY_FALLBACKS = []
+    settings.SECRET_KEY = "another"
     with pytest.raises(fcm.NotConfigured, match="Enter it again"):
         fcm.configured_sender()
 

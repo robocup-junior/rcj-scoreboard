@@ -14,7 +14,14 @@ from core.i18n import content
 from core.i18n.choice import supported
 from core.ical.export import ExportItem, ExportRequest
 from core.ical.providers import collect_items
-from core.models import Person, Team, TeamContact, Tournament
+from core.models import (
+    Person,
+    Team,
+    TeamContact,
+    TeamEvent,
+    Tournament,
+    TournamentMembership,
+)
 from core.models.hours import tournament_tz
 
 MAX_ITEMS = 100
@@ -23,13 +30,14 @@ MAX_ITEMS = 100
 def _tournaments(user):
     """The running tournaments the person has anything to do with."""
     contacts = TeamContact.objects.filter(email__iexact=user.email)
-    mine = Tournament.objects.filter(is_archived=False)
-    return mine.filter(
-        Q(memberships__user=user)
-        | Q(people__user=user)
-        | Q(team_events__staff_users=user)
-        | Q(leagues__teams__contacts__in=contacts)
-    ).distinct()
+    # One subquery each: joined together, their rows would multiply with each other.
+    return Tournament.objects.filter(
+        Q(pk__in=TournamentMembership.objects.filter(user=user).values("tournament"))
+        | Q(pk__in=Person.objects.filter(user=user).values("tournament"))
+        | Q(pk__in=TeamEvent.objects.filter(staff_users=user).values("tournament"))
+        | Q(pk__in=contacts.values("team__league__tournament")),
+        is_archived=False,
+    )
 
 
 def _own_items(tournament, user, now) -> tuple[list[ExportItem], str | None]:

@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 Status = PushDelivery.Status
 
 DEVICE_OFF = "The device is signed out or its notifications are off."
-TOKEN_REFUSED = "The device no longer takes notifications ({code})."
+TOKEN_REFUSED = PushDelivery.TOKEN_REFUSED + " ({code})."
 #: How long a pass may take: the scheduler sends mail again after it. A Run now waits in a request.
 PASS_SECONDS = 40
 MANUAL_SECONDS = 10
@@ -190,6 +190,7 @@ class _Pass:
         try:
             outcome = self._send(row)
         except fcm.NotConfigured as exc:
+            logger.warning("Push %s failed: %s", row.pk, exc)
             _settle(row, status=Status.ERROR, reason=str(exc))
             self.result.failed += 1
             return
@@ -206,6 +207,8 @@ class _Pass:
             reason = f"Push service: {outcome.code}"
             if outcome.kind == fcm.DEAD:
                 reason = TOKEN_REFUSED.format(code=outcome.code)
+            else:
+                logger.warning("Push %s failed: %s", row.pk, outcome.code)
             _settle(row, status=Status.ERROR, reason=reason)
             if outcome.kind == fcm.DEAD:
                 devices.forget_push_token(row.device_id, row.device.push_token)

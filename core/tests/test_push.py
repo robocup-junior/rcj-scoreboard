@@ -7,15 +7,19 @@ from types import SimpleNamespace
 import pytest
 import urllib3
 from django.core.management import CommandError, call_command
+from django.urls import reverse
+from django.utils import timezone
 
 from core.app_api import devices
 from core.models import AppDevice, NotificationOptIn, OutboundEmail, PushDelivery
+from core.notifications.optin import record_optin
 from core.notifications.planner import plan_tournament
 from core.notifications.push import fcm, message
 from core.notifications.push.drain import drain_push
 from core.tests.factories import UserFactory
 from core.tests.notification_planner_helpers import at, move
 from core.tests.notification_planner_helpers import world as world
+from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
 
@@ -136,6 +140,24 @@ def test_a_change_is_batched_and_names_the_item_with_its_new_time(world, phones)
     assert "16:00" in google.messages[0]["notification"]["body"]
 
 
+def test_dont_send_on_a_held_change_covers_the_phones(world, phones, client, monkeypatch):
+    record_optin(world.tournament, "h@example.test", source="host")
+
+    def both(now):
+        plan_tournament(world.tournament, now)
+        plan(world, now)
+
+    both(at(8))
+    move(world, 16)
+    both(at(9))
+    monkeypatch.setattr("django.utils.timezone.now", lambda: at(9, 1))
+    client.force_login(make_caller("host", world.tournament))
+    url = reverse("tournament:mail_outgoing_action", args=[world.tournament.slug])
+    client.post(url, {"row": "held-h@example.test", "do": "dont_send"})
+    both(at(9, 30))
+    assert not rows() and not OutboundEmail.objects.filter(status="queued")
+
+
 def test_switching_push_on_again_brings_nothing_old(world, phones):
     plan(world, at(8))
     for device in phones:
@@ -177,12 +199,18 @@ def test_a_phone_that_fails_does_not_hold_back_or_repeat_the_other(
     assert phones[0].push_token == ("one" if token_kept else None)
 
 
-def test_without_a_service_account_rows_end_with_the_reason(world, phones):
+def test_without_a_service_account_rows_end_with_the_reason(world, phones, admin_client):
     queue_reminder(world)
+    rows().update(created_at=timezone.now())
     drain_push(at(13, 31))
     assert {(r.status, r.reason) for r in rows()} == {
         ("error", "No push service account key is set in Site settings.")
     }
+    page = admin_client.get(reverse("admin:core_sitesettings_add")).content.decode()
+    assert "UTC: No push service account key is set" in page
+    rows().update(reason="The device no longer takes notifications (UNREGISTERED).")
+    page = admin_client.get(reverse("admin:core_sitesettings_add")).content.decode()
+    assert "None in the last 7 days." in page
 
 
 def test_a_pass_sends_push_and_a_retry_ends_after_the_last_attempt(

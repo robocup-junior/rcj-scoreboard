@@ -1005,7 +1005,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
     Upload the file in Site settings and then delete it. The scoreboard checks that it belongs to
     the same project, stores it encrypted and shows only its account and the start of its key ID.
     Uploading another file replaces it. The encryption uses `DJANGO_SECRET_KEY`: after a change of
-    that key without `SECRET_KEY_FALLBACKS`, upload the file again.
+    that key, upload the file again. The page shows the last problem while sending.
   - *iPhones* also need an APNs key (`.p8`) in the Firebase console → Project settings → Cloud
     Messaging. It has to come from the Apple developer team that signs the app, so another
     team's Firebase project can reach Android phones but not iPhones with the app from the App Store.

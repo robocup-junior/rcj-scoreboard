@@ -22,6 +22,7 @@ from core.models import (
     League,
     OrganizerRequest,
     PrivacyNotice,
+    PushDelivery,
     RegionAdmin,
     SiteSettings,
     Stage,
@@ -32,6 +33,7 @@ from core.models import (
     TournamentMembership,
     _leagues_error,
 )
+from core.models.site import SITE_SETTINGS_PK
 from core.notifications.archive import drop_queued_mail
 from core.notifications.push import config as push_config
 from core.notifications.push.fcm import NotConfigured
@@ -130,8 +132,10 @@ class SiteSettingsForm(forms.ModelForm):
         else:
             return cleaned
         if key_project and key_project != project:
+            # On the file when there is one: an error drops its field's value, and the check
+            # that the values are complete would then ask for a project ID.
             self.add_error(
-                "push_project_id",
+                "push_key" if upload else "push_project_id",
                 f"The service account key belongs to the project {key_project}. The project ID "
                 "has to be the same.",
             )
@@ -155,7 +159,7 @@ class SiteSettingsModelAdmin(admin.ModelAdmin):
 
     form = SiteSettingsForm
     change_form_template = "admin/core/sitesettings/change_form.html"
-    readonly_fields = ("push_service_account_label",)
+    readonly_fields = ("push_service_account_label", "last_push_problem")
     fieldsets = (
         (None, {"fields": ("archive_deletes_data", "mail_sending_enabled")}),
         (
@@ -177,10 +181,15 @@ class SiteSettingsModelAdmin(admin.ModelAdmin):
                     "push_service_account_label",
                     "push_key",
                     "remove_push_key",
+                    "last_push_problem",
                 ),
             },
         ),
     )
+
+    @admin.display(description="Last problem while sending")
+    def last_push_problem(self, site):
+        return PushDelivery.last_problem() or "None in the last 7 days."
 
     def get_urls(self):
         test = path(
@@ -207,7 +216,7 @@ class SiteSettingsModelAdmin(admin.ModelAdmin):
                 )
             for line, accepted in results:
                 (messages.success if accepted else messages.error)(request, line)
-        return redirect("admin:core_sitesettings_changelist")
+        return redirect("admin:core_sitesettings_change", SITE_SETTINGS_PK)
 
     def has_add_permission(self, request):
         return super().has_add_permission(request) and not SiteSettings.objects.exists()

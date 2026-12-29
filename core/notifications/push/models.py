@@ -24,6 +24,9 @@ class PushDelivery(models.Model):
         ERROR = "error", "Failed"
         DROPPED = "dropped", "Not sent"
 
+    #: How the reason starts when only this phone is the problem.
+    TOKEN_REFUSED = "The device no longer takes notifications"
+
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="push_deliveries"
     )
@@ -64,6 +67,18 @@ class PushDelivery(models.Model):
 
     def __str__(self):
         return f"Push {self.kind} {self.pk} ({self.get_status_display()})"
+
+    @classmethod
+    def last_problem(cls) -> str:
+        """The newest failure of the last 7 days that is not about a single phone, or ""."""
+        week = timezone.now() - timezone.timedelta(days=7)
+        row = (
+            cls.objects.filter(status=cls.Status.ERROR, created_at__gt=week)
+            .exclude(reason__startswith=cls.TOKEN_REFUSED)
+            .order_by("-created_at")
+            .first()
+        )
+        return f"{row.created_at:%Y-%m-%d %H:%M} UTC: {row.reason}" if row else ""
 
     @property
     def to_email(self) -> str:

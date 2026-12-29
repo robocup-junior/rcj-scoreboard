@@ -482,7 +482,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     version, when it was signed in and last used (to the hour), and hashes of its secret and of
     the browser session it was signed in with. If the person switches notifications on, also the
     push token that Google gives the app. The push log has one row per message and phone with its
-    text, time and result.
+    text, time and result. As for mail, the planner keeps the address with the matches and tasks
+    the person was already told about.
   - *Purpose:* showing the person's own calendar in the app, and telling them about their
     matches and other tasks. The log shows whether a person was informed, as for mail.
   - *Consent:* switching notifications on in the app is the person's own choice and counts for
@@ -493,7 +494,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     its time and its place. It holds no results of others, contacts or notes.
   - *Deleted:* a signed-out device after 30 days, a device not used for 270 days, and rows of the
     push log after 90 days. Deleting the account deletes its devices and their push log.
-    Deactivating it signs them out. Archiving a tournament drops its waiting messages.
+    Deactivating it signs them out. Archiving a tournament drops its waiting messages. The
+    planner's rows go as those for mail do: when the tournament is archived with deleting personal
+    data switched on.
+  - *A lost phone:* the person cannot sign it out from another device yet. A site admin can end its
+    access by deactivating the account. The phone can only read the calendar and its own setting.
   - *Audit log:* signing a device in and out is logged with the platform and app version. The
     secret, the session and the push token are never written there or to the application logs.
     A change of the push settings is logged too, for the service account key only its account and

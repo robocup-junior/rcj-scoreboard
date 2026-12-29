@@ -9,6 +9,7 @@ from django.test import Client
 from django.utils import timezone
 
 from core.app_api import devices
+from core.app_api.calendar import _tournaments
 from core.models import AppDevice, PushDelivery, SiteSettings, TeamEvent
 from core.tests.factories import PersonFactory, StageFactory
 from core.tests.notification_planner_helpers import raw
@@ -57,6 +58,9 @@ def test_the_session_says_who_is_signed_in_and_lists_complete_platforms_only(cli
         push_ios_api_key="k",
         push_ios_app_id="i",
     )
+    site.save()
+    assert client.get(f"{API}session/").json()["push"] is None  # nothing can be sent without a key
+    site.push_service_account = "a key"
     site.save()
     response = client.get(f"{API}session/")
     body = response.json()
@@ -232,3 +236,9 @@ def test_the_calendar_lists_what_is_ahead_in_every_running_tournament(user, clie
     tournament.save()
     secret = register(client)
     assert [i["key"] for i in as_device(secret).json()["items"]] == [items[0]["key"]]
+
+
+def test_the_calendar_query_does_not_multiply_the_tournaments_tables(user):
+    sql = str(_tournaments(user).query)
+    outer = sql.split("WHERE", 1)[0]
+    assert "JOIN" not in outer and "DISTINCT" not in outer

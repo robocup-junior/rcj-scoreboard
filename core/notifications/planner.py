@@ -187,7 +187,9 @@ def _link_path(ctx: TournamentContext, aud: Audience, teams_by_id: dict[int, Tea
                 "tournament:team_schedule",
                 kwargs={"slug": slug, "abbrev": team.league.abbrev, "team_pk": team.pk},
             )
-    return reverse("tournament:my_matches", kwargs={"slug": slug})
+    if aud.referee_ids:
+        return reverse("tournament:my_matches", kwargs={"slug": slug})
+    return reverse("core:home")  # other helpers have no page of their own tasks
 
 
 TITLE_MAX = 200  # NotifiedItemState.title

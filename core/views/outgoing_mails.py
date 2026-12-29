@@ -30,6 +30,7 @@ from core.mixins import TournamentLockedPostMixin
 from core.models import League, NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
 from core.notifications.audience import audience
+from core.notifications.models import CHANNEL_PUSH
 from core.notifications.outbox import _expand
 from core.notifications.planner import plan_tournament
 from core.notifications.wording import fmt_when
@@ -502,7 +503,13 @@ class OutgoingMailActionView(TournamentLockedPostMixin, _OutgoingScope, View):
                 },
             )
             row.teams.set(teams)
-            for state in states:
+            on_phones = NotifiedItemState.objects.filter(
+                tournament=self.tournament,
+                channel=CHANNEL_PUSH,
+                email__iexact=email,
+                pending_since__isnull=False,
+            )
+            for state in [*states, *on_phones]:
                 if state.current_fp is None:
                     state.delete()
                 else:
