@@ -74,6 +74,18 @@ def _states(tab, lists):
             tab.keyboard.press("Escape")
 
 
+def _parts(found):
+    """What ``_FIND`` found, by the picture that shows it: ``{top: {number: [[x, y, w, h, how],
+    ...]}}``. A page higher than one picture gets several, and none cuts a text in two."""
+    parts, top = {}, 0
+    for number, how, x, y, width, height in sorted(found, key=lambda text: text[3]):
+        if y + height > top + TALLEST:
+            top = int(y)
+        box = [*(round(side) for side in (x, y - top, width, height)), how]
+        parts.setdefault(top, {}).setdefault(number, []).append(box)
+    return parts
+
+
 def _picture(tab, top):
     """The page from ``top`` on, at most ``TALLEST`` high."""
     width, height = tab.evaluate(
@@ -178,12 +190,8 @@ def take(folder: Path, keys):
             shown = set()
             # Opening every list takes long: once for each kind of page.
             for _ in _states(tab, lists=page["kind"] not in listed):
-                parts = {}  # by where the picture starts: a tall page needs several
-                for number, how, x, y, *size in tab.evaluate(_FIND, [START, END, BITS[0]]):
-                    top = max(0, int(y // TALLEST)) * TALLEST
-                    box = [*(round(side) for side in (x, y - top, *size)), how]
-                    parts.setdefault(top, {}).setdefault(number, []).append(box)
-                for top, boxes in sorted(parts.items()):
+                found = tab.evaluate(_FIND, [START, END, BITS[0]])
+                for top, boxes in _parts(found).items():
                     if boxes.keys() <= shown:
                         continue
                     shown |= boxes.keys()

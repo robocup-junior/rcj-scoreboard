@@ -1,6 +1,9 @@
 """Languages: every text on a translated page is marked and translated, and visitors get the
 language they chose (core/i18n)."""
 
+import importlib
+from pathlib import Path
+
 import polib
 import pytest
 from django.urls import reverse
@@ -139,6 +142,17 @@ def test_a_translation_somebody_started_is_not_filled_from_the_other_file(tmp_pa
     assert catalogs.update() == 1
     (kept,) = catalogs.load(tmp_path / "django.po")
     assert tuple(kept.msgstr_plural.values()) == forms["django"]
+
+
+def test_a_tall_page_gets_several_pictures_and_none_cuts_a_text(monkeypatch):
+    monkeypatch.syspath_prepend(Path(__file__).parents[2] / "scripts/translation_page")
+    pictures = importlib.import_module("pictures")
+    line = pictures.TALLEST
+    found = [[3, "", 5, line + 900, 80, 20], [1, "", 5, 10, 80, 20], [2, "", 5, line - 5, 80, 20]]
+    assert pictures._parts(found) == {
+        0: {1: [[5, 10, 80, 20, ""]]},
+        line - 5: {2: [[5, 0, 80, 20, ""]], 3: [[5, 905, 80, 20, ""]]},
+    }
 
 
 def test_a_changed_text_keeps_its_translation_as_a_proposal():
