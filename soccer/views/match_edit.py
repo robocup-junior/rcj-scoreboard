@@ -587,8 +587,8 @@ class MatchRefereePinView(_RefereeAssignmentView):
 
 
 class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
-    """POST: change the teams of a match still to play (the Teams card). Warnings render the
-    red "Change anyway" step, which posts the same picks back with ``confirm=1``."""
+    """POST: change the teams of a match still to play (the Teams card). A change renders the
+    red "Change anyway" step first, which posts the same picks back with ``confirm=1``."""
 
     match_select_related = ("stage__league__tournament", "home_team", "away_team")
     required_caps = Cap.SCHEDULE_EDIT

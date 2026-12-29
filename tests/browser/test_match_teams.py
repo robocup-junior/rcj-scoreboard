@@ -1,4 +1,4 @@
-"""The Teams card of the match page: dragging teams into the pick lists."""
+"""The Teams card of the match page: dragging teams into the pick lists, and its red warning."""
 
 import pytest
 from django.urls import reverse
@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 from core.models import StageEntry
 from core.tests.factories import TeamFactory
 from tests.browser.conftest import assert_no_console_errors
+from tests.browser.picklist import pick
 
 
 def _open(host_page, live_server, smoke):
@@ -39,14 +40,27 @@ def test_a_team_dragged_from_the_list_onto_away_is_saved(host_page, live_server,
     expect(card.locator("[aria-live]").last).to_contain_text("Away team set to Spare Team.")
     expect(card.locator("[data-team][aria-current]")).to_have_count(2)
     card.get_by_role("button", name="Change teams").click()
-    confirm = host_page.get_by_role("button", name="Change anyway")
-    done = host_page.get_by_text(f"Teams of {match.code} changed.")
-    expect(confirm.or_(done)).to_be_visible()
-    if confirm.is_visible():
-        confirm.click()
-    expect(done).to_be_visible()
+    host_page.get_by_role("button", name="Change anyway").click()
+    expect(host_page.get_by_text(f"Teams of {match.code} changed.")).to_be_visible()
     match.refresh_from_db()
     assert match.away_team_id == spare.pk
+    assert_no_console_errors(host_page)
+
+
+@pytest.mark.parametrize("change", ["a drag", "a pick in the list"])
+def test_the_red_warning_shows_only_while_a_team_is_changed(host_page, live_server, smoke, change):
+    match, _, card = _open(host_page, live_server, smoke)
+    warning = card.locator('[role="alert"]')
+    expect(warning.locator(".alert-danger")).to_be_hidden()  # nothing red when the page opens
+    away = card.locator('[data-seat="away"]')
+    if change == "a drag":
+        card.get_by_role("button", name="Spare Team").drag_to(away)
+    else:
+        pick(away, "Spare Team")
+    expect(warning).to_contain_text("Changing teams after pairing")
+    expect(warning.locator(".alert-danger")).to_be_visible()
+    pick(away, value=match.away_team_id)
+    expect(warning.locator(".alert-danger")).to_be_hidden()
     assert_no_console_errors(host_page)
 
 

@@ -1,12 +1,13 @@
 // The Teams card of the match page: drag a team from "All teams" onto Home or Away, or one
 // seat onto the other to swap them. The pick lists stay what the form posts; nothing is sent
-// until "Change teams".
+// until "Change teams". The red warning shows while a pick differs from the saved team.
 (function () {
   "use strict";
 
   var card = document.getElementById("match-teams");
   if (!card) return;
   var status = card.querySelector("[data-teams-status]");
+  var warning = card.querySelector("[data-teams-warning] > *");
   var seats = Array.prototype.slice.call(card.querySelectorAll("[data-seat]"));
   var chips = Array.prototype.slice.call(card.querySelectorAll("[data-team]"));
   var dragged = null; // {team} from the list, or {seat} dragged by its handle
@@ -22,6 +23,9 @@
 
   function mark() {
     var picked = seats.map(value);
+    warning.hidden = seats.every(function (seat, i) {
+      return picked[i] === seat.getAttribute("data-original");
+    });
     chips.forEach(function (chip) {
       var on = picked.indexOf(chip.getAttribute("data-team")) !== -1;
       chip.classList.toggle("is-selected", on);
@@ -108,4 +112,5 @@
   });
 
   card.addEventListener("change", mark); // a pick made in the lists
+  mark(); // picks the browser kept over a reload
 })();
