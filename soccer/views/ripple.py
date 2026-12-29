@@ -7,8 +7,7 @@ accepted problems and the flagged matches' versions checked, so a match changed 
 refuses the whole shift.
 """
 
-import datetime
-
+from django import forms
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.views import View
@@ -18,10 +17,27 @@ from core.roles import Cap
 from soccer.models import Match
 from soccer.schedule import ripple
 from soccer.schedule import warnings as registry
-from soccer.schedule.changes import ScheduleChange, ScheduleChangeError, change_schedule
-from soccer.schedule.forms import ShiftMinutesForm
+from soccer.schedule.changes import ScheduleChangeError
 from soccer.services.match_writes import parse_version
 from soccer.views.schedule import stage_schedule_url
+
+
+class ShiftMinutesForm(forms.Form):
+    minutes = forms.IntegerField(
+        min_value=-1440,
+        max_value=1440,
+        label="Shift selected matches by (minutes)",
+        help_text=(
+            "Use a negative number to start earlier. A result that is not on the 5-minute "
+            "grid asks you to confirm. All selected matches move together or none do."
+        ),
+    )
+
+    def clean_minutes(self):
+        value = self.cleaned_data["minutes"]
+        if not value:
+            raise forms.ValidationError("Enter a nonzero number of minutes.")
+        return value
 
 
 def _kind_lines(result) -> list[str]:
@@ -144,27 +160,12 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                 raise ScheduleChangeError(
                     ["Some problems are left flagged. Preview the shift again and confirm it."]
                 )
-            changes = []
-            for pk, version, start, field_pk in data["moves"]:
-                match = rows.get(pk)
-                if match is None or not self.allowed(match):
-                    raise ScheduleChangeError(["You may not change one of these matches."])
-                changes.append(
-                    ScheduleChange(
-                        match, version, datetime.datetime.fromisoformat(start), match.field
-                    )
-                )
-                if match.field_id != field_pk:
-                    raise ScheduleChangeError(
-                        [f"{match.code} changed. Preview the shift again."], stale=True
-                    )
-            change_schedule(
-                changes,
+            changes = ripple.apply_moves(
+                data,
+                rows,
                 actor=request.user,
-                accepted_problems={(pk, kind) for pk, kind in data["accepted"]},
-                expected_versions=dict(data["watched"]),
-                check_grid=True,
-                confirm_grid=data.get("confirm_grid", False),
+                allowed=self.allowed,
+                check_field=True,
             )
         except ScheduleChangeError as exc:
             messages.error(request, " ".join(exc.errors))

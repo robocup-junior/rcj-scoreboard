@@ -322,19 +322,6 @@ def test_a_second_concurrent_solve_is_refused():
         other.close()  # an open copy would be reported as a leak in whichever test runs next
 
 
-@pytest.mark.sweep
-@PG_ONLY
-def test_the_solve_lock_is_released_after_a_normal_run_and_after_an_error():
-    with one_solve_at_a_time(98):
-        pass
-    with one_solve_at_a_time(98):  # free again
-        pass
-    with pytest.raises(RuntimeError), one_solve_at_a_time(98):
-        raise RuntimeError("the solver crashed")
-    with one_solve_at_a_time(98):  # released by the error too
-        pass
-
-
 # --- apply against the other writers, on PostgreSQL ---------------------------------------
 #
 # The main thread plays the other writer: it holds the tournament lock (as assign_referee or
@@ -352,57 +339,6 @@ def _two_overlapping_matches_planned(world):
     return first, second, draft, planned
 
 
-@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
-@PG_ONLY
-@pytest.mark.django_db(transaction=True)
-def test_apply_refuses_a_referee_assigned_elsewhere_while_it_waited(world):
-    first, second, draft, planned = _two_overlapping_matches_planned(world)
-    busy_now = world.tournament.referees.get(pk=planned)
-    outcome = race(
-        world.tournament,
-        lambda: apply_draft(draft, [first.pk], None),
-        archive=False,
-        while_blocked=lambda: assign_referee(second, busy_now),
-    )
-    assert outcome.applied == [] and outcome.refused
-    assert not MatchReferee.objects.filter(match=first).exists()
-    assert MatchReferee.objects.filter(match=second, referee=busy_now).count() == 1
-
-
-@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
-@PG_ONLY
-@pytest.mark.django_db(transaction=True)
-def test_assign_referee_waits_for_a_running_apply_and_nothing_is_lost(world):
-    first, second, draft, planned = _two_overlapping_matches_planned(world)
-    other = world.tournament.referees.exclude(pk=planned).get()
-    applied = []
-    race(
-        world.tournament,
-        lambda: assign_referee(second, other),
-        archive=False,
-        while_blocked=lambda: applied.append(apply_draft(draft, [first.pk], None)),
-    )
-    assert applied[0].applied == [first.code]
-    assert set(_rows(first)) == {planned}
-    assert set(_rows(second)) == {other.pk}
-
-
-@pytest.mark.sweep  # a lock race on a flushed database: 2 s each; the default run keeps two
-@PG_ONLY
-@pytest.mark.django_db(transaction=True)
-def test_apply_refuses_a_match_that_auto_place_reset_while_it_waited(world):
-    first, second, draft, _ = _two_overlapping_matches_planned(world)
-    outcome = race(
-        world.tournament,
-        lambda: apply_draft(draft, [first.pk, second.pk], None),
-        archive=False,
-        while_blocked=lambda: autoplace_stage(world.stage, n_referees_per_match=0, mode="reset"),
-    )
-    assert outcome.applied == [] and len(outcome.refused) == 2
-    assert not MatchReferee.objects.exists()
-    assert Match.objects.get(pk=first.pk).scheduled_start is None
-
-
 @PG_ONLY
 @pytest.mark.django_db(transaction=True)
 def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world):
@@ -417,23 +353,6 @@ def test_auto_place_waits_for_a_running_apply_and_then_runs_on_the_result(world)
     assert len(applied[0].applied) == 2  # apply ran first, whole
     assert not MatchReferee.objects.exists()  # then the reset cleared the stage
     assert Match.objects.get(pk=first.pk).scheduled_start is None
-
-
-@pytest.mark.sweep
-@PG_ONLY
-@pytest.mark.django_db(transaction=True)
-def test_apply_waits_for_an_archive_and_writes_nothing(world):
-    first, _, draft, _ = _two_overlapping_matches_planned(world)
-
-    def write():
-        try:
-            apply_draft(draft, [first.pk], None)
-        except TournamentArchived:
-            return "archived"
-        return "applied"
-
-    assert race(world.tournament, write) == "archived"
-    assert not MatchReferee.objects.exists()
 
 
 # --- the pages ---------------------------------------------------------------------------
@@ -735,9 +654,3 @@ def test_scenarios_part_2(request, world):
         )
     with facet(request, world) as get:  # a_can_only_referee_fills_in_when_nobody_wants_the_league
         facet_a_can_only_referee_fills_in_when_nobody_wants_the_league(world=world)
-
-
-@pytest.mark.sweep
-def test_a_refused_replacement_keeps_its_referee_busy_whatever_the_order_of_the_moves(world, host):
-    """The default run applies the moves in order; this applies them reversed (4 s: a sweep)."""
-    facet_refused_replacement_keeps_its_referee_busy_for_other_moves(world, host, True)

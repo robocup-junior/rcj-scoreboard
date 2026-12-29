@@ -119,5 +119,37 @@
     return { showJsonMode: showJsonMode };
   }
 
-  root.BuilderCommon = { uid: uid, linkLabels: linkLabels, moveItem: moveItem, renderBlocks: renderBlocks, mountJsonToggle: mountJsonToggle };
+  function renderBlockCard(o, block, bi) {
+    const node = o.blockTemplate.content.firstElementChild.cloneNode(true);
+    linkLabels(node);
+    const titleInput = node.querySelector("[data-block-title]");
+    titleInput.value = block.title;
+    titleInput.addEventListener("input", () => { block.title = titleInput.value; });
+    const weightInput = node.querySelector("[data-block-weight]");
+    weightInput.value = block.weight;
+    weightInput.addEventListener("input", () => {
+      const v = parseFloat(weightInput.value);
+      block.weight = Number.isFinite(v) ? v : 1;
+    });
+    node.querySelector('[data-move-block="-1"]').addEventListener("click", () => moveItem(o.blocks, bi, -1, o.render));
+    node.querySelector('[data-move-block="1"]').addEventListener("click", () => moveItem(o.blocks, bi, 1, o.render));
+    node.querySelector("[data-remove-block]").addEventListener("click", () => {
+      rcj.dialog
+        .confirm({ title: "Remove this block?", body: o.removeBody, action: "Remove", danger: true })
+        .then((ok) => {
+          if (!ok) return;
+          o.blocks.splice(bi, 1);
+          o.render();
+        });
+    });
+    const questionsListEl = node.querySelector("[data-questions-list]");
+    block.questions.forEach((question, qi) => o.renderQuestion(block, question, qi, questionsListEl));
+    node.querySelector("[data-add-question]").addEventListener("click", () => {
+      block.questions.push(o.newQuestion());
+      o.render();
+    });
+    o.blocksListEl.appendChild(node);
+  }
+
+  root.BuilderCommon = { uid: uid, linkLabels: linkLabels, moveItem: moveItem, renderBlocks: renderBlocks, renderBlockCard: renderBlockCard, mountJsonToggle: mountJsonToggle };
 })(window);

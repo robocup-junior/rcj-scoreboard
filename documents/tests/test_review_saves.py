@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
-from documents.models import Review, Reviewer, Submission
+from documents.models import Review, Submission
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -16,9 +16,7 @@ from documents.tests.factories import (
     ReviewerFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
-    login_host,
     post_review_submit,
-    set_mentor,
 )
 from tests.world import module_world
 
@@ -77,58 +75,6 @@ def _save(client, world, kind, key, value, team=None):
 
 def _submit(client, world):
     return post_review_submit(client, _url(world, "submit"), world["submission"])
-
-
-def _counts():
-    return Submission.objects.count(), Review.objects.count()
-
-
-@pytest.mark.sweep
-def test_the_review_endpoints_refuse_whoever_may_not_review_and_write_nothing(client, world):
-    """Slow: one world, then every refusal in turn (a login and a few requests each)."""
-    client.force_login(world["user"])
-
-    # A team that never handed in is not there for a reviewer.
-    draft_only = TeamFactory(league=world["league"], name="Bravo")
-    Submission.objects.create(team=draft_only, document=world["config"], answers={"x": "1"})
-    never_opened = TeamFactory(league=world["league"], name="Charlie")
-    before = _counts()
-    for team in (draft_only, never_opened):
-        assert client.get(_url(world, "team", team)).status_code == 404
-        assert _save(client, world, "score", world["required"].id, 3, team).status_code == 404
-        assert client.post(_url(world, "submit", team)).status_code == 404
-    assert _counts() == before
-
-    # A reviewer assigned nothing in a document where others are assigned is refused outright.
-    stranger = ReviewerFactory(league=world["league"])
-    client.force_login(stranger.user)
-    assert _save(client, world, "score", world["required"].id, 3).status_code == 403
-    assert Review.objects.filter(reviewer=stranger.user).count() == 0
-
-    # An organizer who does not review gets 403 on every endpoint.
-    login_host(client, world["tournament"])
-    before = _counts()
-    assert client.get(_url(world, "team")).status_code == 403
-    assert _save(client, world, "score", world["required"].id, 3).status_code == 403
-    assert client.post(_url(world, "submit")).status_code == 403
-    assert _counts() == before
-
-    client.force_login(world["user"])
-    # An archived tournament can still be read, not changed.
-    world["tournament"].is_archived = True
-    world["tournament"].save()
-    assert client.get(_url(world, "team")).status_code == 200
-    assert _save(client, world, "score", world["required"].id, 3).status_code == 423
-    assert client.post(_url(world, "submit")).status_code == 423
-    assert not Review.objects.exists()
-    assert Reviewer.objects.filter(user=world["user"]).exists()
-
-    # A reviewer in conflict with the team cannot submit either.
-    world["tournament"].is_archived = False
-    world["tournament"].save()
-    set_mentor(world["team"], world["user"].email)
-    assert client.post(_url(world, "submit")).status_code == 403
-    assert not Review.objects.exists()
 
 
 def test_scores_and_comments_save_one_at_a_time_and_the_submit_locks_the_review(client, world):

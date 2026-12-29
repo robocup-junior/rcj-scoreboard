@@ -84,8 +84,7 @@ Columns, and the reader each one runs:
   list, the stage standings.
 - **Notifications:** the planner's providers (`core.notifications.items`,
   `core.team_events.notify`). Notifications only ever concern published items.
-- **Team iCal:** the team's calendar feed (`core.ical.team`, `core.ical.team_events`,
-  `core.ical.blocks`).
+- **Team iCal:** the team's calendar feed (`core.ical.providers`).
 - **Referee iCal:** a referee's own feed (`soccer.calendar.ical`, `core.ical.team_events`). It follows
   the published version, `hide_placeholders` included (V8-9); the referee notices do the same.
 - **Public pages:** what an anonymous visitor sees of a public tournament: the league page's

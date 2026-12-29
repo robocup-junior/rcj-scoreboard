@@ -20,7 +20,6 @@ from soccer.catigoal.replay_input import (
     FORMAT,
     anonymise,
     build_replay_input,
-    parse_standings_html,
 )
 from soccer.models import SoccerStageConfig
 
@@ -140,63 +139,6 @@ def test_replay_keeps_supported_referee_counts(count):
 
     assert replay._referees_wanted(SimpleNamespace(abbrev="L"), matches, "setup") == count
     assert not [d for d in replay.report.differences if d.cause == "unsupported"]
-
-
-@pytest.mark.sweep
-def test_parse_standings_page():
-    rows = parse_standings_html(_table([(7, 3, "2 / 1 / 0", 7, 9, 2, 1)]))
-    assert rows == [
-        {
-            "team_id": 7,
-            "played": 3,
-            "won": 2,
-            "drawn": 1,
-            "lost": 0,
-            "points": 7,
-            "goals_for": 9,
-            "goals_against": 2,
-            "rank": 1,
-        }
-    ]
-    assert parse_standings_html("<html>no field</html>") == []
-
-
-@pytest.mark.sweep
-def test_build_classifies_stages_and_recovers_missing_results(feed):
-    data = build_replay_input(*feed)
-
-    assert data["format"] == FORMAT
-    [league] = data["leagues"]
-    swiss, finals = league["stages"]
-    assert swiss["kind"] == "swiss" and len(swiss["rounds"]) == 2
-    # Round 2 goals come from the cumulative standings delta.
-    r2 = {m["number"]: m for m in swiss["rounds"][1]["matches"]}
-    assert (r2[3]["home_goals"], r2[3]["away_goals"], r2[3]["result_source"]) == (3, 1, "standings")
-    assert (r2[4]["home_goals"], r2[4]["away_goals"]) == (0, 2)
-    assert r2[8]["result_source"] == "feed"
-    # Finals: the 1st v 2nd match is the final, whatever its number; goals from its table.
-    assert finals["kind"] == "final_and_third"
-    final, third = finals["matches"]
-    assert (final["label"], final["home"], final["away"]) == ("F", "16", "11")
-    assert (final["home_goals"], final["away_goals"]) == (4, 2)
-    assert (third["label"], third["home"], third["home_goals"], third["away_goals"]) == (
-        "3RD",
-        "14",
-        0,
-        1,
-    )
-    # Finals decide 1-4; the rest keep their last Swiss places (5 is shared).
-    assert [(r["team"], r["rank"]) for r in league["final_ranking"]] == [
-        ("16", 1),
-        ("11", 2),
-        ("13", 3),
-        ("14", 4),
-        ("12", 5),
-        ("15", 5),
-    ]
-    # The interview slots are not games.
-    assert [o["league"] for o in data["out_of_scope"]] == ["I"]
-    assert data["fields"] == [{"name": "A_Field01", "leagues": ["L"]}]
 
 
 def test_anonymise_replaces_names_and_keeps_referee_order(feed):

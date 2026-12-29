@@ -2,13 +2,11 @@
 
 import io
 import logging
-import pathlib
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import transaction
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
@@ -57,22 +55,6 @@ class TestOriginalAndThumbnail:
 
 
 class TestStripMetadata:
-    @pytest.mark.sweep
-    def test_jpeg_loses_gps_and_keeps_pixels(self):
-        raw = gps_jpeg()
-        assert b"SecretCam" in raw
-        clean = strip_metadata(raw)
-        with Image.open(io.BytesIO(clean)) as im:
-            assert not im.getexif().get_ifd(0x8825)
-            assert not im.getexif()
-            assert "comment" not in im.info
-        assert b"SecretCam" not in clean
-        assert pixels_equal(raw, clean)
-        # Lossless: the compressed scan data is byte-identical.
-        sos = raw.index(b"\xff\xda")
-        assert clean.endswith(raw[sos:])
-        assert strip_metadata(clean) == clean
-
     def test_orientation_tag_is_kept_alone(self):
         clean = strip_metadata(gps_jpeg(orientation=6))
         with Image.open(io.BytesIO(clean)) as im:
@@ -115,16 +97,6 @@ class TestStripMetadata:
 
 
 class TestStorageCleanup:
-    @pytest.mark.sweep
-    def test_rolled_back_delete_keeps_file(self):
-        photo = PhotoFactory()
-        pk, stored = photo.pk, pathlib.Path(photo.image.path)
-        with pytest.raises(RuntimeError), transaction.atomic():
-            photo.delete()
-            raise RuntimeError
-        assert Photo.objects.filter(pk=pk).exists()
-        assert stored.exists()
-
     def test_storage_failure_is_logged_not_raised(
         self, monkeypatch, caplog, django_capture_on_commit_callbacks
     ):

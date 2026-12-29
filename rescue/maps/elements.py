@@ -13,10 +13,6 @@ class PlacementError(ValueError):
     """The placement is not allowed; the message says why in the words the builder shows."""
 
 
-def tile_key(x: int, y: int, z: int) -> str:
-    return f"{x},{y},{z}"
-
-
 def parse_tile(key) -> tuple[int, int, int]:
     try:
         x, y, z = (int(part) for part in str(key).split(","))

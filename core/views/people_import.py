@@ -2,7 +2,6 @@
 
 Organizers only. Only a preview without row errors is kept in the session for the confirm."""
 
-import logging
 import secrets
 import uuid
 
@@ -10,14 +9,11 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.http import HttpResponse
 from django.shortcuts import redirect, render
-from django.utils.http import content_disposition_header
-from django.views import View
-from django.views.generic.edit import FormView
 
 from core.activity.audit import import_context
 from core.archive import lock_tournament
+from core.csv_io import MAX_ROWS, failure_reason
 from core.forms.team import CsvUploadForm
 from core.models import Person, Role
 from core.people.csv_import import (
@@ -32,12 +28,13 @@ from core.people.default_roles import default_keys_given_by, may_move_account
 from core.people.role_tokens import assign_roles, grant_staff_defaults, role_names
 from core.people.service import builtin_role_names, grantable_keys
 from core.roles import ROLES
-from core.teams.csv_import import MAX_ROWS
 from core.views.people import _notify, _PeopleManagerMixin
-from core.views.team_import import failure_reason
-from core.web.crud import FormPageMixin
-
-logger = logging.getLogger(__name__)
+from core.web.csv_import import (
+    CsvImportConfirmView,
+    CsvImportUploadView,
+    CsvTemplateDownloadView,
+    describe_field_updates,
+)
 
 DUPLICATE_REASON = "a duplicate email or another constraint collision"
 
@@ -46,20 +43,19 @@ def _session_key_for(tournament) -> str:
     return f"volunteer_import:{tournament.pk}"
 
 
-class PeopleImportTemplateView(_PeopleManagerMixin, View):
+class PeopleImportTemplateView(_PeopleManagerMixin, CsvTemplateDownloadView):
     """The exact file the upload page expects, with one filled-in example row."""
 
-    http_method_names = ["get", "head", "options"]
+    content_type = "text/csv"
 
-    def get(self, request, *args, **kwargs):
-        response = HttpResponse(csv_template(self.tournament), content_type="text/csv")
-        response["Content-Disposition"] = content_disposition_header(
-            as_attachment=True, filename="volunteers-template.csv"
-        )
-        return response
+    def get_filename(self) -> str:
+        return "volunteers-template.csv"
+
+    def get_csv_body(self) -> str:
+        return csv_template(self.tournament)
 
 
-class PeopleImportUploadView(FormPageMixin, _PeopleManagerMixin, FormView):
+class PeopleImportUploadView(_PeopleManagerMixin, CsvImportUploadView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
@@ -67,7 +63,10 @@ class PeopleImportUploadView(FormPageMixin, _PeopleManagerMixin, FormView):
 
     form_class = CsvUploadForm
     template_name = "people/import_upload.html"
+    preview_template_name = "people/import_preview.html"
     submit_label = "Upload and preview"
+    file_error_status = 200
+    clear_stash_on_upload = True
 
     def get_form_title(self):
         return "Import people"
@@ -82,29 +81,27 @@ class PeopleImportUploadView(FormPageMixin, _PeopleManagerMixin, FormView):
             "max_rows": MAX_ROWS,
         }
 
-    def form_valid(self, form):
-        # A stash from an earlier upload must never outlive a newer, failing one: the old
-        # Confirm button would import the old file.
-        self.request.session.pop(_session_key_for(self.tournament), None)
-        default_keys = default_keys_given_by(self.tournament, self.request.user)
-        parsed = parse_volunteers_csv(
-            form.cleaned_data["csv_file"],
+    def session_key(self) -> str:
+        return _session_key_for(self.tournament)
+
+    def parse_upload(self, uploaded_file):
+        self._default_keys = default_keys_given_by(self.tournament, self.request.user)
+        return parse_volunteers_csv(
+            uploaded_file,
             self.tournament,
             grantable=grantable_keys(self.request.user, self.tournament),
-            default_keys=default_keys,
+            default_keys=self._default_keys,
         )
-        if parsed.file_errors:
-            return self.render_to_response(
-                self.get_context_data(form=form, file_errors=parsed.file_errors)
-            )
 
+    def prepare_preview(self, parsed):
         has_errors = any(row.action == "error" for row in parsed.rows)
         preview_id = None
-        people = [] if has_errors else self.people_who_get_roles(parsed.rows, default_keys)
+        people = [] if has_errors else self.people_who_get_roles(parsed.rows, self._default_keys)
+        stash = None
         if not has_errors:
             # Bound to this preview: a confirm from an older tab carries another id.
             preview_id = uuid.uuid4().hex
-            self.request.session[_session_key_for(self.tournament)] = {
+            stash = {
                 "preview_id": preview_id,
                 "tournament_pk": self.tournament.pk,
                 "rows": [
@@ -118,21 +115,19 @@ class PeopleImportUploadView(FormPageMixin, _PeopleManagerMixin, FormView):
                 ],
                 "summary": parsed.summary,
             }
-        return render(
-            self.request,
-            "people/import_preview.html",
-            _preview_context(
-                self,
-                parsed.rows,
-                parsed.summary,
-                has_errors=has_errors,
-                preview_id=preview_id,
-                default_roles=[
-                    {"key": key, "label": role_names(self.tournament)[key]} for key in default_keys
-                ],
-                people=people,
-            ),
+        context = _preview_context(
+            self,
+            parsed.rows,
+            parsed.summary,
+            has_errors=has_errors,
+            preview_id=preview_id,
+            default_roles=[
+                {"key": key, "label": role_names(self.tournament)[key]}
+                for key in self._default_keys
+            ],
+            people=people,
         )
+        return context, stash
 
     def people_who_get_roles(self, rows, default_keys) -> list[dict]:
         """New volunteers with an email who get a login account and a roles email on Confirm.
@@ -177,10 +172,6 @@ _VOLUNTEER_DIFF = (
 )
 
 
-def _row_attr(row, name):
-    return row[name] if isinstance(row, dict) else getattr(row, name)
-
-
 def volunteer_replace_text(rows, tournament) -> dict:
     """What Confirm overwrites on existing volunteers, with the values that replace them.
 
@@ -188,44 +179,34 @@ def volunteer_replace_text(rows, tournament) -> dict:
     touched, so only filled, different cells are listed. Rows may be parsed rows or the
     stashed dicts.
     """
-    updates = [r for r in rows if _row_attr(r, "action") == "update"]
-    pks = [_row_attr(r, "existing_pk") for r in updates]
+    pks = [
+        r["existing_pk"] if isinstance(r, dict) else r.existing_pk
+        for r in rows
+        if (r["action"] if isinstance(r, dict) else r.action) == "update"
+    ]
     existing = Person.objects.in_bulk(pks)
-    notes = []
-    for row in updates:
-        volunteer = existing.get(_row_attr(row, "existing_pk"))
-        if volunteer is None:
-            continue
-        data = _row_attr(row, "data")
-        changes = []
-        for field_name, label in _VOLUNTEER_DIFF:
-            new = data.get(field_name)
-            if new in (None, ""):
-                continue
-            old = getattr(volunteer, field_name)
-            if str(old) != str(new):
-                changes.append(f"{label} {str(old) or 'empty'} to {new}")
+
+    def _extra(_volunteer, data):
         if data.get("experience_pks"):
-            changes.append(
-                f"past tournaments replaced by the {len(data['experience_pks'])} in the file"
-            )
-        if changes:
-            notes.append(f"{volunteer.full_name} ({'; '.join(changes)})")
-        else:
-            notes.append(f"{volunteer.full_name} (no change)")
-    created = sum(1 for r in rows if _row_attr(r, "action") == "create")
-    if notes:
-        shown = ", ".join(notes[:8])
-        more = len(notes) - 8
-        replaces = f"{len(notes)} existing volunteer{'s' if len(notes) != 1 else ''}: {shown}" + (
-            f", and {more} more" if more > 0 else ""
-        )
-    else:
-        replaces = "nothing: every row is a new volunteer"
-    by = "the values from your file; blank cells and assigned roles are left as they are"
-    if created:
-        by += f"; {created} new volunteer{'s' if created != 1 else ''} added"
-    return {"replaces": replaces, "by": by}
+            return [f"past tournaments replaced by the {len(data['experience_pks'])} in the file"]
+        return []
+
+    def _by(created: int) -> str:
+        by = "the values from your file; blank cells and assigned roles are left as they are"
+        if created:
+            by += f"; {created} new volunteer{'s' if created != 1 else ''} added"
+        return by
+
+    return describe_field_updates(
+        rows,
+        existing,
+        _VOLUNTEER_DIFF,
+        noun="volunteer",
+        name_fn=lambda volunteer: volunteer.full_name,
+        unchanged_label="no change",
+        by_fn=_by,
+        extra_changes=_extra,
+    )
 
 
 def _preview_context(view, rows, summary, *, has_errors=False, **extra) -> dict:
@@ -261,10 +242,11 @@ def _where(row) -> str:
     return f" at row {row['row_number']} ({name!r})"
 
 
-class PeopleImportConfirmView(_PeopleManagerMixin, View):
+class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
     """Apply the stashed creates + sparse updates atomically; any failure rolls back."""
 
-    http_method_names = ["post", "options"]
+    log_prefix = "volunteer_import"
+    import_url_name = "tournament:people_import"
 
     # Blank cells leave the stored value alone; lists are replaced only when non-empty.
     SCALAR_FIELDS = (
@@ -344,16 +326,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
 
         _notify(self.granted)
         summary = stash["summary"]
-        logger.info(
-            "volunteer_import_confirm_success",
-            extra={
-                "tournament_id": self.tournament.pk,
-                "actor_email": request.user.email,
-                "create_count": summary["create"],
-                "update_count": summary["update"],
-                "new_role_count": self.created_roles,
-            },
-        )
+        self.log_success(summary, new_role_count=self.created_roles)
         # Counted here, not from the preview: a role the file invents may have been added
         # by hand between preview and confirm.
         role_note = f", {self.created_roles} new role(s) created" if self.created_roles else ""
@@ -469,11 +442,3 @@ class PeopleImportConfirmView(_PeopleManagerMixin, View):
     def role_token(self, spec) -> str:
         """A built-in role's key, or the custom role's pk as a string."""
         return spec["builtin"] or str(spec["pk"] or self.role_pks[spec_key(spec)])
-
-    def fail(self, message):
-        logger.warning(
-            "volunteer_import_confirm_failed",
-            extra={"tournament_id": self.tournament.pk, "actor_email": self.request.user.email},
-        )
-        messages.error(self.request, message)
-        return redirect(self.url("tournament:people_import"))

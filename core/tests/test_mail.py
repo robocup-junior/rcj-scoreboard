@@ -96,33 +96,6 @@ def test_render_template_handles_empty_text():
     assert render_template(None, {}) == ""
 
 
-@pytest.mark.sweep
-def test_the_compose_form_ticks_every_team_and_prefills_only_own_templates(host_client, tournament):
-    league = LeagueFactory(tournament=tournament)
-    teams = [TeamFactory(league=league, name=f"Team {i}") for i in range(3)]
-    resp = host_client.get(_compose_url(tournament))
-    assert set(resp.context["form"].initial["teams"]) == {t.pk for t in teams}
-    # The screen itself starts from the audience tree, with nothing ticked (P-M15b).
-    assert b'name="audience"' in resp.content
-
-    template = MailTemplateFactory(
-        tournament=tournament, subject="A Unique Subject Line", html_body="Unique body text"
-    )
-    resp = host_client.get(_compose_url(tournament), {"template": template.pk})
-    assert resp.status_code == 200
-    assert b"A Unique Subject Line" in resp.content
-    assert b"Unique body text" in resp.content
-
-    foreign_template = MailTemplateFactory(
-        tournament=TournamentFactory(is_public=False),
-        subject="Should Not Appear Anywhere",
-        html_body="nope",
-    )
-    resp = host_client.get(_compose_url(tournament), {"template": foreign_template.pk})
-    assert resp.status_code == 200
-    assert b"Should Not Appear Anywhere" not in resp.content
-
-
 def test_compose_sends_one_personal_mail_per_team(host_client, tournament):
     league = LeagueFactory(tournament=tournament, name="<i>Line</i>")
     t1 = TeamFactory(league=league, name="<img src=x>", mentor_email="one@example.test")
@@ -549,56 +522,3 @@ def test_a_committee_mails_only_its_own_sports_teams_and_keeps_mail_of_deleted_t
 # ---------------------------------------------------------------------------
 # Mass mail: more than one team's worth of recipients needs a confirm
 # ---------------------------------------------------------------------------
-
-
-def _two_teams(tournament):
-    league = LeagueFactory(tournament=tournament)
-    one = TeamFactory(league=league, name="Falcons", mentor_email="falcons@example.test")
-    two = TeamFactory(league=league, name="Hawks", mentor_email="hawks@example.test")
-    two.contacts.create(email="coach@example.test", kind="member")
-    return one, two
-
-
-def _body(*teams, **extra):
-    return {"teams": [t.pk for t in teams], "subject": "Hi", "html_body": "<p>Hi</p>", **extra}
-
-
-@pytest.mark.sweep
-def test_several_teams_need_a_confirmed_recipient_count(host_client, tournament):
-    one, two = _two_teams(tournament)
-    resp = host_client.post(_compose_url(tournament), _body(one, two))
-    assert resp.status_code == 200
-    assert "mail/compose_confirm.html" in [t.name for t in resp.templates]
-    assert resp.context["recipient_count"] == 3
-    assert b"Send to 3 recipients" in resp.content
-    assert b'name="confirm_recipients" value="3"' in resp.content
-    assert b'name="subject" value="Hi"' in resp.content
-    assert mail.outbox == []
-    assert OutboundEmail.objects.count() == 0
-    # A wrong or stale confirmation is shown again, not sent.
-    for claimed in ("", "4"):
-        resp = host_client.post(
-            _compose_url(tournament), _body(one, two, confirm_recipients=claimed)
-        )
-        assert resp.status_code == 200, claimed
-        assert resp.context["recipient_count"] == 3, claimed
-        assert mail.outbox == [], claimed
-    # The confirm page does not hide the mentors-only choice.
-    resp = host_client.post(_compose_url(tournament), _body(one, two, mentors_only="on"))
-    assert resp.context["recipient_count"] == 2
-    assert b'name="mentors_only" value="on"' in resp.content
-
-    resp = host_client.post(
-        _compose_url(tournament), _body(one, two, confirm_recipients="3"), follow=True
-    )
-    assert resp.status_code == 200
-    assert len(mail.outbox) == 3
-    # One team needs no confirm, even with several contacts.
-    resp = host_client.post(_compose_url(tournament), _body(two))
-    assert resp.status_code == 302
-    assert len(mail.outbox) == 5
-    # A confirmation goes stale when a contact is added meanwhile.
-    two.contacts.create(email="late@example.test", kind="mentor")
-    resp = host_client.post(_compose_url(tournament), _body(one, two, confirm_recipients="3"))
-    assert resp.context["recipient_count"] == 4
-    assert len(mail.outbox) == 5

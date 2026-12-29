@@ -3,23 +3,176 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
+from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, FormView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.forms.volunteer import VolunteerEventForm, VolunteerRoleCreateForm
+from core.forms.role_requirements import RequirementFormSet
+from core.forms.volunteer import (
+    RoleDescriptionForm,
+    RoleRulesForm,
+    VolunteerEventForm,
+    VolunteerRoleCreateForm,
+    VolunteerRoleForm,
+)
+from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
 from core.models import Person, Role, VolunteerEvent
 from core.people.applications import rename_role_wishes
+from core.people.role_edit import (
+    editable_role_ids,
+    is_junior_exec,
+    may_edit_requirements,
+    may_edit_role,
+    opens_roles_page,
+)
 from core.people.role_rules import requirements_prefetch
 from core.people.role_tokens import merge_into_builtin, role_names
-from core.people.service import REFEREE_ROLE, REFEREE_SUMMARY, permission_role
-from core.roles import ROLES, Sport
+from core.people.service import REFEREE_ROLE, REFEREE_SUMMARY, may_edit_roles, permission_role
+from core.roles import CAP_LABELS, ROLES, SPORTS_ORDERED, Cap, Sport
+from core.scopes import staff_snapshot
 from core.views.people import _notify, _PeopleManagerMixin
-from core.views.role_gates import RoleEditGate, RoleRulesGate, RolesPageGate
-from core.views.role_requirements import RoleRequirementsMixin
-from core.views.role_tabs import RolesTabsMixin
-from core.web.crud import ConfirmDeleteView, FormPageMixin
+from core.web.crud import ConfirmDeleteView, TournamentFormViewMixin, TournamentObjectMixin
+from core.web.ui import tab_items
+
+ROLES_TABS = (
+    ("roles", "Roles", "tournament:roles"),
+    ("qualifications", "Qualifications", "tournament:qualifications"),
+    ("permissions", "Permissions", "tournament:role_permissions"),
+)
+
+
+class RoleEditGate:
+    """Creating and deleting roles: organizers only (``core.people.service.may_edit_roles``)."""
+
+    def has_required_role(self, user, tournament) -> bool:
+        return super().has_required_role(user, tournament) and may_edit_roles(user, tournament)
+
+
+class RolesPageGate(RoleRequiredMixin):
+    """The Roles page: organizers, the committee of any sport, and the junior execs."""
+
+    required_role = "organizers, a sport's committee and the junior execs"
+
+    def has_required_role(self, user, tournament) -> bool:
+        return opens_roles_page(staff_snapshot(user, tournament)) or is_junior_exec(
+            user, tournament
+        )
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["organizer"] = may_edit_roles(self.request.user, self.tournament)
+        ctx["editable_role_ids"] = editable_role_ids(self.request.user, self.tournament)
+        return ctx
+
+
+class RoleRulesGate(TournamentLockedPostMixin, RoleRequiredMixin):
+    """One role's edit form: organizers, the committee of the role's sport, and the junior
+    execs. Its POST runs under the tournament lock (``TournamentLockedPostMixin``)."""
+
+    required_role = "organizers, the role's sport committee and the junior execs"
+
+    def has_required_role(self, user, tournament) -> bool:
+        role = (
+            Role.objects.select_related("league")
+            .filter(tournament=tournament, pk=self.kwargs["pk"])
+            .first()
+        )
+        if role is None:
+            return may_edit_roles(user, tournament)
+        return may_edit_role(user, tournament, role)
+
+    @cached_property
+    def edits_requirements(self) -> bool:
+        return may_edit_requirements(self.request.user, self.tournament, self.object)
+
+    def get_form_class(self):
+        if may_edit_roles(self.request.user, self.tournament):
+            return VolunteerRoleForm
+        return RoleRulesForm if self.edits_requirements else RoleDescriptionForm
+
+
+class RoleRequirementsMixin:
+    """A role form's Requirements: one row per qualification (``requirements`` in context)."""
+
+    template_name = "people/role_form.html"
+    edits_requirements = True
+
+    @cached_property
+    def requirements(self) -> RequirementFormSet:
+        formset = RequirementFormSet(
+            self.request.POST if self.request.method == "POST" else None,
+            qualifications=self.tournament.qualifications.all(),
+            role=getattr(self, "object", None),
+        )
+        if self.tournament.is_archived or not self.edits_requirements:
+            for row in formset:
+                row.fields["minimum"].disabled = True
+        return formset
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        if self.tournament.is_archived:
+            for field in form.fields.values():
+                field.disabled = True
+        if self.request.method == "POST" and form.is_valid() and not self.requirements.is_valid():
+            form.add_error(None, "Check the requirements below.")
+        return form
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["requirements"] = self.requirements
+        ctx["read_only"] = self.tournament.is_archived
+        ctx["organizer"] = may_edit_roles(self.request.user, self.tournament)
+        return ctx
+
+    def save_requirements(self, roles) -> None:
+        if self.edits_requirements:
+            self.requirements.save(roles)
+
+
+class RolesTabsMixin:
+    """Puts the Roles tab bar in context; Qualifications tab is organizers-only."""
+
+    active_tab = ""
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        organizer = may_edit_roles(self.request.user, self.tournament)
+        spec = [t for t in ROLES_TABS if organizer or t[0] != "qualifications"]
+        ctx["tabs"] = tab_items(self.request, spec, self.active_tab, slug=self.tournament.slug)
+        return ctx
+
+
+class RolePermissionsView(RolesPageGate, RolesTabsMixin, TemplateView):
+    """What each built-in role can do, generated from the roles defined in code."""
+
+    template_name = "people/permissions.html"
+    active_tab = "permissions"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        names = role_names(self.tournament)
+        role_groups = [
+            {
+                "sport": sport.label,
+                "roles": [
+                    {"name": names[r.key], "summary": r.summary, "caps": r.caps}
+                    for r in ROLES.values()
+                    if r.sport == sport
+                ],
+            }
+            for sport in SPORTS_ORDERED
+        ]
+        ctx["role_groups"] = role_groups
+        ctx["capability_rows"] = [
+            {
+                "label": CAP_LABELS[cap],
+                "cells": [cap in role["caps"] for group in role_groups for role in group["roles"]],
+            }
+            for cap in Cap
+        ]
+        return ctx
 
 
 class RolesView(RolesPageGate, RolesTabsMixin, TemplateView):
@@ -61,29 +214,14 @@ class RolesView(RolesPageGate, RolesTabsMixin, TemplateView):
         return ctx
 
 
-class _SetupObjectMixin(_PeopleManagerMixin):
-    """Roles and past events: tournament-scoped rows that all return to the setup page."""
+class _SetupObjectMixin(_PeopleManagerMixin, TournamentObjectMixin):
+    """Roles and past events: tournament-scoped rows that return to the setup page."""
 
-    model = None
-    noun = ""
-    #: Extra filters on the row (roles: only custom ones, never those carrying a permission).
-    lookup: dict = {}
-
-    def get_object(self, queryset=None):
-        return get_object_or_404(
-            self.model, pk=self.kwargs["pk"], tournament=self.tournament, **self.lookup
-        )
-
-    def get_success_url(self):
-        return self.url("tournament:roles")
+    list_url_name = "tournament:roles"
 
 
-class _SetupFormMixin(FormPageMixin, _SetupObjectMixin):
-    def get_form_kwargs(self):
-        return {**super().get_form_kwargs(), "tournament": self.tournament}
-
-    def get_form_title(self):
-        return f"Edit {self.noun}: {self.object}" if self.object else f"New {self.noun}"
+class _SetupFormMixin(TournamentFormViewMixin, _SetupObjectMixin):
+    pass
 
 
 class _SetupDeleteMixin(_SetupObjectMixin):
@@ -195,9 +333,7 @@ class _PastEventMixin:
     """Past tournaments live on the Settings tab of Volunteer applications."""
 
     noun = "past tournament"
-
-    def get_success_url(self):
-        return self.url("tournament:applications_settings")
+    list_url_name = "tournament:applications_settings"
 
 
 class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
@@ -206,7 +342,7 @@ class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
     submit_label = "Create"
 
 
-class PastEventUpdateView(TournamentLockedPostMixin, _PastEventMixin, _SetupFormMixin, UpdateView):
+class PastEventUpdateView(_PastEventMixin, _SetupFormMixin, UpdateView):
     form_class = VolunteerEventForm
     model = VolunteerEvent
 

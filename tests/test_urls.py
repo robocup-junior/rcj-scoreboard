@@ -3,11 +3,11 @@ from django.templatetags.static import static as static_url
 from django.urls import URLResolver, get_resolver
 
 from core import mixins
-from core.shorturl import SiteAdminRequiredMixin
+from core.mixins import SiteAdminRequiredMixin
 from core.views.accommodation import BedConfirmersGate
 from core.views.applications import _ApplicationDeciderMixin
 from core.views.registration import CventCasesGate
-from core.views.role_gates import RolesPageGate
+from core.views.role_setup import RolesPageGate
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
@@ -300,7 +300,7 @@ EXPECTED_GATES = {
         "rescue:stage_ranking",
         "rescue:stage_ranking_print",
     },
-    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=_TeamMixin)": {
+    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=TeamInspectionMixin)": {
         "inspection:photo_delete",
         "inspection:photo_image",
         "inspection:photo_upload",
@@ -314,7 +314,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
     },
-    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=_TeamMixin)": {
+    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=TeamInspectionMixin)": {
         "inspection:robot_clear",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {

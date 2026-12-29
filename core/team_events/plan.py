@@ -10,7 +10,7 @@ import zoneinfo
 from dataclasses import dataclass
 
 from core.calendar import hours as hours_module
-from core.calendar.default_hours import DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_START
 from core.models import Field, Team
 from core.team_events import planner as event_planner
 from core.team_events.service import (

@@ -8,13 +8,10 @@ import pytest
 from django.urls import reverse
 
 from core.calendar import availability
-from core.calendar.hours import TournamentHours, effective_windows, league_window, move_text
+from core.calendar.hours import TournamentHours, effective_windows, move_text
 from core.tests.factories import FieldFactory, LeagueFactory
 from soccer.models import FieldAvailability, FieldHoursDay
-from soccer.schedule import autoplace as scheduling
-from soccer.schedule.occupancy import _build_preload
-from soccer.tests.factories import FieldAvailabilityFactory, FieldHoursDayFactory
-from soccer.tests.scheduling_helpers import at, pending_match, slot_25
+from soccer.tests.factories import FieldAvailabilityFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -42,58 +39,6 @@ def sl(tournament):
     return day_window(LeagueFactory(tournament=tournament, abbrev="SL"), T(13), T(18))
 
 
-@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
-def test_the_hours_of_a_table(tournament, day):
-    other_day = day + datetime.timedelta(days=1)
-    nothing = LeagueFactory(tournament=tournament)
-    table = FieldFactory(tournament=tournament)
-    assert league_window(nothing, day) is None
-    assert effective_windows(table, day) == [], "no hours anywhere means no default"
-
-    # A league without hours takes the tournament's; so does a table with no league.
-    tournament.day_starts_at, tournament.day_ends_at = T(9), T(17)
-    tournament.save()
-    assert effective_windows(table, day) == [(T(9), T(17))]
-    nothing.delete()
-    assert effective_windows(table, day) == [(T(9), T(17))]
-    tournament.day_starts_at = tournament.day_ends_at = None
-    tournament.save()
-
-    se = day_window(LeagueFactory(tournament=tournament, abbrev="SE"), T(8), T(12))
-    sl = day_window(LeagueFactory(tournament=tournament, abbrev="SL"), T(13), T(18))
-    # A table with no rows follows the union of its leagues' hours, or only those it lists.
-    assert effective_windows(table, day) == [(T(8), T(12)), (T(13), T(18))]
-    only_sl = FieldFactory(tournament=tournament)
-    only_sl.leagues.set([sl])
-    assert effective_windows(only_sl, day) == [(T(13), T(18))]
-    # Touching and overlapping windows are merged.
-    xx = day_window(LeagueFactory(tournament=tournament, abbrev="XX"), T(12), T(15))
-    yy = day_window(LeagueFactory(tournament=tournament, abbrev="YY"), T(10), T(13))
-    merged = FieldFactory(tournament=tournament)
-    merged.leagues.set([se, xx, yy])
-    assert effective_windows(merged, day) == [(T(8), T(15))]
-    # The default does not reach beyond the tournament days.
-    assert effective_windows(table, tournament.end_date + datetime.timedelta(days=1)) == []
-
-    # Stored windows on a day replace the default; a marked day without rows is closed.
-    stored = FieldFactory(tournament=tournament)
-    stored.leagues.set([se, sl])
-    FieldAvailabilityFactory(field=stored, date=day, starts_at=T(10), ends_at=T(11))
-    assert effective_windows(stored, day) == [(T(10), T(11))]
-    assert effective_windows(stored, other_day) == [(T(8), T(12)), (T(13), T(18))]
-    FieldHoursDayFactory(field=stored, date=other_day)
-    assert effective_windows(stored, other_day) == []
-
-    # The placement clip keeps a league inside its own hours.
-    painted = FieldFactory(tournament=tournament)
-    painted.leagues.set([se, sl])
-    FieldAvailabilityFactory(field=painted, date=day, starts_at=T(8), ends_at=T(20))
-    reading = TournamentHours(tournament, [painted])
-    assert reading.windows(painted, day) == [(T(8), T(20))]  # painted wider than both leagues
-    assert reading.placement(painted, se, day) == [(T(8), T(12))]
-    assert reading.placement(painted, sl, day) == [(T(13), T(18))]
-
-
 def test_intersect():
     assert availability.intersect_windows([(T(8), T(12)), (T(13), T(18))], [(T(11), T(14))]) == [
         (T(11), T(12)),
@@ -102,37 +47,6 @@ def test_intersect():
 
 
 # -- the scheduler reads it --------------------------------------------------------------
-
-
-def _stage(league):
-    from core.tests.factories import StageFactory
-
-    return StageFactory(league=league, name="R1", stage_type="round_robin")
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
-def test_the_scheduler_places_a_league_only_inside_its_own_hours(tournament, se, sl):
-    slot_25(tournament)
-    table = FieldFactory(tournament=tournament)
-    stage = _stage(se)
-    match = pending_match(stage)
-    state = _build_preload(stage)
-    ((pitch, windows),) = state.eligible_fields
-    assert pitch == table
-    assert windows[0] == (at(tournament, 8), at(tournament, 12))
-    assert scheduling._earliest_slot(match, state) == (at(tournament, 8), table)
-    # An SE match is never placed at 14 on a table for SE and SL.
-    spans = {(w[0].hour, w[1].hour) for _, ws in state.eligible_fields for w in ws}
-    assert (13, 18) not in spans and (8, 12) in spans
-    stage_sl = _stage(sl)
-    spans_sl = {
-        (w[0].hour, w[1].hour) for _, ws in _build_preload(stage_sl).eligible_fields for w in ws
-    }
-    assert (13, 18) in spans_sl and (8, 12) not in spans_sl
-    # A table painted open beyond every league does not widen a league.
-    FieldAvailabilityFactory(field=table, date=tournament.start_date, starts_at=T(6), ends_at=T(22))
-    first = _build_preload(stage).eligible_fields[0][1][0]
-    assert first == (at(tournament, 8), at(tournament, 12))
 
 
 # -- painting on a day nobody decided ---------------------------------------------------

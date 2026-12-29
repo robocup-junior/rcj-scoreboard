@@ -83,7 +83,7 @@ def values(league, parts, team_ids=None) -> PartValues:
     team_ids = list(league.teams.values_list("pk", flat=True)) if team_ids is None else team_ids
     out = PartValues()
     from rescue.ranking_stages import stage_values
-    from soccer.results.gameplay import gameplay_places
+    from soccer.results.stage_ranking import gameplay_places
 
     for part in parts:
         if part.kind == RUN:

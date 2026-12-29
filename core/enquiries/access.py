@@ -99,11 +99,13 @@ def assignment_scopes(enquiry) -> dict:
     question remains visible to all managers even after a change of league.
     """
     from core.people.approvers import candidate_users
-    from core.scopes import staff_snapshot
+    from core.scopes import staff_snapshots_for
 
+    users = candidate_users(enquiry.tournament)
+    snapshots = staff_snapshots_for(users, enquiry.tournament)
     scopes = {}
-    for user in candidate_users(enquiry.tournament):
-        staff = staff_snapshot(user, enquiry.tournament)
+    for user in users:
+        staff = snapshots[user.pk]
         if Cap.VOLUNTEERS_MANAGE not in staff.caps():
             continue
         if sports := _league_sports(staff, enquiry.source):
