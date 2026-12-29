@@ -11,11 +11,11 @@ from core.ids import parse_pk
 from core.mixins import TournamentLockedPostMixin
 from core.models import Team, User
 from documents.graphs.rubric import scores_for_interview
-from documents.scoring import question_top
+from documents.scoring import question_top, rubric_blocks
 from documents.scoring_views import clear_conflict_record, reopen_record
 from interviews.hub import InterviewsScopeMixin
 from interviews.models import InterviewAssignment, InterviewScore
-from interviews.status import PILLS, STATES, blocks_of, state_of, total_of
+from interviews.status import PILLS, STATES, state_of, total_of
 
 
 class _TeamScope(InterviewsScopeMixin):
@@ -35,7 +35,7 @@ class TeamView(_TeamScope, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         interview, team = self.team_and_interview()
-        blocks = blocks_of(interview)
+        blocks = rubric_blocks(interview)
         scores = {
             s.interviewer_id: s
             for s in InterviewScore.objects.filter(interview=interview, team=team)

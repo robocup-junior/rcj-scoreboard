@@ -60,10 +60,10 @@ THU, FRI, SAT = "2027-04-08", "2027-04-09", "2027-04-10"
 
 @pytest.fixture
 def tour(public_tournament):
-    """Beds on both sides from Thu 8 to Sat 10 Apr 2027, so three nights (the last until Sun 11),
+    """Beds on both sides from Thu 8 to Sun 11 Apr 2027, so three nights,
     in one default block of two beds a night."""
     tour = public_tournament
-    tour.start_date, tour.end_date = datetime.date(2027, 4, 8), datetime.date(2027, 4, 10)
+    tour.start_date, tour.end_date = datetime.date(2027, 4, 8), datetime.date(2027, 4, 11)
     tour.accommodation_enabled, tour.approval_mode = True, ApprovalMode.INTERNATIONAL
     tour.save(update_fields=["start_date", "end_date", "accommodation_enabled", "approval_mode"])
     AccommodationBlock.objects.create(
@@ -139,7 +139,7 @@ def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_clien
     for first in (Side.LOCAL, Side.INTERNATIONAL):
         bed = _bed(_accepted(tour), nights=[THU, FRI, SAT])
         volunteer = signed_in(bed.person.user)
-        own = _url(tour, "volunteer_accommodation")
+        own = _url(tour, "volunteer_form")
         decision = _url(tour, "accommodation_confirm", pk=bed.person.pk)
         confirm(bed, side=first, by=UserFactory(), nights=[THU, FRI])
 
@@ -150,10 +150,14 @@ def test_a_shorter_stay_is_only_proposed_until_both_sides_agree(tour, host_clien
 
         other = Side.INTERNATIONAL if first == Side.LOCAL else Side.LOCAL
         confirm(bed, side=other, by=UserFactory())
-        assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr", first
+        assert (
+            volunteer.get(own).context["bed_section"]["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
+        ), first
 
         confirm(bed, side=Side.LOCAL, by=UserFactory(), nights=[FRI, SAT])
-        assert volunteer.get(own).context["confirmed"] == "Thu 8 \u2013 Sat 10 Apr", first
+        assert (
+            volunteer.get(own).context["bed_section"]["confirmed"] == "Thu 8 \u2013 Sat 10 Apr"
+        ), first
         staff = host_client.get(decision).context
         assert staff["confirmed"] == "Thu 8 \u2013 Sat 10", first
         assert staff["change"] == "Fri 9 \u2013 Sun 11", first
@@ -188,6 +192,28 @@ def test_a_night_with_beds_of_its_own_holds_that_many_and_the_others_keep_the_us
         [],
         ["Total, Sat 10 \u2013 Sun 11 Apr: 1 bed over (2 of 1)"],
     ]
+
+
+def test_the_beds_of_a_night_no_longer_offered_survive_a_save(tour, host_client):
+    everyone = AccommodationBlock.objects.get(tournament=tour)
+    past_the_end = "2027-04-11"
+    everyone.night_beds = tour.accommodation_night_beds = {past_the_end: 1}
+    everyone.save()
+    tour.save()
+
+    page = host_client.get(_url(tour, "accommodation_blocks")).content.decode()
+    for name in (f"night_{past_the_end}", f"blocks-0-night_{past_the_end}"):
+        assert f'name="{name}"' in page, name
+    kept = {"nights_differ": "on", f"night_{past_the_end}": "1"}
+    host_client.post(
+        _url(tour, "accommodation_blocks"),
+        _blocks_post([_row(everyone, name="Everyone", **kept)]) | kept,
+    )
+
+    everyone.refresh_from_db()
+    tour.refresh_from_db()
+    assert everyone.name == "Everyone"
+    assert everyone.night_beds == tour.accommodation_night_beds == {past_the_end: 1}
 
 
 def test_the_overview_shows_the_beds_pending_confirmation_beside_the_allocated_ones(

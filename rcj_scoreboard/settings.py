@@ -246,7 +246,7 @@ EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 # Wall-clock budget for one bulk mail request; teams not reached in time are
 # reported for a resend. Keep MAIL_BATCH_SECONDS + EMAIL_TIMEOUT below the
-# gunicorn worker timeout (120 s in scripts/start-web.sh).
+# gunicorn worker timeout (120 s in gunicorn.conf.py).
 MAIL_BATCH_SECONDS = env.int("MAIL_BATCH_SECONDS", default=90)
 # The mailboxes `manage.py fetch_enquiry_mail` reads for enquiries (#690), as JSON keyed by
 # address: {"help@example.org": {"tournament_ids": [42], "host": "imap.example.org",

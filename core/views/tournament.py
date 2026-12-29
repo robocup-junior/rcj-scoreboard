@@ -43,12 +43,15 @@ from core.models import (
 )
 from core.people import todo as volunteer_todo
 from core.people.applications import (
+    UNDECIDED,
     WAITING,
     decidable_count,
     decidable_requests,
     liftable_vetoes,
+    listed_requests,
 )
 from core.people.join_links import shown_join_links
+from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
@@ -90,9 +93,11 @@ from core.web.crud import (
     FormPageMixin,
     UniqueRaceMixin,
 )
+from core.web.current_things import application_state, volunteer_page_url
 from core.web.landing import (
     interview_todo_lines,
-    landing_tournament_url,
+    is_over,
+    landing_url,
     review_todo_lines,
     team_cards,
     tournament_cards,
@@ -132,9 +137,9 @@ def todo_filter_spec(leagues) -> FilterSpec:
 class HomeView(TemplateView):
     """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
 
-    When the caller has a landing tournament (``landing_tournament``: their one own tournament,
-    else the active one), a ``/`` that does not come from a page of this site goes to its
-    dashboard instead, every time. The logo and the Home link send a referer from this site, so
+    When the caller has a landing page (``landing_url``: their volunteer page, their one own
+    tournament, else the active one), a ``/`` that does not come from a page of this site goes
+    there instead, every time. The logo and the Home link send a referer from this site, so
     they still reach Home."""
 
     template_name = "home.html"
@@ -143,7 +148,7 @@ class HomeView(TemplateView):
         from_inside = url_has_allowed_host_and_scheme(
             request.headers.get("referer"), allowed_hosts={request.get_host()}
         )
-        if not from_inside and (url := landing_tournament_url(request.user)):
+        if not from_inside and (url := landing_url(request.user)):
             return redirect(url)
         return super().get(request, *args, **kwargs)
 
@@ -167,7 +172,7 @@ class HomeView(TemplateView):
         ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.person_records.filter(status__in=WAITING)
+            user.person_records.filter(status__in=UNDECIDED)
             .select_related("tournament")
             .order_by("-applied_at")
         )
@@ -185,7 +190,8 @@ class HomeView(TemplateView):
 
 class PublicCalendarDataView(PublicOrMemberMixin, View):
     """GET JSON: the read-only tournament calendar as the public sees it (``core.calendar.public``),
-    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
+    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items and
+    ``?view=list`` adds the list view as HTML."""
 
     def get(self, request, *args, **kwargs):
         if request.GET.get("english"):
@@ -193,7 +199,8 @@ class PublicCalendarDataView(PublicOrMemberMixin, View):
         league = None
         if abbrev := request.GET.get("league"):
             league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())
-        return JsonResponse(public_data(self.tournament, league=league))
+        with_list = request.GET.get("view") == "list"
+        return JsonResponse(public_data(self.tournament, league=league, with_list=with_list))
 
 
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
@@ -251,6 +258,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             ctx["public_calendar"] = page_context(self.tournament, f"{url}?{query}".rstrip("?"))
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
+                ctx["my_application"] = self._my_application()
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -307,9 +315,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         there is anything of it to show."""
         user, tournament = self.request.user, self.tournament
         requests = decidable_requests(user, tournament, self.staff)
-        mark_rows(self, requests, "waiting")
+        listed = listed_requests(user, tournament, self.staff)
+        mark_rows(self, requests + listed, "waiting")
         found = {
             "decidable_requests": requests,
+            "listed_requests": listed,
             "liftable_vetoes": liftable_vetoes(user, tournament, self.staff),
         }
         if may_manage_peers(user, tournament, self.staff):
@@ -376,10 +386,22 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         tasks["teams"] = list(
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
-        tasks["pending_request"] = user.person_records.filter(
-            tournament=tournament, status__in=WAITING
-        ).exists()
         return tasks
+
+    def _my_application(self) -> dict | None:
+        """The caller's state as a volunteer here, also when an organizer added them by hand;
+        None without one, once declined, or when the tournament they were accepted for is over."""
+        person = self.tournament.people.filter(user=self.request.user).first()
+        if person is None or person.status == Person.Status.DECLINED:
+            return None
+        waiting = person.status != Person.Status.APPROVED
+        if not waiting and is_over(self.tournament):
+            return None
+        return {
+            "url": volunteer_page_url(self.tournament),
+            "state": application_state(person),
+            "waiting": waiting,
+        }
 
     def _todo_panel(self):
         """Every league's to-dos in one list: what is left, what is done and what was dismissed

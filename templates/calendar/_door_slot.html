@@ -1,9 +1,9 @@
-<section class="door-slot">
+{% load i18n %}<section class="door-slot">
   <h2>{{ label }}</h2>
   {% for slot in slots %}
     <div>
       <strong>{{ slot.teams }}</strong>
-      {% if slot.start.date != now.date %}{{ slot.start|date:"D j M" }} · {% endif %}{{ slot.start|date:"H:i" }}–{{ slot.end|date:"H:i T" }}
+      {% if slot.start.date != now.date %}{% translate "D j M" context "date format" as day_format %}{{ slot.start|date:day_format }} · {% endif %}{{ slot.start|date:"H:i" }}–{{ slot.end|date:"H:i T" }}
     </div>
   {% empty %}
     <div>{{ empty }}</div>

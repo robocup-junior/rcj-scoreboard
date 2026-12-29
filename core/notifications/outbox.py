@@ -634,6 +634,7 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
         return result
     if not claimed:
         return result
+    # One connection for the pass: the first message that is really delivered opens it.
     connection = get_connection()
     try:
         for delivery in claimed:

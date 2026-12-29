@@ -79,7 +79,7 @@ msgstr "Alle Soccer-Spiele nach Tag, mit Feldern und Schiedsrichter*innen. Gut z
 
 # agent-translated
 #: core/calendar/hours.py core/calendar/page.py soccer/views/public_schedule.py
-#: templates/soccer/schedule.html
+#: templates/calendar/_door_slot.html templates/soccer/schedule.html
 msgctxt "date format"
 msgid "D j M"
 msgstr "D j. M"
@@ -136,19 +136,78 @@ msgid "Displays"
 msgstr "Anzeigen"
 
 # agent-translated
-#: core/enquiries/forms.py
-msgid "Choose the league."
-msgstr "Wähl die Liga aus."
+#: core/calendar/screen.py
+msgid "No show"
+msgstr "Nicht angetreten"
+
+# agent-translated
+#: core/calendar/screen.py
+msgid "%(points)s point"
+msgid_plural "%(points)s points"
+msgstr[0] "%(points)s Punkt"
+msgstr[1] "%(points)s Punkte"
+
+# agent-translated
+#: core/calendar/screen.py
+msgid "Standings · %(league)s"
+msgstr "Tabelle · %(league)s"
+
+# agent-translated
+#: core/calendar/screen.py templates/soccer/standings/_soccer_card.html
+msgid "Overall"
+msgstr "Gesamt"
+
+# agent-translated
+#: core/calendar/screen.py core/calendar/screen_setting.py templates/calendar/screen.html
+msgid "Interviews"
+msgstr "Interviews"
+
+# agent-translated
+#: core/calendar/screen.py core/calendar/screen_setting.py templates/league/detail.html
+msgid "Up next"
+msgstr "Als Nächstes"
+
+# agent-translated
+#: core/calendar/screen.py core/calendar/screen_setting.py
+#: templates/tournament/_dashboard_public.html
+msgid "Results"
+msgstr "Ergebnisse"
+
+# agent-translated
+#: core/calendar/screen.py
+msgid "Latest"
+msgstr "Neueste"
+
+# agent-translated
+#: core/calendar/screen_setting.py templates/league/_standings_panel.html
+#: templates/soccer/standings/full.html templates/soccer/standings/host.html
+#: templates/tournament/_dashboard_public.html
+msgid "Standings"
+msgstr "Tabelle"
 
 # agent-translated
 #: core/enquiries/forms.py
-msgid "Your name"
-msgstr "Dein Name"
+msgid "Which tournament is it about?"
+msgstr "Um welches Turnier geht es?"
 
 # agent-translated
 #: core/enquiries/forms.py
-msgid "Your e-mail address"
-msgstr "Deine E-Mail-Adresse"
+msgid "Choose a tournament or “None / other”."
+msgstr "Wähl ein Turnier oder „Keins / etwas anderes“."
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid "Nothing chosen"
+msgstr "Nichts ausgewählt"
+
+# agent-translated
+#: core/enquiries/forms.py
+msgid ""
+"Pick “None / other” for a general question, for example how to become a volunteer or trouble "
+"with signing in."
+msgstr ""
+"Wähl „Keins / etwas anderes“ für eine allgemeine Frage, zum Beispiel wie Du Volunteer wirst, "
+"oder wenn das Anmelden nicht klappt."
 
 # agent-translated
 #: core/enquiries/forms.py
@@ -157,35 +216,13 @@ msgstr "Worum geht es?"
 
 # agent-translated
 #: core/enquiries/forms.py
-msgid "A league"
-msgstr "Eine Liga"
+msgid "Your name"
+msgstr "Dein Name"
 
 # agent-translated
-#: core/enquiries/forms.py core/people/checklist.py templates/people/volunteer_accommodation.html
-#: templates/people/volunteer_form.html
-msgid "Accommodation"
-msgstr "Unterkunft"
-
-# agent-translated
-#: core/enquiries/forms.py
-msgid "Registration"
-msgstr "Registrierung"
-
-# agent-translated
-#: core/enquiries/forms.py
-msgid "Something else"
-msgstr "Etwas anderes"
-
-# agent-translated
-#: core/enquiries/forms.py
-msgid "Which league?"
-msgstr "Welche Liga?"
-
-# agent-translated
-#: core/enquiries/forms.py
-msgctxt "message"
-msgid "Subject"
-msgstr "Betreff"
+#: core/enquiries/forms.py core/forms/form_texts.py core/forms/join.py
+msgid "Your e-mail address"
+msgstr "Deine E-Mail-Adresse"
 
 # agent-translated
 #: core/enquiries/forms.py
@@ -198,15 +235,9 @@ msgid "Website (leave this empty)"
 msgstr "Website (dieses Feld leer lassen)"
 
 # agent-translated
-#: core/enquiries/forms.py
-msgctxt "league"
-msgid "None"
-msgstr "Keine"
-
-# agent-translated
-#: core/enquiries/forms.py
-msgid "Your question"
-msgstr "Deine Frage"
+#: core/enquiries/forms.py templates/enquiries/contact.html
+msgid "None / other"
+msgstr "Keins / etwas anderes"
 
 # agent-translated
 #: core/enquiries/models.py
@@ -227,7 +258,7 @@ msgid "Resolved"
 msgstr "Erledigt"
 
 # agent-translated
-#: core/enquiries/models.py
+#: core/enquiries/models.py core/enquiries/questions.py
 msgctxt "question"
 msgid "Closed"
 msgstr "Geschlossen"
@@ -239,15 +270,51 @@ msgstr "Du hast zu viele Nachrichten geschickt. Versuch es in einer Stunde noch 
 
 # agent-translated
 #: core/enquiries/public_views.py
-msgid "Sent. We answer by e-mail."
-msgstr "Gesendet. Wir antworten per E-Mail."
+msgid "Sent. The answer comes by e-mail to %(email)s and shows on this page."
+msgstr "Gesendet. Die Antwort kommt per E-Mail an %(email)s und steht dann auch auf dieser Seite."
 
 # agent-translated
 #: core/enquiries/public_views.py
-msgid "Sent your question. The answer comes by e-mail to %(email)s and shows on this page."
+msgid "Sent. The answer comes by e-mail to %(email)s."
+msgstr "Gesendet. Die Antwort kommt per E-Mail an %(email)s."
+
+# agent-translated
+#: core/enquiries/questions.py
+msgid "Answered"
+msgstr "Beantwortet"
+
+# agent-translated
+#: core/enquiries/questions.py
+msgid "Waiting for an answer"
+msgstr "Wartet auf eine Antwort"
+
+# agent-translated
+#: core/enquiries/questions.py core/forms/form_texts.py core/people/checklist.py
+#: templates/people/_accommodation_archived.html templates/people/_accommodation_section.html
+#: templates/people/volunteer_form.html
+msgid "Accommodation"
+msgstr "Unterkunft"
+
+# agent-translated
+#: core/enquiries/questions.py
+msgid "Registration"
+msgstr "Registrierung"
+
+# agent-translated
+#: core/enquiries/questions.py core/people/checklist.py
+msgid "Visa letter"
+msgstr "Visumsbrief"
+
+# agent-translated
+#: core/enquiries/questions.py
+msgid "Something else"
+msgstr "Etwas anderes"
+
+# agent-translated
+#: core/enquiries/service.py core/enquiries/site.py
+msgid "Please do not answer this e-mail. To write to us again, use %(link)s"
 msgstr ""
-"Deine Frage ist gesendet. Die Antwort kommt per E-Mail an %(email)s und steht dann auch auf "
-"dieser Seite."
+"Bitte antworte nicht auf diese E-Mail. Wenn Du uns noch einmal schreiben willst, nimm %(link)s"
 
 # agent-translated
 #: core/enquiries/service.py
@@ -268,19 +335,9 @@ msgid "I need a bed"
 msgstr "Ich brauche ein Bett"
 
 # agent-translated
-#: core/forms/accommodation.py
+#: core/forms/accommodation.py core/forms/join.py templates/people/_accommodation_archived.html
 msgid "Nights"
 msgstr "Nächte"
-
-# agent-translated
-#: core/forms/accommodation.py
-msgid "Arrival (optional)"
-msgstr "Ankunft (optional)"
-
-# agent-translated
-#: core/forms/accommodation.py
-msgid "Departure (optional)"
-msgstr "Abreise (optional)"
 
 # agent-translated
 #: core/forms/accommodation.py
@@ -320,19 +377,19 @@ msgstr ""
 "höchstens %(size)s MB."
 
 # agent-translated
+#: core/forms/accommodation.py core/forms/join.py
+msgid "This application changed since you opened it."
+msgstr "Diese Bewerbung hat sich geändert, seit Du sie geöffnet hast."
+
+# agent-translated
 #: core/forms/accommodation.py
 msgid "%(file)s: File is too large (max %(size)s MB)."
 msgstr "%(file)s: Die Datei ist zu groß (höchstens %(size)s MB)."
 
 # agent-translated
-#: core/forms/accommodation.py
+#: core/forms/accommodation.py core/forms/join.py
 msgid "Tick the nights you need a bed."
 msgstr "Kreuz die Nächte an, in denen Du ein Bett brauchst."
-
-# agent-translated
-#: core/forms/accommodation.py
-msgid "The departure is after the arrival."
-msgstr "Die Abreise muss nach der Ankunft liegen."
 
 # agent-translated
 #: core/forms/accommodation.py
@@ -377,13 +434,13 @@ msgstr "Das Ende muss nach dem Beginn liegen."
 # agent-translated
 #: core/forms/consent.py
 msgctxt "consent"
-msgid "I have read this privacy notice"
-msgstr "Ich habe diesen Datenschutzhinweis gelesen"
+msgid "I have read and accept the privacy notice"
+msgstr "Ich habe den Datenschutzhinweis gelesen und akzeptiere ihn"
 
 # agent-translated
 #: core/forms/consent.py
-msgid "Confirm that you have read the privacy notice."
-msgstr "Bestätige, dass Du den Datenschutzhinweis gelesen hast."
+msgid "Confirm that you have read and accept the privacy notice."
+msgstr "Bestätige, dass Du den Datenschutzhinweis gelesen hast und akzeptierst."
 
 # agent-translated
 #: core/forms/consent.py
@@ -393,7 +450,7 @@ msgstr ""
 "einmal und bestätige ihn."
 
 # agent-translated
-#: core/forms/datetime.py
+#: core/forms/datetime.py core/forms/form_texts.py
 msgid "Time zone: %(zone)s."
 msgstr "Zeitzone: %(zone)s."
 
@@ -413,18 +470,93 @@ msgstr ""
 
 # agent-translated
 #: core/forms/dietary.py
-msgid "Other dietary requirements"
-msgstr "Weitere Angaben zur Ernährung"
+msgid "Your dietary requirements"
+msgstr "Deine Angaben zur Ernährung"
 
 # agent-translated
 #: core/forms/dietary.py
-msgid "Anything else the kitchen should know."
-msgstr "Was die Küche sonst noch wissen sollte."
+msgid ""
+"What you pick above appears here. Add anything that is not in the list, separated by commas. "
+"While we try our best, we cannot guarantee that every dietary restriction can be met."
+msgstr ""
+"Was Du oben auswählst, erscheint hier. Ergänze, was in der Liste fehlt, mit Kommas getrennt. Wir"
+" geben uns Mühe, können aber nicht garantieren, dass wir jede Einschränkung berücksichtigen "
+"können."
+
+# agent-translated
+#: core/forms/dietary.py
+msgid "Other limitations"
+msgstr "Andere Einschränkungen"
+
+# agent-translated
+#: core/forms/dietary.py
+msgid ""
+"Let us know if you have any other limitations, like mobility, hearing, vision or anything else "
+"we should be aware of. Only the organizers and those who manage the volunteers see it."
+msgstr ""
+"Sag uns, ob Du andere Einschränkungen hast, zum Beispiel beim Gehen, Hören oder Sehen, oder ob "
+"wir sonst etwas wissen sollten. Nur das Organisationsteam und die Personen, die sich um die "
+"Volunteers kümmern, sehen das."
+
+# agent-translated
+#: core/forms/dietary.py
+msgid "Your own entries may have at most %(limit)d characters."
+msgstr "Deine eigenen Einträge dürfen höchstens %(limit)d Zeichen haben."
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "When you can help"
+msgstr "Wann Du helfen kannst"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "T-shirt"
+msgstr "T-Shirt"
+
+# agent-translated
+#: core/forms/form_texts.py templates/people/profile.html
+msgid "About you"
+msgstr "Über Dich"
+
+# agent-translated
+#: core/forms/form_texts.py core/forms/join.py
+msgid "Roles you would like"
+msgstr "Rollen, die Du gern übernehmen würdest"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Refereeing"
+msgstr "Pfeifen"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Documents you can review"
+msgstr "Dokumente, die Du prüfen kannst"
+
+# agent-translated
+#: core/forms/form_texts.py templates/people/_accommodation_section.html
+msgid "Arrival and departure"
+msgstr "An- und Abreise"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Registration and visa"
+msgstr "Registrierung und Visum"
+
+# agent-translated
+#: core/forms/form_texts.py
+msgid "Anything else"
+msgstr "Sonst noch etwas"
+
+# agent-translated
+#: core/forms/form_texts.py templates/people/profile.html templates/people/volunteer_form.html
+msgid "Your data"
+msgstr "Deine Daten"
 
 # agent-translated
 #: core/forms/join.py
-msgid "Do you need help with your RoboCup registration?"
-msgstr "Brauchst Du Hilfe bei Deiner RoboCup-Registrierung?"
+msgid "I need help with RoboCup registration"
+msgstr "Ich brauche Hilfe bei der RoboCup-Registrierung"
 
 # agent-translated
 #: core/forms/join.py
@@ -438,44 +570,17 @@ msgstr "Nimmst Du am RoboCup Symposium teil?"
 
 # agent-translated
 #: core/forms/join.py
-msgid "This application changed since you opened it."
-msgstr "Diese Bewerbung hat sich geändert, seit Du sie geöffnet hast."
+msgid "I need a visa invitation letter"
+msgstr "Ich brauche einen Einladungsbrief für ein Visum"
 
 # agent-translated
 #: core/forms/join.py
-msgid "First name"
-msgstr "Vorname"
-
-# agent-translated
-#: core/forms/join.py
-msgid "Enter your first name."
-msgstr "Gib Deinen Vornamen ein."
-
-# agent-translated
-#: core/forms/join.py
-msgid "Last name"
-msgstr "Nachname"
-
-# agent-translated
-#: core/forms/join.py
-msgid "Enter your last name."
-msgstr "Gib Deinen Nachnamen ein."
-
-# agent-translated
-#: core/forms/join.py
-msgid "Gender"
-msgstr "Geschlecht"
-
-# agent-translated
-#: core/forms/join.py
-msgctxt "a person's age"
-msgid "Age"
-msgstr "Alter"
-
-# agent-translated
-#: core/forms/join.py
-msgid "English proficiency"
-msgstr "Englischkenntnisse"
+msgid ""
+"We send you a link to confirm this address. Your application is sent once you open it, and you "
+"can use the same address to sign in later."
+msgstr ""
+"Wir schicken Dir einen Link, mit dem Du diese Adresse bestätigst. Deine Bewerbung wird gesendet,"
+" sobald Du ihn öffnest. Mit derselben Adresse kannst Du Dich später anmelden."
 
 # agent-translated
 #: core/forms/join.py
@@ -488,35 +593,58 @@ msgid "Your wishes"
 msgstr "Deine Wünsche"
 
 # agent-translated
-#: core/forms/join.py templates/people/_application_cards.html
-msgid "Roles you would like"
-msgstr "Rollen, die Du gern übernehmen würdest"
-
-# agent-translated
 #: core/forms/join.py
 msgid "Add the roles you'd like, best first."
 msgstr "Füg die Rollen hinzu, die Du gern übernehmen würdest, die liebste zuerst."
 
 # agent-translated
-#: core/forms/join.py core/people/checklist.py
-msgid "T-shirt size"
-msgstr "T-Shirt-Größe"
+#: core/forms/join.py
+msgid "A role you picked is not offered any more. Check your wishes."
+msgstr "Eine Rolle, die Du ausgewählt hast, gibt es nicht mehr. Prüf Deine Wünsche."
 
 # agent-translated
 #: core/forms/join.py
-msgid "Languages"
-msgstr "Sprachen"
+msgid "Is there something to explain about your days? (optional)"
+msgstr "Gibt es etwas zu Deinen Tagen zu erklären? (optional)"
 
 # agent-translated
 #: core/forms/join.py
-msgctxt "after a number"
-msgid "languages selected"
-msgstr "Sprachen ausgewählt"
+msgid "I am travelling with a competing team"
+msgstr "Ich reise mit einem Team an, das teilnimmt"
+
+# agent-translated
+#: core/forms/join.py templates/tournament/_dashboard_public.html
+msgid "Team name"
+msgstr "Teamname"
 
 # agent-translated
 #: core/forms/join.py
-msgid "Every language you speak."
-msgstr "Alle Sprachen, die Du sprichst."
+msgid ""
+"You specified you are travelling with a team. Are you also staying in the same place as that "
+"team?"
+msgstr ""
+"Du hast angegeben, dass Du mit einem Team anreist. Übernachtest Du auch in derselben Unterkunft "
+"wie das Team?"
+
+# agent-translated
+#: core/forms/join.py
+msgid "Yes"
+msgstr "Ja"
+
+# agent-translated
+#: core/forms/join.py
+msgid "No"
+msgstr "Nein"
+
+# agent-translated
+#: core/forms/join.py
+msgid "I would like to request a bed in the volunteer accommodation"
+msgstr "Ich möchte ein Bett in der Unterkunft für Volunteers anfragen"
+
+# agent-translated
+#: core/forms/join.py
+msgid "Note about your bed (optional)"
+msgstr "Hinweis zu Deinem Bett (optional)"
 
 # agent-translated
 #: core/forms/join.py
@@ -527,6 +655,173 @@ msgstr "Nachricht an das Organisationsteam"
 #: core/forms/join.py
 msgid "For example your experience, or something the organizers should change."
 msgstr "Zum Beispiel Deine Erfahrung oder etwas, das das Organisationsteam ändern soll."
+
+# agent-translated
+#: core/forms/join.py
+msgid "Age you will be when the tournament starts on %(date)s"
+msgstr "Dein Alter, wenn das Turnier am %(date)s beginnt"
+
+# agent-translated
+#: core/forms/join.py
+msgid ""
+"Confirming resources (like accommodation or T-shirts) needs logistics and often takes longer "
+"than being accepted to help."
+msgstr ""
+"Zusagen, zum Beispiel für Unterkunft oder T-Shirts, brauchen Planung und dauern oft länger als "
+"die Zusage, dass Du helfen kannst."
+
+# agent-translated
+#: core/forms/join.py
+msgid "Enter the name of the team."
+msgstr "Gib den Namen des Teams ein."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Participant"
+msgstr "Teilnahme"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Volunteer"
+msgstr "Volunteer"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Organizer / committee"
+msgstr "Organisationsteam / Komitee"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "RoboCup tournaments you have been to"
+msgstr "RoboCup-Turniere, bei denen Du warst"
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Choose what you were at each one. Leave the others on “Off”."
+msgstr "Wähl aus, was Du dort jeweils warst. Lass die anderen auf „Aus“."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "You can list %(max)s tournaments at most."
+msgstr "Du kannst höchstens %(max)s Turniere angeben."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Enter the name of the tournament you want to add."
+msgstr "Gib den Namen des Turniers ein, das Du hinzufügen willst."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "The name of a tournament can have %(max)s characters at most."
+msgstr "Der Name eines Turniers darf höchstens %(max)s Zeichen haben."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Enter the year of the tournament, from %(first)s to %(last)s."
+msgstr "Gib das Jahr des Turniers ein, von %(first)s bis %(last)s."
+
+# agent-translated
+#: core/forms/past_tournaments.py
+msgid "Choose what you were at the tournament you want to add."
+msgstr "Wähl aus, was Du bei dem Turnier warst, das Du hinzufügen willst."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Not at all"
+msgstr "Gar nicht"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I understand but I am not comfortable speaking"
+msgstr "Ich verstehe es, spreche es aber nicht gern"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I can hold a basic conversation"
+msgstr "Ich kann mich einfach unterhalten"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I speak English very well"
+msgstr "Ich spreche sehr gut Englisch"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "I am a native speaker"
+msgstr "Englisch ist meine Muttersprache"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "First name"
+msgstr "Vorname"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Enter your first name."
+msgstr "Gib Deinen Vornamen ein."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Last name"
+msgstr "Nachname"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Enter your last name."
+msgstr "Gib Deinen Nachnamen ein."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Gender"
+msgstr "Geschlecht"
+
+# agent-translated
+#: core/forms/profile.py core/views/team.py templates/team/_filter_controls.html
+msgid "Region"
+msgstr "Region"
+
+# agent-translated
+#: core/forms/profile.py
+msgctxt "a person's age"
+msgid "Age"
+msgstr "Alter"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "How well do you speak English?"
+msgstr "Wie gut sprichst Du Englisch?"
+
+# agent-translated
+#: core/forms/profile.py core/people/checklist.py
+msgid "T-shirt size"
+msgstr "T-Shirt-Größe"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "What other languages do you speak?"
+msgstr "Welche anderen Sprachen sprichst Du?"
+
+# agent-translated
+#: core/forms/profile.py
+msgctxt "after a number"
+msgid "languages selected"
+msgstr "Sprachen ausgewählt"
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Every language you speak besides English."
+msgstr "Alle Sprachen, die Du außer Englisch sprichst."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Each application asks you to check it for the first day of that tournament."
+msgstr "Bei jeder Bewerbung prüfst Du es für den ersten Tag des Turniers."
+
+# agent-translated
+#: core/forms/profile.py
+msgid "Your profile changed since you opened this page. Nothing was saved."
+msgstr ""
+"Dein Profil hat sich geändert, seit Du diese Seite geöffnet hast. Es wurde nichts gespeichert."
 
 # agent-translated
 #: core/forms/qualification_fields.py
@@ -637,6 +932,26 @@ msgstr "Das Organisationsteam sieht ihn zusammen mit Deiner Anfrage."
 #: core/forms/spoken.py
 msgid "Pick fewer languages (%(limit)s characters at most)."
 msgstr "Wähl weniger Sprachen aus (höchstens %(limit)s Zeichen)."
+
+# agent-translated
+#: core/forms/travel.py
+msgid "I don't know yet"
+msgstr "Ich weiß es noch nicht"
+
+# agent-translated
+#: core/forms/travel.py templates/people/_accommodation_archived.html
+msgid "Arrival"
+msgstr "Anreise"
+
+# agent-translated
+#: core/forms/travel.py templates/people/_accommodation_archived.html
+msgid "Departure"
+msgstr "Abreise"
+
+# agent-translated
+#: core/forms/travel.py
+msgid "The departure is after the arrival."
+msgstr "Die Abreise muss nach der Ankunft liegen."
 
 # agent-translated
 #: core/ical/links.py
@@ -768,6 +1083,26 @@ msgstr ""
 
 # agent-translated
 #: core/mail/texts.py
+msgid "You are on the waiting list - ${tournament_name}"
+msgstr "Du stehst auf der Warteliste - ${tournament_name}"
+
+# agent-translated
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Thank you for applying to volunteer at "
+"<strong>${tournament_name}</strong>. We cannot offer you a place at the moment, so your "
+"application is on the waiting list.</p><p>You do not have to do anything. We keep your "
+"application and write to you if a place opens. Please do not book travel yet.</p><p>Your "
+"volunteer page, where you see and change what you sent: ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>danke für Deine Bewerbung als Volunteer bei "
+"<strong>${tournament_name}</strong>. Im Moment können wir Dir keinen Platz anbieten, deshalb "
+"steht Deine Bewerbung auf der Warteliste.</p><p>Du musst nichts tun. Wir behalten Deine "
+"Bewerbung und schreiben Dir, wenn ein Platz frei wird. Bitte buch noch keine Reise.</p><p>Auf "
+"Deiner Volunteer-Seite siehst und änderst Du Deine Angaben: ${my_page_url}</p>"
+
+# agent-translated
+#: core/mail/texts.py
 msgid "Applications waiting for your decision - ${tournament_name}"
 msgstr "Bewerbungen warten auf Deine Entscheidung - ${tournament_name}"
 
@@ -853,6 +1188,60 @@ msgstr ""
 "<p>Hallo ${first_name},</p><p>Dein Bett bei <strong>${tournament_name}</strong> ist bestätigt "
 "für ${nights}.</p><p>Hinweise des Organisationsteams stehen auf Deiner Seite zur Unterkunft: "
 "${my_page_url}</p>"
+
+# agent-translated
+#: core/mail/texts.py
+msgid "Your bed request is on the waiting list - ${tournament_name}"
+msgstr "Deine Bettanfrage steht auf der Warteliste - ${tournament_name}"
+
+# agent-translated
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>You are still a volunteer at <strong>${tournament_name}</strong>. We "
+"cannot confirm a bed for you at the moment, so your bed request is on the waiting "
+"list.</p><p>Please book a room with free cancellation, or keep the one you have. If a bed "
+"becomes free, we write to you, and you can cancel the room.</p><p>See or change your bed "
+"request: ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Du bist weiterhin Volunteer bei "
+"<strong>${tournament_name}</strong>. Im Moment können wir Dir kein Bett zusagen, deshalb steht "
+"Deine Bettanfrage auf der Warteliste.</p><p>Bitte buch ein Zimmer, das Du kostenlos stornieren "
+"kannst, oder behalt das, das Du hast. Wenn ein Bett frei wird, schreiben wir Dir, und Du kannst "
+"das Zimmer stornieren.</p><p>Deine Bettanfrage ansehen oder ändern: ${my_page_url}</p>"
+
+# agent-translated
+#: core/mail/texts.py
+msgid "Your visa letter - ${tournament_name}"
+msgstr "Dein Visumsbrief - ${tournament_name}"
+
+# agent-translated
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>Your visa invitation letter for <strong>${tournament_name}</strong> "
+"is ready. Download it from your volunteer page: ${my_page_url}</p><p>If something in it is "
+"wrong, such as the spelling of your name, please tell us before you use it.</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Dein Einladungsbrief für das Visum zu "
+"<strong>${tournament_name}</strong> ist fertig. Lad ihn auf Deiner Volunteer-Seite herunter: "
+"${my_page_url}</p><p>Wenn etwas darin nicht stimmt, zum Beispiel die Schreibweise Deines Namens,"
+" sag uns bitte Bescheid, bevor Du ihn verwendest.</p>"
+
+# agent-translated
+#: core/mail/texts.py
+msgid "Your bed request - ${tournament_name}"
+msgstr "Deine Bettanfrage - ${tournament_name}"
+
+# agent-translated
+#: core/mail/texts.py
+msgid ""
+"<p>Hi ${first_name},</p><p>You are still a volunteer at <strong>${tournament_name}</strong>, but"
+" we cannot give you a bed in the volunteer accommodation.</p><p>Please book a room yourself, or "
+"keep the one you have.</p><p>Your bed request: ${my_page_url}</p>"
+msgstr ""
+"<p>Hallo ${first_name},</p><p>Du bist weiterhin Volunteer bei "
+"<strong>${tournament_name}</strong>, aber wir können Dir kein Bett in der Unterkunft für "
+"Volunteers geben.</p><p>Bitte buch selbst ein Zimmer oder behalt das, das Du hast.</p><p>Deine "
+"Bettanfrage: ${my_page_url}</p>"
 
 # agent-translated
 #: core/mail/volunteer_texts.py
@@ -1221,7 +1610,8 @@ msgid "this address was entered on the team's public schedule page"
 msgstr "diese Adresse auf der öffentlichen Zeitplanseite des Teams eingegeben wurde"
 
 # agent-translated
-#: core/people/accommodation.py templates/people/_nights_picker.html
+#: core/people/accommodation.py templates/people/_bed_request.html
+#: templates/people/_nights_picker.html
 msgctxt "date format"
 msgid "D j"
 msgstr "D j."
@@ -1309,6 +1699,18 @@ msgstr "nicht angenommen"
 
 # agent-translated
 #: core/people/checklist.py
+msgctxt "checklist step"
+msgid "not given"
+msgstr "nicht angegeben"
+
+# agent-translated
+#: core/people/checklist.py templates/people/_consent_record.html
+msgctxt "date format"
+msgid "j M Y, H:i T"
+msgstr "j. M Y, H:i T"
+
+# agent-translated
+#: core/people/checklist.py
 msgid "Open the volunteer form"
 msgstr "Volunteer-Formular öffnen"
 
@@ -1321,11 +1723,6 @@ msgstr "Am %(day)s abgeschickt."
 #: core/people/checklist.py
 msgid "Sent."
 msgstr "Abgeschickt."
-
-# agent-translated
-#: core/people/checklist.py
-msgid "See your application"
-msgstr "Deine Bewerbung ansehen"
 
 # agent-translated
 #: core/people/checklist.py
@@ -1383,9 +1780,19 @@ msgid "Accepted on %(day)s."
 msgstr "Am %(day)s angenommen."
 
 # agent-translated
-#: core/people/checklist.py
+#: core/people/checklist.py templates/people/volunteer_list.html
 msgid "Your application was not accepted."
 msgstr "Deine Bewerbung wurde nicht angenommen."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You have been on the waiting list since %(day)s."
+msgstr "Du stehst seit %(day)s auf der Warteliste."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "We write to you if a place opens."
+msgstr "Wir schreiben Dir, wenn ein Platz frei wird."
 
 # agent-translated
 #: core/people/checklist.py
@@ -1414,18 +1821,65 @@ msgstr "Das Organisationsteam registriert Dich in Cvent."
 
 # agent-translated
 #: core/people/checklist.py
-msgid "Once you are accepted, you can ask for a bed."
-msgstr "Sobald Du angenommen bist, kannst Du ein Bett anfragen."
+msgid "Your letter is ready."
+msgstr "Dein Brief ist fertig."
 
 # agent-translated
 #: core/people/checklist.py
-msgid "Ask for a bed if you need one."
-msgstr "Frag ein Bett an, wenn Du eins brauchst."
+msgid "Download the letter"
+msgstr "Brief herunterladen"
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You asked for one. It is sent once you are accepted."
+msgstr "Du hast einen angefragt. Er wird geschickt, sobald Du angenommen bist."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "The organizers send it. We write to you when it is ready."
+msgstr "Das Organisationsteam schickt ihn. Wir schreiben Dir, wenn er fertig ist."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "The organizers still pass your request on to Cvent."
+msgstr "Das Organisationsteam gibt Deine Anfrage noch an Cvent weiter."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "Requested. Cvent sends it by e-mail."
+msgstr "Angefragt. Cvent schickt ihn per E-Mail."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You asked for one. Cvent sends it after the organizers have registered you there."
+msgstr ""
+"Du hast einen angefragt. Cvent schickt ihn, nachdem das Organisationsteam Dich dort registriert "
+"hat."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "Once you are accepted, the organizers decide about your bed."
+msgstr "Sobald Du angenommen bist, entscheidet das Organisationsteam über Dein Bett."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You can ask for a bed in your application."
+msgstr "Du kannst in Deiner Bewerbung ein Bett anfragen."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "You stay with your team."
+msgstr "Du übernachtest bei Deinem Team."
 
 # agent-translated
 #: core/people/checklist.py
 msgid "Ask for a bed"
 msgstr "Bett anfragen"
+
+# agent-translated
+#: core/people/checklist.py
+msgid "Ask for a bed if you need one."
+msgstr "Frag ein Bett an, wenn Du eins brauchst."
 
 # agent-translated
 #: core/people/checklist.py
@@ -1439,13 +1893,23 @@ msgstr "Dein Bett ist bestätigt."
 
 # agent-translated
 #: core/people/checklist.py
-msgid "The organizers sent your request back."
-msgstr "Das Organisationsteam hat Dir Deine Anfrage zurückgeschickt."
+msgid "On the waiting list for a bed since %(day)s."
+msgstr "Seit %(day)s auf der Warteliste für ein Bett."
+
+# agent-translated
+#: core/people/checklist.py
+msgid "We write to you if one becomes free."
+msgstr "Wir schreiben Dir, wenn eins frei wird."
 
 # agent-translated
 #: core/people/checklist.py
 msgid "Change your request"
 msgstr "Anfrage ändern"
+
+# agent-translated
+#: core/people/checklist.py
+msgid "The organizers sent your request back."
+msgstr "Das Organisationsteam hat Dir Deine Anfrage zurückgeschickt."
 
 # agent-translated
 #: core/people/checklist.py
@@ -1479,11 +1943,16 @@ msgstr "Größe %(size)s."
 
 # agent-translated
 #: core/people/checklist.py
+msgid "The form is closed. Tell the organizers your size."
+msgstr "Das Formular ist geschlossen. Sag dem Organisationsteam Deine Größe."
+
+# agent-translated
+#: core/people/checklist.py
 msgid "Choose your size on the volunteer form."
 msgstr "Wähl Deine Größe im Volunteer-Formular aus."
 
 # agent-translated
-#: core/people/checklist.py
+#: core/people/checklist.py templates/accounts/apply_confirm.html
 msgid "Send your application"
 msgstr "Bewerbung abschicken"
 
@@ -1524,6 +1993,11 @@ msgstr "Deine RoboCup-Registrierung, die für angenommene Volunteers eventuell k
 
 # agent-translated
 #: core/people/checklist.py
+msgid "Your visa application, if you need one."
+msgstr "Dein Visumsantrag, falls Du einen brauchst."
+
+# agent-translated
+#: core/people/checklist.py
 msgid "A bed on the nights you need one."
 msgstr "Ein Bett für die Nächte, in denen Du eins brauchst."
 
@@ -1553,32 +2027,49 @@ msgctxt "consent"
 msgid ""
 "Both are your choice, and you can change them until the tournament is archived; after that you "
 "can only withdraw them. Without \"Retain my data\", your personal details are blanked when the "
-"tournament is archived; your name and the roles you had stay in its records."
+"tournament is archived; your name and the roles you had stay in its records. If you have a "
+"profile, it stays until you delete it."
 msgstr ""
 "Beides ist Deine Entscheidung. Du kannst sie ändern, bis das Turnier archiviert wird. Danach "
 "kannst Du sie nur noch widerrufen. Ohne „Meine Daten aufbewahren“ werden Deine persönlichen "
 "Angaben gelöscht, wenn das Turnier archiviert wird. Dein Name und die Rollen, die Du hattest, "
-"bleiben in den Unterlagen des Turniers."
+"bleiben in den Unterlagen des Turniers. Wenn Du ein Profil hast, bleibt es, bis Du es löschst."
 
 # agent-translated
 #: core/people/consent.py
 msgctxt "consent"
 msgid ""
-"This tournament stores what you enter on this form to organise its volunteers: your name and e-mail address, your answers, the roles you ask for and are given, and what is decided about your application.\n"
+"This tournament stores what you enter on this form and on your volunteer page to organise its volunteers: your name and e-mail address, your answers, your proof of travel if you ask for a bed, the roles you ask for and are given, and what is decided about your application and your bed.\n"
 "\n"
-"Who sees it: the organizers of this tournament and the people who help them decide applications and plan the volunteers, such as the committee of a league you want to help in. If the tournament asks for dietary requirements, only its organizers and the people managing all its volunteers see what you state; the caterer gets counts without names.\n"
+"Who sees it: the organizers of this tournament and the people who help them decide applications and plan the volunteers, such as the committee of a league you want to help in. At an international tournament, people of RoboCupJunior who confirm applications see it too. Only the people who confirm beds see your proof of travel. If the tournament asks for dietary requirements and other limitations, only its organizers and the people managing all its volunteers see what you state; the caterer gets counts of the dietary requirements without names.\n"
 "\n"
-"How long it is kept: until an organizer deletes it, or until the tournament is archived if you do not tick \"Retain my data\" below; then your personal details are blanked, and your name and the roles you had stay in the tournament's records. You can ask to retract your application on its page, and you can ask the organizers to correct or delete your data.\n"
+"If you are to be registered for RoboCup, your name, e-mail address, country, league, the day you applied, the state of the registration, when it last changed and whether you need a visa letter are passed on to Cvent, the company whose system RoboCup uses for that. If the organizers upload a visa letter for you here, only you and the people managing all volunteers can open it. It stays in the tournament's records, also after your application is deleted; then only the people managing all volunteers can open it.\n"
 "\n"
-"The two boxes below this notice are your choice. You can change them on the page \"Your data\" of this tournament until it is archived; after that you can only withdraw them."
+"Questions you ask on the contact page are read by the people who manage volunteers at the tournament you pick. If you pick none, the administrators of this site read them and may pass them on to a tournament. They are kept with the tournament, or without one until an administrator deletes them.\n"
+"\n"
+"How long it is kept: until an organizer deletes it, or until the tournament is archived if you do not tick \"Retain my data\" below; then your personal details are blanked. These stay in the tournament's records: your name and your roles, what was decided and commented about your application, the nights and the decision of a bed request, your registration for RoboCup, a visa letter the organizers uploaded for you, your matches as a referee, your check-ins and your food vouchers. Your proof of travel is deleted at the archive in any case. You can ask to retract your application on its page, and you can ask the organizers to correct or delete your data.\n"
+"\n"
+"If you send this form without signing in, it waits until you confirm it with the link we e-mail you. If you do not, it is deleted after 3 days. Opening the link creates an account for your address if there is none. Such an application changes a profile only if \"Retain my data\" is ticked.\n"
+"\n"
+"Your account can keep a profile: it is saved when you send a new application with \"Retain my data\" ticked, or save the page \"Profile\". Once you have one, every new application updates it. It holds your answers about yourself and the past tournaments you name, to fill in your next application. Only you see it. It stays until you delete it there or your account is deleted.\n"
+"\n"
+"The two boxes below this notice are your choice. You can change them under \"Your data\" on the page \"Profile\" until the tournament is archived; after that you can only withdraw them."
 msgstr ""
-"Dieses Turnier speichert, was Du in dieses Formular einträgst, um seine Volunteers zu organisieren: Deinen Namen und Deine E-Mail-Adresse, Deine Antworten, die Rollen, die Du Dir wünschst und die Du bekommst, und was über Deine Bewerbung entschieden wird.\n"
+"Dieses Turnier speichert, was Du in dieses Formular und auf Deiner Volunteer-Seite einträgst, um seine Volunteers zu organisieren: Deinen Namen und Deine E-Mail-Adresse, Deine Antworten, Deinen Reisenachweis, wenn Du ein Bett anfragst, die Rollen, die Du Dir wünschst und die Du bekommst, und was über Deine Bewerbung und Dein Bett entschieden wird.\n"
 "\n"
-"Wer es sieht: das Organisationsteam dieses Turniers und die Personen, die dabei helfen, über Bewerbungen zu entscheiden und die Volunteers einzuplanen, zum Beispiel das Komitee einer Liga, in der Du helfen möchtest. Falls das Turnier nach Deiner Ernährung fragt, sehen nur das Organisationsteam und die Personen, die alle Volunteers des Turniers betreuen, was Du angibst. Das Catering bekommt Zahlen ohne Namen.\n"
+"Wer es sieht: das Organisationsteam dieses Turniers und die Personen, die dabei helfen, über Bewerbungen zu entscheiden und die Volunteers einzuplanen, zum Beispiel das Komitee einer Liga, in der Du helfen willst. Bei einem internationalen Turnier sehen es auch Personen von RoboCupJunior, die Bewerbungen bestätigen. Deinen Reisenachweis sehen nur die Personen, die Betten bestätigen. Wenn das Turnier nach Angaben zur Ernährung und anderen Einschränkungen fragt, sehen Deine Angaben nur das Organisationsteam und die Personen, die sich um alle Volunteers kümmern. Das Catering bekommt die Zahlen zur Ernährung ohne Namen.\n"
 "\n"
-"Wie lange es gespeichert wird: bis das Organisationsteam es löscht oder, wenn Du unten „Meine Daten aufbewahren“ nicht ankreuzt, bis das Turnier archiviert wird. Dann werden Deine persönlichen Angaben gelöscht. Dein Name und die Rollen, die Du hattest, bleiben in den Unterlagen des Turniers. Du kannst auf der Seite Deiner Bewerbung darum bitten, sie zurückzuziehen, und Du kannst das Organisationsteam bitten, Deine Daten zu berichtigen oder zu löschen.\n"
+"Wenn Du für RoboCup registriert werden sollst, gehen Dein Name, Deine E-Mail-Adresse, Dein Land, Deine Liga, der Tag Deiner Bewerbung, der Stand der Registrierung, wann er sich zuletzt geändert hat und ob Du einen Visumsbrief brauchst an Cvent, die Firma, deren System RoboCup dafür verwendet. Wenn das Organisationsteam hier einen Visumsbrief für Dich hochlädt, können ihn nur Du und die Personen öffnen, die sich um alle Volunteers kümmern. Er bleibt in den Unterlagen des Turniers, auch nachdem Deine Bewerbung gelöscht ist. Dann können ihn nur noch die Personen öffnen, die sich um alle Volunteers kümmern.\n"
 "\n"
-"Die beiden Kästchen unter diesem Hinweis sind Deine Entscheidung. Du kannst sie auf der Seite „Deine Daten“ dieses Turniers ändern, bis es archiviert wird. Danach kannst Du sie nur noch widerrufen."
+"Fragen, die Du auf der Kontaktseite stellst, lesen die Personen, die sich bei dem ausgewählten Turnier um die Volunteers kümmern. Wenn Du kein Turnier auswählst, lesen sie die Administrator*innen dieser Website und können sie an ein Turnier weitergeben. Die Fragen werden beim Turnier aufbewahrt, oder ohne Turnier, bis jemand aus der Administration sie löscht.\n"
+"\n"
+"Wie lange es gespeichert wird: bis das Organisationsteam es löscht oder bis das Turnier archiviert wird, wenn Du unten keinen Haken bei „Meine Daten aufbewahren“ setzt. Dann werden Deine persönlichen Angaben gelöscht. In den Unterlagen des Turniers bleiben: Dein Name und Deine Rollen, was zu Deiner Bewerbung entschieden und kommentiert wurde, die Nächte einer Bettanfrage und die Entscheidung darüber, Deine Registrierung für RoboCup, ein Visumsbrief, den das Organisationsteam für Dich hochgeladen hat, Deine Spiele als Schiedsrichter*in, Deine Check-ins und Deine Essensgutscheine. Dein Reisenachweis wird beim Archivieren in jedem Fall gelöscht. Du kannst auf der Seite Deiner Bewerbung darum bitten, sie zurückzuziehen, und Du kannst das Organisationsteam bitten, Deine Daten zu berichtigen oder zu löschen.\n"
+"\n"
+"Wenn Du dieses Formular ohne Anmeldung sendest, wartet es, bis Du es mit dem Link bestätigst, den wir Dir per E-Mail schicken. Wenn Du das nicht tust, wird es nach 3 Tagen gelöscht. Wenn Du den Link öffnest, wird ein Konto für Deine Adresse angelegt, falls es noch keins gibt. Eine solche Bewerbung ändert ein Profil nur, wenn bei „Meine Daten aufbewahren“ ein Haken ist.\n"
+"\n"
+"Dein Konto kann ein Profil speichern: Es wird gespeichert, wenn Du eine neue Bewerbung mit einem Haken bei „Meine Daten aufbewahren“ sendest oder die Seite „Profil“ speicherst. Sobald Du eins hast, aktualisiert es jede neue Bewerbung. Es enthält Deine Antworten über Dich und die früheren Turniere, die Du nennst, um Deine nächste Bewerbung auszufüllen. Nur Du siehst es. Es bleibt, bis Du es dort löschst oder Dein Konto gelöscht wird.\n"
+"\n"
+"Die beiden Kästchen unter diesem Hinweis sind Deine Entscheidung. Du kannst sie unter „Deine Daten“ auf der Seite „Profil“ ändern, bis das Turnier archiviert wird. Danach kannst Du sie nur noch widerrufen."
 
 # agent-translated
 #: core/people/models.py
@@ -1665,8 +2156,8 @@ msgstr "Weiblich"
 # agent-translated
 #: core/people/models.py
 msgctxt "gender"
-msgid "Unisex"
-msgstr "Unisex"
+msgid "Other"
+msgstr "Divers"
 
 # agent-translated
 #: core/people/names.py
@@ -1974,44 +2465,14 @@ msgstr "zurückgeschickt"
 # agent-translated
 #: core/views/accommodation.py
 msgctxt "bed request"
-msgid "declined"
-msgstr "abgelehnt"
+msgid "on the waiting list"
+msgstr "auf der Warteliste"
 
 # agent-translated
 #: core/views/accommodation.py
 msgctxt "bed request"
-msgid "pending confirmation"
-msgstr "Bestätigung steht aus"
-
-# agent-translated
-#: core/views/accommodation.py
-msgid "You cannot ask for a bed at this tournament."
-msgstr "Bei diesem Turnier kannst Du kein Bett anfragen."
-
-# agent-translated
-#: core/views/accommodation.py
-msgid "You need no bed: your request and its proof are deleted."
-msgstr "Du brauchst kein Bett: Deine Anfrage und der Nachweis sind gelöscht."
-
-# agent-translated
-#: core/views/accommodation.py
-msgid "Nothing saved. Tick \"I need a bed\" to ask for one."
-msgstr "Nichts gespeichert. Kreuz „Ich brauche ein Bett“ an, um eins anzufragen."
-
-# agent-translated
-#: core/views/accommodation.py
-msgid "Saved. It goes to the organizers again."
-msgstr "Gespeichert. Das Organisationsteam prüft die Anfrage noch einmal."
-
-# agent-translated
-#: core/views/accommodation.py
-msgid "Saved your request."
-msgstr "Deine Anfrage ist gespeichert."
-
-# agent-translated
-#: core/views/accommodation.py
-msgid "Your proof of travel is missing. The organizers see this when they confirm your bed."
-msgstr "Dein Reisenachweis fehlt. Das Organisationsteam sieht das, wenn es Dein Bett bestätigt."
+msgid "declined"
+msgstr "abgelehnt"
 
 # agent-translated
 #: core/views/application_retract.py
@@ -2031,6 +2492,50 @@ msgid ""
 msgstr ""
 "Das Organisationsteam hat Deine Anfrage bekommen, Deine Bewerbung zurückzuziehen, und löscht die"
 " Bewerbung. Bis dahin kannst Du die Anfrage hier abbrechen."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid "This application is too long to send."
+msgstr "Diese Bewerbung ist zu lang zum Senden."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid "Too many applications were sent. Please try again later."
+msgstr "Es wurden zu viele Bewerbungen gesendet. Versuch es später noch einmal."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid ""
+"You filled in an application to volunteer at %(tournament)s. Open this link to send it to the "
+"organizers. If you open it within 1 hour in the browser where you filled the form in, it also "
+"signs you in. Otherwise you sign in first."
+msgstr ""
+"Du hast eine Bewerbung als Volunteer bei %(tournament)s ausgefüllt. Öffne diesen Link, um sie an"
+" das Organisationsteam zu senden. Wenn Du ihn innerhalb von 1 Stunde in dem Browser öffnest, in "
+"dem Du das Formular ausgefüllt hast, bist Du damit auch angemeldet. Sonst meldest Du Dich zuerst"
+" an."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid ""
+"The link works for %(days)s days. If this was not you, ignore this e-mail and nothing is sent."
+msgstr ""
+"Der Link funktioniert %(days)s Tage. Wenn Du das nicht warst, ignorier diese E-Mail. Dann wird "
+"nichts gesendet."
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid "Confirm your e-mail address - %(tournament)s"
+msgstr "Bestätige Deine E-Mail-Adresse - %(tournament)s"
+
+# agent-translated
+#: core/views/apply_confirm.py
+msgid ""
+"You already applied at %(tournament)s or are a volunteer there, so this application was not sent"
+" and nothing changed. You can change your details here."
+msgstr ""
+"Du hast Dich bei %(tournament)s schon beworben oder bist dort Volunteer. Deshalb wurde diese "
+"Bewerbung nicht gesendet und nichts geändert. Hier kannst Du Deine Angaben ändern."
 
 # agent-translated
 #: core/views/auth.py
@@ -2143,6 +2648,16 @@ msgid "These days were left as they were: %(days)s. Ask the organizers to change
 msgstr "Diese Tage sind unverändert: %(days)s. Bitte das Organisationsteam, sie zu ändern."
 
 # agent-translated
+#: core/views/profile.py
+msgid "Your profile answers are deleted."
+msgstr "Deine Antworten im Profil sind gelöscht."
+
+# agent-translated
+#: core/views/profile.py
+msgid "Your profile is saved."
+msgstr "Dein Profil ist gespeichert."
+
+# agent-translated
 #: core/views/team.py templates/team/_table.html
 msgctxt "inspection"
 msgid "Passed"
@@ -2180,11 +2695,6 @@ msgstr "Heute nicht bestanden"
 
 # agent-translated
 #: core/views/team.py templates/team/_filter_controls.html
-msgid "Region"
-msgstr "Region"
-
-# agent-translated
-#: core/views/team.py templates/team/_filter_controls.html
 msgid "Inspection"
 msgstr "Inspektion"
 
@@ -2216,6 +2726,16 @@ msgid "Finished"
 msgstr "Beendet"
 
 # agent-translated
+#: core/views/venue_screen.py
+msgid "All"
+msgstr "Alle"
+
+# agent-translated
+#: core/views/venue_screen.py
+msgid "QR code for the public schedule"
+msgstr "QR-Code für den öffentlichen Zeitplan"
+
+# agent-translated
 #: core/views/volunteer_data.py
 msgid ""
 "%(tournament)s is archived: you can withdraw a choice, but not make a new one or confirm the "
@@ -2240,7 +2760,7 @@ msgid "QR code for the volunteer form link"
 msgstr "QR-Code für den Link zum Volunteer-Formular"
 
 # agent-translated
-#: core/views/volunteer_form.py
+#: core/views/volunteer_form.py templates/people/volunteer_list.html
 msgid "You already have a role in this tournament."
 msgstr "Du hast bei diesem Turnier schon eine Rolle."
 
@@ -2251,10 +2771,93 @@ msgstr "Entwurf gespeichert."
 
 # agent-translated
 #: core/views/volunteer_form.py
+msgid "Your changes are saved."
+msgstr "Deine Änderungen sind gespeichert."
+
+# agent-translated
+#: core/views/volunteer_form.py
 msgid "Request sent. The organizers will review it, and you will get an email once they decide."
 msgstr ""
 "Anfrage abgeschickt. Das Organisationsteam prüft sie, und Du bekommst eine E-Mail, sobald es "
 "entschieden hat."
+
+# agent-translated
+#: core/views/volunteer_page.py
+msgctxt "bed request"
+msgid "pending confirmation"
+msgstr "Bestätigung steht aus"
+
+# agent-translated
+#: core/views/volunteer_page.py
+msgid "%(days)s day"
+msgid_plural "%(days)s days"
+msgstr[0] "%(days)s Tag"
+msgstr[1] "%(days)s Tage"
+
+# agent-translated
+#: core/views/volunteer_sections.py
+msgid "You cannot ask for a bed at this tournament."
+msgstr "Bei diesem Turnier kannst Du kein Bett anfragen."
+
+# agent-translated
+#: core/views/volunteer_sections.py
+msgid "You need no bed: your request and its proof are deleted."
+msgstr "Du brauchst kein Bett: Deine Anfrage und der Nachweis sind gelöscht."
+
+# agent-translated
+#: core/views/volunteer_sections.py
+msgid "Saved. You asked for no bed."
+msgstr "Gespeichert. Du hast kein Bett angefragt."
+
+# agent-translated
+#: core/views/volunteer_sections.py
+msgid "Saved. It goes to the organizers again."
+msgstr "Gespeichert. Das Organisationsteam prüft die Anfrage noch einmal."
+
+# agent-translated
+#: core/views/volunteer_sections.py
+msgid "Saved your request."
+msgstr "Deine Anfrage ist gespeichert."
+
+# agent-translated
+#: core/views/volunteer_sections.py
+msgid "Your proof of travel is missing. The organizers see this when they confirm your bed."
+msgstr "Dein Reisenachweis fehlt. Das Organisationsteam sieht das, wenn es Dein Bett bestätigt."
+
+# agent-translated
+#: core/web/current_things.py
+msgid "%(count)s thing to do"
+msgid_plural "%(count)s things to do"
+msgstr[0] "%(count)s Aufgabe"
+msgstr[1] "%(count)s Aufgaben"
+
+# agent-translated
+#: core/web/current_things.py
+msgid "Nothing to do"
+msgstr "Nichts zu tun"
+
+# agent-translated
+#: core/web/current_things.py templates/home.html templates/people/volunteer_form.html
+msgctxt "volunteer application"
+msgid "On the waiting list"
+msgstr "Auf der Warteliste"
+
+# agent-translated
+#: core/web/current_things.py
+msgctxt "volunteer application"
+msgid "Waiting for a decision"
+msgstr "Wartet auf eine Entscheidung"
+
+# agent-translated
+#: core/web/current_things.py
+msgid "Accepted as %(roles)s"
+msgstr "Angenommen als %(roles)s"
+
+# agent-translated
+#: core/web/current_things.py
+msgctxt "volunteer application"
+msgid "Accepted"
+msgstr "Angenommen"
 
 # agent-translated
 #: core/web/landing.py
@@ -2445,7 +3048,7 @@ msgid "In progress"
 msgstr "In Arbeit"
 
 # agent-translated
-#: documents/portal.py templates/_dialog.html templates/join/enter_code.html
+#: documents/portal.py templates/_dialog.html templates/people/volunteer_list.html
 msgctxt "button"
 msgid "Continue"
 msgstr "Weiter"
@@ -3378,28 +3981,26 @@ msgstr ""
 
 # agent-translated
 #: templates/_crumbs.html templates/_sidebar.html templates/home.html
-#: templates/join/enter_code.html templates/join/form.html templates/join/invalid.html
-#: templates/join/requested.html templates/join/slot_manager.html
-#: templates/rescue/public/service_home.html
+#: templates/enquiries/contact.html templates/join/form.html templates/join/invalid.html
+#: templates/join/requested.html templates/join/slot_manager.html templates/people/profile.html
+#: templates/people/volunteer_list.html templates/rescue/public/service_home.html
 msgid "Home"
 msgstr "Startseite"
 
 # agent-translated
-#: templates/_dialog.html templates/calendar/_export.html templates/enquiries/ask.html
-#: templates/join/enter_code.html templates/people/_application_cards.html
-#: templates/people/volunteer_accommodation.html templates/people/volunteer_retract.html
+#: templates/_dialog.html templates/calendar/_export.html templates/people/_application_cards.html
 #: templates/portal/document.html
 msgctxt "button"
 msgid "Cancel"
 msgstr "Abbrechen"
 
 # agent-translated
-#: templates/_error_summary.html
+#: templates/_error_summary.html templates/people/profile.html
 msgid "Not saved"
 msgstr "Nicht gespeichert"
 
 # agent-translated
-#: templates/_error_summary.html
+#: templates/_error_summary.html templates/people/profile.html
 msgid "Fix the problems below and save again."
 msgstr "Behebe die Probleme unten und speichere noch einmal."
 
@@ -3485,15 +4086,10 @@ msgid "My interviews"
 msgstr "Meine Interviews"
 
 # agent-translated
-#: templates/_sidebar.html
+#: templates/_sidebar.html templates/people/_data_section.html
+#: templates/people/volunteer_form.html templates/tournament/dashboard.html
 msgid "Your application"
 msgstr "Deine Bewerbung"
-
-# agent-translated
-#: templates/_sidebar.html templates/people/volunteer_checklist.html
-#: templates/people/volunteer_data.html templates/people/volunteer_form.html
-msgid "Your checklist"
-msgstr "Deine Checkliste"
 
 # agent-translated
 #: templates/_sidebar.html
@@ -3512,7 +4108,7 @@ msgid "Your tournaments"
 msgstr "Deine Turniere"
 
 # agent-translated
-#: templates/_sidebar.html
+#: templates/_sidebar.html templates/people/profile.html
 msgid "Account"
 msgstr "Konto"
 
@@ -3586,7 +4182,8 @@ msgid "Sign out"
 msgstr "Abmelden"
 
 # agent-translated
-#: templates/base.html templates/accounts/login.html
+#: templates/base.html templates/accounts/apply_confirm.html templates/accounts/login.html
+#: templates/people/_application_cards.html
 msgid "Sign in"
 msgstr "Anmelden"
 
@@ -3614,6 +4211,11 @@ msgstr "Version"
 #: templates/base.html
 msgid "Site links"
 msgstr "Links zur Website"
+
+# agent-translated
+#: templates/base.html templates/enquiries/contact.html templates/people/volunteer_form.html
+msgid "Contact"
+msgstr "Kontakt"
 
 # agent-translated
 #: templates/base.html templates/rescue/public/builder.html
@@ -3662,6 +4264,11 @@ msgid "Follow schedules, results and standings live; pick a tournament to start.
 msgstr "Verfolge Zeitpläne, Ergebnisse und Tabellen live. Wähl dazu ein Turnier aus."
 
 # agent-translated
+#: templates/home.html templates/accounts/apply_invalid.html templates/people/volunteer_list.html
+msgid "Volunteer at RoboCupJunior"
+msgstr "Volunteer beim RoboCupJunior werden"
+
+# agent-translated
 #: templates/home.html
 msgid "New tournament"
 msgstr "Neues Turnier"
@@ -3705,7 +4312,16 @@ msgstr[0] "%(count)s anstehendes Spiel"
 msgstr[1] "%(count)s anstehende Spiele"
 
 # agent-translated
-#: templates/home.html templates/tournament/_dashboard_public.html
+#: templates/home.html
+msgid ""
+"You are on the waiting list for volunteers of <strong>%(tournament)s</strong>; you get an email "
+"if a place opens."
+msgstr ""
+"Du stehst auf der Warteliste für Volunteers bei <strong>%(tournament)s</strong>. Du bekommst "
+"eine E-Mail, wenn ein Platz frei wird."
+
+# agent-translated
+#: templates/home.html
 msgid "Waiting for approval"
 msgstr "Wartet auf Freigabe"
 
@@ -3736,12 +4352,12 @@ msgid "Show past teams"
 msgstr "Frühere Teams zeigen"
 
 # agent-translated
-#: templates/home.html
+#: templates/home.html templates/people/volunteer_list.html
 msgid "Tournaments"
 msgstr "Turniere"
 
 # agent-translated
-#: templates/home.html
+#: templates/home.html templates/people/volunteer_list.html
 msgid "No tournaments to show yet."
 msgstr "Noch keine Turniere."
 
@@ -3766,10 +4382,99 @@ msgid "Your requests"
 msgstr "Deine Anfragen"
 
 # agent-translated
-#: templates/accounts/_account_row.html templates/people/_application_cards.html
-#: templates/people/volunteer_data.html templates/people/volunteer_form.html
-msgid "Your data"
-msgstr "Deine Daten"
+#: templates/accounts/_account_row.html
+msgid "Profile"
+msgstr "Profil"
+
+# agent-translated
+#: templates/accounts/apply_confirm.html
+msgid "You filled in an application to volunteer at %(tournament)s."
+msgstr "Du hast eine Bewerbung als Volunteer bei %(tournament)s ausgefüllt."
+
+# agent-translated
+#: templates/accounts/apply_confirm.html
+msgid ""
+"To send it to the organizers, first sign in as <strong>%(email)s</strong>. You need no password "
+"and no earlier account: enter this address, and we send you a second e-mail with a sign-in link."
+" Open it in this browser, then press “Send my application”. If this was not you, close this page"
+" and nothing is sent."
+msgstr ""
+"Um sie an das Organisationsteam zu senden, melde Dich zuerst als <strong>%(email)s</strong> an. "
+"Du brauchst kein Passwort und kein Konto: Gib diese Adresse ein, dann schicken wir Dir eine "
+"zweite E-Mail mit einem Anmeldelink. Öffne ihn in diesem Browser und klick dann auf „Meine "
+"Bewerbung senden“. Wenn Du das nicht warst, schließ diese Seite. Dann wird nichts gesendet."
+
+# agent-translated
+#: templates/accounts/apply_confirm.html
+msgid ""
+"This sends it to the organizers as <strong>%(email)s</strong>. If this was not you, close this "
+"page and nothing is sent."
+msgstr ""
+"Damit geht sie als <strong>%(email)s</strong> an das Organisationsteam. Wenn Du das nicht warst,"
+" schließ diese Seite. Dann wird nichts gesendet."
+
+# agent-translated
+#: templates/accounts/apply_confirm.html
+msgid ""
+"This sends it to the organizers and signs you in as <strong>%(email)s</strong>. If this was not "
+"you, close this page and nothing is sent."
+msgstr ""
+"Damit geht sie an das Organisationsteam, und Du wirst als <strong>%(email)s</strong> angemeldet."
+" Wenn Du das nicht warst, schließ diese Seite. Dann wird nichts gesendet."
+
+# agent-translated
+#: templates/accounts/apply_confirm.html
+msgid "Send my application"
+msgstr "Meine Bewerbung senden"
+
+# agent-translated
+#: templates/accounts/apply_invalid.html
+msgid "This link does not work any more"
+msgstr "Dieser Link funktioniert nicht mehr"
+
+# agent-translated
+#: templates/accounts/apply_invalid.html
+msgid ""
+"The link was already used, or it is older than %(days)s days. If your application was sent, you "
+"see it after signing in. Otherwise please fill the form in again."
+msgstr ""
+"Der Link wurde schon verwendet oder ist älter als %(days)s Tage. Wenn Deine Bewerbung gesendet "
+"wurde, siehst Du sie nach dem Anmelden. Sonst füll das Formular bitte noch einmal aus."
+
+# agent-translated
+#: templates/accounts/apply_sent.html templates/accounts/login_sent.html
+msgid "Check your email"
+msgstr "Schau in Dein E-Mail-Postfach"
+
+# agent-translated
+#: templates/accounts/apply_sent.html
+msgid "Your application is not sent yet."
+msgstr "Deine Bewerbung ist noch nicht gesendet."
+
+# agent-translated
+#: templates/accounts/apply_sent.html
+msgid ""
+"We send a link to the address you gave. Open it to send your application to the organizers. If "
+"you open it within 1 hour in this browser, it also signs you in. Otherwise you sign in first."
+msgstr ""
+"Wir schicken einen Link an die Adresse, die Du angegeben hast. Öffne ihn, um Deine Bewerbung an "
+"das Organisationsteam zu senden. Wenn Du ihn innerhalb von 1 Stunde in diesem Browser öffnest, "
+"bist Du damit auch angemeldet. Sonst meldest Du Dich zuerst an."
+
+# agent-translated
+#: templates/accounts/apply_sent.html
+msgctxt "consent"
+msgid "The link works for %(days)s days; after that we delete what you filled in."
+msgstr "Der Link funktioniert %(days)s Tage. Danach löschen wir, was Du ausgefüllt hast."
+
+# agent-translated
+#: templates/accounts/apply_sent.html
+msgid ""
+"Each hour we can send only a limited number of links to addresses that have no account yet. If "
+"you do not receive one, try again later."
+msgstr ""
+"Pro Stunde können wir nur eine begrenzte Zahl von Links an Adressen ohne Konto schicken. Wenn "
+"keiner ankommt, versuch es später noch einmal."
 
 # agent-translated
 #: templates/accounts/login.html
@@ -3823,11 +4528,6 @@ msgstr ""
 #: templates/accounts/login_invalid.html
 msgid "Request a new link"
 msgstr "Neuen Link anfordern"
-
-# agent-translated
-#: templates/accounts/login_sent.html
-msgid "Check your email"
-msgstr "Schau in Dein E-Mail-Postfach"
 
 # agent-translated
 #: templates/accounts/login_sent.html
@@ -3946,6 +4646,114 @@ msgid "Nothing planned."
 msgstr "Nichts geplant."
 
 # agent-translated
+#: templates/calendar/screen.html templates/league/detail.html
+msgid "Venue screen"
+msgstr "Anzeige für die Halle"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "No league chosen. Tick at least one league."
+msgstr "Keine Liga ausgewählt. Kreuz mindestens eine Liga an."
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Interview room"
+msgstr "Interviewraum"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Now"
+msgstr "Jetzt"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "No interview now"
+msgstr "Gerade kein Interview"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Next"
+msgstr "Danach"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "No more interviews scheduled"
+msgstr "Keine weiteren Interviews geplant"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "No published interviews for this room."
+msgstr "Für diesen Raum sind keine Interviews veröffentlicht."
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "(continued)"
+msgstr "(Fortsetzung)"
+
+# agent-translated
+#: templates/calendar/screen.html templates/soccer/standings/_ranking_table.html
+#: templates/soccer/standings/_rescue_card.html
+#: templates/soccer/standings/_rescue_overall_card.html templates/soccer/standings/_table.html
+msgid "Team"
+msgstr "Team"
+
+# agent-translated
+#: templates/calendar/screen.html templates/soccer/standings/_table.html
+msgid "Played"
+msgstr "Gespielt"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "W-D-L"
+msgstr "S-U-N"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Goals"
+msgstr "Tore"
+
+# agent-translated
+#: templates/calendar/screen.html templates/rescue/_map_elements_cards.html
+#: templates/soccer/standings/_table.html
+msgid "Points"
+msgstr "Punkte"
+
+# agent-translated
+#: templates/calendar/screen.html templates/soccer/standings/_ranking_table.html
+msgid "Decided by"
+msgstr "Entscheidung"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Score"
+msgstr "Punkte"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "NOW"
+msgstr "JETZT"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Nothing to show right now."
+msgstr "Gerade gibt es nichts anzuzeigen."
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Scan for the full schedule"
+msgstr "Zum ganzen Zeitplan scannen"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Show on screen"
+msgstr "Auf dem Bildschirm zeigen"
+
+# agent-translated
+#: templates/calendar/screen.html
+msgid "Page %(number)s of %(total)s · Every %(seconds)ss"
+msgstr "Seite %(number)s von %(total)s · alle %(seconds)s s"
+
+# agent-translated
 #: templates/changelog/_latest.html
 msgid "What changed"
 msgstr "Was sich geändert hat"
@@ -3962,105 +4770,19 @@ msgid "All changes"
 msgstr "Alle Änderungen"
 
 # agent-translated
-#: templates/enquiries/ask.html
-msgid "Ask a question"
-msgstr "Frage stellen"
+#: templates/enquiries/contact.html
+msgid "Ask the organizers of a tournament, or RoboCupJunior in general."
+msgstr "Frag das Organisationsteam eines Turniers oder RoboCupJunior allgemein."
 
 # agent-translated
-#: templates/enquiries/ask.html
-msgid "About: <strong>%(about)s</strong>"
-msgstr "Es geht um: <strong>%(about)s</strong>"
+#: templates/enquiries/contact.html
+msgid "%(name)s is archived and takes no more questions."
+msgstr "%(name)s ist archiviert und nimmt keine Fragen mehr an."
 
 # agent-translated
-#: templates/enquiries/ask.html
-msgid "%(tournament)s is archived. Questions are closed."
-msgstr "%(tournament)s ist archiviert. Fragen sind nicht mehr möglich."
-
-# agent-translated
-#: templates/enquiries/ask.html templates/enquiries/contact.html
-#: templates/people/_application_cards.html
+#: templates/enquiries/contact.html templates/people/_application_cards.html
 msgid "Not sent"
 msgstr "Nicht abgeschickt"
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid "Fix the problem below and send again."
-msgstr "Behebe das Problem unten und sende die Nachricht noch einmal."
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid ""
-"The people who manage volunteers at %(tournament)s read this. The answer comes by e-mail to "
-"%(email)s and shows on this page."
-msgstr ""
-"Das lesen die Personen, die sich bei %(tournament)s um die Volunteers kümmern. Die Antwort kommt"
-" per E-Mail an %(email)s und steht dann auch auf dieser Seite."
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid "Send question"
-msgstr "Frage senden"
-
-# agent-translated
-#: templates/enquiries/ask.html templates/people/volunteer_checklist.html
-msgid "Writing for someone else? Use the <a href=\"%(contact_url)s\">contact form</a>."
-msgstr "Du schreibst für jemand anderen? Nutze das <a href=\"%(contact_url)s\">Kontaktformular</a>."
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid "Your earlier questions"
-msgstr "Deine bisherigen Fragen"
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid "Asked on %(date)s"
-msgstr "Gefragt am %(date)s"
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid "About: %(about)s"
-msgstr "Es geht um: %(about)s"
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid "Answer from the organizers"
-msgstr "Antwort des Organisationsteams"
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgctxt "who wrote a message"
-msgid "You"
-msgstr "Du"
-
-# agent-translated
-#: templates/enquiries/ask.html
-msgid "You have not asked anything yet."
-msgstr "Du hast noch nichts gefragt."
-
-# agent-translated
-#: templates/enquiries/contact.html
-msgctxt "page title"
-msgid "Contact"
-msgstr "Kontakt"
-
-# agent-translated
-#: templates/enquiries/contact.html
-msgid "Contact %(tournament)s"
-msgstr "%(tournament)s kontaktieren"
-
-# agent-translated
-#: templates/enquiries/contact.html
-msgid "%(tournament)s is archived. The contact form is closed."
-msgstr "%(tournament)s ist archiviert. Das Kontaktformular ist geschlossen."
-
-# agent-translated
-#: templates/enquiries/contact.html
-msgid ""
-"Write to the organizers. We answer by e-mail. Your answer to that e-mail reaches the same "
-"people."
-msgstr ""
-"Schreib dem Organisationsteam. Wir antworten per E-Mail. Wenn Du auf diese E-Mail antwortest, "
-"erreichst Du dieselben Personen."
 
 # agent-translated
 #: templates/enquiries/contact.html templates/people/_application_cards.html
@@ -4069,19 +4791,78 @@ msgstr "Behebe die Probleme unten und schick das Formular noch einmal ab."
 
 # agent-translated
 #: templates/enquiries/contact.html
+msgid "You ask about the step “%(about)s”."
+msgstr "Du fragst zum Schritt „%(about)s“."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "The answer comes by e-mail to %(email)s and shows on this page."
+msgstr "Die Antwort kommt per E-Mail an %(email)s und steht dann auch auf dieser Seite."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "The answer comes by e-mail."
+msgstr "Die Antwort kommt per E-Mail."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgctxt "consent"
 msgid ""
-"A league question goes to the organizers of that league. Every other message goes to the people "
-"who manage volunteers. They see your name, your e-mail address and your message."
+"The people who manage volunteers at the tournament read your message, your name and your e-mail "
+"address. With “None / other” it is the administrators of this site, who may pass it to a "
+"tournament. It is kept with the tournament, or without one until an administrator deletes it."
 msgstr ""
-"Eine Frage zu einer Liga geht an das Organisationsteam dieser Liga. Alle anderen Nachrichten "
-"gehen an die Personen, die sich um die Volunteers kümmern. Diese Personen sehen Deinen Namen, "
-"Deine E-Mail-Adresse und Deine Nachricht."
+"Die Personen, die sich bei dem Turnier um die Volunteers kümmern, lesen Deine Nachricht, Deinen "
+"Namen und Deine E-Mail-Adresse. Bei „Keins / etwas anderes“ sind es die Administrator*innen "
+"dieser Website, die sie an ein Turnier weitergeben können. Die Nachricht wird beim Turnier "
+"aufbewahrt, oder ohne Turnier, bis jemand aus der Administration sie löscht."
 
 # agent-translated
 #: templates/enquiries/contact.html
 msgctxt "button"
 msgid "Send"
 msgstr "Senden"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "Your earlier questions"
+msgstr "Deine bisherigen Fragen"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgctxt "in place of its name"
+msgid "A tournament"
+msgstr "Ein Turnier"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgctxt "author of a message"
+msgid "You"
+msgstr "Du"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid "Answer from the organizers"
+msgstr "Antwort des Organisationsteams"
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgctxt "to a question"
+msgid "Answer"
+msgstr "Antwort"
+
+# agent-translated
+#: templates/enquiries/contact.html templates/people/_questions.html
+msgid "You have not asked anything yet."
+msgstr "Du hast noch nichts gefragt."
+
+# agent-translated
+#: templates/enquiries/contact.html
+msgid ""
+"Already have an account? <a href=\"%(sign_in_url)s\">Sign in</a> to see your earlier questions."
+msgstr ""
+"Hast Du schon ein Konto? <a href=\"%(sign_in_url)s\">Melde Dich an</a>, um Deine früheren Fragen"
+" zu sehen."
 
 # agent-translated
 #: templates/ical/_personal_link.html
@@ -4229,31 +5010,6 @@ msgid "Create calendar link"
 msgstr "Kalenderlink erstellen"
 
 # agent-translated
-#: templates/join/enter_code.html templates/join/invalid.html
-msgid "Join a Tournament"
-msgstr "Einem Turnier beitreten"
-
-# agent-translated
-#: templates/join/enter_code.html templates/join/invalid.html
-msgid "Join a tournament"
-msgstr "Einem Turnier beitreten"
-
-# agent-translated
-#: templates/join/enter_code.html templates/join/invalid.html
-msgctxt "above the page heading"
-msgid "referee"
-msgstr "Schiedsrichter*in"
-
-# agent-translated
-#: templates/join/enter_code.html
-msgid ""
-"Enter the join code your organizer shared. You will sign in, then add your name and the leagues "
-"you can referee."
-msgstr ""
-"Gib den Beitrittscode ein, den Du vom Organisationsteam hast. Danach meldest Du Dich an und "
-"gibst Deinen Namen und die Ligen an, in denen Du pfeifen kannst."
-
-# agent-translated
 #: templates/join/form.html templates/join/requested.html templates/join/slot_manager.html
 msgid "Join %(tournament)s"
 msgstr "%(tournament)s beitreten"
@@ -4282,9 +5038,15 @@ msgid "Join"
 msgstr "Beitreten"
 
 # agent-translated
-#: templates/join/form.html templates/people/volunteer_form.html
+#: templates/join/form.html templates/people/applications_form_preview.html
+#: templates/people/volunteer_form.html
 msgid "Send request"
 msgstr "Anfrage abschicken"
+
+# agent-translated
+#: templates/join/form.html
+msgid "You are joining through the link <strong>%(link)s</strong>."
+msgstr "Du trittst über den Link <strong>%(link)s</strong> bei."
 
 # agent-translated
 #: templates/join/form.html
@@ -4338,6 +5100,22 @@ msgstr "Unten kannst Du eigene Wünsche hinzufügen, den liebsten zuerst."
 
 # agent-translated
 #: templates/join/invalid.html
+msgid "Join a Tournament"
+msgstr "Einem Turnier beitreten"
+
+# agent-translated
+#: templates/join/invalid.html
+msgid "Join a tournament"
+msgstr "Einem Turnier beitreten"
+
+# agent-translated
+#: templates/join/invalid.html
+msgctxt "above the page heading"
+msgid "referee"
+msgstr "Schiedsrichter*in"
+
+# agent-translated
+#: templates/join/invalid.html
 msgid "Too many attempts"
 msgstr "Zu viele Versuche"
 
@@ -4382,18 +5160,24 @@ msgstr "Beitrittsanfrage"
 
 # agent-translated
 #: templates/join/requested.html
-msgid ""
-"Your request through the link <strong>%(link)s</strong> is on the wait list. You get an email as"
-" soon as it is decided."
-msgstr ""
-"Deine Anfrage über den Link <strong>%(link)s</strong> steht auf der Warteliste. Du bekommst eine"
-" E-Mail, sobald darüber entschieden ist."
+msgid "You are on the waiting list. We write to you if a place opens."
+msgstr "Du stehst auf der Warteliste. Wir schreiben Dir, wenn ein Platz frei wird."
 
 # agent-translated
 #: templates/join/requested.html
-msgid "Your request is on the wait list. You get an email as soon as it is decided."
+msgid ""
+"Your request through the link <strong>%(link)s</strong> is waiting for a decision. You get an "
+"email as soon as it is decided."
 msgstr ""
-"Deine Anfrage steht auf der Warteliste. Du bekommst eine E-Mail, sobald darüber entschieden ist."
+"Deine Anfrage über den Link <strong>%(link)s</strong> wartet auf eine Entscheidung. Du bekommst "
+"eine E-Mail, sobald darüber entschieden ist."
+
+# agent-translated
+#: templates/join/requested.html
+msgid "Your request is waiting for a decision. You get an email as soon as it is decided."
+msgstr ""
+"Deine Anfrage wartet auf eine Entscheidung. Du bekommst eine E-Mail, sobald darüber entschieden "
+"ist."
 
 # agent-translated
 #: templates/join/requested.html
@@ -4447,22 +5231,11 @@ msgid "The ranking shows here once it is published."
 msgstr "Die Platzierung steht hier, sobald sie veröffentlicht ist."
 
 # agent-translated
-#: templates/league/_standings_panel.html templates/soccer/standings/full.html
-#: templates/soccer/standings/host.html templates/tournament/_dashboard_public.html
-msgid "Standings"
-msgstr "Tabelle"
-
-# agent-translated
 #: templates/league/_standings_panel.html
 msgid "Published round scores and ranking are on the full standings page."
 msgstr ""
 "Die veröffentlichten Punkte je Runde und die Platzierung stehen auf der Seite mit der ganzen "
 "Tabelle."
-
-# agent-translated
-#: templates/league/detail.html
-msgid "Venue screen"
-msgstr "Anzeige für die Halle"
 
 # agent-translated
 #: templates/league/detail.html
@@ -4542,11 +5315,6 @@ msgstr "Keine Ergebnisse"
 #: templates/league/detail.html templates/sport/overview.html
 msgid "No stages yet."
 msgstr "Noch keine Phasen."
-
-# agent-translated
-#: templates/league/detail.html
-msgid "Up next"
-msgstr "Als Nächstes"
 
 # agent-translated
 #: templates/league/detail.html
@@ -4734,8 +5502,9 @@ msgid "Notices when a match is moved or cancelled"
 msgstr "Nachrichten, wenn ein Spiel verschoben oder abgesagt wird"
 
 # agent-translated
-#: templates/notifications/manage.html templates/people/_application_cards.html
-#: templates/people/volunteer_accommodation.html templates/people/volunteer_data.html
+#: templates/notifications/manage.html templates/people/_accommodation_section.html
+#: templates/people/_application_cards.html templates/people/_data_section.html
+#: templates/people/profile.html
 msgctxt "button"
 msgid "Save"
 msgstr "Speichern"
@@ -4793,24 +5562,126 @@ msgstr ""
 "sicher feststellen."
 
 # agent-translated
-#: templates/people/_application_cards.html
-msgid "About you"
-msgstr "Über Dich"
+#: templates/people/_accommodation_archived.html templates/people/_accommodation_section.html
+msgid "Note from the organizers: %(note)s"
+msgstr "Nachricht vom Organisationsteam: %(note)s"
+
+# agent-translated
+#: templates/people/_accommodation_archived.html templates/people/_accommodation_section.html
+msgid "Confirmed: %(confirmed)s. You asked for %(asked)s."
+msgstr "Bestätigt: %(confirmed)s. Angefragt hast Du %(asked)s."
+
+# agent-translated
+#: templates/people/_accommodation_archived.html templates/people/volunteer_form.html
+msgctxt "volunteer application"
+msgid "Note"
+msgstr "Nachricht"
+
+# agent-translated
+#: templates/people/_accommodation_archived.html templates/people/_accommodation_section.html
+msgid "Proof of travel"
+msgstr "Reisenachweis"
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgid "Your bed"
+msgstr "Dein Bett"
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgid "The organizers sent your request back. Change it and save to ask again."
+msgstr ""
+"Das Organisationsteam hat Dir Deine Anfrage zurückgeschickt. Ändere sie und speichere, um noch "
+"einmal anzufragen."
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgid ""
+"We cannot confirm a bed for you at the moment, so your bed request is on the waiting list. Your "
+"place as a volunteer does not depend on it. If you have booked a room yourself, please keep it "
+"until we write to you. You can still change your request: it keeps its place on the list."
+msgstr ""
+"Im Moment können wir Dir kein Bett zusagen, deshalb steht Deine Bettanfrage auf der Warteliste. "
+"Dein Platz als Volunteer hängt nicht davon ab. Wenn Du selbst ein Zimmer gebucht hast, behalt es"
+" bitte, bis wir Dir schreiben. Du kannst Deine Anfrage noch ändern. Sie behält ihren Platz auf "
+"der Liste."
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgid ""
+"Each tick between two days is the night from the evening of the first to the morning of the "
+"second. The nights between the days you said you can help are ticked. You can tick the other "
+"nights too, but we may not be able to offer them. Changing the nights of a confirmed bed asks "
+"for it again."
+msgstr ""
+"Jeder Haken zwischen zwei Tagen steht für die Nacht vom Abend des ersten bis zum Morgen des "
+"zweiten Tages. Die Nächte zwischen den Tagen, an denen Du helfen kannst, sind angekreuzt. Du "
+"kannst auch die anderen Nächte ankreuzen, aber vielleicht können wir sie nicht anbieten. Wenn Du"
+" die Nächte eines bestätigten Betts änderst, wird neu darüber entschieden."
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgctxt "consent"
+msgid ""
+"Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, "
+"give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no "
+"longer need a bed, and when the tournament is archived."
+msgstr ""
+"Zeig uns, dass Du zum Turnier reist: mit einem Zug- oder Flugticket oder einer Buchung. Lade "
+"eine Datei hoch, gib einen Link an oder beides. Nur die Personen im Organisationsteam, die "
+"Betten bestätigen, sehen den Nachweis. Er wird gelöscht, wenn Du kein Bett mehr brauchst und "
+"wenn das Turnier archiviert wird."
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgid ""
+"Your proof of travel is missing. You can still save. The organizers see this note when they "
+"confirm your bed."
+msgstr ""
+"Dein Reisenachweis fehlt. Du kannst trotzdem speichern. Das Organisationsteam sieht diesen "
+"Hinweis, wenn es Dein Bett bestätigt."
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgctxt "button"
+msgid "Delete"
+msgstr "Löschen"
+
+# agent-translated
+#: templates/people/_accommodation_section.html
+msgctxt "consent"
+msgid ""
+"Untick \"I need a bed\" and save to withdraw your request: its proof of travel is deleted with "
+"it."
+msgstr ""
+"Entfern das Häkchen bei „Ich brauche ein Bett“ und speichere, um Deine Anfrage zurückzuziehen. "
+"Dann wird auch der Reisenachweis gelöscht."
 
 # agent-translated
 #: templates/people/_application_cards.html
-msgid "When you can help"
-msgstr "Wann Du helfen kannst"
+msgid "Already have an account?"
+msgstr "Hast Du schon ein Konto?"
 
 # agent-translated
 #: templates/people/_application_cards.html
-msgid "RoboCup registration"
-msgstr "RoboCup-Registrierung"
+msgid ""
+"Filled in from your profile. Check your age. What you change here also changes your profile."
+msgstr ""
+"Aus Deinem Profil ausgefüllt. Prüf Dein Alter. Was Du hier änderst, ändert sich auch in Deinem "
+"Profil."
 
 # agent-translated
 #: templates/people/_application_cards.html
-msgid "Anything else"
-msgstr "Sonst noch etwas"
+msgid "Request or change your bed on your volunteer page"
+msgstr "Frag Dein Bett auf Deiner Volunteer-Seite an oder ändere es dort"
+
+# agent-translated
+#: templates/people/_application_cards.html templates/people/profile.html
+msgctxt "consent"
+msgid "A new application with “Retain my data” ticked saves its answers in your profile."
+msgstr ""
+"Eine neue Bewerbung mit einem Haken bei „Meine Daten aufbewahren“ speichert ihre Antworten in "
+"Deinem Profil."
 
 # agent-translated
 #: templates/people/_availability_times.html
@@ -4827,6 +5698,98 @@ msgstr "Ganzer Tag"
 msgctxt "times of a day"
 msgid "From–to"
 msgstr "Von–bis"
+
+# agent-translated
+#: templates/people/_bed_note.html
+msgid ""
+"Beds are subject to availability and cannot be guaranteed. Please consider booking a room with "
+"free cancellation: you can use it if you do not get a bed, and you do not have to pay for it if "
+"you do."
+msgstr ""
+"Betten gibt es, solange welche frei sind. Garantieren können wir sie nicht. Überleg Dir, ein "
+"Zimmer zu buchen, das Du kostenlos stornieren kannst: Du kannst es nutzen, wenn Du kein Bett "
+"bekommst, und zahlst nichts, wenn Du eins bekommst."
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid ""
+"These are the days you ticked under \"%(card)s\". The nights between them are ticked. You can "
+"tick the other nights too, but we may not be able to offer them."
+msgstr ""
+"Das sind die Tage, die Du unter „%(card)s“ angekreuzt hast. Die Nächte dazwischen sind "
+"angekreuzt. Du kannst auch die anderen Nächte ankreuzen, aber vielleicht können wir sie nicht "
+"anbieten."
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "not helping"
+msgstr "hilft nicht"
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "I need a bed for the night %(night)s"
+msgstr "Ich brauche ein Bett für die Nacht %(night)s"
+
+# agent-translated
+#: templates/people/_bed_request.html
+msgid "You show your ticket later, on your volunteer page."
+msgstr "Dein Ticket zeigst Du später auf Deiner Volunteer-Seite."
+
+# agent-translated
+#: templates/people/_checklist.html
+msgid "Your checklist"
+msgstr "Deine Checkliste"
+
+# agent-translated
+#: templates/people/_checklist.html
+msgid "This is what %(tournament)s needs from you."
+msgstr "Das braucht %(tournament)s von Dir."
+
+# agent-translated
+#: templates/people/_checklist.html
+msgid "Steps done: %(done)s of %(total)s."
+msgstr "Schritte erledigt: %(done)s von %(total)s."
+
+# agent-translated
+#: templates/people/_checklist.html
+msgctxt "checklist"
+msgid "Step"
+msgstr "Schritt"
+
+# agent-translated
+#: templates/people/_checklist.html
+msgctxt "checklist"
+msgid "State"
+msgstr "Stand"
+
+# agent-translated
+#: templates/people/_checklist.html
+msgid "What it unlocks"
+msgstr "Was danach möglich ist"
+
+# agent-translated
+#: templates/people/_checklist.html templates/team/_table.html
+msgid "Actions"
+msgstr "Aktionen"
+
+# agent-translated
+#: templates/people/_checklist.html
+msgid "(optional)"
+msgstr "(optional)"
+
+# agent-translated
+#: templates/people/_checklist.html
+msgid "Ask a question about this"
+msgstr "Dazu eine Frage stellen"
+
+# agent-translated
+#: templates/people/_checklist.html
+msgid ""
+"More steps appear here when the organizers need more from you. A question goes to the people who"
+" manage volunteers at %(tournament)s."
+msgstr ""
+"Hier erscheinen weitere Schritte, wenn das Organisationsteam mehr von Dir braucht. Eine Frage "
+"geht an die Personen, die bei %(tournament)s die Volunteers betreuen."
 
 # agent-translated
 #: templates/people/_consent_fields.html
@@ -4857,12 +5820,6 @@ msgid ""
 msgstr ""
 "Nichts erfasst: Die Bewerbung ist älter als der Datenschutzhinweis, oder das Organisationsteam "
 "hat sie eingetragen."
-
-# agent-translated
-#: templates/people/_consent_record.html
-msgctxt "date format"
-msgid "j M Y, H:i T"
-msgstr "j. M Y, H:i T"
 
 # agent-translated
 #: templates/people/_consent_record.html
@@ -4897,6 +5854,61 @@ msgid "no"
 msgstr "nein"
 
 # agent-translated
+#: templates/people/_data_section.html
+msgid ""
+"%(tournament)s is archived: you can withdraw a choice here, but not make a new one or confirm "
+"the notice."
+msgstr ""
+"%(tournament)s ist archiviert: Du kannst hier eine Zustimmung widerrufen, aber keine neue geben "
+"und den Hinweis nicht mehr bestätigen."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgid "You have not confirmed this notice. Nothing depends on it; you can confirm it here."
+msgstr ""
+"Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab. Du kannst ihn hier bestätigen."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgid "You have not confirmed this notice. Nothing depends on it."
+msgstr "Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgid "What is recorded"
+msgstr "Was erfasst ist"
+
+# agent-translated
+#: templates/people/_data_section.html
+msgctxt "consent"
+msgid "Without \"Retain my data\", your personal details are blanked when the tournament is archived."
+msgstr ""
+"Ohne „Meine Daten aufbewahren“ werden Deine persönlichen Angaben gelöscht, wenn das Turnier "
+"archiviert wird."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgid ""
+"To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>, or <a "
+"href=\"%(retract_url)s\">ask them to delete your whole application</a>."
+msgstr ""
+"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
+"Organisationsteam</a> oder <a href=\"%(retract_url)s\">bitte es, Deine ganze Bewerbung zu "
+"löschen</a>."
+
+# agent-translated
+#: templates/people/_data_section.html
+msgid "To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>."
+msgstr ""
+"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
+"Organisationsteam</a>."
+
+# agent-translated
+#: templates/people/_introduction.html
+msgid "Registration form below"
+msgstr "Das Anmeldeformular steht unten"
+
+# agent-translated
 #: templates/people/_marker_notice.txt
 msgctxt "consent"
 msgid ""
@@ -4907,9 +5919,14 @@ msgstr ""
 " Turniers Deinen Namen, Deine E-Mail-Adresse, das Datum und den von Dir genannten Grund auf."
 
 # agent-translated
-#: templates/people/_referee_card.html
-msgid "Refereeing"
-msgstr "Pfeifen"
+#: templates/people/_questions.html
+msgid "Your questions"
+msgstr "Deine Fragen"
+
+# agent-translated
+#: templates/people/_questions.html
+msgid "Ask the organizers a question"
+msgstr "Dem Organisationsteam eine Frage stellen"
 
 # agent-translated
 #: templates/people/_referee_card.html
@@ -4938,6 +5955,11 @@ msgstr "Nur wenn Du %(role)s ausgewählt hast. Sonst lass das hier leer."
 
 # agent-translated
 #: templates/people/_retract.html
+msgid "Retract your application"
+msgstr "Bewerbung zurückziehen"
+
+# agent-translated
+#: templates/people/_retract.html
 msgid ""
 "You asked the organizers on %(date)s to retract your application. They delete it; until then it "
 "stays as it is."
@@ -4951,19 +5973,37 @@ msgid "Cancel the request"
 msgstr "Anfrage abbrechen"
 
 # agent-translated
-#: templates/people/_retract.html templates/people/volunteer_retract.html
-msgid "Retract application"
-msgstr "Bewerbung zurückziehen"
+#: templates/people/_retract.html
+msgctxt "consent"
+msgid ""
+"This asks the organizers of %(tournament)s to delete your application: its wishes, answers, days"
+" and notes, your roles and your referee record with its leagues and conflicts. The matches, "
+"runs, reviews, interviews and calendar items you were still to do are freed. Your account stays."
+" Until they delete it, your application stays as it is and you can cancel the request."
+msgstr ""
+"Damit bittest Du das Organisationsteam von %(tournament)s, Deine Bewerbung zu löschen: ihre "
+"Wünsche, Antworten, Tage und Anmerkungen, Deine Rollen und Deinen Eintrag als Schiedsrichter*in "
+"mit Ligen und Interessenkonflikten. Spiele, Läufe, Bewertungen, Interviews und Kalendereinträge,"
+" die Du noch vor Dir hast, werden wieder frei. Dein Konto bleibt bestehen. Bis das "
+"Organisationsteam sie löscht, bleibt Deine Bewerbung, wie sie ist, und Du kannst die Anfrage "
+"abbrechen."
 
 # agent-translated
 #: templates/people/_retract.html
-msgid "Asks the organizers to delete your application."
-msgstr "Bittet das Organisationsteam, Deine Bewerbung zu löschen."
+msgctxt "consent"
+msgid ""
+"The visa letter the organizers uploaded for you stays in the tournament's records. Once your "
+"application is deleted, only the people managing all volunteers can open it, so download it "
+"before."
+msgstr ""
+"Der Visumsbrief, den das Organisationsteam für Dich hochgeladen hat, bleibt in den Unterlagen "
+"des Turniers. Sobald Deine Bewerbung gelöscht ist, können ihn nur noch die Personen öffnen, die "
+"sich um alle Volunteers kümmern. Lad ihn deshalb vorher herunter."
 
 # agent-translated
-#: templates/people/_review_counts.html
-msgid "Documents you can review"
-msgstr "Dokumente, die Du prüfen kannst"
+#: templates/people/_retract.html
+msgid "Retract application"
+msgstr "Bewerbung zurückziehen"
 
 # agent-translated
 #: templates/people/_review_counts.html
@@ -4997,6 +6037,11 @@ msgid "Volunteers apply in the slot manager <span class=\"muted\">(link coming)<
 msgstr "Volunteers bewerben sich im Slot Manager <span class=\"muted\">(Link folgt)</span>."
 
 # agent-translated
+#: templates/people/_team_ask.html
+msgid "You cannot request a bed, because you stay with your team."
+msgstr "Du kannst kein Bett anfragen, weil Du bei Deinem Team übernachtest."
+
+# agent-translated
 #: templates/people/_volunteer_link.html
 msgid "Request to volunteer"
 msgstr "Als Volunteer bewerben"
@@ -5017,231 +6062,48 @@ msgid "Print the QR code or share the link with people who might help."
 msgstr "Druck den QR-Code aus oder gib den Link an Leute weiter, die vielleicht helfen möchten."
 
 # agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid "%(tournament)s does not offer beds to volunteers."
-msgstr "%(tournament)s bietet Volunteers keine Betten an."
+#: templates/people/profile.html
+msgid "Your profile"
+msgstr "Dein Profil"
 
 # agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid "Once you are accepted as a volunteer of %(tournament)s, you can ask for a bed here."
+#: templates/people/profile.html
+msgid "New applications start with these answers."
+msgstr "Neue Bewerbungen beginnen mit diesen Antworten."
+
+# agent-translated
+#: templates/people/profile.html
+msgid "E-mail address"
+msgstr "E-Mail-Adresse"
+
+# agent-translated
+#: templates/people/profile.html
+msgid "Applications you already sent keep their own answers."
+msgstr "Bewerbungen, die Du schon gesendet hast, behalten ihre eigenen Antworten."
+
+# agent-translated
+#: templates/people/profile.html
+msgid "Delete the answers on your profile? Your name and your applications stay as they are."
 msgstr ""
-"Sobald Du als Volunteer bei %(tournament)s angenommen bist, kannst Du hier ein Bett anfragen."
+"Die Antworten in Deinem Profil löschen? Dein Name und Deine Bewerbungen bleiben, wie sie sind."
 
 # agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid "Your bed"
-msgstr "Dein Bett"
+#: templates/people/profile.html
+msgid "Delete these answers"
+msgstr "Diese Antworten löschen"
 
 # agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid "Note from the organizers: %(note)s"
-msgstr "Nachricht vom Organisationsteam: %(note)s"
+#: templates/people/profile.html
+msgid "The privacy notice of each tournament and your choices there."
+msgstr "Der Datenschutzhinweis jedes Turniers und Deine Entscheidungen dazu."
 
 # agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid "Confirmed: %(confirmed)s. You asked for %(asked)s."
-msgstr "Bestätigt: %(confirmed)s. Angefragt hast Du %(asked)s."
+#: templates/people/profile.html
+msgid "You have not applied at any tournament yet."
+msgstr "Du hast Dich noch bei keinem Turnier beworben."
 
 # agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid "The organizers sent your request back. Change it and save to ask again."
-msgstr ""
-"Das Organisationsteam hat Dir Deine Anfrage zurückgeschickt. Ändere sie und speichere, um noch "
-"einmal anzufragen."
-
-# agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid ""
-"Each tick between two days is the night from the evening of the first to the morning of the "
-"second. Filled in from the days you said you can help: the night after each of them. Change them"
-" if you arrive earlier or leave later. Changing the nights of a confirmed bed asks for it again."
-msgstr ""
-"Jedes Häkchen zwischen zwei Tagen steht für die Nacht vom Abend des ersten bis zum Morgen des "
-"zweiten Tages. Ausgefüllt ist jeweils die Nacht nach den Tagen, an denen Du helfen kannst. "
-"Ändere die Nächte, wenn Du früher ankommst oder später abreist. Wenn Du die Nächte eines "
-"bestätigten Bettes änderst, wird es neu angefragt."
-
-# agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid "Proof of travel"
-msgstr "Reisenachweis"
-
-# agent-translated
-#: templates/people/volunteer_accommodation.html
-msgctxt "consent"
-msgid ""
-"Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, "
-"give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no "
-"longer need a bed, and when the tournament is archived."
-msgstr ""
-"Zeig uns, dass Du zum Turnier reist: mit einem Zug- oder Flugticket oder einer Buchung. Lade "
-"eine Datei hoch, gib einen Link an oder beides. Nur die Personen im Organisationsteam, die "
-"Betten bestätigen, sehen den Nachweis. Er wird gelöscht, wenn Du kein Bett mehr brauchst und "
-"wenn das Turnier archiviert wird."
-
-# agent-translated
-#: templates/people/volunteer_accommodation.html
-msgid ""
-"Your proof of travel is missing. You can still save. The organizers see this note when they "
-"confirm your bed."
-msgstr ""
-"Dein Reisenachweis fehlt. Du kannst trotzdem speichern. Das Organisationsteam sieht diesen "
-"Hinweis, wenn es Dein Bett bestätigt."
-
-# agent-translated
-#: templates/people/volunteer_accommodation.html
-msgctxt "button"
-msgid "Delete"
-msgstr "Löschen"
-
-# agent-translated
-#: templates/people/volunteer_accommodation.html
-msgctxt "consent"
-msgid ""
-"Untick \"I need a bed\" and save to withdraw your request: its proof of travel is deleted with "
-"it."
-msgstr ""
-"Entfern das Häkchen bei „Ich brauche ein Bett“ und speichere, um Deine Anfrage zurückzuziehen. "
-"Dann wird auch der Reisenachweis gelöscht."
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid "This is what %(tournament)s needs from you."
-msgstr "Das braucht %(tournament)s von Dir."
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid "Steps done: %(done)s of %(total)s."
-msgstr "Schritte erledigt: %(done)s von %(total)s."
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgctxt "checklist"
-msgid "Step"
-msgstr "Schritt"
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgctxt "checklist"
-msgid "State"
-msgstr "Stand"
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid "What it unlocks"
-msgstr "Was danach möglich ist"
-
-# agent-translated
-#: templates/people/volunteer_checklist.html templates/team/_table.html
-msgid "Actions"
-msgstr "Aktionen"
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid "(optional)"
-msgstr "(optional)"
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid "Ask a question about this"
-msgstr "Dazu eine Frage stellen"
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid ""
-"More steps appear here when the organizers need more from you. A question goes to the people who"
-" manage volunteers at %(tournament)s."
-msgstr ""
-"Hier erscheinen weitere Schritte, wenn das Organisationsteam mehr von Dir braucht. Eine Frage "
-"geht an die Personen, die bei %(tournament)s die Volunteers betreuen."
-
-# agent-translated
-#: templates/people/volunteer_checklist.html
-msgid "Ask a question about something else"
-msgstr "Eine Frage zu etwas anderem stellen"
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid "You have no volunteer application at %(tournament)s, so there is nothing to change here."
-msgstr ""
-"Du hast bei %(tournament)s keine Bewerbung als Volunteer, deshalb gibt es hier nichts zu ändern."
-
-# agent-translated
-#: templates/people/volunteer_data.html templates/people/volunteer_form.html
-msgid "Apply to volunteer"
-msgstr "Als Volunteer bewerben"
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid "The privacy notice of %(tournament)s and your two choices."
-msgstr "Der Datenschutzhinweis von %(tournament)s und Deine beiden Entscheidungen."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid ""
-"What you entered when you applied is on <a href=\"%(nav_my_application_url)s\">your "
-"application</a>."
-msgstr ""
-"Was Du bei der Bewerbung angegeben hast, steht in <a href=\"%(nav_my_application_url)s\">Deiner "
-"Bewerbung</a>."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid ""
-"%(tournament)s is archived: you can withdraw a choice here, but not make a new one or confirm "
-"the notice."
-msgstr ""
-"%(tournament)s ist archiviert: Du kannst hier eine Zustimmung widerrufen, aber keine neue geben "
-"und den Hinweis nicht mehr bestätigen."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid "Privacy notice and your choices"
-msgstr "Datenschutzhinweis und Deine Entscheidungen"
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid "You have not confirmed this notice. Nothing depends on it; you can confirm it here."
-msgstr ""
-"Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab. Du kannst ihn hier bestätigen."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid "You have not confirmed this notice. Nothing depends on it."
-msgstr "Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid "What is recorded"
-msgstr "Was erfasst ist"
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgctxt "consent"
-msgid "Without \"Retain my data\", your personal details are blanked when the tournament is archived."
-msgstr ""
-"Ohne „Meine Daten aufbewahren“ werden Deine persönlichen Angaben gelöscht, wenn das Turnier "
-"archiviert wird."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid ""
-"To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>, or <a "
-"href=\"%(retract_url)s\">ask them to delete your whole application</a>."
-msgstr ""
-"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
-"Organisationsteam</a> oder <a href=\"%(retract_url)s\">bitte es, Deine ganze Bewerbung zu "
-"löschen</a>."
-
-# agent-translated
-#: templates/people/volunteer_data.html
-msgid "To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>."
-msgstr ""
-"Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
-"Organisationsteam</a>."
-
-# agent-translated
-#: templates/people/volunteer_form.html
+#: templates/people/volunteer_form.html templates/people/volunteer_list.html
 msgctxt "page title"
 msgid "Volunteer"
 msgstr "Volunteer"
@@ -5254,13 +6116,8 @@ msgstr "Bewerbung"
 
 # agent-translated
 #: templates/people/volunteer_form.html
-msgid "Ask the organizers a question"
-msgstr "Dem Organisationsteam eine Frage stellen"
-
-# agent-translated
-#: templates/people/volunteer_form.html
-msgid "Contact form"
-msgstr "Kontaktformular"
+msgid "Apply to volunteer"
+msgstr "Als Volunteer bewerben"
 
 # agent-translated
 #: templates/people/volunteer_form.html
@@ -5294,34 +6151,17 @@ msgstr "Deine Anfrage"
 # agent-translated
 #: templates/people/volunteer_form.html
 msgctxt "volunteer application"
-msgid "approved"
-msgstr "genehmigt"
-
-# agent-translated
-#: templates/people/volunteer_form.html
-msgctxt "volunteer application"
 msgid "pending"
 msgstr "offen"
 
 # agent-translated
 #: templates/people/volunteer_form.html
-msgid "The organizers approved your request on %(date)s."
-msgstr "Das Organisationsteam hat Deine Anfrage am %(date)s genehmigt."
-
-# agent-translated
-#: templates/people/volunteer_form.html
-msgid "You are on the referee list of %(tournament)s."
-msgstr "Du stehst bei %(tournament)s auf der Liste der Schiedsrichter*innen."
-
-# agent-translated
-#: templates/people/volunteer_form.html
-msgid "You are now a volunteer at %(tournament)s."
-msgstr "Du bist jetzt Volunteer bei %(tournament)s."
-
-# agent-translated
-#: templates/people/volunteer_form.html
-msgid "Tournament overview"
-msgstr "Turnierübersicht"
+msgid ""
+"We cannot offer you a place at the moment, so you are on the waiting list. We keep your "
+"application and write to you if a place opens. You do not have to do anything."
+msgstr ""
+"Im Moment können wir Dir keinen Platz anbieten, deshalb stehst Du auf der Warteliste. Wir "
+"behalten Deine Bewerbung und schreiben Dir, wenn ein Platz frei wird. Du musst nichts tun."
 
 # agent-translated
 #: templates/people/volunteer_form.html
@@ -5346,9 +6186,8 @@ msgstr "Wünsche"
 
 # agent-translated
 #: templates/people/volunteer_form.html
-msgctxt "volunteer application"
-msgid "Note"
-msgstr "Nachricht"
+msgid "You asked for a bed: %(asked_nights)s"
+msgstr "Du hast ein Bett angefragt: %(asked_nights)s"
 
 # agent-translated
 #: templates/people/volunteer_form.html
@@ -5361,6 +6200,24 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_form.html
+msgid ""
+"Until then you can change anything below and send it again: the organizers see what changed."
+msgstr ""
+"Bis dahin kannst Du unten alles ändern und noch einmal senden. Das Organisationsteam sieht, was "
+"sich geändert hat."
+
+# agent-translated
+#: templates/people/volunteer_form.html
+msgid "The organizers approved your request on %(date)s."
+msgstr "Das Organisationsteam hat Deine Anfrage am %(date)s genehmigt."
+
+# agent-translated
+#: templates/people/volunteer_form.html
+msgid "You are on the referee list of %(tournament)s."
+msgstr "Du stehst bei %(tournament)s auf der Liste der Schiedsrichter*innen."
+
+# agent-translated
+#: templates/people/volunteer_form.html
 msgid "You are a volunteer at %(tournament)s."
 msgstr "Du bist Volunteer bei %(tournament)s."
 
@@ -5370,6 +6227,20 @@ msgid "Send the form again to change anything in it: the organizers see what cha
 msgstr ""
 "Schick das Formular noch einmal ab, um etwas daran zu ändern. Das Organisationsteam sieht, was "
 "sich geändert hat."
+
+# agent-translated
+#: templates/people/volunteer_form.html
+msgid ""
+"The organizers added you. If you save your answers in <a href=\"%(profile_url)s\">your "
+"profile</a>, your next application starts with them."
+msgstr ""
+"Das Organisationsteam hat Dich hinzugefügt. Wenn Du Deine Antworten in <a "
+"href=\"%(profile_url)s\">Deinem Profil</a> speicherst, beginnt Deine nächste Bewerbung damit."
+
+# agent-translated
+#: templates/people/volunteer_form.html
+msgid "Tournament overview"
+msgstr "Turnierübersicht"
 
 # agent-translated
 #: templates/people/volunteer_form.html
@@ -5403,6 +6274,11 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_form.html
+msgid "Tell the organizers of %(tournament)s how you can help."
+msgstr "Sag dem Organisationsteam von %(tournament)s, wobei Du helfen kannst."
+
+# agent-translated
+#: templates/people/volunteer_form.html
 msgid ""
 "Applications closed on %(date)s. You can still send your application, but it is late and the "
 "organizers may not consider it."
@@ -5433,25 +6309,92 @@ msgid "Send changes"
 msgstr "Änderungen abschicken"
 
 # agent-translated
-#: templates/people/volunteer_retract.html
-msgid "Retract your application"
-msgstr "Bewerbung zurückziehen"
+#: templates/people/volunteer_list.html
+msgctxt "above the page heading"
+msgid "volunteer"
+msgstr "volunteer"
 
 # agent-translated
-#: templates/people/volunteer_retract.html
-msgctxt "consent"
+#: templates/people/volunteer_list.html
 msgid ""
-"This asks the organizers of %(tournament)s to delete your application: its wishes, answers, days"
-" and notes, your roles and your referee record with its leagues and conflicts. The matches, "
-"runs, reviews, interviews and calendar items you were still to do are freed. Your account stays."
-" Until they delete it, your application stays as it is and you can cancel the request."
+"Judge, referee, run a field or help behind the scenes. Pick a tournament and tell the organizers"
+" how you can help."
 msgstr ""
-"Damit bittest Du das Organisationsteam von %(tournament)s, Deine Bewerbung zu löschen: ihre "
-"Wünsche, Antworten, Tage und Anmerkungen, Deine Rollen und Deinen Eintrag als Schiedsrichter*in "
-"mit Ligen und Interessenkonflikten. Spiele, Läufe, Bewertungen, Interviews und Kalendereinträge,"
-" die Du noch vor Dir hast, werden wieder frei. Dein Konto bleibt bestehen. Bis das "
-"Organisationsteam sie löscht, bleibt Deine Bewerbung, wie sie ist, und Du kannst die Anfrage "
-"abbrechen."
+"Sei in der Jury, pfeif Spiele, betreu ein Feld oder hilf hinter den Kulissen. Wähl ein Turnier "
+"und sag dem Organisationsteam, wobei Du helfen kannst."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Ask your organizers personally to be added to this tournament"
+msgstr "Bitte Dein Organisationsteam persönlich, Dich zu diesem Turnier hinzuzufügen"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid ""
+"Applications were open until %(day)s (%(zone)s). You can still send one, it is marked as late."
+msgstr ""
+"Bewerben konntest Du Dich bis %(day)s (%(zone)s). Du kannst noch eine Bewerbung senden, sie wird"
+" als verspätet markiert."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Applications open until %(day)s (%(zone)s)"
+msgstr "Bewerbungen sind bis %(day)s möglich (%(zone)s)"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgctxt "button"
+msgid "Apply"
+msgstr "Bewerben"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Join with a code"
+msgstr "Mit einem Code beitreten"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "The organizers sent you a link or a code? Enter the code here."
+msgstr "Das Organisationsteam hat Dir einen Link oder Code geschickt? Gib den Code hier ein."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "No tournament that fits? Hear about the next one"
+msgstr "Kein passendes Turnier dabei? So erfährst Du vom nächsten"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid ""
+"On the RoboCupJunior Discord server you hear about calls for volunteers at super-regional and "
+"international tournaments."
+msgstr ""
+"Auf dem Discord-Server von RoboCupJunior erfährst Du, wenn für überregionale und internationale "
+"Turniere Volunteers gesucht werden."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Join the Discord server"
+msgstr "Dem Discord-Server beitreten"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Open <strong>Channels &amp; Roles</strong> at the top of the channel list."
+msgstr "Öffne ganz oben in der Kanalliste <strong>Channels &amp; Roles</strong>."
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "Give yourself one of these roles:"
+msgstr "Gib Dir eine dieser Rollen:"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "<strong>Volunteer</strong>, if you have volunteered before"
+msgstr "<strong>Volunteer</strong>, wenn Du schon einmal Volunteer warst"
+
+# agent-translated
+#: templates/people/volunteer_list.html
+msgid "<strong>Future Volunteer</strong>, if you want to volunteer in the future"
+msgstr "<strong>Future Volunteer</strong>, wenn Du in Zukunft Volunteer sein willst"
 
 # agent-translated
 #: templates/portal/_stay_up_to_date.html
@@ -6388,11 +7331,6 @@ msgid "Tile type"
 msgstr "Kacheltyp"
 
 # agent-translated
-#: templates/rescue/_map_elements_cards.html templates/soccer/standings/_table.html
-msgid "Points"
-msgstr "Punkte"
-
-# agent-translated
 #: templates/rescue/_map_elements_cards.html
 msgid "not worked out"
 msgstr "nicht bestimmt"
@@ -6595,6 +7533,11 @@ msgstr ""
 " importieren, hier oder auf einem anderen Scoreboard, und in diesen Editoren wieder öffnen."
 
 # agent-translated
+#: templates/screens/empty.html
+msgid "This TV has nothing to show yet. Give it a display on the Displays page."
+msgstr "Dieser Fernseher hat noch nichts anzuzeigen. Gib ihm auf der Seite Displays eine Anzeige."
+
+# agent-translated
 #: templates/soccer/_schedule_filter_controls.html
 msgid "Fields"
 msgstr "Felder"
@@ -6760,17 +7703,6 @@ msgid "Place"
 msgstr "Platz"
 
 # agent-translated
-#: templates/soccer/standings/_ranking_table.html templates/soccer/standings/_rescue_card.html
-#: templates/soccer/standings/_rescue_overall_card.html templates/soccer/standings/_table.html
-msgid "Team"
-msgstr "Team"
-
-# agent-translated
-#: templates/soccer/standings/_ranking_table.html
-msgid "Decided by"
-msgstr "Entscheidung"
-
-# agent-translated
 #: templates/soccer/standings/_ranking_table.html
 msgid "Shared place: the teams could not be separated on sporting criteria"
 msgstr "Geteilter Platz: Die Teams waren sportlich nicht zu trennen"
@@ -6846,19 +7778,9 @@ msgid "Group %(number)s"
 msgstr "Gruppe %(number)s"
 
 # agent-translated
-#: templates/soccer/standings/_soccer_card.html
-msgid "Overall"
-msgstr "Gesamt"
-
-# agent-translated
 #: templates/soccer/standings/_table.html
 msgid "every tiebreak criterion"
 msgstr "alle Kriterien"
-
-# agent-translated
-#: templates/soccer/standings/_table.html
-msgid "Played"
-msgstr "Gespielt"
 
 # agent-translated
 #: templates/soccer/standings/_table.html
@@ -7273,11 +8195,6 @@ msgstr "Zeitplan Deines Teams"
 
 # agent-translated
 #: templates/tournament/_dashboard_public.html
-msgid "Your request to help here is waiting for an organizer."
-msgstr "Deine Anfrage, hier zu helfen, liegt beim Organisationsteam."
-
-# agent-translated
-#: templates/tournament/_dashboard_public.html
 msgid "Messages"
 msgstr "Nachrichten"
 
@@ -7288,11 +8205,6 @@ msgstr "Finde Dein Team"
 
 # agent-translated
 #: templates/tournament/_dashboard_public.html
-msgid "Team name"
-msgstr "Teamname"
-
-# agent-translated
-#: templates/tournament/_dashboard_public.html
 msgid "Type a team or league"
 msgstr "Team oder Liga eingeben"
 
@@ -7300,11 +8212,6 @@ msgstr "Team oder Liga eingeben"
 #: templates/tournament/_dashboard_public.html
 msgid "Open the team's page"
 msgstr "Seite des Teams öffnen"
-
-# agent-translated
-#: templates/tournament/_dashboard_public.html
-msgid "Results"
-msgstr "Ergebnisse"
 
 # agent-translated
 #: templates/tournament/_dashboard_public.html
@@ -7355,10 +8262,9 @@ msgstr "%(name)s sucht Schiedsrichter*innen."
 
 # agent-translated
 #: templates/tournament/_dashboard_public.html
-msgid "Scan the QR code or open the link, sign in and tell the organizers how you can help."
+msgid "Scan the QR code or open the link and tell the organizers how you can help."
 msgstr ""
-"Scann den QR-Code oder öffne den Link, melde Dich an und sag dem Organisationsteam, wobei Du "
-"helfen kannst."
+"Scann den QR-Code oder öffne den Link und sag dem Organisationsteam, wobei Du helfen kannst."
 
 # agent-translated
 #: templates/tournament/archived.html
@@ -7382,6 +8288,11 @@ msgstr "Zurück"
 #: templates/tournament/dashboard.html
 msgid "Visible only to the people linked to it"
 msgstr "Nur für Leute sichtbar, die mit dem Turnier verbunden sind"
+
+# agent-translated
+#: templates/tournament/dashboard.html
+msgid "You volunteer here"
+msgstr "Du bist hier Volunteer"
 
 # agent-translated
 #: templates/widgets/_picklist_node.html
@@ -7421,6 +8332,53 @@ msgstr "%(choice)s hinzufügen"
 # agent-translated
 #: templates/widgets/_ranked_picker_item.html
 msgctxt "button"
+msgid "Add"
+msgstr "Hinzufügen"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgctxt "past tournament"
+msgid "Off"
+msgstr "Aus"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Search the tournaments"
+msgstr "Die Turniere durchsuchen"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Search, for example 2019 or German Open"
+msgstr "Such zum Beispiel nach 2019 oder German Open"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Tournaments, newest first"
+msgstr "Turniere, die neuesten zuerst"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "No tournament on the list matches. You can add it below."
+msgstr "Kein Turnier in der Liste passt. Du kannst es unten hinzufügen."
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Not on the list? Its name"
+msgstr "Nicht in der Liste? Sein Name"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "Year"
+msgstr "Jahr"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgid "You were"
+msgstr "Du warst"
+
+# agent-translated
+#: templates/widgets/past_tournaments.html
+msgctxt "past tournament"
 msgid "Add"
 msgstr "Hinzufügen"
 

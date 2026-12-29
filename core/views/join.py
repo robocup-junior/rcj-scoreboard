@@ -1,4 +1,4 @@
-"""Referee self-join: ``/join/`` takes a code, ``/join/<code>/`` signs the caller up.
+"""Referee self-join: ``/join/<code>/`` signs the caller up.
 
 A valid code is a credential, so only failed lookups count against the caller's IP:
 a crowd of referees on the event's shared network never throttles itself, but guessing does.
@@ -9,7 +9,6 @@ from functools import cached_property, lru_cache
 import segno
 from django import forms
 from django.contrib import messages
-from django.contrib.auth.views import redirect_to_login
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -17,14 +16,15 @@ from django.urls import reverse
 from django.utils.safestring import SafeString, mark_safe
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
-from django.views.generic import TemplateView, View
+from django.views.generic import View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
 from core.archive import TournamentArchived, lock_tournament
 from core.forms.dietary import DIETARY_FIELDS
-from core.forms.join import REGISTRATION_FIELDS, JoinLinkForm, VolunteerForm
+from core.forms.join import REGISTRATION_FIELDS, TRAVEL_FIELDS, JoinLinkForm, VolunteerForm
 from core.forms.qualification_fields import initial_values
+from core.forms.travel import TRAVEL_TIMES
 from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import CapabilityRequiredMixin
@@ -35,7 +35,8 @@ from core.models import (
     TournamentMembership,
     normalize_join_code,
 )
-from core.people.applications import WAITING, applicant_person, record_application
+from core.people.accommodation import record_bed_request
+from core.people.applications import UNDECIDED, applicant_person, record_application
 from core.people.approval import Rejected
 from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import (
@@ -49,10 +50,12 @@ from core.people.default_roles import (
 from core.people.join_links import forget_default
 from core.people.models import Person
 from core.people.names import shown_role_label
+from core.people.profile import keep_answers, profile_answers
 from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
 from core.ratelimit import client_ip
 from core.roles import ROLES, Cap, Sport
+from core.views.apply_confirm import hold_for_confirmation
 from core.web.nav import safe_next_url
 from soccer.models import Referee
 
@@ -91,7 +94,7 @@ def join_link_context(request, link) -> dict:
     return {
         "link": link,
         "url": url,
-        "entry_url": request.build_absolute_uri(reverse("core:join")),
+        "entry_url": request.build_absolute_uri(f"{reverse('core:volunteer_list')}#join"),
         "code": link.code,
         "qr_svg": qr_svg(url, title=title),
         "roles": link_role_labels(link),
@@ -102,6 +105,22 @@ def join_links(request, tournament) -> list[dict]:
     """Every join link of the tournament, on or off, as template contexts."""
     links = tournament.join_links.prefetch_related("roles")
     return [join_link_context(request, link) for link in links]
+
+
+def stored_answers(person) -> dict:
+    """The answers ``person``'s application form starts from, empty ones left out: sent empty,
+    they clear what is stored (``CLEARED_WHEN_EMPTY``). The team and the Cvent boxes too: an
+    accepted volunteer's unticked box is saved as no."""
+    names = (
+        *DIETARY_FIELDS,
+        *REGISTRATION_FIELDS,
+        *TRAVEL_FIELDS,
+        *TRAVEL_TIMES,
+        "region",
+        "past_tournaments",
+    )
+    answers = {name: getattr(person, name) for name in names}
+    return {name: value for name, value in answers.items() if value not in (None, "", [])}
 
 
 class JoinCodeForm(forms.Form):
@@ -121,16 +140,12 @@ class JoinCodeForm(forms.Form):
         return code
 
 
-class JoinCodeEntryView(TemplateView):
-    """``/join/?code=…`` hops to ``/join/<code>/``; without a code it shows the entry form."""
-
-    template_name = "join/enter_code.html"
+class JoinCodeEntryView(View):
+    """``/join/``, the code's old page: ``/volunteer/`` takes the code now, also as ``?code=…``."""
 
     def get(self, request, *args, **kwargs):
-        form = JoinCodeForm(request.GET) if "code" in request.GET else JoinCodeForm()
-        if form.is_bound and form.is_valid():
-            return redirect("core:join_code", code=form.cleaned_data["code"])
-        return self.render_to_response(self.get_context_data(form=form))
+        query = f"?{request.GET.urlencode()}" if request.GET else ""
+        return redirect(f"{reverse('core:volunteer_list')}{query}#join")
 
 
 class JoinView(FormView):
@@ -140,7 +155,8 @@ class JoinView(FormView):
     The request is decided like any volunteer request: hosts, committees and (if the tournament
     allows it) other volunteers and referees, each limited to the roles they may give. A link
     marked auto-approve skips that: the caller gets the preset roles now (and becomes a referee
-    if the link enlists referees).
+    if the link enlists referees). A signed-out caller fills the same form in, and it is sent
+    once they confirm their e-mail (``core.views.apply_confirm``).
     """
 
     template_name = "join/form.html"
@@ -149,9 +165,6 @@ class JoinView(FormView):
     availability_kept: list = []
 
     def dispatch(self, request, *args, **kwargs):
-        # Before any lookup, so a signed-out caller learns nothing about the code.
-        if not request.user.is_authenticated:
-            return redirect_to_login(request.get_full_path())
         code = normalize_join_code(kwargs["code"])
         if code is not None and code != kwargs["code"]:
             return redirect("core:join_code", code=code)
@@ -181,7 +194,11 @@ class JoinView(FormView):
             return render(
                 request,
                 "join/requested.html",
-                {"join_tournament": self.tournament, "link": pending.join_link},
+                {
+                    "join_tournament": self.tournament,
+                    "link": pending.join_link,
+                    "waitlisted": pending.status == Person.Status.WAITLISTED,
+                },
             )
         return super().dispatch(request, *args, **kwargs)
 
@@ -217,6 +234,8 @@ class JoinView(FormView):
 
     @cached_property
     def existing_referee(self) -> Referee | None:
+        if not self.request.user.is_authenticated:
+            return None
         return self.tournament.referees.filter(
             person__user=self.request.user, person__status=Person.Status.APPROVED
         ).first()
@@ -224,8 +243,10 @@ class JoinView(FormView):
     @cached_property
     def pending_request(self) -> Person | None:
         """The caller's waiting application here, if any."""
+        if not self.request.user.is_authenticated:
+            return None
         return (
-            self.tournament.people.filter(user=self.request.user, status__in=WAITING)
+            self.tournament.people.filter(user=self.request.user, status__in=UNDECIDED)
             .select_related("join_link")
             .first()
         )
@@ -234,7 +255,14 @@ class JoinView(FormView):
     def own_person(self) -> Person | None:
         """The caller's record here, if any (one an organizer added by hand counts, found by
         e-mail): the form starts from their stored answers."""
+        if not self.request.user.is_authenticated:
+            return None
         return applicant_person(self.tournament, self.request.user)
+
+    @cached_property
+    def profile(self) -> dict:
+        """The answers of the caller's profile, which a new application starts with."""
+        return profile_answers(self.request.user)
 
     def _my_matches(self):
         return redirect("tournament:my_matches", slug=self.tournament.slug)
@@ -243,6 +271,8 @@ class JoinView(FormView):
         # The custom qualification values of the person this application updates, so an
         # untouched yes/no box posts back as it is stored instead of clearing it.
         user, person = self.request.user, self.own_person
+        if not user.is_authenticated:
+            return {"token": VolunteerForm.application_token(self.tournament, None)}
         initial = {
             "first_name": user.first_name,
             "last_name": user.last_name,
@@ -250,20 +280,23 @@ class JoinView(FormView):
             **(initial_values(person) if person else {}),
         }
         if person is None:
-            # Someone new here ticks the two boxes as they did at their last tournament.
-            initial.update(earlier_answers(user, self.tournament))
+            # Someone new here starts from their profile, and ticks the two boxes as they did at
+            # their last tournament.
+            initial.update(self.profile, **earlier_answers(user, self.tournament))
         else:
-            # An empty dietary section is stored as a clearing, so the form starts from the answers.
-            # The Cvent boxes start as stored, so an untouched box keeps its answer: an
-            # accepted volunteer's unticked box is saved as no.
-            stored = (*DIETARY_FIELDS, *REGISTRATION_FIELDS)
-            initial.update({name: getattr(person, name) for name in stored})
+            initial.update(stored_answers(person))
         return initial
 
     def get_form_kwargs(self):
         # A link for Rescue or OnStage volunteers asks no "Can referee" (VA-04).
         kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
-        return {**kwargs, "join_link": self.link, "person": self.own_person}
+        signed_out = not self.request.user.is_authenticated
+        return {
+            **kwargs,
+            "join_link": self.link,
+            "person": self.own_person,
+            "signed_out": signed_out,
+        }
 
     def get_context_data(self, **kwargs):
         # Not ``tournament``: that key draws the sidebar's tournament section, whose nav
@@ -272,6 +305,8 @@ class JoinView(FormView):
             join_tournament=self.tournament,
             link=self.link,
             link_roles=link_role_labels(self.link),
+            from_profile=self.own_person is None and bool(self.profile),
+            starts_profile=self.own_person is None and not self.profile,
             **kwargs,
         )
 
@@ -281,14 +316,17 @@ class JoinView(FormView):
         can = list(data.get("leagues", []))
         wanted = list(data.get("wanted_leagues", []))
         try:
+            if not user.is_authenticated:
+                held = hold_for_confirmation(self.request, form, tournament, join_link=link)
+                return held or self.form_invalid(form)
             with transaction.atomic():
                 # Re-checks the archive on the locked row: a tournament archived since the
                 # code was looked up takes no new referees.
                 lock_tournament(tournament.pk)
-                if tournament.people.filter(user=user, status__in=WAITING).exists():
+                if tournament.people.filter(user=user, status__in=UNDECIDED).exists():
                     # An application waits (a double submit, or one sent or held since the page
                     # checked): it stays with its deciders, and not even an auto-approve link
-                    # accepts it past a hold. The page says it is on the wait list.
+                    # accepts it past a hold. The page says it is waiting.
                     return redirect("core:join_code", code=link.code)
                 if not form.check_application(tournament, user):
                     return self.render_to_response(self.get_context_data(form=form), status=409)
@@ -382,6 +420,9 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
+        if self.own_person is None:
+            keep_answers(self.request.user, form.cleaned_data)
+        record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person
 
@@ -414,6 +455,9 @@ class JoinView(FormView):
             qualifications=form.qualification_values(),
         )
         record_answers(person, **form.consent_answers())
+        if self.own_person is None:
+            keep_answers(self.request.user, form.cleaned_data)
+        record_bed_request(person, form.bed_request())
         self.availability_kept = getattr(person, "availability_kept", [])
         return person.referee if link.gives_referee else None
 

@@ -24,6 +24,21 @@ msgstr "Diese Antwort konnte nicht gespeichert werden."
 
 # agent-translated
 #: static/js/calendar_app.js
+msgid "Try again"
+msgstr "Noch einmal versuchen"
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "The list could not be loaded."
+msgstr "Die Liste konnte nicht geladen werden."
+
+# agent-translated
+#: static/js/calendar_app.js
+msgid "Loading the list…"
+msgstr "Die Liste wird geladen…"
+
+# agent-translated
+#: static/js/calendar_app.js
 msgid "The calendar could not be loaded. Reload the page to try again."
 msgstr ""
 "Der Kalender konnte nicht geladen werden. Lade die Seite neu, um es noch einmal zu versuchen."

@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.db.models import Count, Exists, OuterRef
 
-from documents.scoring import is_scored, question_top
+from documents.scoring import is_scored, question_top, rubric_blocks
 from interviews.models import InterviewAssignment, InterviewScore
 
 
@@ -45,11 +45,6 @@ def state_of(score) -> str:
         (c or "").strip() for c in (score.comments or {}).values()
     )
     return "in_progress" if has_work else "not_started"
-
-
-def blocks_of(interview) -> list:
-    """The rubric blocks with their questions, in order."""
-    return list(interview.review_blocks.prefetch_related("questions"))
 
 
 def total_of(score, blocks) -> Decimal | None:
@@ -97,7 +92,7 @@ def progress(interview) -> tuple[int, int]:
 def team_rows(interview, *, evaluation=None) -> list[dict]:
     """A row per team of the league: its assigned interviewers with state and total, and the
     team's result (``scores_for_interview``)."""
-    blocks = blocks_of(interview)
+    blocks = rubric_blocks(interview)
     scores = {
         (s.team_id, s.interviewer_id): s for s in InterviewScore.objects.filter(interview=interview)
     }
