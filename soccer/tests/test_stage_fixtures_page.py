@@ -1,6 +1,5 @@
 """The stage fixtures page (``tournament:entry_list``): step cards, the Teams list, Generate with
-hand edits, the Auto-place button, the embedded calendar (other stages faded) and the checks
-before Continue."""
+hand edits, the Auto-place button, the embedded calendar and the checks before Continue."""
 
 import datetime
 import re
@@ -260,7 +259,7 @@ def placed(rr, tournament):
 
 def facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage(host_client, placed):
     _r, body = get(host_client, placed)
-    # The calendar is embedded with this stage in front and the rest faded.
+    # The calendar is embedded with this stage in front.
     assert f'data-stage="{placed.pk}"' in body and 'class="cal2 cal2-embed"' in body
     assert f"All times in <strong>{placed.league.tournament.timezone}</strong>" in body
     assert "Calendar" in body and 'data-view-btn="list"' in body  # the Calendar | List toggle

@@ -300,7 +300,7 @@
     }
     if (last.ok && done > 1) toast(done + ' items are unscheduled.', 'ok');
     else if (done && last.cancelled) toast(done + of + 'are unscheduled. The others stay.', 'ok');
-    else if (done && !last.ok) $('[data-toast]').append(' ' + done + of + 'were unscheduled before this one.');
+    else if (done && !last.ok) $('[data-toast]').append(h('div', {}, done + of + 'were unscheduled before this one.'));
     if (done || last.reload) await reload();
     unplacing = false; // only now: until the data is read again the selection still holds the items
   }

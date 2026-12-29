@@ -307,6 +307,7 @@
   const NOTICES = STAGE == null && !WINDOW ? document.querySelector('[data-clash-host]') : null;
   async function reload(query = null, push = false) {
     const mine = ++reloads, view = S.view, list = $('[data-list-host]');
+    const rowsOnly = view === 'list' && !C.LISTED; // asked by loadList: nothing was edited
     C.LOADING = true;
     if (list && view !== 'list') { C.LISTED = false; list.replaceChildren(); }
     // The small calendar asks for its days' cut (core.calendar.page.window_only); a read-only one
@@ -344,7 +345,7 @@
       }
       if (NOTICES && typeof C.D.notices_html === 'string') NOTICES.innerHTML = C.D.notices_html;
     }
-    if (C.SHIFT) C.endShiftPreview(); // its items may have changed: preview it again
+    if (C.SHIFT && !rowsOnly) C.endShiftPreview(); // its items may have changed: preview it again
     index();
     if (ok && !WINDOW && S.day !== 'tour' && !C.D.days.some((d) => d.date === S.day)) {
       // The shown day went (an outside day with nothing left on it): the selected match's day, else the first.
