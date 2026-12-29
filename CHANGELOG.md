@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+### Added
+- **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
+
 ### Changed
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
 
