@@ -34,13 +34,19 @@ import math
 import re
 
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext_lazy, gettext_noop
 
 from rescue.elements.icons_upload import MAX_BYTES, IconError, validate_icon
 
 #: ``wall`` is "on a tile edge": the edge a Maze victim sits on is a wall, the edge a Line zone door
 #: sits on is the door (D101); one stored placement, one concept, for both leagues.
 PLACEMENTS = ("icon", "fill", "wall", "corner")
+PLACEMENT_LABELS = {
+    "icon": gettext_lazy("Icon in the middle of a tile"),
+    "fill": gettext_lazy("Fills the whole tile"),
+    "wall": gettext_lazy("On a tile edge"),
+    "corner": gettext_lazy("In a corner of a tile"),
+}
 LEAGUES = ("line", "maze", "")
 #: Effects the algorithms read: name -> what it does, in the words of the type form's checkbox.
 EFFECTS = {

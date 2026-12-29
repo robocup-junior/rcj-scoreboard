@@ -444,7 +444,7 @@
     const n = d ? d.selected : 0;
     $('[data-rem-do="replace"]').title = !cur ? ''
       : cur.type === 'items' ? fill(ngettext('Replaces the reminders of %(n)s selected item', 'Replaces the reminders of %(n)s selected items', n), { n })
-        : cur.type === 'tournament' ? gettext('Replaces the reminders of whole tournament')
+        : cur.type === 'tournament' ? gettext('Replaces the reminders of the whole tournament')
           : fill(gettext('Replaces the reminders of %(level)s'), { level: cur.label.split(':')[0] });
     remPreview();
   }

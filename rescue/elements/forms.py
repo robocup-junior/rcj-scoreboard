@@ -43,6 +43,7 @@ from rescue.elements import icons, icons_upload, library
 from rescue.elements.schema import (
     EFFECTS,
     FIELD_SCOPE,
+    PLACEMENT_LABELS,
     PLACEMENTS,
     ROLES,
     ElementTypeError,
@@ -71,12 +72,6 @@ SWATCHES = (
     ("#be185d", gettext_lazy("Pink")),
 )
 PALETTE = tuple(hex_ for hex_, _name in SWATCHES)
-PLACEMENT_LABELS = {
-    "icon": gettext_lazy("Icon in the middle of a tile"),
-    "fill": gettext_lazy("Fills the whole tile"),
-    "wall": gettext_lazy("On a tile edge"),
-    "corner": gettext_lazy("In a corner of a tile"),
-}
 #: The kinds of the hand field editor (rescue_element_form.js names them).
 HAND_KINDS = ("text", "number", "tick", "choice")
 RINGS_KEY = "rings"

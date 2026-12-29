@@ -9,6 +9,7 @@
 {% endblock %}
 
 {% block content %}
+{% translate "j M Y, H:i T" context "date format" as when_format %}
 <div class="main-head">
   <div>
     <h1>{% translate "Questions" %}</h1>
@@ -37,7 +38,7 @@
             </td>
             <td data-label="{% translate "From" context "sender" %}"><div class="stack-cell">{{ question.from_name|default:question.from_email }}{% if question.from_name %} <span class="muted small">{{ question.from_email }}</span>{% endif %}</div></td>
             <td data-label="{% translate "Topic" %}"><div class="stack-cell">{{ question.category_label }}</div></td>
-            <td data-label="{% translate "Sent" context "time" %}"><div class="stack-cell">{{ question.created_at|date:"j M Y, H:i T" }}</div></td>
+            <td data-label="{% translate "Sent" context "time" %}"><div class="stack-cell">{{ question.created_at|date:when_format }}</div></td>
             <td data-label="{% translate "Actions" %}" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'core:question_detail' pk=question.pk %}">{% translate "Open" context "button" %}<span class="visually-hidden">: {{ question.subject }}</span></a></div></td>
           </tr>
         {% endfor %}

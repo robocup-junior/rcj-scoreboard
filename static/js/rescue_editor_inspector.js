@@ -22,7 +22,7 @@
 
   const el = (...a) => root.rcj.el(...a);
 
-  // What a Line tile design's role is called (rescue/maps/tile_library/connections.py ROLE_NAMES).
+  // What a Line tile design's role is called (its check: rescue/maps/tile_library/connections.py).
   const TILE_ROLES = { start: gettext("Start tile"), end: gettext("End tile") };
   const tileRoleName = (role) => TILE_ROLES[role] || words(String(role).replace(/_/g, " "));
 

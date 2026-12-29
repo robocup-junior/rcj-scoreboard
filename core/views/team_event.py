@@ -525,7 +525,7 @@ class TeamEventUpdateView(
             reminder_own=now.get("own", False),
             reminder_rows=rows,
             reminder_at=at,
-            reminder_units=[name for name, _ in reminders.UNITS],
+            reminder_units=reminders.unit_choices(),
             mini=self.mini(),
         )
         response = self.render_to_response(ctx)

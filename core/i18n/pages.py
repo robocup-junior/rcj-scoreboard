@@ -20,13 +20,9 @@ ENGLISH_VIEWS = frozenset(
         "tournament:activity_csv",
         "tournament:badge_sample",
         "tournament:export",
-        "tournament:league_standings_pdf",
-        "tournament:overall_standings_pdf",
         "tournament:people_badges_pdf",
         "tournament:people_import_template",
         "tournament:referee_import_template",
-        "tournament:registration_export",
-        "tournament:stage_standings_pdf",
         "tournament:team_badges_pdf",
         "tournament:team_import_template",
     }

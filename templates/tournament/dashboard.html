@@ -31,6 +31,7 @@
     {% if tournament.description %}<div class="pub-hero-desc">{{ tournament.description|linebreaksbr }}</div>{% endif %}
   </section>
 {% else %}
+  {% translate "j M Y" context "date format" as day_format %}
   <div class="main-head">
     <div>
       <div class="eyebrow">{% translate "tournament" context "above the page heading" %} · {{ tournament.slug }}</div>
@@ -39,7 +40,7 @@
         <span class="pill {% if phase == "live" %}ok{% else %}mute{% endif %}" data-phase="{{ phase }}">{{ phase_chip }}</span>
         {% if tournament.is_public %}<span class="pill ok">{% translate "public" context "tournament" %}</span>{% else %}<span class="pill mute">{% translate "private" context "tournament" %}</span>{% endif %}
         {% if tournament.is_archived %}<span class="pill mute">{% translate "archived" context "tournament" %}</span>{% endif %}
-        <span class="mono">{{ tournament.start_date|date:"j M Y" }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:"j M Y" }}{% endif %}</span>
+        <span class="mono">{{ tournament.start_date|date:day_format }}{% if tournament.end_date != tournament.start_date %} – {{ tournament.end_date|date:day_format }}{% endif %}</span>
         · {{ tournament.get_region_display }} · {% blocktranslate trimmed count count=team_total %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %} · {% blocktranslate trimmed count count=league_total %}{{ count }} league{% plural %}{{ count }} leagues{% endblocktranslate %}
       </div>
     </div>

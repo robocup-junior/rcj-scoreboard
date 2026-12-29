@@ -2180,10 +2180,10 @@ msgstr "Änderungen"
 
 # agent-translated
 #: core/activity/page.py core/calendar/hours.py core/dashboard/schedule.py
-#: core/notifications/wording.py core/setup/todo.py rescue/calendar_moves.py
-#: soccer/views/autoplace.py templates/_team_card.html templates/home.html
-#: templates/activity/list.html templates/backups/status.html templates/mail/_outgoing_row.html
-#: templates/mail/drafts.html templates/mail/outgoing.html templates/referee/_match_rows.html
+#: core/notifications/wording.py core/setup/todo.py soccer/views/autoplace.py
+#: templates/_team_card.html templates/home.html templates/activity/list.html
+#: templates/backups/status.html templates/mail/_outgoing_row.html templates/mail/drafts.html
+#: templates/mail/outgoing.html templates/referee/_match_rows.html
 #: templates/referee/_round_schedule.html templates/referee/_unassign_confirm.html
 #: templates/rescue/_score_sheet.html templates/soccer/_match_edit_meta.html
 #: templates/soccer/progress.html templates/soccer/referee_plan_preview.html
@@ -9063,6 +9063,7 @@ msgstr "fertig"
 # agent-translated
 #: core/notifications/sending_views.py core/people/checklist.py templates/enquiries/detail.html
 #: templates/enquiries/list.html templates/enquiries/mailbox.html
+#: templates/enquiries/site_detail.html templates/enquiries/site_list.html
 #: templates/notifications/_scheduler_own_runs.html templates/notifications/mail_sending.html
 #: templates/people/_application_comments.html templates/people/_application_panels.html
 #: templates/people/_consent_record.html templates/people/form.html
@@ -11005,11 +11006,6 @@ msgstr "Zurückgezogen"
 #: core/people/models.py
 msgid "Did not show up"
 msgstr "Nicht erschienen"
-
-# agent-translated
-#: core/people/models.py
-msgid "Retracted an application"
-msgstr "Eine Bewerbung zurückgezogen"
 
 # agent-translated
 #: core/people/names.py
@@ -24825,6 +24821,7 @@ msgstr "Für diesen Lauf inspizieren"
 #: templates/people/application_delete.html templates/people/applications_drafts.html
 #: templates/people/form.html templates/people/visa_letters.html templates/portal/files.html
 #: templates/tournament/_dashboard_staff.html templates/tournament/_dashboard_todo.html
+#: templates/tournament/dashboard.html
 msgctxt "date format"
 msgid "j M Y"
 msgstr "j. M Y"
@@ -26636,26 +26633,6 @@ msgstr "Pink"
 
 # agent-translated
 #: rescue/elements/forms.py
-msgid "Icon in the middle of a tile"
-msgstr "Symbol in der Mitte einer Kachel"
-
-# agent-translated
-#: rescue/elements/forms.py
-msgid "Fills the whole tile"
-msgstr "Füllt die ganze Kachel"
-
-# agent-translated
-#: rescue/elements/forms.py templates/rescue/public/_new_type.html
-msgid "On a tile edge"
-msgstr "An eine Kachelkante"
-
-# agent-translated
-#: rescue/elements/forms.py
-msgid "In a corner of a tile"
-msgstr "In eine Kachelecke"
-
-# agent-translated
-#: rescue/elements/forms.py
 msgid "The fields are not readable; add them again."
 msgstr "Die Felder lassen sich nicht lesen. Füg sie noch einmal hinzu."
 
@@ -26914,6 +26891,26 @@ msgstr "Die Datei ist größer als %(size)s KB."
 #: rescue/elements/icons_upload.py
 msgid "Upload an SVG or a PNG file."
 msgstr "Lade eine SVG- oder PNG-Datei hoch."
+
+# agent-translated
+#: rescue/elements/schema.py
+msgid "Icon in the middle of a tile"
+msgstr "Symbol in der Mitte einer Kachel"
+
+# agent-translated
+#: rescue/elements/schema.py
+msgid "Fills the whole tile"
+msgstr "Füllt die ganze Kachel"
+
+# agent-translated
+#: rescue/elements/schema.py templates/rescue/public/_new_type.html
+msgid "On a tile edge"
+msgstr "An eine Kachelkante"
+
+# agent-translated
+#: rescue/elements/schema.py
+msgid "In a corner of a tile"
+msgstr "In eine Kachelecke"
 
 # agent-translated
 #: rescue/elements/schema.py
@@ -48420,6 +48417,12 @@ msgstr "in der Wartefrist"
 msgctxt "volunteer application"
 msgid "declined"
 msgstr "abgelehnt"
+
+# agent-translated
+#: templates/people/registration.html
+msgctxt "volunteer application"
+msgid "on the waiting list"
+msgstr "auf der Warteliste"
 
 # agent-translated
 #: templates/people/registration.html

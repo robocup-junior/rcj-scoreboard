@@ -1,5 +1,6 @@
 """Organizer downloads and the tournament's shared standings sheet."""
 
+from contextlib import nullcontext
 from hashlib import sha256
 
 from django.contrib import messages
@@ -9,7 +10,7 @@ from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.text import slugify
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy
+from django.utils.translation import gettext_lazy, override
 from django.views import View
 
 from core.archive import lock_tournament
@@ -115,10 +116,12 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         saved = StandingsTemplate.objects.filter(tournament=self.tournament).first()
         if mode == "artwork" and saved:
             return _artwork_response(saved)
-        tables = standings_tables(
-            self.league, self.stage, self.staff.caps(self.league), overall=self.overall
-        )
-        if tables and mode in ("plain", "branded"):
+        sheet = mode in ("plain", "branded")
+        with override("en") if sheet else nullcontext():  # the sheet is the same for everyone
+            tables = standings_tables(
+                self.league, self.stage, self.staff.caps(self.league), overall=self.overall
+            )
+        if tables and sheet:
             if mode == "branded" and not saved:
                 messages.error(request, _("The tournament has no saved template."))
                 return redirect(append_next(request.path, ctx["next_url"]))
@@ -126,7 +129,8 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
                 options = {}
                 if mode == "branded":
                     options = {"background": read(saved.background), "box": _fractions(saved.box)}
-                document = render_pdf(self.tournament.name, tables, **options)
+                with override("en"):
+                    document = render_pdf(self.tournament.name, tables, **options)
             except ValueError as exc:
                 messages.error(request, str(exc))
                 # Leave the download address, so the editor's reload after a save shows the page.

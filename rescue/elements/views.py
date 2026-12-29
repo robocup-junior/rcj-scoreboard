@@ -34,8 +34,8 @@ from core.web.saved_filters import (
     resolve_filters,
 )
 from rescue.elements import copies, icons, library
-from rescue.elements.forms import PLACEMENT_LABELS, ElementTypeForm
-from rescue.elements.schema import BUILTIN_TYPES, EFFECTS, ROLES
+from rescue.elements.forms import ElementTypeForm
+from rescue.elements.schema import BUILTIN_TYPES, EFFECTS, PLACEMENT_LABELS, ROLES
 from rescue.maps.tile_library import stage_tiles
 from rescue.models import RescueElementType, RescueMap
 from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage

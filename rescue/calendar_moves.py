@@ -30,15 +30,14 @@ from dataclasses import dataclass, field
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import Http404
-from django.utils.formats import date_format
-from django.utils.translation import gettext, ngettext, pgettext
+from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.api_replies import BadRequest, ask_confirm, json_reply, read_confirm, refuse
 from core.calendar.busy import Hold, holds
 from core.calendar.feed import Mover, register_mover
-from core.calendar.hours import TournamentHours, day_label, move_text, tournament_days
+from core.calendar.hours import TournamentHours, date_time, day_label, move_text, tournament_days
 from core.concurrency import check_token
 from core.mixins import archived_response
 from core.models import Field, Stage
@@ -699,7 +698,7 @@ def calendar_fit(stage, teams, fields):
             % {
                 "count": len(pairs),
                 "minutes": int(length.total_seconds() // 60),
-                "start": date_format(start.astimezone(tz), pgettext("date format", "D j M H:i T")),
+                "start": date_time(start.astimezone(tz)),
             }
         )
 

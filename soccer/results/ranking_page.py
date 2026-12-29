@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.http import Http404
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy, ngettext
+from django.utils.translation import gettext_lazy, ngettext, override
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
@@ -156,6 +156,9 @@ class OverallView(_SoccerRanking):
         teams = {team.pk: team for team in league.teams.all()}
         conflicts = conflict_reasons(request.user, league, list(teams.values()))
         blocked = not self.staff.everything
+        if conflicts and not blocked:
+            with override("en"):  # noted in the activity log, which is in English
+                conflicts = conflict_reasons(request.user, league, list(teams.values()))
         errors, changes = {}, []
         for team_id, team in teams.items():
             if team_id in conflicts and blocked:

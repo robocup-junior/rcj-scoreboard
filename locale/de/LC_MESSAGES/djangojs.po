@@ -783,6 +783,11 @@ msgid "%(role)s: nobody yet"
 msgstr "%(role)s: noch niemand"
 
 # agent-translated
+#: static/js/calendar_core.js
+msgid "? (nobody yet)"
+msgstr "? (noch niemand)"
+
+# agent-translated
 #: static/js/calendar_drag.js
 msgid "%(minutes)s min: %(time)s"
 msgstr "%(minutes)s min: %(time)s"
@@ -1449,7 +1454,7 @@ msgstr[1] "Ersetzt die Erinnerungen von %(n)s ausgewählten Einträgen"
 
 # agent-translated
 #: static/js/calendar_grid.js
-msgid "Replaces the reminders of whole tournament"
+msgid "Replaces the reminders of the whole tournament"
 msgstr "Ersetzt die Erinnerungen des ganzen Turniers"
 
 # agent-translated

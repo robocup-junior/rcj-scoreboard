@@ -93,7 +93,7 @@
   {% if symposium %}
   <p class="card-intro">{% translate "Everyone who said on the form they will attend the RoboCup Symposium, whether or not they asked for registration help." %}</p>
   <ul class="small mb-0">
-    {% for person in symposium %}<li>{{ person.full_name }}{% role_mark person %}{% if person.status != "approved" %} <span class="text-muted">({% if person.status == "held" %}{% translate "held" context "volunteer application" %}{% elif person.status == "declined" %}{% translate "declined" context "volunteer application" %}{% else %}{% translate "waiting" context "volunteer application" %}{% endif %})</span>{% endif %}</li>{% endfor %}
+    {% for person in symposium %}<li>{{ person.full_name }}{% role_mark person %}{% if person.status != "approved" %} <span class="text-muted">({% if person.status == "held" %}{% translate "held" context "volunteer application" %}{% elif person.status == "declined" %}{% translate "declined" context "volunteer application" %}{% elif person.status == "waitlist" %}{% translate "on the waiting list" context "volunteer application" %}{% else %}{% translate "waiting" context "volunteer application" %}{% endif %})</span>{% endif %}</li>{% endfor %}
   </ul>
   {% else %}
   <p class="small text-muted mb-0">{% translate "Nobody said they will attend yet." %}</p>

@@ -70,6 +70,16 @@ def _yes_no(on: bool) -> str:
     return pgettext("recorded answer", "yes") if on else pgettext("recorded answer", "no")
 
 
+def _shown(key: str, value) -> str:
+    """A field of a type, as its form names it."""
+    if key == "placement" and value in schema.PLACEMENT_LABELS:
+        return str(schema.PLACEMENT_LABELS[value])
+    if key == "role" and value in schema.ROLE_TITLES:
+        title = schema.ROLE_TITLES[value]
+        return _(title)
+    return value or _("none")
+
+
 def type_changes(old: dict, new: dict) -> list[str]:
     """What differs between two versions of a type, as plain sentences (empty: the same type)."""
     out = []
@@ -81,8 +91,8 @@ def type_changes(old: dict, new: dict) -> list[str]:
         ("group", _("Group")),
     ):
         if old.get(key) != new.get(key):
-            none = _("none")
-            out.append(f"{label}: {old.get(key) or none} → {new.get(key) or none}.")
+            was, now = (_shown(key, version.get(key)) for version in (old, new))
+            out.append(f"{label}: {was} → {now}.")
     if old["icon"] != new["icon"]:
         out.append(_("The icon changed."))
     if old["link"] != new["link"]:

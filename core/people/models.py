@@ -976,13 +976,6 @@ class ApplicationMarker(models.Model):
         with override("en"):  # the audit log stores it
             return f"{self.last_name}, {self.first_name} ({self.get_kind_display()})"
 
-    @property
-    def verb(self) -> str:
-        """What the page says before the date: "Retracted an application" or "Did not show up"."""
-        if self.kind == self.Kind.NO_SHOW:
-            return _("Did not show up")
-        return _("Retracted an application")
-
 
 def in_discipline(queryset, sport: str):
     """People who help with ``sport`` (their primary ``league_type`` or any listed one)."""

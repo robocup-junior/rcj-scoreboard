@@ -8,7 +8,7 @@ from uuid import uuid4
 from django.contrib import messages
 from django.shortcuts import redirect
 from django.utils.translation import gettext as _
-from django.utils.translation import ngettext
+from django.utils.translation import ngettext, override
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -203,7 +203,8 @@ class RegistrationExportView(CventCasesGate, View):
         if download_id not in files or files[download_id] is not None:
             messages.error(request, _("This download link has expired. Use the new link below."))
             return redirect(self.url("tournament:registration"))
-        name, content, ids, letters = cvent_file(self.tournament)
+        with override("en"):  # the file is the same for everyone
+            name, content, ids, letters = cvent_file(self.tournament)
         files[download_id] = {"ids": ids, "letters": letters, "name": name}
         request.session[self.file_key] = files
         from core.csv_io import csv_response

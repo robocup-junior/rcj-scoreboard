@@ -557,7 +557,7 @@
   }
   const peopleTitle = (list) => (list || []).filter((p) => p.names.length || p.missing)
     .map((p) => ' · ' + p.label + ': ' + p.names.map((n, i) => (p.marks || {})[i] ? n + ' (! ' + p.marks[i] + ')' : n)
-      .concat(Array(p.missing).fill('? (nobody yet)')).join(', ')).join('');
+      .concat(Array(p.missing).fill(gettext('? (nobody yet)'))).join(', ')).join('');
   function cardBody(it, start, title, px, w = 99) {
     // A run reads "Line Followers · #37 · RL#1:05 · R2" on one line: the team first, so a narrow
     // card clips the reference, not the team.

@@ -9,9 +9,10 @@
 {% endblock %}
 
 {% block content %}
+{% translate "j M Y, H:i T" context "date format" as when_format %}
 <div class="main-head"><div>
     <h1>{{ question.subject }}</h1>
-    <p class="text-muted mb-0">{% if question.from_name %}{{ question.from_name }}, {% endif %}{{ question.from_email }} · {{ question.category_label }} · {{ question.created_at|date:"j M Y, H:i T" }} · {% if question.asker_id %}{% translate "asked while signed in" %}{% else %}{% translate "not signed in, so the address is not proven" %}{% endif %}</p>
+    <p class="text-muted mb-0">{% if question.from_name %}{{ question.from_name }}, {% endif %}{{ question.from_email }} · {{ question.category_label }} · {{ question.created_at|date:when_format }} · {% if question.asker_id %}{% translate "asked while signed in" %}{% else %}{% translate "not signed in, so the address is not proven" %}{% endif %}</p>
 </div></div>
 <div class="page" style="max-width:760px">
 
@@ -20,7 +21,7 @@
     {% card title=message_title heading=2 %}
       <p class="small mb-1"><strong>{% if message.kind == "in" %}{{ message.from_email }}{% elif message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}{% translate "Site admin" %}{% endif %}</strong>
         {% if message.kind == "out" %}<span class="pill ok">{% translate "reply by e-mail" %}</span>{% endif %}
-        <span class="muted">{{ message.created_at|date:"j M Y, H:i T" }}</span></p>
+        <span class="muted">{{ message.created_at|date:when_format }}</span></p>
       <p class="mb-0">{{ message.body|linebreaksbr }}</p>
     {% endcard %}
   {% endfor %}
