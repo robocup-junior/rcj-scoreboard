@@ -46,11 +46,12 @@ def _tile_key(element: dict) -> str:
 
 def element_facts(element_type: dict, element: dict | None) -> dict:
     """What a placement gives the row of the list it feeds, by list field name: every attribute the
-    organizer set that is not a hand field of the type (a hand field never scores). Nothing for a
-    type with options: its option says it all, also what is not in the rules."""
-    if element_type.get("options"):
-        return {}
+    organizer set that is not a hand field of the type (a hand field never scores). With options,
+    never the state (the option says it, also "not in the rules") nor what the link or the option
+    gives; what is left is a victim type a placement of an "Any" type said before rescue.0011."""
     skip = {f["key"] for f in element_type["fields"]}
+    if element_type.get("options"):
+        skip |= {"state", *element_values(element_type, element)}
     attrs = (element or {}).get("attrs") or {}
     return {
         k: v for k, v in attrs.items() if k not in skip and isinstance(v, (str, int, float, bool))
