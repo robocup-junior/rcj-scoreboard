@@ -5,6 +5,7 @@ import json
 import re
 from mimetypes import guess_type
 from pathlib import Path
+from urllib.parse import quote
 
 from django.contrib.staticfiles import finders
 from marking import BITS, END, START, tagged
@@ -168,11 +169,12 @@ def take(folder: Path, keys):
         for page in _to_open(pages, seen):
             # Under its own address: scripts read it.
             documents.clear()
-            documents[page["path"]] = page["html"]
+            address = quote(page["path"])  # a path may hold a "#"
+            documents[address] = page["html"]
             # A tab of its own: a script of the last page may still want to go somewhere.
             tab = context.new_page()
             tab.on("dialog", lambda dialog: dialog.dismiss())
-            tab.goto(ADDRESS + page["path"], wait_until="load")
+            tab.goto(ADDRESS + address, wait_until="load")
             shown = set()
             # Opening every list takes long: once for each kind of page.
             for _ in _states(tab, lists=page["kind"] not in listed):
