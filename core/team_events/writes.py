@@ -390,10 +390,12 @@ def _probe_batch(tournament, planned, *, exclude_pk=None, without=frozenset(), o
     team_rows, leagues = _team_rows([tournament.pk]), list(tournament.leagues.all())
     probes, band_items, scopes = [], [], {}
     for i, (form_data, item) in enumerate(planned):
+        # In UTC, as the saved items: Python compares two times of one zone by the clock on the wall.
+        start, end = item["start"].astimezone(datetime.UTC), item["end"].astimezone(datetime.UTC)
         data = {
             **form_data,
-            "starts_at": item["start"],
-            "ends_at": item["end"],
+            "starts_at": start,
+            "ends_at": end,
             "fields": item.get("tables", []),
         }
         if item.get("team") is not None:
@@ -405,7 +407,7 @@ def _probe_batch(tournament, planned, *, exclude_pk=None, without=frozenset(), o
                 )
         probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk, team_rows=team_rows)
         probes.append(replace(probe, transition=transition, **(own[i] if own else {})))
-        band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
+        band_items.append({"key": i, "starts_at": start, "ends_at": end})
         scopes[i] = scope_league_ids_of_data(tournament, data, leagues)
     found = overlap_warnings(tournament, probes, compare_probes=True, without=without)
     bands = band_warnings(tournament, band_items, lambda it: scopes[it["key"]], without=without)

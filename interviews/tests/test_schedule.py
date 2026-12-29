@@ -281,6 +281,24 @@ def test_the_check_before_saving_says_what_the_saved_items_clash_with(world):
 
 
 @pytest.mark.django_db
+def test_slots_either_side_of_a_clock_change_clash_as_the_saved_items_do(world):
+    """02:00 becomes 03:00 in Berlin that night: 20 minutes from 01:50 last until 03:10."""
+    w = world
+    tournament = w["tournament"]
+    rows = sch.slots_json(tournament, run(w, save=False).slots)[:2]
+    tournament.timezone = "Europe/Berlin"
+    tournament.start_date = tournament.end_date = datetime.date(2027, 3, 28)
+    tournament.save()
+    for row, start, end in zip(rows, ("01:50", "03:00"), ("02:10", "03:20"), strict=True):
+        row["start"], row["end"] = f"2027-03-28T{start}", f"2027-03-28T{end}"
+
+    checked = sch.apply(tournament, [w["interview"]], json.dumps(rows), replace=False, save=False)
+
+    for slot in checked:
+        assert service.FIELD_EVENT in {warning.kind for warning in slot.warnings}
+
+
+@pytest.mark.django_db
 def test_a_preview_and_a_check_only_read_and_ask_as_much_for_24_slots_as_for_one(world, host):
     """The world of 24 teams takes most of a second to build."""
     w = world

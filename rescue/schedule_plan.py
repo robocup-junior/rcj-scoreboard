@@ -70,7 +70,11 @@ class Planned:
 
     @property
     def end(self) -> datetime.datetime:
-        return self.start + RescueRun(round=self.round).length_with(self.limit)
+        """In UTC, as a saved run's: plain ``+`` on local time counts the hour a clock change
+        skips."""
+        return self.start.astimezone(datetime.UTC) + RescueRun(round=self.round).length_with(
+            self.limit
+        )
 
     @property
     def label(self) -> str:
@@ -217,7 +221,8 @@ def check(stage, planned: list[Planned]) -> None:
     moves = [
         RunMove(
             run=p.run(stage),
-            start=p.start,
+            # In UTC: Python compares two times of one zone by the clock on the wall.
+            start=p.start.astimezone(datetime.UTC),
             end=p.end,
             location=p.field,
             judges={p.judge.pk: p.judge} if p.judge else {},

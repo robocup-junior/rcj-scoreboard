@@ -291,6 +291,24 @@ def test_the_check_before_saving_says_what_the_saved_runs_clash_with(world):
     assert any(f"already has run {there.reference} on F2" in t for v in checked for t in v.soft)
 
 
+def test_proposed_runs_either_side_of_a_clock_change_clash_as_the_saved_ones_do(world):
+    """02:00 becomes 03:00 in Berlin that night: a run of 12 minutes from 01:55 ends at 03:07, so
+    it is still on the field when the next one starts at 03:00."""
+    w = world
+    w.t.timezone = "Europe/Berlin"
+    w.t.start_date = w.t.end_date = date(2027, 3, 28)
+    w.t.save()
+    tz = zoneinfo.ZoneInfo(w.t.timezone)
+    planned = _planned(w, 2)
+    for p, moment in zip(planned, (time(1, 55), time(3)), strict=True):
+        p.start, p.field = datetime.combine(w.t.start_date, moment, tzinfo=tz), w.fields[0]
+
+    schedule_plan.check(w.stage, planned)
+
+    assert [row["end"][-5:] for row in schedule_plan.to_json(w.t, planned)] == ["03:07", "03:12"]
+    assert ["run_location_busy" in p.verdict.kinds for p in planned] == [True, True]
+
+
 def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client, world):
     w = world.login(client)
     other = RescueFieldFactory(tournament=w.t, name="Maze 1")
