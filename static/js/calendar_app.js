@@ -298,11 +298,11 @@
       last = { ok: false, reload: true };
       toast('Could not reach the server, so it is not known whether the last item was unscheduled.', 'bad');
     }
-    unplacing = false;
     if (last.ok && done > 1) toast(done + ' items are unscheduled.', 'ok');
     else if (done && last.cancelled) toast(done + of + 'are unscheduled. The others stay.', 'ok');
     else if (done && !last.ok) $('[data-toast]').append(' ' + done + of + 'were unscheduled before this one.');
     if (done || last.reload) await reload();
+    unplacing = false; // only now: until the data is read again the selection still holds the items
   }
 
   function wire() {
@@ -325,9 +325,9 @@
     if (!EMBED && !RO) addEventListener('popstate', () => { location.reload(); });
     if (RO) {
       const list = $('[data-list-host]');
-      const pick = (x) => { const li = x.target.closest('[data-item]'); if (li) openInfo(li.dataset.item, li); };
+      const pick = (x) => { const li = x.target.closest('[data-item]'); if (li) openInfo(li.dataset.item, li); return li; };
       list.addEventListener('click', pick);
-      list.addEventListener('keydown', (x) => { if (x.key === 'Enter' || x.key === ' ') { x.preventDefault(); pick(x); } });
+      list.addEventListener('keydown', (x) => { if ((x.key === 'Enter' || x.key === ' ') && pick(x)) x.preventDefault(); }); // not on "Try again"
       let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (S.view === 'calendar') renderGrid(); }, 150); });
       return;
     }

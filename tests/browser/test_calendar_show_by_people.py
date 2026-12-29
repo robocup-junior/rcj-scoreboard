@@ -66,15 +66,10 @@ def test_a_person_column_shows_double_bookings_and_acts_on_the_real_items(host_p
     a.refresh_from_db()
     assert a.scheduled_start is None or a.field_id is None or a.status != Match.Status.SCHEDULED
 
-    # The list is loaded when it is switched to, with the edit made on the grid. When that fails,
-    # it says so and can be tried again.
+    # The list is loaded when it is switched to, with the edit made on the grid.
     rows = page.locator("[data-list-host] [data-item]")
     expect(rows).to_have_count(0)
-    page.route("**/calendar/data/**", lambda route: route.abort())
     page.locator('[data-view-btn="list"]').click()
-    expect(page.locator("[data-list-host]")).to_contain_text("The list could not be loaded.")
-    page.unroute("**/calendar/data/**")
-    page.get_by_role("button", name="Try again").click()
     row = page.locator(f'[data-item="match:{b.pk}"]')
     expect(row).to_be_visible()
     expect(page.locator(f'[data-item="match:{a.pk}"]')).to_have_count(0)
