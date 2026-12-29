@@ -1,8 +1,13 @@
 """Results entry: the Ctrl+K row fragment, its popup and rows a save unlocks."""
 
 import datetime as dt
+import json
+import re
 
 import pytest
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
 from core.tests.factories import LeagueFactory, StageFactory
 from soccer.models import Match
@@ -46,6 +51,32 @@ def facet_entry_row_fragment_for_an_enterable_match(scorer_client, match):
     assert f'id="popup-refapp-{match.code}"' in content
     assert f'form="popup-refapp-{match.code}"' in content
     assert f'id="refapp-{match.code}"' not in content
+
+
+def facet_entry_row_fragment_skips_the_page_shell_and_its_token_saves(scorer, match):
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(scorer)
+
+    with CaptureQueriesContext(connection) as queries:
+        content = _row(client, match).content.decode()
+
+    # The context processors, which load the shell's nav, look for pending toasts on every run.
+    assert not [q["sql"] for q in queries if "core_pendingtoast" in q["sql"]]
+    tokens = re.findall(r'name="csrfmiddlewaretoken" value="(\w+)"', content)
+    assert len(tokens) == 2  # the score form and the referee-app form
+
+    def save(**headers):
+        return client.post(
+            _json_url(match),
+            data=json.dumps(_score(match, 2, 1)),
+            content_type="application/json",
+            headers=headers,
+        )
+
+    assert save().status_code == 403
+    assert save(**{"X-CSRFToken": tokens[0]}).status_code == 200
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals) == (2, 1)
 
 
 def facet_entry_row_fragment_for_a_scored_match(scorer_client, match):
@@ -243,6 +274,10 @@ def test_scenarios(request):
     with facet(request) as get:  # entry_row_fragment_for_an_enterable_match
         facet_entry_row_fragment_for_an_enterable_match(
             scorer_client=get("scorer_client"), match=get("match")
+        )
+    with facet(request) as get:  # entry_row_fragment_skips_the_page_shell_and_its_token_saves
+        facet_entry_row_fragment_skips_the_page_shell_and_its_token_saves(
+            scorer=get("scorer"), match=get("match")
         )
     with facet(request) as get:  # entry_row_fragment_for_a_scored_match
         facet_entry_row_fragment_for_a_scored_match(

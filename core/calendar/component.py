@@ -69,12 +69,14 @@ def round_groups(data: dict) -> list:
 
 
 def list_html(context, request=None) -> str:
-    """Render the same list rows for the initial page and a data refresh."""
+    """Render the same list rows for the initial page and a data refresh.
+
+    ``request`` only gives the page to return to: the template takes no context processors."""
     if request is not None:
         from core.web.nav import safe_next_url
 
         context = {**context, "return_to": safe_next_url(request) or context.get("return_to", "")}
-    return render_to_string("calendar/_app_list.html", context, request=request)
+    return render_to_string("calendar/_app_list.html", context)
 
 
 @dataclass(frozen=True)

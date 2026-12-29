@@ -47,4 +47,5 @@ def publish_bar(context):
     )
     if not bar.visible:
         return ""
-    return render_to_string("tournament/_publish_bar.html", {"bar": bar}, request=request)
+    # No request: the page around the bar has already run the context processors.
+    return render_to_string("tournament/_publish_bar.html", {"bar": bar})

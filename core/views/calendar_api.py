@@ -169,10 +169,11 @@ class CalendarDataView(_Api):
             data=data,
             list_data=list_data,
         )
+        # No request: the context processors would load the whole page shell for each fragment.
         by_html = render_to_string(
-            "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}, request
+            "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}
         )
-        day_html = render_to_string("calendar/_day_select.html", context, request)
+        day_html = render_to_string("calendar/_day_select.html", context)
         reply = {
             **data,
             "list_html": list_html(context, request),
