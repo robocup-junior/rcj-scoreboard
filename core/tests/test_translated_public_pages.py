@@ -4,6 +4,7 @@ import pytest
 from django.http import Http404
 from django.test import Client
 from django.urls import reverse
+from django.utils import translation
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -59,7 +60,8 @@ def test_a_missing_page_says_so_in_german(client, url):
 
 
 def test_a_missing_page_is_answered_before_it_is_known_who_asks(rf):
-    response = not_found(rf.get("/static/gone.css", **GERMAN_BROWSER), Http404())
+    with translation.override("en"):  # no middleware here to take the language back
+        response = not_found(rf.get("/static/gone.css", **GERMAN_BROWSER), Http404())
     assert response.status_code == 404 and '<html lang="de">' in response.content.decode()
 
 
