@@ -239,15 +239,15 @@ def labelled_events(tournament, scheduling) -> list[tuple[TeamEvent, int | None]
     (``avoid`` or ``try``), whatever its category. An item scoped to single teams only has no
     league to block, so it adds no entry."""
     rows = (
-        TeamEvent.objects.filter(tournament=tournament, status=TeamEvent.Status.SCHEDULED)
+        TeamEvent.objects.filter(
+            tournament=tournament, status=TeamEvent.Status.SCHEDULED, scheduling=scheduling
+        )
         .prefetch_related("leagues")
         .order_by("starts_at", "pk")
     )
     leagues = list(tournament.leagues.all())
     found = []
     for event in rows:
-        if event.scheduling != scheduling:
-            continue
         ids = scope_league_ids(event, leagues)
         for league_id in [None] if ids is None else sorted(ids):
             found.append((event, league_id))
@@ -408,14 +408,15 @@ def field_event_spans(
     tournament, field_ids: Iterable[int] | None = None, *, start=None, end=None, include_try=True
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime, str]]]:
     """``{field id: [(start, end, event name), ...]}``: tables held by a scheduled event."""
+    wanted = None if field_ids is None else set(field_ids)
     qs = _blocking(tournament, start, end, include_try=include_try).filter(fields__isnull=False)
-    if field_ids is not None:
-        qs = qs.filter(fields__in=list(field_ids))
+    if wanted is not None:
+        qs = qs.filter(fields__in=wanted)
     spans: dict[int, list] = defaultdict(list)
     for field_id, starts_at, ends_at, name in qs.values_list(
         "fields", "starts_at", "ends_at", "name"
     ):
-        if field_ids is None or field_id in set(field_ids):
+        if wanted is None or field_id in wanted:
             spans[field_id].append((starts_at, ends_at, name))
     for field_spans in spans.values():
         field_spans.sort()

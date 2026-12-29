@@ -3,7 +3,6 @@ one sent email's detail page."""
 
 import html
 import re
-import secrets
 import time
 from collections import Counter
 
@@ -24,7 +23,6 @@ from core.mail.group_message import GroupMessage
 from core.mail.html_text import html_to_text
 from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
-    _append_open_pixel,
     _MailScopeMixin,
     _open_connection,
     _report_compose_result,
@@ -32,7 +30,7 @@ from core.mail.views import (
     send_outbound_email,
     template_groups,
 )
-from core.models import Mailing, MailTemplate, OutboundEmail
+from core.models import Mailing, MailTemplate, OutboundEmail, tournament_tz
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 
@@ -467,16 +465,20 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             if wanted[code] or code in message.texts
         ]
 
+    def _posted_rule(self, request):
+        from core.mail.recipients import rule_from_post
+
+        rule = rule_from_post(request.POST, self.tournament)
+        _limit_reviews(self, rule)
+        return rule
+
     def _resolve(self, request, form):
         """``(rule, result)``: the people the posted form reaches. ``result`` has ``rows``
         (``{"email", "team_id"}``), ``teams`` (the teams reached), ``others`` (how many addresses
         are not a team's), ``skipped`` (teams without a contact) and ``recipients``
         (``{(team pk, address): team}`` for the teams)."""
-        from core.mail.recipients import rule_from_post
-
         if "audience" in request.POST or "teams_shown" in request.POST:
-            rule = rule_from_post(request.POST, self.tournament)
-            _limit_reviews(self, rule)
+            rule = self._posted_rule(request)
             rule["scope"] = self._scope()
             shown = request.POST.get("teams_shown") and True
             if shown:
@@ -532,16 +534,13 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         return None
 
     def _rerender(self, request, form, status=400, **extra):
-        from core.mail.recipients import rule_from_post
-
+        rule = self._posted_rule(request)
         excluded = []
         if request.POST.get("teams_shown"):
             # The teams unticked in the recipients block stay unticked. Only the teams the posted
             # rule matched were shown there: one the filter left out was not unticked, so it
             # comes back ticked when the filter widens.
             ticked = {pk for v in request.POST.getlist("teams") if (pk := parse_pk(v)) is not None}
-            rule = rule_from_post(request.POST, self.tournament)
-            _limit_reviews(self, rule)
             excluded = [h.team.pk for h in self._evaluate(rule).teams if h.team.pk not in ticked]
         return render(
             request,
@@ -550,11 +549,11 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                 **self._context(
                     form,
                     initial={
-                        "audience": rule_from_post(request.POST, self.tournament)["audience"],
+                        "audience": rule["audience"],
                         "handin": request.POST.get("handin") or "any",
                         "items": request.POST.getlist("items"),
                         "excluded": excluded,
-                        "reviews": rule_from_post(request.POST).get("reviews"),
+                        "reviews": rule.get("reviews"),
                         "send_at_fixed": request.POST.get("send_at_fixed", "").strip(),
                         "send_at_rule": request.POST.get("send_at_rule", "").strip(),
                     },
@@ -648,7 +647,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             from core.mail.recipients import describe
 
             if when is not None:
-                local = when.astimezone(tournament_tz_of(self.tournament))
+                local = when.astimezone(tournament_tz(self.tournament))
                 where = f"{local:%a} {local.day} {local:%b %H:%M %Z}"
                 text = (
                     f"Queued for {where}: {describe(rule, self.tournament)}. The list is worked out again at that time."
@@ -673,7 +672,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             mailing.send_at = when
             mailing.status = Mailing.Status.SCHEDULED
             mailing.save()
-            local = when.astimezone(tournament_tz_of(self.tournament))
+            local = when.astimezone(tournament_tz(self.tournament))
             messages.success(
                 request,
                 f"Queued for {local:%a} {local.day} {local:%b %H:%M %Z}. See Outgoing messages.",
@@ -725,7 +724,10 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                 if time.monotonic() >= deadline:
                     unsent += 1
                     continue
-                outbound = self._queue_row(request, mailing, message, email, team)
+                outbound = OutboundEmail.objects.create(
+                    **message.rendered(email, team, open_pixel_request=request)
+                )
+                outbound.record_event("queued")
                 send_outbound_email(outbound, connection=connection)
                 if outbound.status == OutboundEmail.Status.ERROR:
                     errors += 1
@@ -735,35 +737,10 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             connection.close()
         return sent, errors, unsent
 
-    def _queue_row(self, request, mailing, message, email, team):
-        tracking_token = secrets.token_urlsafe(32)
-        fields = message.rendered(email, team, tracking_token)
-        fields["html_body"] = _append_open_pixel(fields["html_body"], request, tracking_token)
-        outbound = OutboundEmail.objects.create(
-            tournament=self.tournament,
-            mailing=mailing,
-            team=team,
-            sport=team.league.league_type if team is not None else "",
-            team_name=team.name if team is not None else "",
-            tracking_token=tracking_token,
-            to_email=email,
-            status=OutboundEmail.Status.QUEUED,
-            kind=mailing.purpose or OutboundEmail.Kind.COMPOSE,
-            **fields,
-        )
-        outbound.record_event("queued")
-        return outbound
-
 
 def _by_key(found) -> dict:
     """The recipients of ``MailComposeView._resolve`` as ``GroupMessage`` takes them."""
     return {**found["recipients"], **{(None, email): None for email in found["other_emails"]}}
-
-
-def tournament_tz_of(tournament):
-    from core.models import tournament_tz
-
-    return tournament_tz(tournament)
 
 
 class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):

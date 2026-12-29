@@ -4,8 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.mail.models import OutboundEmail
-from core.people.consent import current_notice, record_answers, save_notice
-from core.people.notice_mail import notice_mail_recipients
+from core.people.consent import current_notice, notice_mail_recipients, record_answers, save_notice
 from core.tests.factories import PersonFactory
 from core.tests.volunteer_form_helpers import confirmed
 

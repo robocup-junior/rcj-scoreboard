@@ -13,10 +13,9 @@ from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 
 from core.activity.audit import audit_context
-from core.archive import TournamentArchived, lock_tournament
-from core.archive_views import TournamentLockedPostMixin
+from core.archive import lock_tournament
 from core.forms.retract import ApplicationDeleteForm, RetractRequestForm
-from core.mixins import archived_response
+from core.mixins import TournamentLockedPostMixin
 from core.models import ApplicationMarker, PendingToast
 from core.people.retract import (
     RetractRefused,
@@ -83,8 +82,6 @@ class VolunteerRetractView(VolunteerSectionView):
         except RetractRefused as exc:
             messages.info(request, str(exc))
             return self.back()
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
         messages.success(
             request,
             _(

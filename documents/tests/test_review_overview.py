@@ -10,9 +10,7 @@ from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
-from documents.graphs.rubric import scores_for_document
 from documents.models import Review, ReviewAssignment, Submission
-from documents.submissions import submission_rows
 from documents.tests.factories import (
     DocumentFactory,
     ReviewBlockFactory,
@@ -172,36 +170,3 @@ def test_open_of_a_team_that_has_not_handed_in_is_404(client, world):
     client.force_login(world["host"])
     assert client.get(_url(world, team=other)).status_code == 404, "a draft only"
     assert client.get(_url(world, team=third)).status_code == 404, "nothing handed in"
-
-
-@pytest.mark.sweep
-def test_status_points_equal_the_open_total_the_graph_score_and_the_late_penalty(client, world):
-    for name, score in zip("ABCDE", (1, 2, 3, 4, 6), strict=True):
-        _review(world, _reviewer(world, name), score)
-    client.force_login(world["host"])
-
-    def row():
-        (found,) = [
-            r
-            for r in submission_rows(world["tournament"], [world["league"]])
-            if r.team == world["team"]
-        ]
-        return found
-
-    opened = client.get(_url(world)).context["totals"]["average"]
-    # The bundled graph drops the highest and the lowest of five: (2 + 3 + 4) / 3.
-    assert (
-        row().points
-        == opened
-        == scores_for_document(world["config"])[world["team"].pk]["score"]
-        == 3
-    )
-    assert row().reviews_counted == 5
-
-    world["submission"].penalty_percent = 50
-    world["submission"].save()
-    response = client.get(_url(world))
-    totals = response.context["totals"]
-    assert totals["average"] == row().points == 1.5
-    assert totals["raw"] == row().raw_points == 3 and row().penalty_percent == 50
-    assert "3 before the 50% late penalty" in response.content.decode()

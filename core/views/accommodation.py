@@ -12,7 +12,6 @@ from django.utils.translation import pgettext_lazy
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import Stale, posted_token_matches, token_for
 from core.forms.accommodation import (
     AccommodationSettingsForm,
@@ -21,9 +20,15 @@ from core.forms.accommodation import (
     night_days,
 )
 from core.i18n.content import other_languages
+from core.ids import parse_pk
 from core.mail.models import MailTemplate
 from core.mail.volunteer_texts import address
-from core.mixins import CapabilityRequiredMixin, LoginRequiredVisibleMixin, RoleRequiredMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LoginRequiredVisibleMixin,
+    RoleRequiredMixin,
+    TournamentLockedPostMixin,
+)
 from core.people.accommodation import (
     CONFIRMED_STATES,
     MAX_FILE_MB,
@@ -79,13 +84,6 @@ _TABS = [
     ("overview", "Overview", "tournament:accommodation"),
     ("blocks", "Blocks", "tournament:accommodation_blocks"),
 ]
-
-
-def _int(value) -> int | None:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
 
 
 def _tabs(view, active):
@@ -221,7 +219,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         back = redirect(safe_next_url(request) or self.url("tournament:accommodation"))
         bed = (
             open_requests(self.tournament)
-            .filter(pk=_int(request.POST.get("request")))
+            .filter(pk=parse_pk(request.POST.get("request")))
             .select_related("person")
             .first()
         )
@@ -551,7 +549,7 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
         tournament = self.tournament
         kwargs.setdefault("settings_form", AccommodationSettingsForm(instance=tournament))
         kwargs.setdefault(
-            "formset", block_formset(tournament, inside=_int(self.request.GET.get("inside")))
+            "formset", block_formset(tournament, inside=parse_pk(self.request.GET.get("inside")))
         )
         text = MailTemplate.objects.filter(
             tournament=tournament, purpose=MailTemplate.Purpose.ACCOMMODATION_CONFIRMED
@@ -577,8 +575,12 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
     def locked_post(self, request, *args, **kwargs):
         tournament = self.tournament
         settings_form = AccommodationSettingsForm(request.POST, instance=tournament)
-        formset = block_formset(tournament, request.POST, inside=_int(request.GET.get("inside")))
-        if not (settings_form.is_valid() and formset.is_valid()):
+        formset = block_formset(
+            tournament, request.POST, inside=parse_pk(request.GET.get("inside"))
+        )
+        settings_ok = settings_form.is_valid()
+        blocks_ok = formset.is_valid()
+        if not (settings_ok and blocks_ok):
             stale = settings_form.stale or any(form.stale for form in formset)
             return self.render_to_response(
                 self.get_context_data(settings_form=settings_form, formset=formset),
@@ -593,10 +595,6 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
 class AccommodationFileView(LoginRequiredVisibleMixin, View):
     """``volunteer/accommodation/files/<file_pk>/``: one proof file, for the volunteer and the
     bed confirmers only (a 404 for everyone else); never a public media address."""
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)
-        return super().dispatch(request, *args, **kwargs)
 
     def get(self, request, *args, **kwargs):
         stored = (

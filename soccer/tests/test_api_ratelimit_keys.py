@@ -22,7 +22,7 @@ from django_ratelimit.decorators import ratelimit
 
 from core.ratelimit import client_ip
 from core.tests.factories import UserFactory
-from soccer.api.ratelimit import capability_token_key
+from soccer.api.auth import capability_token_key
 from soccer.models import MatchCapabilityToken
 from soccer.tests.factories import MatchFactory
 

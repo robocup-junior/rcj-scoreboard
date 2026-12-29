@@ -415,4 +415,22 @@
   if (tree) tree.addEventListener('change', (e) => { if (e.isTrusted) touched.audience = true; });
   form.addEventListener('change', (e) => { if (e.target && e.target.name === 'categories') { fromLines(); presetFromCategory(); } });
   fromLines();
+
+  // Picking an event category preselects its default Scheduling (the user may change it).
+  const kindEl = document.querySelector('[data-scheduling-defaults]');
+  const schedBoxes = document.querySelectorAll('input[name="scheduling"]');
+  if (kindEl && schedBoxes.length) {
+    let defaults = {};
+    try { defaults = JSON.parse(kindEl.getAttribute('data-scheduling-defaults') || '{}'); } catch (e) { defaults = null; }
+    if (defaults) {
+      const list = schedBoxes[0].closest('[data-picklist]');
+      document.addEventListener('change', (e) => {
+        if (!e.target || e.target.name !== 'categories') return;
+        const first = document.querySelector('input[name="categories"]:checked');
+        const want = defaults[first ? first.value : ''] || '';
+        schedBoxes.forEach((b) => { b.checked = b.value === want; });
+        if (list && list.picklist) list.picklist.refresh();
+      });
+    }
+  }
 })();

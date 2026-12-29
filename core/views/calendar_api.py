@@ -26,7 +26,7 @@ from django.db import transaction
 from django.http import Http404
 from django.views import View
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.calendar import feed as calendar_feed
 from core.calendar.api_replies import (
     BadRequest,
@@ -39,7 +39,7 @@ from core.calendar.moves import event_marks, move_event
 from core.calendar.page import build_calendar_data, event_days
 from core.concurrency import FORM_STALE, Stale, check_token, check_tokens, token_matches
 from core.ids import parse_pk
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.models import Team
 from core.notifications import reminders, reminders_describe
 from core.publish import notice as publish_notice
@@ -91,7 +91,7 @@ class _Api(CapabilityRequiredMixin, View):
         """The writes of the item kind the body names (``kind``, default ``"match"``), which
         must offer ``hook``."""
         found = calendar_feed.mover(body.get("kind", "match"))
-        if found is None or getattr(found, hook) is None:
+        if found is None or (hook is not None and getattr(found, hook) is None):
             raise BadRequest("Name a kind of item that can be moved.")
         return found
 
@@ -230,57 +230,39 @@ class CalendarMarksView(_Api):
         return event
 
 
-class CalendarMoveView(_Api):
-    """Move one placed item (``kind``, default ``"match"``) to a location and start
-    (``schedule.edit`` in its league), through the kind's mover."""
+class _CalendarMoverActionView(_Api):
+    """Dispatch a single JSON calendar-mover action (move, swap, unplace, importance, resolve, move_column)."""
 
     required_caps = Cap.SCHEDULE_EDIT
+    hook: str = ""
+    require_hook: bool = True
 
     def post(self, request, *args, **kwargs):
         body = self.body()
-        return self.mover(body).move(self, request, body)
+        mover = self.mover(body, self.hook if self.require_hook else None)
+        return getattr(mover, self.hook)(self, request, body)
 
 
-class CalendarSwapView(_Api):
-    """Swap the slots of two matches in one audited operation. It always asks first."""
-
-    required_caps = Cap.SCHEDULE_EDIT
-
-    def post(self, request, *args, **kwargs):
-        body = self.body()
-        return self.mover(body, "swap").swap(self, request, body)
+class CalendarMoveView(_CalendarMoverActionView):
+    hook = "move"
+    require_hook = False
 
 
-class CalendarUnplaceView(_Api):
-    """Take one placed item (``kind``, default ``"match"``) off the calendar (``schedule.edit``):
-    dropping it on the tray, or a match on the fixtures box."""
-
-    required_caps = Cap.SCHEDULE_EDIT
-
-    def post(self, request, *args, **kwargs):
-        body = self.body()
-        return self.mover(body).unplace(self, request, body)
+class CalendarSwapView(_CalendarMoverActionView):
+    hook = "swap"
 
 
-class CalendarImportanceView(_Api):
-    """The match panel: set one item's Important value (``schedule.edit`` in its league)."""
-
-    required_caps = Cap.SCHEDULE_EDIT
-
-    def post(self, request, *args, **kwargs):
-        body = self.body()
-        return self.mover(body, "importance").importance(self, request, body)
+class CalendarUnplaceView(_CalendarMoverActionView):
+    hook = "unplace"
+    require_hook = False
 
 
-class CalendarResolveView(_Api):
-    """The match panel's Schedule automatically, for one item (``schedule.edit`` in its league;
-    the kind's mover says what else it needs)."""
+class CalendarImportanceView(_CalendarMoverActionView):
+    hook = "importance"
 
-    required_caps = Cap.SCHEDULE_EDIT
 
-    def post(self, request, *args, **kwargs):
-        body = self.body()
-        return self.mover(body, "resolve").resolve(self, request, body)
+class CalendarResolveView(_CalendarMoverActionView):
+    hook = "resolve"
 
 
 class CalendarPublishView(_Api):
@@ -338,33 +320,24 @@ class CalendarPublishView(_Api):
         changed = 0
         skipped = []
         done_events = []
-        try:
-            if verb in ("hide_placeholders", "show_placeholders"):
-                changed = matches.placeholders(
-                    self, mine, verb == "hide_placeholders", request.user
-                )
-                return json_reply(
-                    {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
-                )
-            with transaction.atomic():
-                changed_ids = []
-                if mine:
-                    changed, skipped, changed_ids = matches.publish(self, mine, verb, request.user)
-                if events:
-                    try:
-                        done_events = publish_events(self.tournament, events, verb)
-                    except TeamEventError as exc:
-                        raise BadRequest(" ".join(exc.errors)) from exc
-            if verb in (PUBLISH, REPUBLISH) and (changed or done_events):
-                publish_notice.apply(
-                    self.tournament, notice, changed_ids, event_pks=[e.pk for e in done_events]
-                )
-        except TournamentArchived as exc:
-            # Archived between the page load and the locked write: the same 423 as the other
-            # calendar writes.
-            from core.mixins import archived_response
-
-            return archived_response(request, exc.tournament)
+        if verb in ("hide_placeholders", "show_placeholders"):
+            changed = matches.placeholders(self, mine, verb == "hide_placeholders", request.user)
+            return json_reply(
+                {"ok": True, "message": f"Placeholder settings saved ({changed} changed)."}
+            )
+        with transaction.atomic():
+            changed_ids = []
+            if mine:
+                changed, skipped, changed_ids = matches.publish(self, mine, verb, request.user)
+            if events:
+                try:
+                    done_events = publish_events(self.tournament, events, verb)
+                except TeamEventError as exc:
+                    raise BadRequest(" ".join(exc.errors)) from exc
+        if verb in (PUBLISH, REPUBLISH) and (changed or done_events):
+            publish_notice.apply(
+                self.tournament, notice, changed_ids, event_pks=[e.pk for e in done_events]
+            )
         text = f"{PUBLISH_LABELS[verb]} {changed} match(es)."
         if events:
             text = f"{PUBLISH_LABELS[verb]} {changed} match(es) and {len(done_events)} calendar item(s)."
@@ -400,8 +373,10 @@ class CalendarEventMoveView(_Api):
         # ``from``/``table``: dropped from one of its locations onto another (any group).
         swap_field = None
         if body.get("table") is not None:
-            source = next((f for f in event.fields.all() if f.pk == _int(body.get("from"))), None)
-            target = self.tournament.fields.filter(pk=_int(body.get("table"))).first()
+            source = next(
+                (f for f in event.fields.all() if f.pk == parse_pk(body.get("from"))), None
+            )
+            target = self.tournament.fields.filter(pk=parse_pk(body.get("table"))).first()
             if source is None or target is None:
                 raise BadRequest(
                     "Choose one of the item's locations and the location to move it to."
@@ -436,10 +411,6 @@ class CalendarEventMoveView(_Api):
                 confirm=confirm["overlaps"],
                 swap_field=swap_field,
             )
-        except TournamentArchived as exc:
-            from core.mixins import archived_response
-
-            return archived_response(request, exc.tournament)
         except TeamEventNeedsConfirmation as exc:
             return json_reply(
                 {
@@ -476,7 +447,34 @@ class CalendarShiftView(_Api):
         return self.mover(body).shift(self, request, body, minutes)
 
 
-class CalendarRemindersView(_Api):
+class _RemindersWriteApi(_Api):
+    """Shared verb/rows parsing and locked stale-checked write for reminder panels."""
+
+    def parse_reminder_write(self, body: dict, *, require_valid_verb: bool = True):
+        verb = body.get("verb", "replace")
+        if require_valid_verb and verb not in reminders_describe.VERBS:
+            raise BadRequest("Choose Replace, Add or Remove.")
+        try:
+            minutes = reminders_describe.parse_minutes(body.get("rows"))
+            at = reminders_describe.parse_at(
+                body.get("rows"), zoneinfo.ZoneInfo(self.tournament.timezone)
+            )
+        except reminders_describe.PanelError as exc:
+            raise BadRequest(str(exc)) from exc
+        return verb, minutes, at
+
+    def commit_reminders(self, *, token_fn, posted_token, stale_payload: dict, apply_fn):
+        try:
+            with transaction.atomic():
+                lock_tournament(self.tournament.pk)
+                if not token_matches(token_fn(), posted_token):
+                    return None, json_reply(stale_payload, 409)
+                return apply_fn(), None
+        except reminders_describe.PanelError as exc:
+            raise BadRequest(str(exc)) from exc
+
+
+class CalendarRemindersView(_RemindersWriteApi):
     """The Reminders panel (P-C13, REM-B b). GET ``?items=match:1,event:2`` returns the levels the
     selection touches with what is in effect now; POST ``{items, level, verb, rows}`` writes the
     rules (``replace``, ``add`` or ``remove``) and ``{..., "preview": true}`` only describes the
@@ -506,14 +504,14 @@ class CalendarRemindersView(_Api):
         kind = raw.get("type")
         if kind == "team":
             team = Team.objects.filter(
-                pk=raw.get("team") if str(raw.get("team")).isdigit() else 0,
+                pk=parse_pk(raw.get("team")) or 0,
                 league__tournament=self.tournament,
             ).first()
             if team is None:
                 raise BadRequest("Choose a team of this tournament.")
             return {"type": "team", "team": team.pk}
         if kind == "league":
-            league = self.tournament.leagues.filter(pk=raw.get("league")).first()
+            league = self.tournament.leagues.filter(pk=parse_pk(raw.get("league")) or 0).first()
             if league is None:
                 raise BadRequest("Choose a league of this tournament.")
             return {"type": "league", "league": league.pk}
@@ -548,14 +546,7 @@ class CalendarRemindersView(_Api):
         body = self.body()
         level = self.level(body.get("level"))
         sel = reminders_describe.selection(self.tournament, self.keys(body.get("items")))
-        verb = body.get("verb", "replace")
-        try:
-            minutes = reminders_describe.parse_minutes(body.get("rows"))
-            at = reminders_describe.parse_at(
-                body.get("rows"), zoneinfo.ZoneInfo(self.tournament.timezone)
-            )
-        except reminders_describe.PanelError as exc:
-            raise BadRequest(str(exc)) from exc
+        verb, minutes, at = self.parse_reminder_write(body, require_valid_verb=False)
         if why := self.allowed(level, sel):
             return json_reply({"error": why, "errors": [why]}, 403)
         if body.get("preview"):
@@ -568,22 +559,19 @@ class CalendarRemindersView(_Api):
                     )
                 }
             )
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
         bullets = reminders_describe.describe_change(self.tournament, level, sel, verb, minutes, at)
-        try:
-            with transaction.atomic():
-                lock_tournament(self.tournament.pk)
-                current = reminders.edit_token(
-                    self.tournament, reminders.load_rules(self.tournament)
-                )
-                if not token_matches(current, body.get("reminder_token")):
-                    return json_reply({"error": FORM_STALE, "stale": True}, 409)
-                written = reminders_describe.apply(
-                    self.tournament, level, sel, verb, minutes, user=request.user, at=at
-                )
-        except reminders_describe.PanelError as exc:
-            raise BadRequest(str(exc)) from exc
+        written, conflict = self.commit_reminders(
+            token_fn=lambda: reminders.edit_token(
+                self.tournament, reminders.load_rules(self.tournament)
+            ),
+            posted_token=body.get("reminder_token"),
+            stale_payload={"error": FORM_STALE, "stale": True},
+            apply_fn=lambda: reminders_describe.apply(
+                self.tournament, level, sel, verb, minutes, user=request.user, at=at
+            ),
+        )
+        if conflict is not None:
+            return conflict
         return json_reply({"ok": True, "written": written, "bullets": bullets})
 
 
@@ -649,18 +637,11 @@ class EventProbeMarksView(_PlanBase):
         return json_reply({"items": event_plan.as_json(self.tournament, items, rows)})
 
 
-class CalendarMoveColumnView(_Api):
-    """Move matches to another location, the regular gesture (P-C12; CAL-13 b, CAL-14 b, K-7),
-    through the kind's mover (``kind``, default ``"match"``). The answer lists every item as
-    moved, needs your confirmation or refused. ``schedule.view`` here: the mover checks who may
-    move what (the fields capability grants the move of a closed table's matches)."""
+class CalendarMoveColumnView(_CalendarMoverActionView):
+    """Move matches to another location (``schedule.view``: mover enforces per-item caps)."""
 
     required_caps = Cap.SCHEDULE_VIEW
-
-    def post(self, request, *args, **kwargs):
-        body = self.body()
-        return self.mover(body, "move_column").move_column(self, request, body)
+    hook = "move_column"
 
 
-def _int(raw):
-    return int(raw) if str(raw).isdigit() else None
+_int = parse_pk

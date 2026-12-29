@@ -601,7 +601,10 @@ class Ledger:
 
         def nearness(role):
             block = role.accommodation_block_id
-            return (chain.index(block) if block in chain else len(chain), self.rank.get(role.pk))
+            return (
+                chain.index(block) if block in chain else len(chain),
+                self.rank.get(role.pk, len(self.rank)),
+            )
 
         return min(roles, key=nearness).beds_loc_only
 
@@ -829,13 +832,8 @@ def bed_mail(request, purpose, **kwargs) -> OutboundEmail:
     )
 
 
-def bed_locked(request, side) -> bool:
-    """Whether the LOC confirmed ``request`` for good, so ``side`` cannot touch it."""
-    return side != Side.LOCAL and request.state == State.CONFIRMED
-
-
 def _guard(request, side):
-    if bed_locked(request, side):
+    if side != Side.LOCAL and request.state == State.CONFIRMED:
         raise Refused("The LOC confirmed this bed. Only the LOC can change it now.")
 
 

@@ -4,7 +4,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import JoinLink, TodoDismissal
-from core.people.applications import SENTENCES, join_summary
+from core.people.join_summary import SENTENCES, join_summary
 from core.people.models import Role
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 from tests.helpers import roles

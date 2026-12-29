@@ -44,7 +44,7 @@ class ApplyOutcome:
 def apply_draft(draft, match_ids, actor, *, confirm_moves: bool = False) -> ApplyOutcome:
     """Write the accepted ``match_ids`` of ``draft``; see the module docstring."""
     plan = draft.result.get("matches", {})
-    wanted = [int(m) for m in match_ids if str(m) in plan]
+    wanted = list(dict.fromkeys(int(m) for m in match_ids if str(m) in plan))
     outcome = ApplyOutcome()
     if not wanted:
         return outcome

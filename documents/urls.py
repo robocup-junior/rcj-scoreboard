@@ -7,7 +7,6 @@ template library sits beside them, without a tournament.
 from django.urls import include, path
 
 from documents import (
-    answer_images,
     answers_view,
     cabinet,
     hub,
@@ -16,11 +15,12 @@ from documents import (
     portal_api,
     portal_views,
     review,
+    review_overview,
     reviewers,
     submissions,
     type_views,
 )
-from documents.graphs import urls as graph_urls
+from documents.graphs import views as graph_views
 
 # A league's documents are addressed by pk under the league (``leagues/<abbrev>/documents/<pk>/``).
 documents_urls = [
@@ -47,7 +47,7 @@ documents_urls = [
     ),
     path(
         "documents/images/<str:key>/",
-        answer_images.AnswerImageView.as_view(),
+        portal_api.AnswerImageView.as_view(),
         name="answer_image",
     ),
     path(
@@ -92,7 +92,7 @@ documents_urls = [
     ),
     path(
         "leagues/<str:abbrev>/documents/<int:pk>/team/<int:team_pk>/",
-        review.ReviewOverviewView.as_view(),
+        review_overview.ReviewOverviewView.as_view(),
         name="review_overview",
     ),
     path(
@@ -189,7 +189,17 @@ site_urls = [
     path("document-types/export/", type_views.SiteTypesExportView.as_view(), name="types_export"),
     path("document-types/<int:pk>/", type_views.SiteTypeEditView.as_view(), name="type_edit"),
     path("document-types/<int:pk>/copy/", type_views.SiteTypeCopyView.as_view(), name="type_copy"),
-    *graph_urls.site_urls,
+    path("scoring-graphs/", graph_views.SiteGraphsView.as_view(), name="scoring_library"),
+    path(
+        "scoring-graphs/<int:pk>/",
+        graph_views.ScoringLibraryEditView.as_view(),
+        name="scoring_library_edit",
+    ),
+    path(
+        "scoring-graphs/<int:pk>/copy/",
+        graph_views.LibraryCopyGraphView.as_view(),
+        name="scoring_library_copy",
+    ),
 ]
 
 #: Namespace -> patterns, mounted at the site root (``rcj_scoreboard.urls``): the tournament

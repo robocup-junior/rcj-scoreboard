@@ -8,20 +8,23 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.generic import View
+from django.views.generic import TemplateView, View
 
-from core.archive import TournamentArchived, lock_tournament
-from core.forms.application_rules import ApplicationRulesForm
+from core.archive import lock_tournament
+from core.forms.application_settings import ApplicationRulesForm, ResponseTimesForm
+from core.forms.join import JoinSettingsForm
 from core.forms.notice import NoticeForm
-from core.forms.response_times import ResponseTimesForm
 from core.ids import parse_pk
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
-from core.people.consent import NOTICE_TOO_LONG
-from core.people.drafts import remind_drafts
-from core.people.notice_mail import mail_notice_change
+from core.people.consent import (
+    NOTICE_TOO_LONG,
+    mail_notice_change,
+)
+from core.people.drafts import remind_drafts, unsent_drafts
 from core.roles import Cap
+from core.views.applications import application_tabs
 from core.web.nav import safe_next_url
 
 GROUP_NAME_MAX = 60
@@ -39,6 +42,29 @@ def group_purposes() -> list[tuple[str, str]]:
     ]
 
 
+class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
+    """The Settings tab of Volunteer applications (organizers)."""
+
+    template_name = "people/applications_settings.html"
+    required_caps = Cap.TOURNAMENT_VOLUNTEERS_MANAGE
+
+    def get_context_data(self, **kwargs):
+        organizer = self.holds(Cap.TOURNAMENT_SETTINGS)
+        return super().get_context_data(
+            decision_switch=JoinSettingsForm(
+                instance=self.tournament, fields=["volunteers_may_decide_requests"]
+            ),
+            tabs=application_tabs(self, "settings"),
+            is_organizer=organizer,
+            rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
+            times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
+            approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
+            draft_count=unsent_drafts(self.tournament).count(),
+            group_purposes=group_purposes(),
+            **kwargs,
+        )
+
+
 class _SettingsWrite(CapabilityRequiredMixin, View):
     """A change posted from the Settings tab: POST only, under the tournament lock."""
 
@@ -46,12 +72,9 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
     done = "tournament:applications_settings"
 
     def post(self, request, *args, **kwargs):
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                response = self._apply(request, tournament)
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk)
+            response = self._apply(request, tournament)
         if response is not None:
             return response
         return redirect(safe_next_url(request) or self.url(self.done))
@@ -62,6 +85,21 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
         context = {"form": form, "latest_url": latest_url}
         return render(request, "crud/conflict.html", context, status=409)
 
+    def _save_settings_form(self, request, form, *, success_msg, label_errors=False):
+        if form.is_valid():
+            form.save()
+            messages.success(request, success_msg)
+            return True, None
+        if form.stale:
+            return False, self._conflict(request, form)
+        errors = [
+            f"{form.fields[name].label}: {error}" if label_errors and name in form.fields else error
+            for name, errs in form.errors.items()
+            for error in errs
+        ]
+        messages.error(request, " ".join(errors))
+        return False, None
+
 
 class ApplicationRulesView(_SettingsWrite):
     """The volunteer application rules: approval mode, hold, dates and the draft reminder."""
@@ -70,42 +108,30 @@ class ApplicationRulesView(_SettingsWrite):
 
     def _apply(self, request, tournament):
         form = ApplicationRulesForm(request.POST, instance=tournament)
-        if form.is_valid():
-            turned_off = form.peer_approval_turned_off
-            form.save()
-            messages.success(request, "Saved the volunteer application rules.")
-            if turned_off:
-                messages.info(
-                    request,
-                    "Peer approval is now off: in the international mode the two sides decide. "
-                    "You can turn it on again under Peer approval.",
-                )
-        elif form.stale:
-            return self._conflict(request, form)
-        else:
-            errors = [error for errs in form.errors.values() for error in errs]
-            messages.error(request, " ".join(errors))
+        turned_off = form.is_valid() and form.peer_approval_turned_off
+        saved, conflict = self._save_settings_form(
+            request, form, success_msg="Saved the volunteer application rules."
+        )
+        if saved and turned_off:
+            messages.info(
+                request,
+                "Peer approval is now off: in the international mode the two sides decide. "
+                "You can turn it on again under Peer approval.",
+            )
+        return conflict
 
 
 class ResponseTimesView(_SettingsWrite):
-    """When the volunteer to-dos are due (``core.people.response_times``): per kind, the days
-    after what started the wait and a date."""
+    """When the volunteer to-dos are due (``core.people.response_times``)."""
 
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
         form = ResponseTimesForm(request.POST, instance=tournament)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Saved the response times.")
-        else:
-            # A stale page (the shared token check) is a non-field error, with no label.
-            errors = [
-                f"{form.fields[name].label}: {error}" if name in form.fields else error
-                for name, errs in form.errors.items()
-                for error in errs
-            ]
-            messages.error(request, " ".join(errors))
+        _saved, conflict = self._save_settings_form(
+            request, form, success_msg="Saved the response times.", label_errors=True
+        )
+        return conflict
 
 
 class ApplicationNoticeView(_SettingsWrite):
@@ -131,7 +157,7 @@ class ApplicationNoticeView(_SettingsWrite):
 
 
 class ApplicationNoticeMailView(_SettingsWrite):
-    """Send the mail about the changed privacy notice (``core.people.notice_mail``) to every
+    """Send the mail about the changed privacy notice (``core.people.consent``) to every
     volunteer who confirmed an older text and has not had it for this one."""
 
     done = "tournament:applications_form"

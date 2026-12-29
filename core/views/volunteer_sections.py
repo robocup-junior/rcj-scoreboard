@@ -5,9 +5,9 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.utils.translation import gettext as _
 
-from core.archive_views import TournamentLockedPostMixin
 from core.forms.accommodation import VolunteerAccommodationForm
 from core.forms.travel import TRAVEL_TIMES
+from core.mixins import TournamentLockedPostMixin
 from core.people.accommodation import has_proof, may_ask, request_of, save_request, withdraw
 from core.people.updates import application_parts, record_change
 from core.views.volunteer_form import VolunteerFormView

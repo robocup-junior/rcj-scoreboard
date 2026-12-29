@@ -24,7 +24,7 @@ class Enquiry(models.Model):
         ACCOMMODATION = "accommodation", "Accommodation"
         REGISTRATION = "registration", "Registration"
         VISA = "visa", "Visa letter"
-        GENERAL = "general", "General"
+        GENERAL = "general", "Something else"
 
     class Status(models.TextChoices):
         OPEN = "open", pgettext_lazy("question", "Open")

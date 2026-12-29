@@ -19,7 +19,6 @@ settings). Retries wait 2, 10 and 30 minutes, then the row ends as ``error``.
 
 import datetime
 import logging
-import secrets
 from copy import deepcopy
 from dataclasses import dataclass, field
 
@@ -32,7 +31,6 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core import sending_switch
 from core.activity.audit import log_change, updated_changes
 from core.mail.group_message import GroupMessage
 from core.mail.models import TEST_MODE_REASON, Mailing
@@ -42,6 +40,7 @@ from core.models import (
     NotificationSettings,
     NotifiedItemState,
     OutboundEmail,
+    SiteSettings,
     Team,
     Tournament,
     tournament_tz,
@@ -202,7 +201,7 @@ def _drop_reason(delivery: OutboundEmail, now, *, conf=None, recipients=None, it
         return "Tournament archived."
     if delivery.kind == Kind.ARCHIVE_PROMPT:
         if not tournament.memberships.filter(
-            user__is_active=True, user__email=delivery.to_email, role="host"
+            user__is_active=True, user__email__iexact=delivery.to_email, role="host"
         ).exists():
             return "The recipient no longer hosts this tournament."
         # A queued prompt still fits if the next pass lands on the revised day 30.
@@ -376,8 +375,51 @@ def _finish(mail, *, only=(Status.SENDING,), **fields) -> None:
     OutboundEmail.objects.filter(pk=mail.pk, status__in=only).update(**fields)
 
 
-def _send_one(mail: OutboundEmail, connection, now, result: DrainResult) -> None:
-    if reason := _drop_reason(mail, now):
+class _DrainCache:
+    """Per-tournament lookup cache shared across one ``drain()`` batch."""
+
+    def __init__(self):
+        self._tournaments: dict[int, Tournament] = {}
+        self._confs: dict[int, NotificationSettings | None] = {}
+        self._recipients: dict[int, dict] = {}
+        self._items: dict[int, dict] = {}
+
+    def kwargs_for(self, delivery: OutboundEmail) -> dict:
+        tid = delivery.tournament_id
+        if tid not in self._tournaments:
+            self._tournaments[tid] = Tournament.objects.get(pk=tid)
+        tournament = self._tournaments[tid]
+        if (
+            tournament.is_archived
+            or not _is_notification(delivery)
+            or delivery.kind == Kind.REVIEW_DIGEST
+        ):
+            return {}
+        if tid not in self._confs:
+            self._confs[tid] = NotificationSettings.objects.filter(tournament=tournament).first()
+        conf = self._confs[tid]
+        if conf is None or not conf.enabled:
+            return {"conf": conf}
+        out: dict = {"conf": conf}
+        if delivery.kind in (Kind.WELCOME, Kind.REMINDER, Kind.CHANGE):
+            if tid not in self._recipients:
+                self._recipients[tid] = audience(tournament, conf=conf)
+            out["recipients"] = self._recipients[tid]
+            if delivery.kind != Kind.WELCOME and (
+                delivery.item_key
+                and (delivery.kind == Kind.REMINDER or "item_fp" in delivery.payload)
+            ):
+                if tid not in self._items:
+                    self._items[tid] = {i.key: i for i in all_items(tournament)}
+                out["items"] = self._items[tid]
+        return out
+
+
+def _send_one(
+    mail: OutboundEmail, connection, now, result: DrainResult, *, cache: _DrainCache | None = None
+) -> None:
+    drop_kwargs = cache.kwargs_for(mail) if cache is not None else {}
+    if reason := _drop_reason(mail, now, **drop_kwargs):
         fields = {"status": Status.DROPPED, "reason": reason}
         with transaction.atomic():
             if (
@@ -465,10 +507,8 @@ def _recipients_of(mailing: Mailing, now):
     yet (a rule, before ``core.mail.recipients.evaluate`` exists)."""
     if mailing.fixed:
         return list(mailing.fixed_recipients or [])
-    try:
-        from core.mail.recipients import evaluate
-    except ImportError:
-        return None
+    from core.mail.recipients import evaluate
+
     return list(
         evaluate(mailing.recipient_rule, tournament=mailing.tournament, now=mailing.send_at or now)
     )
@@ -515,20 +555,10 @@ def _expand(mailing: Mailing, now) -> int | None:
                 # A saved address list permits ordinary mail, not minting a team's
                 # portal link for someone whose contact access was removed.
                 continue
-            tracking_token = secrets.token_urlsafe(32)
+            fields = {**message.rendered(email, team), "send_after": now}
             row, was_created = OutboundEmail.objects.get_or_create(
                 dedupe_key=fit_key(f"mailing:{mailing.pk}:{team_id or 0}:{address}"),
-                defaults=dict(
-                    tournament=mailing.tournament,
-                    mailing=mailing,
-                    kind=mailing.purpose or Kind.COMPOSE,
-                    team=team,
-                    tracking_token=tracking_token,
-                    to_email=email,
-                    status=Status.QUEUED,
-                    send_after=now,
-                    **message.rendered(email, team, tracking_token),
-                ),
+                defaults=fields,
             )
             if was_created:
                 row.record_event("queued")
@@ -582,7 +612,7 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
     result = DrainResult()
     # Before the expansion: a due scheduled mailing stays scheduled (and can still be held as a
     # whole) while sending is off, and its recipient rule is evaluated when it can go out.
-    if not sending_switch.sends_mail():
+    if not SiteSettings.sends_mail():
         return _hold(result, now, SENDING_OFF, SENDING_OFF_REASON, dry_run=dry_run)
     if not dry_run:
         # Sending is on again: a backlog bigger than one pass must not keep saying it is off.
@@ -596,8 +626,9 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
         result.requeued_stale = _requeue_stale(now)
     claimed, blocked = _claim(now, dry_run=dry_run, planned=planned, limit=limit)
     result.blocked = blocked
+    cache = _DrainCache()
     if dry_run:
-        eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now)]
+        eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now, **cache.kwargs_for(d))]
         result.would_send = [d.pk for d in eligible if d.pk is not None]
         result.would_send_new = sum(d.pk is None for d in eligible)
         return result
@@ -607,7 +638,7 @@ def drain(now=None, *, dry_run: bool = False, planned=(), limit: int | None = No
     try:
         for delivery in claimed:
             try:
-                _send_one(delivery, connection, now, result)
+                _send_one(delivery, connection, now, result, cache=cache)
             except Exception:
                 logger.exception("Notification %s could not be sent", delivery.pk)
                 will_retry = delivery.attempts < MAX_ATTEMPTS
