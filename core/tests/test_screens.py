@@ -8,8 +8,11 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.formats import date_format
+from django.utils.translation import pgettext
 
+from core.calendar.ready_displays import display_path
 from core.calendar.screen import pages
 from core.calendar.screen_setting import Setting
 from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
@@ -17,6 +20,8 @@ from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
+
+ONE_DAY = datetime.timedelta(days=1)
 
 
 def _config(t, name, league, seconds=15):
@@ -31,6 +36,10 @@ def _at(monkeypatch, t, hour, minute, second):
         t.start_date, datetime.time(hour, minute, second), tzinfo=tournament_tz(t)
     )
     monkeypatch.setattr(timezone, "now", lambda: moment)
+
+
+def _language(response):
+    return re.search(r'<html lang="([^"]+)"', response.content.decode()).group(1)
 
 
 def _show(client, screen, **query):
@@ -275,6 +284,47 @@ def test_a_tv_group_of_several_shapes_turns_together_and_reads_its_data_once(
             assert (shown["league"], shown["sections"]) == (page.league, page.sections), second
 
 
+def test_the_tvs_of_a_group_share_the_schedule_but_never_a_language(
+    monkeypatch, public_tournament, stage
+):
+    """Two TVs of different shapes show a German display and one in the browser's language in
+    turn, opened by an English and a German browser in between each other."""
+    t = public_tournament
+    start = datetime.datetime.combine(t.start_date, datetime.time(14), tzinfo=tournament_tz(t))
+    MatchFactory(stage=stage, field=FieldFactory(tournament=t), scheduled_start=start)
+    german, free = _config(t, "A German", stage.league), _config(t, "Free", stage.league)
+    german.language = "de"
+    german.save()
+    group = ScreenGroup.objects.create(tournament=t, name="Halls")
+    group.configs.set([german, free])
+    big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
+    browsers = {code: Client(headers={"accept-language": code}) for code in ("en", "de")}
+    # The day before, so the panel names the day of the match.
+    monkeypatch.setattr(timezone, "now", lambda: start.replace(hour=0) - ONE_DAY)
+    with CaptureQueriesContext(connection) as one_shape:
+        _show(browsers["en"], big)
+    small = Screen.objects.create(tournament=t, name="Small", group=group, size="15")
+    with CaptureQueriesContext(connection) as two_shapes:
+        _show(browsers["en"], big)
+    assert len(two_shapes) == len(one_shape)
+
+    day = {}
+    for code in browsers:
+        with translation.override(code):
+            day[code] = date_format(t.start_date, pgettext("date format", "D j M"))
+    assert day["en"] != day["de"]
+    for second in (0, 15, 5, 20):  # "A German" is on for 15 seconds, then "Free"
+        moment = start.replace(hour=0, second=second) - ONE_DAY
+        monkeypatch.setattr(timezone, "now", lambda moment=moment: moment)
+        for code, browser in browsers.items():
+            expected = "de" if second < 15 else code
+            for screen in (big, small):
+                page = _show(browser, screen)
+                assert _language(page) == expected, (second, code, screen)
+                (section,) = page.context["sections"]
+                assert section["detail"] == day[expected], (second, code, screen)
+
+
 def _post_ready(client, t, shown, public):
     return client.post(
         reverse("tournament:screen_ready_public", args=[t.slug]),
@@ -343,3 +393,40 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
         "tournament:dashboard", args=[t.slug]
     )
     assert _show(client, tv).status_code == 200
+
+
+def test_a_display_opens_in_its_own_language_else_in_the_browsers(
+    host_client, public_tournament, league
+):
+    t = public_tournament
+    FieldFactory(tournament=t, group="room", name="Room 1")
+    fixed, free = _config(t, "Fixed", league), _config(t, "Free", league)
+    edit = reverse("tournament:screen_config_edit", args=[t.slug, fixed.pk])
+    form = host_client.get(edit).context["form"]
+    data = {name: form[name].value() for name in form.fields}
+    data["leagues"] = [league.pk]
+    saved = host_client.post(edit, {**data, "language": "de"})
+    assert saved.status_code == 302
+    fixed.refresh_from_db()
+
+    tv = Screen.objects.create(tournament=t, name="Hall TV")
+    for config, english_browser_gets in ((fixed, "de"), (free, "en")):
+        tv.configs.set([config])
+        assert _language(_show(Client(), tv)) == english_browser_gets
+        assert _language(Client().get(display_path(t.slug, config))) == english_browser_gets
+    german_browser = Client(headers={"accept-language": "de"})
+    assert _language(_show(german_browser, tv)) == "de"
+    # The next page of the link keeps the language, and so do its panel links.
+    page = Client().get(display_path(t.slug, fixed)).context
+    assert "lang=de" in page["next_url"]
+    assert all("lang=de" in link["url"] for link in page["panel_links"])
+
+    # The Displays page hands out links of the ready-made displays in one language.
+    screens = reverse("tournament:screens", args=[t.slug])
+    for query, expected in (("?lang=de", "de"), ("", "en"), ("?lang=xx", "en")):
+        rows = host_client.get(screens + query).context["ready"]
+        assert {row.group for row in rows} == {"Next matches", "Room doors"}
+        assert {_language(Client().get(row.link)) for row in rows} == {expected}
+    # English fixed on the TV wins over a German browser.
+    (door,) = [r for r in host_client.get(screens + "?lang=en").context["ready"] if "room" in r.key]
+    assert _language(german_browser.get(door.link)) == "en"
