@@ -148,10 +148,11 @@ class AwardRanking:
         return list(self.maxima)
 
 
-def award_ranking(league: League) -> AwardRanking:
-    """The league's ranking, through the league's scoring graph."""
+def award_ranking(league: League, evaluation=None) -> AwardRanking:
+    """The league's ranking, through the league's scoring graph. ``evaluation`` is an
+    ``overall.evaluate`` of the league the caller already has."""
     teams = list(league.teams.order_by("name"))
-    ev = overall.evaluate(league)
+    ev = evaluation or overall.evaluate(league)
     graph, pv = ev.graph, ev.values
     places_node = next((n["id"] for n in graph["nodes"] if n["type"] == "places"), None)
     gameplay_over = gameplay_overrides_for(league.tournament) if places_node else {}

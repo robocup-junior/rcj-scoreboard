@@ -5,7 +5,7 @@ builds auto-place's and the hand edit's occupancy from it), moving a run (the ru
 team and judges), and saving or placing a calendar item (the item's locations, teams and seated
 people). The league rules on top (rest, maps, judge lines, how loud each warning is) stay with
 each check. Calendar items themselves are read by ``core.team_events.service``
-(``field_event_spans``, ``seats_overlapping``).
+(``field_event_spans``, ``BlockingEvents``).
 """
 
 from __future__ import annotations
@@ -31,10 +31,11 @@ from django.db.models.functions import Cast
 class Hold:
     """A match or run in the way: ``kind`` "match" or "run", ``label`` "M12" or
     "run 12 (Team A)", the location it is on, its teams and the people on it (accounts and
-    referees)."""
+    referees). A run also says what it is called where its team is known (``short``, "run 12"),
+    the name of its location (``place``) and its stage. A run that is only proposed has no pk."""
 
     kind: str
-    pk: int
+    pk: int | None
     start: datetime.datetime
     end: datetime.datetime
     label: str
@@ -42,6 +43,9 @@ class Hold:
     team_ids: frozenset[int]
     user_ids: frozenset[int]
     referee_ids: frozenset[int]
+    short: str = ""
+    place: str = ""
+    stage_id: int | None = None
 
     def clashes(self, start, end) -> bool:
         return self.start < end and start < self.end
@@ -154,7 +158,7 @@ def holds(
         ).distinct()
     # A run's length comes from its round or its stage's rule set (a JSON graph), so its end is
     # worked out here, once per stage, not in SQL.
-    runs = runs.select_related("team", "round").prefetch_related("people")
+    runs = runs.select_related("team", "round", "field").prefetch_related("people")
     limits: dict[int, int | None] = {}
     for run in runs:
         if run.stage_id not in limits:
@@ -174,6 +178,9 @@ def holds(
                 team_ids=frozenset([run.team_id] if run.team_id else ()),
                 user_ids=frozenset(seat.user_id for seat in run.people.all()),
                 referee_ids=frozenset(),
+                short=f"run {run.reference}",
+                place=run.field.name if run.field_id else "",
+                stage_id=run.stage_id,
             )
         )
     return out

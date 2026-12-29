@@ -185,7 +185,8 @@ class HomeView(TemplateView):
 
 class PublicCalendarDataView(PublicOrMemberMixin, View):
     """GET JSON: the read-only tournament calendar as the public sees it (``core.calendar.public``),
-    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
+    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items and
+    ``?view=list`` adds the list view as HTML."""
 
     def get(self, request, *args, **kwargs):
         if request.GET.get("english"):
@@ -193,7 +194,8 @@ class PublicCalendarDataView(PublicOrMemberMixin, View):
         league = None
         if abbrev := request.GET.get("league"):
             league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())
-        return JsonResponse(public_data(self.tournament, league=league))
+        with_list = request.GET.get("view") == "list"
+        return JsonResponse(public_data(self.tournament, league=league, with_list=with_list))
 
 
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):

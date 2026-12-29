@@ -3,6 +3,8 @@
 import datetime
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from core.calendar.screen import interview_door, pages
@@ -198,7 +200,10 @@ def test_the_results_and_standings_panels_show_only_what_is_published(public_tou
                 reported_at=timezone.now(),
             )
     setting = Setting(leagues=(stage.league, league), panels=(STANDINGS,), standings_top=3)
-    (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    with CaptureQueriesContext(connection) as read:
+        (page,) = pages(t, setting, Shape(), now=_at(t, 12))
+    # Standings alone read no schedule, so no calendar item either.
+    assert not [q for q in read.captured_queries if TeamEvent._meta.db_table in q["sql"]]
     (section,) = page.sections
     assert section["kind"] == "soccer"
     assert [
