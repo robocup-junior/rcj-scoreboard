@@ -34,6 +34,7 @@ from core.locreq.models import (
     ReqSnapshot,
     ReqTeamEstimate,
 )
+from core.locreq.text import amount
 from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 
@@ -632,6 +633,15 @@ class TeamsDeleteView(_TeamsMixin, ConfirmDeleteView):
 # --- the order list --------------------------------------------------------------------------
 
 
+def _number(raw) -> Decimal | None:
+    """The total a tick form showed; None when it sent no number a total can be."""
+    try:
+        number = Decimal(raw or "")
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() and abs(number.adjusted()) < 40 else None
+
+
 class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
     """Everything the organizers provide, added up by item and size. The organizers tick what
     they have acquired and what is set up; everyone else reads the ticks."""
@@ -658,6 +668,11 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
         )
         return ctx
 
+    def refused(self, message: str, **more):
+        """The list as it is now, with why the tick was not taken."""
+        ctx = self.get_context_data(summary_errors=[message], **more)
+        return self.render_to_response(ctx, status=409)
+
     def locked_post(self, request, *args, **kwargs):
         self.reload()
         step = request.POST.get("step")
@@ -673,11 +688,13 @@ class OrderView(VenueMixin, TournamentLockedPostMixin, TemplateView):
                 check_token(status, request.POST.get("token"))
             except Stale as exc:
                 latest = self.url("tournament:locreq_order") + f"#order-{row.key}"
-                ctx = self.get_context_data(
-                    summary_errors=[str(exc)], stale=True, latest_url=latest
-                )
-                return self.render_to_response(ctx, status=409)
+                return self.refused(str(exc), stale=True, latest_url=latest)
         done = request.POST.get("done") == "1"
+        if done and (shown := _number(request.POST.get("total"))) != row.total:
+            # A list changed after the page was shown: the tick was not given for this total.
+            was = "" if shown is None else f", not {amount(shown, row.unit)}"
+            now = amount(row.total, row.unit)
+            return self.refused(f"{row.title} asks for {now} now{was}. Tick it if you have {now}.")
         setattr(status, f"{step}_at", timezone.now() if done else None)
         setattr(status, f"{step}_by", request.user if done else None)
         # The total the tick was given for: the list says when the row has grown since.

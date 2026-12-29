@@ -326,7 +326,8 @@ def test_a_number_someone_took_away_meanwhile_is_not_set_again(venue, line_edito
 
 def _tick(client, venue, row, **data):
     url = _url(venue.tournament, "locreq_order")
-    return client.post(url, {"key": row.key, "step": "acquired", "done": "1", **data})
+    shown = {"key": row.key, "step": "acquired", "done": "1", "total": str(row.total)}
+    return client.post(url, {**shown, **data})
 
 
 def _chairs(venue):
@@ -344,6 +345,30 @@ def test_the_organizers_tick_and_untick_a_row(venue, organizer, host):
 
     status.refresh_from_db()
     assert (status.acquired_at, status.acquired_by, status.acquired_total) == (None, None, None)
+
+
+def test_a_tick_is_for_the_total_the_page_showed(venue, organizer):
+    shown = _chairs(venue)
+    ReqLine.objects.create(node=venue.node("Soccer"), item=shown.item, quantity=3)
+
+    response = _tick(organizer, venue, shown)
+
+    assert response.status_code == 409
+    assert "Chair asks for 64 now, not 61" in response.content.decode()
+    assert not ReqOrderStatus.objects.exists()
+
+
+def test_a_row_with_the_longest_size_can_be_ticked(venue, organizer):
+    # Compared without case, "ß" is "ss": the row's kind is longer than what was typed.
+    size = "ß" * 300
+    ReqLine.objects.create(
+        node=venue.node("Soccer"), item=_chairs(venue).item, quantity=3, specification=size
+    )
+    row = next(row for row in order_rows(venue.reload()) if row.specification == size)
+
+    _tick(organizer, venue, row)
+
+    assert ReqOrderStatus.objects.get().acquired_total == 3
 
 
 def test_a_tick_someone_else_changed_meanwhile_is_not_overwritten(venue, organizer):

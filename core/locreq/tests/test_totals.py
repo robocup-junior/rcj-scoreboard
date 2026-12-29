@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.locreq import order, page
+from core.locreq import order, page, snapshots
 from core.locreq.models import ReqLine, ReqNode, ReqOrderStatus, ReqSnapshot, ReqTeamEstimate
 from core.locreq.text import amount, counting, plain
 
@@ -277,8 +277,20 @@ def test_loading_keeps_a_copy_of_every_list_with_its_totals(venue):
         (2, "not needed"),
         (3, "5"),
     ]
-    assert lamp["below"] == [{"name": "Finals", "adds": "1"}]
+    assert lamp["below"] == [{"name": "Finals", "adds": "1", "singles": []}]
     assert copies["Soccer"].data["areas"][0]["size"] == "2.43 m x 1.82 m"
+
+
+def test_a_copy_keeps_a_single_area_of_the_same_areas_built_another_way(venue):
+    chair = venue.line(ROOT, "Chair", part=False)
+    venue.differ("Finals", chair, 3, field_no=1)  # the finals set-up has no number of its own
+
+    arena = snapshots.content(venue.tree, venue.node("Line"))["areas"][0]
+
+    received = next(row for row in arena["received"] if row["item"] == "Chair")
+    assert received["below"] == [
+        {"name": "Finals", "adds": "", "singles": [{"no": 1, "text": "3"}]}
+    ]
 
 
 def test_the_copy_holds_what_came_from_above(venue):

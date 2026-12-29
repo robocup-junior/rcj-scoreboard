@@ -9,6 +9,6 @@
     <input type="hidden" name="step" value="{{ step }}">
     <input type="hidden" name="token" value="{{ row.status|save_token }}">
     {% if at %}<button class="btn btn-sm" type="submit" name="done" value="0" aria-label="Undo {{ word|lower }}: {{ row.name }}">Undo</button>
-    {% else %}<button class="btn btn-sm" type="submit" name="done" value="1" aria-label="{{ word }}: {{ row.name }}">{{ word }}</button>{% endif %}
+    {% else %}<input type="hidden" name="total" value="{{ row.total|stringformat:"s" }}"><button class="btn btn-sm" type="submit" name="done" value="1" aria-label="{{ word }}: {{ row.name }}">{{ word }}</button>{% endif %}
   </form>
 {% endif %}

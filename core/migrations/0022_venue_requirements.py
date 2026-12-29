@@ -217,7 +217,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('unit', models.CharField(choices=[('pcs', 'pieces'), ('m', 'metres'), ('m2', 'square metres')], default='pcs', max_length=4)),
-                ('kind', models.CharField(blank=True, help_text='The size or kind of the row, as rows are told apart (core.locreq.order.kind).', max_length=300)),
+                ('kind', models.CharField(blank=True, help_text='The size or kind of the row, as rows are told apart (core.locreq.order.kind).', max_length=900)),
                 ('acquired_at', models.DateTimeField(blank=True, null=True)),
                 ('acquired_total', models.DecimalField(blank=True, decimal_places=2, max_digits=40, null=True)),
                 ('set_up_at', models.DateTimeField(blank=True, null=True)),

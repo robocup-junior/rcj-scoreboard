@@ -22,14 +22,18 @@ def _singles(line: ReqLine, singles: list[ReqDifference]) -> list[dict]:
 
 
 def _below(tree: Tree, line: ReqLine, area: ReqNode) -> list[dict]:
-    """What the same areas built another way add to ``line``: "Finals adds 1"."""
+    """What the same areas built another way add to ``line``: "Finals adds 1", and the single
+    areas of them that differ. ``adds`` is empty where only single areas add something."""
     if not area.is_area or line.parent_id:
         return []
-    return [
-        {"name": variant.name, "adds": amount(quantity, line.unit)}
-        for variant in tree.variants(area)
-        if (quantity := tree.variant_quantity(line, variant)) is not None
-    ]
+    found = []
+    for variant in tree.variants(area):
+        quantity = tree.variant_quantity(line, variant)
+        singles = _singles(line, tree.singles(line, variant))
+        if quantity is not None or singles:
+            adds = "" if quantity is None else amount(quantity, line.unit)
+            found.append({"name": variant.name, "adds": adds, "singles": singles})
+    return found
 
 
 def _line(tree: Tree, line: ReqLine) -> dict:

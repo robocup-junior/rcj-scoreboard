@@ -51,6 +51,11 @@ class OrderRow:
             name = f"{self.node.short_name or self.node.name} {name[:1].lower()}{name[1:]}"
         return name + _UNIT_NOTE.get(self.unit, "")
 
+    @property
+    def title(self) -> str:
+        """The row as a message names it: with its size or kind."""
+        return f"{self.name} ({self.specification})" if self.specification else self.name
+
     def ticked_for(self, step: str) -> Decimal | None:
         """The total the row had when ``step`` was ticked; None when it is not ticked."""
         return getattr(self.status, f"{step}_total", None) if self.status else None

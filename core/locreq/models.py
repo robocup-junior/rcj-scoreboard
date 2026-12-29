@@ -403,8 +403,9 @@ class ReqOrderStatus(models.Model):
 
     item = models.ForeignKey(ReqItem, on_delete=models.CASCADE, related_name="order_statuses")
     unit = models.CharField(max_length=4, choices=ReqLine.Unit.choices, default=ReqLine.Unit.PIECES)
+    # Three times a specification: comparing without case can make a letter three letters.
     kind = models.CharField(
-        max_length=300,
+        max_length=900,
         blank=True,
         help_text="The size or kind of the row, as rows are told apart (core.locreq.order.kind).",
     )
