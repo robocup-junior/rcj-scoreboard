@@ -14,7 +14,7 @@ from django.db import connection
 from django.urls import reverse
 
 from core.activity.audit import REDACTED
-from core.forms.application_rules import ApplicationRulesForm
+from core.forms.application_settings import ApplicationRulesForm
 from core.mail.models import OutboundEmail
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
