@@ -174,9 +174,11 @@ def _tshirt(tournament, user, person) -> State:
         return State(TODO, _("You choose your size on the volunteer form."), form)
     if person.tshirt_size:
         return State(DONE, _("Size %(size)s.") % {"size": person.get_tshirt_size_display()})
-    # The form closes with the requests, except for referees (VolunteerFormView).
-    if not tournament.accepts_volunteer_requests and not (
-        person.status == Person.Status.APPROVED and tournament.referees.filter(person=person)
+    # The form closes with the requests, except for referees; there is none beside the slot
+    # manager (VolunteerFormView).
+    if tournament.uses_slot_manager or not (
+        tournament.accepts_volunteer_requests
+        or (person.status == Person.Status.APPROVED and tournament.referees.filter(person=person))
     ):
         return State(MISSING, _("The form is closed. Tell the organizers your size."))
     return State(TODO, _("Choose your size on the volunteer form."), form)
