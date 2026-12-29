@@ -185,6 +185,11 @@ class Migration(migrations.Migration):
             name='asks_dietary',
             field=models.BooleanField(db_default=False, default=False, help_text='On: the volunteer form asks for them. Only the organizers and those who manage the volunteers see them; the caterer gets counts of the dietary requirements without names.', verbose_name='Ask for dietary requirements and other limitations'),
         ),
+        migrations.AlterField(
+            model_name='applicationdecision',
+            name='action',
+            field=models.CharField(choices=[('approve', 'Approved'), ('confirm', 'Confirmed'), ('peer_approve', 'Approved by a volunteer'), ('veto', 'Vetoed'), ('lift_veto', 'Veto lifted'), ('hold_expired', 'Hold expired'), ('changed', 'Changed by the volunteer, the hold ended')], max_length=12),
+        ),
         migrations.RunPython(to_person, to_request),
         migrations.RemoveField(model_name="accommodationrequest", name="arrival_at"),
         migrations.RemoveField(model_name="accommodationrequest", name="departure_at"),

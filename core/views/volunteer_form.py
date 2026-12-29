@@ -42,7 +42,13 @@ from core.people.applications import (
     wish_role,
     wished_roles,
 )
-from core.people.approval import Rejected, accept_sports, decision_toast_text, make_referee
+from core.people.approval import (
+    Rejected,
+    accept_sports,
+    decision_toast_text,
+    end_changed_hold,
+    make_referee,
+)
 from core.people.availability import day_picks
 from core.people.checklist import DONE, checklist
 from core.people.consent import earlier_answers, record_answers
@@ -389,7 +395,13 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 person = self._record(form)
                 delete_draft(tournament, user)
                 if changing:
-                    record_change(person, before)
+                    if record_change(person, before) and end_changed_hold(person):
+                        notify_hosts(
+                            tournament,
+                            f"{person.full_name} changed their application to "  # not translated
+                            f"{tournament.name} during the hold. It waits for a new decision.",
+                            exclude=user,
+                        )
                 elif person.status in WAITING:
                     notify_hosts(
                         tournament,

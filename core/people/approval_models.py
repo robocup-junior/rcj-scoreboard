@@ -32,6 +32,7 @@ class ApplicationDecision(models.Model):
         VETO = "veto", "Vetoed"
         LIFT_VETO = "lift_veto", "Veto lifted"
         HOLD_EXPIRED = "hold_expired", "Hold expired"
+        CHANGED = "changed", "Changed by the volunteer, the hold ended"
 
     class NoticeState(models.TextChoices):
         PENDING = "pending", "Pending"
