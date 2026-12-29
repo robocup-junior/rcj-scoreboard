@@ -66,7 +66,7 @@
       <button type="submit" class="btn" formmethod="get" formaction="{{ page_url }}"
               form="action-confirm-form" id="update-preview">Update preview</button>
       <a class="btn btn-outline-secondary" href="{{ page_url }}">Reset pairings</a>
-      <span id="fixture-preview-status" class="form-actions-help" role="status" aria-live="polite"></span>
+      <span id="fixture-preview-status" class="form-actions-help seat-status" role="status" aria-live="polite"></span>
     </div>
     {% if preview.proposal.fills_count %}
       <p class="muted">

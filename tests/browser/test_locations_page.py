@@ -1,10 +1,27 @@
 """The Fields & rooms page (#553): a column header opens the location's edit card below the grid,
 and a rename saved there shows in the header."""
 
+import pytest
 from playwright.sync_api import expect
 
 from core.models import Field, League
 from core.tests.factories import FieldFactory, LeagueFactory
+
+
+@pytest.mark.console_errors_ok("the refused save answers 400")
+def test_after_a_refused_add_the_line_says_nothing_was_added(host_page, smoke):
+    page = host_page
+    FieldFactory(tournament=smoke.tournament, name="Arena 1", short_name="A1")
+    page.goto(f"/t/{smoke.tournament.slug}/fields/add/?sport=soccer")
+    preview = page.locator("[data-loc-preview]")
+    page.locator("[data-loc-names]").fill("Arena 1")
+    expect(preview).to_have_text("Creates Arena 1.")
+    page.locator("[data-loc-save]").click()
+    expect(page.locator("[data-loc-error]")).to_be_visible()
+    expect(preview).to_have_text("Nothing was added: see the message above.")
+    # Until something is changed.
+    page.locator("[data-loc-names]").fill("Annex 4")
+    expect(preview).to_have_text("Creates Annex 4.")
 
 
 def test_the_fields_page_edit_card_the_sports_entry_and_the_add_page(host_page, smoke):

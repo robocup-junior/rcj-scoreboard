@@ -81,6 +81,12 @@
     return Array.from({ length: n }, (_, i) => prefix + ' ' + (start + i));
   }
 
+  /* A refused save shows the page again with what was typed: nothing was added, so the line does
+     not say "Creates" until something is changed. */
+  let refused = !!form.querySelector('[data-loc-error]');
+  form.addEventListener('input', () => { refused = false; }, true); // before the fields' own
+  form.addEventListener('change', () => { refused = false; }, true);
+
   function preview() {
     const list = names();
     const group = groupValue();
@@ -92,7 +98,8 @@
       return;
     }
     const shown = list.length > 6 ? list.slice(0, 5).concat(['…', list[list.length - 1]]) : list;
-    el.preview.textContent = 'Creates ' + shown.join(', ') + '.';
+    el.preview.textContent = refused ? 'Nothing was added: see the message above.'
+      : 'Creates ' + shown.join(', ') + '.';
     if (!cal()) return;
     const typed = TYPED.includes(group);
     const typeLine = typed ? typeText() : '';

@@ -27,6 +27,24 @@ def derive_short_name(name: str) -> str:
     return f"{initial.upper()}{digits}"[:20] or digits[:20]
 
 
+def full_name_short_name(tournament, name: str) -> str:
+    """The short name of a location named in full. A name that fits is its own short name. A
+    longer one is cut, and a number that the cut would lose stays at the end ("Hall B Entry
+    League Field 12" -> "Hall B Entry Leag 12"): a soccer field's short name must hold one. When
+    another location has that short name, a count goes before the number ("… (2) 12")."""
+    limit = Field._meta.get_field("short_name").max_length
+    numbers = list(re.finditer(r"\d+", name))
+    if not numbers or numbers[-1].end() <= limit or len(numbers[-1].group()) > limit // 2:
+        return Field.free_short_name(tournament.pk, name)
+    number = numbers[-1].group()
+    taken = set(tournament.fields.values_list("short_name", flat=True))
+    tail, n = f" {number}", 1
+    while (short := name[: limit - len(tail)].rstrip() + tail) in taken:
+        n += 1
+        tail = f" ({n}) {number}"
+    return short
+
+
 def numbered_names(tournament, prefix: str, count: int) -> list[str]:
     """``count`` names "<prefix> N", numbered on from the highest number in use (in any case:
     names differ by more than case), so a re-run never repeats a name. The Add fields page's
@@ -70,7 +88,7 @@ def add_fields(
                 twice.append(name)
                 continue
             seen.add(name.casefold())
-        short = Field.free_short_name(tournament.pk, name) if exact else derive_short_name(name)
+        short = full_name_short_name(tournament, name) if exact else derive_short_name(name)
         try:
             _check(name, short, group)
         except NamesError as exc:
@@ -88,7 +106,7 @@ def add_fields(
         )
         if stored is not None:
             if not exact:
-                raise NamesError(f"{stored!r} is already in use; pick another name start.")
+                raise NamesError(f"“{stored}” is already in use; pick another name start.")
             taken.append(stored)
             continue
         field = Field.objects.create(
@@ -112,7 +130,7 @@ def add_fields(
             else f"These names are in the list twice: {quoted(twice)}."
         )
     if len(taken) == 1:
-        errors.append(f"{taken[0]!r} is already in use; pick another name.")
+        errors.append(f"“{taken[0]}” is already in use; pick another name.")
     elif taken:
         errors.append(f"These names are already used here: {quoted(taken)}.")
     if errors or invalid:
@@ -137,5 +155,9 @@ def _check(name: str, short_name: str, group) -> None:
         probe.clean_fields(exclude=["tournament"])
         probe.clean()  # the soccer digit rule
     except ValidationError as exc:
-        text = "; ".join(m for msgs in exc.message_dict.values() for m in msgs)
-        raise NamesError(f"{name!r}: {text}") from exc
+        # The short name is made from the name: when the name is refused, that says it all.
+        found = exc.message_dict
+        text = " ".join(
+            m for msgs in ([found["name"]] if "name" in found else found.values()) for m in msgs
+        )
+        raise NamesError(f"“{name}”: {text}") from exc
