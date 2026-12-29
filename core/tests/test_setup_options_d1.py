@@ -6,7 +6,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.forms.league import LeagueForm
 from core.forms.tournament import TournamentCreateForm
 from core.tests.factories import LeagueFactory, UserFactory

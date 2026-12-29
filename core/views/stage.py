@@ -14,15 +14,14 @@ from django.views import View
 from django.views.generic.edit import UpdateView
 
 from core.activity.audit import created_changes, log_bulk
-from core.archive import TournamentArchived, lock_tournament
-from core.archive_views import TournamentLockedPostMixin
+from core.archive import lock_tournament
 from core.forms.stage import StageForm
 from core.mixins import (
     CapabilityRequiredMixin,
     LeagueScopedMixin,
     SoccerStageMixin,
     StageScopedMixin,
-    archived_response,
+    TournamentLockedPostMixin,
 )
 from core.models import League, Stage, StageEntry
 from core.roles import Cap
@@ -239,10 +238,7 @@ class StageApplySuggestionView(
     def post(self, request, *args, **kwargs):
         with transaction.atomic():
             # Serialises with stage create / reorder, which lock the league too.
-            try:
-                lock_tournament(self.tournament.pk)
-            except TournamentArchived as exc:
-                return archived_response(request, exc.tournament)
+            lock_tournament(self.tournament.pk)
             League.objects.select_for_update().filter(pk=self.league.pk).get()
             if self.league.stages.exists():
                 messages.error(

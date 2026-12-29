@@ -27,7 +27,6 @@ The source stores no usage stats for a short link at all.
 
 import segno
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.core.validators import validate_slug
 from django.db import models, transaction
@@ -38,7 +37,7 @@ from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, ListView, UpdateView, View
 
 from core.concurrency import ModelForm
-from core.mixins import SiteAdminDenied
+from core.mixins import SiteAdminRequiredMixin
 from core.web.crud import FailedSaveStatusMixin
 
 
@@ -96,31 +95,8 @@ class ShortLinkForm(ModelForm):
         fields = ["name", "code", "target_url"]
 
 
-class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
-    """Login + ``request.user.is_superuser``, the Django equivalent of
-    the source's ``ensureSuperApi``/``ensureAdmin`` gate (config/pass.js:
-    83-118). This is a site-wide tool with no tournament in scope, so
-    none of ``core.mixins``' tournament-scoped mixins
-    (``TournamentScopedMixin``/``CapabilityRequiredMixin``/...) apply, and
-    ``TournamentMembership.Role`` (HOST only) is irrelevant here.
-
-    MRO note: ``LoginRequiredMixin`` runs first (anonymous -> redirect
-    to login), then ``UserPassesTestMixin.test_func`` (authenticated
-    non-superuser -> ``PermissionDenied``/403) -- both inherit the same
-    ``AccessMixin.handle_no_permission`` dispatch-on-auth-state logic,
-    so this composition alone yields the anon-redirect / non-admin-403
-    split without any custom dispatch override.
-    """
-
+class _ShortLinkAdminMixin(SiteAdminRequiredMixin):
     denied_message = "Only site admins can manage short links."
-
-    def test_func(self):
-        return self.request.user.is_superuser
-
-    def handle_no_permission(self):
-        if self.request.user.is_authenticated:
-            raise SiteAdminDenied(self.denied_message)
-        return super().handle_no_permission()
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +104,7 @@ class SiteAdminRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 # ---------------------------------------------------------------------------
 
 
-class ShortLinkListView(SiteAdminRequiredMixin, ListView):
+class ShortLinkListView(_ShortLinkAdminMixin, ListView):
     template_name = "shorturl/list.html"
     context_object_name = "links"
     queryset = ShortLink.objects.select_related("created_by")
@@ -142,7 +118,7 @@ class ShortLinkListView(SiteAdminRequiredMixin, ListView):
         return context
 
 
-class ShortLinkQrView(SiteAdminRequiredMixin, View):
+class ShortLinkQrView(_ShortLinkAdminMixin, View):
     """``GET /shortlinks/<pk>/qr.<png|svg>`` -- the link's QR code as a download, drawn like the
     join links' (segno, error level M, 4-module border, white background)."""
 
@@ -164,7 +140,7 @@ class ShortLinkQrView(SiteAdminRequiredMixin, View):
         return response
 
 
-class _ShortLinkFormMixin(SiteAdminRequiredMixin, FailedSaveStatusMixin, SuccessMessageMixin):
+class _ShortLinkFormMixin(_ShortLinkAdminMixin, FailedSaveStatusMixin, SuccessMessageMixin):
     form_class = ShortLinkForm
     template_name = "shorturl/form.html"
     context_object_name = "short_link"
@@ -190,7 +166,7 @@ class ShortLinkEditView(_ShortLinkFormMixin, UpdateView):
         return super().post(request, *args, **kwargs)
 
 
-class ShortLinkDeleteView(SiteAdminRequiredMixin, View):
+class ShortLinkDeleteView(_ShortLinkAdminMixin, View):
     """POST-only one-click delete (mirrors ``MailTemplateDeleteView``'s
     action-button shape)."""
 

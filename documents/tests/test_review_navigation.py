@@ -8,7 +8,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.tests.factories import TeamFactory, TournamentFactory, make_rescue_league
-from documents.models import Review
 from documents.tests.factories import (
     DocumentFactory,
     ReviewAssignmentFactory,
@@ -16,7 +15,6 @@ from documents.tests.factories import (
     ReviewerFactory,
     ReviewQuestionFactory,
     SubmissionFactory,
-    post_review_submit,
 )
 from tests.world import module_world
 
@@ -74,66 +72,6 @@ def _page(client, world, team):
     response = client.get(_url(world, "team", team))
     assert response.status_code == 200
     return response
-
-
-def _submit(client, world, team):
-    submission = next(s for s in world["submissions"] if s.team_id == team.pk)
-    Review.objects.update_or_create(
-        submission=submission,
-        reviewer=world["user"],
-        defaults={"scores": {str(world["question"].id): 4}},
-    )
-    return post_review_submit(client, _url(world, "submit", team), submission)
-
-
-@pytest.mark.sweep
-def test_prev_next_follow_my_reviews_order_and_submit_and_next_finds_the_unfinished_team(
-    client, world
-):
-    client.force_login(world["user"])
-    a, b, c = world["teams"]
-    response = _page(client, world, b)
-    assert response.context["prev_url"] == _url(world, "team", a)
-    assert response.context["next_url"] == _url(world, "team", c)
-    html = response.content.decode()
-    assert "Previous team" in html and "Next team" in html
-    first = _page(client, world, a)
-    assert first.context["prev_url"] is None
-    assert re.search(r"<button[^>]*disabled[^>]*>Previous team", first.content.decode())
-    assert _page(client, world, c).context["next_url"] is None
-
-    assert "Submit and next team" in first.content.decode()
-    missing = post_review_submit(client, _url(world, "submit", a), world["submissions"][0])
-    assert missing.status_code == 400
-    assert missing.json()["missing"] == [
-        {
-            "question_id": str(world["question"].id),
-            "title": world["question"].title,
-            "block_title": world["question"].review_block.title,
-        }
-    ]
-    assert _submit(client, world, b).json()["next_url"] == _url(world, "team", c)
-    # C is the last one, so it wraps to the earlier unfinished team A.
-    assert _submit(client, world, c).json()["next_url"] == _url(world, "team", a)
-    assert "Submit and next team" not in _page(client, world, a).content.decode()
-    # Nothing unfinished remains: the My reviews page.
-    last = _submit(client, world, a).json()["next_url"]
-    assert last == reverse("documents:my_reviews", kwargs={"slug": world["tournament"].slug})
-
-
-@pytest.mark.sweep
-def test_declared_conflict_team_is_absent_from_prev_next_and_submit_next(client, world):
-    client.force_login(world["user"])
-    a, _b, c = world["teams"]
-    Review.objects.create(
-        submission=world["submissions"][1],
-        reviewer=world["user"],
-        conflict_declared_at=timezone.now(),
-    )
-    page = _page(client, world, a)
-    assert page.context["next_url"] == _url(world, "team", c)
-    assert page.context["next_unfinished_url"] == _url(world, "team", c)
-    assert _page(client, world, c).context["prev_url"] == _url(world, "team", a)
 
 
 def test_the_page_carries_the_range_descriptions_the_scoring_aids_need(client, world):

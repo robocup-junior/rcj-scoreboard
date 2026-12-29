@@ -139,7 +139,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             self.staff,
             leagues,
         )
-        loaded = (
+        loaded = list(
             matches.select_related("home_team", "away_team", "field", "stage__league")
             # Names only: the referee's notes, availability and conflicts stay private.
             .prefetch_related(

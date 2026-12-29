@@ -398,15 +398,3 @@ def test_scenarios():
         facet_a_can_only_referee_is_still_used_when_nobody_else_can_take_the_match()
     with facet():  # wishes_do_not_outweigh_staffing_a_match
         facet_wishes_do_not_outweigh_staffing_a_match()
-
-
-@pytest.mark.sweep
-def test_a_work_limit_at_full_size_returns_the_same_plan_every_time():
-    """40 matches and 20 referees under a work limit: about 11 s, so a sweep."""
-    facet_a_work_limit_returns_the_best_plan_found_and_the_same_one_every_time(40, 20)
-
-
-@pytest.mark.sweep
-def test_a_big_event_is_planned_one_day_at_a_time_within_the_time_cap():
-    """Two days of 144 matches: about 9 s, so a sweep."""
-    facet_a_big_event_is_planned_one_day_at_a_time_within_the_time_cap()

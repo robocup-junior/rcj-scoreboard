@@ -24,11 +24,10 @@ from django.views import View
 from django.views.generic import ListView
 from django.views.generic.edit import CreateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.forms.volunteer import VolunteerForm
 from core.ids import parse_pk
 from core.mail.volunteer_texts import address, notify_grant
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import (
     League,
     Person,
@@ -38,8 +37,6 @@ from core.models import (
 )
 from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import wishes_changed
-from core.people.assign_warnings import gained_warnings
-from core.people.grid import attach_role_summaries, grid_groups
 from core.people.models import in_discipline, in_leagues
 from core.people.onsite import onsite_delete_refusal
 from core.people.referee_loss import (
@@ -50,7 +47,10 @@ from core.people.referee_loss import (
 from core.people.role_tokens import (
     assign_roles,
     assigned_tokens,
+    attach_role_summaries,
     editable_options,
+    gained_warnings,
+    grid_groups,
     group_options,
     guarded_tokens,
     holding,

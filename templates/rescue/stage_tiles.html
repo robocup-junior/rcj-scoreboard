@@ -33,36 +33,6 @@
 
 {% card title="Tiles" count=rows|length flush=True %}
   <p class="card-intro">This stage's own tiles: editing one never changes the site library, another stage or another tournament, and a saved map keeps the tiles it holds. Tick tiles to label several at once.</p>
-  {% if rows %}
-  <div class="table-wrap">
-    <table class="table table-sm table-borderless align-middle" id="tile-designs" aria-label="This stage's tiles">
-      <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Labels</th><th></th></tr></thead>
-      <tbody>
-        {% for row in rows %}
-        {% with d=row.design %}
-        <tr data-design="{{ d.pk }}">
-          <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="Tick {{ d.name }}"></td>
-          <td style="width:5rem"><span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span></td>
-          <td>{{ d.name }}<span class="d-block muted">{% if not d.source %}{% if d.stage_id %}drawn on this stage{% endif %}{% elif d.edited %}from the site library, changed here{% else %}from the site library{% endif %}</span>{% if row.newer %}<span class="pill warn">newer in the site library</span>{% endif %}</td>
-          <td>{{ d.get_kind_display }}</td>
-          <td>{{ d.get_role_display }}</td>
-          <td>{% for name, count in row.links %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">none</span>{% endfor %}
-            {% if row.lost %}<span class="pill warn">relink: was {% for name, count in row.lost %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</td>
-          <td>{% for label in d.labels %}<span class="pill mute">{{ label }}</span> {% empty %}<span class="muted">none</span>{% endfor %}</td>
-          <td class="d-flex flex-wrap gap-2 align-items-center">
-            <a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">Edit</a>
-            <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="copy" aria-label="Copy {{ d.name }}">Copy</button></form>
-            {% if row.can_update %}<form method="post" class="d-inline" data-confirm="Replace {{ d.name }} with the site library's tile?{% if d.edited %} Your edits to it are lost.{% endif %}" data-confirm-label="Update the tile">{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="update" aria-label="Update {{ d.name }} from the site library">Update from library</button></form>{% endif %}
-            <form method="post" class="d-inline" data-confirm="Delete {{ d.name }}?" data-confirm-label="Delete the tile" data-confirm-danger>{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger" name="action" value="delete" aria-label="Delete {{ d.name }}">Delete</button></form>
-          </td>
-        </tr>
-        {% endwith %}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="tiles">Tick tiles to label or delete them.</p>
-  {% include "rescue/_tile_bulk_bar.html" with form_id="tiles-bulk" delete_note="Delete the ticked tiles? Saved maps keep their own copy of a deleted tile; Update from the site library brings a tile back." %}
-  {% else %}{% card_empty "No tile here matches the filter. Update from the site library copies the library's matching tiles." %}{% endif %}
+  {% include "rescue/_tile_table.html" with aria_label="This stage's tiles" stage_mode=True delete_note="Delete the ticked tiles? Saved maps keep their own copy of a deleted tile; Update from the site library brings a tile back." empty_text="No tile here matches the filter. Update from the site library copies the library's matching tiles." %}
 {% endcard %}
 {% endblock %}

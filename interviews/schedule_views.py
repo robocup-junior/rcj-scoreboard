@@ -13,9 +13,9 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import plan_calendar
 from core.calendar.hours import tournament_days
+from core.mixins import TournamentLockedPostMixin
 from core.models import Field
 from core.team_events.service import TeamEventError
 from core.web.widgets import PickList

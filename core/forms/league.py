@@ -10,7 +10,7 @@ from django.db import transaction
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from core.calendar.default_hours import DEFAULT_DAY_END, DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.fields import types as field_types
 from core.forms.tournament import _DAY_WINDOW_LABELS, _DAY_WINDOW_WIDGETS

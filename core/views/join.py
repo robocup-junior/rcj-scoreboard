@@ -28,7 +28,7 @@ from core.forms.qualification_fields import initial_values
 from core.forms.travel import TRAVEL_TIMES
 from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
-from core.mixins import CapabilityRequiredMixin, archived_response
+from core.mixins import CapabilityRequiredMixin
 from core.models import (
     JoinLink,
     PendingToast,
@@ -461,13 +461,10 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
-        try:
-            with transaction.atomic():
-                # Under the row lock, so an archive that committed since dispatch refuses.
-                self.tournament = lock_tournament(self.tournament.pk)
-                return self._apply(request)
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            # Under the row lock, so an archive that committed since dispatch refuses.
+            self.tournament = lock_tournament(self.tournament.pk)
+            return self._apply(request)
 
     def _back(self, request):
         # The Join links page and the setup wizard send ``next`` to come back to.
