@@ -87,14 +87,6 @@ services:
       REFEREE_APP_ANDROID_PACKAGE: "${REFEREE_APP_ANDROID_PACKAGE:-com.robocup.rcj_soccer}"
       REFEREE_APP_STORE_URL: "${REFEREE_APP_STORE_URL:-https://play.google.com/store/apps/details?id=com.robocup.rcj_soccer}"
       REFEREE_APP_DEEPLINK_SCHEME: "${REFEREE_APP_DEEPLINK_SCHEME:-rcjrefmate}"
-      FCM_PROJECT_ID: "${FCM_PROJECT_ID:-}"
-      FCM_SENDER_ID: "${FCM_SENDER_ID:-}"
-      FCM_ANDROID_API_KEY: "${FCM_ANDROID_API_KEY:-}"
-      FCM_ANDROID_APP_ID: "${FCM_ANDROID_APP_ID:-}"
-      FCM_IOS_API_KEY: "${FCM_IOS_API_KEY:-}"
-      FCM_IOS_APP_ID: "${FCM_IOS_APP_ID:-}"
-      FCM_IOS_BUNDLE_ID: "${FCM_IOS_BUNDLE_ID:-}"
-      FCM_SERVICE_ACCOUNT: "${FCM_SERVICE_ACCOUNT:-}"
     volumes:
       - media_data:/data/media
       - backup_data:/backups

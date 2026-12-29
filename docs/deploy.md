@@ -910,23 +910,28 @@ In addition to Django request counts and latencies, use these PromQL queries.
   can resend one message. Notification mail is tracked (sent, opened, link clicked) like
   composed mail, and the mail says so; see `docs/data-protection.md`.
 - **Push notifications of the RefMate app** (#746) use the same notifier, and each phone gets its
-  own row in the push log. They need a Firebase project; without one the app still signs in and
-  shows the calendar, and `/api/v1/app/session/` answers `"push": null`.
-  - *For the app* (public values, from the Firebase console → Project settings):
-    `FCM_PROJECT_ID` and `FCM_SENDER_ID` for both platforms, `FCM_ANDROID_API_KEY` and
-    `FCM_ANDROID_APP_ID` for Android, `FCM_IOS_API_KEY`, `FCM_IOS_APP_ID` and
-    `FCM_IOS_BUNDLE_ID` for iPhone. A platform with a value missing is left out, and its app
-    does not offer push. The iPhone also needs an APNs key uploaded in the Firebase console.
-  - *For sending* (secret): `FCM_SERVICE_ACCOUNT`, the key of a service account that may send
-    messages, as JSON on one line or as the path of its file. Its project must be the one
-    in `FCM_PROJECT_ID`. The `scheduler` service sends, and so does the web service on a Run
-    now, so both need the setting and the file. Without it a push is marked failed with "No push
-    service account is configured." and is not tried again.
+  own row in the push log. They need a Firebase project, which a site admin enters in Django admin
+  (`/admin/`) → Site settings → Push notifications of the RefMate app. Without one the app still
+  signs in and shows the calendar, and `/api/v1/app/session/` answers `"push": null`.
+  - *Firebase project:* create one in the Firebase console and add an Android app and an iOS app
+    with the package name and bundle ID of the RefMate build that people install
+    (`com.robocup.rcj_soccer` and `com.robocup.rcjScoreboard` for the one in the stores).
+  - *Values for the app* (public): from the Firebase console → Project settings. A kind of phone
+    has all of its values or none; one without values does not offer push.
+  - *Service account key* (secret): Project settings → Service accounts → Generate new private key.
+    Upload the file in Site settings and then delete it. The scoreboard checks that it belongs to
+    the same project, stores it encrypted and shows only its account and the start of its key ID.
+    Uploading another file replaces it. The encryption uses `DJANGO_SECRET_KEY`: after a change of
+    that key without `SECRET_KEY_FALLBACKS`, upload the file again.
+  - *iPhones* also need an APNs key (`.p8`) in the Firebase console → Project settings → Cloud
+    Messaging. It has to come from the Apple developer team that signs the app, so another
+    team's Firebase project can reach Android phones but not iPhones with the app from the App Store.
   - *Limit:* `PUSH_SEND_PER_MINUTE` (300). The switch for sending mail and the test mode above
     also hold for push. The server must reach `fcm.googleapis.com` and `oauth2.googleapis.com`.
-  - *Check it:* `python manage.py send_test_push referee@example.org` sends one test message to
-    each phone of that account on which notifications are on, and says for each whether the
-    push service accepted it. It sends in test mode too.
+  - *Check it:* "Send a test message to my phones" in Site settings sends one message to each phone
+    of your own account on which notifications are on, and says whether the push service accepted
+    it. `python manage.py send_test_push referee@example.org` does the same for another account.
+    Both send in test mode too.
 - **Archive reminders** use the same notifier. On day 30 after the tournament
   ends in its local time zone, a pass queues a reminder for each active host
   with email. It links to the archive confirmation page. Hosts decide whether

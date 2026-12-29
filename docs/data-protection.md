@@ -424,6 +424,8 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     Deactivating it signs them out. Archiving a tournament drops its waiting messages.
   - *Audit log:* signing a device in and out is logged with the platform and app version. The
     secret, the session and the push token are never written there or to the application logs.
+    A change of the push settings is logged too, for the service account key only its account and
+    the start of its key ID.
 
 ## Tournament downloads
 

@@ -178,7 +178,7 @@ audit_register_site(RegionAdmin)
 # A request exists before its tournament does (it is approved into one), so it is site-scoped.
 audit_register_site(OrganizerRequest)
 # Site admins change the site settings in Django admin; each change is a site entry.
-audit_register_site(SiteSettings)
+audit_register_site(SiteSettings, exclude_fields=["push_service_account"])
 
 # Bare imports so migration autodetection sees models living in feature modules.
 from core.app_api.models import AppDevice  # noqa: E402

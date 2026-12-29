@@ -12,13 +12,14 @@ import json
 import logging
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
 import urllib3
-from django.conf import settings
-from google.auth.exceptions import GoogleAuthError, RefreshError, TransportError
+from django.views.decorators.debug import sensitive_variables
+from google.auth.exceptions import RefreshError, TransportError
 from google.auth.transport.urllib3 import Request
 from google.oauth2 import service_account
+
+from core.notifications.push import config
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ class Outcome:
 
 
 class NotConfigured(Exception):
-    """No usable service account; the text says why and is safe to show."""
+    """No usable service account key; the text says why and is safe to show."""
 
 
 @lru_cache(maxsize=1)
@@ -53,26 +54,27 @@ def http_pool() -> urllib3.PoolManager:
 
 
 @lru_cache(maxsize=2)
-def _credentials(value: str):
-    """The service account in ``value``: its JSON, or the path of its file. Kept for the life of
-    the process, so the access token it holds is reused until it runs out."""
-    try:
-        text = value if value.lstrip().startswith("{") else Path(value).read_text()
-        info = json.loads(text)
-        found = service_account.Credentials.from_service_account_info(info, scopes=[SCOPE])
-        if not found.project_id:
-            raise ValueError
-    except OSError, ValueError, TypeError, AttributeError, GoogleAuthError:
-        # The cause can quote the key, so it is not chained.
-        raise NotConfigured("The push service account setting cannot be read.") from None
-    return found
+@sensitive_variables()
+def _credentials(stored: str):
+    """The service account whose encrypted key is ``stored``. Kept for the life of the process, so
+    the access token it holds is reused until it runs out."""
+    info = json.loads(config.unseal(stored))
+    return service_account.Credentials.from_service_account_info(info, scopes=[SCOPE])
 
 
 def configured_sender() -> Sender:
-    value = settings.FCM_SERVICE_ACCOUNT.strip()
-    if not value:
-        raise NotConfigured("No push service account is configured.")
-    credentials = _credentials(value)
+    from core.models import SiteSettings
+
+    stored = SiteSettings.load().push_service_account
+    if not stored:
+        raise NotConfigured("No push service account key is set in Site settings.")
+    try:
+        credentials = _credentials(stored)
+    except config.Unreadable:
+        raise NotConfigured(
+            "The push service account key was saved with another SECRET_KEY. Enter it again in "
+            "Site settings."
+        ) from None
     return Sender(http_pool(), credentials, credentials.project_id)
 
 

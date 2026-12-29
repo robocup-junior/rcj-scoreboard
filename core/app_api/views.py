@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from functools import wraps
 
-from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
@@ -23,6 +22,8 @@ from django_ratelimit.core import is_ratelimited
 from core.app_api import devices
 from core.app_api.calendar import calendar_items
 from core.app_api.models import PUSH_TOKEN_MAX, AppDevice
+from core.models import SiteSettings
+from core.notifications.push.config import client_config
 
 REGISTER_RATE = "20/h"  # of one person: the app signs in a few times a day at most
 _BEARER = "Bearer "
@@ -60,16 +61,6 @@ def device_view(view):
     return wrapped
 
 
-def push_config() -> dict | None:
-    """The public Firebase settings of each platform that has all of them."""
-    found = {
-        platform: config
-        for platform, config in settings.FCM_CLIENT_CONFIG.items()
-        if all(config.values())
-    }
-    return found or None
-
-
 def _user_key(user) -> str:
     """The same for a person at every sign-in, and no use for anything else."""
     return salted_hmac("core.app_api.user_key", str(user.pk), algorithm="sha256").hexdigest()[:32]
@@ -84,7 +75,7 @@ def session(request):
             "signed_in": signed_in,
             "user_key": _user_key(request.user) if signed_in else None,
             "csrf_token": get_token(request),
-            "push": push_config(),
+            "push": client_config(SiteSettings.load()),
         }
     )
 

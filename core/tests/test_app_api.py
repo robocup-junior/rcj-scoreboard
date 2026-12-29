@@ -9,7 +9,7 @@ from django.test import Client
 from django.utils import timezone
 
 from core.app_api import devices
-from core.models import AppDevice, PushDelivery, TeamEvent
+from core.models import AppDevice, PushDelivery, SiteSettings, TeamEvent
 from core.tests.factories import PersonFactory, StageFactory
 from core.tests.notification_planner_helpers import raw
 from rescue.models import RescueRun
@@ -48,21 +48,26 @@ def the_device(secret):
     return AppDevice.objects.get(token_hash=devices._hash(secret))
 
 
-def test_the_session_says_who_is_signed_in_and_lists_complete_platforms_only(
-    client, user, settings
-):
-    shared = {"project_id": "p", "sender_id": "1"}
-    settings.FCM_CLIENT_CONFIG = {
-        "android": {"api_key": "k", "app_id": "a", **shared},
-        "ios": {"api_key": "k", "app_id": "i", **shared, "bundle_id": ""},
-    }
+def test_the_session_says_who_is_signed_in_and_lists_complete_platforms_only(client, user):
+    site = SiteSettings(
+        push_project_id="p",
+        push_sender_id="1",
+        push_android_api_key="k",
+        push_android_app_id="a",
+        push_ios_api_key="k",
+        push_ios_app_id="i",
+    )
+    site.save()
     response = client.get(f"{API}session/")
     body = response.json()
     assert "no-store" in response["Cache-Control"]
     assert (body["signed_in"], body["user_key"]) == (False, None) and body["csrf_token"]
-    assert body["push"] == {"android": {"api_key": "k", "app_id": "a", **shared}}
+    assert body["push"] == {
+        "android": {"api_key": "k", "app_id": "a", "project_id": "p", "sender_id": "1"}
+    }
 
-    settings.FCM_CLIENT_CONFIG = {"android": {"api_key": "", "app_id": "a", **shared}}
+    site.push_android_api_key = ""
+    site.save()
     keys = set()
     for _ in range(2):
         again = Client()

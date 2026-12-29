@@ -177,19 +177,12 @@ def test_a_phone_that_fails_does_not_hold_back_or_repeat_the_other(
     assert phones[0].push_token == ("one" if token_kept else None)
 
 
-def test_without_a_service_account_rows_end_with_the_reason(world, phones, settings, tmp_path):
+def test_without_a_service_account_rows_end_with_the_reason(world, phones):
     queue_reminder(world)
-    settings.FCM_SERVICE_ACCOUNT = ""
     drain_push(at(13, 31))
     assert {(r.status, r.reason) for r in rows()} == {
-        ("error", "No push service account is configured.")
+        ("error", "No push service account key is set in Site settings.")
     }
-    bad = tmp_path / "key.json"
-    bad.write_text('{"private_key": "topsecret"}')
-    for value in (str(bad), bad.read_text(), str(tmp_path / "missing")):
-        settings.FCM_SERVICE_ACCOUNT = value
-        with pytest.raises(fcm.NotConfigured, match=r"setting cannot be read\.$"):
-            fcm.configured_sender()
 
 
 def test_a_pass_sends_push_and_a_retry_ends_after_the_last_attempt(

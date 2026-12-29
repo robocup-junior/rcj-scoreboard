@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.14.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -937,6 +937,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "bleach" },
+    { name = "cryptography" },
     { name = "django" },
     { name = "django-auditlog" },
     { name = "django-countries" },
@@ -986,6 +987,7 @@ dev = [
 requires-dist = [
     { name = "bleach", specifier = ">=6.4.0" },
     { name = "boto3", marker = "extra == 'backups'", specifier = ">=1.40,<2" },
+    { name = "cryptography", specifier = ">=46" },
     { name = "django", specifier = "~=6.0" },
     { name = "django-auditlog", specifier = ">=3.4.1,<4" },
     { name = "django-countries", specifier = "~=8.2" },
