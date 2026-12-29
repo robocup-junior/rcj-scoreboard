@@ -8,11 +8,12 @@
 
 ### Changed
 - **Leagues** The catalogue offers Soccer SuperTeam Vision and Soccer SuperTeam Infrared in place of one Soccer SuperTeam.
-- **Fixtures** In the pairings preview, a ⇄ button swaps home and away of a match, and you can drag one team onto another to swap them.
+- **Fixtures** In the pairings preview, you can drag one team onto another to swap them. Where each match is paired on its own (Swiss rounds, brackets), a ⇄ button swaps home and away of a match.
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
 
 ### Fixed
 - **Fixtures** After teams are swapped in the pairings preview, screen readers name the team now shown.
+- **Fixtures** Swapping two teams in a round-robin pairings preview now shows the swap in all their matches, and Generate saves the pairings as shown.
 
 ## 2026-12-28
 

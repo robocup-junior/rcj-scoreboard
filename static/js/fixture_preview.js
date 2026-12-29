@@ -1,5 +1,8 @@
 // Fixture preview (#375): tap a team, then tap another (or drag one onto the other), to
 // swap them between pairings. A row's ⇄ button turns its pair around.
+// A seat is submitted once per name. In a round robin a seat sits on every row its team plays,
+// so a swap sets all selects of both seats: the page then shows what Generate saves. Turning
+// one pair alone cannot be submitted there, so those rows get no ⇄ button.
 // The seat <select>s stay the source of truth (they are what the forms submit), so the
 // page works without this script; here each select is hidden behind a button. Changing the
 // bench or bring-in lists changes the structure, so those re-render the preview from the
@@ -13,6 +16,7 @@
   var update = document.getElementById("update-preview");
   var selected = null;
   var dragged = null;
+  var chips = [];
 
   function announce(text) {
     if (status) status.textContent = text;
@@ -53,15 +57,26 @@
     swap(selected, chip);
   }
 
+  function seat(name, value) {
+    chips.forEach(function (chip) {
+      if (chip._select.name !== name) return;
+      chip._select.value = value;
+      refresh(chip);
+    });
+  }
+
   function swap(chipA, chipB) {
     var a = chipA._select;
     var b = chipB._select;
+    if (a.name === b.name) {
+      clear();
+      announce("That is the same team. Selection cleared.");
+      return;
+    }
     var first = a.value;
-    a.value = b.value;
-    b.value = first;
+    seat(a.name, b.value);
+    seat(b.name, first);
     var names = label(a) + " and " + label(b);
-    refresh(chipA);
-    refresh(chipB);
     clear();
     announce("Swapped " + names + ". Generate to confirm, or Update preview to re-check warnings.");
   }
@@ -93,9 +108,15 @@
     });
   }
 
+  function seatRows(chip) {
+    return chips.filter(function (other) {
+      return other._select.name === chip._select.name;
+    }).length;
+  }
+
   function addTurnButton(row) {
     var chips = row.querySelectorAll(".seat-chip");
-    if (chips.length !== 2) return;
+    if (chips.length !== 2 || seatRows(chips[0]) > 1 || seatRows(chips[1]) > 1) return false;
     var code = row.cells[0].textContent.trim();
     var button = document.createElement("button");
     button.type = "button";
@@ -111,6 +132,7 @@
       );
     });
     chips[1].parentNode.appendChild(button);
+    return true;
   }
 
   root.querySelectorAll("select.seat-select").forEach(function (select) {
@@ -126,8 +148,11 @@
     addDrag(chip);
     select.hidden = true;
     select.parentNode.insertBefore(chip, select);
+    chips.push(chip);
   });
-  root.querySelectorAll("tbody tr").forEach(addTurnButton);
+  var turns = Array.prototype.filter.call(root.querySelectorAll("tbody tr"), addTurnButton);
+  var turnHelp = root.querySelector("[data-turn-help]");
+  if (turnHelp && !turns.length) turnHelp.hidden = true;
 
   // Changing the bench or the bring-in list reloads the preview from the server. Keep the
   // reader where they were: remember the scroll position and the control that had focus, and
