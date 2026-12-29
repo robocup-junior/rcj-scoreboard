@@ -12,6 +12,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
+from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Field
 from core.roles import Cap
@@ -102,7 +103,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             )
         match = get_object_or_404(
             Match.objects.select_related("stage__league__tournament__schedule_template"),
-            pk=request.POST.get("match") or 0,
+            pk=parse_pk(request.POST.get("match")) or 0,
             stage=self.stage,
         )
         version = parse_version(request.POST)
@@ -111,7 +112,9 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         except ValueError:
             start = None
         pitch = Field.objects.filter(
-            pk=request.POST.get("field") or 0, tournament=self.tournament, group=Field.Group.SOCCER
+            pk=parse_pk(request.POST.get("field")) or 0,
+            tournament=self.tournament,
+            group=Field.Group.SOCCER,
         ).first()
         if version is None or start is None or start.tzinfo is None or pitch is None:
             return self.render_page(errors=["Reload this page before trying again."], status=400)

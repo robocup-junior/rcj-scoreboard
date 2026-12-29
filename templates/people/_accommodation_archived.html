@@ -1,0 +1,21 @@
+{# The accommodation section of an archived tournament: the stay, the journey and the proof that are kept, to read only. Needs bed, pill, confirmed, asked and files (core.views.volunteer_page.bed_context) and tournament. #}
+{% load i18n tz ui %}
+{% card title=_("Accommodation") id="accommodation" %}
+  {% if pill %}{% card_pills %}<span class="pill {{ pill.0 }}">{{ pill.1 }}</span>{% endcard_pills %}{% endif %}
+  {% if bed.decision_note %}<p class="small mb-2">{% blocktranslate with note=bed.decision_note %}Note from the organizers: {{ note }}{% endblocktranslate %}</p>{% endif %}
+  {% if confirmed %}<p class="small mb-2">{% blocktranslate %}Confirmed: {{ confirmed }}. You asked for {{ asked }}.{% endblocktranslate %}</p>{% endif %}
+  {% timezone tournament.timezone %}
+  <dl class="kv mb-0">
+    <dt>{% translate "Nights" %}</dt>
+    <dd>{{ confirmed|default:asked }}</dd>
+    {% if bed.person.arrival_at %}<dt>{% translate "Arrival" %}</dt>
+    <dd>{{ bed.person.arrival_at|date:"SHORT_DATETIME_FORMAT" }} {{ bed.person.arrival_at|date:"T" }}</dd>{% endif %}
+    {% if bed.person.departure_at %}<dt>{% translate "Departure" %}</dt>
+    <dd>{{ bed.person.departure_at|date:"SHORT_DATETIME_FORMAT" }} {{ bed.person.departure_at|date:"T" }}</dd>{% endif %}
+    {% if bed.note %}<dt>{% translate "Note" context "volunteer application" %}</dt>
+    <dd class="desc">{{ bed.note|linebreaksbr }}</dd>{% endif %}
+    {% if files or bed.proof_link %}<dt>{% translate "Proof of travel" %}</dt>
+    <dd>{% for file in files %}<div><a href="{% url 'tournament:accommodation_file' slug=tournament.slug file_pk=file.pk %}?inline=1" target="_blank" rel="noopener">{{ file.original_name }}</a></div>{% endfor %}{% if bed.proof_link %}<div><a href="{{ bed.proof_link }}" target="_blank" rel="noopener">{{ bed.proof_link }}</a></div>{% endif %}</dd>{% endif %}
+  </dl>
+  {% endtimezone %}
+{% endcard %}

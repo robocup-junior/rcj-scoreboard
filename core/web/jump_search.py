@@ -10,22 +10,23 @@ import re
 from html import unescape
 from urllib.parse import urlencode, urlsplit
 
-from django.db.models import CharField, Q
+from django.db.models import CharField, Prefetch, Q
 from django.db.models.functions import Cast
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext, gettext_lazy
 
 from core.models import League, Team, TeamContact, UserPreference
 from core.models.hours import tournament_tz
-from core.notifications.planner import fmt_when
+from core.notifications.wording import fmt_when
 from core.people.applications import (
     HOST_OR_COMMITTEE,
     offered_roles,
     person_in_scope,
     scope_sports,
 )
-from core.people.models import Person
+from core.people.models import Person, RoleAssignment, share_leagues
 from core.people.onsite import _checkins_at, local_today, points_of_day
 from core.people.role_tokens import assigned_tokens, editable_options
 from core.people.seats import JUDGE
@@ -53,15 +54,23 @@ RECENT_KEY = "jump_recent"
 # Tabs with a saved filter and no sidebar link of their own: (label, view, the sidebar link
 # whose permission they sit under).
 _SAVED_TABS = {
-    STATUS_LIST: ("Documents status", "documents:submissions", "documents:hub"),
-    REVIEWERS_LIST: ("Documents reviewers", "documents:reviewers", "documents:hub"),
-    ANSWERS_LIST: ("Documents answers", "documents:answers", "documents:hub"),
-    TYPES_LIST: ("Document templates", "documents:tournament_types", "documents:hub"),
-    INTERVIEW_STATUS_LIST: ("Interview status", "interviews:status", "interviews:hub"),
-    ASSIGNMENTS_LIST: ("Interviewers", "interviews:assignments", "interviews:hub"),
-    TEMPLATES_LIST: ("Interview templates", "interviews:templates", "interviews:hub"),
-    CHECKLISTS_LIST: ("Inspection checklists", "inspection:checklists", "inspection:hub"),
-    INSPECTIONS_LIST: ("Inspections", "inspection:hub", "inspection:hub"),
+    STATUS_LIST: (gettext_lazy("Documents status"), "documents:submissions", "documents:hub"),
+    REVIEWERS_LIST: (gettext_lazy("Documents reviewers"), "documents:reviewers", "documents:hub"),
+    ANSWERS_LIST: (gettext_lazy("Documents answers"), "documents:answers", "documents:hub"),
+    TYPES_LIST: (gettext_lazy("Document templates"), "documents:tournament_types", "documents:hub"),
+    INTERVIEW_STATUS_LIST: (
+        gettext_lazy("Interview status"),
+        "interviews:status",
+        "interviews:hub",
+    ),
+    ASSIGNMENTS_LIST: (gettext_lazy("Interviewers"), "interviews:assignments", "interviews:hub"),
+    TEMPLATES_LIST: (gettext_lazy("Interview templates"), "interviews:templates", "interviews:hub"),
+    CHECKLISTS_LIST: (
+        gettext_lazy("Inspection checklists"),
+        "inspection:checklists",
+        "inspection:hub",
+    ),
+    INSPECTIONS_LIST: (gettext_lazy("Inspections"), "inspection:hub", "inspection:hub"),
 }
 
 
@@ -113,7 +122,8 @@ class Finder:
             "kind": "match",
             "pk": match.pk,
             "icon": "○",
-            "label": f"Match {number}",
+            "label": gettext("Match %(number)s") % {"number": number},
+            "number": number,
             "where": f"{match.code} · {sides} · {match.stage.league.abbrev} {match.stage.name}",
             "url": self.url("soccer:match_edit", number=number),
             "row": self.url("soccer:match_entry_row", ref=number),
@@ -125,7 +135,7 @@ class Finder:
             "kind": "run",
             "pk": run.pk,
             "icon": "△",
-            "label": f"Run {run.number}",
+            "label": gettext("Run %(number)s") % {"number": run.number},
             "where": f"{run.code}{team} · {run.stage.league.abbrev} {run.stage.name}",
             "url": judge_url(run),
         }
@@ -161,7 +171,7 @@ class Finder:
     def team_item(self, team, *, info=True):
         links = []
         if can_view_as_team(self.user, team, self.tournament):
-            links.append({"label": "Team portal", "url": portal_url(team)})
+            links.append({"label": gettext("Team portal"), "url": portal_url(team)})
         return {
             "kind": "team",
             "pk": team.pk,
@@ -188,9 +198,9 @@ class Finder:
         return [
             " · ".join(filter(None, [title, row.title, fmt_when(row.when, zone), row.venue]))
             for title, row in (
-                ("Last", done[-1] if done else None),
-                ("Now", current[0] if current else None),
-                ("Next", ahead[0] if ahead else None),
+                (gettext("Last"), done[-1] if done else None),
+                (gettext("Now"), current[0] if current else None),
+                (gettext("Next"), ahead[0] if ahead else None),
             )
             if row
         ]
@@ -205,13 +215,12 @@ class Finder:
         """People the caller can already open: the person's page (volunteers, organizers and
         the sport's committee), the referee's page (who sees All referees in the sidebar) and a
         team's contacts (``teams.pii.view`` in the league). Merged by e-mail and name: a
-        parent's address on a child's contact keeps the two apart."""
+        parent's address on a child's contact keeps the two apart. Up to ``LIMIT`` of each, so
+        that neither hides the other."""
         found: dict = {}
         self._add_persons(found, q)
         self._add_contacts(found, q)
-        return [entry for _, entry in sorted(found.items(), key=lambda kv: kv[1]["label"].lower())][
-            :LIMIT
-        ]
+        return sorted(found.values(), key=lambda entry: entry["label"].lower())
 
     def _add_persons(self, found, q):
         organizes = Cap.VOLUNTEERS_MANAGE in self.staff.caps()
@@ -225,35 +234,45 @@ class Finder:
         desk = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
         people = (
             Person.objects.filter(_words(q, "first_name", "last_name"), tournament=self.tournament)
-            .select_related("referee")
+            .select_related("referee", "join_link")
+            # All that person_in_scope reads, so a committee's search stays at a few queries
+            # however many matching people are outside its sports.
+            .prefetch_related(
+                "join_link__roles",
+                Prefetch("assignments", RoleAssignment.objects.select_related("role__league")),
+            )
             .order_by("last_name", "first_name", "pk")
         )
         if not organizes:
             people = people.filter(referee__isnull=False)
-        for person in people.iterator(chunk_size=50):
+        for person in share_leagues(people, self.tournament):
             if len(found) >= LIMIT:
                 return
             opens_page = organizes and person_in_scope(self.staff, person)
             referee = getattr(person, "referee", None) if referees or opens_page else None
             if not opens_page and referee is None:
                 continue
-            entry = self._entry(found, person.email, f"person:{person.pk}", person.full_name)
+            # Without their page, the address is not the caller's to see: merging by it would show it.
+            email = person.email if opens_page else ""
+            entry = self._entry(found, email, f"person:{person.pk}", person.full_name)
             if opens_page:
                 page = self.url("tournament:person_edit", pk=person.pk)
                 roles = ", ".join(self._role_labels(person))
                 entry["info"].append(" · ".join(filter(None, [person.get_status_display(), roles])))
-                entry["links"].append({"label": "Person page", "url": page})
+                entry["links"].append({"label": gettext("Person page"), "url": page})
             if referee is not None:
-                entry["info"].append("Referee")
+                entry["info"].append(
+                    gettext("Referee") if referee.active else gettext("Referee, not active")
+                )
                 entry["links"].append(
                     {
-                        "label": "Referee page",
+                        "label": gettext("Referee page"),
                         "url": self.url("tournament:referee_detail", pk=referee.pk),
                     }
                 )
                 entry["links"].append(
                     {
-                        "label": "Matches",
+                        "label": gettext("Matches"),
                         "url": self.url("tournament:referee_matches", pk=referee.pk),
                     }
                 )
@@ -284,18 +303,18 @@ class Finder:
             return
         query = urlencode({"view": "onsite", "person": person.pk, "once": 1})
         entry["links"].append(
-            {"label": "On site", "url": f"{self.url('tournament:people')}?{query}"}
+            {"label": gettext("On site"), "url": f"{self.url('tournament:people')}?{query}"}
         )
         today = local_today(tournament)
         if tournament.is_archived or not tournament.start_date <= today <= tournament.end_date:
             return
         for point in points_of_day(tournament, today):
             if _checkins_at(point, person, today).exists():
-                entry["info"].append(f"Checked in at {point.name}")
+                entry["info"].append(gettext("Checked in at %(point)s") % {"point": point.name})
                 continue
             entry["links"].append(
                 {
-                    "label": f"Check in at {point.name}",
+                    "label": gettext("Check in at %(point)s") % {"point": point.name},
                     "post": self.url("tournament:onsite"),
                     "fields": {
                         "action": "checkin",
@@ -327,23 +346,28 @@ class Finder:
         for team in self._teams().filter(
             _words(q, "mentor_name"), league__in=leagues, contacts__isnull=True
         )[:LIMIT]:
-            rows.append((team.mentor_email, f"mentor:{team.pk}", team.mentor_name, "Mentor", team))
+            rows.append(
+                (team.mentor_email, f"mentor:{team.pk}", team.mentor_name, gettext("Mentor"), team)
+            )
+        room = len(found) + LIMIT
         for email, key, name, kind, team in rows:
-            if len(found) >= LIMIT and self._key(email, key, name) not in found:
+            if len(found) >= room and self._key(email, key, name) not in found:
                 continue
             entry = self._entry(found, email, key, name)
             entry["info"].append(f"{kind} · {team.name} ({team.league.abbrev})")
-            entry["links"].append({"label": f"Team page: {team.name}", "url": self.team_url(team)})
+            label = gettext("Team page: %(team)s") % {"team": team.name}
+            entry["links"].append({"label": label, "url": self.team_url(team)})
             query = urlencode({"league": team.league_id, "q": team.name, "once": 1})
             entry["links"].append(
                 {
-                    "label": f"Teams list: {team.name}",
+                    "label": gettext("Teams list: %(team)s") % {"team": team.name},
                     "url": f"{self.url('tournament:team_list_all')}?{query}",
                 }
             )
             if Cap.LEAGUE_CONFIGURE in self.staff.caps(team.league):
                 edit = self.url("tournament:team_edit", abbrev=team.league.abbrev, pk=team.pk)
-                entry["links"].append({"label": f"Edit team: {team.name}", "url": edit})
+                label = gettext("Edit team: %(team)s") % {"team": team.name}
+                entry["links"].append({"label": label, "url": edit})
 
     @staticmethod
     def _key(email, key, name):
@@ -421,7 +445,9 @@ class Places:
             query = f"?sport={sport}" if sport else ""
             if reverse(parent, kwargs={"slug": tournament.slug}) + query not in links:
                 continue
-            where = f"Saved list · {Sport(sport).label}" if sport else "Saved list"
+            where = gettext("Saved list")
+            if sport:
+                where = f"{where} · {Sport(sport).label}"
             url = reverse(view, kwargs={"slug": tournament.slug}) + query
             items.append({"kind": "page", "icon": "▤", "label": label, "where": where, "url": url})
         return items
@@ -451,7 +477,7 @@ class Places:
         if kind == "tournament":
             if not tournament or url != reverse("tournament:dashboard", kwargs={"slug": slug}):
                 return None
-            stored.update(label=tournament.name, where="Tournament dashboard")
+            stored.update(label=tournament.name, where=gettext("Tournament dashboard"))
         elif kind in ("match", "run", "team"):
             item = tournament and self._record(tournament, kind, entry.get("pk"))
             if not item:
@@ -536,7 +562,7 @@ def open_state(request, slug: str | None, *, with_sidebar: bool) -> dict:
                 "kind": "tournament",
                 "icon": "◈",
                 "label": t.name,
-                "where": "Tournament dashboard",
+                "where": gettext("Tournament dashboard"),
                 "url": reverse("tournament:dashboard", kwargs={"slug": t.slug}),
             }
             for t in visible[:100]

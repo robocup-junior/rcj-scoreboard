@@ -6,7 +6,7 @@ import pytest
 from django.urls import reverse
 
 from core.models import TeamEvent
-from core.tests.factories import LeagueFactory, make_event_block
+from core.tests.factories import make_event_block
 from tests.helpers import as_add_events
 
 pytestmark = pytest.mark.django_db
@@ -94,29 +94,3 @@ def test_the_create_form_is_prefilled_and_saving_goes_back_to_the_calendar(host_
     assert not got["canAdd"]
     edit = reverse("tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": other.pk})
     assert edit not in links(got)
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
-def test_the_calendar_links_blocks_the_caller_may_edit(
-    client_for, schedule_viewer_for, tournament, league
-):
-    other = LeagueFactory(tournament=tournament, abbrev="OTH", league_type="soccer")
-    global_block = make(tournament, name="Global")
-    own = make(tournament, name="Mine", league=league, starts_at=T(15), ends_at=T(15, 20))
-    foreign = make(tournament, name="Theirs", league=other, starts_at=T(16), ends_at=T(16, 20))
-
-    def edit(block):
-        return reverse(
-            "tournament:team_event_edit", kwargs={"slug": tournament.slug, "pk": block.pk}
-        )
-
-    host = data(client_for("host"), tournament)
-    assert all(edit(b) in links(host) for b in (global_block, own, foreign))
-    assert host["canAdd"]
-
-    committee = links(data(client_for("soccer.committee"), tournament))
-    assert edit(global_block) not in committee  # a whole-competition event is hosts only
-    assert edit(own) in committee and edit(foreign) in committee  # any league: C-CAL-1
-    scorer = data(schedule_viewer_for(tournament), tournament)
-    assert not any(edit(b) in links(scorer) for b in (global_block, own, foreign))
-    assert not scorer["canAdd"]

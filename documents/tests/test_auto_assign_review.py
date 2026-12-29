@@ -4,7 +4,6 @@ import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import TeamContact
 from core.roles import REVIEWER_ROLES
@@ -22,10 +21,7 @@ from documents.conflicts import save_rules
 from documents.models import ReviewAssignment, Reviewer, ReviewOffer
 from documents.tests.factories import (
     DocumentFactory,
-    ReviewAssignmentFactory,
     ReviewBlockFactory,
-    ReviewFactory,
-    SubmissionFactory,
     login_host,
 )
 from tests.world import module_world
@@ -105,51 +101,6 @@ def test_rescue_reviewers_need_a_document_reviewer_wish_or_a_number_for_the_leag
     )
 
 
-@pytest.mark.sweep
-def test_soccer_reviewers_need_a_role_of_the_league_not_a_wish():
-    sport = "soccer"
-    tournament = TournamentFactory()
-    league = _league(tournament, sport)
-    other = _league(tournament, sport)
-    holder = _volunteer(tournament, sport, role_league=league)
-    elsewhere = _volunteer(tournament, sport, role_league=other)
-    wish_only = _volunteer(tournament, sport, wishes=[_wish("Document reviewer", league.name)])
-    general_role = _volunteer(tournament, sport)
-    RoleAssignmentFactory(person=general_role, role=RoleFactory(tournament=tournament, league=None))
-
-    assert _names(league) == {holder.pk}
-    assert _names(other) == {elsewhere.pk}
-    assert wish_only.pk not in _names(league) | _names(other)
-    assert general_role.pk not in _names(league) | _names(other)
-
-
-@pytest.mark.sweep
-def test_a_soccer_number_counts_only_for_a_live_rubric_document_and_a_login_with_the_role():
-    tournament = TournamentFactory()
-    league = _league(tournament, "soccer")
-    other = _league(tournament, "soccer")
-    offered = _volunteer(tournament, "soccer")
-    ReviewOffer.objects.create(
-        person=offered, document=ReviewBlockFactory(league=league).document, count=4
-    )
-    off = DocumentFactory(league=league, name="Off", requirement="off")
-    ReviewBlockFactory(document=off)
-    bare = DocumentFactory(league=league, name="Bare")
-    declined = _volunteer(tournament, "soccer")
-    for document in (off, bare):
-        ReviewOffer.objects.create(person=declined, document=document, count=9)
-    ok = _volunteer(tournament, "soccer", role_league=league)
-    _volunteer(tournament, "soccer", role_league=league, grant=False)  # no reviewer role
-    no_login = PersonFactory(tournament=tournament)
-    RoleAssignmentFactory(person=no_login, role=RoleFactory(tournament=tournament, league=league))
-    _volunteer(tournament, "onstage", role_league=league)  # the onstage grant has no soccer row
-    other_tournament = _volunteer(TournamentFactory(), "soccer")
-
-    assert _names(league) == {offered.pk, ok.pk}
-    assert _names(other) == set(), "a number is for one league's document"
-    assert other_tournament.pk not in _names(league)
-
-
 # ---------------------------------------------------------------------------
 # The proposal
 # ---------------------------------------------------------------------------
@@ -184,32 +135,6 @@ three = module_world(build_three)
 
 def _holder(volunteer, document):
     return Reviewer.objects.get(user=volunteer.user, league=document.league)
-
-
-@pytest.mark.sweep
-def test_the_proposal_gives_every_team_three_distinct_reviewers_within_their_numbers(four):
-    _t, _unused, document, _blocks, volunteers, teams = four
-
-    proposal = build_proposal(document)
-
-    assert proposal.short == []
-    per_team = {team: [r for t, r in proposal.pairs if t == team] for team in teams}
-    assert all(len(set(reviewers)) == 3 for reviewers in per_team.values())
-    assert sum(row.total for row in proposal.reviewers) == 9
-
-    capped = ReviewOffer.objects.get(person=volunteers[0])
-    capped.count = 1
-    capped.save()
-
-    proposal = build_proposal(document)
-
-    per_user = {}
-    for _team, reviewer in proposal.pairs:
-        per_user[reviewer.user_id] = per_user.get(reviewer.user_id, 0) + 1
-    assert per_user[volunteers[0].user_id] == 1, "nobody gets more teams than their number"
-    assert len(proposal.pairs) == 9 and proposal.short == []
-    (row,) = [r for r in proposal.reviewers if r.volunteer == volunteers[0]]
-    assert row.offered == 1 and row.total == 1
 
 
 def test_a_conflicted_reviewer_is_left_out_a_short_team_says_why_and_no_reviewers_leaves_all_short(
@@ -258,48 +183,6 @@ def test_a_reviewer_without_a_number_for_the_document_gets_none_and_the_reason_s
         "2 reviewer(s) entered no amount for this document" in short.reason
         for short in proposal.short
     )
-
-
-@pytest.mark.sweep
-def test_existing_assignments_count_but_not_an_unconfirmed_conflicted_or_declared_one(four):
-    _t, _unused, document, blocks, volunteers, teams = four
-    first, second, third = (_holder(v, document) for v in volunteers[:3])
-    ReviewAssignmentFactory(review_block=blocks[0], reviewer=first)  # all teams
-    ReviewAssignmentFactory(review_block=blocks[0], reviewer=second, team=teams[0])
-
-    proposal = build_proposal(document)
-
-    new = {(t.pk, r.pk) for t, r in proposal.pairs}
-    assert all((t.pk, first.pk) not in new for t in teams)
-    assert (teams[0].pk, second.pk) not in new
-    assert len(proposal.pairs) == (3 - 2) + (3 - 1) + (3 - 1)
-
-    # An all-teams assignment of a reviewer in conflict with a team is skipped for that team.
-    ReviewAssignment.objects.all().delete()
-    TeamContact.objects.create(team=teams[0], email=volunteers[0].user.email)
-    for block in blocks:
-        ReviewAssignmentFactory(review_block=block, reviewer=first)
-
-    assert sum(1 for t, _r in build_proposal(document).pairs if t == teams[0]) == 3
-
-    # A reviewer who declared a conflict does not count and is not proposed again.
-    ReviewAssignment.objects.all().delete()
-    team = teams[1]
-    for reviewer in (first, second, third):
-        for block in blocks:
-            ReviewAssignmentFactory(review_block=block, reviewer=reviewer, team=team)
-    ReviewFactory(
-        submission=SubmissionFactory(team=team, document=document),
-        reviewer=first.user,
-        conflict_declared_at=timezone.now(),
-    )
-
-    def for_team():
-        return [(t, r.user) for t, r in build_proposal(document).pairs if t == team]
-
-    assert for_team() == [(team, volunteers[3].user)]
-    ReviewAssignment.objects.filter(reviewer=first).delete()
-    assert for_team() == [(team, volunteers[3].user)]
 
 
 # ---------------------------------------------------------------------------

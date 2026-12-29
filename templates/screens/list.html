@@ -35,7 +35,7 @@
       <tbody>
         {% for config in configs %}
           <tr>
-            <td class="stack-title" data-label="Display">{{ config.name }}</td>
+            <td class="stack-title" data-label="Display">{{ config.name }}{% if config.language_name %}<span class="cell-sub">in {{ config.language_name }}</span>{% endif %}</td>
             <td data-label="Leagues">{% for league in config.leagues.all %}{{ league.abbrev }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
             <td data-label="Panels">{{ config.panel_labels|join:", " }}</td>
             <td data-label="Public">{% if config.public %}<span class="pill ok text-nowrap">Public</span>{% else %}<span class="pill mute text-nowrap">Not public</span>{% endif %}</td>
@@ -134,6 +134,12 @@
     No setup needed: copy a link and open it on a TV at the venue.{% if can_edit %} Tick Public to list a display for visitors on the tournament page{% if ready_tickable %}, then press Save{% endif %}.{% endif %}
     {% if can_edit and ready_locked %}A row without a tick also shows leagues you do not set up; the organizers tick it.{% endif %}
   </p>
+  {% if ready_languages %}
+  <nav class="card-intro d-flex flex-wrap align-items-center gap-2" aria-label="Language of the links">
+    <span class="small">Language of the links</span>
+    {% for code, name in ready_languages %}<a class="btn btn-sm btn-outline-secondary{% if code == ready_language %} active{% endif %}" href="?lang={{ code }}#step-ready"{% if code == ready_language %} aria-current="true"{% endif %}{% if code %} lang="{{ code }}"{% endif %}>{{ name }}</a>{% endfor %}
+  </nav>
+  {% endif %}
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="Ready-made displays">
       <thead><tr><th scope="col">Display</th><th scope="col">Shows</th><th scope="col">Public</th><th scope="col" class="text-end">Actions</th></tr></thead>

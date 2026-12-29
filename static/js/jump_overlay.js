@@ -10,16 +10,18 @@
   const list = document.getElementById("jump-list");
   const status = dialog.querySelector("[data-jump-status]");
   const slug = dialog.dataset.slug || "";
+  // Without it (a private tournament the account only has records in) there is nothing to search.
+  const searchUrl = dialog.dataset.searchUrl || "";
 
   const platform =
     (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
   const isMac = /mac|iphone|ipad|ipod/i.test(platform);
   for (const hint of document.querySelectorAll("[data-kbar-hint]")) {
-    hint.textContent = isMac ? "⌘K" : "Ctrl K";
+    hint.textContent = isMac ? "⌘K" : "Ctrl K"; // not translated
     hint.hidden = false;
   }
   for (const button of document.querySelectorAll("[data-jump-open]")) {
-    button.setAttribute("aria-keyshortcuts", isMac ? "Meta+K" : "Control+K");
+    button.setAttribute("aria-keyshortcuts", isMac ? "Meta+K" : "Control+K"); // not translated
   }
 
   let opener = null;
@@ -37,7 +39,8 @@
     if (!el) return "";
     const copy = el.cloneNode(true);
     copy.querySelectorAll(".icon, .count, .side-badge, .dot, .side-grip").forEach((n) => n.remove());
-    return copy.textContent.replace(/\s+/g, " ").trim();
+    // A count written into the label, "Drafts (2)", is not part of the page's name.
+    return copy.textContent.replace(/\s+/g, " ").trim().replace(/ \(\d+\)$/, "");
   }
 
   function whereOf(a) {
@@ -87,12 +90,12 @@
           url: url,
           form: url ? null : el.form || el.closest("form"),
           icon: icon ? icon.textContent.trim() : "›",
-          where: el.closest("#nav-pinned") ? "Pinned" : whereOf(el),
+          where: el.closest("#nav-pinned") ? gettext("Pinned") : whereOf(el),
         });
       }
     }
     for (const holder of document.querySelectorAll("[data-jump-pages]")) {
-      const where = "Team portal · " + holder.dataset.jumpPages;
+      const where = interpolate(gettext("Team portal · %s"), [holder.dataset.jumpPages]);
       for (const a of holder.querySelectorAll("a[href]")) add({ label: nameOf(a), url: a.getAttribute("href"), where: where });
     }
     for (const a of document.querySelectorAll("a[data-jump-page]")) add({ label: a.dataset.jumpPage, url: a.getAttribute("href") });
@@ -130,20 +133,20 @@
           ? Object.assign({}, item, { where: item.tournament + " › " + item.where })
           : item
       );
-      const first = recent.length ? ["Recent", recent] : ["Pages", pages().slice(0, 8)];
-      return [first, ["Tournaments", slug ? [] : state.tournaments || []]];
+      const first = recent.length ? [gettext("Recent"), recent] : [gettext("Pages"), pages().slice(0, 8)];
+      return [first, [gettext("Tournaments"), slug ? [] : state.tournaments || []]];
     }
     const words = q.split(/\s+/);
     const results = asked === q ? found : [];
     const of = (test) => results.filter(test);
     const numbered = (item) => item.kind === "match" || item.kind === "run";
     return [
-      ["Exact number or code", of((item) => item.exact)],
-      ["Pages", ranked(pages(), words, q).slice(0, 8)],
-      ["Tournaments", ranked(slug ? [] : state.tournaments || [], words, q)],
-      ["Matches and runs", of((item) => numbered(item) && !item.exact)],
-      ["Teams", of((item) => item.kind === "team")],
-      ["People", of((item) => item.kind === "person")],
+      [gettext("Exact number or code"), of((item) => item.exact)],
+      [gettext("Pages"), ranked(pages(), words, q).slice(0, 8)],
+      [gettext("Tournaments"), ranked(slug ? [] : state.tournaments || [], words, q)],
+      [gettext("Matches and runs"), of((item) => numbered(item) && !item.exact)],
+      [gettext("Teams"), of((item) => item.kind === "team")],
+      [gettext("People"), of((item) => item.kind === "person")],
     ];
   }
 
@@ -211,17 +214,18 @@
       }
     }
     const q = input.value.trim();
-    const waiting = q && slug && asked !== q.toLowerCase();
+    const waiting = q && searchUrl && asked !== q.toLowerCase();
     const failure = failed && asked === q.toLowerCase() ? failed : "";
     if (failure || (!shown.length && q && !waiting)) {
       const empty = document.createElement("li");
       empty.className = "jump-empty";
       empty.setAttribute("role", "presentation");
-      empty.textContent = failure || "Nothing matches “" + q + "”.";
+      empty.textContent = failure || interpolate(gettext("Nothing matches “%s”."), [q]);
       nodes.push(empty);
     }
     list.replaceChildren.apply(list, nodes);
-    status.textContent = failure || (waiting ? "" : shown.length + (shown.length === 1 ? " result" : " results"));
+    status.textContent =
+      failure || (waiting ? "" : interpolate(ngettext("%s result", "%s results", shown.length), [shown.length]));
     if (chosen) {
       const at = shown.findIndex((item) => identity(item) === chosen);
       if (at >= 0) active = at;
@@ -232,11 +236,11 @@
 
   // ---- the server -------------------------------------------------------------------------
   function loadState() {
-    const query = new URLSearchParams();
-    if (slug) query.set("t", slug);
+    const url = new URL(dialog.dataset.stateUrl, location.href);
+    if (slug) url.searchParams.set("t", slug);
     // A page without a sidebar (Home for some accounts) asks the server for it.
-    if (!document.getElementById("app-sidebar") && !document.querySelector("[data-jump-pages]")) query.set("nav", "1");
-    fetch(dialog.dataset.stateUrl + "?" + query, { credentials: "same-origin", headers: { Accept: "application/json", "X-Requested-With": "fetch" } })
+    if (!document.getElementById("app-sidebar") && !document.querySelector("[data-jump-pages]")) url.searchParams.set("nav", "1");
+    fetch(url, { credentials: "same-origin", headers: { Accept: "application/json", "X-Requested-With": "fetch" } })
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (!body) return;
@@ -249,12 +253,12 @@
   function search() {
     clearTimeout(timer);
     const q = input.value.trim();
-    if (!q || !slug) return;
+    if (!q || !searchUrl) return;
     timer = setTimeout(async () => {
-      const reply = await window.rcj.api.post(dialog.dataset.searchUrl, { q: q }, { key: "jump-search" });
+      const reply = await window.rcj.api.post(searchUrl, { q: q }, { key: "jump-search" });
       if (!dialog.open || input.value.trim() !== q) return;
       found = reply.ok ? reply.body.results : [];
-      failed = reply.ok ? "" : "The search did not answer. Try again.";
+      failed = reply.ok ? "" : gettext("The search did not answer. Try again.");
       // Never open something else when the number asked for could not be looked up.
       if (failed) enter = null;
       asked = q.toLowerCase();
@@ -276,6 +280,8 @@
 
   // ---- open, pick, close ------------------------------------------------------------------
   function open(from) {
+    // A question of rcj.dialog takes Enter from any field: it is answered first.
+    if (window.rcj.dialog.current) return;
     opener = from || document.activeElement;
     input.value = "";
     found = [];
@@ -313,7 +319,7 @@
     dialog.close();
     if (item.post) post(item);
     else if (item.form) item.form.requestSubmit();
-    else if (item.row && !newTab && window.rcj.matchPopup) window.rcj.matchPopup(item.row, item.url, item.label.replace("Match ", ""), opener);
+    else if (item.row && !newTab && window.rcj.matchPopup) window.rcj.matchPopup(item.row, item.url, item.number, opener);
     else if (newTab) window.open(item.url, "_blank", "noopener");
     else window.location.assign(item.url);
   }
@@ -335,7 +341,7 @@
       const q = input.value.trim();
       const newTab = event.ctrlKey || event.metaKey;
       // An exact number or code goes above the pages: wait for it rather than open a page.
-      if (q && slug && asked !== q.toLowerCase()) enter = { q: q, newTab: newTab };
+      if (q && searchUrl && asked !== q.toLowerCase()) enter = { q: q, newTab: newTab };
       else if (shown[active]) go(shown[active], newTab);
     }
   });

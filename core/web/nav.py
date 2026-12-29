@@ -5,13 +5,13 @@ from urllib.parse import urlencode
 from django.utils.http import url_has_allowed_host_and_scheme
 
 
-def safe_next_url(request) -> str | None:
-    """``next`` from POST then GET, only if it stays on this host (open-redirect gate).
-
-    Same check as Django's ``RedirectURLMixin``, as a function so non-``FormView``
-    views and the auto-place planner can share it.
-    """
-    candidate = request.POST.get("next") or request.GET.get("next")
+def safe_next_url(request, *, post_only: bool = False) -> str | None:
+    """``next`` from POST (then GET unless ``post_only``), only if it stays on this host."""
+    candidate = (
+        request.POST.get("next")
+        if post_only
+        else (request.POST.get("next") or request.GET.get("next"))
+    )
     if candidate and url_has_allowed_host_and_scheme(
         candidate, allowed_hosts={request.get_host()}, require_https=request.is_secure()
     ):

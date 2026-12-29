@@ -15,6 +15,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from urllib.parse import urlencode
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext_lazy
+
 from core.ids import parse_pk
 from core.models import League, UserPreference
 from core.web.nav import safe_next_url
@@ -174,13 +177,29 @@ def sport_key(base: str, sport: str | None = None) -> str:
     return f"{base}:{sport}" if sport else base
 
 
+#: The counts of lists that visitors see too, translated: (when filtered, unfiltered).
+_TRANSLATED_COUNTS = {
+    "team": (
+        ngettext_lazy("%(shown)s of %(total)s team", "%(shown)s of %(total)s teams", "total"),
+        ngettext_lazy("%(total)s team", "%(total)s teams", "total"),
+    ),
+    "match": (
+        ngettext_lazy("%(shown)s of %(total)s match", "%(shown)s of %(total)s matches", "total"),
+        ngettext_lazy("%(total)s match", "%(total)s matches", "total"),
+    ),
+}
+
+
 def count_label(
     shown: int, total: int, noun: str, *, filtered: bool, plural: str | None = None
 ) -> str:
     """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active; ``plural``
-    overrides the default ``noun + "s"`` ("matches")."""
+    overrides the default ``noun + "s"`` ("rounds" of "round")."""
+    if noun in _TRANSLATED_COUNTS:
+        some, every = _TRANSLATED_COUNTS[noun]
+        return (some if filtered else every) % {"shown": shown, "total": total}
     unit = noun if total == 1 else plural or f"{noun}s"
-    return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"
+    return f"{shown} of {total} {unit}" if filtered else f"{total} {unit}"  # not translated
 
 
 def filter_chips(
@@ -229,7 +248,7 @@ def filter_bar_context(
     plural: str = "",
     choices: tuple = (),
     next_url: str | None = None,
-    q_label: str = "Name",
+    q_label: str = gettext_lazy("Name"),
     league_field: str | None = "league",
     q_field: str = "q",
 ) -> dict:
@@ -249,7 +268,7 @@ def filter_bar_context(
         if not isinstance(leagues, (list, tuple)):  # a spec whose league field is single
             leagues = [leagues]
         active[league_field] = (
-            "League",
+            _("League"),
             [(str(lg.pk), lg.abbrev) for lg in leagues],
             ",".join(str(lg.pk) for lg in leagues),
         )

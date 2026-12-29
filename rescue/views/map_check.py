@@ -12,13 +12,49 @@ from django.views.generic import TemplateView, View
 from core.archive import locks_tournament
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.roles import Cap
-from rescue.maps import course_check
 from rescue.maps import model as map_model
 from rescue.maps.elements import LINE, MAZE
 from rescue.models import RescueMap
 from rescue.rules.layout.check import MUST
 from rescue.views.guards import _is_maze_stage, _require_map_stage, _require_rescue_stage
 from rescue.views.map_elements import check_environment, map_cards
+
+
+def tiles(doc: dict) -> list[str]:
+    """Every tile the check covers, floor by floor."""
+    if doc["league"] == "line":
+        return [map_model.key(t["x"], t["y"], t["z"]) for t in doc["tiles"]]
+    width, length, floors = map_model.size(doc)
+    holes = {tuple(h) for h in doc["holes"]}
+    return [
+        map_model.key(x, y, z)
+        for z in range(floors)
+        for y in range(length)
+        for x in range(width)
+        if (x, y) not in holes
+    ]
+
+
+def ticked(check: dict, doc: dict) -> dict[str, dict]:
+    return {key: check[key] for key in tiles(doc) if key in check}
+
+
+def is_complete(check: dict, doc: dict) -> bool:
+    all_tiles = tiles(doc)
+    return bool(all_tiles) and all(key in check for key in all_tiles)
+
+
+def apply(check: dict, doc: dict, keys: list[str], on: bool, by: dict, at: str) -> dict:
+    known = set(tiles(doc))
+    if not keys or not all(isinstance(k, str) and k in known for k in keys):
+        raise ValueError("Not a tile of this map.")
+    out = {k: v for k, v in check.items() if k in known}
+    for key in keys:
+        if not on:
+            out.pop(key, None)
+        else:
+            out.setdefault(key, {"by": by, "at": at})
+    return out
 
 
 def _must_fix(stage, document):
@@ -28,7 +64,7 @@ def _must_fix(stage, document):
 
 def _state(course, document) -> dict:
     return {
-        "ticks": course_check.ticked(course.course_check, document),
+        "ticks": ticked(course.course_check, document),
         "ready": course.is_finished,
     }
 
@@ -56,7 +92,7 @@ class RescueMapCheckView(CapabilityRequiredMixin, StageScopedMixin, TemplateView
             builder_environment=check_environment(document),
             check_state={
                 **_state(course, document),
-                "tiles": course_check.tiles(document),
+                "tiles": tiles(document),
                 "mustFix": len(must_fix),
             },
             must_fix=must_fix,
@@ -92,7 +128,7 @@ class RescueMapCheckTickView(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             body = json.loads(request.body)
             user = request.user
-            course.course_check = course_check.apply(
+            course.course_check = apply(
                 course.course_check,
                 document,
                 body["tiles"],
@@ -122,7 +158,7 @@ class RescueMapReadyView(CapabilityRequiredMixin, StageScopedMixin, View):
             course.is_finished = False
         else:
             document = map_model.load(course)
-            if not course_check.is_complete(course.course_check, document):
+            if not is_complete(course.course_check, document):
                 messages.error(request, "Tick every tile before marking the map ready.")
                 return self._back(kwargs, stage)
             if _must_fix(stage, document):

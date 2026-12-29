@@ -296,3 +296,39 @@ def load_token(token: str) -> dict:
         raise PreviewExpired(["This preview has expired. Preview the shift again."]) from exc
     except signing.BadSignature as exc:
         raise ScheduleChangeError(["This preview has expired. Preview the shift again."]) from exc
+
+
+def apply_moves(
+    data: dict,
+    matches_by_pk: dict,
+    *,
+    actor,
+    allowed=lambda match: True,
+    version_for=None,
+    check_field: bool = False,
+) -> list[ScheduleChange]:
+    """Build ``ScheduleChange`` rows from a loaded ripple token and commit them."""
+    from soccer.schedule.changes import change_schedule
+
+    changes = []
+    for pk, version, start, field_pk in data["moves"]:
+        match = matches_by_pk.get(pk)
+        if match is None or not allowed(match):
+            raise ScheduleChangeError(["You may not change one of these matches."])
+        if check_field and match.field_id != field_pk:
+            raise ScheduleChangeError(
+                [f"{match.code} changed. Preview the shift again."], stale=True
+            )
+        use_version = version_for(match) if version_for is not None else version
+        changes.append(
+            ScheduleChange(match, use_version, datetime.datetime.fromisoformat(start), match.field)
+        )
+    change_schedule(
+        changes,
+        actor=actor,
+        accepted_problems={(pk, kind) for pk, kind in data["accepted"]},
+        expected_versions=dict(data["watched"]),
+        check_grid=True,
+        confirm_grid=data.get("confirm_grid", False),
+    )
+    return changes

@@ -10,7 +10,7 @@ international mode.
 from django.core.exceptions import PermissionDenied
 from django.db.models import Prefetch, prefetch_related_objects
 
-from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
+from core.mail.volunteer_texts import Purpose, queue, volunteer_mail
 from core.people.approval_models import ApprovalMode, PersonComment
 from core.people.approvers import Viewer, viewer_rights
 from core.scopes import staff_snapshot
@@ -98,7 +98,7 @@ def _notify_earlier(comment) -> None:
                 volunteer_mail(
                     tournament,
                     Purpose.NEW_COMMENT,
-                    to=address(user),
+                    reader=user,
                     applicant=person,
                     dedupe_key=f"comment:{comment.pk}:{user.pk}",
                 )

@@ -1,7 +1,8 @@
 {# Opens the Ctrl K overlay (jump_overlay.js): in the top bar, and with ``side`` in the phone sidebar. #}
-<button type="button" class="kbar{% if side %} side-jump{% endif %}" data-jump-open aria-haspopup="dialog" aria-label="Jump to">
+{% load i18n %}
+<button type="button" class="kbar{% if side %} side-jump{% endif %}" data-jump-open aria-haspopup="dialog" aria-label="{% translate "Jump to" %}">
   <span aria-hidden="true">⌕</span>
-  <span class="kbar-label">Jump to…</span>
+  <span class="kbar-label">{% translate "Jump to…" %}</span>
   {# jump_overlay.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
   {% if not side %}<kbd class="kbar-hint" data-kbar-hint hidden></kbd>{% endif %}
 </button>

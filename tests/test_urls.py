@@ -3,11 +3,11 @@ from django.templatetags.static import static as static_url
 from django.urls import URLResolver, get_resolver
 
 from core import mixins
-from core.shorturl import SiteAdminRequiredMixin
+from core.mixins import SiteAdminRequiredMixin
 from core.views.accommodation import BedConfirmersGate
 from core.views.applications import _ApplicationDeciderMixin
 from core.views.registration import CventCasesGate
-from core.views.role_gates import RolesPageGate
+from core.views.role_setup import RolesPageGate
 from core.views.volunteer_peers import _PeerRolesGate
 from documents.portal import TeamPortalMixin
 from documents.review import _ReviewerOrHostRequiredMixin, _ReviewerRequiredMixin
@@ -318,7 +318,7 @@ EXPECTED_GATES = {
         "rescue:stage_ranking",
         "rescue:stage_ranking_print",
     },
-    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=_TeamMixin)": {
+    "CapabilityRequiredMixin(INSPECTION_RECORD; capability_league=TeamInspectionMixin)": {
         "inspection:photo_delete",
         "inspection:photo_image",
         "inspection:photo_upload",
@@ -332,7 +332,7 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE)": {
         "soccer:robot_module_register",
     },
-    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=_TeamMixin)": {
+    "CapabilityRequiredMixin(INSPECTION_OVERRIDE; capability_league=TeamInspectionMixin)": {
         "inspection:robot_clear",
     },
     "CapabilityRequiredMixin(SOCCER_MODULES_MANAGE; sport=soccer)": {
@@ -373,6 +373,7 @@ EXPECTED_GATES = {
         "tournament:applications_approved",
         "tournament:applications_declined",
         "tournament:applications_held",
+        "tournament:applications_waitlist",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
@@ -405,9 +406,6 @@ EXPECTED_GATES = {
         "tournament:onsite_points",
         "tournament:accommodation_blocks",
         "tournament:person_edit",
-        "tournament:past_event_create",
-        "tournament:past_event_delete",
-        "tournament:past_event_edit",
         "tournament:people_import",
         "tournament:people_import_confirm",
         "tournament:people_import_template",
@@ -416,6 +414,7 @@ EXPECTED_GATES = {
         "tournament:roles",
         "tournament:role_permissions",
     },
+    "RoleRequiredMixin(has_required_role=VisaLettersView)": {"tournament:visa_letters"},
     "CventCasesGate": {
         "tournament:registration",
         "tournament:registration_export",
@@ -423,6 +422,7 @@ EXPECTED_GATES = {
     "BedConfirmersGate": {
         "tournament:accommodation",
         "tournament:accommodation_confirm",
+        "tournament:accommodation_decline",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",
@@ -475,6 +475,10 @@ EXPECTED_GATES = {
     "CapabilityRequiredMixin(TOURNAMENT_SETTINGS)": {
         "tournament:mail_enquiry_mailbox",
         "tournament:applications_rules",
+        "tournament:applications_form",
+        "tournament:applications_form_preview",
+        "tournament:applications_form_settings",
+        "tournament:applications_form_text",
         "tournament:applications_response_times",
         "tournament:applications_groups",
         "tournament:applications_notice",
@@ -553,6 +557,7 @@ EXPECTED_GATES = {
         "tournament:people_peer_roles",
     },
     "LoginRequiredMixin": {
+        "core:profile",
         "core:organizer_request_create",
         "core:organizer_request_list",
         "core:organizer_request_review",
@@ -572,6 +577,7 @@ EXPECTED_GATES = {
         "tournament:volunteer_ask",
         "tournament:volunteer_accommodation",
         "tournament:accommodation_file",
+        "tournament:visa_letter_file",
     },
     "CapabilityRequiredMixin(VOLUNTEERS_MANAGE; has_required_role=_PersonPageMixin)": {
         "tournament:person_edit",
@@ -650,6 +656,8 @@ EXPECTED_GATES = {
         "core:backup_start",
         "core:backup_status",
         "core:mail_sending",
+        "core:question_list",
+        "core:question_detail",
         "inspection:library",
         "inspection:library_edit",
         "rescue_rules:library",
@@ -688,6 +696,10 @@ EXPECTED_GATES = {
         "core:shortlink_edit",
         "core:shortlink_list",
         "core:shortlink_qr",
+        "core:past_tournament_create",
+        "core:past_tournament_delete",
+        "core:past_tournament_edit",
+        "core:past_tournament_list",
     },
     # Public pages, the login flow, and views that check access themselves (API tokens,
     # signed mail links).
@@ -700,10 +712,16 @@ EXPECTED_GATES = {
         "apple_app_site_association",
         "core:ical_feed",  # the export token in the URL is the whole credential
         "core:home",
+        "core:apply_confirm",  # the token in the mailed link is the credential
+        "core:apply_sent",
+        "core:contact",
+        "core:volunteer_list",
         "core:join",
         "core:join_code",
         "core:mail_click",
         "core:mail_open",
+        "core:script_catalog",
+        "core:set_language",
         "core:notify_manage",
         "core:notify_confirm",
         "core:notify_follow",

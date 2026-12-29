@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Stage, TeamContact, TournamentMembership
+from core.models import Stage, TeamContact, TeamEvent, TournamentMembership
 from core.models.hours import tournament_tz
 from core.people.models import Person
 from core.people.onsite import copy_site_points
@@ -87,16 +87,26 @@ def test_a_private_tournament_answers_nothing_to_a_stranger(client_for, tourname
     assert response.status_code == 404
 
 
-def test_a_team_shows_its_next_thing_on_the_calendar(client_for, tournament):
+def test_a_team_shows_what_is_on_now_and_next_on_its_calendar(client_for, tournament):
     stage = _run_stage(tournament, status=Stage.Status.OPEN)
     team = TeamFactory(league=stage.league, name="Comets")
     RescueRunFactory(
         stage=stage, team=team, start_time=timezone.now() + datetime.timedelta(hours=2)
     )
 
+    now = timezone.now()
+    TeamEvent.objects.create(
+        tournament=tournament,
+        name="Briefing",
+        starts_at=now - datetime.timedelta(minutes=10),
+        ends_at=now + datetime.timedelta(minutes=20),
+        public=True,
+        published_at=now,
+    )
+
     (item,) = [i for i in search(client_for("host"), tournament, "comet") if i["kind"] == "team"]
 
-    assert [line.split(" · ")[0] for line in item["lines"]] == ["Next"]
+    assert [line.split(" · ")[0] for line in item["lines"]] == ["Now", "Next"]
 
 
 def test_the_exact_number_comes_first_and_only_for_who_enters_results(

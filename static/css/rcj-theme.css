@@ -300,9 +300,9 @@ a:hover { color: var(--accent-h); text-decoration: underline; text-underline-off
 .side-jump { display: none; }
 @media screen and (max-width: 760px) {
   .side-jump { display: flex; flex: none; width: auto; margin: 8px; min-height: 36px; }
-  /* A page without a sidebar keeps the top bar's button, as its only one. */
-  .nosidebar .topbar .kbar { display: flex; width: auto; }
-  .nosidebar .topbar .kbar .kbar-label { display: none; }
+  /* A page without a sidebar (the judge screen hides it) keeps the top bar's button, as its only one. */
+  .nosidebar .topbar .kbar, .app:has(.judge-app) .topbar .kbar { display: flex; width: auto; }
+  .nosidebar .topbar .kbar .kbar-label, .app:has(.judge-app) .topbar .kbar .kbar-label { display: none; }
 }
 .topbar-account { display: flex; align-items: center; gap: 8px; margin-left: 12px; min-width: 26px; }
 /* On a full wide bar the email gives way first (shrink 1000 vs the default 1), so the

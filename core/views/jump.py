@@ -10,6 +10,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_variables
 from django.views.generic import View
 
+from core.i18n import choice
 from core.mixins import LoginRequiredVisibleMixin, RoleRequiredMixin
 from core.roles import Cap, Sport
 from core.web import jump_search
@@ -22,6 +23,12 @@ def _private_json(data):
     # Names of people, many of them minors: nothing keeps a copy.
     response["Cache-Control"] = "no-store"
     return response
+
+
+def _page_language(request):
+    """An English page asks with ``?english=1``: its overlay answers like it."""
+    if request.GET.get("english"):
+        choice.keep_english(request)
 
 
 def _body(request) -> dict:
@@ -37,6 +44,7 @@ class JumpStateView(LoginRequiredMixin, View):
     in). POST: a place the user went to, for the account's recent places."""
 
     def get(self, request):
+        _page_language(request)
         state = jump_search.open_state(
             request, request.GET.get("t"), with_sidebar=bool(request.GET.get("nav"))
         )
@@ -56,8 +64,10 @@ class JumpSearchView(LoginRequiredVisibleMixin, View):
     # Keeps the name out of an error report's local variables, here and in every call below.
     @method_decorator(sensitive_variables())
     def post(self, request, **kwargs):
+        _page_language(request)
         q = _body(request).get("q")
-        q = q.strip() if isinstance(q, str) else ""
+        # Postgres refuses NUL in text.
+        q = q.replace("\x00", "").strip() if isinstance(q, str) else ""
         items = jump_search.search(request, self.tournament, q) if 0 < len(q) <= 100 else []
         return _private_json({"results": items})
 

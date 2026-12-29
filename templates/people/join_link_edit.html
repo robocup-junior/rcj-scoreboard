@@ -44,6 +44,7 @@
     {% else %}
       {% include "join/_link_fields.html" with label="" auto_approve=False idp="edit" short=True %}
     {% endif %}
+    {% include "_translations.html" with form=link_form %}
     {% if not link.is_revoked %}
       <input type="hidden" name="active_shown" value="1">
       <div class="form-check mb-0">

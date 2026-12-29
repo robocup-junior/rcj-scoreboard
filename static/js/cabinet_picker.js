@@ -15,14 +15,7 @@
     return match ? decodeURIComponent(match[2]) : "";
   }
 
-  function el(tag, attrs, text) {
-    var node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach(function (key) {
-      node.setAttribute(key, attrs[key]);
-    });
-    if (text) node.textContent = text;
-    return node;
-  }
+  var el = window.rcj.el;
 
   function size(bytes) {
     if (bytes < 1024) return bytes + " B";

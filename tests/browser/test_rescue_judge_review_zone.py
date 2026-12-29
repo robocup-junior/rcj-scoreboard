@@ -41,22 +41,6 @@ def bottom(page, selector):
     return page.eval_on_selector(selector, "e => e.getBoundingClientRect().bottom")
 
 
-def test_next_sign_scrolls_to_the_signing_under_the_fold_and_back(page, judged):
-    open_review(page, judged)
-
-    assert page.evaluate("scrollY") == 0
-    assert bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
-    assert top(page, ".rj-zone-sign") >= TABLET["height"] - 1  # signing is under the fold
-
-    page.get_by_role("button", name="Next: sign →").click()
-    expect(page.locator('[data-in="judgeName"]')).to_be_in_viewport()
-    assert page.evaluate("scrollY") > 0
-
-    page.get_by_role("button", name="↑ Scoring").click()
-    expect(page.locator(".rj-t-rv_list")).to_be_in_viewport()
-    expect(page.get_by_role("button", name="Next: sign →")).to_be_in_viewport()
-
-
 def with_map(page, stretches, gaps):
     """The bundle's map has ``stretches`` stretches and ``gaps`` gaps (the review list draws from it)."""
 
@@ -97,7 +81,21 @@ def list_tile(page):
     )
 
 
-def test_a_bigger_map_shows_the_list_smaller_and_the_scoring_zone_stays_one_screen(page, judged):
+def test_the_scoring_zone_is_one_screen_and_next_sign_scrolls_under_the_fold_and_back(page, judged):
+    open_review(page, judged)
+
+    assert page.evaluate("scrollY") == 0
+    assert bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
+    assert top(page, ".rj-zone-sign") >= TABLET["height"] - 1  # signing is under the fold
+
+    page.get_by_role("button", name="Next: sign →").click()
+    expect(page.locator('[data-in="judgeName"]')).to_be_in_viewport()
+    assert page.evaluate("scrollY") > 0
+
+    page.get_by_role("button", name="↑ Scoring").click()
+    expect(page.locator(".rj-t-rv_list")).to_be_in_viewport()
+    expect(page.get_by_role("button", name="Next: sign →")).to_be_in_viewport()
+    # a bigger map shows the list smaller
     with_map(page, stretches=4, gaps=10)  # the sample the designer measures a template against
     open_review(page, judged)
     sample = list_tile(page)
@@ -111,9 +109,8 @@ def test_a_bigger_map_shows_the_list_smaller_and_the_scoring_zone_stays_one_scre
     assert bigger["scale"] < sample["scale"] - 0.05  # its content is what gives
     assert bigger["inside"] <= 0  # nothing scrolls inside it
     assert bottom(page, ".rj-next .rj-btn") <= TABLET["height"]
-
-
-def test_on_a_locked_run_the_button_still_scrolls_to_the_signatures(page, judged):
+    # a locked run: the button still scrolls to the signatures
+    page.unroute_all()
     stored = {"score": 5, "breakdown": []}  # what a locked run carries instead of a new check
     with_flows(page, lambda bundle: bundle["run"].update(locked=True, result=stored))
     open_review(page, judged)
