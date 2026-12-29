@@ -35,7 +35,12 @@ from soccer.models import (
     TeamAlias,
 )
 from soccer.models.live import CONTROLLER_KEY
-from soccer.publish.snapshot import another_team_played, cancelled_in_public, published_view
+from soccer.publish.snapshot import (
+    another_team_played,
+    cancelled_in_public,
+    field_in_public,
+    published_view,
+)
 from soccer.services import live_events, live_push
 from soccer.services.match_writes import (
     SCHEDULED_WITH_TEAMS,
@@ -311,10 +316,12 @@ def _field_named(token: LiveFeedToken, name: str) -> Field | None:
     )
 
 
-def _check_limits(token: LiveFeedToken, league_id: int, field_id: int | None):
-    if token.league_id is not None and league_id != token.league_id:
+def _check_limits(token: LiveFeedToken, match: Match):
+    if token.league_id is not None and match.stage.league_id != token.league_id:
         raise OutsideToken("this match is in another league than the token's")
-    if token.field_id is not None and field_id != token.field_id:
+    # The controller loads what is published; its match may have moved since.
+    fields = (match.field_id, field_in_public(match))
+    if token.field_id is not None and token.field_id not in fields:
         raise OutsideToken("this match is on another field than the token's")
 
 
@@ -332,24 +339,23 @@ def _sides(match: Match, refs: list[TeamRef], *, unknown: bool) -> bool:
 def resolve(token: LiveFeedToken, body: Body) -> Resolved:
     """The contract's order: the ``match_id`` the controller loaded, or a ``match_code``; else the
     token's league + field + teams picks the earliest scheduled match; else nothing (stored
-    unmatched).
+    unmatched). A named match that is not there is not replaced by another one of the same teams:
+    that one would get its result.
 
     Raises ``OutsideToken`` when what the body names is outside the token's league or field.
     """
     tournament = token.tournament
-    named = {"pk": body.match_id} if body.match_id is not None else {"code": body.match_code}
-    if any(named.values()):
+    if body.match_id is not None or body.match_code:
+        named = {"pk": body.match_id} if body.match_id is not None else {"code": body.match_code}
         match = (
             Match.objects.select_related("stage__league", "home_team", "away_team")
             .filter(stage__league__tournament=tournament, **named)
             .first()
         )
-        if match is not None:
-            _check_limits(token, match.stage.league_id, match.field_id)
-            return Resolved(match=match, swapped=_sides(match, body.teams, unknown=False))
-    if body.match_id is not None:
-        # Loaded, and gone since: another match of the same teams would get its result.
-        return Resolved()
+        if match is None:
+            return Resolved()
+        _check_limits(token, match)
+        return Resolved(match=match, swapped=_sides(match, body.teams, unknown=False))
 
     named_field = _field_named(token, body.field_name)
     if token.field_id is not None:
@@ -358,6 +364,8 @@ def resolve(token: LiveFeedToken, body: Body) -> Resolved:
         field_id = token.field_id
     else:
         field_id = named_field.pk if named_field is not None else None
+    # Without a name known here, a field cannot tell two matches of the same teams apart.
+    guess = field_id is not None or not body.field_name
 
     if not body.teams:
         return Resolved()
@@ -375,14 +383,15 @@ def resolve(token: LiveFeedToken, body: Body) -> Resolved:
                 break
             teams.append(team)
         else:
-            hit = _match_for(league, teams, body.teams, field_id)
+            hit = _match_for(league, teams, body.teams, field_id, guess=guess)
             if hit.found:
                 found.append(hit)
     # Two leagues each with a candidate: the body does not say which one [INFERENCE].
     return found[0] if len(found) == 1 else Resolved()
 
 
-def _match_for(league, teams, refs, field_id) -> Resolved:
+def _match_for(league, teams, refs, field_id, *, guess) -> Resolved:
+    """The earliest open match of the two teams; with ``guess`` off, only if it is the only one."""
     if len(teams) != 2 or teams[0].pk == teams[1].pk:
         return Resolved()
     ids = [t.pk for t in teams]
@@ -394,10 +403,10 @@ def _match_for(league, teams, refs, field_id) -> Resolved:
     )
     if field_id is not None:
         candidates = candidates.filter(field_id=field_id)
-    match = candidates.order_by(F("scheduled_start").asc(nulls_last=True), "number", "pk").first()
-    if match is None:
+    first = candidates.order_by(F("scheduled_start").asc(nulls_last=True), "number", "pk")[:2]
+    if not first or (len(first) > 1 and not guess):
         return Resolved()
-    return Resolved(match=match, swapped=_sides(match, refs, unknown=False))
+    return Resolved(match=first[0], swapped=_sides(first[0], refs, unknown=False))
 
 
 def loadable_matches(token: LiveFeedToken) -> list[dict]:
@@ -412,8 +421,6 @@ def loadable_matches(token: LiveFeedToken) -> list[dict]:
     )
     if token.league_id is not None:
         matches = matches.filter(stage__league=token.league_id)
-    if token.field_id is not None:
-        matches = matches.filter(field=token.field_id)
     numbers, names = {}, {}
     for alias in TeamAlias.objects.filter(league__tournament=token.tournament):
         if alias.external_number is not None:
@@ -433,7 +440,9 @@ def loadable_matches(token: LiveFeedToken) -> list[dict]:
     working = {
         match.pk: match
         for match in matches.select_related("stage__league", "field", "home_team", "away_team")
-        if not another_team_played(match) and not cancelled_in_public(match)
+        if not another_team_played(match)
+        and not cancelled_in_public(match)
+        and token.field_id in (None, field_in_public(match))
     }
     shown = sorted(
         published_view(working.values()),
@@ -605,6 +614,21 @@ def _same_subject(row: ControllerUpdate | None, body: Body) -> bool:
     return row is not None and row.payload.get("subject") == body.raw.get("subject")
 
 
+def _is_repeat(row: ControllerUpdate | None, body: Body, match: Match | None) -> bool:
+    """Whether the session's last update was this final already. A controller that goes on
+    sending its final state must not fill the organizers' list with it."""
+
+    def decided(payload):
+        return payload.get("score"), (payload.get("detail") or {}).get("shootout")
+
+    return (
+        _same_subject(row, body)
+        and row.payload.get("final", False)
+        and row.match_id == (match.pk if match is not None else None)
+        and decided(row.payload) == decided(body.raw)
+    )
+
+
 def _kept(token: LiveFeedToken, row: ControllerUpdate | None, body: Body) -> Resolved | None:
     """The session's match, found earlier or assigned by a host, while it speaks of the same
     subject. Matching again would move on to the teams' next meeting once this one has a result.
@@ -612,7 +636,7 @@ def _kept(token: LiveFeedToken, row: ControllerUpdate | None, body: Body) -> Res
     if not _same_subject(row, body) or row.match is None:
         return None
     match = row.match
-    _check_limits(token, match.stage.league_id, match.field_id)
+    _check_limits(token, match)
     return Resolved(match=match, swapped=_sides(match, body.teams, unknown=row.swapped))
 
 
@@ -690,6 +714,8 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
                 _move_state(token, resolved.match, body, resolved.swapped, now)
         if not body.final:
             return Outcome(status, _code(resolved.match))
+        if _is_repeat(row, body, resolved.match):
+            return Outcome(status, _code(resolved.match), final=ControllerUpdate.Final.STAGED)
         dismissed = (
             row is not None
             and row.final_state == ControllerUpdate.Final.DISMISSED
@@ -744,7 +770,7 @@ def assign_session(row: ControllerUpdate, match: Match, *, swapped: bool, host) 
     """A host's match for an unmatched session: its unmatched rows on that subject and its later
     updates on it. ``swapped`` is the host's word on the sides, for team names not known here.
     Raises ``OutsideToken``: the later updates would be refused."""
-    _check_limits(row.token, match.stage.league_id, match.field_id)
+    _check_limits(row.token, match)
     body, _ = parse(row.payload)
     rows = _unmatched_like(row)
     rows.filter(is_final=True).update(final_note="Assigned by a person; confirm to save it.")

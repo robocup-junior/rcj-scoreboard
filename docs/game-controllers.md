@@ -71,14 +71,14 @@ Browser tools can call the API from any origin.
 | `period` | free text. Words such as `second`, `extra`, `overtime`, `shootout` and `penalty` decide which period the pages show. |
 | `clock` | seconds; either value may be missing |
 | `score` | the goals without a penalty shoot-out |
-| `final` | `true` once, when the match is decided |
+| `final` | `true` when the match is decided. Organizers see it once, also if the controller goes on sending the same final state. |
 | `detail` | anything else, stored as sent. Shoot-out goals go into `detail.shootout`: `{"home": 3, "away": 2}`. |
 
 No separate events are needed for goals or the clock. The scoreboard compares each state with the one before and logs what changed: goals, removed goals, clock starts and stops, changes of period and the end of the match. If an update is lost, the next one makes up for it. So a controller only has to send its newest state again after a failure, not the ones it missed. The exception is the `final` update: send it again until it is answered.
 
 For the next match, load it and send its `match_id`. After a match has a result, updates no longer change its live score.
 
-A controller that cannot load a match may leave out `match_id` and send `match_code`, or `field` and `teams`. The scoreboard then looks for the next open match of the two teams and stays with it for the rest of the session. If the same teams play again, start a new session or send the `match_id`. If it finds no match, the update waits on the Live feed page until an organizer assigns it.
+A controller that cannot load a match may leave out `match_id` and send `match_code`, or `field` and `teams`. The scoreboard then looks for the next open match of the two teams and stays with it for the rest of the session. If the same teams play again, start a new session or send the `match_id`. If it finds no match, the update waits on the Live feed page until an organizer assigns it. That also happens with a `match_code` that does not exist, and with a `field` that the scoreboard does not know when the two teams have more than one open match.
 
 ## Answers
 

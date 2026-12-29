@@ -208,6 +208,12 @@ def cancelled_in_public(match) -> bool:
     return bool(snap.get("cancelled"))
 
 
+def field_in_public(match) -> int | None:
+    """The pk of the field the public sees the match on: a change waits for Publish."""
+    snap = match.published_snapshot
+    return match.field_id if snap is None else snap.get("field")
+
+
 def published_view(matches) -> list:
     """Copies of ``matches`` as teams and the public see them.
 

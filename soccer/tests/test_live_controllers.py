@@ -4,7 +4,6 @@ the POST, finding the match, the live state, the soccer final, and the host's pa
 import datetime as dt
 import json
 import uuid
-from pathlib import Path
 
 import django_ratelimit.core
 import pytest
@@ -22,60 +21,17 @@ from core.tests.factories import (
 from soccer.api.auth import LIVE_RATE
 from soccer.models import ControllerUpdate, LiveFeedToken, LiveState, Match, TeamAlias
 from soccer.publish.matches import set_visibility
-from soccer.services import live_feed, live_push
+from soccer.services import live_feed
 from soccer.services.live_events import possible_double_goals
 from soccer.services.live_feed import MAX_BODY, confirm_final
 from soccer.services.live_timeline import timeline
 from soccer.tests.factories import MatchFactory, report_match
+from soccer.tests.live_controller import BASE, URL, body, mint, send, sides, staged_then_confirmed
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.tests.simulated_phone import SimulatedPhone
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
-
-FIXTURES = Path(__file__).parent / "fixtures" / "live_feed"
-URL = "/api/v1/live/events/"
-BASE = dt.datetime(2026, 6, 18, 10, 15, tzinfo=dt.UTC)  # past: a later time is cut to now
-
-
-def fixture(name):
-    return [json.loads(line) for line in (FIXTURES / name).read_text().splitlines() if line]
-
-
-def mint(tournament, user, **limits):
-    return LiveFeedToken.mint(
-        tournament=tournament, created_by=user, label="GC", ttl=dt.timedelta(hours=4), **limits
-    )
-
-
-def body(seq=1, *, session="9f0c", kind="match", code="", field="", teams=(), **fields):
-    return {
-        "v": 1,
-        "source": "test-gc",
-        "event_id": f"test-gc-{session}-{seq}",
-        "seq": seq,
-        "sent_at": (BASE + dt.timedelta(seconds=seq)).isoformat(),
-        "subject": {"kind": kind, "match_code": code, "field": field, "teams": list(teams)},
-        "state": "running",
-        "final": False,
-        **fields,
-    }
-
-
-def sides(match, *, swap=False):
-    home, away = (match.away_team, match.home_team) if swap else (match.home_team, match.away_team)
-    return [{"side": "home", "name": home.name}, {"side": "away", "name": away.name}]
-
-
-def send(client, secret, payload, **extra):
-    data = payload if isinstance(payload, str | bytes) else json.dumps(payload)
-    return client.post(
-        URL,
-        data=data,
-        content_type="application/json",
-        HTTP_AUTHORIZATION=f"Bearer {secret}",
-        **extra,
-    )
 
 
 @pytest.fixture(autouse=True)
@@ -271,6 +227,9 @@ def test_field_and_teams_find_the_earliest_open_match_on_that_field(
     response = send(client, feed[1], body(field="FA", teams=sides(earlier)))
     assert response.json() == {"ok": True, "subject": earlier.code, "status": "applied"}
     assert ControllerUpdate.objects.get().match == earlier
+    # A field that nobody here knows does not say which of their matches it is.
+    unknown = send(client, feed[1], body(session="b", field="FX", teams=sides(earlier)))
+    assert unknown.json()["status"] == "stored_unmatched"
 
 
 def test_a_host_alias_maps_the_controllers_team_number(client, tournament, feed, match):
@@ -279,28 +238,20 @@ def test_a_host_alias_maps_the_controllers_team_number(client, tournament, feed,
         {"side": "home", "name": "BH", "number": 5},
         {"side": "away", "name": match.away_team.name},
     ]
-    assert send(client, feed[1], body(teams=teams)).json()["subject"] == match.code
+    # Their only open match, whatever the controller calls the field.
+    assert send(client, feed[1], body(field="FX", teams=teams)).json()["subject"] == match.code
 
 
-def test_unknown_teams_are_stored_unmatched(client, feed, match):
+def test_a_wrong_code_or_unknown_teams_are_stored_unmatched(client, feed, match):
+    wrong = send(client, feed[1], body(session="b", code="X-1", teams=sides(match)))
+    assert wrong.json()["status"] == "stored_unmatched"
     teams = [{"side": "home", "name": "Nobody"}, {"side": "away", "name": match.away_team.name}]
     response = send(client, feed[1], body(teams=teams))
     assert response.json() == {"ok": True, "subject": None, "status": "stored_unmatched"}
-    assert ControllerUpdate.objects.get().status == ControllerUpdate.Status.UNMATCHED
+    assert not ControllerUpdate.objects.exclude(status=ControllerUpdate.Status.UNMATCHED).exists()
 
 
 # --- The soccer final ---------------------------------------------------------------------
-
-
-def staged_then_confirmed(match, host):
-    """The waiting final leaves the match alone until the host confirms it."""
-    event = ControllerUpdate.objects.get(match=match, is_final=True)
-    assert event.final_state == ControllerUpdate.Final.STAGED
-    match.refresh_from_db()
-    assert match.status == Match.Status.SCHEDULED
-    assert confirm_final(event, host=host)
-    match.refresh_from_db()
-    return match
 
 
 def test_a_final_waits_for_the_host_and_then_saves_the_result(client, feed, match, host):
@@ -343,101 +294,6 @@ def test_the_referees_result_wins_over_a_feed_final(client, feed, match, host):
     event.refresh_from_db()
     assert event.final_state == ControllerUpdate.Final.STAGED
     assert "already has a result" in event.final_note
-
-
-# --- Captured controller updates (the GC agents' mock receiver logs) ----------------------
-
-
-@pytest.mark.sweep
-def test_hsl_gamecontroller_updates(client, tournament, feed, stage, host):
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=stage.league, name="B-Human"),
-        away_team=TeamFactory(league=stage.league, name="Ruhrbot Devils"),
-    )
-    lines = fixture("hsl.jsonl")
-    statuses = []
-    for line in lines:
-        line["subject"]["match_code"] = match.code  # the code the operator typed
-        statuses.append(send(client, feed[1], line).json())
-    assert [s["status"] for s in statuses] == ["applied", "applied", "applied"]
-    assert statuses[-1]["final"] == "staged"
-    match = staged_then_confirmed(match, host)
-    assert (match.home_goals, match.away_goals) == (2, 1)
-
-
-def test_ssl_game_controller_draw_after_a_shootout(client, feed, stage, host):
-    match = MatchFactory(
-        stage=stage,
-        home_team=TeamFactory(league=stage.league, name="TIGERs Mannheim"),
-        away_team=TeamFactory(league=stage.league, name="ER-Force"),
-    )
-    clocks = []
-    for line in fixture("ssl.jsonl"):
-        line["subject"]["match_code"] = match.code
-        result = send(client, feed[1], line).json()
-        (state,) = live_push.states_of(stage.league.tournament)
-        clocks.append((state["down"], state["left"]))
-    # It never sends the time played, so the pages count down.
-    assert clocks == [(True, 300_000), (True, 299_000), (True, 0)]
-    assert list(live_push.playing_now(stage.league.tournament)) == [match.pk]
-    assert result["final"] == "staged"
-    match = staged_then_confirmed(match, host)
-    assert (match.home_goals, match.away_goals) == (1, 1)
-    assert ControllerUpdate.objects.filter(match=match).latest("seq").period == "penalty_shootout"
-
-
-@pytest.mark.sweep
-def test_msl_refbox_final_found_by_field_and_teams(client, tournament, feed, stage, host):
-    """No match code and no half length: the field and team names find the match."""
-    arena = FieldFactory(tournament=tournament, name="MSL-1", short_name="M1")
-    match = MatchFactory(
-        stage=stage,
-        field=arena,
-        home_team=TeamFactory(league=stage.league, name="Tech United Eindhoven"),
-        away_team=TeamFactory(league=stage.league, name="VDL Robotsports Falcons"),
-    )
-    running, final = (send(client, feed[1], line).json() for line in fixture("msl.jsonl"))
-    assert running == {"ok": True, "subject": match.code, "status": "applied"}
-    assert final["final"] == "staged"
-    match = staged_then_confirmed(match, host)
-    # The score leaves out the shoot-out, which travels in detail.shootout.
-    assert (match.home_goals, match.away_goals) == (1, 1)
-    assert ControllerUpdate.objects.get(is_final=True).clock_text == "16:02"
-    state = LiveState.objects.get(match=match)
-    assert (state.game_stage, state.game_ms, state.remaining_ms) == ("full_time", 962_000, None)
-
-
-@pytest.mark.sweep
-def test_rcssserver_updates_before_and_after_the_teams_connect(client, tournament, feed, stage):
-    pitch = FieldFactory(tournament=tournament, name="SIM2D-1", short_name="S1")
-    match = MatchFactory(
-        stage=stage,
-        field=pitch,
-        home_team=TeamFactory(league=stage.league, name="Alpha"),
-        away_team=TeamFactory(league=stage.league, name="Bravo"),
-    )
-    statuses = [send(client, feed[1], line).json()["status"] for line in fixture("sim2d.jsonl")]
-    assert statuses == ["stored_unmatched", "applied", "applied"]
-    shown = ControllerUpdate.objects.filter(
-        match=match, status=ControllerUpdate.Status.APPLIED
-    ).latest("seq")
-    assert shown.clock == {"elapsed_s": 0.1, "remaining_s": 7.9}
-    assert shown.clock_text == "0:07 left"
-
-
-@pytest.mark.sweep
-def test_rclm3_final_found_by_field_and_teams(client, tournament, feed, stage, host):
-    match = MatchFactory(
-        stage=stage,
-        field=FieldFactory(tournament=tournament, name="SIM3D-1", short_name="S3"),
-        home_team=TeamFactory(league=stage.league, name="Magma Offenburg"),
-        away_team=TeamFactory(league=stage.league, name="UT Austin Villa"),
-    )
-    (line,) = fixture("rclm3.jsonl")
-    assert send(client, feed[1], line).json()["final"] == "staged"
-    match = staged_then_confirmed(match, host)
-    assert (match.home_goals, match.away_goals) == (1, 2)
 
 
 # --- The host's page ----------------------------------------------------------------------
@@ -716,20 +572,23 @@ def test_a_controller_loads_the_open_matches_of_its_league_and_reports_by_id(
     report_match(MatchFactory(stage=match.stage), 1, 0)
     MatchFactory(stage=match.stage, visibility="internal")
     changed = MatchFactory(stage=match.stage)
+    old, new = FieldFactory(tournament=tournament), FieldFactory(tournament=tournament)
+    match.field = old
+    match.save()
     set_visibility(tournament, [match.pk, changed.pk], "publish")
     # Not published yet: neither the new team nor the new field.
     changed.refresh_from_db()
     changed.away_team = TeamFactory(league=league)
     changed.save()
     match.refresh_from_db()
-    match.field = FieldFactory(tournament=tournament)
+    match.field = new
     match.save()
     elsewhere = MatchFactory(stage__league__tournament=tournament)
     _, secret = mint(tournament, host, league=match.stage.league)
     assert load(client, "x.y").status_code == 401
 
     (loaded,) = load(client, secret).json()["matches"]
-    assert (loaded["id"], loaded["code"], loaded["field"]) == (match.pk, match.code, None)
+    assert (loaded["id"], loaded["code"], loaded["field"]) == (match.pk, match.code, old.name)
     assert loaded["home"] == {
         "id": team.pk,
         "name": team.name,
@@ -738,12 +597,16 @@ def test_a_controller_loads_the_open_matches_of_its_league_and_reports_by_id(
     }
     assert loaded["away"]["name"] == match.away_team.name
 
-    def report(seq, match_id, teams=()):
+    def report(seq, match_id, teams=(), token=secret):
         payload = body(seq, teams=teams, score={"home": 1, "away": 0})
         payload["subject"]["match_id"] = match_id
-        return send(client, secret, payload)
+        return send(client, token, payload)
 
     assert report(1, match.pk).json()["subject"] == match.code
+    # A token for one field loads what is published there, and may report it.
+    tokens = [mint(tournament, host, field=field)[1] for field in (old, new)]
+    assert [len(load(client, token).json()["matches"]) for token in tokens] == [1, 0]
+    assert report(1, match.pk, token=tokens[0]).json()["subject"] == match.code
     assert report(2, elsewhere.pk).status_code == 403
     # A loaded match that is gone is not replaced by a guess.
     assert report(3, 10**9, sides(match)).json()["status"] == "stored_unmatched"
@@ -828,6 +691,13 @@ def test_a_session_keeps_one_row_and_each_final_its_own(client, feed, match, pus
     final = body(6, code=match.code, final=True, state="finished")
     assert send(client, feed[1], final).json()["status"] == "duplicate"
     assert ControllerUpdate.objects.count() == 2
+    # Going on with the same final state adds nothing, another score does.
+    for seq, home in ((8, 5), (9, 5), (10, 5), (11, 6), (12, 6)):
+        score = {"home": home, "away": 0}
+        sent = body(seq, code=match.code, final=True, state="finished", score=score)
+        assert send(client, feed[1], sent).json()["final"] == "staged"
+    finals = ControllerUpdate.objects.filter(is_final=True)
+    assert sorted(finals.values_list("seq", flat=True)) == [6, 8, 11]
 
 
 def test_an_assigned_session_sends_its_later_updates_to_the_match(
