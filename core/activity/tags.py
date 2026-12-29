@@ -272,6 +272,7 @@ TAGS: dict[str, Tags] = {
         fields=("match__field_id",),
     ),
     "soccer.MatchCapabilityToken": Tags(ACCESS, **_MATCH),
+    "soccer.LiveEvent": Tags(GAMEPLAY, **_MATCH),
     "soccer.ScheduleTemplate": _none(SETUP, "tournament-wide schedule defaults"),
     "soccer.LeagueScheduleOverrides": Tags(SETUP, leagues=("league_id",)),
     "inspection.LeagueInspection": Tags(SETUP, leagues=("league_id",)),

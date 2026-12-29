@@ -7,6 +7,7 @@ from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
 from soccer.models import Match
 from soccer.publish.snapshot import published_view
 from soccer.schedule.timing import effective_match_duration
+from soccer.services.live_push import playing_now
 
 PER_FIELD_LIMIT = 6
 FLAT_LIMIT = 12
@@ -39,18 +40,22 @@ def upcoming_matches(tournament, league=None):
     return sorted(rows, key=lambda m: (m.scheduled_start, m.stage.order, m.sequence))
 
 
-def partition_now_playing(matches, now):
+def partition_now_playing(matches, now, playing):
     """Split into ``(now_playing, upcoming)``, keeping input order.
 
-    There is no in-progress status, so a match counts as live from its start for its
-    effective slot length; a match that outlives its slot without being reported is dropped.
+    ``playing``: the matches the referees' phones say are being played, to their fields; also
+    those of other leagues. Any other match counts as being played from its start for its
+    effective slot length, unless one of ``playing`` still holds its field; a match that outlives its slot without being reported is dropped.
     """
+    held = set(playing.values()) - {None}
     now_playing, upcoming = [], []
     for match in matches:
-        if match.scheduled_start > now:
+        if match.pk in playing:
+            now_playing.append(match)
+        elif match.scheduled_start > now:
             upcoming.append(match)
         elif now <= match.scheduled_start + effective_match_duration(match):
-            now_playing.append(match)
+            (upcoming if match.field_id in held else now_playing).append(match)
     return now_playing, upcoming
 
 
@@ -77,7 +82,7 @@ class NextMatchesView(PublicOrMemberMixin, TemplateView):
         league = self.display_league()
         now = timezone.now()
         now_playing, upcoming = partition_now_playing(
-            upcoming_matches(self.tournament, league), now
+            upcoming_matches(self.tournament, league), now, playing_now(self.tournament)
         )
         multi_field = len({m.field_id for m in upcoming}) > 1
         return super().get_context_data(

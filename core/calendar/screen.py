@@ -15,6 +15,7 @@ from core.calendar.screen_setting import COMBINED, INTERVIEWS, NEXT, RESULTS, ST
 from core.models import League, TeamEvent, tournament_tz
 from core.team_events.display import public_events
 from core.teams.schedule import published_runs
+from soccer.services.live_push import playing_now
 
 LIST, SOCCER, RANKING, RESCUE = "list", "soccer", "ranking", "rescue"
 
@@ -110,7 +111,7 @@ def _name_leagues(days, leagues):
                 row["league"] = " ".join(lg.abbrev for lg in leagues if lg.pk in touches)
 
 
-def _line(row, *, now=False, score="", after=""):
+def _line(row, *, now=False, score="", after="", live=None):
     return {
         "time": hhmm(row["start"]),
         "now": now,
@@ -118,15 +119,23 @@ def _line(row, *, now=False, score="", after=""):
         "title": row["title"] if row["kind"] == "event" else row["detail"],
         "score": score,
         "after": after,
+        "live": live,
         "where": row["where"],
     }
 
 
-def _upcoming(days, now, setting, interviews):
+def _match_of(row):
+    return row["data"]["id"] if row["data"]["kind"] == "match" else None
+
+
+def _upcoming(days, now, setting, interviews, playing):
     """Per location (an item without one shares one group), the slot playing now and the next
     ones, ``per_location`` in all, of the next day with slots; by time. An item held in several
-    locations counts in each of them and shows while one of them has room. ``(day, lines)``."""
+    locations counts in each of them and shows while one of them has room. A match of
+    ``playing`` (match to field, whatever its league) always shows, and holds its location beyond its slot.
+    ``(day, lines)``."""
     today, clock = now.date().isoformat(), minutes(now)
+    held = set(playing.values()) - {None}
     for day in days:
         date = day["day"]["date"]
         if date < today:
@@ -136,16 +145,28 @@ def _upcoming(days, now, setting, interviews):
             item = row["data"]
             if (item["kind"] == TeamEvent.Kind.INTERVIEW) != interviews or item.get("result"):
                 continue
-            if date == today and row["end"] <= clock:
+            is_played = _match_of(row) in playing
+            if date == today and row["end"] <= clock and not is_played:
                 continue
             places = item.get("locations") or [item.get("table") or row["where"]]
-            if any(count[place] < setting.per_location for place in places):
+            if is_played or any(count[place] < setting.per_location for place in places):
                 kept.append(row)
                 count.update(places)
         rows = sorted(kept, key=lambda r: r["start"])
         if rows:
-            playing = setting.now_mark and date == today
-            lines = [_line(r, now=playing and r["start"] <= clock) for r in rows]
+            marked = setting.now_mark and date == today
+            lines = [
+                _line(
+                    r,
+                    now=marked
+                    and (
+                        _match_of(r) in playing
+                        or (r["start"] <= clock and r["data"].get("table") not in held)
+                    ),
+                    live=_match_of(r),
+                )
+                for r in rows
+            ]
             return day["day"]["short"], lines
     return "", []
 
@@ -313,12 +334,12 @@ def _standings(leagues, top) -> dict:
     return {pk: section for pk, section in out.items() if section["rows"]}
 
 
-def _sections(setting, days, now, leagues, runs, standings) -> list:
+def _sections(setting, days, now, leagues, runs, standings, playing) -> list:
     """The panels of ``leagues`` as sections, in the order of ``PANELS``; empty ones left out."""
     out = []
     for panel in setting.panels:
         if panel in (NEXT, INTERVIEWS):
-            day, lines = _upcoming(days, now, setting, panel == INTERVIEWS)
+            day, lines = _upcoming(days, now, setting, panel == INTERVIEWS, playing)
             if lines:
                 title = "Interviews" if panel == INTERVIEWS else "Up next"
                 out.append({"kind": LIST, "title": title, "detail": day, "rows": lines})
@@ -392,13 +413,17 @@ def league_turns(tournament, setting, now) -> list[tuple[League | None, list]]:
         _interview_details(data, days)
     runs = _run_results(leagues, tz) if RESULTS in setting.panels else {}
     standings = _standings(leagues, setting.standings_top) if STANDINGS in setting.panels else {}
+    playing = playing_now(tournament) if NEXT in setting.panels else {}
     if setting.mode == COMBINED or len(leagues) < 2:
         if len(leagues) > 1:
             _name_leagues(days, leagues)
         league = leagues[0] if len(leagues) == 1 else None
-        return [(league, _sections(setting, days, now, leagues, runs, standings))]
+        return [(league, _sections(setting, days, now, leagues, runs, standings, playing))]
     return [
-        (league, _sections(setting, _of_league(days, league), now, [league], runs, standings))
+        (
+            league,
+            _sections(setting, _of_league(days, league), now, [league], runs, standings, playing),
+        )
         for league in leagues
     ]
 

@@ -36,11 +36,13 @@ from soccer.models import (
 )
 from soccer.referees.conflict_alerts import open_conflicts
 from soccer.results.team_notes import pending_reviews
+from soccer.results.todo import double_goal_items, live_mismatch_items
 from soccer.schedule import warnings as registry
 from soccer.schedule.clash_notices import clash_notices
 from soccer.schedule.problems import outside_hours
 from soccer.schedule.rest_prediction import predicted_rest_problems
 from soccer.services.advance import advance_state
+from soccer.services.live_events import possible_double_goals, result_mismatches
 from soccer.stages import series
 from soccer.stages.withdrawals import open_matches_of
 
@@ -67,6 +69,10 @@ class SoccerData:
     #: ``{league_id: published}`` of the final ranking (D-V4-14).
     final_ranking_state: dict = field(default_factory=dict)
     note_reviews: list = field(default_factory=list)
+    #: Completed matches whose late live events end on another score than the saved result.
+    live_mismatches: list = field(default_factory=list)
+    #: ``(earlier, later)`` goals of one team that may be one goal counted twice.
+    double_goals: list = field(default_factory=list)
     #: Referee conflicts of interest standing after a change (D-V1-14).
     referee_conflicts: list = field(default_factory=list)
     #: ``(stage entry, [open matches])`` of each withdrawn team that still has open matches.
@@ -213,6 +219,11 @@ def load(ctx: TodoContext) -> SoccerData:
         }
     )
     profiles = list(LeagueInspection.objects.filter(league__in=leagues)) if setup else []
+    reviews_results = (
+        ctx.setup
+        and not ctx.tournament.is_archived
+        and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer"))
+    )
     return SoccerData(
         next_rounds=next_rounds_to_publish(soccer_stages),
         # Published, and no place changed by hand since (a change reopens the item).
@@ -220,13 +231,9 @@ def load(ctx: TodoContext) -> SoccerData:
             league.pk: final_ranking_published(league) and league.pk not in changed_places
             for league in leagues
         },
-        note_reviews=(
-            pending_reviews(ctx.tournament)
-            if ctx.setup
-            and not ctx.tournament.is_archived
-            and (ctx.staff is None or Cap.RESULTS_CORRECT in ctx.staff.caps(sport="soccer"))
-            else []
-        ),
+        note_reviews=pending_reviews(ctx.tournament) if reviews_results else [],
+        live_mismatches=result_mismatches(ctx.tournament) if reviews_results else [],
+        double_goals=possible_double_goals(ctx.tournament) if reviews_results else [],
         clash_notices=clash_notices(ctx.tournament),
         closed_hours=outside_hours(ctx.tournament),
         # Optional items only: never a next step, so pages that only pick one skip it.
@@ -462,6 +469,8 @@ def _with_stages(out, league, ctx, data, stages) -> list[TodoItem]:
 
     out.extend(_publish_next_round_items(league, stages, ctx, data))
     out.extend(_overall_results_items(league, stages, ctx, data))
+    out.extend(live_mismatch_items(league, ctx, data.live_mismatches))
+    out.extend(double_goal_items(league, ctx, data.double_goals))
 
     for match in data.note_reviews:
         if match.stage.league_id == league.pk:

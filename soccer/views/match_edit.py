@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import re
-from urllib.parse import quote
 
 from auditlog.models import LogEntry
 from django.conf import settings
@@ -24,6 +23,7 @@ from core.archive import lock_tournament
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin, TournamentLockedPostMixin
 from core.models import League
 from core.roles import Cap, Sport
+from core.views.join import draw_qr_svg
 from inspection.checklists import notices_for_league
 from inspection.occasions import confirm_conditions_post
 from inspection.rules import block_message
@@ -69,7 +69,7 @@ from soccer.services.match_writes import (
     shadow_validate_match_payload,
 )
 from soccer.services.swiss_auto_pair import auto_pair_next_round
-from soccer.views.referee_app import no_store
+from soccer.views.referee_app import app_deeplink, no_store
 
 logger = logging.getLogger(__name__)
 
@@ -168,13 +168,16 @@ class LegacyMatchCodeRedirectView(MatchEditAccessMixin, View):
     post = get
 
 
+def _revocable_tokens(match):
+    """The match's referee-app links that still do something: results, replays or live events."""
+    return match.capability_tokens.filter(
+        MatchCapabilityToken.takes_events(match.stage.league.tournament), revoked_at__isnull=True
+    )
+
+
 def _revocable_tokens_text(match) -> str:
     """Plain-language count and owners of the referee-app links a revoke would cut off."""
-    rows = list(
-        match.capability_tokens.filter(revoked_at__isnull=True, expires_at__gt=timezone.now())
-        .select_related("created_by")
-        .order_by("created_at")
-    )
+    rows = list(_revocable_tokens(match).select_related("created_by").order_by("created_at"))
     names = []
     for token in rows:
         who = token.created_by.get_full_name() or token.created_by.get_username()
@@ -196,9 +199,7 @@ class MatchEditView(MatchEditAccessMixin, View):
         match = context["match"]
         # Consumed tokens count: they can still serve same-key replays, which revoking cuts off.
         context["has_revocable_app_tokens"] = SimpleLazyObject(
-            lambda: match.capability_tokens.filter(
-                revoked_at__isnull=True, expires_at__gt=timezone.now()
-            ).exists()
+            lambda: _revocable_tokens(match).exists()
         )
         context.update(KIND.panel(match, context["caps"], next_url=self.edit_url(match)))
         context["referee_notes"] = referee_notes(match)
@@ -723,19 +724,22 @@ class MatchCapabilityTokenCreateView(MatchEditAccessMixin, View):
         # Reversed so the link keeps its trailing slash: a CommonMiddleware 301 would log
         # the token and drop the no-store/no-referrer headers.
         app_link = request.build_absolute_uri(reverse("referee_app_link", kwargs={"token": raw}))
-        # iOS suppresses Universal Links tapped from the same domain, so the primary
-        # button uses the custom scheme (accepted trade-off: schemes are not domain-verified).
-        app_deeplink = f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/{quote(raw, safe='')}"
-        context = {"app_link": app_link, "app_deeplink": app_deeplink, "match": match}
+        context = {
+            "app_link": app_link,
+            "app_deeplink": app_deeplink(request, raw),
+            # Phone cameras do not open custom schemes; the https page has the button instead.
+            "app_qr": draw_qr_svg(app_link, title=f"QR code to open {match.code} in the app"),
+            "match": match,
+        }
         return no_store(render(request, "soccer/referee_app_handoff.html", context))
 
 
 class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
-    """POST-only: revoke every unexpired referee-app token of this match (idempotent).
+    """POST-only: revoke every referee-app token of this match still in use (idempotent).
 
     All-or-nothing because the raw token is shown once and never listed, so no single token
-    can be picked. Consumed tokens are swept too (they still serve same-key replays); expired
-    ones are inert and skipped, keeping the count and audit trail truthful.
+    can be picked. Consumed tokens are swept too (they still serve same-key replays), and
+    expired ones until their day ends (they still take live events); older ones are skipped, keeping the count and audit trail truthful.
     """
 
     def post(self, request, *args, **kwargs):
@@ -745,11 +749,7 @@ class MatchCapabilityTokenRevokeView(MatchEditAccessMixin, View):
             _lock_league_for_tokens(match)
             # Row locks serialise with the result API: a submission that authenticated
             # earlier re-reads revoked_at under the same lock and is refused.
-            tokens = list(
-                MatchCapabilityToken.objects.select_for_update().filter(
-                    match=match, revoked_at__isnull=True, expires_at__gt=now
-                )
-            )
+            tokens = list(_revocable_tokens(match).select_for_update())
             MatchCapabilityToken.objects.filter(pk__in=[t.pk for t in tokens]).update(
                 revoked_at=now
             )

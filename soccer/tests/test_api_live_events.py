@@ -1,0 +1,548 @@
+"""``POST match/events/``: the referee app's signed live events and heartbeat."""
+
+import datetime as dt
+import json
+import uuid
+
+import pytest
+from auditlog.models import LogEntry
+from django.core.cache import cache
+from django.db.models import F
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import Tournament
+from soccer.api.views import MatchEventsAPIView
+from soccer.models import LiveEvent, LiveState, Match, MatchCapabilityToken
+from soccer.services import live_events
+from soccer.services.live_events import possible_double_goals, result_mismatches
+from soccer.tests.factories import MatchFactory, report_match
+from soccer.tests.referee_api_helpers import mint_scorer_token
+from soccer.tests.simulated_phone import SimulatedPhone
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    cache.clear()
+
+
+@pytest.fixture
+def match(stage):
+    return MatchFactory(stage=stage)
+
+
+@pytest.fixture
+def minted(match):
+    return mint_scorer_token(match)
+
+
+@pytest.fixture
+def phone(match):
+    return SimulatedPhone(match.code)
+
+
+@pytest.fixture
+def send(client, minted):
+    def send(body, status=200):
+        resp = client.post(
+            reverse("soccer_api:match_events"),
+            data=body if isinstance(body, bytes) else json.dumps(body),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {minted[1]}",
+        )
+        assert resp.status_code == status, resp.content
+        return resp.json()
+
+    return send
+
+
+def _statuses(ack):
+    return [(r["status"], r.get("reason")) for r in ack["results"]]
+
+
+def test_events_are_logged_and_move_the_live_state(send, phone, match):
+    start = phone.start()
+    phone.play(63)
+    ack = send(phone.batch(start, phone.goal("away")))
+    assert ack["type"] == "ack" and ack["ok"] is True and ack["server_time"]
+    assert _statuses(ack) == [("accepted", None)] * 2
+    assert ack["results"][0]["id"] == json.loads(start["payload"])["id"]
+    state = LiveState.objects.get(match=match)
+    assert (state.home, state.away, state.running) == (0, 1, True)
+    assert (state.game_ms, state.remaining_ms, state.seq) == (63_000, 537_000, 2)
+    stored = match.live_events.get(seq=1)
+    assert (stored.payload, stored.signature) == (start["payload"], start["sig"])
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.SCHEDULED, None)
+
+
+def test_heartbeat_moves_the_clock_and_never_the_log(send, phone, match):
+    assert send(phone.batch())["results"] == []
+    assert not LiveState.objects.exists()  # its run is unknown
+    send(phone.batch(phone.start()))
+    phone.play(5)
+    phone.state["home"] = 1  # unsigned
+    send(phone.batch())
+    state = LiveState.objects.get(match=match)
+    assert (state.game_ms, state.home, state.seq) == (5_000, 0, 1)
+    # One that was overtaken on the way changes nothing.
+    send(
+        phone.batch(
+            clock={"run": phone.run, **phone.state, "game_ms": 1_000}, late=dt.timedelta(seconds=9)
+        )
+    )
+    state.refresh_from_db()
+    assert state.game_ms == 5_000
+
+
+def test_repeats_are_dropped_and_a_reused_id_is_refused(send, phone):
+    goal = phone.goal()
+    assert _statuses(send(phone.batch(goal, goal))) == [("accepted", None), ("duplicate", None)]
+    assert _statuses(send(phone.batch(goal))) == [("duplicate", None)]
+    other = phone.goal(id=json.loads(goal["payload"])["id"])
+    assert _statuses(send(phone.batch(other))) == [("rejected", "id_reused")]
+    assert LiveEvent.objects.count() == 1
+
+
+def test_bad_events_are_refused_one_by_one(send, phone):
+    good = phone.goal()
+    forged = {**phone.goal(), "sig": good["sig"]}
+    stranger = SimulatedPhone(phone.match_code)
+    not_its_key = stranger.sign(phone.payload("clock_stop"))
+    surrogate = phone.event("clock_stop")
+    surrogate["payload"] = surrogate["payload"][:-1] + ', "x": "\ud800"}'
+    batch = phone.batch(
+        good,
+        forged,
+        not_its_key,
+        surrogate,
+        phone.event("goal", {"side": "left", "automatic": False}),
+        phone.event("penalty"),
+        phone.event("clock_stop", v=2),
+        phone.event("clock_stop", stage="overtime"),
+        phone.event("clock_stop", home=True),
+        phone.event("robot_out", {"side": "home", "robot": 6}),
+        phone.event("clock_stop", match_code="ELSE-1"),
+        {"payload": "[" * 4000, "sig": ""},
+        "text",
+        phone.event("robot_out", {"side": "home", "robot": 5}),
+    )
+    assert _statuses(send(batch)) == [
+        ("accepted", None),
+        *[("rejected", "bad_signature")] * 3,
+        *[("rejected", "bad_event")] * 6,
+        ("rejected", "wrong_match"),
+        *[("rejected", "bad_event")] * 2,
+        ("accepted", None),
+    ]
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(
+    ("type", "data"),
+    [
+        ("clock_stop", {}),
+        ("clock_set", {"from_game_ms": 1000, "from_remaining_ms": 599_000}),
+        ("stage_change", {"from": "half_time"}),
+        ("goal_removed", {"side": "home", "goal_id": None}),
+        ("goal_removed", {"side": "home", "goal_id": str(uuid.uuid4())}),
+        ("goals_confirmed", {"goal_ids": [str(uuid.uuid4()), str(uuid.uuid4())]}),
+        ("robot_in", {"side": "away", "robot": 1}),
+        ("robot_out", {"side": "away", "robot": 1, "penalty_ms": 60_000}),
+        ("match_end", {"reason": "ended_early"}),
+    ],
+)
+def test_every_other_type_is_taken_with_its_data(send, phone, type, data):
+    assert _statuses(send(phone.batch(phone.event(type, data)))) == [("accepted", None)]
+    assert LiveEvent.objects.get().data == data
+
+
+def test_the_run_seen_first_most_recently_is_the_live_one(send, phone, match):
+    send(phone.batch(phone.goal()))
+    late_goal = phone.goal()
+    phone.new_run()
+    send(phone.batch(phone.start()))
+    assert _statuses(send(phone.batch(late_goal, clock=None))) == [("accepted", None)]
+    state = LiveState.objects.get(match=match)
+    assert (str(state.run), state.home) == (phone.run, 0)
+
+
+def test_events_out_of_order_or_late_keep_the_newest_reading(send, phone, match):
+    first, second = phone.goal(), phone.goal()
+    # A phone clock an hour behind: the event is 30 s old by that same clock.
+    hour = dt.timedelta(hours=1)
+    third = phone.goal(at=(timezone.now() - hour - dt.timedelta(seconds=30)).isoformat())
+    send(phone.batch(second, third, clock=None, late=hour))
+    send(phone.batch(first, clock=None))
+    state = LiveState.objects.get(match=match)
+    assert (state.home, state.seq) == (3, 3)
+    assert 29 < (state.last_seen - state.as_of).total_seconds() < 31
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"type": "x"},
+        {"key": "short"},
+        {"sent_at": "2026-06-30T09:14:03"},
+        {"events": None},
+        {"clock": {"run": "x"}},
+        {"clock": 3},
+    ],
+)
+def test_a_malformed_batch_is_invalid(send, phone, change):
+    body = send(phone.batch(**change), status=422)
+    assert body["reason"] == "invalid" and set(body["errors"]) == set(change)
+
+
+def test_malformed_bodies_and_sizes(send, phone):
+    assert send(b"{", status=422)["reason"] == "invalid"
+    assert send(b'"\xff"', status=422)["reason"] == "invalid"
+    assert send(phone.batch(*["x"] * 101), status=413)["reason"] == "too_large"
+    assert send(b" " * (512 * 1024 + 1), status=413)["reason"] == "too_large"
+    assert len(send(phone.batch(*["x"] * 100))["results"]) == 100
+
+
+def _age(token, *, created, expired=True):
+    MatchCapabilityToken.objects.filter(pk=token.pk).update(
+        created_at=created,
+        expires_at=timezone.now() + dt.timedelta(minutes=-1 if expired else 1),
+    )
+
+
+def test_an_expired_link_takes_events_until_its_day_ends(client, send, phone, minted):
+    token, raw, _ = minted
+    now = timezone.now()
+    _age(token, created=now)
+    send(phone.batch(phone.goal()))
+    detail = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+    assert detail.status_code == 401
+    _age(token, created=now - dt.timedelta(days=1), expired=False)  # made just before midnight
+    send(phone.batch())
+    _age(token, created=now - dt.timedelta(days=1))
+    assert send(phone.batch(), status=410)["reason"] == "closed"
+
+
+def _set_archived(match, archived):
+    tournament = Tournament.objects.get(pk=match.stage.league.tournament_id)
+    tournament.is_archived = archived
+    tournament.archived_at = timezone.now() if archived else None
+    tournament.save()
+
+
+def test_a_revoked_link_and_an_archived_tournament_refuse(send, phone, match, minted):
+    _set_archived(match, True)
+    for batch in (phone.batch(), phone.batch(phone.goal())):
+        assert send(batch, status=423)["reason"] == "archived"
+    MatchCapabilityToken.objects.filter(pk=minted[0].pk).update(revoked_at=timezone.now())
+    assert send(phone.batch(phone.goal()), status=401)["reason"] == "unauthorized"
+    assert not LiveEvent.objects.exists()
+
+
+@pytest.mark.sweep
+def test_an_archive_or_revoke_after_the_first_check_writes_nothing(
+    send, phone, match, minted, monkeypatch
+):
+    check = live_events.check_events
+
+    def meanwhile(change):
+        def run(*args):
+            change()
+            return check(*args)
+
+        monkeypatch.setattr(live_events, "check_events", run)
+
+    meanwhile(lambda: _set_archived(match, True))
+    send(phone.batch(phone.goal()), status=423)
+    _set_archived(match, False)
+    token = MatchCapabilityToken.objects.filter(pk=minted[0].pk)
+    meanwhile(lambda: token.update(revoked_at=timezone.now()))
+    send(phone.batch(phone.goal()), status=401)
+    assert not LiveEvent.objects.exists()
+
+
+def test_rate_limited_says_when_to_retry(rf):
+    request = rf.post(reverse("soccer_api:match_events"))
+    request.limited = True
+    resp = MatchEventsAPIView.as_view()(request)
+    assert (resp.status_code, resp["Retry-After"]) == (429, "60")
+
+
+@pytest.mark.sweep
+def test_a_minute_of_heartbeats_and_events_stays_under_the_limit(send, phone):
+    for _ in range(30):  # one every 2 s
+        send(phone.batch())
+        send(phone.batch(phone.goal()))
+
+
+def test_only_score_events_are_in_the_audit_log(send, phone, match, minted):
+    send(phone.batch(phone.start(), phone.goal(), phone.event("clock_stop")))
+    entry = LogEntry.objects.get_for_model(LiveEvent).get()
+    assert entry.actor_id == minted[2].pk
+    assert entry.changes_dict["type"][1] == "goal"
+    assert entry.changes_dict["key"][1] == phone.key
+    assert (entry.changes_dict["home"][1], entry.changes_dict["away"][1]) == ("1", "0")
+    assert entry.additional_data["tournament_id"] == match.stage.league.tournament_id
+    assert entry.additional_data["via_token"]["match"] == match.code
+    assert entry.additional_data["category"] == "gameplay"
+
+
+def test_late_events_that_disagree_with_the_result_become_a_todo(
+    send, phone, match, tournament, host_client
+):
+    send(phone.batch(phone.goal()))
+    report_match(match, 1, 0)
+    assert result_mismatches(tournament) == []
+    send(phone.batch(phone.goal("away")))
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals) == (1, 0)
+    [found] = result_mismatches(tournament)
+    assert (found.pk, found.live_home, found.live_away) == (match.pk, 1, 1)
+    page = host_client.get(reverse("tournament:dashboard", kwargs={"slug": tournament.slug}))
+    assert f"Check the result of match {match.code}" in page.content.decode()
+    # Deciding anew settles it, whichever score the organizer keeps.
+    report_match(match, 1, 0)
+    assert result_mismatches(tournament) == []
+
+
+@pytest.mark.sweep
+def test_late_events_that_agree_and_early_ones_that_do_not_are_no_todo(
+    send, phone, match, tournament
+):
+    send(phone.batch(phone.goal()))
+    report_match(match, 5, 0)  # corrected on the phone before it was sent
+    assert result_mismatches(tournament) == []
+    report_match(match, 2, 0)
+    send(phone.batch(phone.goal()))
+    assert result_mismatches(tournament) == []
+
+
+def test_a_goal_overtaken_by_a_heartbeat_keeps_the_newer_clock(send, phone, match):
+    send(phone.batch(phone.start()))
+    goal = phone.batch(phone.goal())
+    phone.play(5)
+    send(phone.batch())
+    heard = LiveState.objects.get(match=match).last_seen
+    send(goal)
+    state = LiveState.objects.get(match=match)
+    assert (state.home, state.game_ms, state.last_seen) == (1, 5000, heard)
+
+
+@pytest.mark.sweep
+def test_a_heartbeat_does_not_change_the_score(send, phone, match):
+    send(phone.batch(phone.start()))
+    refused = {**phone.goal(), "sig": "A" * 86}
+    phone.play(5)
+    assert _statuses(send(phone.batch(refused))) == [("rejected", "bad_signature")]
+    state = LiveState.objects.get(match=match)
+    assert (state.home, state.away, state.game_ms) == (0, 0, 5000)
+
+
+def _goal_id(event):
+    return json.loads(event["payload"])["id"]
+
+
+def _goals(phone, *goals):
+    """Goals of ``(side, seconds after the first)``."""
+    start = timezone.now()
+    return [
+        phone.goal(side, at=(start + dt.timedelta(seconds=after)).isoformat())
+        for side, after in goals
+    ]
+
+
+def _open_pairs(tournament):
+    return [
+        (str(first.event_id), str(second.event_id))
+        for first, second in possible_double_goals(tournament)
+    ]
+
+
+def test_two_quick_goals_are_a_todo_until_the_referee_confirms(
+    send, phone, match, tournament, host_client
+):
+    first, other, second = _goals(phone, ("home", 0), ("away", 1), ("home", 5))
+    batch = phone.batch(first, other, second)
+    send(batch)
+    send(batch)  # a resend is no second goal
+    pair = [_goal_id(first), _goal_id(second)]
+    assert _open_pairs(tournament) == [tuple(pair)]
+    state = LiveState.objects.get(match=match)
+    assert (state.home, state.away) == (2, 1)  # both count
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    title = f"Check two goals in match {match.code}"
+    assert title in host_client.get(dashboard).content.decode()
+
+    send(phone.batch(phone.event("match_end", {"reason": "time"})))
+    send(phone.batch(phone.event("goals_confirmed", {"goal_ids": pair})))
+    assert _open_pairs(tournament) == []
+    assert title not in host_client.get(dashboard).content.decode()
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize("removed", [0, 1])
+def test_removing_either_goal_settles_the_pair(send, phone, tournament, removed):
+    goals = _goals(phone, ("home", 0), ("home", 2))
+    send(phone.batch(*goals))
+    assert len(_open_pairs(tournament)) == 1
+    phone.state["home"] -= 1
+    data = {"side": "home", "goal_id": _goal_id(goals[removed])}
+    send(phone.batch(phone.event("goal_removed", data)))
+    assert _open_pairs(tournament) == []
+
+
+@pytest.mark.sweep
+def test_after_a_removal_the_goals_left_are_compared(send, phone, tournament):
+    first, middle, last = _goals(phone, ("home", 0), ("home", 2), ("home", 4))
+    send(phone.batch(first, middle, last))
+    ids = [_goal_id(goal) for goal in (first, middle, last)]
+    assert _open_pairs(tournament) == [(ids[0], ids[1]), (ids[1], ids[2])]
+    send(phone.batch(phone.event("goal_removed", {"side": "home", "goal_id": ids[1]})))
+    assert _open_pairs(tournament) == [(ids[0], ids[2])]
+
+
+@pytest.mark.sweep
+def test_goals_that_are_no_double_count(send, phone, tournament):
+    send(phone.batch(*_goals(phone, ("home", 0), ("away", 1), ("home", 5.001))))
+    automatic = {"side": "away", "automatic": True}
+    send(phone.batch(phone.event("goal", automatic), phone.event("goal", automatic)))
+    assert _open_pairs(tournament) == []
+
+
+@pytest.mark.sweep
+def test_a_replayed_match_drops_the_pairs_of_the_old_run(send, phone, tournament):
+    send(phone.batch(*_goals(phone, ("home", 0), ("home", 1))))
+    assert len(_open_pairs(tournament)) == 1
+    phone.new_run()
+    send(phone.batch(phone.start()))
+    assert _open_pairs(tournament) == []
+
+
+@pytest.fixture
+def live(client, minted, match):
+    """The ``live`` part of the match details, as a phone with the link reads it."""
+
+    def live():
+        auth = f"Bearer {minted[1]}"
+        resp = client.get(reverse("soccer_api:match_detail"), HTTP_AUTHORIZATION=auth)
+        assert resp.status_code == 200
+        body = resp.json()
+        # Without these the app sends no events, or cannot name the tournament it switches to.
+        assert body["live_events"] == 1
+        assert body["tournament_name"] == match.stage.league.tournament.name
+        return body["live"]
+
+    return live
+
+
+def _take_over(live, match_code):
+    """A second phone goes on from ``live``: ``(phone, its first event)``."""
+    second = SimulatedPhone(match_code)
+    second.state = {name: live[name] for name in second.state}
+    came_from = {f"from_{name}": live[name] for name in ("key", "run", "seq")}
+    return second, second.event("takeover", {**came_from, "robots_out": live["robots_out"]})
+
+
+def test_a_second_phone_goes_on_with_the_match(send, live, phone, match):
+    assert live() is None
+    robot = {"side": "home", "robot": 2}
+    events = [phone.start(), phone.goal()]
+    phone.play(30)
+    events += [
+        phone.event("robot_out", {**robot, "penalty_ms": 60_000}),
+        phone.event("robot_out", {"side": "away", "robot": 1}),
+        phone.event("robot_out", {"side": "away", "robot": 2}),
+        phone.event("robot_in", {"side": "away", "robot": 2}),
+    ]
+    send(phone.batch(*events))
+    LiveState.objects.update(
+        as_of=F("as_of") - dt.timedelta(seconds=4), last_seen=F("last_seen") - dt.timedelta(hours=1)
+    )
+
+    left = live()
+    age, silent = left.pop("age_ms"), left.pop("last_seen_ms")
+    assert 4000 <= age < 60_000
+    assert 3_600_000 <= silent < 3_660_000
+    out = [
+        {**robot, "game_ms": 30_000, "penalty_ms": 60_000},
+        {"side": "away", "robot": 1, "game_ms": 30_000, "penalty_ms": None},
+    ]
+    assert left == {
+        "key": phone.key,
+        "run": phone.run,
+        "seq": 6,
+        **phone.state,
+        "robots_out": out,
+    }
+
+    second, takeover = _take_over(left, match.code)
+    second.play(10)
+    # The first phone is back: logged, but the match is the second phone's now.
+    late = phone.goal("away")
+    assert _statuses(send(second.batch(takeover))) == [("accepted", None)]
+    assert _statuses(send(phone.batch(late))) == [("accepted", None)]
+    assert (live()["key"], live()["home"], live()["away"]) == (second.key, 1, 0)
+    assert live()["robots_out"] == out
+
+    send(second.batch(second.event("robot_in", robot)))
+    assert live()["robots_out"] == out[1:]
+    second.state.update(stage="full_time", running=False)
+    send(second.batch(second.event("match_end", {"reason": "time"})))
+    assert (live()["stage"], live()["robots_out"]) == ("full_time", [])
+    report_match(match, 1, 0)
+    assert live() is None
+
+
+def test_a_takeover_is_in_the_audit_log(send, live, phone, match):
+    send(phone.batch(phone.start()))
+    second, takeover = _take_over(live(), match.code)
+    send(second.batch(takeover))
+    entry = LogEntry.objects.get_for_model(LiveEvent).get()
+    assert entry.changes_dict["type"][1] == "takeover"
+    assert entry.changes_dict["key"][1] == second.key
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"from_key": "short"},
+        {"from_run": None},
+        {"from_seq": 0},
+        {"robots_out": None},
+        {"robots_out": [None]},
+        {"robots_out": [{"side": "home", "robot": 1, "penalty_ms": None}]},
+        {"robots_out": [{"side": "home", "robot": 1, "game_ms": 0, "penalty_ms": -1}]},
+        {"robots_out": [{"side": "home", "robot": 1, "game_ms": 0, "penalty_ms": None}] * 11},
+    ],
+)
+def test_a_takeover_names_what_it_continues(send, phone, wrong):
+    data = {"from_key": phone.key, "from_run": phone.run, "from_seq": 1, "robots_out": []}
+    batch = phone.batch(phone.event("takeover", data), phone.event("takeover", {**data, **wrong}))
+    assert _statuses(send(batch)) == [("accepted", None), ("rejected", "bad_event")]
+
+
+def test_double_goals_stay_a_todo_through_takeovers(send, live, phone, match, tournament):
+    first, second = _goals(phone, ("home", 0), ("home", 1))
+    send(phone.batch(first, second))
+    pair = (_goal_id(first), _goal_id(second))
+    for _ in range(2):
+        other, takeover = _take_over(live(), match.code)
+        send(other.batch(takeover))
+        assert _open_pairs(tournament) == [pair]
+    # Goals of two phones are not compared with each other.
+    send(other.batch(other.goal()))
+    assert _open_pairs(tournament) == [pair]
+    other.new_run()
+    send(other.batch(other.start()))
+    assert _open_pairs(tournament) == []
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize("ids", [None, [], ["x", "y"], [str(uuid.uuid4())]])
+def test_a_confirmation_names_two_goals(send, phone, ids):
+    event = phone.event("goals_confirmed", {"goal_ids": ids})
+    assert _statuses(send(phone.batch(event))) == [("rejected", "bad_event")]
