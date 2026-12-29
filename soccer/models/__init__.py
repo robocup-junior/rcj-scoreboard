@@ -28,6 +28,7 @@ from soccer.models.config import (
     plays_third_place,
 )
 from soccer.models.live import LiveEvent, LiveState
+from soccer.models.live_feed import ControllerUpdate, LiveFeedToken, TeamAlias
 from soccer.models.match import Match
 from soccer.models.module import Module
 from soccer.models.referee import (
@@ -63,10 +64,12 @@ __all__ = [
     "SUPPORTED_SE_BRACKET_SIZES",
     "_SOCCER_TYPE_FIELD",
     "AwardScore",
+    "ControllerUpdate",
     "FieldAvailability",
     "FieldHoursDay",
     "LeagueScheduleOverrides",
     "LiveEvent",
+    "LiveFeedToken",
     "LiveState",
     "Match",
     "MatchCapabilityToken",
@@ -81,6 +84,7 @@ __all__ = [
     "ResultSubmission",
     "ScheduleTemplate",
     "SoccerStageConfig",
+    "TeamAlias",
     "bracket_size_label",
     "knockout_choice_for",
     "knockout_choices",
@@ -99,6 +103,7 @@ _AUDIT_OPTIONS = {
     # The match-number counter moves with every new match; the matches' own entries say it all.
     ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
     MatchNoteReview: {"mask_fields": ["reviewed_comment", "note"], "mask_callable": _REDACT},
+    LiveFeedToken: {"exclude_fields": ["selector", "verifier_hash", "last_used_at"]},
     RefereeTeamConflict: {"mask_fields": ["reason"], "mask_callable": _REDACT},
 }
 
@@ -117,6 +122,9 @@ for model, path in (
     (FieldAvailability, "field__tournament"),
     (FieldHoursDay, "field__tournament"),
     (AwardScore, "team__league__tournament"),
+    # Minting and revoking are logged; the secret's hash and each send are not.
+    (LiveFeedToken, "tournament"),
+    (TeamAlias, "league__tournament"),
 ):
     audit_register(model, tournament=path, **_AUDIT_OPTIONS.get(model, {}))
 

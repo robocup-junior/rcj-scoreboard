@@ -26,6 +26,7 @@
 - **Matches** Live scores and game time from the referee app on the public schedule, field displays and venue screens.
 - **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
+- **Matches** Game controllers can load their match from the scoreboard and send its live score and clock. An organizer confirms the final result.
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.
 - **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.

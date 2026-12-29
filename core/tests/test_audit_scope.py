@@ -70,6 +70,10 @@ UNAUDITED = {
         "never reach the log"
     ),
     "soccer.LiveEvent": "logged by hand for the events that change the score (user, 2026-12-24)",
+    "soccer.ControllerUpdate": (
+        "raw controller updates, machine data; a confirmed final is logged by the match write"
+        " (draft, owner to confirm)"
+    ),
     "soccer.LiveState": "the live clock and score, rewritten every few seconds; never a result",
     "soccer.RefereePlanDraft": "a proposal of the referee planner, not tournament data",
     "soccer.ResultSubmission": "idempotency record; the match write it guards is logged",
@@ -114,6 +118,7 @@ UNAUDITED_KEYS = (
     "core.NotifierStatus",
     "soccer.MatchCapabilityToken",
     "soccer.LiveEvent",
+    "soccer.ControllerUpdate",
     "soccer.LiveState",
     "soccer.RefereePlanDraft",
     "soccer.ResultSubmission",

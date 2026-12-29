@@ -46,14 +46,16 @@ def _dump(**message):
 
 def _same_reading(old, new) -> bool:
     """Whether a page that counts ``old`` forward already shows ``new``."""
-    for name in ("home", "away", "stage", "running", "final"):
+    for name in ("home", "away", "stage", "running", "down", "final"):
         if old[name] != new[name]:
             return False
     passed = new["as_of"] - old["as_of"] if old["running"] else 0
-    return (
-        abs(old["ms"] + passed - new["ms"]) < _DRIFT_MS
-        and abs(old["left"] - passed - new["left"]) < _DRIFT_MS
-    )
+    # A page that counts down shows only the time left.
+    if not new["down"] and abs(old["ms"] + passed - new["ms"]) >= _DRIFT_MS:
+        return False
+    if old["left"] is None or new["left"] is None:  # a controller may not send the time left
+        return old["left"] is new["left"]
+    return abs(max(old["left"] - passed, 0) - new["left"]) < _DRIFT_MS
 
 
 class Hub:

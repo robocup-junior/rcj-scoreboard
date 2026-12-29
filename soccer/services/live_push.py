@@ -45,6 +45,8 @@ def _state(live) -> dict | None:
         "stage": live.game_stage,
         "ms": live.game_ms,
         "left": live.remaining_ms,
+        # Game controllers count down; some (SSL) never send the time played.
+        "down": live.source == LiveState.Source.CONTROLLER and live.remaining_ms is not None,
         "running": live.running,
         "as_of": _ms(live.as_of),
         "seen": _ms(live.last_seen),
@@ -77,7 +79,7 @@ def playing_now(tournament) -> dict[int, int | None]:
         for state in states_of(tournament)
         if state["final"] is None
         and state["seen"] > heard_after
-        and (state["running"] or state["ms"] > 0)
+        and (state["running"] or state["ms"] > 0 or (state["down"] and state["stage"] != "pre"))
     ]
     return {
         match.pk: match.field_id for match in published_view(Match.objects.filter(pk__in=started))

@@ -199,6 +199,7 @@ READ_ONLY = frozenset(
 
 LOCKED = frozenset(
     {
+        "tournament:live_feed",
         "tournament:registration",
         "tournament:visa_letters",
         "tournament:accommodation",
@@ -507,6 +508,11 @@ R_JOIN = (
 )
 R_NEW = "creates a new tournament; there is no archived one to protect"
 R_API = "referee API: refuses with 423 in MatchResultAPIView (tests below)"
+R_LIVE_API = (
+    "controller live feed: refuses with 423 in LiveEventsAPIView (soccer/tests); it takes no "
+    "tournament lock, so one update sent while the host archives may still land. A result is "
+    "only saved by a host, under the lock"
+)
 R_IMPORT = "CatiGoal: commit_plan raises ImportConflict (tests below)"
 R_TELEMETRY = (
     "mail tracking: records opens/clicks of mail already sent, also for an archived "
@@ -599,6 +605,8 @@ ROOT = {
     "soccer_api:match_result": R_API,
     "soccer_api:match_conditions": R_API,
     "soccer_api:match_events": R_API,
+    "live_api:events": R_LIVE_API,
+    "live_api:matches": R_NONE,
     "core:mail_open": R_TELEMETRY,
     "core:mail_click": R_TELEMETRY,
     "core:notify_manage": R_PRIVACY,

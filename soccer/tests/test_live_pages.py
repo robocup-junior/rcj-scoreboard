@@ -341,3 +341,29 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
         await asyncio.gather(live_socket.hub._task, return_exceptions=True)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(("old", "new", "same"), [(None, None, True), (None, 5, False)])
+def test_a_missing_time_left_is_compared_too(old, new, same):
+    state = dict.fromkeys(("home", "away", "ms", "as_of"), 0) | {
+        "down": False,
+        "stage": "first_half",
+        "running": True,
+        "final": False,
+    }
+    assert live_socket._same_reading(state | {"left": old}, state | {"left": new}) is same
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(("left", "same"), [(290_000, True), (280_000, False)])
+def test_a_clock_that_counts_down_needs_no_new_message(left, same):
+    """The controller never sends the time played (SSL)."""
+    old = dict.fromkeys(("home", "away", "ms", "as_of"), 0) | {
+        "down": True,
+        "left": 300_000,
+        "stage": "first_half",
+        "running": True,
+        "final": None,
+    }
+    assert live_socket._same_reading(old, old | {"as_of": 10_000, "left": left}) is same

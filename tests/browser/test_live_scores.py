@@ -56,6 +56,7 @@ def _state(feed, match, **over):
         "stage": "first_half",
         "ms": 65_000,
         "left": 535_000,
+        "down": False,
         "running": True,
         "as_of": now,
         "seen": now,
@@ -108,6 +109,12 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     feed.say(states=[_state(feed, match, ms=599_000, left=1_000)])
     feed.pass_time(3000)
     expect(place.locator(".live-clock")).to_have_text("10:00")
+
+    # A game controller's clock counts down, and stops at the end too.
+    feed.say(states=[_state(feed, match, ms=0, left=5_000, down=True)])
+    expect(place.locator(".live-clock")).to_have_text(re.compile(r"^0:0[1-5] left$"))
+    feed.pass_time(6000)
+    expect(place.locator(".live-clock")).to_have_text("0:00 left")
 
     feed.say(states=[_state(feed, match, final="3\N{EN DASH}1")])
     expect(place).to_have_text("3\N{EN DASH}1final")

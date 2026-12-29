@@ -41,9 +41,9 @@ _REORDER_WINDOW = datetime.timedelta(minutes=1)
 _SCORE_EVENTS = frozenset({"goal", "goal_removed", "takeover"})
 #: Two goals of one team this close together may be one goal counted twice.
 DOUBLE_GOAL_WINDOW = datetime.timedelta(seconds=5)
-#: What the audit log says about them. ``key`` is the phone.
+#: What the audit log says about them. ``key`` is the phone or controller.
 _LOGGED_FIELDS = ("type", "home", "away", "at", "key", "data")
-_STAGES = frozenset(LiveEvent.GameStage.values)
+_STAGES = frozenset({"first_half", "half_time", "second_half", "full_time"})
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+")
 _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
@@ -329,13 +329,18 @@ def store_events(match, batch, checked, now) -> list[dict]:
             results.append({"id": item.id, "status": "rejected", "reason": "id_reused"})
     if fresh:
         _follow(match, batch, fresh, now)
-        LiveEvent.objects.bulk_create(fresh)
-        log_bulk(
-            [event for event in fresh if event.type in _SCORE_EVENTS],
-            action=LogEntry.Action.CREATE,
-            changes_for=_logged_changes,
-        )
+        log_events(fresh)
     return results
+
+
+def log_events(events):
+    """Save the events; those that change the score go to the audit log too."""
+    LiveEvent.objects.bulk_create(events)
+    log_bulk(
+        [event for event in events if event.type in _SCORE_EVENTS],
+        action=LogEntry.Action.CREATE,
+        changes_for=_logged_changes,
+    )
 
 
 def _logged_changes(event):
@@ -347,7 +352,12 @@ def _logged_changes(event):
 def _follow(match, batch, fresh, now):
     """Move the live state to the newest event of the run it follows; a new run takes over."""
     # Locked: heartbeats write to it without the tournament lock.
-    state = LiveState.objects.select_for_update().filter(match=match).first()
+    states = LiveState.objects.select_for_update().filter(match=match)
+    state = states.first()
+    if state is None:
+        # A controller may be adding the row now; it holds the match's lock while it does.
+        Match.objects.select_for_update(no_key=True).filter(pk=match.pk).exists()
+        state = states.first()
     seen = set(LiveEvent.objects.filter(match=match).values_list("key", "run").distinct())
     newest = None
     for event in fresh:
@@ -397,11 +407,11 @@ def apply_clock(match, batch, now) -> bool:
 
 
 def resume_state(match, now) -> dict | None:
-    """What a second phone needs to go on with ``match``, or None: nothing seen, or it is over.
+    """What a second phone needs to go on with ``match``, or None: no phone seen, or it is over.
 
     Times are ages on the server's clock, so the phone's own clock does not matter.
     """
-    state = LiveState.objects.filter(match=match).first()
+    state = LiveState.objects.filter(match=match, source=LiveState.Source.PHONE).first()
     if state is None or match.status != Match.Status.SCHEDULED:
         return None
     return {
@@ -425,7 +435,7 @@ def _age_ms(moment, now):
 
 
 def _robots_out(state):
-    if state.game_stage == LiveState.GameStage.FULL_TIME:
+    if state.game_stage == LiveState.Stage.FULL_TIME:
         return []
     events = LiveEvent.objects.filter(
         match=state.match_id,

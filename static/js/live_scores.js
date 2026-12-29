@@ -76,9 +76,20 @@
   function clockText(state, now) {
     if (state.stage === "half_time") return gettext("half-time");
     if (state.stage === "full_time") return gettext("full time");
-    const passed = state.running ? Math.min(Math.max(now - state.as_of, 0), state.left) : 0;
-    const seconds = Math.floor((state.ms + passed) / 1000);
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; // not translated
+    if (state.stage === "pre") return gettext("not started");
+    if (state.stage === "shootout") return gettext("shoot-out");
+    // A game controller may not know the time left (MSL): then the clock runs uncapped.
+    const cap = state.left === null ? Infinity : state.left;
+    const passed = state.running ? Math.min(Math.max(now - state.as_of, 0), cap) : 0;
+    const seconds = state.down
+      ? Math.ceil((state.left - passed) / 1000)
+      : Math.floor((state.ms + passed) / 1000);
+    const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; // not translated
+    const extra = state.stage === "extra_time";
+    const text = state.down
+      ? extra ? gettext("%(time)s left extra time") : gettext("%(time)s left")
+      : extra ? gettext("%(time)s extra time") : "%(time)s"; // not translated
+    return interpolate(text, { time }, true);
   }
 
   function draw(id) {

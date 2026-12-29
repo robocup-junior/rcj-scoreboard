@@ -98,6 +98,7 @@ SOURCE_LABELS = {
     "cli": "Command line",
     "portal": "Portal link",
     "ical": "Calendar feed",
+    "live_feed": "Live feed",
     "system": "System",
 }
 UNINDEXED_CACHE_SECONDS = 60

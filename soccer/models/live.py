@@ -4,22 +4,22 @@ from django.db import models
 
 
 class LiveReading(models.Model):
-    """The clock and score at one moment of one ``run`` (one start of the match on one phone)."""
+    """The clock and score at one moment of a match."""
 
-    class GameStage(models.TextChoices):
+    class Stage(models.TextChoices):
+        PRE = "pre"
         FIRST_HALF = "first_half"
         HALF_TIME = "half_time"
         SECOND_HALF = "second_half"
+        EXTRA_TIME = "extra_time"
+        SHOOTOUT = "shootout"
         FULL_TIME = "full_time"
 
-    #: The phone's Ed25519 public key, base64url without padding.
-    key = models.CharField(max_length=43)
-    run = models.UUIDField()
-    game_stage = models.CharField(max_length=16, choices=GameStage.choices)
+    game_stage = models.CharField(max_length=16, choices=Stage.choices)
     #: Time played across both halves; half-time does not count.
     game_ms = models.PositiveIntegerField()
-    #: Time left in the current half or break.
-    remaining_ms = models.PositiveIntegerField()
+    #: Time left in the current half or break; None when the source does not know (MSL).
+    remaining_ms = models.PositiveIntegerField(null=True, blank=True)
     running = models.BooleanField()
     home = models.PositiveSmallIntegerField()
     away = models.PositiveSmallIntegerField()
@@ -29,18 +29,25 @@ class LiveReading(models.Model):
 
 
 class LiveEvent(LiveReading):
-    """One signed event, kept as sent. The reading is the state after the event."""
+    """One event: signed by a phone and kept as sent, or worked out from what a game controller
+    reports (``soccer.services.live_feed``). The reading is the state after the event."""
 
+    #: The phone's Ed25519 public key, base64url without padding; ``gc:<token pk>`` for a
+    #: controller.
+    key = models.CharField(max_length=43)
+    #: One start of the match on one phone, or one session of a controller.
+    run = models.UUIDField()
     match = models.ForeignKey("soccer.Match", on_delete=models.CASCADE, related_name="live_events")
     event_id = models.UUIDField()
-    #: Counts per key and run, from 1 without gaps.
+    #: Counts per match, key and run, from 1 without gaps.
     seq = models.PositiveIntegerField()
     type = models.CharField(max_length=16)
-    #: The phone's wall time of the event.
+    #: The sender's wall time of the event.
     at = models.DateTimeField()
     data = models.JSONField()
     received_at = models.DateTimeField()
-    #: The exact signed text and its signature, so the event can be checked again later.
+    #: The exact signed text and its signature, so the event can be checked again later; empty
+    #: for a controller, whose token vouches for it.
     payload = models.TextField()
     signature = models.CharField(max_length=86)
 
@@ -62,9 +69,18 @@ class LiveState(LiveReading):
     """The latest known reading of a match: display only, never a result.
 
     It follows the run the server saw first most recently. The heartbeat's clock is not signed,
-    so it moves this row and never the event log.
+    so it moves this row and never the event log. A game controller (``soccer.services.live_feed``)
+    writes it only while no phone does; a phone that starts takes the row over.
     """
 
+    class Source(models.TextChoices):
+        PHONE = "phone"
+        CONTROLLER = "controller"
+
+    source = models.CharField(max_length=10, choices=Source.choices, default=Source.PHONE)
+    #: Whose events the row follows, as in ``LiveEvent``.
+    key = models.CharField(max_length=43)
+    run = models.UUIDField()
     match = models.OneToOneField(
         "soccer.Match", on_delete=models.CASCADE, related_name="live_state"
     )
