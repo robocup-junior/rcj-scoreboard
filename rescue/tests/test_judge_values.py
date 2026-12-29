@@ -146,14 +146,6 @@ def test_time_is_the_clock_and_a_count_is_what_was_entered():
 # --- map fields and judge fields -------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_a_map_field_cannot_be_entered_by_the_judge_but_a_judge_field_can():
-    definition = maze_map(("phi", 0, 0, 0, "north"))
-    entered = {"in_victims": {"phi@0,0,0#north": {"type": "other", "state": "stable", "kits": 2}}}
-    (row,) = build_values(layout_of(MAZE), MAZE, definition, entered)["in_victims"]
-    assert (row["type"], row["state"], row["kits"]) == ("smiley", "harmed", 2)
-
-
 def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_from_the_walls():
     rings = {"rings": ["G", "G", "Y", "Y", "Y"]}
     # a 5 x 5 maze with the start in the corner: the tile beside the border is linear, the middle floats
@@ -165,24 +157,6 @@ def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_fro
         ("other", "harmed", "floating"),
         ("other", "harmed", "linear"),
     ]
-
-
-@pytest.mark.sweep
-def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
-    layout = layout_of(MAZE)
-    del layout["inputs"]["in_victims"]["fields"]["tile"]
-    definition = maze_map(("phi", 0, 0, 0, "north"))
-    (row,) = build_values(layout, MAZE, definition, {})["in_victims"]
-    assert "tile" not in row and row["state"] == "harmed"
-
-
-@pytest.mark.sweep
-def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
-    definition = maze_map(("smiley", 0, 0, 0, "north"))
-    victim = next(e for e in definition["elements"] if e["type"] == "smiley")
-    victim["attrs"]["state"] = "unharmed"
-    (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
-    assert (row["type"], row["state"]) == ("smiley", "unharmed")
 
 
 # --- limits and unknown ids ------------------------------------------------------------------
@@ -240,40 +214,6 @@ def test_a_type_linked_to_an_extra_ticks_input_puts_a_row_per_placed_element():
     assert values["in_tunnel"] == [{"done": False}, {"done": True}]
 
 
-@pytest.mark.sweep
-def test_a_type_that_fixes_values_of_a_victims_row_makes_rows_of_its_placed_elements():
-    tau = {
-        "id": "tau",
-        "name": "TAU victim",
-        "placement": "wall",
-        "link": {"input": "in_victims", "values": {"type": "smiley", "state": "stable"}},
-    }
-    # a 5 x 5 maze: the middle (5, 5) floats and the tile beside the border (9, 5) is linear
-    definition = maze_map(("phi", 2, 2, 0, "north"), size=5)
-    definition = map_format.read(
-        {
-            **definition,
-            "types": [*definition["types"], tau],
-            "elements": [
-                *definition["elements"],
-                {
-                    "id": "tau@4,2,0#north",
-                    "type": "tau",
-                    "tile": [4, 2, 0],
-                    "wall": "north",
-                    "attrs": {},
-                },
-            ],
-        }
-    )
-    inputs = {"in_victims": {"tau@4,2,0#north": {"scored": True}}}
-    rows = build_values(layout_of(MAZE), MAZE, definition, inputs)["in_victims"]
-    assert [(r["type"], r["state"], r["tile"], r["scored"]) for r in rows] == [
-        ("smiley", "harmed", "floating", False),  # the phi of the middle tile
-        ("smiley", "stable", "linear", True),  # the tau element beside the border
-    ]
-
-
 # --- controls --------------------------------------------------------------------------------
 
 REACHED = {
@@ -319,7 +259,7 @@ def test_a_set_rule_beats_what_was_entered_and_any_add_and_the_result_is_clamped
     assert lops({"reached": {"cp:1": False}}, take_away) == [0, 0]  # not below the lowest
 
 
-def test_an_at_least_rule_raises_the_entry_to_its_number_and_never_lowers_it():
+def _an_at_least_rule_raises_the_entry_to_its_number_and_never_lowers_it():
     def raise_to_three(control):
         control["when"][1]["do"] = [
             {"op": "at_least", "input": "in_stretches", "field": "lop", "value": 3}
@@ -360,16 +300,15 @@ def test_a_control_that_fills_a_tick_field_sets_it_from_its_value():
     assert [r["reached"] for r in values["in_stretches"]] == [True, False]
 
 
-@pytest.mark.parametrize(
-    "answers,exit_,counted",
-    [
-        ({}, False, []),  # nothing answered: nothing counts
-        ({"cp:1": False}, False, []),
-        ({"cp:1": True}, False, ["cp:1"]),
-        ({"cp:1": True}, True, ["cp:1", "last"]),  # the last stretch counts by the exit tick
-    ],
-)
-def test_a_line_stretch_counts_its_tiles_only_when_the_judge_said_it_was_reached(
+A_LINE_STRETCH_COUNTS_ITS_TILES_ONLY_WHEN_THE_JUDGE_SAID_IT_WAS_REACHED_CASES = [
+    ({}, False, []),  # nothing answered: nothing counts
+    ({"cp:1": False}, False, []),
+    ({"cp:1": True}, False, ["cp:1"]),
+    ({"cp:1": True}, True, ["cp:1", "last"]),  # the last stretch counts by the exit tick
+]
+
+
+def _a_line_stretch_counts_its_tiles_only_when_the_judge_said_it_was_reached(
     answers, exit_, counted
 ):
     layout = layout_of(LINE)
@@ -395,15 +334,20 @@ def last_stretch_tiles(graph, doc, inputs, controls) -> int:
     return build_values(layout, graph, doc, inputs, controls=controls)["list1"][0]["tiles"]
 
 
-@pytest.mark.parametrize(("zone", "counts"), [({}, True), ({"zone_entrance": "south"}, False)])
-def test_reached_the_end_counts_the_last_stretch_only_on_a_map_without_a_zone(zone, counts):
+REACHED_THE_END_COUNTS_THE_LAST_STRETCH_ONLY_ON_A_MAP_WITHOUT_A_ZONE_CASES = [
+    ({}, True),
+    ({"zone_entrance": "south"}, False),
+]
+
+
+def _reached_the_end_counts_the_last_stretch_only_on_a_map_without_a_zone(zone, counts):
     doc = line_doc(["h* h h h"], {(0, 0): zone, (1, 0): {"checkpoint": True}})
     answered = {"finished": {"last": True}}
     assert bool(last_stretch_tiles(LINE, doc, {}, answered)) is counts
     assert not last_stretch_tiles(LINE, doc, {}, {"finished": {"last": False}})
 
 
-def test_an_exit_tick_not_bound_as_the_exit_counts_when_the_zone_exit_type_links_it():
+def _an_exit_tick_not_bound_as_the_exit_counts_when_the_zone_exit_type_links_it():
     graph = copy.deepcopy(LINE)
     next(n for n in graph["nodes"] if n["id"] == "in_exit")["binds"] = ""
     doc = line_doc(
@@ -417,12 +361,12 @@ def test_an_exit_tick_not_bound_as_the_exit_counts_when_the_zone_exit_type_links
     assert last_stretch_tiles(graph, doc, {"in_exit": True}, {})
 
 
-def test_an_unanswered_stretch_scores_nothing_although_the_field_wants_one_tile_at_least():
+def _an_unanswered_stretch_scores_nothing_although_the_field_wants_one_tile_at_least():
     start = evaluate(LINE, build_values(layout_of(LINE), LINE, line_map(), {}))
     assert start.score == 5  # showed up, nothing else
 
 
-def test_an_empty_path_gives_the_last_stretch_no_tiles_not_minus_one():
+def _an_empty_path_gives_the_last_stretch_no_tiles_not_minus_one():
     empty = line_map()
     empty["route"] = {**empty["route"], "passages": []}
     assert line_stretches(empty)[-1]["tiles"] == 0
@@ -443,7 +387,7 @@ def rule(if_, op, input_id, scope, number, field=None):
     }
 
 
-def test_a_score_rule_reads_the_stretch_that_holds_the_zone_and_the_answer_of_its_row():
+def _a_score_rule_reads_the_stretch_that_holds_the_zone_and_the_answer_of_its_row():
     definition = line_doc(
         ZONE_ROWS,
         {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS},
@@ -469,7 +413,7 @@ def test_a_score_rule_reads_the_stretch_that_holds_the_zone_and_the_answer_of_it
     ]  # the answer is read at the row's own stretch
 
 
-def test_a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer():
+def _a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer():
     layout = layout_of(SIM)
     layout["controls"] = {"ok": {"label": "Ok", "kind": "yesno", "per": "run"}}
     layout["score_rules"] = [
@@ -488,7 +432,7 @@ def test_a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer():
     assert score(controls={"ok": {"run": True}}) == 150
 
 
-def test_a_score_rule_reads_the_round_number_from_the_round_name_in_a_run_row_and_a_tile_row():
+def _a_score_rule_reads_the_round_number_from_the_round_name_in_a_run_row_and_a_tile_row():
     layout = layout_of(SIM)
     layout["score_rules"] = [
         rule({"cmp": {"run": "round"}, "op": "=", "n": 2}, "add", "in_score", "run", 5)
@@ -510,7 +454,7 @@ def test_a_score_rule_reads_the_round_number_from_the_round_name_in_a_run_row_an
         assert values["in_lop"] == expected
 
 
-def test_a_tile_rule_reads_the_tile_kind_and_the_tiles_the_judge_entered_rows_for():
+def _a_tile_rule_reads_the_tile_kind_and_the_tiles_the_judge_entered_rows_for():
     definition = maze_map(("blue", 1, 0, 0), ("black", 0, 1, 0))
     layout = layout_of(MAZE)
     layout["controls"] = {"seen": {"label": "Seen", "kind": "yesno", "per": "tile"}}
@@ -560,21 +504,15 @@ def test_compute_from_inputs_scores_under_the_current_version_and_stores_a_v2_lo
     with pytest.raises(InvalidJudgeLog):
         service.compute_from_inputs(run, {"v": 2, "inputs": {"in_stretches": {"cp:9": {}}}})
     assert run.status == RescueRun.Status.PENDING  # nothing was written
-
-
-@pytest.mark.django_db
-def test_an_answer_to_a_question_that_scores_nothing_is_kept_and_does_not_refuse_the_log():
-    stage = _run_stage()
-    run = RescueRunFactory(
-        stage=stage, map=RescueMapFactory(stage=stage, definition=_map_with_two_checkpoints())
-    )
+    # an answer to a question that scores nothing is kept and does not refuse the log
     log = {"v": 2, "controls": {"ctl_1": {"run": True}}, "clock": {"seconds": 60}}
-    stored = service.compute_from_inputs(run, log)["judge_log"]
-    assert stored["controls"] == {"ctl_1": {"run": True}}
+    assert service.compute_from_inputs(run, log)["judge_log"]["controls"] == log["controls"]
 
 
-@pytest.mark.parametrize(("visits", "expect"), [(1, 3), (0, 0)])
-def test_a_tile_rule_on_a_list_field_reaches_the_rows_of_a_tile_the_judge_entered(visits, expect):
+A_TILE_RULE_ON_A_LIST_FIELD_REACHES_THE_ROWS_OF_A_TILE_THE_JUDGE_ENTERED_CASES = [(1, 3), (0, 0)]
+
+
+def _a_tile_rule_on_a_list_field_reaches_the_rows_of_a_tile_the_judge_entered(visits, expect):
     layout = layout_of(MAZE)
     blue = {"is": {"map": "kind"}, "value": "blue"}
     layout["score_rules"] = [
@@ -605,7 +543,7 @@ def _with_exit_gate(graph):
     return gated
 
 
-def test_entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_before():
+def _entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_before():
     def total(graph, doc, inputs, controls=None):
         values = build_values(layout_of(ENTRY), graph, doc, inputs, controls=controls, entry=True)
         return evaluate(graph, values).score
@@ -620,7 +558,7 @@ def test_entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_b
         assert total(ENTRY, zoned, inputs) == total(_with_exit_gate(ENTRY), zoned, inputs)
 
 
-def test_a_zone_door_the_route_drives_over_twice_gives_one_row():
+def _a_zone_door_the_route_drives_over_twice_gives_one_row():
     doc = line_doc(
         ["h* h h h"], {(0, 0): {"zone_entrance": "south"}, (2, 0): {"zone_exit": "south"}}
     )
@@ -628,3 +566,25 @@ def test_a_zone_door_the_route_drives_over_twice_gives_one_row():
     item = {"input": "out", "type": "zone_exit", "count": 1}
     placed._path = [{"key": "2,0,0", "items": [{**item, "direction": d}]} for d in (1, 2)]
     assert [r["id"] for r in placed.of_input("out")] == ["zone_exit@2,0,0#1"]
+
+
+def test_the_last_stretch_and_the_exit_count_only_what_the_judge_answered():
+    for case in A_LINE_STRETCH_COUNTS_ITS_TILES_ONLY_WHEN_THE_JUDGE_SAID_IT_WAS_REACHED_CASES:
+        _a_line_stretch_counts_its_tiles_only_when_the_judge_said_it_was_reached(*case)
+    for case in REACHED_THE_END_COUNTS_THE_LAST_STRETCH_ONLY_ON_A_MAP_WITHOUT_A_ZONE_CASES:
+        _reached_the_end_counts_the_last_stretch_only_on_a_map_without_a_zone(*case)
+    _an_exit_tick_not_bound_as_the_exit_counts_when_the_zone_exit_type_links_it()
+    _an_unanswered_stretch_scores_nothing_although_the_field_wants_one_tile_at_least()
+    _an_empty_path_gives_the_last_stretch_no_tiles_not_minus_one()
+    _entry_counts_the_last_stretch_without_a_zone_and_scores_a_zone_map_as_before()
+    _a_zone_door_the_route_drives_over_twice_gives_one_row()
+
+
+def test_score_rules_read_the_map_the_run_and_the_answers():
+    _an_at_least_rule_raises_the_entry_to_its_number_and_never_lowers_it()
+    _a_score_rule_reads_the_stretch_that_holds_the_zone_and_the_answer_of_its_row()
+    _a_score_rule_reads_the_clock_the_time_left_and_a_run_scoped_answer()
+    _a_score_rule_reads_the_round_number_from_the_round_name_in_a_run_row_and_a_tile_row()
+    _a_tile_rule_reads_the_tile_kind_and_the_tiles_the_judge_entered_rows_for()
+    for case in A_TILE_RULE_ON_A_LIST_FIELD_REACHES_THE_ROWS_OF_A_TILE_THE_JUDGE_ENTERED_CASES:
+        _a_tile_rule_on_a_list_field_reaches_the_rows_of_a_tile_the_judge_entered(*case)

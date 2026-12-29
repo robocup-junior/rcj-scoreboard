@@ -143,8 +143,8 @@ def _points(title, rows):
     )
 
 
-def tables(league):
-    overall = award_ranking(league)
+def tables(league, evaluation=None):
+    overall = award_ranking(league, evaluation)
     yield (
         None,
         [

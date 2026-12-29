@@ -38,7 +38,7 @@ from core.team_events.plan import _busy
 from core.team_events.planner import ALIGN_MINUTES, align_up
 from core.team_events.service import RED_KINDS, _blocking, team_event_intervals
 from core.team_events.writes import (
-    probe_items,
+    probe_events,
     save_team_events,
     set_cancelled,
     transition_of,
@@ -254,8 +254,15 @@ def _groups(interviews, scheduled, assigned) -> tuple[list[Group], list, list, d
     pools: dict[tuple, list] = defaultdict(list)
     mixing_in_league: Counter = Counter()
     unplaced, kept, teams_by_id = [], [], {}
+    league_ids = {interview.league_id for interview in interviews}
+    teams_by_league: dict[int, list] = defaultdict(list)
+    if league_ids:
+        from core.models import Team
+
+        for team in Team.objects.filter(league_id__in=league_ids).order_by("name", "pk"):
+            teams_by_league[team.league_id].append(team)
     for interview in interviews:
-        teams = list(interview.league.teams.order_by("name", "pk"))
+        teams = teams_by_league[interview.league_id]
         if not teams:
             unplaced.append((interview.name, "no teams in league"))
         # An interview is its own pool unless it mixes; two mixing interviews of one league never
@@ -307,16 +314,16 @@ def _minus(spans: list[Span], taken: list[Span]) -> list[Span]:
     return out
 
 
-def _user_spans(tournament, user_ids) -> dict[int, list[Span]]:
+def _user_spans(tournament, user_ids, without) -> dict[int, list[Span]]:
     """When each account is seated on, or reached by, a scheduled calendar item, and when it
-    referees a match or judges a run."""
+    referees a match or judges a run; not the items whose pk is in ``without``."""
     spans: dict[int, list[Span]] = defaultdict(list)
     if not user_ids:
         return spans
     for hold in holds(tournament, user_ids=user_ids):
         for user in hold.user_ids & user_ids:
             spans[user].append((hold.start, hold.end))
-    events = _blocking(tournament, None, None).prefetch_related(
+    events = _blocking(tournament, None, None, without=without).prefetch_related(
         "teams", "leagues", "staff_referees", "staff_users"
     )
     directory = audience_module.Directory(tournament)
@@ -342,17 +349,32 @@ def _windows(tournament, rooms, days, start, end) -> dict[int, list[Span]]:
     }
 
 
-def _scheduled(interviews) -> dict[tuple[int, int], bool]:
+def _scheduled(interviews, without) -> dict[tuple[int, int], bool]:
     """``{(interview id, team id): published}`` for each team that already has a scheduled (not
-    cancelled) calendar item of the interview, draft or published."""
-    return {
-        (interview.pk, team.pk): event.published_at is not None
-        for interview in interviews
-        for event in interview.calendar_items.filter(
-            status=TeamEvent.Status.SCHEDULED
-        ).prefetch_related("teams")
-        for team in event.teams.all()
-    }
+    cancelled) calendar item of the interview, draft or published, but one in ``without``."""
+    interview_ids = [i.pk for i in interviews]
+    if not interview_ids:
+        return {}
+    links = (
+        Interview.calendar_items.through.objects.filter(
+            interview_id__in=interview_ids,
+            teamevent__status=TeamEvent.Status.SCHEDULED,
+        )
+        .exclude(teamevent_id__in=without)
+        .values_list("interview_id", "teamevent_id", "teamevent__published_at")
+    )
+    by_event: dict[int, list[tuple[int, bool]]] = defaultdict(list)
+    for interview_id, event_id, published_at in links:
+        by_event[event_id].append((interview_id, published_at is not None))
+    if not by_event:
+        return {}
+    out: dict[tuple[int, int], bool] = {}
+    for event_id, team_id in TeamEvent.teams.through.objects.filter(
+        teamevent_id__in=by_event
+    ).values_list("teamevent_id", "team_id"):
+        for interview_id, published in by_event[event_id]:
+            out[(interview_id, team_id)] = published
+    return out
 
 
 def _assigned(interviews) -> dict[tuple[int, int], list]:
@@ -393,10 +415,13 @@ def _slot(pairs, room, start, end, assigned) -> Slot:
     )
 
 
-def _plan(tournament, interviews, rooms, days, start, end) -> Plan:
+def _plan(tournament, interviews, rooms, days, start, end, without) -> Plan:
+    """The plan, with the calendar items in ``without`` out of the way."""
     assigned = _assigned(interviews)
     groups, unplaced, kept, teams = _groups(
-        interviews, _scheduled(interviews), {k: [u.pk for u in v] for k, v in assigned.items()}
+        interviews,
+        _scheduled(interviews, without),
+        {k: [u.pk for u in v] for k, v in assigned.items()},
     )
     plan = Plan(unplaced=unplaced, kept=kept)
     if not rooms or not days:
@@ -405,13 +430,13 @@ def _plan(tournament, interviews, rooms, days, start, end) -> Plan:
         return plan
     users = {u.pk: u for us in assigned.values() for u in us}
     team_ids = list(teams)
-    team_busy, room_busy = _busy(tournament, team_ids, [r.pk for r in rooms])
-    items = team_event_intervals(tournament, team_ids)
+    team_busy, room_busy = _busy(tournament, team_ids, [r.pk for r in rooms], without=without)
+    items = team_event_intervals(tournament, team_ids, without=without)
     busy = Busy(
         rooms=room_busy,
         games={t: _minus(spans, items.get(t, [])) for t, spans in team_busy.items()},
         items=items,
-        users=_user_spans(tournament, set(users)),
+        users=_user_spans(tournament, set(users), without),
         transition=transition_of(tournament),
         user_names={pk: u.get_full_name() or u.email for pk, u in users.items()},
     )
@@ -450,13 +475,16 @@ def _write(tournament, slot: Slot) -> TeamEvent:
     return event
 
 
-def _mark(tournament, slots: list[Slot]) -> None:
-    """Each slot's warnings from the calendar's own check, made with every other slot on the
-    calendar too (so two moved slots clash with each other). The caller rolls back."""
-    events = [_write(tournament, slot) for slot in slots]
-    for slot, event in zip(slots, events, strict=True):
-        data, items = _form(slot)
-        slot.warnings = probe_items(tournament, data, items, exclude_pk=event.pk)[0]
+def _mark(tournament, slots: list[Slot], without) -> None:
+    """Each slot's warnings from the calendar's own check, with every other slot on the calendar
+    too (so two moved slots clash with each other) and the items in ``without`` gone."""
+    planned = []
+    for slot in slots:
+        data, (item,) = _form(slot)
+        planned.append((data, item))
+    found = probe_events(tournament, planned, without=without)
+    for i, slot in enumerate(slots):
+        slot.warnings = found[i]
 
 
 def _widen(interviews) -> tuple[list, list[tuple[str, str]]]:
@@ -488,12 +516,9 @@ def _widen(interviews) -> tuple[list, list[tuple[str, str]]]:
     return ordered, also
 
 
-def _replace(tournament, interviews) -> list[dict]:
-    """Clear the interviews' scheduled calendar items to plan their teams again: a draft is
-    deleted, a published item cancelled (people see the cancellation with the next Publish).
-    Returns them in words, for the warning before Schedule."""
-    tz = tournament_tz(tournament)
-    events = list(
+def _items(interviews) -> list[TeamEvent]:
+    """The scheduled calendar items of the interviews: what Replace clears."""
+    return list(
         TeamEvent.objects.filter(
             interview_sources__in=interviews, status=TeamEvent.Status.SCHEDULED
         )
@@ -501,50 +526,59 @@ def _replace(tournament, interviews) -> list[dict]:
         .prefetch_related("fields")
         .order_by("starts_at", "pk")
     )
-    replaced = []
+
+
+def _in_words(tournament, events) -> list[dict]:
+    """The items Schedule replaces, for the warning before it."""
+    tz = tournament_tz(tournament)
+    return [
+        {
+            "name": event.name,
+            "when": (
+                f"{event.starts_at.astimezone(tz):%a %-d %b %H:%M}"
+                f"-{event.ends_at.astimezone(tz):%H:%M %Z}"
+            ),
+            "where": ", ".join(f.name for f in event.fields.all()),
+            "published": event.published_at is not None,
+        }
+        for event in events
+    ]
+
+
+def _clear(tournament, events) -> None:
+    """Make room to plan the teams of ``events`` again: a draft is deleted, a published item
+    cancelled (people see the cancellation with the next Publish)."""
     for event in events:
-        start, end = event.starts_at.astimezone(tz), event.ends_at.astimezone(tz)
-        published = event.published_at is not None
-        replaced.append(
-            {
-                "name": event.name,
-                "when": f"{start:%a %-d %b %H:%M}-{end:%H:%M %Z}",
-                "where": ", ".join(f.name for f in event.fields.all()),
-                "published": published,
-            }
-        )
-        if published:
+        if event.published_at is not None:
             set_cancelled(tournament, event, cancelled=True)
         else:
             event.delete()
-    return replaced
 
 
-def _prepare(tournament, interviews, replace) -> tuple[list, list, list]:
-    """``(interviews, also, replaced)``: with ``replace`` the interviews sharing items with them
-    join (``_widen``) and all their items are cleared (``_replace``)."""
+def _prepare(interviews, replace) -> tuple[list, list, list]:
+    """``(interviews, also, items to replace)``: with ``replace`` the interviews sharing items
+    with them join (``_widen``), and all their items are to be replaced."""
     if not replace:
         return list(interviews), [], []
     interviews, also = _widen(interviews)
-    return interviews, also, _replace(tournament, interviews)
+    return interviews, also, _items(interviews)
 
 
 def preview(
     tournament, interviews, rooms, days, start, end, *, replace=False, calendar=None
 ) -> Plan:
-    """Plan the chosen interviews and run the calendar's check on every slot; writes nothing.
+    """Plan the chosen interviews and run the calendar's check on every slot; only reads.
     Teams that already have a scheduled item of an interview are left out (``Plan.kept``)
-    unless ``replace``: then its items are cleared first (listed in ``Plan.replaced``).
-    ``calendar(slots)`` reads the calendar as Schedule would find it (the replaced items gone);
-    its answer is ``Plan.calendar``."""
-    with transaction.atomic():
-        interviews, also, replaced = _prepare(tournament, interviews, replace)
-        plan = _plan(tournament, interviews, rooms, days, start, end)
-        plan.also, plan.replaced = also, replaced
-        if calendar is not None:
-            plan.calendar = calendar(plan.slots)
-        _mark(tournament, plan.slots)
-        transaction.set_rollback(True)
+    unless ``replace``: then the plan is made as if its items were gone (``Plan.replaced``).
+    ``calendar(slots, without)`` reads the calendar as Schedule would leave it, without the items
+    whose pks are in ``without``; its answer is ``Plan.calendar``."""
+    interviews, also, items = _prepare(interviews, replace)
+    without = frozenset(event.pk for event in items)
+    plan = _plan(tournament, interviews, rooms, days, start, end, without)
+    plan.also, plan.replaced = also, _in_words(tournament, items)
+    if calendar is not None:
+        plan.calendar = calendar(plan.slots, without)
+    _mark(tournament, plan.slots, without)
     return plan
 
 
@@ -571,10 +605,11 @@ def slots_json(tournament, slots: list[Slot]) -> list[dict]:
     ]
 
 
-def _parse(tournament, interviews, raw: str) -> list[Slot]:
+def _parse(tournament, interviews, raw: str, without) -> list[Slot]:
     """The posted slots (``slots_json``), checked: each names interviews of ``interviews``, teams
     of their leagues, a location of the tournament and a start before its end on one day. A team
-    is planned once per interview, and only when it has no scheduled item of it."""
+    is planned once per interview, and only when it has no scheduled item of it but one in
+    ``without``."""
     try:
         rows = json.loads(raw or "")
     except ValueError:
@@ -584,7 +619,7 @@ def _parse(tournament, interviews, raw: str) -> list[Slot]:
     by_pk = {i.pk: i for i in interviews}
     teams = Team.objects.filter(league__in={i.league_id for i in interviews}).in_bulk()
     rooms = Field.objects.filter(tournament=tournament).in_bulk()
-    taken, assigned = _scheduled(interviews), _assigned(interviews)
+    taken, assigned = _scheduled(interviews, without), _assigned(interviews)
     tz = tournament_tz(tournament)
     seen, slots = set(), []
     for row in rows:
@@ -617,17 +652,18 @@ def _parse(tournament, interviews, raw: str) -> list[Slot]:
 
 
 def apply(tournament, interviews, raw: str, *, replace=False, save: bool) -> list[Slot]:
-    """The slots the page posts back, perhaps moved by the host, checked by ``_parse`` after
-    ``replace`` cleared the interviews' items. With ``save`` they become draft calendar items
-    linked to their interviews; without, nothing is written and each slot carries the
-    calendar's check."""
+    """The slots the page posts back, perhaps moved by the host, checked by ``_parse`` as if
+    ``replace`` had cleared the interviews' items. With ``save`` it does clear them, and the slots
+    become draft calendar items linked to their interviews; without, nothing is written and each
+    slot carries the calendar's check."""
+    interviews, _, items = _prepare(interviews, replace)
+    without = frozenset(event.pk for event in items)
+    slots = _parse(tournament, interviews, raw, without)
+    if not save:
+        _mark(tournament, slots, without)
+        return slots
     with transaction.atomic():
-        interviews, _, _ = _prepare(tournament, interviews, replace)
-        slots = _parse(tournament, interviews, raw)
-        if save:
-            for slot in slots:
-                _write(tournament, slot)
-        else:
-            _mark(tournament, slots)
-            transaction.set_rollback(True)
+        _clear(tournament, items)
+        for slot in slots:
+            _write(tournament, slot)
     return slots

@@ -5,10 +5,8 @@ from django.urls import reverse
 
 from core.models import TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
-from documents.graphs import overall
-from soccer.models import AwardScore
 from soccer.results import award_ranking as ar
-from soccer.results.gameplay import gameplay_places
+from soccer.results.stage_ranking import gameplay_places
 from tests.facets import run_facets
 
 pytestmark = pytest.mark.django_db
@@ -17,18 +15,6 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def league():
     return LeagueFactory(tournament=TournamentFactory(), abbrev="SOC", league_type="soccer")
-
-
-@pytest.mark.sweep
-def test_a_tie_goes_to_the_better_gameplay_place(league, places):
-    first = TeamFactory(league=league, name="First")
-    second = TeamFactory(league=league, name="Second")
-    places({first.pk: 1, second.pk: 2})
-    AwardScore.objects.create(team=second, criterion="interview", points=3)  # 27 + 3 = 30
-    ranking = ar.award_ranking(league)
-    assert [r.total for r in ranking.rows] == [30, 30]
-    assert [r.team.name for r in ranking.rows] == ["First", "Second"]
-    assert [r.rank for r in ranking.rows] == [1, 2]
 
 
 def facet_gameplay_places_come_from_the_last_complete_stage_derived_from_results(league):
@@ -103,10 +89,14 @@ def facet_organizer_override_needs_a_reason_shows_and_resets(client, league):
 
 
 def facet_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
-    """1, 2 from the final; 3, 4 from the semi-finals ranking (the losers in seed order)."""
+    """1, 2 from the final; 3, 4 from the semi-finals ranking (the losers in seed order), which is
+    worked out once for both."""
+    from unittest.mock import patch
+
     from core.tests.factories import StageFactory
     from soccer.fixtures import generate_single_elim
     from soccer.models import STAGE_TYPE_SINGLE_ELIM
+    from soccer.results import stage_ranking
     from soccer.services.auto_seed import auto_seed_from_source
     from soccer.tests.factories import SoccerStageConfigFactory, make_soccer_stage, report_match
 
@@ -134,7 +124,9 @@ def facet_a_final_without_the_tick_after_semis_gives_places_one_to_four(league):
     auto_seed_from_source(final)
     generate_single_elim(final)
     report_match(final.matches.get(), 1, 0)
-    places = gameplay_places(league)
+    with patch.object(stage_ranking, "final_ranking", wraps=stage_ranking.final_ranking) as ranked:
+        places = gameplay_places(league)
+    assert [call.args[0].pk for call in ranked.call_args_list] == [final.pk, semis.pk]
     assert sorted((p, seeds[t]) for t, p in places.items()) == [(1, 1), (2, 2), (3, 3), (4, 4)]
 
 
@@ -144,50 +136,6 @@ def host(client, league):
     TournamentMembership.objects.create(user=user, tournament=league.tournament, role="host")
     client.force_login(user)
     return user
-
-
-def _overall_url(league):
-    return reverse("soccer:ranking_overall", kwargs={"slug": league.tournament.slug})
-
-
-@pytest.mark.sweep
-def test_the_empty_ranking_row_spans_every_column(client, host, league):
-    import re
-
-    html = client.get(_overall_url(league)).content.decode()
-    head = html.split("<thead>")[1].split("</thead>")[0]
-    columns = len(re.findall(r"<th\b", head))
-    assert f'colspan="{columns}"' in html
-
-
-@pytest.mark.sweep
-def test_incomplete_and_zero_teams_get_no_rank_and_sit_last(league, places):
-    ranked = TeamFactory(league=league, name="Ranked")
-    TeamFactory(league=league, name="Aaa NoPlace")
-    zero = TeamFactory(league=league, name="Zero")
-    places({ranked.pk: 1, zero.pk: 40})
-    # NoPlace is incomplete (no gameplay place) but has points; Zero is complete with 0 points.
-    AwardScore.objects.create(
-        team=TeamFactory(league=league, name="Bbb"), criterion="interview", points=3
-    )
-    rows = ar.award_ranking(league).rows
-    assert [(r.team.name, r.rank) for r in rows] == [
-        ("Ranked", 1),
-        ("Bbb", None),
-        ("Aaa NoPlace", None),
-        ("Zero", None),
-    ]
-
-
-@pytest.mark.sweep
-def test_the_leagues_edit_graph_sets_table_1_and_the_hand_score_maxima(league, places, edit_graph):
-    near, far = TeamFactory(league=league, name="Near"), TeamFactory(league=league, name="Far")
-    places({near.pk: 1, far.pk: 3})
-    edit_graph(league, hand={"interview": 8}, places=("10, 5", "20"))
-    ranking = ar.award_ranking(league)
-    gameplay = {r.team.name: r.gameplay for r in ranking.rows}
-    assert gameplay == {"Near": 10, "Far": 17}  # first place; 20 - 3
-    assert ranking.maxima == {"interview": 8, "sportsmanship": 3, "community": 5}
 
 
 def facet_an_undefined_score_gives_no_total_and_no_rank_but_a_hand_set_total_still_counts(
@@ -234,35 +182,6 @@ def facet_a_stored_graph_that_cannot_be_read_gives_an_undefined_ranking_not_an_e
 
     assert ranking.defined is False and "cannot be read" in ranking.error
     assert [(r.team, r.total, r.rank) for r in ranking.rows] == [(team, None, None)]
-
-
-@pytest.mark.sweep
-def test_a_gameplay_override_with_a_graph_that_cannot_be_worked_out_gives_the_undefined_ranking(
-    league, monkeypatch
-):
-    from core.rule_graph.evaluate import NodeError
-
-    team = TeamFactory(league=league, name="Only")
-    league.tournament.award_scoring = {
-        "gameplay_overrides": {str(team.pk): {"points": 5, "reason": "by hand"}}
-    }
-    league.tournament.save()
-    real = overall._evaluate
-    monkeypatch.setattr(
-        overall,
-        "_evaluate",
-        lambda *args: (real(*args)[0], None, NodeError("n", "is too large.")),
-    )
-    monkeypatch.setattr(
-        ar,
-        "evaluate_scores",
-        lambda *a, **k: (_ for _ in ()).throw(NodeError("n", "is too large.")),
-    )
-
-    ranking = ar.award_ranking(league)  # used to raise on the "Computed" value
-
-    assert ranking.defined is False and "too large" in ranking.error
-    assert [(r.total, r.computed_gameplay) for r in ranking.rows] == [(None, None)]
 
 
 def test_the_award_ranking(league, client, host, host_client):

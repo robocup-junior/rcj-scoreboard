@@ -32,9 +32,6 @@ from rescue.rules.models import RescueRuleSet, RescueStageRules
 
 logger = logging.getLogger(__name__)
 
-#: "Read the stage's clock link" for ``clock_input`` (None means the graph has no Time input).
-_READ = object()
-
 #: The stage types that score with a rule set.
 RUN_STAGE_TYPES = (RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_MAZE, RESCUE_STAGE_TYPE_SIMULATION)
 
@@ -238,29 +235,27 @@ def compute(run, payload: dict, graph: dict) -> dict:
     return _scored(run, graph, inputs_by_binds(graph, values), log)
 
 
-def compute_from_inputs(run, log: dict, *, clock_input=_READ) -> dict:
-    """:func:`compute` for a judge log v2 (what the judge entered: :mod:`rescue.judge.log`), always
-    under the stage's current rule version and its frozen layout, which is returned as
-    ``rule_version`` next to the fields. Raises :class:`NoRuleSet` / :class:`RulesCannotScore` like
-    :func:`score_run`, and ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
-    Writes nothing. ``clock_input``: see :func:`score_log`."""
-    rule_set = rule_set_for(run.stage)
-    if reason := unusable_reason(rule_set.definition):
-        raise RulesCannotScore(run.stage, reason)
-    version = rule_set.current_version()
+def compute_v2(
+    run, log: dict, graph: dict, layout_raw, *, entry: bool, clock_input: str | None
+) -> dict:
+    """:func:`score_log` under an already loaded ``graph`` and its stored layout (a layout this site
+    cannot read is :class:`RulesCannotScore`)."""
     try:
-        layout = layout_model.effective(version.definition, version.layout)
+        layout = layout_model.effective(graph, layout_raw)
     except layout_model.LayoutFormatError as error:
         raise RulesCannotScore(run.stage, error) from error
-    fields = score_log(run, log, version.definition, layout, clock_input=clock_input)
-    return {**fields, "rule_version": version}
+    return score_log(run, log, graph, layout, entry=entry, clock_input=clock_input)
 
 
-def score_log(run, log: dict, graph: dict, layout: dict, *, clock_input=_READ) -> dict:
-    """The fields a judge log v2 earns ``run`` under ``graph`` and its ``layout`` (what the stage's
-    rule set holds, or rules not saved yet: the editor's "Try it"). ``InvalidJudgeLog`` for a log
-    that does not fit the layout or the map. Writes nothing. ``clock_input`` is the Time input the
-    judge's seconds fill (:func:`clock_input_of`); left out, the stage's screen is read."""
+def score_log(
+    run, log: dict, graph: dict, layout: dict, *, entry: bool, clock_input: str | None
+) -> dict:
+    """The fields a judge log v2 (what the judge entered: :mod:`rescue.judge.log`) earns ``run``
+    under ``graph`` and its ``layout`` (what the stage's rule set holds, or rules not saved yet: the
+    editor's "Try it"). ``InvalidJudgeLog`` for a log that does not fit the layout or the map.
+    Writes nothing. What it needs of the stage is passed in, so a loop over many runs reads it once:
+    ``entry`` (:func:`wanted_variant`) and ``clock_input``, the Time input the judge's seconds fill
+    (:func:`clock_input_of`)."""
     cleaned = judge_log.clean(log)
     # A question that fills nothing and has no rule beyond *advance* is not in the version's layout
     # (it scores nothing): its answers are kept in the log and left out of the score.
@@ -271,14 +266,34 @@ def score_log(run, log: dict, graph: dict, layout: dict, *, clock_input=_READ) -
         _normalized_map(run),
         cleaned["inputs"],
         clock=cleaned["clock"].get("seconds"),
-        clock_input=clock_input_of(run.stage.pk, graph) if clock_input is _READ else clock_input,
+        clock_input=clock_input,
         controls=scoring_controls,
         clock_running=bool(cleaned["clock"].get("started_ms"))
         and cleaned["clock"].get("seconds") is None,
         round_name=run.round.name if run.round_id else "",
-        entry=wanted_variant(run.stage) == "entry",
+        entry=entry,
     )
     return _scored(run, graph, values, {**cleaned, **judge_log.server_part(run.judge_log)})
+
+
+def compute_from_inputs(run, log: dict) -> dict:
+    """:func:`compute_v2` under the stage's current rule version and its frozen layout, which is
+    returned as ``rule_version`` next to the fields. Raises :class:`NoRuleSet` /
+    :class:`RulesCannotScore` like :func:`score_run`, and ``InvalidJudgeLog`` for a log that does
+    not fit the layout or the map."""
+    rule_set = rule_set_for(run.stage)
+    if reason := unusable_reason(rule_set.definition):
+        raise RulesCannotScore(run.stage, reason)
+    version = rule_set.current_version()
+    fields = compute_v2(
+        run,
+        log,
+        version.definition,
+        version.layout,
+        entry=wanted_variant(run.stage) == "entry",
+        clock_input=clock_input_of(run.stage.pk, version.definition),
+    )
+    return {**fields, "rule_version": version}
 
 
 def _normalized_map(run) -> dict | None:

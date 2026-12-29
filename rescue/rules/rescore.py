@@ -34,10 +34,11 @@ from rescue.rules.service import (
     RulesCannotScore,
     clock_input_of,
     compute,
-    compute_from_inputs,
+    compute_v2,
     rule_set_for,
     stored_payload,
     unusable_reason,
+    wanted_variant,
 )
 from rescue.run_writes import NO_SHOW_LOG, InvalidJudgeLog, bare_log, is_submitted
 
@@ -69,7 +70,7 @@ class Row:
 
 def _runs(stage):
     runs = RescueRun.objects.filter(stage=stage).select_related(
-        "team", "map", "round", "rule_version"
+        "team", "map", "round", "rule_version", "stage__league"
     )
     # A run being judged (Running) has no result yet: its score stays until the judge submits it.
     unplayed = (*RescueRun.UNPLAYED_STATUSES, RescueRun.Status.RUNNING)
@@ -120,10 +121,14 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     rule_set = rule_set_for(stage)
     current = version_hash(rule_set.definition, rule_set.layout)
     unusable = unusable_reason(rule_set.definition)
+    is_entry = wanted_variant(stage) == "entry"
     runs = _runs(stage)
     if run_ids is not None:
         runs = runs.filter(pk__in=run_ids)
-    clock_input = clock_input_of(stage.pk, rule_set.definition)  # once for every run
+    # The frozen version judging scores with, once there is one: a question added since that scores
+    # nothing is not in its layout. Only read here: :func:`apply` writes a missing version.
+    rules = rule_set.versions.filter(content_hash=current).first() or rule_set
+    clock_input = clock_input_of(stage.pk, rules.definition)  # once for every run
     rows = []
     for run in runs:
         if run.status == RescueRun.Status.NO_SHOW:
@@ -162,7 +167,14 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
             run.map = maps[run.map_id]
         try:
             new = (
-                compute_from_inputs(run, log, clock_input=clock_input)
+                compute_v2(
+                    run,
+                    log,
+                    rules.definition,
+                    rules.layout,
+                    entry=is_entry,
+                    clock_input=clock_input,
+                )
                 if v2
                 else compute(run, payload, rule_set.definition)
             )

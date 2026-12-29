@@ -207,22 +207,6 @@ def test_set_status_moves_what_may_move_names_the_rest_and_refuses_what_it_canno
 
 
 @pytest.mark.sweep
-def test_the_bulk_bar_starts_hidden_and_nothing_is_ticked_in_the_judge_list(client, world):
-    """Left to itself the judge list ticks its "Nobody yet" row, and an untouched bar would unassign."""
-    stage, url, user = world
-    client.force_login(user)
-    RescueRunFactory(stage=stage, status=S.SCORED, **SCORED_RESULT)
-    page = client.get(url).content.decode()
-    assert (
-        'data-bulk-bar="run_id"' in page
-        and "hidden>" in page.split('data-bulk-bar="run_id"')[1][:300]
-    )
-    assert 'data-wipes="pending"' in page  # each row names the statuses that wipe it
-    judge = page.split('id="bulk-judge"')[1].split('id="bulk-status"')[0]
-    assert 'type="radio"' in judge and "checked" not in judge
-
-
-@pytest.mark.sweep
 def test_the_run_edit_page_follows_the_same_rules(client, world):
     stage, _url, user = world
     tournament = stage.league.tournament

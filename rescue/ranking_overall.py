@@ -13,8 +13,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from documents.graphs import overall
-from rescue.models import RescueRankingConfig
-from rescue.ranking import compute_ranking
 
 
 @dataclass
@@ -46,10 +44,11 @@ class Overall:
     error: str = ""
 
 
-def compute_overall(league) -> Overall:
+def compute_overall(league, evaluation=None) -> Overall:
     """The league's Overall ranking, best first; every team of the league has a row. A part's
-    value is the stage's score (0 to 100) or the points of a document or interview."""
-    result = overall.evaluate(league)
+    value is the stage's score (0 to 100) or the points of a document or interview.
+    ``evaluation`` is an ``overall.evaluate`` of the league the caller already has."""
+    result = evaluation or overall.evaluate(league)
     values = {
         part.key: result.points(part.key) if part.judged else result.values.scores[part.key]
         for part in result.parts
@@ -68,19 +67,17 @@ def compute_overall(league) -> Overall:
     if not result.defined:
         rows.sort(key=lambda r: r.team.name.lower())
         return Overall(result.parts, rows, False, result.error)
-    _rank(rows, run_tiebreaks(result.parts))
+    _rank(rows, run_tiebreaks(result.values.run_rows.values()))
     return Overall(result.parts, rows)
 
 
-def run_tiebreaks(parts) -> dict[int, tuple[Decimal, int]]:
-    """``{team id: (run part, run time)}`` over the run stages: the mean of the normalized scores
+def run_tiebreaks(stage_rows) -> dict[int, tuple[Decimal, int]]:
+    """``{team id: (run part, run time)}`` over the run stages' rankings (each stage's
+    ``compute_ranking`` rows, ``PartValues.run_rows``): the mean of the normalized scores
     of the counted runs (0 to 1) and their total time in seconds, the rules' tie-breakers."""
     sums: dict[int, list] = {}
-    for part in parts:
-        if part.kind != overall.RUN:
-            continue
-        config = RescueRankingConfig.objects.filter(stage=part.stage).first()
-        for row in compute_ranking(part.stage, config=config)[0]:
+    for rows in stage_rows:
+        for row in rows:
             counted = [g.normalized_score for g in row.games if g.used]
             entry = sums.setdefault(row.team.pk, [Decimal(0), 0, 0])
             entry[0] += sum(counted, Decimal(0))

@@ -27,7 +27,8 @@ def shown(**values):
     return {r["label"]: r["value"] for r in points.rows(LINE, result.breakdown)}
 
 
-def test_only_rows_that_give_points_are_listed_and_the_stretches_are_one_row():
+def test_only_rows_that_give_points_are_listed():
+    """Stretches are one row; the exit bonus and what was taken off only with the exit."""
     rows = shown(in_exit=False)
     # no count ("Lack of progress", "Add", "Sum"), no exit bonus without the exit
     assert rows == {
@@ -37,14 +38,13 @@ def test_only_rows_that_give_points_are_listed_and_the_stretches_are_one_row():
         "Score before the multiplier": 34,
     }
 
-
-def test_a_reached_exit_lists_its_bonus_with_what_lack_of_progress_took_off():
     rows = shown(in_exit=True)
     assert (rows["Exit bonus"], rows["Minus 5 per lack of progress"]) == (55, -5)
     assert "Not below 0" not in rows and "Only with the exit" not in rows  # passed on unchanged
 
 
-def test_points_that_pass_through_a_round_are_listed():
+def test_points_through_a_round_or_a_factor_are_listed():
+    """A Round passes points on; a number times a sum keeps the priced rows."""
     b = GraphBuilder("line", "Round")
     b.add("a", "number", value="20")
     b.add("x", "number", value="30")
@@ -60,8 +60,6 @@ def test_points_that_pass_through_a_round_are_listed():
     rows = points.rows(b.graph, evaluate(b.graph, {}).breakdown)
     assert [r["label"] for r in rows] == ["a points", "rounded points", "Total"]
 
-
-def test_a_number_times_a_sum_of_priced_rows_keeps_the_rows():
     b = GraphBuilder("line", "Factor")
     for name, value in (("c1", "2"), ("c2", "3"), ("price", "10"), ("factor", "2")):
         b.add(name, "number", value=value)

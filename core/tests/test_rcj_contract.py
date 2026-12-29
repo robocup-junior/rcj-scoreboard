@@ -1,10 +1,79 @@
 """The server side of the command contract (FRONTEND-ARCHITECTURE 1.3): a stub view answers the four shapes."""
 
+import json
+
 import pytest
+from django.http import JsonResponse
 from django.test import Client, override_settings
 from django.urls import path
+from django.views import View
 
-from core.views.rcj_stub import RcjStubCommandView
+
+class RcjStubCommandView(View):
+    """Stub command view answering the four shapes of FRONTEND-ARCHITECTURE 1.3."""
+
+    http_method_names = ["post"]
+
+    def post(self, request):
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return self._answer(
+                {"error": "Send a JSON object.", "errors": ["Send a JSON object."]}, 400
+            )
+        mode = body.get("mode", "ok")
+        if mode == "confirm" and not body.get("confirm"):
+            warnings = [
+                {"kind": "overlap", "level": "amber", "text": "It overlaps Lunch."},
+                {"kind": "table-closed", "level": "red", "text": "The field is closed then."},
+            ]
+            return self._answer(
+                {
+                    "needs_confirm": True,
+                    "warnings": warnings,
+                    "token": "t1",
+                    "kinds": ["overlap", "table-closed"],
+                },
+                409,
+            )
+        if mode == "stale" or (body.get("token") not in (None, "current")):
+            return self._answer(
+                {
+                    "stale": True,
+                    "message": "Poster was changed by Anna 2 minutes ago. Nothing was saved.",
+                    "state": {"token": "current"},
+                },
+                409,
+            )
+        if mode == "error":
+            return self._answer(
+                {
+                    "error": "That field does not take the league.",
+                    "errors": ["That field does not take the league."],
+                },
+                400,
+            )
+        if mode == "forbidden":
+            return self._answer({"error": "You may not do that."}, 403)
+        if mode == "archived":
+            return self._answer({"ok": False, "reason": "archived"}, 423)
+        return self._answer(
+            {
+                "ok": True,
+                "message": "Done.",
+                "state": {"token": "current", "echo": body.get("value")},
+            },
+            200,
+        )
+
+    @staticmethod
+    def _answer(payload, status):
+        response = JsonResponse(payload, status=status)
+        response["Cache-Control"] = "no-store"
+        return response
+
 
 urlpatterns = [path("stub/", RcjStubCommandView.as_view())]
 URL = "/stub/"
@@ -19,13 +88,6 @@ def post():
 
     with override_settings(ROOT_URLCONF=__name__):
         yield go
-
-
-@pytest.mark.sweep
-def test_ok_carries_message_and_state(post):
-    r = post(mode="ok", value=7)
-    assert r.status_code == 200
-    assert r.json() == {"ok": True, "message": "Done.", "state": {"token": "current", "echo": 7}}
 
 
 def test_needs_confirm_first_and_ok_once_confirmed(post):

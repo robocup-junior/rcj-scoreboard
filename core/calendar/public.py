@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.template.loader import render_to_string
+from django.utils.translation import gettext
 
 from core.calendar.feed import FeedContext, minutes
 from core.calendar.page import (
@@ -27,7 +28,7 @@ from core.calendar.page import (
 )
 from core.models import Field, Team
 from core.numbering import natural_name_key
-from core.team_events.categories import categories_of
+from core.team_events.categories import categories_of, shown_name
 from core.team_events.display import events_for_team, public_events
 from core.team_events.feed import scope_of, segments
 from core.team_events.service import event_league_ids
@@ -40,9 +41,10 @@ from soccer.publish.snapshot import published_view
 from soccer.schedule.timing import effective_match_duration
 
 
-def public_data(tournament, *, league=None) -> dict:
-    """The public feed, including the calendar's pre-rendered list view."""
-    return _with_list(public_items(tournament, leagues=None if league is None else [league]))
+def public_data(tournament, *, league=None, with_list=False) -> dict:
+    """The public feed; ``with_list`` adds the calendar's pre-rendered list view."""
+    data = public_items(tournament, leagues=None if league is None else [league])
+    return _with_list(data) if with_list else data
 
 
 def public_items(tournament, *, leagues=None) -> dict:
@@ -75,13 +77,14 @@ def public_items(tournament, *, leagues=None) -> dict:
     return data
 
 
-def team_data(team) -> dict:
+def team_data(team, *, with_list=False) -> dict:
     """What ``team`` sees of its own schedule: its matches, runs and calendar items, cancelled
-    ones included (the team is told), never another team's."""
+    ones included (the team is told), never another team's. ``with_list`` as in ``public_data``."""
     tournament = team.league.tournament
     matches = team_matches(team, *_MATCH_RELATED)
     runs = _runs(RescueRun.objects.filter(team=team, stage__league=team.league))
-    return _with_list(_build(tournament, matches, runs, events_for_team(team, public=False)))
+    data = _build(tournament, matches, runs, events_for_team(team, public=False))
+    return _with_list(data) if with_list else data
 
 
 _MATCH_RELATED = (
@@ -117,7 +120,7 @@ def _match_item(match, ctx) -> dict | None:
     return {
         "id": match.pk,
         "kind": "match",
-        "code": match.code or f"Match {match.sequence}",
+        "code": match.code or gettext("Match %(number)s") % {"number": match.sequence},
         "league": match.stage.league_id,
         "stage": match.stage_id,
         "group": group,
@@ -146,7 +149,7 @@ def _run_item(run, ctx, limits) -> dict:
         "stage": run.stage_id,
         "group": f"{run.stage.league.abbrev} {run.stage.name}",
         "groupKey": f"run-s{run.stage_id}",
-        "home": run.team.name if run.team_id else "No team",
+        "home": run.team.name if run.team_id else gettext("No team"),
         "away": "",
         "homeTeam": run.team_id,
         "awayTeam": None,
@@ -168,7 +171,7 @@ def _event_item(event, ctx, cats, known) -> dict:
         "id": event.pk,
         "name": event.name,
         "kind": event.kind,
-        "kindLabel": first.label if first else event.kind,
+        "kindLabel": str(shown_name(first.key, first.label)) if first else event.kind,
         "colour": first.colour if first else "",
         "venue": event.is_venue,
         "scope": scope_of(event),

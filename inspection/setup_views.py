@@ -11,14 +11,14 @@ sport's checklist for a point (the add row asks the same in place).
 """
 
 from django.contrib import messages
-from django.db.models import Count
+from django.db.models import Count, Max
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
+from core.mixins import TournamentLockedPostMixin
 from core.web.widgets import league_label
 from inspection import points
 from inspection.hub import InspectionTabMixin
@@ -56,6 +56,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         )
         checklist_ids = {p.checklist_id for p in all_points if p.checklist_id}
         users = points.users_of(checklist_ids, self.tournament)
+        all_checklists = list(
+            ChecklistTemplate.objects.filter(tournament=self.tournament, archived=False)
+            .annotate(current_number=Max("versions__number"))
+            .order_by("name", "pk")
+        )
         confirm = confirm or {}
         add = add or {}
         blocks = []
@@ -81,12 +86,16 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                     "league": league,
                     "anchor": f"insp-{league.abbrev}",
                     "surplus_url": self._surplus_url(league, profile),
-                    "default_checklist": points.default_checklist(self.tournament, league),
+                    "default_checklist": points.default_checklist(
+                        self.tournament, league, checklists=all_checklists
+                    ),
                     "inspectable": points.is_inspectable(league),
                     "profile": profile,
                     "robots_fixed": defaults_for(league.league_type).robots_fixed,
                     "points": mine,
-                    "options": points.checklist_menu(self.tournament, league),
+                    "options": points.checklist_menu(
+                        self.tournament, league, checklists=all_checklists
+                    ),
                     "confirm": confirm if confirm.get("abbrev") == league.abbrev else None,
                     "add": add if add.get("abbrev") == league.abbrev else None,
                 }

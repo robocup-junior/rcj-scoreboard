@@ -1,4 +1,4 @@
-{% load static %}{# The "Change rule set" dialog of a stage's rules: this tournament's rule sets, the library and New rule set. change_open opens it with the page. #}
+{# The "Change rule set" dialog of a stage's rules: this tournament's rule sets, the library and New rule set. change_open opens it with the page. #}
 <dialog id="rules-dialog" class="rules-dialog" aria-labelledby="rules-dialog-title"{% if change_open %} data-open-on-load="change"{% endif %}>
   <div class="d-flex align-items-center gap-2 mb-3">
     <h2 class="h5 mb-0 me-auto" id="rules-dialog-title">Rules for {{ stage.name }}</h2>
@@ -9,4 +9,3 @@
   {% endfor %}{% endif %}
   {% include "rescue/_rule_set_list.html" %}
 </dialog>
-<script src="{% static 'js/dialogs.js' %}"></script>

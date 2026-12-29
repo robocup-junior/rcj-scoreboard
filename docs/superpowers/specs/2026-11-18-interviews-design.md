@@ -263,10 +263,9 @@ Rulings made while the user was away (open to review). They replace the Round 2 
   times. The table of planned interviews stays below it (time, room, teams, interviewers,
   checks); the old slot-per-room grid is gone.
 - **Moving planned interviews.** The host drags them (time, room or another shown location, and
-  the length by the bottom edge). Each drag posts the slots back (`probe=1`); the server writes
-  them all in a rolled-back transaction and runs the calendar's own check
-  (`core.team_events.probe_items`) on each with the others on the calendar, so moved interviews
-  clash with each other too. Items turn amber or red as on the calendar; the table's Checks
+  the length by the bottom edge). Each drag posts the slots back (`probe=1`); the server runs the
+  calendar's own check (`core.team_events.writes.probe_events`) on them as if all were on the
+  calendar, so moved interviews clash with each other too, and writes nothing. Items turn amber or red as on the calendar; the table's Checks
   follow. **Schedule** saves the slots as posted (validated: chosen interviews, their leagues'
   teams, each team once per interview, a tournament location, start before end on one day) as
   drafts. Without JavaScript Schedule saves the plan as previewed.

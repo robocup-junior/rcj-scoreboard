@@ -109,16 +109,7 @@
           <td>{{ t.name }}</td>
           <td>{{ t.get_sport_display }}</td>
           <td class="d-flex flex-wrap gap-2">
-            {% if row.copy %}
-              <span class="muted">Copied</span> <a href="{{ row.copy_url }}">Open the copy</a>
-            {% elif not archived %}
-              <form method="post" class="d-inline">{% csrf_token %}
-                <input type="hidden" name="action" value="copy">
-                <input type="hidden" name="checklist" value="{{ t.pk }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Copy to tournament</button>
-              </form>
-            {% endif %}
-            {% if is_site_admin %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.original_url }}" title="Edits to the original apply for everybody">Edit original</a>{% endif %}
+            {% include "_library_row_actions.html" with row=row is_archived=archived field_name="checklist" item_pk=t.pk %}
           </td>
         </tr>
         {% endwith %}

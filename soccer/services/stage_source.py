@@ -91,6 +91,16 @@ def _planned_count(stage: Stage, source: Stage) -> int | None:
         return None
 
 
+def _expected_qualifiers(stage: Stage, source: Stage):
+    rows = source_ranking(source, stage)
+    candidates = candidate_rows(stage.stage_type, source, rows)
+    config = getattr(stage, "soccer_config", None)
+    capacity = capacity_for(
+        stage.stage_type, config.se_bracket_size if config else None, config, candidates
+    )
+    return take(config, candidates, capacity), capacity
+
+
 def source_status(stage: Stage) -> SourceStatus | None:
     """The source notice for the Fixtures page, or ``None`` for a stage without teams to source."""
     source = default_source(stage)
@@ -114,13 +124,7 @@ def source_status(stage: Stage) -> SourceStatus | None:
         label = reset_label(source.name, None, filled=filled)
         return SourceStatus(source.name, notice, can_reset, False, label)
 
-    rows = source_ranking(source, stage)
-    candidates = candidate_rows(stage.stage_type, source, rows)
-    config = getattr(stage, "soccer_config", None)
-    capacity = capacity_for(
-        stage.stage_type, config.se_bracket_size if config else None, config, candidates
-    )
-    expected_rows = take(config, candidates, capacity)
+    expected_rows, capacity = _expected_qualifiers(stage, source)
     label = reset_label(source.name, _planned_count(stage, source), filled=filled)
     if len(expected_rows) < capacity:
         notice = (
@@ -196,10 +200,5 @@ def expected_team_ids(stage: Stage):
     source = default_source(stage)
     if source is None or not source_is_complete(source):
         return None
-    rows = source_ranking(source, stage)
-    candidates = candidate_rows(stage.stage_type, source, rows)
-    config = getattr(stage, "soccer_config", None)
-    capacity = capacity_for(
-        stage.stage_type, config.se_bracket_size if config else None, config, candidates
-    )
-    return {row.team.pk for row in take(config, candidates, capacity)}, source
+    expected_rows, _capacity = _expected_qualifiers(stage, source)
+    return {row.team.pk for row in expected_rows}, source

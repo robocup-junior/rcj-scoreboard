@@ -296,9 +296,8 @@
       layout();
       if (J.afterRender) J.afterRender(rootEl, c);
       scrolled.forEach(([sel, top]) => { const n = top && rootEl.querySelector(sel); if (n) n.scrollTop = top; });
-      let found = null;
       if (key) {
-        found = [...rootEl.querySelectorAll("[data-a],[data-in]")].find((n) => focusKey(n) === key && !n.disabled);
+        const found = [...rootEl.querySelectorAll("[data-a],[data-in]")].find((n) => focusKey(n) === key && !n.disabled);
         if (found) {
           found.focus({ preventScroll: true });
           if (caret) try { found.setSelectionRange(caret[0], caret[1]); } catch (e) { /* not a text field */ }

@@ -19,14 +19,16 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import Stale, token_matches
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    SiteAdminRequiredMixin,
+    StageScopedMixin,
+    TournamentLockedPostMixin,
+)
 from core.roles import Cap
 from core.rule_graph import model as graph_model
 from core.rule_graph.editor_views import EditorMixin
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView
 from core.web.nav import safe_next_url
 from core.web.saved_filters import (
     FilterSpec,
@@ -44,7 +46,6 @@ from rescue.rules.models import RescueRuleSet, RescueStageRules, version_hash
 from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wanted_variant
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
 
-RULE_SETS_LIST = "rescue_rule_sets"
 SITE_RULE_SETS_LIST = "rescue_rule_sets_site"
 LEAGUE_TYPES = [(value, label) for value, label in RescueRuleSet.League.choices]
 #: Why a rule set that scored runs stays (the Delete refusal and the list's disabled Delete).
@@ -74,7 +75,6 @@ class RuleSetListMixin:
 
     template_name = "rescue/rule_sets.html"
     tournament_scope = None
-    carry = ()
     fixed: dict = {}  # tournament lists only: league_type, variant and kind the page is for
 
     def used_by(self, rows):
@@ -374,12 +374,8 @@ class RuleSetEditView(
     """A tournament's rule set as a graph, on a stage: the page its Rules tile opens."""
 
     required_caps = Cap.LEAGUE_CONFIGURE
-
-    def post(self, request, *args, **kwargs):
-        """Only save and try take the tournament lock; the pop-ups and the check read only."""
-        if request.POST.get("action") in ("save", "try"):
-            return super().post(request, *args, **kwargs)
-        return RescueEditorMixin.post(self, request, *args, **kwargs)
+    # Only save and try write; pop-ups and check read only.
+    locked_post_actions = ("save", "try")
 
     def rule_set(self):
         return get_object_or_404(
@@ -427,16 +423,6 @@ class RuleSetEditView(
         )
         ctx.update(self.strip_context(ctx["rule_set"], ctx["active_rule_set"]))
         return ctx
-
-
-class LibraryCopyRuleSetView(LibraryCopyView):
-    edit_route = "rescue_rules:library_edit"
-
-    def rows(self):
-        return library_rows()
-
-    def copy(self, row):
-        return library.copy_in_library(row)
 
 
 class LibraryEditView(SiteAdminRequiredMixin, RescueEditorMixin, TemplateView):

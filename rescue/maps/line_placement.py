@@ -17,7 +17,7 @@ from __future__ import annotations
 from rescue.maps import format as map_format
 from rescue.maps import line_zone
 from rescue.maps.elements import PlacementError
-from rescue.maps.maze_placement import canonical_edge, is_border, spot_of
+from rescue.maps.maze_placement import spot_of
 
 SIDES = map_format.SIDES
 MAX_COUNT = 99
@@ -187,30 +187,15 @@ def remove_element(doc: dict, type_id: str, tile) -> None:
 
 def has_wall(doc: dict, x: int, y: int, z: int, side: str) -> bool:
     """Whether a wall is drawn on the edge (the field's border is no wall of a Line map)."""
-    if is_border(doc, x, y, z, side):
-        return False
-    wx, wy, wz, wside = canonical_edge(x, y, z, side)
-    return any(
-        w["x"] == wx and w["y"] == wy and w["z"] == wz and w["side"] == wside for w in doc["walls"]
-    )
+    from rescue.maps.maze_placement import has_wall as _has_wall
+
+    return _has_wall(doc, x, y, z, side, border_is_wall=False)
 
 
 def set_wall(doc: dict, tile, side: str, on: bool) -> bool:
-    """Set or clear the wall on the edge ``side`` of ``tile``; whether anything changed. A wall goes
-    on any edge but the border (the evacuation zone is just walls, D80)."""
-    x, y, z = spot_of(doc, tile)
-    if side not in SIDES:
-        raise PlacementError("Choose a tile edge.")
-    if is_border(doc, x, y, z, side):
-        raise PlacementError("The outer edge of the map can't have a wall.")
-    if has_wall(doc, x, y, z, side) == on:
-        return False
-    wx, wy, wz, wside = canonical_edge(x, y, z, side)
-    if on:
-        doc["walls"].append({"x": wx, "y": wy, "z": wz, "side": wside})
-        doc["walls"].sort(key=lambda w: (w["z"], w["y"], w["x"], w["side"] != "north"))
-    else:
-        doc["walls"] = [
-            w for w in doc["walls"] if (w["x"], w["y"], w["z"], w["side"]) != (wx, wy, wz, wside)
-        ]
-    return True
+    """Set or clear the wall on the edge ``side`` of ``tile``; whether anything changed."""
+    from rescue.maps.maze_placement import set_wall as _set_wall
+
+    return _set_wall(
+        doc, tile, side, on, border_error="The outer edge of the map can't have a wall."
+    )

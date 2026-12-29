@@ -1,10 +1,13 @@
-{# One application on Volunteer applications. Needs tab, tournament and person (core.people.applications.decidable_applications: updated, awaits_decision, step, role_picks, role_warnings, role_idp, cannot_hold; the view adds ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown; core.views.application_panels.mark_rows adds comment_list, comment_choices, rejection_notice, can_approve, can_veto, can_lift, hold). The steps are people/_approval_actions.html. An accepted person has no button here: their updates are settled on their page, behind the name. #}
+{# One application on Volunteer applications. Needs tab, tournament and person (core.people.applications.decidable_applications: updated, awaits_decision, step, role_picks, role_warnings, role_idp, cannot_hold; the view adds change_line, ranked_wishes, availability_lines, referee_card, requested_roles, review_offers_shown; core.views.application_panels.mark_rows adds comment_list, comment_choices, rejection_notice, can_approve, can_veto, can_lift, hold). The steps are people/_approval_actions.html. An accepted person has no button here: their updates are settled on their page, behind the name. #}
+{% load tz %}
 <tr id="person-{{ person.pk }}">
   <td class="stack-title">
     {% include "people/_person_link.html" %}
     {% if person.email %}<div><small class="text-muted">{{ person.email }}</small></div>{% endif %}
+    {% if person.region %}<div><small class="text-muted">Region: {{ person.get_region_display }}</small></div>{% endif %}
     {% if person.join_link %}<div><small class="text-muted">via {{ person.join_link.label }}</small></div>{% endif %}
     {% if person.applied_late %}<div data-late><span class="pill mute">late</span> <small class="text-muted">Sent {{ person.applied_at|date:"j M" }}.{% if tournament.volunteer_applications_close_on %} Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M" }}.{% endif %}</small></div>{% endif %}
+    {% if person.application_changed_at %}<div data-changed><small class="text-muted">Changed on {% timezone tournament.timezone %}{{ person.application_changed_at|date:"j M, H:i T" }}{% endtimezone %}{% if person.change_line %}: {{ person.change_line }}{% endif %}</small></div>{% endif %}
     {% if person.status == "held" and tab != "held" %}<div data-held><span class="pill warn">Held</span> <small class="text-muted">until {{ person.hold_until|date:"j M, H:i T" }}</small></div>{% endif %}
     {% if person.retraction_requested_at %}<div data-retraction-request><span class="pill danger">Asked to retract</span> <small>{{ person.retraction_requested_at|date:"j M" }}{% if is_organizer and person.retraction_reason %}: {{ person.retraction_reason }}{% endif %}</small></div>{% endif %}
     {% for marker in person.application_markers %}<div data-application-marker><small class="text-muted">{{ marker.verb }} on {{ marker.created_at|date:"j M Y" }}{% if marker.reason %}: {{ marker.reason }}{% endif %}</small></div>{% endfor %}
@@ -22,12 +25,22 @@
         {% for label, text in person.referee_card %}<dt class="fw-semibold">{{ label }}</dt><dd class="mb-1">{{ text }}</dd>{% endfor %}
       </dl>
     {% endif %}
+    {% if person.past_tournaments %}
+      <details class="mt-1" data-past-tournament-lines>
+        <summary><small>Been to {{ person.past_tournaments|length }} RoboCup tournament{{ person.past_tournaments|length|pluralize }}, helped at {{ person.tournaments_worked }}</small></summary>
+        <ul class="small mb-0 ps-3">{% for line in person.past_tournament_lines %}<li>{{ line }}</li>{% endfor %}</ul>
+      </details>
+    {% endif %}
+    {% if person.travelling_with_team %}<div class="mt-1"><small class="text-muted">Travels with team:</small> <small>{{ person.team_name|default:"—" }}{% if person.staying_with_team %}, stays with them{% elif person.staying_with_team is False %}, stays elsewhere{% endif %}</small></div>{% endif %}
+    {% if person.bed_nights %}<div class="mt-1"><small class="text-muted">Asks for a bed:</small> <small>{{ person.bed_nights }}</small></div>{% endif %}
+    {% if person.arrival_at or person.arrival_unknown or person.departure_at or person.departure_unknown %}<div class="mt-1"><small>{% include "people/_travel_answer.html" %}</small></div>{% endif %}
+    {% if person.visa_letter %}<div class="mt-1"><small>Needs a visa invitation letter</small></div>{% endif %}
     {% if person.application_note %}<div class="mt-1"><small class="text-muted">Note:</small> <small>{{ person.application_note|linebreaksbr }}</small></div>{% endif %}
   </div></td>
   <td data-label="Days available">
-    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}</div>
+    <div class="stack-cell">{% for line in person.availability_lines %}<div>{{ line }}</div>{% empty %}—{% endfor %}{% if person.availability_note %}<div class="mt-1"><small class="text-muted">About the days:</small> <small>{{ person.availability_note|linebreaksbr }}</small></div>{% endif %}</div>
   </td>
-  <td data-label="Languages">{{ person.languages|default:"—" }}</td>
+  <td data-label="Languages">{{ person.language_names|default:"—" }}</td>
   <td data-label="Warnings"><div class="stack-cell" data-role-warnings>
     {% for text in person.role_warnings %}<div><span class="pill warn">{{ text }}</span></div>{% empty %}<span class="text-muted">—</span>{% endfor %}
   </div></td>
@@ -43,11 +56,12 @@
     <td data-label="Approved by">{{ person.hold.side|default:"—" }}{% if person.hold.step %}<div><small class="text-muted">{% firstof person.hold.step.actor.email "—" %}, {{ person.hold.step.created_at|date:"j M, H:i T" }}</small></div>{% endif %}</td>
     <td data-label="Hold ends">{{ person.hold.until|date:"j M, H:i T" }}<div><small class="text-muted">{% if person.hold.soon %}runs out soon{% else %}in {{ person.hold.until|timeuntil }}{% endif %}</small></div></td>
   {% endif %}
+  {% if tab == "waitlist" %}<td data-label="On the list since">{{ person.decided_at|date:"j M Y" }}{% if person.decided_by %}<div><small class="text-muted">{{ person.decided_by.email }}</small></div>{% endif %}</td>{% endif %}
   <td class="text-end stack-actions" data-label="">
     {% if not person.can_approve and not person.can_veto %}
       {% if person.hold %}
         <small class="text-muted">Waits for {{ person.hold.waits_for }}</small>
-      {% elif person.decided_at %}
+      {% elif person.decided_at and person.status != "waitlist" %}
         <small class="text-muted">{% if person.status == "approved" %}Accepted{% else %}Declined{% endif %}{% if person.decided_by %} by {{ person.decided_by.email }}{% endif %}</small>
       {% endif %}
     {% endif %}

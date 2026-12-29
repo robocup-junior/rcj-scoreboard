@@ -16,7 +16,6 @@
 {% block tournament_content %}
 <link rel="stylesheet" media="print" href="{% static 'css/rescue-print.css' %}">
 {% include "rescue/_score_sheet.html" %}
-<link rel="stylesheet" href="{% static 'css/soccer-scheduling.css' %}">
 {# The run page (rescue.run_page): one column of cards. The run card holds the time, field, map and judge and the small calendar (calendar/_mini.html, following the Time and Field inputs; a drag there fills them); the team's day below; the action row at the bottom left. Saving runs the calendar's run move check. #}
 {% if errors or ask %}
 <div class="soccer-error-summary" role="alert" tabindex="-1" data-run-errors data-level="{% if ask %}{% if ask.strong %}red{% else %}amber{% endif %}{% else %}refused{% endif %}">

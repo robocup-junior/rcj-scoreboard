@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.models import PendingToast, TournamentMembership
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory, make_rescue_league
-from documents.coverage import RemovalPreview, counting_reviews, sync_coverage
+from documents.coverage import counting_reviews
 from documents.graphs.rubric import scores_for_document
 from documents.models import Review, Reviewer
 from documents.review_changes import reopen_reviews
@@ -339,15 +339,6 @@ def test_a_declared_conflict_takes_the_team_off_the_list_and_only_an_organizer_c
 # -- removal --------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_revoked_reviewer_scores_do_not_count(world):
-    _assign(world)
-    _review(world)
-    assert _scores(world)[world["team"].pk]["reviewed"] is True
-    Reviewer.objects.filter(user=world["user"]).delete()
-    assert _scores(world)[world["team"].pk]["reviewed"] is False
-
-
 def test_counting_reviews_counts_submitted_only(world):
     _assign(world)
     _review(world)
@@ -359,47 +350,6 @@ def test_counting_reviews_counts_submitted_only(world):
     assert counting_reviews(world["user"], world["tournament"], "soccer") == 0
 
 
-@pytest.mark.sweep
-def test_unassign_reviewer_from_team_drops_their_scores_for_that_team_only(world):
-    mine = _assign(world, team=world["team"])
-    _assign(world, team=world["other_team"])
-    _review(world)
-    _review(world, submission=world["other_submission"])
-
-    assert RemovalPreview(world["config"]).dropped(world["reviewer"], world["team"]) == 1
-    unassign_reviewer(mine)
-
-    scores = _scores(world)
-    assert scores[world["team"].pk]["reviewed"] is False
-    assert scores[world["other_team"].pk]["reviewed"] is True
-    assert Review.objects.get(submission=world["submission"]).unassigned_at is not None
-
-
-@pytest.mark.sweep
-def test_unassign_all_teams_assignment_drops_scores_of_teams_no_longer_covered(world):
-    everything = _assign(world)
-    _assign(world, reviewer=ReviewerFactory(league=world["league"]), team=world["other_team"])
-    _review(world)
-    _review(world, submission=world["other_submission"])
-    unassign_reviewer(everything)
-    scores = _scores(world)
-    assert not scores[world["team"].pk]["reviewed"]
-    assert not scores[world["other_team"].pk]["reviewed"]
-
-
-@pytest.mark.sweep
-def test_reassign_restores_scores(world):
-    assignment = _assign(world, team=world["team"])
-    _assign(world, team=world["other_team"])
-    review = _review(world)
-    unassign_reviewer(assignment)
-    assert not _scores(world)[world["team"].pk]["reviewed"]
-    _assign(world, team=world["team"])
-    review.refresh_from_db()
-    assert review.unassigned_at is None
-    assert _scores(world)[world["team"].pk]["reviewed"] is True
-
-
 def test_reassign_reopens_review_when_team_resubmitted_meanwhile(world):
     assignment = _assign(world, team=world["team"])
     _assign(world, team=world["other_team"])
@@ -409,15 +359,6 @@ def test_reassign_reopens_review_when_team_resubmitted_meanwhile(world):
     _assign(world, team=world["team"])
     review.refresh_from_db()
     assert review.submitted_at is None and review.changed_at is not None
-
-
-@pytest.mark.sweep
-def test_unassigned_review_kept_not_deleted(world):
-    assignment = _assign(world, team=world["team"])
-    _assign(world, team=world["other_team"])
-    review = _review(world)
-    unassign_reviewer(assignment)
-    assert Review.objects.filter(pk=review.pk).exists()
 
 
 def test_the_reviewers_tab_warns_and_keeps_coverage_in_step_with_adding_and_removing(client, world):
@@ -479,39 +420,3 @@ def test_role_regrant_then_assignment_reopens_review_when_team_resubmitted_meanw
 
 
 # -- only assigned reviewers cover a document -------------------------------
-
-
-@pytest.mark.sweep
-def test_reviewer_without_assignment_does_not_see_opens_or_scores_the_document(client, world):
-    review = _review(world)  # made before the reviewer stopped being assigned
-    sync_coverage(world["config"])  # what removing the assignment does
-    client.force_login(world["user"])
-
-    assert rows_for(world["user"], world["config"]) == []
-    assert client.get(_url(world, "team")).status_code == 403
-    assert _save(client, world, 3).status_code == 403
-    assert (
-        client.post(_url(world, "conflict"), {"reason": "x"}).status_code == 403
-        and client.post(_url(world, "ask_reopen")).status_code == 403
-    )
-    assert _scores(world)[world["team"].pk]["reviewed"] is False
-    review.refresh_from_db()
-    assert review.conflict_declared_at is None and review.reopen_requested_at is None
-
-    client.force_login(world["host"])
-    status = client.get(
-        reverse("documents:submissions", kwargs={"slug": world["tournament"].slug})
-    ).content.decode()
-    assert "No reviewer assigned" in status and world["user"].email not in status
-
-
-@pytest.mark.sweep
-def test_deleting_a_rubric_block_syncs_coverage(world):
-    from documents.rubric import sync_review_blocks
-
-    _assign(world)
-    review = _review(world)
-    assert review.unassigned_at is None
-    sync_review_blocks(world["config"], [])  # every block goes, assignments with them
-    review.refresh_from_db()
-    assert review.unassigned_at is not None

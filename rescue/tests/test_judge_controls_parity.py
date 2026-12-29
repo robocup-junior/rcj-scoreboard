@@ -5,24 +5,11 @@ tests/browser/test_judge_controls_parity.py."""
 import json
 from pathlib import Path
 
-import pytest
-
 from rescue.judge import controls
 from rescue.judge.controls import FlowContext, Round
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "judge_controls.json").read_text())
 CASES, FLOW_CASES = FIXTURE["cases"], FIXTURE["flow_cases"]
-
-
-@pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
-def test_the_server_resolves_an_entry_as_the_fixture_says(case):
-    effects = controls.derive({"controls": case["controls"]}, case["values"])
-    key = ("in_stretches", case["row"], "lop")
-    bounds = case["bounds"]
-    assert (
-        controls.resolve(effects, key, case["entered"], bounds["min"], bounds["max"])
-        == case["expect"]
-    )
 
 
 def context_of(raw: dict) -> FlowContext:
@@ -40,17 +27,27 @@ def context_of(raw: dict) -> FlowContext:
     )
 
 
-@pytest.mark.parametrize("case", FLOW_CASES, ids=[c["name"] for c in FLOW_CASES])
-def test_the_server_applies_score_rules_as_the_fixture_says(case):
-    layout = {"controls": case["controls"], "score_rules": case["score_rules"]}
-    effects = controls.derive(layout, case["values"], context_of(case["context"]))
-    bounds = case["bounds"]
-    got = controls.resolve(
-        effects,
-        tuple(case["key"]),
-        case["entered"],
-        bounds["min"],
-        bounds["max"],
-        tile=case["tile"],
-    )
-    assert got == case["expect"]
+def test_the_server_resolves_entries_and_applies_score_rules_as_the_fixture_says():
+    wrong = []
+    for case in CASES:
+        effects = controls.derive({"controls": case["controls"]}, case["values"])
+        key = ("in_stretches", case["row"], "lop")
+        bounds = case["bounds"]
+        got = controls.resolve(effects, key, case["entered"], bounds["min"], bounds["max"])
+        if got != case["expect"]:
+            wrong.append((case["name"], got, case["expect"]))
+    for case in FLOW_CASES:
+        layout = {"controls": case["controls"], "score_rules": case["score_rules"]}
+        effects = controls.derive(layout, case["values"], context_of(case["context"]))
+        bounds = case["bounds"]
+        got = controls.resolve(
+            effects,
+            tuple(case["key"]),
+            case["entered"],
+            bounds["min"],
+            bounds["max"],
+            tile=case["tile"],
+        )
+        if got != case["expect"]:
+            wrong.append((case["name"], got, case["expect"]))
+    assert CASES and FLOW_CASES and not wrong

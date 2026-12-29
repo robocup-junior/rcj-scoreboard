@@ -338,6 +338,7 @@
       return el.type === "number" && el.value !== el.defaultValue;
     });
     if (!typed && (submitting || !("unsaved" in form.dataset) || form.querySelector("[data-rg-host-undo]"))) return;
+    submitting = asideSent = false; // "Stay" keeps the page: the next submit is judged afresh
     event.preventDefault();
     event.returnValue = "";
   });

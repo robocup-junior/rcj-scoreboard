@@ -278,10 +278,12 @@
 
   async function navigate(url) { root.location.assign(url); }
 
+  const lastEvent = () => events.log().events.at(-1) || null;
+
   async function advance() {
     if (!(await events.flush())) return notSaved();
     try {
-      const result = await post(run.urls.advance);
+      const result = await post(run.urls.advance, { generation: events.generation });
       await navigate(result.next || run.urls.scoring);
     } catch (e) { toast(e.message); }
   }
@@ -289,9 +291,9 @@
   async function noShow() {
     const limit = bundle.limit == null ? "" : `The run time is set to ${U.mmss(bundle.limit)} and the score to 0. `;
     if (!(await ask({ title: "Mark No show?", body: `${limit}The run is locked. This cannot be undone.`, ok: "Mark No show", danger: true }))) return;
-    await events.flush();
+    if (!(await events.flush())) return notSaved();
     try {
-      const result = await post(run.urls.no_show, {});
+      const result = await post(run.urls.no_show, { generation: events.generation, last: lastEvent() });
       events.forget();
       await navigate(result.next || run.urls.schedule);
     } catch (e) { toast(e.message); }
@@ -325,13 +327,16 @@
     signing = true;
     try {
       if (!(await events.flush())) return notSaved();
-      const result = await post(run.urls.sign, { ...body, generation: events.generation });
+      const result = await post(run.urls.sign, { ...body, generation: events.generation, last: lastEvent() });
       state.signatures = result.signatures;
       if (done) done();
       draw();
     } catch (e) {
       toast(e.message);
-      if (e.code === "score_changed") refreshScore(0);
+      if (e.code === "score_changed") {
+        if (body.role === "captain") clearCaptain(); // the answer was to another score
+        refreshScore(0);
+      }
     } finally { signing = false; }
   }
 
@@ -357,10 +362,15 @@
       events.adopt(result.draft);
       syncFlow();
       state.signatures = result.signatures;
-      Object.assign(ui, { capAgrees: null, capComment: "", capCannot: false, capReason: "", capName: "", capTyped: false, capTypedText: "", capDrawn: false });
-      J.pads.captain.clear();
+      clearCaptain();
       refreshScore();
     } catch (e) { toast(e.message); }
+  }
+
+  // The captain's answer, signature and pad: nothing of them carries over to a next try.
+  function clearCaptain() {
+    Object.assign(ui, { capAgrees: null, capComment: "", capCannot: false, capReason: "", capName: "", capTyped: false, capTypedText: "", capDrawn: false });
+    J.pads.captain.clear();
   }
 
   async function submit() {
@@ -370,7 +380,10 @@
       await post(run.urls.submit, { log: events.log() });
       events.forget();
       await navigate(run.urls.review);
-    } catch (e) { toast(e.message); }
+    } catch (e) {
+      toast(e.message);
+      if (e.code === "score_changed") refreshScore(0);
+    }
   }
 
   const UI_TEXT = ["judgeName", "judgeTypedText", "capComment", "capReason", "capName", "capTypedText"];
@@ -418,7 +431,7 @@
       case "sign-judge": signJudge(); return;
       case "captain-open": ui.capOpen = true; ui.capStart = clock.now(); ui.capLeft = 60; refreshScore(0); return;
       case "rescore": refreshScore(0); return;
-      case "captain-close": ui.capOpen = false; draw(); return;
+      case "captain-close": ui.capOpen = false; clearCaptain(); draw(); return;
       case "cap-agree": ui.capAgrees = a.v === "1"; draw(); return;
       case "captain-sign": signCaptain(); return;
       case "unsign-captain": unsignCaptain(); return;

@@ -78,7 +78,7 @@
   // The server's time: the caller's, else the page's clock (the judge page puts it on the state).
   const nowOf = (s, now) => (now != null ? now : s.nowMs ? s.nowMs() : Date.now());
 
-  const secondsIn = (b, s, now) => {
+  const secondsIn = (s, now) => {
     const clock = s.clock || {};
     if (clock.seconds != null) return clock.seconds;
     return clock.started_ms ? Math.max(0, Math.floor((now - clock.started_ms) / 1000)) : 0;
@@ -94,7 +94,7 @@
       map: { kind: c.tile ? tileFact(b, c.tile, "kind") : undefined, linear: c.tile ? tileFact(b, c.tile, "linear") : undefined, zone: !!(r && r.zone), hasZone: rounds.some((x) => x.zone), victims: ((b.map && b.map.facts) || {}).victims },
       run: {
         clock: !!clock.started_ms && clock.seconds == null,
-        left: b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(b, s, now)),
+        left: b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(s, now)),
         round: roundNo(b),
         last: !!r && (r.last != null ? !!r.last : M().isLastRound(b, r)),
       },
@@ -390,12 +390,11 @@
   // rescue/judge/controls.py (evaluate, derive, resolve) is the server's copy of this; both are held to
   // rescue/tests/fixtures/judge_controls.json (flow_cases).
 
-  // Whether EXPR = {is|isnot: SRC, value} | {cmp: SRC, op, n} | {all: [...]} | {any: [...]} | {not: EXPR}
+  // Whether EXPR = {is: SRC, value} | {cmp: SRC, op, n} | {all: [...]} | {any: [...]} | {not: EXPR}
   // holds, `read(SRC)` giving each source's value ("yes", "no", a word or a number; undefined: none). A source
-  // without a value makes is, isnot and cmp false.
+  // without a value makes is and cmp false.
   function expr(e, read) {
     if (e.is) { const v = read(e.is); return v != null && v === e.value; }
-    if (e.isnot) { const v = read(e.isnot); return v != null && v !== e.value; }
     if (e.cmp) {
       const v = read(e.cmp);
       if (!Number.isInteger(v)) return false;
@@ -409,7 +408,7 @@
   const yn = (v) => (v ? "yes" : "no");
   const answersIn = (e, out) => {
     out = out || [];
-    [e.is, e.isnot, e.cmp].forEach((src) => { if (src && src.answer != null) out.push(src.answer); });
+    [e.is, e.cmp].forEach((src) => { if (src && src.answer != null) out.push(src.answer); });
     (e.all || e.any || []).forEach((x) => answersIn(x, out));
     if (e.not) answersIn(e.not, out);
     return out;
@@ -424,7 +423,7 @@
   // Which side of each time-left comparison of the flows and the score rules the run is on: the page
   // draws again (and asks for the score) when this changes.
   function timeSignature(b, s, now) {
-    const left = b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(b, s, now));
+    const left = b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(s, now));
     const out = [];
     const test = (e) => {
       if (!e) return;
@@ -472,7 +471,7 @@
         case "victims": return ((b.map && b.map.facts) || {}).victims || 0;
         case "kind": case "linear": return row.tile != null ? tileFact(b, row.tile, name) : undefined;
         case "clock": return yn(o.clockRunning !== undefined ? o.clockRunning : !!(s.clock || {}).started_ms && (s.clock || {}).seconds == null);
-        case "left": return o.timeLeft !== undefined ? o.timeLeft : b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(b, s, now));
+        case "left": return o.timeLeft !== undefined ? o.timeLeft : b.limit == null ? undefined : Math.max(0, b.limit - secondsIn(s, now));
         default: return row.number;
       }
     };
@@ -584,8 +583,8 @@
   }
 
   J.Flow = {
-    flowOf, flowsOf, ins, ev, active, cursor, facts, answer, rowOf,
+    flowOf, ins, ev, active, cursor, facts, answer,
     repeatOf, runShows, showActs, slotOf, placedGroups, sharers, stateGroup, drawnGroup, switchKey, blockState, tileGroups, roundsShown,
-    reaction, withReaction, unswitch, restore, expr, ruleEffects, scoreEffect, effectOn, closedBy, tileFields, timeSignature,
+    withReaction, unswitch, restore, ruleEffects, scoreEffect, effectOn, closedBy, tileFields, timeSignature,
   };
 })(window);

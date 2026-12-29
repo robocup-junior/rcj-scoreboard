@@ -2,20 +2,16 @@
 
 import csv
 import io
-import logging
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.http import HttpResponse
-from django.shortcuts import redirect, render
-from django.utils.http import content_disposition_header
-from django.views import View
+from django.shortcuts import redirect
 from django.views.generic import TemplateView
-from django.views.generic.edit import FormView
 
 from core.activity.audit import import_context
 from core.archive import lock_tournament
+from core.csv_io import failure_reason
 from core.forms.team import CsvUploadForm
 from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin
 from core.models import League, Team
@@ -28,7 +24,12 @@ from core.teams.contacts import (
     legacy_contacts,
 )
 from core.teams.csv_import import COLUMNS, parse_teams_csv
-from core.web.crud import FormPageMixin
+from core.web.csv_import import (
+    CsvImportConfirmView,
+    CsvImportUploadView,
+    CsvTemplateDownloadView,
+    describe_field_updates,
+)
 from soccer.referees.assignments import (
     ImportNeedsConfirmation,
     affiliation_conflicts_if,
@@ -36,8 +37,6 @@ from soccer.referees.assignments import (
     settle_affiliation_conflicts,
 )
 from soccer.referees.conflict_alerts import notify_new_conflicts
-
-logger = logging.getLogger(__name__)
 
 DUPLICATE_REASON = "a duplicate name or start number, or another constraint collision"
 
@@ -110,24 +109,19 @@ def example_csv(columns, rows) -> str:
     return out.getvalue()
 
 
-class TeamImportTemplateView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+class TeamImportTemplateView(CapabilityRequiredMixin, LeagueScopedMixin, CsvTemplateDownloadView):
     """The example file, with the parser's own header so it uploads unchanged."""
 
-    http_method_names = ["get", "head", "options"]
     required_caps = Cap.LEAGUE_CONFIGURE
+    # The BOM makes Excel read the file as UTF-8; the parser strips it again.
+    include_bom = True
+    columns = COLUMNS
 
-    def get(self, request, *args, **kwargs):
-        out = io.StringIO()
-        # The BOM makes Excel read the file as UTF-8; the parser strips it again.
-        out.write("\ufeff")
-        writer = csv.DictWriter(out, COLUMNS, restval="")
-        writer.writeheader()
-        writer.writerows(_EXAMPLE_ROWS)
-        response = HttpResponse(out.getvalue(), content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = content_disposition_header(
-            as_attachment=True, filename=f"teams-{self.league.abbrev}-example.csv"
-        )
-        return response
+    def get_filename(self) -> str:
+        return f"teams-{self.league.abbrev}-example.csv"
+
+    def get_rows(self):
+        return _EXAMPLE_ROWS
 
 
 class TeamImportExampleView(CapabilityRequiredMixin, LeagueScopedMixin, TemplateView):
@@ -144,7 +138,7 @@ class TeamImportExampleView(CapabilityRequiredMixin, LeagueScopedMixin, Template
         return ctx
 
 
-class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedMixin, FormView):
+class TeamImportUploadView(CapabilityRequiredMixin, LeagueScopedMixin, CsvImportUploadView):
     """Whole-file errors re-render the upload form; otherwise show the preview.
 
     Only a preview without row errors is stashed in the session for confirm.
@@ -154,6 +148,7 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
 
     form_class = CsvUploadForm
     template_name = "team/import_upload.html"
+    preview_template_name = "team/import_preview.html"
     submit_label = "Upload and preview"
 
     def get_form_title(self):
@@ -162,13 +157,13 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
     def get_cancel_url(self):
         return self.url("tournament:team_list")
 
-    def form_valid(self, form):
-        parsed = parse_teams_csv(form.cleaned_data["csv_file"], self.league)
-        if parsed.file_errors:
-            return self.render_to_response(
-                self.get_context_data(form=form, file_errors=parsed.file_errors), status=400
-            )
+    def session_key(self) -> str:
+        return _session_key_for(self.league)
 
+    def parse_upload(self, uploaded_file):
+        return parse_teams_csv(uploaded_file, self.league)
+
+    def prepare_preview(self, parsed):
         has_errors = any(row.action == "error" for row in parsed.rows)
         _add_decisions(self.league, parsed.rows)
         # New organizations or regions can put assigned referees in conflict with the team.
@@ -181,8 +176,9 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 team_ids=[row.existing_pk for row in parsed.rows if row.existing_pk],
             )
         )
+        stash = None
         if not has_errors:
-            self.request.session[_session_key_for(self.league)] = {
+            stash = {
                 "rows": [
                     {
                         "row_number": row.row_number,
@@ -196,22 +192,19 @@ class TeamImportUploadView(FormPageMixin, CapabilityRequiredMixin, LeagueScopedM
                 ],
                 "summary": parsed.summary,
             }
-        return render(
-            self.request,
-            "team/import_preview.html",
-            {
-                **self.scope_context(),
-                "rows": parsed.rows,
-                "summary": parsed.summary,
-                "has_errors": has_errors,
-                "consent_losses": sum(len(row.decisions) for row in parsed.rows),
-                # The decision pick lists sit in the table, outside the confirm form.
-                "confirm_form_attrs": {"form": "import-confirm-form"},
-                "file_warnings": parsed.file_warnings,
-                "affiliation_conflicts": affiliation_conflicts,
-                "replace_confirm": describe_updates(parsed.rows, self.league),
-            },
-        )
+        context = {
+            **self.scope_context(),
+            "rows": parsed.rows,
+            "summary": parsed.summary,
+            "has_errors": has_errors,
+            "consent_losses": sum(len(row.decisions) for row in parsed.rows),
+            # The decision pick lists sit in the table, outside the confirm form.
+            "confirm_form_attrs": {"form": "import-confirm-form"},
+            "file_warnings": parsed.file_warnings,
+            "affiliation_conflicts": affiliation_conflicts,
+            "replace_confirm": describe_updates(parsed.rows, self.league),
+        }
+        return context, stash
 
 
 def _add_decisions(league, rows) -> None:
@@ -255,13 +248,6 @@ _DIFF_FIELDS = (
     ("mentor_name", "mentor name"),
     ("mentor_email", "mentor email"),
 )
-_MAX_NAMED = 8
-
-
-def _show(value) -> str:
-    if isinstance(value, (list, tuple)):
-        value = "; ".join(str(v) for v in value)
-    return str(value) if value not in (None, "") else "empty"
 
 
 def describe_updates(rows, league) -> dict:
@@ -270,53 +256,33 @@ def describe_updates(rows, league) -> dict:
     A blank cell leaves a field alone, so only fields with a filled cell that differs are
     listed. Sets ``row.change_note`` on each update row; returns the text for the confirm panel.
     """
-    update_rows = [r for r in rows if r.action == "update" and r.existing_pk]
-    teams = Team.objects.in_bulk([r.existing_pk for r in update_rows])
-    notes = []
-    for row in update_rows:
-        team = teams.get(row.existing_pk)
-        if team is None:
-            continue
-        changes = []
-        for field, label in _DIFF_FIELDS:
-            new = row.data.get(field)
-            if new in (None, "", [], ()):
-                continue
-            old = getattr(team, field, None)
-            if _show(old) != _show(new):
-                changes.append(f"{label} {_show(old)} to {_show(new)}")
-        contacts = row.data.get("contacts")
-        if contacts is not None:
-            old_n = team.contacts.count()
-            changes.append(f"contacts: {old_n} replaced by {len(contacts)}")
-        row.change_note = "; ".join(changes) if changes else "nothing changes"
-        notes.append(f"{team.name} ({row.change_note})")
-    created = [r.data.get("name", "") for r in rows if r.action == "create"]
-    shown = notes[:_MAX_NAMED]
-    more = len(notes) - len(shown)
-    if notes:
-        replaces = f"{len(notes)} existing team{'s' if len(notes) != 1 else ''}: " + ", ".join(
-            shown
+    pks = [r.existing_pk for r in rows if r.action == "update" and r.existing_pk]
+    teams = Team.objects.in_bulk(pks)
+
+    def _extra(team, data):
+        contacts = data.get("contacts")
+        return (
+            [f"contacts: {team.contacts.count()} replaced by {len(contacts)}"]
+            if contacts is not None
+            else []
         )
-        if more > 0:
-            replaces += f", and {more} more"
-    else:
-        replaces = "nothing: every row is a new team"
-    if created:
-        by = f"the values from your file, plus {len(created)} new team{'s' if len(created) != 1 else ''} added"
-    else:
-        by = "the values from your file; blank cells leave the current value alone"
-    return {"replaces": replaces, "by": by}
 
+    def _by(created: int) -> str:
+        if created:
+            return f"the values from your file, plus {created} new team{'s' if created != 1 else ''} added"
+        return "the values from your file; blank cells leave the current value alone"
 
-def failure_reason(exc, duplicate_reason: str = DUPLICATE_REASON) -> str:
-    """A stable user-facing reason; raw DB constraint text never reaches the flash."""
-    if isinstance(exc, IntegrityError):
-        return duplicate_reason
-    raw_messages = exc.messages
-    if any("Constraint" in m or "UNIQUE constraint" in m or "unique" in m for m in raw_messages):
-        return duplicate_reason
-    return "; ".join(raw_messages[:3]) or "invalid row data"
+    return describe_field_updates(
+        rows,
+        teams,
+        _DIFF_FIELDS,
+        noun="team",
+        name_fn=lambda team: team.name,
+        unchanged_label="nothing changes",
+        by_fn=_by,
+        extra_changes=_extra,
+        set_change_note=True,
+    )
 
 
 def _where(row) -> str:
@@ -325,11 +291,15 @@ def _where(row) -> str:
     return f" at row {row['row_number']} (team {row['data'].get('name', '')!r})"
 
 
-class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
+class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, CsvImportConfirmView):
     """Apply the stashed creates + sparse updates atomically; any failure rolls back."""
 
-    http_method_names = ["post", "options"]
     required_caps = Cap.LEAGUE_CONFIGURE
+    log_prefix = "team_import"
+    import_url_name = "tournament:team_import"
+
+    def log_scope_extra(self) -> dict:
+        return {"league_id": self.league.pk}
 
     def post(self, request, *args, **kwargs):
         # Popped up front: every outcome (success or failure) consumes the stash.
@@ -363,22 +333,14 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
             return self.fail(f"Import failed{_where(row)}: team was deleted after preview.")
         except (IntegrityError, ValidationError) as exc:
             return self.fail(
-                f"Import failed{_where(row)}: {failure_reason(exc)}. "
+                f"Import failed{_where(row)}: {failure_reason(exc, DUPLICATE_REASON)}. "
                 "No rows were committed. Please re-upload your CSV."
             )
 
         # New affiliations can leave confirmed-away conflicts standing: tell the committee.
         notify_new_conflicts(self.tournament)
         summary = stash["summary"]
-        logger.info(
-            "team_import_confirm_success",
-            extra={
-                "league_id": self.league.pk,
-                "actor_email": request.user.email,
-                "create_count": summary["create"],
-                "update_count": summary["update"],
-            },
-        )
+        self.log_success(summary)
         messages.success(
             request,
             f"Import complete: {summary['create']} created, {summary['update']} updated.",
@@ -439,11 +401,3 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, View):
                 email=email,
                 defaults=contact_fields(contact, carried.get(email), self.request.user),
             )
-
-    def fail(self, message):
-        logger.warning(
-            "team_import_confirm_failed",
-            extra={"league_id": self.league.pk, "actor_email": self.request.user.email},
-        )
-        messages.error(self.request, message)
-        return redirect(self.url("tournament:team_import"))

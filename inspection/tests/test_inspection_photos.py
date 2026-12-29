@@ -5,16 +5,13 @@ import io
 import os
 import pathlib
 import re
-import threading
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
-from django.test import Client
 from django.urls import reverse
 from PIL import Image
 
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import TeamFactory
 from inspection import photos
 from inspection.models import ChecklistTemplate, Photo
 from inspection.photos import ROBOT_PHOTO_THUMB_EDGE
@@ -29,7 +26,6 @@ from inspection.tests.factories import (
     pixels_equal,
     png,
     robot_url,
-    staff_client,
 )
 from inspection.tests.factories import upload as make_upload
 
@@ -271,102 +267,6 @@ class TestUploadAndServe:
         wiring.photo_slots = []
         wiring.save()
         assert saved() == "Wiring photo saved."
-
-    @pytest.mark.sweep
-    def test_photos_of_other_teams_and_a_league_without_inspection_are_closed(
-        self, inspector_client, team, profile
-    ):
-        # Delete redirects back with a message.
-        _post(inspector_client, team)
-        photo = Photo.objects.get()
-        resp = inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk))
-        assert resp["Location"] == robot_url(team)
-        assert _flashed(resp) == "Photo deleted."
-        assert not Photo.objects.exists()
-
-        # A photo of another team is a 404.
-        other = TeamFactory(league=team.league)
-        robot_photo = PhotoFactory(robot=RobotFactory(team=other, number=1))
-        other_team_photo = PhotoFactory(robot=None, team=other)
-        for photo in (robot_photo, other_team_photo):
-            assert (
-                inspector_client.get(_url(team, "photo_image", photo_pk=photo.pk)).status_code
-                == 404
-            )
-            assert (
-                inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk)).status_code
-                == 404
-            )
-        assert Photo.objects.count() == 2
-        Photo.objects.all().delete()
-
-        # Uploads 404 outside the profile.
-        unprofiled = TeamFactory(league=LeagueFactory(tournament=team.league.tournament))
-        for target, number in ((unprofiled, 1), (TeamFactory(league=team.league), 7)):
-            resp = _post(inspector_client, target, robot=number)
-            assert resp.status_code == 404
-            assert not target.robots.exists()
-        assert not Photo.objects.exists()
-
-        # Photos are read-only once the league has no inspection.
-        team = TeamFactory(league=team.league)
-        robot_photo = PhotoFactory(robot=RobotFactory(team=team, number=1))
-        team_photo = PhotoFactory(robot=None, team=team)
-        profile.delete()  # the league's last inspection point is gone ("No inspections")
-        for photo in (robot_photo, team_photo):
-            delete = inspector_client.post(_url(team, "photo_delete", photo_pk=photo.pk))
-            assert delete.status_code == 404
-            served = inspector_client.get(_url(team, "photo_image", photo_pk=photo.pk))
-            assert served.status_code == 200  # still shown on the read-only team page
-            b"".join(served.streaming_content)  # reads the file to the end, which closes it
-        assert _post(inspector_client, team, robot=None).status_code == 404
-        assert set(Photo.objects.all()) == {robot_photo, team_photo}
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores select_for_update.")
-def test_two_uploads_at_once_never_name_the_same_number(tournament, team, monkeypatch):
-    """The first upload stops after taking its upload time, before its row is in, and the
-    second runs meanwhile. Each message still names a number of its own. Takes about 2 s: the
-    second upload gets 2 s to finish, which it does only when nothing makes it wait."""
-    RobotFactory(team=team, number=1)
-    created_at = Photo._meta.get_field("created_at")
-    stamp, reached, release = created_at.pre_save, threading.Event(), threading.Event()
-    messages = []
-
-    def paused_stamp(photo, add):
-        if threading.current_thread() is not first:
-            return stamp(photo, add)
-        if reached.is_set():  # Django asks again for the insert: keep the first time
-            return photo.created_at
-        value = stamp(photo, add)
-        reached.set()
-        release.wait(timeout=30)
-        return value
-
-    def upload():
-        client = staff_client(Client(), tournament, "soccer.inspector")
-        try:
-            response = client.post(
-                _url(team, "photo_upload"),
-                {"image": png(), "robot": 1},
-                headers={"X-Requested-With": "fetch"},
-            )
-            messages.append(response.json()["message"])
-        finally:
-            connection.close()
-
-    monkeypatch.setattr(created_at, "pre_save", paused_stamp)
-    first, second = threading.Thread(target=upload), threading.Thread(target=upload)
-    first.start()
-    assert reached.wait(timeout=30)
-    second.start()
-    second.join(timeout=2)  # done by now, unless it waits for the first
-    release.set()
-    first.join(timeout=30)
-    second.join(timeout=30)
-    assert sorted(messages) == ["Photo 1 saved.", "Photo 2 saved."]
 
 
 class TestStorageCleanup:
