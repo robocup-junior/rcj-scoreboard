@@ -1,8 +1,10 @@
 """Home, the tournament page and the error pages open in the browser's language."""
 
 import pytest
+from django.http import Http404
 from django.test import Client
 from django.urls import reverse
+from django.utils import translation
 
 from core.models import TournamentMembership
 from core.tests.factories import (
@@ -15,6 +17,7 @@ from core.tests.factories import (
     make_applicant,
     make_rescue_league,
 )
+from core.views.errors import not_found
 from core.visibility import Visibility
 from documents.tests.factories import team_contact
 from soccer.tests.factories import MatchFactory
@@ -54,6 +57,12 @@ def test_a_missing_page_says_so_in_german(client, url):
     response = client.get(url, **GERMAN_BROWSER)
     assert response.status_code == 404
     assert '<html lang="de">' in response.content.decode()
+
+
+def test_a_missing_page_is_answered_before_it_is_known_who_asks(rf):
+    with translation.override("en"):  # no middleware here to take the language back
+        response = not_found(rf.get("/static/gone.css", **GERMAN_BROWSER), Http404())
+    assert response.status_code == 404 and '<html lang="de">' in response.content.decode()
 
 
 def test_a_refused_page_is_explained_in_german(client, team):

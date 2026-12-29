@@ -69,6 +69,12 @@
     };
   }
 
+  /** The time of a save on the tournament's clock. During a deploy the old release may answer,
+   * which sends only the instant: then on the browser's. */
+  function savedTime(data) {
+    return data.saved_time || root.RCJLocalTime.clockText(data.saved_at);
+  }
+
   /**
    * The note under a question: "Changed by someone else" after a save that replaced another
    * editor's answer, or the server's reason for refusing an answer.
@@ -104,7 +110,7 @@
         const theirs = options.describe ? options.describe(qid, data.current) : preview(data.current);
         text.textContent = interpolate(
           gettext("Changed by someone else. Your save at %(time)s replaced their answer (%(answer)s)."),
-          { time: data.saved_time, answer: theirs }, true) + " ";
+          { time: savedTime(data), answer: theirs }, true) + " ";
         note.appendChild(text);
         note.appendChild(button(gettext("Use theirs"), function () {
           note.hidden = true;
@@ -279,7 +285,7 @@
       on: {
         state: onState,
         saved: function (qid, data) {
-          lastSaved = data.saved_time;
+          lastSaved = savedTime(data);
           byId[qid].dataset.revision = data.revision;
           setAnswered(byId[qid], !isBlank(widgetValue(byId[qid])));
           form.dispatchEvent(new CustomEvent("portal:draft-saved"));
