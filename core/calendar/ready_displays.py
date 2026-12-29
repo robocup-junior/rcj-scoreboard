@@ -41,8 +41,10 @@ def display_path(slug: str, config) -> str:
     )
 
 
-def ready_displays(tournament) -> list[ReadyDisplay]:
+def ready_displays(tournament, language="") -> list[ReadyDisplay]:
+    """``language``: the one the links open in; without it, that of the browser."""
     slug = tournament.slug
+    fixed = {"lang": language} if language else {}
     hidden = set(
         HiddenReadyDisplay.objects.filter(tournament=tournament).values_list("key", flat=True)
     )
@@ -56,7 +58,7 @@ def ready_displays(tournament) -> list[ReadyDisplay]:
                 NEXT_MATCHES,
                 gettext("All Soccer leagues"),
                 ", ".join(lg.abbrev for lg in soccer),
-                reverse("soccer:next_matches", kwargs={"slug": slug}),
+                reverse("soccer:next_matches", kwargs={"slug": slug}, query=fixed),
                 "next" not in hidden,
                 frozenset(lg.pk for lg in soccer),
             )
@@ -69,7 +71,11 @@ def ready_displays(tournament) -> list[ReadyDisplay]:
                 NEXT_MATCHES,
                 lg.name,
                 lg.abbrev,
-                reverse("soccer:league_next_matches", kwargs={"slug": slug, "abbrev": lg.abbrev}),
+                reverse(
+                    "soccer:league_next_matches",
+                    kwargs={"slug": slug, "abbrev": lg.abbrev},
+                    query=fixed,
+                ),
                 key not in hidden,
                 frozenset([lg.pk]),
             )
@@ -84,7 +90,11 @@ def ready_displays(tournament) -> list[ReadyDisplay]:
                 ROOM_DOORS,
                 room.name,
                 gettext("Its interviews, now and next"),
-                reverse("tournament:venue_screen", kwargs={"slug": slug}, query={"room": room.pk}),
+                reverse(
+                    "tournament:venue_screen",
+                    kwargs={"slug": slug},
+                    query={"room": room.pk, **fixed},
+                ),
                 key not in hidden,
                 everything,
             )
