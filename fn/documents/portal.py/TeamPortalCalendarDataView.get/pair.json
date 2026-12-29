@@ -35,9 +35,9 @@
  },
  "aligned": [],
  "stats": {
-  "calls": 3,
+  "calls": 0,
   "cached": 0,
-  "frozen": 0,
-  "cost": 0.022950900000000003
+  "frozen": 2,
+  "cost": 0
  }
 }

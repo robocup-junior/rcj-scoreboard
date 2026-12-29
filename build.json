@@ -181,9 +181,9 @@
    "lines": 3
   }
  ],
- "calls": 30,
- "cached": 17,
- "frozen": 0,
- "cost": 0.5953148,
- "created": "2026-12-29T04:43:37Z"
+ "calls": 0,
+ "cached": 2,
+ "frozen": 227,
+ "cost": 0,
+ "created": "2026-12-29T04:55:52Z"
 }

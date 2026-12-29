@@ -603,9 +603,9 @@
     ]
   },
   "stats": {
-    "calls": 2,
-    "cached": 0,
+    "calls": 0,
+    "cached": 2,
     "frozen": 0,
-    "cost": 0.2566721
+    "cost": 0
   }
 }
