@@ -68,7 +68,7 @@ def person_with_address(tournaments, email: str) -> Person | None:
 
 def subject_about(about: str) -> str:
     """The subject of a question about a checklist step; empty takes the message's start."""
-    return f"Question about: {about}" if about else ""
+    return f"Question about: {about}" if about else ""  # not translated: stored
 
 
 def league_of(person: Person | None, category: str) -> dict:

@@ -108,7 +108,7 @@ def test_a_room_link_hides_private_interviews_and_the_share_links_use_the_short_
     link = ShortLinkFactory(target_url="http://testserver" + path)
     short_url = "http://testserver" + reverse("core:shortlink_redirect", args=[link.code])
     landing, display = host_client.get(path).context["share_links"]
-    assert landing["qr"] == qr_svg(short_url, title="QR code for public page")
+    assert landing["qr"] == qr_svg(short_url, title="QR code for the public page")
     assert display["url"] == "http://testserver" + reverse("tournament:venue_screen", args=[t.slug])
     assert host_client.get(display["url"]).context["landing"]["url"] == short_url
 

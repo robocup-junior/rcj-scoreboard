@@ -41,9 +41,11 @@ def tell_site_admins(enquiry) -> None:
         logger.info("Test mode: no notice to the site admins about enquiry %s", enquiry.pk)
         return
     link = full_url(reverse("core:question_detail", kwargs={"pk": enquiry.pk}))
+    with translation.override("en"):
+        topic = enquiry.get_category_display()
     body = (
         "Someone sent a question on the contact page and named no tournament.\n\n"
-        f"Topic: {enquiry.get_category_display()}\n\n"
+        f"Topic: {topic}\n\n"
         f"Read it, answer it or hand it to a tournament: {link}\n"
     )
     admins = User.objects.filter(is_active=True, is_superuser=True).exclude(email="")

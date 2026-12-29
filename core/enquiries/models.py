@@ -86,7 +86,7 @@ class Enquiry(models.Model):
         ``subject`` is the start of the message, which the log never keeps."""
         if self.source == self.Source.EMAIL:
             return self.subject
-        return f"Enquiry {self.pk} from the contact page"
+        return f"Enquiry {self.pk} from the contact page"  # not translated: the audit log
 
     @property
     def is_done(self) -> bool:

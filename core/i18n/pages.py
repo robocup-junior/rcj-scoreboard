@@ -53,6 +53,8 @@ UNCHECKED = (
     "soccer/views/standings.py",
     "templates/tournament/export_readme.txt",
     "templates/tournament/export_standings.html",
+    # the notice to the site admins and what is stored with a question
+    "core/enquiries/site.py",
     # stored names and vocabulary, the activity log
     "core/activity/audit.py",
     "core/activity/migration_audit.py",
