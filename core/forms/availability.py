@@ -5,6 +5,7 @@ and the person form staff use."""
 import zoneinfo
 
 from django import forms
+from django.utils.translation import gettext as _
 
 from core.calendar.hours import availability_days, day_label
 from core.people.availability import day_picks, time_exists
@@ -31,15 +32,15 @@ class AvailabilityFieldsMixin:
         self.fields[DAYS_FIELD] = forms.MultipleChoiceField(
             required=False,
             widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
-            label="Days you can help",
+            label=_("Days you can help"),
             choices=[(day.isoformat(), day_label(day)) for day in self.availability_days],
-            help_text="Tick the days you can come.",
+            help_text=_("Tick the days you can come."),
         )
         for day in self.availability_days:
-            for part, label in (("from", "From"), ("to", "To")):
+            for part, label in (("from", _("From on %(day)s")), ("to", _("To on %(day)s"))):
                 self.fields[f"{part}_{day.isoformat()}"] = forms.TimeField(
                     required=False,
-                    label=f"{label} on {day_label(day)}",
+                    label=label % {"day": day_label(day)},
                     widget=forms.TimeInput(
                         format="%H:%M",
                         attrs={"type": "time", "class": "form-control form-control-sm"},
@@ -83,7 +84,7 @@ class AvailabilityFieldsMixin:
             if any(name in self._errors for name in names) or (start is None and end is None):
                 continue
             if start is None or end is None:
-                self.add_error(names[start is not None], "Give both times, or leave both empty.")
+                self.add_error(names[start is not None], _("Give both times, or leave both empty."))
             elif skipped := [
                 name
                 for name, time in zip(names, (start, end), strict=True)
@@ -91,10 +92,10 @@ class AvailabilityFieldsMixin:
             ]:
                 for name in skipped:
                     self.add_error(
-                        name, "This time does not exist that day: the clocks go forward."
+                        name, _("This time does not exist that day: the clocks go forward.")
                     )
             elif end <= start:
-                self.add_error(names[1], "The end must be after the start.")
+                self.add_error(names[1], _("The end must be after the start."))
 
     def availability_picks(self) -> dict:
         """``{day: None | (from, to)}`` of the ticked days, as cleaned."""

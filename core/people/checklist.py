@@ -5,7 +5,8 @@ volunteer has to do it, and how to tell its state for one volunteer. A later fea
 step here (consent, accommodation, training); the page and the question form ("Ask a question
 about this") need no change for it.
 
-A step a volunteer may skip (a bed, when they need none) is not ``required``.
+A step a volunteer may skip (a bed, when they need none) is not ``required``. Once they asked for a
+bed it is: the organizers wait for the proof of travel or the changed request.
 
 A step that only warns when it is missing (nothing stops a volunteer without a T-shirt size) is
 still ``required``: the volunteer sees it as something to do, not as a choice.
@@ -14,7 +15,10 @@ still ``required``: the volunteer sees it as something to do, not as a choice.
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from django.urls import reverse
 from django.utils.formats import date_format
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext, pgettext_lazy
 
 from core.models import tournament_tz
 from core.people.accommodation import has_proof, request_of
@@ -22,25 +26,34 @@ from core.people.accommodation_models import AccommodationRequest
 from core.people.consent import confirmed_current, current_notice
 from core.people.drafts import draft_for
 from core.people.models import Person
-from core.people.registration import asked_or_added, offered, state_of
+from core.people.registration import asked_or_added, letter_waits, offered, state_of
 from core.people.registration_models import RegistrationCase
+from core.people.visa_letters import organizers_send, own_letter
 
 DONE = "done"
 TODO = "todo"
 WAITING = "waiting"
 CLOSED = "closed"
+#: Not given, and the volunteer can no longer give it here.
+MISSING = "missing"
 
 #: The words and the pill of each state.
-STATE_LABELS = {DONE: "done", TODO: "to do", WAITING: "waiting", CLOSED: "not accepted"}
-STATE_TONES = {DONE: "ok", TODO: "warn", WAITING: "mute", CLOSED: "danger"}
+STATE_LABELS = {
+    DONE: pgettext_lazy("checklist step", "done"),
+    TODO: pgettext_lazy("checklist step", "to do"),
+    WAITING: pgettext_lazy("checklist step", "waiting"),
+    CLOSED: pgettext_lazy("checklist step", "not accepted"),
+    MISSING: pgettext_lazy("checklist step", "not given"),
+}
+STATE_TONES = {DONE: "ok", TODO: "warn", WAITING: "mute", CLOSED: "danger", MISSING: "mute"}
 
 BedState = AccommodationRequest.State
 
 
 @dataclass(frozen=True)
 class State:
-    """Where one volunteer stands on one step. ``action`` names the page (a route) that does
-    the step, with the words of its link."""
+    """Where one volunteer stands on one step. ``action`` is the address where the step is done
+    (a section of the volunteer page, or a page of its own), with the words of its link."""
 
     state: str
     detail: str
@@ -55,7 +68,8 @@ class Step:
     unlocks: str
     #: ``(tournament, user, person)`` → the step's state. ``person`` is None before they applied.
     state: Callable
-    required: bool = True
+    #: ``person`` (None before they applied) → whether they have to do it.
+    required: Callable = lambda person: True
     #: ``tournament`` → whether the tournament has this step at all.
     applies: Callable = lambda tournament: True
     #: ``person`` (None before they applied) → whether this volunteer has the step.
@@ -63,115 +77,204 @@ class Step:
 
 
 def _day(tournament, moment) -> str:
-    return date_format(moment.astimezone(tournament_tz(tournament)), "j M Y")
+    return date_format(moment.astimezone(tournament_tz(tournament)), "SHORT_DATE_FORMAT")
+
+
+def _moment(tournament, moment) -> str:
+    """``moment`` as a day and a time that name the tournament's zone."""
+    local = moment.astimezone(tournament_tz(tournament))
+    return date_format(local, pgettext("date format", "j M Y, H:i T"))
+
+
+def _page(tournament, section="", route="tournament:volunteer_form") -> str:
+    """The volunteer page of ``tournament`` (or ``route``), at ``section``."""
+    url = reverse(route, kwargs={"slug": tournament.slug})
+    return f"{url}#{section}" if section else url
 
 
 def _application(tournament, user, person) -> State:
-    form = ("tournament:volunteer_form", "Open the volunteer form")
+    form = (_page(tournament), _("Open the volunteer form"))
     if person is not None:
-        sent = f"Sent on {_day(tournament, person.applied_at)}." if person.applied_at else "Sent."
-        return State(DONE, sent, ("tournament:volunteer_form", "See your application"))
+        sent = (
+            _("Sent on %(day)s.") % {"day": _day(tournament, person.applied_at)}
+            if person.applied_at
+            else _("Sent.")
+        )
+        return State(DONE, sent)
     if draft_for(tournament, user) is not None:
-        return State(TODO, "You have a draft that is not sent yet.", form)
-    return State(TODO, "Say how you would like to help.", form)
+        return State(TODO, _("You have a draft that is not sent yet."), form)
+    return State(TODO, _("Say how you would like to help."), form)
 
 
 def _privacy(tournament, user, person) -> State:
     if person is None:
-        form = ("tournament:volunteer_form", "Open the volunteer form")
-        return State(TODO, "You confirm it when you send the volunteer form.", form)
+        form = (_page(tournament), _("Open the volunteer form"))
+        when = _("You confirm it when you send the volunteer form.")
+        return State(TODO, when, form)
+    data = _page(tournament, route="tournament:volunteer_data")
     if confirmed_current(person, current_notice(tournament)):
-        confirmed = f"Confirmed on {_day(tournament, person.privacy_notice_at)}."
-        return State(DONE, confirmed, ("tournament:volunteer_data", "See your data"))
-    confirm = ("tournament:volunteer_data", "Read and confirm")
+        day = _day(tournament, person.privacy_notice_at)
+        confirmed = _("Confirmed on %(day)s.") % {"day": day}
+        return State(DONE, confirmed, (data, _("See your data")))
+    confirm = (data, _("Read and confirm"))
     if person.privacy_notice_id is None:
-        return State(TODO, "You have not confirmed it yet.", confirm)
-    changed = f"It changed since you confirmed it on {_day(tournament, person.privacy_notice_at)}."
+        return State(TODO, _("You have not confirmed it yet."), confirm)
+    day = _day(tournament, person.privacy_notice_at)
+    changed = _("It changed since you confirmed it on %(day)s.") % {"day": day}
     return State(TODO, changed, confirm)
 
 
 def _accepted(tournament, user, person) -> State:
     if person is None:
-        return State(WAITING, "Send your application first.")
+        return State(WAITING, _("Send your application first."))
     if person.status == Person.Status.APPROVED:
-        on = f" on {_day(tournament, person.decided_at)}" if person.decided_at else ""
-        return State(DONE, f"Accepted{on}.")
+        if not person.decided_at:
+            return State(DONE, _("Accepted."))
+        day = _day(tournament, person.decided_at)
+        return State(DONE, _("Accepted on %(day)s.") % {"day": day})
     if person.status == Person.Status.DECLINED:
-        return State(CLOSED, "Your application was not accepted.")
-    return State(WAITING, "The organizers have not decided yet.")
+        return State(CLOSED, _("Your application was not accepted."))
+    if person.status == Person.Status.WAITLISTED:
+        since = _("You have been on the waiting list since %(day)s.") % {
+            "day": _moment(tournament, person.decided_at)
+        }
+        return State(WAITING, f"{since} {_('We write to you if a place opens.')}")
+    return State(WAITING, _("The organizers have not decided yet."))
 
 
 def _cvent(tournament, user, person) -> State:
     if person.status == Person.Status.DECLINED:
-        return State(CLOSED, "Your application was not accepted.")
+        return State(CLOSED, _("Your application was not accepted."))
     if person.status != Person.Status.APPROVED:
-        return State(WAITING, "Once you are accepted, the organizers register you in Cvent.")
+        return State(WAITING, _("Once you are accepted, the organizers register you in Cvent."))
     if state_of(person) == RegistrationCase.State.REGISTERED:
         at = person.registration.registered_at
-        return State(DONE, f"Registered on {_day(tournament, at)}." if at else "Registered.")
-    return State(WAITING, "The organizers register you in Cvent.")
+        if not at:
+            return State(DONE, _("Registered."))
+        return State(DONE, _("Registered on %(day)s.") % {"day": _day(tournament, at)})
+    return State(WAITING, _("The organizers register you in Cvent."))
+
+
+def _visa_letter(tournament, user, person) -> State:
+    letter = own_letter(person)
+    if letter is not None:
+        address = reverse(
+            "tournament:visa_letter_file",
+            kwargs={"slug": tournament.slug, "file_pk": letter.pk},
+        )
+        return State(DONE, _("Your letter is ready."), (address, _("Download the letter")))
+    if person.status == Person.Status.DECLINED:
+        return State(CLOSED, _("Your application was not accepted."))
+    if person.status != Person.Status.APPROVED:
+        return State(WAITING, _("You asked for one. It is sent once you are accepted."))
+    if organizers_send(tournament):
+        return State(WAITING, _("The organizers send it. We write to you when it is ready."))
+    if state_of(person) == RegistrationCase.State.REGISTERED:
+        if letter_waits(person):
+            return State(WAITING, _("The organizers still pass your request on to Cvent."))
+        return State(WAITING, _("Requested. Cvent sends it by e-mail."))
+    return State(
+        WAITING,
+        _("You asked for one. Cvent sends it after the organizers have registered you there."),
+    )
 
 
 def _accommodation(tournament, user, person) -> State:
-    page = "tournament:volunteer_accommodation"
+    page = _page(tournament, "accommodation")
     if person is not None and person.status == Person.Status.DECLINED:
-        return State(CLOSED, "Your application was not accepted.")
+        return State(CLOSED, _("Your application was not accepted."))
     if person is None or person.status != Person.Status.APPROVED:
-        return State(WAITING, "Once you are accepted, you can ask for a bed.")
+        if person is not None and request_of(person):
+            return State(WAITING, _("Once you are accepted, the organizers decide about your bed."))
+        return State(WAITING, _("You can ask for a bed in your application."))
     request = request_of(person)
+    if request is None and person.staying_with_team:
+        return State(DONE, _("You stay with your team."), (page, _("Ask for a bed")))
     if request is None:
-        return State(TODO, "Ask for a bed if you need one.", (page, "Ask for a bed"))
+        return State(TODO, _("Ask for a bed if you need one."), (page, _("Ask for a bed")))
     if request.state == BedState.DECLINED:
-        return State(CLOSED, request.decision_note or "Your request for a bed was declined.")
+        return State(CLOSED, request.decision_note or _("Your request for a bed was declined."))
     if request.state == BedState.CONFIRMED:
-        return State(DONE, "Your bed is confirmed.")
+        return State(DONE, _("Your bed is confirmed."))
+    if request.state == BedState.WAITLISTED:
+        since = _("On the waiting list for a bed since %(day)s.") % {
+            "day": _moment(tournament, request.decided_at)
+        }
+        return State(
+            WAITING,
+            f"{since} {_('We write to you if one becomes free.')}",
+            (page, _("Change your request")),
+        )
     if request.state == BedState.REWORK:
-        sent_back = request.decision_note or "The organizers sent your request back."
-        return State(TODO, sent_back, (page, "Change your request"))
+        sent_back = request.decision_note or _("The organizers sent your request back.")
+        return State(TODO, sent_back, (page, _("Change your request")))
     if not has_proof(request):
-        return State(TODO, "Your proof of travel is missing.", (page, "Add your proof"))
-    return State(WAITING, "The organizers confirm your bed.")
+        return State(TODO, _("Your proof of travel is missing."), (page, _("Add your proof")))
+    return State(WAITING, _("The organizers confirm your bed."))
 
 
 def _tshirt(tournament, user, person) -> State:
-    form = ("tournament:volunteer_form", "Choose your size")
+    form = (_page(tournament, "tshirt"), _("Choose your size"))
     if person is None:
-        return State(TODO, "You choose your size on the volunteer form.", form)
+        return State(TODO, _("You choose your size on the volunteer form."), form)
     if person.tshirt_size:
-        return State(DONE, f"Size {person.get_tshirt_size_display()}.")
-    return State(TODO, "Choose your size on the volunteer form.", form)
+        return State(DONE, _("Size %(size)s.") % {"size": person.get_tshirt_size_display()})
+    # The form closes with the requests, except for referees; there is none beside the slot
+    # manager (VolunteerFormView).
+    if tournament.uses_slot_manager or not (
+        tournament.accepts_volunteer_requests
+        or (person.status == Person.Status.APPROVED and tournament.referees.filter(person=person))
+    ):
+        return State(MISSING, _("The form is closed. Tell the organizers your size."))
+    return State(TODO, _("Choose your size on the volunteer form."), form)
 
 
 STEPS: tuple[Step, ...] = (
-    Step("application", "Send your application", "The organizers can decide.", _application),
+    Step(
+        "application",
+        _("Send your application"),
+        _("The organizers can decide."),
+        _application,
+    ),
     Step(
         "privacy",
-        "Privacy notice",
-        "You know how your data is used. Nothing else depends on it.",
+        _("Privacy notice"),
+        _("You know how your data is used. Nothing else depends on it."),
         _privacy,
         applies=lambda tournament: current_notice(tournament) is not None,
     ),
-    Step("accepted", "Get accepted", "All further steps.", _accepted),
+    Step("accepted", _("Get accepted"), _("All further steps."), _accepted),
     Step(
         "cvent",
-        "Cvent system registration",
-        "Your RoboCup registration, which may be free for accepted volunteers.",
+        _("Cvent system registration"),
+        _("Your RoboCup registration, which may be free for accepted volunteers."),
         _cvent,
         applies=offered,
         shown=lambda person: person is not None and asked_or_added(person),
     ),
     Step(
+        "visa_letter",
+        _("Visa letter"),
+        _("Your visa application, if you need one."),
+        _visa_letter,
+        required=lambda person: False,
+        applies=offered,
+        shown=lambda person: (
+            person is not None and (person.visa_letter or own_letter(person) is not None)
+        ),
+    ),
+    Step(
         "accommodation",
-        "Accommodation",
-        "A bed on the nights you need one.",
+        _("Accommodation"),
+        _("A bed on the nights you need one."),
         _accommodation,
-        required=False,
+        required=lambda person: person is not None and request_of(person) is not None,
         applies=lambda tournament: tournament.accommodation_enabled,
     ),
     Step(
         "tshirt",
-        "T-shirt size",
-        "A T-shirt in your size.",
+        _("T-shirt size"),
+        _("A T-shirt in your size."),
         _tshirt,
         applies=lambda tournament: tournament.tshirts_enabled,
     ),
@@ -185,7 +288,7 @@ def steps_for(tournament) -> list[Step]:
 
 def step_label(tournament, key: str) -> str:
     """The label of the step ``key``; "" for a key that is no step of ``tournament``."""
-    return next((step.label for step in steps_for(tournament) if step.key == key), "")
+    return next((str(step.label) for step in steps_for(tournament) if step.key == key), "")
 
 
 def checklist(tournament, user) -> list[dict]:
@@ -199,6 +302,7 @@ def checklist(tournament, user) -> list[dict]:
         rows.append(
             {
                 "step": step,
+                "required": step.required(person),
                 "state": state.state,
                 "state_label": STATE_LABELS[state.state],
                 "tone": STATE_TONES[state.state],

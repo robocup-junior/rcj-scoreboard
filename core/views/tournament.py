@@ -1,6 +1,7 @@
 """Home page plus tournament dashboard / create / edit / delete / archive views."""
 
 from datetime import datetime
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
@@ -8,8 +9,10 @@ from django.db.models import Count, Q
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
@@ -22,6 +25,7 @@ from core.dashboard.context import timeline_context
 from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
+from core.i18n import choice
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -39,12 +43,15 @@ from core.models import (
 )
 from core.people import todo as volunteer_todo
 from core.people.applications import (
+    UNDECIDED,
     WAITING,
     decidable_count,
     decidable_requests,
     liftable_vetoes,
+    listed_requests,
 )
 from core.people.join_links import shown_join_links
+from core.people.models import Person
 from core.people.peers import may_manage_peers, peer_rows, viewer_columns
 from core.referees.schedule import (
     partition_assignments,
@@ -86,9 +93,11 @@ from core.web.crud import (
     FormPageMixin,
     UniqueRaceMixin,
 )
+from core.web.current_things import application_state, volunteer_page_url
 from core.web.landing import (
     interview_todo_lines,
-    landing_tournament_url,
+    is_over,
+    landing_url,
     review_todo_lines,
     team_cards,
     tournament_cards,
@@ -128,9 +137,9 @@ def todo_filter_spec(leagues) -> FilterSpec:
 class HomeView(TemplateView):
     """``/``: the caller's tasks, then the visible tournaments as cards in two groups.
 
-    When the caller has a landing tournament (``landing_tournament``: their one own tournament,
-    else the active one), a ``/`` that does not come from a page of this site goes to its
-    dashboard instead, every time. The logo and the Home link send a referer from this site, so
+    When the caller has a landing page (``landing_url``: their volunteer page, their one own
+    tournament, else the active one), a ``/`` that does not come from a page of this site goes
+    there instead, every time. The logo and the Home link send a referer from this site, so
     they still reach Home."""
 
     template_name = "home.html"
@@ -139,7 +148,7 @@ class HomeView(TemplateView):
         from_inside = url_has_allowed_host_and_scheme(
             request.headers.get("referer"), allowed_hosts={request.get_host()}
         )
-        if not from_inside and (url := landing_tournament_url(request.user)):
+        if not from_inside and (url := landing_url(request.user)):
             return redirect(url)
         return super().get(request, *args, **kwargs)
 
@@ -163,7 +172,7 @@ class HomeView(TemplateView):
         ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.person_records.filter(status__in=WAITING)
+            user.person_records.filter(status__in=UNDECIDED)
             .select_related("tournament")
             .order_by("-applied_at")
         )
@@ -181,13 +190,17 @@ class HomeView(TemplateView):
 
 class PublicCalendarDataView(PublicOrMemberMixin, View):
     """GET JSON: the read-only tournament calendar as the public sees it (``core.calendar.public``),
-    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
+    the same for every caller; ``?league=<abbrev>`` cuts it to that league's items and
+    ``?view=list`` adds the list view as HTML."""
 
     def get(self, request, *args, **kwargs):
+        if request.GET.get("english"):
+            choice.keep_english(request)  # like the page that shows it
         league = None
         if abbrev := request.GET.get("league"):
             league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())
-        return JsonResponse(public_data(self.tournament, league=league))
+        with_list = request.GET.get("view") == "list"
+        return JsonResponse(public_data(self.tournament, league=league, with_list=with_list))
 
 
 class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
@@ -215,6 +228,15 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         # league cards); committee and above keep the workspace.
         public_view = not user.is_authenticated or is_below_committee(self.staff)
         ctx["public_view"] = public_view
+        with translation.override("en"):  # as the page will be, if there is any of it to show
+            ctx["todo_panel"], ctx["todo_filter"] = (
+                self._todo_panel() if self.has_staff_role or not public_view else (None, None)
+            )
+            if user.is_authenticated and Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
+                ctx.update(self._to_decide())
+        if not public_view or ctx["todo_panel"] or ctx.get("decides"):
+            # The workspace, the to-dos and the applications to decide are not translated yet.
+            choice.keep_english(self.request)
         # Committee and hosts reach a team's schedule from the Teams lists and the team page
         # (#384). ``?team=`` still redirects for everyone.
         ctx["schedule_teams"] = (
@@ -225,20 +247,18 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             else Team.objects.none()
         )
         ctx["team_finder_choices"] = [
-            ("", "Choose a team"),
+            ("", _("Choose a team")),
             *((t.pk, f"{t.name} · {t.league.name}") for t in ctx["schedule_teams"]),
         ]
         if public_view:
             ctx.update(self._public_context())
             # The tournament calendar card replaces the "Other calendar items" list (#178).
-            ctx["public_calendar"] = page_context(
-                self.tournament, self.url("tournament:public_calendar")
-            )
+            query = urlencode(choice.same_language(self.request))
+            url = self.url("tournament:public_calendar")
+            ctx["public_calendar"] = page_context(self.tournament, f"{url}?{query}".rstrip("?"))
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
-        ctx["todo_panel"], ctx["todo_filter"] = (
-            self._todo_panel() if self.has_staff_role or not public_view else (None, None)
-        )
+                ctx["my_application"] = self._my_application()
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
         ctx["dates_in_past"] = (
             self.tournament.end_date < datetime.now(tournament_tz(self.tournament)).date()
@@ -260,16 +280,6 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             ctx["applications_waiting"] = decidable_count(
                 self.request.user, self.tournament.slug, self.staff, where=Q(status__in=WAITING)
             )
-        elif self.request.user.is_authenticated:
-            # Committees and other volunteers who may decide requests see them here, with the
-            # steps open to them and the comments: an approval group member has no other page.
-            requests = decidable_requests(self.request.user, self.tournament, self.staff)
-            mark_rows(self, requests, "waiting")
-            ctx["decidable_requests"] = requests
-            ctx["liftable_vetoes"] = liftable_vetoes(self.request.user, self.tournament, self.staff)
-            if may_manage_peers(self.request.user, self.tournament, self.staff):
-                ctx["peer_rows"] = peer_rows(self.request.user, self.tournament)
-                ctx["peer_columns"] = viewer_columns(self.request.user, self.tournament)
         ctx["join_links"] = [
             join_link_context(self.request, link)
             for link in shown_join_links(self.request.user, self.tournament, self.staff)
@@ -299,20 +309,41 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             )
         return ctx
 
+    def _to_decide(self) -> dict:
+        """Committees and other volunteers who may decide requests see them here, with the steps
+        open to them and the comments: an approval group member has no other page. ``decides``:
+        there is anything of it to show."""
+        user, tournament = self.request.user, self.tournament
+        requests = decidable_requests(user, tournament, self.staff)
+        listed = listed_requests(user, tournament, self.staff)
+        mark_rows(self, requests + listed, "waiting")
+        found = {
+            "decidable_requests": requests,
+            "listed_requests": listed,
+            "liftable_vetoes": liftable_vetoes(user, tournament, self.staff),
+        }
+        if may_manage_peers(user, tournament, self.staff):
+            found["peer_rows"] = peer_rows(user, tournament)
+            found["peer_columns"] = viewer_columns(user, tournament)
+        return {**found, "decides": any(found.values())}
+
     def _public_context(self):
         """The hero's status and sport chips, and the league cards with their public page."""
         tournament = self.tournament
         today = datetime.now(tournament_tz(tournament)).date()
         status, days = tournament_status(tournament, today)
         if status == "live":
-            hero_status = ("ok", "Live now")
+            hero_status = ("ok", _("Live now"))
         elif status == "upcoming":
             hero_status = (
                 "accent",
-                "Upcoming · tomorrow" if days == 1 else f"Upcoming · in {days} days",
+                _("Upcoming · tomorrow")
+                if days == 1
+                else ngettext("Upcoming · in %(days)s day", "Upcoming · in %(days)s days", days)
+                % {"days": days},
             )
         else:
-            hero_status = ("mute", "Finished")
+            hero_status = ("mute", _("Finished"))
         leagues = list(
             tournament.leagues.annotate(team_count=Count("teams")).order_by("order", "name")
         )
@@ -327,6 +358,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
                 (SPORTS_BY_KEY[key], count) for key, count in chips.items() if key in SPORTS_BY_KEY
             ],
             "league_cards": leagues,
+            "league_names": ", ".join(league.name for league in leagues),
             # The Displays card's pick list: the public displays by group; none: no card.
             "public_displays": public_choices(tournament) if tournament.is_public else [],
             "team_total": sum(league.team_count for league in leagues),
@@ -354,10 +386,22 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         tasks["teams"] = list(
             linked_teams(user).filter(league__tournament=tournament).order_by("name")
         )
-        tasks["pending_request"] = user.person_records.filter(
-            tournament=tournament, status__in=WAITING
-        ).exists()
         return tasks
+
+    def _my_application(self) -> dict | None:
+        """The caller's state as a volunteer here, also when an organizer added them by hand;
+        None without one, once declined, or when the tournament they were accepted for is over."""
+        person = self.tournament.people.filter(user=self.request.user).first()
+        if person is None or person.status == Person.Status.DECLINED:
+            return None
+        waiting = person.status != Person.Status.APPROVED
+        if not waiting and is_over(self.tournament):
+            return None
+        return {
+            "url": volunteer_page_url(self.tournament),
+            "state": application_state(person),
+            "waiting": waiting,
+        }
 
     def _todo_panel(self):
         """Every league's to-dos in one list: what is left, what is done and what was dismissed
@@ -717,7 +761,9 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
         if target is None:
             return HttpResponseBadRequest("Missing archive direction.")
         with transaction.atomic():
-            _, purged = archive_tournament(self.tournament.pk, actor=request.user, archived=target)
+            _tournament, purged = archive_tournament(
+                self.tournament.pk, actor=request.user, archived=target
+            )
         if not target:
             message = "Tournament unarchived; editing is enabled again."
         elif purged is None:

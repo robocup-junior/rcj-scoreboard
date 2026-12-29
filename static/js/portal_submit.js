@@ -13,27 +13,53 @@
 (function (root) {
   "use strict";
 
+  if (typeof module !== "undefined" && module.exports) require("./i18n.js");
+
   const TIERS = [15, 10, 5, 2]; // minutes before the deadline, longest first
   const MAX_TIMER = 2147483647; // setTimeout's limit; a deadline further away is not counted down
-  const SHARE_LABEL = "Share this hand-in with the other teams of the tournament";
-
-  function lateClause(penalty) {
-    return "marked late" + (penalty ? ", with a " + penalty + "% penalty" : "");
-  }
+  const SHARE_LABEL = pgettext("consent", "Share this hand-in with the other teams of the tournament");
 
   /**
    * The banner text at `minutes` before the deadline. o: {minutes, unsubmitted, deadline (text),
    * acceptLate, penalty}.
    */
   function warningText(o) {
-    const left = o.minutes + " minutes left. ";
+    const left = interpolate(
+      ngettext("%(n)s minute left.", "%(n)s minutes left.", o.minutes), { n: o.minutes }, true) + " ";
     if (o.acceptLate) {
-      return left + "After the deadline you can still submit, " + lateClause(o.penalty) + ".";
+      return left + (o.penalty
+        ? interpolate(
+          gettext("After the deadline you can still submit, marked late, with a %(penalty)s penalty."),
+          { penalty: o.penalty + "%" }, true)
+        : gettext("After the deadline you can still submit, marked late."));
     }
     if (o.unsubmitted) {
-      return left + "Only submitted answers count: press Submit before " + o.deadline + ".";
+      return left + interpolate(
+        gettext("Only submitted answers count: press Submit before %(deadline)s."), { deadline: o.deadline }, true);
     }
-    return left + "Your submitted version counts; changes after the deadline are not kept.";
+    return left + gettext("Your submitted version counts; changes after the deadline are not kept.");
+  }
+
+  /** When the hand-in can still be changed, for the Submit dialog; `o` as for submitDialog. */
+  function deadlineSentence(o) {
+    const values = { deadline: o.deadline, penalty: o.penalty + "%" };
+    let text;
+    if (!o.deadline) {
+      text = gettext("You can change it and submit again at any time.");
+    } else if (o.policy !== "accept_late") {
+      text = o.late
+        ? gettext("The deadline passed on %(deadline)s.")
+        : gettext("You can still change it until %(deadline)s.");
+    } else if (o.late) {
+      text = o.penalty
+        ? gettext("The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late, with a %(penalty)s penalty.")
+        : gettext("The deadline passed on %(deadline)s. Your hand-in is still accepted, marked late.");
+    } else {
+      text = o.penalty
+        ? gettext("You can still change it until %(deadline)s. After that a hand-in is still accepted, marked late, with a %(penalty)s penalty.")
+        : gettext("You can still change it until %(deadline)s. After that a hand-in is still accepted, marked late.");
+    }
+    return interpolate(text, values, true);
   }
 
   /**
@@ -95,38 +121,27 @@
     const ticks = [{ key: "share", label: SHARE_LABEL }];
     if (o.missing.length) {
       return {
-        title: "Required answers are missing",
+        title: gettext("Required answers are missing"),
         body: [
-          o.missing.length === 1
-            ? "1 required question has no answer yet. Answer it, then submit."
-            : o.missing.length + " required questions have no answer yet. Answer them, then submit.",
+          interpolate(ngettext(
+            "%(n)s required question has no answer yet. Answer it, then submit.",
+            "%(n)s required questions have no answer yet. Answer them, then submit.",
+            o.missing.length), { n: o.missing.length }, true),
         ],
         lines: o.missing.map(function (m) { return m.title + (m.block_title ? " (" + m.block_title + ")" : ""); }),
-        action: o.changed ? "Submit changes" : "Submit",
-        cancel: "Keep editing",
+        action: o.changed ? gettext("Submit changes") : gettext("Submit"),
+        cancel: gettext("Keep editing"),
         blocked: true,
         ticks: [],
       };
     }
-    const body = ["Reviewers see this version once you submit."];
-    if (!o.deadline) {
-      body.push("You can change it and submit again at any time.");
-    } else if (o.policy === "accept_late") {
-      body.push(o.late
-        ? "The deadline passed on " + o.deadline + ". Your hand-in is still accepted, " + lateClause(o.penalty) + "."
-        : "You can still change it until " + o.deadline + ". After that a hand-in is still accepted, " +
-          lateClause(o.penalty) + ".");
-    } else {
-      body.push(o.late
-        ? "The deadline passed on " + o.deadline + "."
-        : "You can still change it until " + o.deadline + ".");
-    }
     return {
-      title: (o.changed ? "Submit changes to " : "Submit ") + o.name + "?",
-      body: body,
+      title: interpolate(
+        o.changed ? gettext("Submit changes to %(name)s?") : gettext("Submit %(name)s?"), { name: o.name }, true),
+      body: [gettext("Reviewers see this version once you submit."), deadlineSentence(o)],
       lines: [],
-      action: o.changed ? "Submit changes" : "Submit",
-      cancel: "Keep editing",
+      action: o.changed ? gettext("Submit changes") : gettext("Submit"),
+      cancel: gettext("Keep editing"),
       blocked: false,
       ticks: ticks,
     };
@@ -138,7 +153,7 @@
     return root.Autosave.postJson(url, body);
   }
 
-  const SIGN_IN = "Your session ended, so nothing was changed. Sign in again, then try again; your answers on this page are kept.";
+  const SIGN_IN = gettext("Your session ended, so nothing was changed. Sign in again, then try again; your answers on this page are kept.");
 
   function init(form) {
     const editable = form.dataset.editable === "1";
@@ -157,7 +172,7 @@
     let tier = null;
 
     const portalForm = function () { return root.portalForm; };
-    const ARCHIVED = "The tournament is archived.";
+    const ARCHIVED = gettext("The tournament is archived.");
     const unsubmitted = function () { return !submittedAt || changed; };
     const serverNow = function () { return Date.now() + (serverNowMs - loadedAt); };
     const loadedAt = Date.now();
@@ -172,13 +187,14 @@
     // ---- the button and the line beside it
     function refresh() {
       if (note) {
-        note.textContent = !submittedAt ? "" :
-          "Submitted " + root.RCJLocalTime.whenText(submittedAt) + (changed ? " · changes not submitted" : "");
+        note.textContent = !submittedAt ? "" : interpolate(
+          changed ? gettext("Submitted %(when)s · changes not submitted") : gettext("Submitted %(when)s"),
+          { when: root.RCJLocalTime.whenText(submittedAt) }, true);
       }
       if (!button) return;
-      if (!submittedAt) button.textContent = "Submit…";
-      else if (changed) button.textContent = "Submit changes…";
-      else button.textContent = "Submitted ✓";
+      if (!submittedAt) button.textContent = gettext("Submit…");
+      else if (changed) button.textContent = gettext("Submit changes…");
+      else button.textContent = gettext("Submitted ✓");
       // Not disabled while the dialog is open: the dialog returns focus to this button.
       button.disabled = !editable || form.classList.contains("is-closed") || (!!submittedAt && !changed);
       renderBanner();
@@ -218,11 +234,15 @@
           banner.hidden = false;
           banner.classList.add("is-red");
           if (form.dataset.closesAtDeadline === "1") {
-            banner.textContent = "The deadline has passed. This document is now read-only.";
-            if (portalForm()) portalForm().close("The deadline has passed.");
+            banner.textContent = gettext("The deadline has passed. This document is now read-only.");
+            if (portalForm()) portalForm().close(gettext("The deadline has passed."));
             refresh();
           } else if (acceptLate) {
-            banner.textContent = "The deadline has passed. You can still submit, " + lateClause(penalty) + ".";
+            banner.textContent = penalty
+              ? interpolate(
+                gettext("The deadline has passed. You can still submit, marked late, with a %(penalty)s penalty."),
+                { penalty: penalty + "%" }, true)
+              : gettext("The deadline has passed. You can still submit, marked late.");
           } else {
             banner.hidden = true;
           }
@@ -240,12 +260,13 @@
         share.disabled = true;
         shareNote.hidden = true;
         post(form.dataset.shareUrl, { public: wanted }).then(function (res) {
-          if (res.status === 401) throw new Error("Not changed: sign in again.");
-          if (res.status !== 200) throw new Error((res.data && res.data.error) || "Could not change sharing.");
+          if (res.status === 401) throw new Error(gettext("Not changed: sign in again."));
+          if (res.status !== 200) throw new Error((res.data && res.data.error) || gettext("Could not change sharing."));
           share.checked = res.data.public;
         }).catch(function (err) {
           share.checked = !wanted;
-          shareNote.textContent = err.message === "Failed to fetch" ? "Could not change sharing: no connection." : err.message;
+          const offline = err.message === "Failed to fetch"; // not translated: the browser's words
+          shareNote.textContent = offline ? gettext("Could not change sharing: no connection.") : err.message;
           shareNote.hidden = false;
         }).then(function () {
           share.disabled = false;
@@ -255,7 +276,7 @@
 
     // ---- Submit
     function info(message) {
-      return root.rcj.dialog.info({ title: "Not submitted", body: message });
+      return root.rcj.dialog.info({ title: gettext("Not submitted"), body: message });
     }
 
     // Each missing question in the list becomes a link that closes the dialog and goes to it.
@@ -287,12 +308,12 @@
       try {
         if (portalForm().uploading()) {
           // Submit keeps the files stored now: a replacement still uploading would be left out.
-          await info("A file or image is still uploading. Wait until it finishes, then submit.");
+          await info(gettext("A file or image is still uploading. Wait until it finishes, then submit."));
           return;
         }
         await portalForm().flushAll();
         if (portalForm().pending()) {
-          await info("Some answers are not saved yet. Check your connection and the answers marked below, then try again.");
+          await info(gettext("Some answers are not saved yet. Check your connection and the answers marked below, then try again."));
           return;
         }
         for (;;) {
@@ -312,7 +333,7 @@
             return;
           }
           if (check.status !== 200) {
-            await info((check.data && check.data.error) || "Could not check your answers. Try again.");
+            await info((check.data && check.data.error) || gettext("Could not check your answers. Try again."));
             return;
           }
           const missing = check.data.missing;
@@ -359,12 +380,12 @@
             await info(ARCHIVED);
             return;
           }
-          await info((res.data && res.data.error) || "Could not submit. Try again.");
+          await info((res.data && res.data.error) || gettext("Could not submit. Try again."));
           return;
         }
       } catch (err) {
         console.error(err);
-        await info("Something went wrong. Your answers are kept; try again.");
+        await info(gettext("Something went wrong. Your answers are kept; try again."));
       } finally {
         busy = false;
         refresh();

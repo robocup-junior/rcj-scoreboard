@@ -4,23 +4,26 @@ one sent email's detail page."""
 import html
 import re
 import time
+from collections import Counter
 
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.mail import get_connection
 from django.shortcuts import redirect, render
+from django.template.defaultfilters import pluralize
+from django.utils import translation
 from django.utils.functional import cached_property
 from django.views.generic import DetailView, View
 
 from core.forms.mail import MailComposeForm, MailDirectory
+from core.i18n import content
 from core.ids import parse_pk
+from core.mail.group_message import GroupMessage
 from core.mail.html_text import html_to_text
 from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
-    _batch_deadlines,
     _MailScopeMixin,
-    _open_connection,
     _report_compose_result,
     _template_pool,
     send_outbound_email,
@@ -384,10 +387,12 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         initial = self._initial(request)
         if "audience" not in initial:  # a new message (also one started from a template)
             initial["audience"] = self._all_teams()
+        draft = self._draft(request)
         form = MailComposeForm(
             teams=self.mail_teams(),
             tournament=self.tournament,
             scope=self._scope(),
+            mailing=draft or Mailing(tournament=self.tournament),
             initial={
                 k: v
                 for k, v in initial.items()
@@ -397,18 +402,20 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         return render(
             request,
             self.template_name,
-            self._context(form, initial=initial, draft=self._draft(request)),
+            self._context(form, initial=initial, draft=draft),
         )
 
     # --- sending ----------------------------------------------------------------------------
 
-    def _confirm_context(self, form, action, count, result, text):
+    def _confirm_context(self, form, mailing, action, count, result, text):
         resent = [
             (key, values)
             for key, values in self.request.POST.lists()
             if key not in ("csrfmiddlewaretoken", CONFIRM_FIELD)
         ]
         first_team = result["teams"][0] if result["teams"] else None
+        message = GroupMessage(mailing, _by_key(result), self.request.build_absolute_uri)
+        names = dict(settings.LANGUAGES)
         return {
             "tournament": self.tournament,
             "form": form,
@@ -418,17 +425,44 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             "others": result["others"],
             "recipient_count": count,
             "address_count": len({e["email"].lower() for e in result["rows"]}),
-            "sample": render_preview(
-                self.tournament,
-                form.cleaned_data["subject"],
-                form.cleaned_data["html_body"],
-                form.cleaned_data["plain_body"],
-                team=first_team,
-            ),
+            "samples": [
+                {
+                    "language": language if len(message.texts) > 1 else "",
+                    "language_name": names[language],
+                    **self._sample(text, form, first_team, main=language == message.main),
+                }
+                for language, text in message.texts.items()
+            ],
+            "languages": self._languages(message, result["rows"]),
+            "main_language_name": names[message.main],
             "skipped": result["skipped"],
             "confirm_field": CONFIRM_FIELD,
             "hidden_fields": [(key, value) for key, values in resent for value in values],
         }
+
+    def _sample(self, text, form, team, *, main):
+        # The main text's plain version is derived from the filled-in HTML unless it was typed.
+        plain = form.cleaned_data["plain_body"] if main else ""
+        with translation.override(text.language):
+            return render_preview(self.tournament, text.subject, text.html_body, plain, team=team)
+
+    def _languages(self, message, rows) -> list[dict]:
+        """For the confirm page: how many recipients read each language, and the language of the
+        text they get when the message has none in theirs. Empty when the tournament writes in
+        one language."""
+        if not content.other_languages(self.tournament):
+            return []
+        wanted = Counter(message.wanted_language(row["email"]) for row in rows)
+        names = dict(settings.LANGUAGES)
+        return [
+            {
+                "name": name,
+                "count": wanted[code],
+                "instead": "" if code in message.texts else names[message.text_in(code).language],
+            }
+            for code, name in settings.LANGUAGES
+            if wanted[code] or code in message.texts
+        ]
 
     def _posted_rule(self, request):
         from core.mail.recipients import rule_from_post
@@ -546,8 +580,11 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         )
 
     def post(self, request, *args, **kwargs):
+        user = request.user if request.user.is_authenticated else None
+        mailing = self._mailing_for(self._draft(request), user)
         form = MailComposeForm(
             request.POST,
+            mailing=mailing,
             teams=self.mail_teams(),
             tournament=self.tournament,
             scope=self._scope(),
@@ -565,18 +602,22 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         plain_override = form.cleaned_data["plain_body"]
         plain_raw = plain_override or html_to_text(html_raw)
         rule, found = self._resolve(request, form)
-        draft = self._draft(request)
-        user = request.user if request.user.is_authenticated else None
-        links = localhost_links(html_raw, plain_override)
+        # A draft keeps the override as typed: blank stays blank, so the plain text is
+        # derived again from whatever the HTML says when it is sent.
+        mailing.plain_body = plain_override if action == "save_draft" else plain_raw
+        mailing.subject, mailing.html_body = subject_raw, html_raw
+        mailing.translations = form.merged_translations()
+        mailing.purpose = form.cleaned_data.get("purpose") or ""
+        links = localhost_links(
+            html_raw,
+            plain_override,
+            *(text["text"] for texts in mailing.translations.values() for text in texts.values()),
+        )
 
         if action == "save_draft":
             if asked := self._localhost_question(request, form, action, links):
                 return asked
-            # A draft keeps the override as typed: blank stays blank, so the plain text is
-            # derived again from whatever the HTML says when it is sent.
-            return self._save_draft(
-                request, draft, rule, found, subject_raw, html_raw, plain_override, form
-            )
+            return self._save_draft(request, mailing, rule, found)
 
         if not found["rows"]:
             form.add_error(None, "Nobody would get this message: pick who it is for first.")
@@ -594,7 +635,13 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         # who is not a team needs an explicit confirm. The count is recomputed here and must
         # match what the confirm page showed, so a stale confirmation is shown again.
         count = len(found["rows"])
-        needs_confirm = len(found["teams"]) > 1 or found["others"] or when is not None
+        # So does a message in several languages: the page says who gets which one.
+        needs_confirm = (
+            len(found["teams"]) > 1
+            or found["others"]
+            or when is not None
+            or bool(mailing.translations and content.other_languages(self.tournament))
+        )
         if needs_confirm and request.POST.get(CONFIRM_FIELD) != str(count):
             from core.mail.recipients import describe
 
@@ -607,16 +654,16 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                     else f"Queued for {where}: these {count} recipients. The list is fixed now."
                 )
             else:
-                text = f"Send now to {len(found['teams'])} teams ({count} addresses)."
+                text = (
+                    f"Send now to {len(found['teams'])} team{pluralize(found['teams'])} "
+                    f"({count} address{pluralize(count, 'es')})."
+                )
             return render(
                 request,
                 self.confirm_template_name,
-                self._confirm_context(form, action, count, found, text),
+                self._confirm_context(form, mailing, action, count, found, text),
             )
 
-        mailing = self._mailing_for(draft, user)
-        mailing.subject, mailing.html_body, mailing.plain_body = subject_raw, html_raw, plain_raw
-        mailing.purpose = form.cleaned_data.get("purpose") or ""
         mailing.recipient_rule = rule or {}
         mailing.fixed = action != "send_rule"
         mailing.fixed_recipients = found["rows"] if mailing.fixed else []
@@ -633,9 +680,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         mailing.send_at = None
         mailing.status = Mailing.Status.SENDING
         mailing.save()
-        sent, errors, unsent = self._deliver(
-            request, mailing, found, form, subject_raw, html_raw, plain_raw
-        )
+        sent, errors, unsent = self._deliver(request, mailing, found)
         mailing.status = Mailing.Status.SENT
         mailing.save(update_fields=["status", "updated_at"])
         _report_compose_result(
@@ -651,10 +696,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             return draft
         return Mailing(tournament=self.tournament, created_by=user)
 
-    def _save_draft(self, request, draft, rule, found, subject_raw, html_raw, plain_raw, form):
-        mailing = self._mailing_for(draft, request.user if request.user.is_authenticated else None)
-        mailing.subject, mailing.html_body, mailing.plain_body = subject_raw, html_raw, plain_raw
-        mailing.purpose = form.cleaned_data.get("purpose") or ""
+    def _save_draft(self, request, mailing, rule, found):
         if rule is not None:
             mailing.recipient_rule, mailing.fixed, mailing.fixed_recipients = rule, False, []
         else:
@@ -669,40 +711,19 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         messages.success(request, f"Saved to Drafts ({count}).")
         return redirect("tournament:mail_drafts", slug=self.tournament.slug)
 
-    def _deliver(self, request, mailing, found, form, subject_raw, html_raw, plain_raw):
-        from core.mail.recipients import open_reviews
-        from core.mail.views import build_composed_email_fields
-
+    def _deliver(self, request, mailing, found):
         sent = errors = unsent = 0
         deadline = time.monotonic() + settings.MAIL_BATCH_SECONDS
-        texts = (subject_raw, html_raw, plain_raw)
-        kind = form.cleaned_data["purpose"] or OutboundEmail.Kind.COMPOSE
-        targets = [
-            *((email, team) for (_team_pk, email), team in found["recipients"].items()),
-            *((email, None) for email in dict.fromkeys(found["other_emails"])),
-        ]
         connection = get_connection()
-        _open_connection(connection)
         try:
-            reviews = open_reviews(mailing.recipient_rule, self.tournament)
-            deadlines = _batch_deadlines(found["recipients"].values(), self.tournament, texts)
-            for email, team in targets:
+            recipients = _by_key(found)
+            message = GroupMessage(mailing, recipients, request.build_absolute_uri)
+            for (_team_pk, email), team in recipients.items():
                 if time.monotonic() >= deadline:
                     unsent += 1
                     continue
                 outbound = OutboundEmail.objects.create(
-                    **build_composed_email_fields(
-                        self.tournament,
-                        mailing,
-                        email,
-                        team=team,
-                        reviews=reviews,
-                        deadlines=deadlines,
-                        texts=texts,
-                        absolute=request.build_absolute_uri,
-                        open_pixel_request=request,
-                        kind=kind,
-                    )
+                    **message.rendered(email, team, open_pixel_request=request)
                 )
                 outbound.record_event("queued")
                 send_outbound_email(outbound, connection=connection)
@@ -713,6 +734,11 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         finally:
             connection.close()
         return sent, errors, unsent
+
+
+def _by_key(found) -> dict:
+    """The recipients of ``MailComposeView._resolve`` as ``GroupMessage`` takes them."""
+    return {**found["recipients"], **{(None, email): None for email in found["other_emails"]}}
 
 
 class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):

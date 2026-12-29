@@ -38,7 +38,12 @@ def test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_open
     page.goto(reverse("tournament:dashboard", kwargs={"slug": t.slug}))
     url = page.url
     pick(page.locator("[data-day-select]"), value="tour")
+    # The list is loaded when it is switched to; when that fails, the keyboard can try again.
+    page.route(re.compile("view=list"), lambda r: r.fulfill(content_type="text/html", body="Busy"))
     page.click('[data-view-btn="list"]')
+    expect(page.locator("[data-list-host]")).to_contain_text("The list could not be loaded.")
+    page.unroute(re.compile("view=list"))
+    page.get_by_role("button", name="Try again").press("Enter")
     row = page.locator("[data-list-host] [data-item]", has_text="Opening ceremony")
     row.click()
     dialog = page.locator(".rcj-dialog")

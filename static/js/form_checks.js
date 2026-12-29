@@ -66,7 +66,7 @@
     box.className = "invalid-feedback d-block";
     box.setAttribute("role", "alert");
     box.setAttribute("data-check-error", "");
-    box.textContent = rule.getAttribute("data-check-message") || "Check this.";
+    box.textContent = rule.getAttribute("data-check-message") || gettext("Check this.");
     rule.insertAdjacentElement("afterend", box);
     rule.setAttribute("aria-invalid", "true");
   }

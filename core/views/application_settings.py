@@ -13,19 +13,14 @@ from django.views.generic import TemplateView, View
 from core.archive import lock_tournament
 from core.forms.application_settings import ApplicationRulesForm, ResponseTimesForm
 from core.forms.join import JoinSettingsForm
+from core.forms.notice import NoticeForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
 from core.people.consent import (
-    NOTICE_MAX,
     NOTICE_TOO_LONG,
-    clean_text,
-    current_notice,
     mail_notice_change,
-    notice_mail_recipients,
-    own_text,
-    save_notice,
 )
 from core.people.drafts import remind_drafts, unsent_drafts
 from core.roles import Cap
@@ -60,13 +55,9 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
                 instance=self.tournament, fields=["volunteers_may_decide_requests"]
             ),
             tabs=application_tabs(self, "settings"),
-            volunteer_events=self.tournament.volunteer_events.all(),
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
-            notice_own=own_text(self.tournament) if organizer else "",
-            notice_shown=current_notice(self.tournament) if organizer else None,
-            notice_mail_count=len(notice_mail_recipients(self.tournament)) if organizer else 0,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
             group_purposes=group_purposes(),
@@ -88,18 +79,19 @@ class _SettingsWrite(CapabilityRequiredMixin, View):
             return response
         return redirect(safe_next_url(request) or self.url(self.done))
 
+    def _conflict(self, request, form):
+        """The page for a ``form`` somebody else saved meanwhile."""
+        latest_url = safe_next_url(request) or self.url(self.done)
+        context = {"form": form, "latest_url": latest_url}
+        return render(request, "crud/conflict.html", context, status=409)
+
     def _save_settings_form(self, request, form, *, success_msg, label_errors=False):
         if form.is_valid():
             form.save()
             messages.success(request, success_msg)
             return True, None
         if form.stale:
-            return False, render(
-                request,
-                "crud/conflict.html",
-                {"form": form, "latest_url": safe_next_url(request) or self.url(self.done)},
-                status=409,
-            )
+            return False, self._conflict(request, form)
         errors = [
             f"{form.fields[name].label}: {error}" if label_errors and name in form.fields else error
             for name, errs in form.errors.items()
@@ -146,26 +138,29 @@ class ApplicationNoticeView(_SettingsWrite):
     """The tournament's own privacy notice (``core.people.consent``): the posted ``body`` becomes
     its newest text. A blank one shows the site's notice again. Earlier texts are kept."""
 
+    done = "tournament:applications_form"
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
-        # Measured as it is stored: the browser counts a line break as one character (the
-        # field's maxlength) but sends two.
-        body = clean_text(request.POST.get("body") or "")
-        if len(body) > NOTICE_MAX:
-            messages.error(request, NOTICE_TOO_LONG)
-        elif not save_notice(tournament, body, by=request.user):
+        form = NoticeForm(request.POST, tournament=tournament)
+        if form.stale:
+            return self._conflict(request, form)
+        if not form.is_valid():
+            errors = [NOTICE_TOO_LONG] if "body" in form.errors else []
+            messages.error(request, " ".join(errors + form.translation_errors()))
+        elif not form.save(by=request.user):
             messages.info(request, "The privacy notice is unchanged.")
-        elif body:
+        elif form.cleaned_data["body"]:
             messages.success(request, "Saved the privacy notice.")
         else:
             messages.success(request, "This tournament shows the site's privacy notice again.")
 
 
 class ApplicationNoticeMailView(_SettingsWrite):
-    """Send the mail about the changed privacy notice (``core.people.notice_mail``) to every
+    """Send the mail about the changed privacy notice (``core.people.consent``) to every
     volunteer who confirmed an older text and has not had it for this one."""
 
+    done = "tournament:applications_form"
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):

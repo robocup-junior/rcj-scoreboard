@@ -13,6 +13,7 @@ only new applications.
 from functools import cached_property, partial
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -24,15 +25,18 @@ from django.views.generic import TemplateView, View
 
 from core.archive import lock_tournament
 from core.calendar.hours import availability_days, day_label
+from core.i18n.content import other_languages
 from core.mail.volunteer_texts import (
+    Purpose,
     acceptance_mails,
     address,
-    rejection_text,
+    editable_text,
     send_now,
+    volunteer_mail,
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
-from core.people.accommodation import set_block
+from core.people.accommodation import night_words, request_of, set_block
 from core.people.applications import (
     APPLICATION_TABS,
     APPLICATIONS_LIST,
@@ -82,6 +86,8 @@ from core.people.retract import application_email, markers_by_email
 from core.people.role_tokens import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.todo import open_count
+from core.people.updates import change_line
+from core.regions import region_choices
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.scopes import staff_snapshot
 from core.views.application_panels import mark_rows
@@ -106,13 +112,22 @@ DECISIONS = {
     "confirm": A.APPROVE,
     "decline": A.VETO,
     "lift": A.LIFT_VETO,
+    "waitlist": A.WAITLIST,
+    "unlist": A.UNLIST,
 }
 
 TAB_STATUS = {
     "waiting": (Person.Status.APPLIED,),
     "held": (Person.Status.HELD,),
+    "waitlist": (Person.Status.WAITLISTED,),
     "approved": (Person.Status.APPROVED,),
     "declined": (Person.Status.DECLINED,),
+}
+
+#: The Journey filter: the "I don't know yet" ticks (``Person.arrival_unknown``).
+TRAVEL_CHOICES = {
+    "arrival_unknown": "Arrival not known yet",
+    "departure_unknown": "Departure not known yet",
 }
 
 #: Who of the Accepted lists: people who applied, and people an organizer added who sent a
@@ -122,11 +137,30 @@ ACCEPTED_LISTED = (
 )
 
 
+NOT_GIVEN = "none"
+REGION_CHOICES = {**dict(region_choices()), NOT_GIVEN: "Not given"}
+AGE_GROUPS = {
+    "under-18": "Under 18",
+    "18-29": "18 to 29",
+    "30-49": "30 to 49",
+    "50-up": "50 and over",
+    NOT_GIVEN: "Not given",
+}
+
+
+def age_group(age) -> str:
+    if age is None:
+        return NOT_GIVEN
+    if age < 18:
+        return "under-18"
+    return "18-29" if age < 30 else "30-49" if age < 50 else "50-up"
+
+
 class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, TemplateView):
     """One tab of Volunteer applications (``tab``): the applications of its status that the
     caller may decide, the same rule as the sidebar badge. Accepted lists only people who
     applied, never those an organizer added. The filter bar (name, wished sport, wished role,
-    day) is one saved filter for all the list tabs."""
+    day, journey, region, age group) is one saved filter for all the list tabs."""
 
     template_name = "people/applications.html"
     required_caps = Cap.STAFF_GRANT
@@ -178,8 +212,11 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 "sport": multi_cleaner(set(League.Type.values)),
                 "role": multi_cleaner(set(self.role_names)),
                 "day": multi_cleaner(set(self.days)),
+                "travel": multi_cleaner(set(TRAVEL_CHOICES)),
+                "region": multi_cleaner(set(REGION_CHOICES)),
+                "age": multi_cleaner(set(AGE_GROUPS)),
             },
-            multi=frozenset({"sport", "role", "day"}),
+            multi=frozenset({"sport", "role", "day", "travel", "region", "age"}),
         )
 
     def _people(self, tab):
@@ -191,8 +228,10 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
     def _rows(self) -> list[Person]:
         people = self._people(self.tab)
         # Organizers, committees and volunteers of the application's sport (Ruling AW).
+        # The waiting list starts with whoever has been on it the longest.
+        since = "decided_at" if self.tab == "waitlist" else "applied_at"
         rows = decidable_applications(
-            self.request.user, self.tournament, self.staff, people.order_by("applied_at", "id")
+            self.request.user, self.tournament, self.staff, people.order_by(since, "id")
         )
         if self.tab == "approved":
             rows.sort(key=lambda person: not person.updated)  # updated applications first
@@ -215,6 +254,12 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             names = {name.casefold() for name in values["role"]}
             if not any(wish["role_name"].casefold() in names for wish in wishes):
                 return False
+        if "travel" in values and not any(getattr(person, name) for name in values["travel"]):
+            return False
+        if "region" in values and (person.region or NOT_GIVEN) not in values["region"]:
+            return False
+        if "age" in values and age_group(person.age) not in values["age"]:
+            return False
         return "day" not in values or bool(
             set(values["day"]) & {day.isoformat() for day in person.day_picks}
         )
@@ -264,6 +309,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             answer_names(waiting_people) if self.sees_referee_answers and waiting_people else None
         )
         for person in people:
+            bed = request_of(person)
+            person.bed_nights = night_words(bed.nights, long=True) if bed else ""
+            person.change_line = change_line(person, referee_reader=self.sees_referee_answers)
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = shown_wishes(person)
             person.availability_lines = availability_lines(person.day_picks)
@@ -296,6 +344,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                     ("sport", "Sport", sport_choices),
                     ("role", "Role", role_choices),
                     ("day", "Day", self.days),
+                    ("travel", "Journey", TRAVEL_CHOICES),
+                    ("region", "Region", REGION_CHOICES),
+                    ("age", "Age", AGE_GROUPS),
                 ),
             )
         )
@@ -312,25 +363,32 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             # that visit alone).
             todo_count=open_count(self.tournament, self.staff, self.request.user),
             people=people,
-            # One group per league of the first wish; the sport filter folds the others.
-            groups=wish_groups(people, state.values.get("sport") or ()),
+            # One group per league of the first wish; the sport filter folds the others. The
+            # waiting list is one table, or its order would hold only inside each group.
+            groups=[]
+            if self.tab == "waitlist"
+            else wish_groups(people, state.values.get("sport") or ()),
             sport_choices=list(sport_choices.items()),
             role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),
+            travel_choices=list(TRAVEL_CHOICES.items()),
+            region_choices=list(REGION_CHOICES.items()),
+            age_choices=list(AGE_GROUPS.items()),
         )
         return ctx
 
 
 def application_tabs(view, active, *, updated=0) -> list[dict]:
     """The Volunteer applications tab bar. Drafts shows to those who manage volunteers, Held
-    while the tournament decides in international mode or someone is held, Settings to
-    organizers. Every tab but Settings carries how many it lists, and Accepted also how many of
+    while the tournament decides in international mode or someone is held, Form and
+    Settings to organizers. Every other tab carries how many it lists, and Accepted also how many of
     them are ``updated`` ("Accepted (5, 2 updated)")."""
     tournament = view.tournament
     count = partial(decidable_count, view.request.user, tournament.slug, view.staff)
     counts = {
         "waiting": count(where=Q(status=Person.Status.APPLIED)),
         "held": held_count(view),
+        "waitlist": count(where=Q(status=Person.Status.WAITLISTED)),
         "approved": count(where=Q(status=Person.Status.APPROVED) & ACCEPTED_LISTED),
         "declined": count(where=Q(status=Person.Status.DECLINED)),
     }
@@ -341,6 +399,8 @@ def application_tabs(view, active, *, updated=0) -> list[dict]:
         hidden.add("drafts")
     if not view.holds(Cap.TOURNAMENT_VOLUNTEERS_MANAGE):
         hidden.add("settings")
+    if not view.holds(Cap.TOURNAMENT_SETTINGS):
+        hidden.add("form")
     if not shows_held(view, counts["held"]):
         hidden.add("held")
     spec = [tab for tab in APPLICATION_TABS if tab[0] not in hidden]
@@ -415,9 +475,10 @@ class _ApplicationApproverMixin(_ApplicationDeciderMixin):
         )
 
 
-class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, View):
-    """POST ``decision=approve|hold|confirm|decline|lift`` and ``seen`` on one application the
-    caller may decide.
+class ApplicationDecideView(_ApplicationDeciderMixin, View):
+    """POST ``decision=approve|hold|confirm|decline|lift|waitlist|unlist`` and ``seen`` on one
+    application the caller may decide. It also works in a tournament whose volunteers now apply
+    in the slot manager: the veto of the last application here can still be lifted.
 
     ``decision`` names the step the button showed (``core.people.approval.step_name``), and
     ``seen`` the application the form showed (``core.people.approval.seen_state``). Under the
@@ -431,7 +492,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
     Where the application goes is ``core.people.approval``: in regular mode ``approve`` accepts
     a waiting applicant; in international mode ``hold`` holds it for the other side, and the
     other side's ``confirm`` accepts it. ``decline`` vetoes a waiting or held applicant and
-    ``lift`` lifts a veto. A peer only approves (``approve``) a waiting applicant.
+    ``lift`` lifts a veto. ``waitlist`` puts a waiting or held applicant on the waiting list and
+    mails them; ``unlist`` puts them back to Waiting and mails nothing. A peer only approves (``approve``) a waiting applicant.
 
     The step that accepts gives the roles in the same step: ``roles`` (role ids; ``roles_shown``
     says the picker was posted, else the picker's pre-filled roles apply), all of which the
@@ -503,6 +565,19 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 return self._to_rejection(person)
         elif decided.action == A.LIFT_VETO:
             messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
+        elif decided.action == A.WAITLIST:
+            if send_now(
+                volunteer_mail(tournament, Purpose.WAITLISTED, reader=person, applicant=person)
+            ):
+                messages.success(request, f"Put {person.full_name} on the waiting list.")
+            else:
+                messages.warning(
+                    request,
+                    f"Put {person.full_name} on the waiting list, but the e-mail could not be "
+                    "sent.",
+                )
+        elif decided.action == A.UNLIST:
+            messages.success(request, f"Put {person.full_name} back to Waiting.")
         elif not outcome.accepted:
             messages.info(
                 request,
@@ -625,12 +700,19 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         mine = self.request.user.pk
         return [user for user in notice_handlers(self.tournament, self.target) if user.pk != mine]
 
-    def _editor(self, notice, subject, body, *, note: str, asked: str):
+    def _editor(self, notice, typed=None, *, note: str, asked: str):
+        """``typed``: the posted text, to keep; default: the saved text for this reader."""
+        language, *text = editable_text(self.target, Purpose.REJECTED)
+        subject, body = typed or text
         return self.render_to_response(
             self.get_context_data(
                 person=self.target,
                 notice=notice,
                 to=address(self.target),
+                language=language,
+                language_name=dict(settings.LANGUAGES)[language]
+                if other_languages(self.tournament)
+                else "",
                 subject=subject,
                 body=body,
                 note=note,
@@ -645,14 +727,12 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         if notice is None:
             messages.info(request, "No rejection notice is waiting for this applicant.")
             return self._back()
-        text = rejection_text(self.tournament)
         asked = str(notice.skip_asked_id or "")
-        return self._editor(
-            notice, text.subject, text.html_body, note=notice.skip_note, asked=asked
-        )
+        return self._editor(notice, note=notice.skip_note, asked=asked)
 
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
+        typed = request.POST.get("subject", ""), request.POST.get("body", "")
         note = (request.POST.get("skip_note") or "").strip()[:500]
         picked = request.POST.get("skip_asked") or ""
         asked = None
@@ -660,13 +740,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             asked = next((u for u in self._handlers() if str(u.pk) == picked), None)
             if asked is None:
                 messages.error(request, "Choose someone who handles this rejection notice.")
-                return self._editor(
-                    self._notice(),
-                    request.POST.get("subject", ""),
-                    request.POST.get("body", ""),
-                    note=note,
-                    asked="",
-                )
+                return self._editor(self._notice(), typed, note=note, asked="")
         skipped = False
         with transaction.atomic():
             tournament = lock_tournament(self.tournament.pk)
@@ -696,13 +770,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             # lift of this veto or an archive, which wait for the notice's row lock. It lets
             # only one of two approvers send it.
             if not self._send(request, decision):  # keep what was typed
-                return self._editor(
-                    decision,
-                    request.POST.get("subject", ""),
-                    request.POST.get("body", ""),
-                    note=note,
-                    asked=picked,
-                )
+                return self._editor(decision, typed, note=note, asked=picked)
         else:
             messages.error(request, "Choose send or skip.")
         return self._back()

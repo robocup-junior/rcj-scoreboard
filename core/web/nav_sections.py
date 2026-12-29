@@ -9,6 +9,8 @@ People page may open (a sport's committee sees its own sport there).
 
 from typing import NamedTuple
 
+from django.utils.translation import gettext_noop
+
 from inspection.sports import view_prefixes
 
 
@@ -18,10 +20,10 @@ class Section(NamedTuple):
     landing: str | None
 
 
-_DASHBOARD = Section("dashboard", "Dashboard", "tournament:dashboard")
+_DASHBOARD = Section("dashboard", gettext_noop("Dashboard"), "tournament:dashboard")
 # The list sends those who manage leagues to Choose leagues, everyone else to the dashboard.
-_LEAGUES = Section("leagues", "Leagues", "tournament:league_list")
-_TEAMS = Section("teams", "Teams", "tournament:team_list_all")
+_LEAGUES = Section("leagues", gettext_noop("Leagues"), "tournament:league_list")
+_TEAMS = Section("teams", gettext_noop("Teams"), "tournament:team_list_all")
 _REFEREES = Section("referees", "Referees", "tournament:referee_list")
 _MY_MATCHES = Section("my_matches", "My schedule", "tournament:my_matches")
 _MY_REVIEWS = Section("my_reviews", "My reviews", "documents:my_reviews")
@@ -66,6 +68,9 @@ _EXACT: dict[str, Section] = {
     "soccer:module_edit": _MODULES,
     "soccer:module_delete": _MODULES,
     "tournament:volunteer_form": _VOLUNTEER_FORM,
+    "tournament:volunteer_checklist": _VOLUNTEER_FORM,
+    "tournament:volunteer_accommodation": _VOLUNTEER_FORM,
+    "tournament:volunteer_retract": _VOLUNTEER_FORM,
     "tournament:activity": _ACTIVITY,
     "soccer:results_entry": _RESULTS,
     "soccer:dashboard_jump_to_match": _RESULTS,
@@ -92,9 +97,9 @@ _PREFIXES: tuple[tuple[str, Section], ...] = (
     ("tournament:role", _PEOPLE),
     ("tournament:qualification", _PEOPLE),
     ("tournament:application", _PEOPLE),
-    ("tournament:past_event_", _PEOPLE),
     ("tournament:onsite", _PEOPLE),
     ("tournament:registration", _PEOPLE),
+    ("tournament:visa_letters", _PEOPLE),
     ("tournament:accommodation", _PEOPLE),
     ("tournament:mail_", _MAIL),
     ("tournament:notification_", _MAIL),

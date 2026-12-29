@@ -20,6 +20,8 @@ from collections import defaultdict
 
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.translation import gettext, pgettext
 
 from core.calendar import feed as calendar_feed
 from core.calendar.filters import HIDE
@@ -52,13 +54,13 @@ def day_list(days, tz_name: str, outside=frozenset()) -> list[dict]:
     for d in days:
         row = {
             "date": d.isoformat(),
-            "short": f"{d:%a} {d.day} {d:%b}",
-            "full": f"{d:%A} {d.day} {d:%B}",
+            "short": date_format(d, pgettext("date format", "D j M")),
+            "full": date_format(d, pgettext("date format", "l j F")),
             "zone": f"{datetime.datetime.combine(d, noon):%Z}",
         }
         if d in outside:
             row["outside"] = True
-            row["full"] += " (outside the tournament dates)"
+            row["full"] = gettext("%(day)s (outside the tournament dates)") % {"day": row["full"]}
         out.append(row)
     return out
 
@@ -86,9 +88,10 @@ def default_day(tournament, dates: list[str]) -> str:
 class CalendarData:
     """Builds the dict for one tournament and one caller (``staff``)."""
 
-    def __init__(self, tournament, staff, shortfalls=None):
+    def __init__(self, tournament, staff, shortfalls=None, *, without=frozenset()):
         self.tournament = tournament
         self.staff = staff
+        self.without = without
         self.shortfalls = shortfalls
         self.days = event_days(tournament)
         self.slug = tournament.slug
@@ -298,6 +301,7 @@ class CalendarData:
             locations=self._fields_raw,
             days=self.days,
             shortfalls=self.shortfalls,
+            without=self.without,
         )
 
     def build(self) -> dict:
@@ -355,9 +359,10 @@ class CalendarData:
         }
 
 
-def build_calendar_data(tournament, staff, shortfalls=None) -> dict:
-    """``shortfalls``: the caller's ``RoleShortfalls``, if the page needs them again."""
-    return CalendarData(tournament, staff, shortfalls).build()
+def build_calendar_data(tournament, staff, shortfalls=None, *, without=frozenset()) -> dict:
+    """``shortfalls``: the caller's ``RoleShortfalls``, if the page needs them again.
+    ``without``: the calendar items a plan is about to replace (``FeedContext.without``)."""
+    return CalendarData(tournament, staff, shortfalls, without=without).build()
 
 
 # --- the Fields & rooms page (``core.views.locations``): locations and venue-wide items --------
@@ -678,7 +683,7 @@ def list_days(data: dict) -> list[dict]:
                 "time": f"{hhmm(match['start'])}-{hhmm(match['start'] + match['dur'])}",
                 "title": match["code"],
                 "detail": f"{match['home']} - {match['away']}" if match["away"] else match["home"],
-                "where": table["name"] if table else "No field",
+                "where": table["name"] if table else gettext("No field"),
                 "league": leagues[match["league"]]["abbrev"],
                 "hue": leagues[match["league"]]["hue"],
                 "id": match["id"],

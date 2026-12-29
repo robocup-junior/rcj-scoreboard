@@ -118,8 +118,9 @@ def send_outbound_email(
     event ("sent" or "error") and advances status to match. An enquiry reply whose
     mailbox is no longer authorized is dropped before delivery.
 
-    ``connection`` lets a bulk send reuse one open backend connection; on a
-    send error it is reset so the next message starts on a fresh one. ``headers`` adds
+    ``connection`` lets a bulk send reuse one backend connection: it is opened here if
+    it is not open yet and stays open for the next message (the caller closes it); a
+    send error closes it, so the next message opens a fresh one. ``headers`` adds
     extra message headers (notification mail sets ``List-Unsubscribe``), on top of the ones
     the row keeps in ``payload["headers"]`` (a reply to an enquiry keeps its Message-ID
     there, so the outbox sends it with the same one).
@@ -156,6 +157,9 @@ def send_outbound_email(
     )
     message.attach_alternative(outbound_email.html_body, "text/html")
     try:
+        if connection is not None:
+            # A connection that send() opens itself is closed again after that one message.
+            connection.open()
         message.send(fail_silently=False)
     except _SEND_ERRORS as exc:
         # ValueError: header-injection guard (see auth_views for the same
@@ -167,18 +171,8 @@ def send_outbound_email(
             outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
         if connection is not None:
             connection.close()
-            _open_connection(connection)
     else:
         _record_sent(outbound_email)
-
-
-def _open_connection(connection) -> None:
-    """Open ``connection`` for reuse; a failure here is left for the next send
-    to surface (and record) per message."""
-    try:
-        connection.open()
-    except _SEND_ERRORS as exc:
-        logger.warning("Opening mail connection failed: %s", exc)
 
 
 def _batch_deadlines(teams, tournament, texts) -> dict:
@@ -235,59 +229,6 @@ def _append_open_pixel(html_body: str, request, tracking_token: str) -> str:
         reverse("core:mail_open", kwargs={"token": tracking_token})
     )
     return html_body + f'\n<img src="{pixel_url}" width="1" height="1" alt="" style="display:none">'
-
-
-def build_composed_email_fields(
-    tournament,
-    mailing,
-    email: str,
-    *,
-    team,
-    reviews: dict,
-    deadlines: dict,
-    texts: tuple[str, str, str],
-    absolute,
-    open_pixel_request=None,
-    kind: str = "",
-) -> dict:
-    """Render and assemble ``OutboundEmail`` fields for one recipient of a composed/scheduled
-    mailing (either a team contact or a standalone address when ``team is None``)."""
-    subject_raw, html_raw, plain_raw = texts
-    tracking_token = secrets.token_urlsafe(32)
-    open_review_text = reviews.get(email.lower(), "")
-    if team is not None:
-        variables = _build_variables(team, tournament, open_review_text, texts, deadlines)
-        portal_value, click_map = portal_link(team, tracking_token, texts, absolute)
-        variables["portal_url"] = portal_value
-    else:
-        variables = {
-            "team_name": "",
-            "team_id": "",
-            "tournament_name": tournament.name,
-            "league_name": "",
-            "deadline": "",
-            "portal_url": "",
-            "open_reviews": open_review_text,
-        }
-        click_map = {}
-    html_body = render_template(html_raw, variables, html=True)
-    if open_pixel_request is not None:
-        html_body = _append_open_pixel(html_body, open_pixel_request, tracking_token)
-    return {
-        "tournament": tournament,
-        "mailing": mailing,
-        "team": team,
-        "sport": team.league.league_type if team is not None else "",
-        "team_name": team.name if team is not None else "",
-        "tracking_token": tracking_token,
-        "click_map": click_map,
-        "to_email": email,
-        "subject": render_template(subject_raw, variables)[:255],
-        "html_body": html_body,
-        "plain_body": render_template(plain_raw, variables),
-        "status": OutboundEmail.Status.QUEUED,
-        "kind": kind or mailing.purpose or OutboundEmail.Kind.COMPOSE,
-    }
 
 
 def _template_pool(tournament):

@@ -167,7 +167,7 @@ def test_the_setup_is_copied_and_remapped(source):
     """One copy of a full setup, checked facet by facet; the module's world makes the source once,
     and the copy of its many rows takes a second."""
     from core.mail.models import MailTemplate
-    from core.people.consent import current_notice, own_text, save_notice
+    from core.people.consent import current_notice, own_notice, save_notice
     from core.setup import wizard
 
     # A target of two days drops what lies beyond; a source on the site's notice leaves the copy on it.
@@ -178,7 +178,7 @@ def test_the_setup_is_copied_and_remapped(source):
     assert any("calendar item block" in d for d in short_report.dropped)
     assert any("field window" in d for d in short_report.dropped)
     assert "Not copied" in short_report.summary()
-    assert own_text(short) == ""
+    assert own_notice(short).body == ""
 
     # What the copy must also carry: a missing-inspection rule, a block over both leagues, the
     # saved mail texts (not the other templates), the own privacy notice, the group-phase memory.
@@ -196,6 +196,12 @@ def test_the_setup_is_copied_and_remapped(source):
         grid_after="keep",
         leagues=both,
     )
+    source.form_texts.create(key="introduction", text="Read this first.")
+    # A built-in role and an own one that the source took off its volunteer form.
+    judge = source.roles.get(permission="rescue.judge")
+    judge.on_volunteer_form = False
+    judge.save()
+    source.roles.create(name="Runner", on_volunteer_form=False)
     MailTemplate.objects.create(
         tournament=source,
         name="Reminder",
@@ -312,6 +318,9 @@ def test_the_setup_is_copied_and_remapped(source):
     copied_mail = MailTemplate.objects.filter(tournament=target)
     assert {t.purpose: t.subject for t in copied_mail} == {"handin_reminder": "Reminder"}
     assert "1 message text" in report.summary()
+    assert target.form_texts.get().text == "Read this first."
+    unticked = target.roles.filter(on_volunteer_form=False)
+    assert set(unticked.values_list("name", flat=True)) == {judge.name, "Runner"}
     notice = current_notice(target)
     assert (notice.tournament, notice.body) == (target, "Latest words.")
     assert "1 privacy notice" in report.summary()
@@ -337,7 +346,7 @@ def test_the_setup_is_copied_and_remapped(source):
     # The source is untouched.
     assert source.leagues.count() == 2 and source.referees.count() == 1
     assert MailTemplate.objects.filter(tournament=source).count() == 2
-    assert own_text(source) == "Latest words."
+    assert own_notice(source).body == "Latest words."
 
     # Every copied row reaches the audit log.
     assert {e.additional_data.get("tournament_id") for e in entries} == {target.pk}

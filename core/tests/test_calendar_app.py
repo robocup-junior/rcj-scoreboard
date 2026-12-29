@@ -5,8 +5,11 @@ import re
 import urllib.parse
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.models import PendingToast, TeamEvent
 from soccer.tests.factories import MatchFactory
 from soccer.tests.scheduling_helpers import at
 from tests.helpers import calendar_world, event, page
@@ -167,3 +170,35 @@ def test_the_grid_size_is_kept_for_the_user(host_client, tournament):
     row = next(t for t in data["tables"] if t["id"] == table.pk)
     assert row["paintable"] is True and row["digest"]
     assert data["canPaint"] is True and data["urls"]["paint"]
+
+
+@pytest.mark.sweep  # every line it runs is covered by the other tests of the file's area
+def test_a_refresh_skips_the_page_shell_and_leaves_a_toast_for_the_next_page(
+    host_client, host, tournament
+):
+    """The fragments need no context processor. Those load the shell's nav and claim the user's
+    pending toasts, which a refresh cannot show."""
+    item = TeamEvent.objects.create(
+        tournament=tournament,
+        name="Briefing",
+        starts_at=at(tournament, 9),
+        ends_at=at(tournament, 10),
+    )
+    toast = PendingToast.objects.create(recipient=host, level="info", text="Export is ready")
+    here = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+
+    with CaptureQueriesContext(connection) as queries:
+        reply = host_client.get(
+            reverse("tournament:calendar_data", kwargs={"slug": tournament.slug}),
+            {"by": "people", "next": here},
+        ).json()
+
+    assert not [q["sql"] for q in queries if "core_pendingtoast" in q["sql"]]
+    toast.refresh_from_db()
+    assert toast.delivered_at is None
+    # The fragments still carry the row with its return URL, the days and the People filters.
+    edit = reverse("tournament:team_event_edit", args=[tournament.slug, item.pk])
+    assert f'href="{edit}?next={here}"' in reply["list_html"]
+    assert 'data-label="Day"' in reply["day_html"] and "data-people-form" in reply["by_html"]
+    pages = [host_client.get(here).content.decode() for _ in range(2)]
+    assert [page.count("Export is ready") for page in pages] == [1, 0]

@@ -152,11 +152,12 @@ class InterviewDeleteView(TournamentLockedPostMixin, InterviewsScopeMixin, View)
         return redirect(self.url("interviews:hub") + f"#league-{league.pk}")
 
 
-def interview_slots(leagues) -> list[tuple]:
+def interview_slots(leagues, *prefetch) -> list[tuple]:
     """``(league, interview)`` per interview of ``leagues``, in league order; ``(league, None)``
-    for a league without one."""
+    for a league without one. ``prefetch``: what to read along with the interviews."""
     by_league: dict[int, list] = {}
-    for interview in Interview.objects.filter(league__in=leagues).order_by("pk"):
+    interviews = Interview.objects.filter(league__in=leagues).order_by("pk")
+    for interview in interviews.prefetch_related(*prefetch):
         by_league.setdefault(interview.league_id, []).append(interview)
     return [(lg, i) for lg in leagues for i in by_league.get(lg.pk) or [None]]
 
@@ -246,7 +247,7 @@ class StatusView(LeagueFilterMixin, InterviewsTabMixin, TemplateView):
 
         evaluations: dict[int, object] = {}
         cards, total, count = [], 0, 0
-        for league, interview in interview_slots(leagues):
+        for league, interview in interview_slots(leagues, "review_blocks__questions"):
             if interview:
                 total += team_counts.get(league.pk, 0)
             if not self.card_shown(state, shown, league, interview):

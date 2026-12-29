@@ -1,5 +1,8 @@
 from django import template
 from django.forms.boundfield import BoundField
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 
 register = template.Library()
 
@@ -28,6 +31,12 @@ def render_with_error_aria(field):
     if field.field.show_hidden_initial:
         return widget + field.as_hidden(only_initial=True)
     return widget
+
+
+@register.filter
+def folded(open_sections, key):
+    """Whether the section ``key`` of the volunteer page starts folded."""
+    return key not in (open_sections or ())
 
 
 @register.filter
@@ -90,12 +99,17 @@ def saved_when(saved_at, tz_name, now=None) -> str:
 
     now = now or timezone.now()
     if now - saved_at < datetime.timedelta(minutes=1):
-        return "just now"
+        return _("just now")
     tz = zoneinfo.ZoneInfo(tz_name) if tz_name else timezone.get_current_timezone()
     local = saved_at.astimezone(tz)
     days_ago = (now.astimezone(tz).date() - local.date()).days
-    day = "today" if days_ago == 0 else "yesterday" if days_ago == 1 else f"{local.day} {local:%b}"
-    return f"from {day}, {local:%H:%M %Z}"
+    clock = f"{local:%H:%M %Z}"
+    if days_ago == 0:
+        return _("from today, %(time)s") % {"time": clock}
+    if days_ago == 1:
+        return _("from yesterday, %(time)s") % {"time": clock}
+    day = date_format(local, pgettext("date format", "j M"))
+    return _("from %(day)s, %(time)s") % {"day": day, "time": clock}
 
 
 @register.filter
