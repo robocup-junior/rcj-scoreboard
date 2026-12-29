@@ -1,7 +1,8 @@
 """Live events from the referee app: check them, log them and keep the match's live state.
 
 A live event never changes a match result. One that arrives after the result and disagrees with
-it becomes a to-do (``result_mismatches``).
+it becomes a to-do (``result_mismatches``), and so does a goal of a phone that another one
+replaced (``late_goals``).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import datetime
 import json
 import re
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from itertools import groupby
 from operator import attrgetter
@@ -461,23 +463,37 @@ def _robots_out(state):
     return list(out.values())
 
 
-def _continued_runs(tournament) -> Q:
-    """The runs that the followed run of a match goes on with, through every takeover."""
+def continued_runs(**events) -> dict[tuple, int]:
+    """The runs that the followed run of a match goes on with, through every takeover, newest
+    first: ``{(match, key, run): seq}``. ``seq`` is the last event the next phone knew about.
+
+    ``events`` filters the takeovers, such as by ``match``.
+    """
     before = {
-        (match, key, run): (match, data["from_key"], uuid.UUID(data["from_run"]))
+        (match, key, run): (match, data["from_key"], uuid.UUID(data["from_run"]), data["from_seq"])
         for match, key, run, data in LiveEvent.objects.filter(
-            match__stage__league__tournament=tournament, type="takeover"
+            type="takeover", **events
         ).values_list("match", "key", "run", "data")
     }
-    runs = Q()
+    known = {}
     if before:
         matches = {match for match, _, _ in before}
         followed = LiveState.objects.filter(match__in=matches).values_list("match", "key", "run")
         for run in followed:
             # Popped, so runs that name each other end the walk.
-            while run := before.pop(run, None):
-                runs |= Q(match=run[0], key=run[1], run=run[2])
-    return runs
+            while step := before.pop(run, None):
+                *run, seq = step
+                run = tuple(run)
+                known[run] = seq
+    return known
+
+
+def of_runs(runs) -> Q:
+    """The events of these ``(match, key, run)``; for no runs it filters nothing."""
+    found = Q()
+    for match, key, run in runs:
+        found |= Q(match=match, key=key, run=run)
+    return found
 
 
 # --- The to-do --------------------------------------------------------------------------
@@ -506,6 +522,50 @@ def result_mismatches(tournament) -> list[Match]:
     )
 
 
+def late_goals(tournament) -> list[Match]:
+    """Matches with a goal that a phone sent after another one had gone on without it.
+
+    Each match carries these goals, and removed goals, as ``late_goals``. The server cannot know
+    whether the referee added them on the other phone. A result that differs from that phone's
+    score was decided by somebody, so the match leaves the list.
+    """
+    known = continued_runs(match__stage__league__tournament=tournament)
+    if not known:
+        return []
+    late = defaultdict(list)
+    events = LiveEvent.objects.filter(of_runs(known), type__in=("goal", "goal_removed"))
+    for event in events.defer("payload", "signature").order_by("seq"):
+        if event.seq > known[event.match_id, event.key, event.run]:
+            late[event.match_id].append(event)
+    matches = (
+        Match.objects.filter(
+            Q(status=Match.Status.SCHEDULED)
+            | Q(
+                status=Match.Status.COMPLETED,
+                home_goals=F("live_state__home"),
+                away_goals=F("live_state__away"),
+            ),
+            pk__in=late,
+        )
+        .select_related("stage", "home_team", "away_team")
+        .order_by("number", "pk")
+    )
+    found = []
+    for match in matches:
+        match.late_goals = _without_undone(late[match.pk])
+        if match.late_goals:
+            found.append(match)
+    return found
+
+
+def _without_undone(events):
+    """A goal and its own removal cancel each other out."""
+    undone = {str(e.event_id) for e in events if e.type == "goal"} & {
+        e.data["goal_id"] for e in events if e.type == "goal_removed"
+    }
+    return [e for e in events if undone.isdisjoint({str(e.event_id), e.data.get("goal_id")})]
+
+
 def possible_double_goals(tournament) -> list[tuple[LiveEvent, LiveEvent]]:
     """Two goals of one team within ``DOUBLE_GOAL_WINDOW``, ``(earlier, later)``.
 
@@ -515,7 +575,8 @@ def possible_double_goals(tournament) -> list[tuple[LiveEvent, LiveEvent]]:
     """
     followed = Q(key=F("match__live_state__key"), run=F("match__live_state__run"))
     current = LiveEvent.objects.filter(
-        followed | _continued_runs(tournament), match__stage__league__tournament=tournament
+        followed | of_runs(continued_runs(match__stage__league__tournament=tournament)),
+        match__stage__league__tournament=tournament,
     )
     close = LiveEvent.objects.filter(
         match=OuterRef("match"),

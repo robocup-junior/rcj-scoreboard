@@ -24,7 +24,7 @@
 
 ### Added
 - **Matches** Live scores and game time from the referee app on the public schedule, field displays and venue screens.
-- **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it.
+- **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it. A goal that the first phone sends late becomes a to-do, and the match page shows a timeline of the match.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **Matches** Game controllers can load their match from the scoreboard and send its live score and clock. An organizer confirms the final result.
 - **People** A person's page keeps showing which requirements of their roles they do not meet.

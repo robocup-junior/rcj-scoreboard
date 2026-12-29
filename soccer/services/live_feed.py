@@ -34,6 +34,7 @@ from soccer.models import (
     Match,
     TeamAlias,
 )
+from soccer.models.live import CONTROLLER_KEY
 from soccer.publish.snapshot import another_team_played, cancelled_in_public, published_view
 from soccer.services import live_events, live_push
 from soccer.services.match_writes import (
@@ -548,7 +549,7 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, swapped: bool, n
     before = row or _BEFORE_KICKOFF
     if before.game_stage == LiveState.Stage.FULL_TIME and stage == LiveState.Stage.PRE:
         return  # The controller was reset for its next match; the final may still wait.
-    key = f"gc:{token.pk}"
+    key = f"{CONTROLLER_KEY}{token.pk}"
     run = uuid.uuid5(uuid.NAMESPACE_OID, f"{key}/{body.session}")
     state = LiveState(
         pk=row.pk if row else None,

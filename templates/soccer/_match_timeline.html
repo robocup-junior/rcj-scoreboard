@@ -1,0 +1,23 @@
+{% load tz ui %}
+{% comment %}The Timeline card of the match page (soccer.services.live_timeline).{% endcomment %}
+{% card id="timeline" heading=2 title="Timeline" flush=True %}
+  <p class="card-intro text-muted">What the referees' phones or the game controller sent. All times in <strong>{{ tournament.timezone }}</strong>.</p>
+  <div class="table-wrap">
+    <table class="table table-sm table-borderless" aria-labelledby="timeline-title">
+      <thead><tr><th scope="col">Time</th><th scope="col" class="text-end">Game time</th><th scope="col" class="text-end">Score</th><th scope="col">Event</th></tr></thead>
+      <tbody>
+        {% timezone tournament.timezone %}
+        {% for moment in timeline %}
+          {% ifchanged moment.at|date:"D j M" %}<tr class="group-head"><td colspan="4">{{ moment.at|date:"D j M" }}</td></tr>{% endifchanged %}
+          <tr>
+            <td class="mono text-nowrap">{{ moment.at|date:"H:i:s" }}</td>
+            <td class="mono text-end text-nowrap">{{ moment.clock }}</td>
+            <td class="mono text-end text-nowrap">{{ moment.home }}–{{ moment.away }}</td>
+            <td class="w-100 text-wrap text-break">{{ moment.text }}{% if moment.arrived %} <span class="pill warn">late from phone {{ moment.phone }}: {{ moment.arrived|date:"j M H:i" }}</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        {% endtimezone %}
+      </tbody>
+    </table>
+  </div>
+{% endcard %}

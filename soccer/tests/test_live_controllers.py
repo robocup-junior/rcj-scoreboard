@@ -25,6 +25,7 @@ from soccer.publish.matches import set_visibility
 from soccer.services import live_feed, live_push
 from soccer.services.live_events import possible_double_goals
 from soccer.services.live_feed import MAX_BODY, confirm_final
+from soccer.services.live_timeline import timeline
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.tests.simulated_phone import SimulatedPhone
@@ -791,6 +792,11 @@ def test_the_differences_between_updates_are_the_matchs_events(
     state = LiveState.objects.get(match=match)
     assert (state.seq, state.game_stage, state.home) == (2, "full_time", 2)
     assert possible_double_goals(tournament) == []
+    home, away = f"Goal for {match.home_team}", f"Goal for {match.away_team}"
+    # Restarts included, and none of it is a no-show.
+    assert [moment.text for moment in timeline(match)] == [
+        *("First half", home, home, away, f"{home} removed", away, "Second half", "Full time")
+    ]
     logged = LogEntry.objects.get_for_objects(match.live_events.all())
     assert logged.count() == 5
     assert {entry.additional_data["source"] for entry in logged} == {"live_feed"}

@@ -2,6 +2,9 @@
 
 from django.db import models
 
+#: A game controller's ``key`` is this and the pk of its token.
+CONTROLLER_KEY = "gc:"
+
 
 class LiveReading(models.Model):
     """The clock and score at one moment of a match."""
@@ -32,8 +35,8 @@ class LiveEvent(LiveReading):
     """One event: signed by a phone and kept as sent, or worked out from what a game controller
     reports (``soccer.services.live_feed``). The reading is the state after the event."""
 
-    #: The phone's Ed25519 public key, base64url without padding; ``gc:<token pk>`` for a
-    #: controller.
+    #: The phone's Ed25519 public key, base64url without padding; for a controller, see
+    #: ``CONTROLLER_KEY``.
     key = models.CharField(max_length=43)
     #: One start of the match on one phone, or one session of a controller.
     run = models.UUIDField()
@@ -63,6 +66,10 @@ class LiveEvent(LiveReading):
 
     def __str__(self):
         return f"{self.type.replace('_', ' ')} in {self.match.code}: {self.home}:{self.away}"
+
+    @property
+    def from_controller(self) -> bool:
+        return self.key.startswith(CONTROLLER_KEY)
 
 
 class LiveState(LiveReading):
