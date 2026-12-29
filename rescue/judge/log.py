@@ -69,6 +69,8 @@ def clean(raw) -> dict:
         out[key] = value
     if not all(isinstance(event, dict) for event in out["events"]):
         raise InvalidJudgeLog
+    if not isinstance(out["start"].get("checks") or {}, dict):
+        raise InvalidJudgeLog
     seconds = out["clock"].get("seconds")
     if seconds is not None and not (whole(seconds) is not None and seconds >= 0):
         raise InvalidJudgeLog

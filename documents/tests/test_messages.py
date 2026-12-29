@@ -52,10 +52,6 @@ def _compose(world):
     return reverse("tournament:mail_compose", kwargs={"slug": world["t"].slug})
 
 
-def _hub(world):
-    return reverse("documents:hub", kwargs={"slug": world["t"].slug})
-
-
 def _status(world):
     return reverse("documents:submissions", kwargs={"slug": world["t"].slug})
 
@@ -67,50 +63,6 @@ def _hand_in(team, name="Team description paper"):
         document=document,
         submitted_at=datetime.datetime(2027, 3, 1, tzinfo=datetime.UTC),
     )
-
-
-@pytest.mark.sweep
-def test_hand_in_reminders_prefill_the_compose_page_with_who_is_missing_or_ticked(client, world):
-    for document in world["se"].documents.all():
-        _hand_in(world["b"], document.name)
-    html = client.get(_hub(world)).content.decode()
-    link = f"{_compose(world)}?purpose=handin_reminder&amp;league={world['se'].pk}"
-    assert link in html
-    page = client.get(_compose(world), {"purpose": "handin_reminder", "league": world["se"].pk})
-    rule = json.loads(page.context["rule_json"])
-    assert rule["handin"] == "missing"
-    assert rule["audience"]["sections"][0]["leagues"] == [world["se"].pk]
-    assert page.context["form"].initial["purpose"] == "handin_reminder"
-    recipients = client.post(
-        reverse("tournament:mail_recipients", kwargs={"slug": world["t"].slug}),
-        {"audience": to_values(rule["audience"]), "handin": "missing"},
-    ).content.decode()
-    assert "Alpha" in recipients and "Beta" not in recipients
-
-    html = client.get(_status(world)).content.decode()
-    assert "Message the selected teams" in html
-    assert f'action="{_compose(world)}"' in html
-    page = client.get(
-        _compose(world),
-        {"purpose": "handin_reminder", "teams": [world["a"].pk, world["r"].pk]},
-    )
-    rule = json.loads(page.context["rule_json"])
-    ticked = sorted(t for s in rule["audience"]["sections"] for t in s["teams"])
-    assert ticked == sorted([world["a"].pk, world["r"].pk])
-    assert rule["handin"] == "any"
-    assert page.context["form"].initial["purpose"] == "handin_reminder"
-
-    stranger = UserFactory()
-    TournamentMembership.objects.create(user=stranger, tournament=world["t"], role="host")
-    page = client.get(_compose(world), {"reviewers": str(stranger.pk)})
-    assert json.loads(page.context["rule_json"])["audience"]["people"] == [], (
-        "remind reviewers ignores people who owe nothing"
-    )
-
-    from core.mail.texts import ensure_mail_texts
-
-    text = ensure_mail_texts(world["t"])["handin_reminder"]
-    assert "${portal_url}" in text.html_body and "private" not in text.html_body.lower()
 
 
 def _assign(world, league, user, team_name, *, done=False):

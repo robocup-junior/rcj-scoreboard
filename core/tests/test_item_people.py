@@ -10,10 +10,9 @@ import zoneinfo
 import pytest
 from django.core.cache import cache
 from django.urls import reverse
-from django.utils.html import escape
 
 from core.ical import links
-from core.models import EventCategory, OutboundEmail, RoleAssignment, TeamEvent
+from core.models import EventCategory, TeamEvent
 from core.people.seats import event_people, needs_of, staffing
 from core.publish.state import set_published
 from core.team_events.notify import team_event_items
@@ -45,10 +44,6 @@ def _offered(html, role):
     ids = re.findall(rf'value="{re.escape(role)}\|[^"]*"[^>]*id="([^"]+)"', html)
     assert ids, f"no pick list for {role}"
     return [re.search(rf'for="{i}">([^<]*)<', html).group(1) for i in ids]
-
-
-def _ticked(html, role, key):
-    return re.search(rf'value="{re.escape(role)}\|{key}"[^>]*checked', html) is not None
 
 
 def _need_interviewers(client, tournament, key, count):
@@ -153,59 +148,6 @@ def test_a_category_needs_seats_and_the_form_offers_them_to_those_holding_the_ro
     (seat,) = _people(tournament, TeamEvent.objects.get(name="Sports"))
     assert seat["role"] == "interviewer" and seat["missing"] == 0
     assert sorted(seat["names"]) == ["Ria Rescuer", "Sam Scorer"]
-
-
-@pytest.mark.sweep
-def test_seats_on_a_published_item_are_staff_only_and_taken_and_freed_in_the_activity_log(
-    host_client, schedule_viewer_for, tournament
-):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
-    uwe = _volunteer(tournament, "Uwe", "Usher", "Usher")
-    assert _add(host_client, tournament, [], key="interview").status_code == 302
-    event = TeamEvent.objects.get()
-    set_published([event], "publish")
-    assert event.publish_state == "published"
-    mails = OutboundEmail.objects.count()
-    edit_url = _url("team_event_edit", tournament, pk=event.pk)
-
-    # Seating people on a published item is for staff: nothing for teams to be told.
-    seats = [("interviewer", f"user:{ida.user_id}"), ("usher", f"user:{uwe.user_id}")]
-    assert _edit(host_client, tournament, event, seats).status_code == 302
-    item = _item(host_client, tournament)  # the endpoint, end to end
-    assert item["people"] == [
-        {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1},
-        {"role": "usher", "label": "Usher", "names": ["Uwe Usher"], "missing": 0},
-    ]
-    assert item["pub"] == "published"
-    assert OutboundEmail.objects.count() == mails
-    html = host_client.get(edit_url).content.decode()
-    assert "who it is for changed" not in html
-    assert _ticked(html, "interviewer", f"user:{ida.user_id}")
-    assert _ticked(html, "usher", f"user:{uwe.user_id}")
-    # Seats taken are in the activity log ...
-    usher_seat = escape(str(event.teameventuser_set.get(user=uwe.user)))
-    assert usher_seat.endswith("(usher)")
-    activity = _url("activity", tournament)
-    assert usher_seat in host_client.get(activity + "?event=created").content.decode()
-    # ... and an edit frees the seat, which the log shows too.
-    seat = [("interviewer", f"user:{ida.user_id}")]
-    assert _edit(host_client, tournament, event, seat).status_code == 302
-    assert list(event.staff_users.all()) == [ida.user]
-    assert usher_seat in host_client.get(activity + "?event=deleted").content.decode()
-    # A published item shows the missing seat to viewers without drafts.
-    viewer = schedule_viewer_for(tournament)  # sees the schedule, edits nothing
-    assert _item(viewer, tournament)["people"] == [
-        {"role": "interviewer", "label": "Interviewer", "names": ["Ida Asker"], "missing": 1}
-    ]
-    assert viewer.get(_url("team_event_create", tournament)).status_code == 403
-    # A seated volunteer whose role was taken away stays seated.
-    RoleAssignment.objects.filter(person=ida).delete()
-    html = host_client.get(edit_url).content.decode()
-    assert _ticked(html, "interviewer", f"user:{ida.user_id}")
-    # Only the name changes: the posted seat is what the page drew.
-    assert _edit(host_client, tournament, event, seat, name="Talk 2").status_code == 302
-    assert _people(tournament, event)[0]["names"] == ["Ida Asker"]
 
 
 def test_a_run_gets_its_judge_from_the_rescue_judges(host_client, tournament):

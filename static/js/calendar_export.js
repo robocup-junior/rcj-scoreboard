@@ -44,7 +44,7 @@
       return leagues.filter(l => ids.has(l.id) || scope.disciplines.includes(l.discipline)).map(l => l.id);
     }
 
-    locations.set('none', 'No location');
+    locations.set('none', gettext('No location'));
     const dates = new Set(data.days.map(d => d.date));
     const rows = [];
     function add(item, key, segments, places) {
@@ -52,12 +52,14 @@
       if (itemState(item) !== 'show') return;
       const where = places.length ? places.filter(id => locations.has(id)) : ['none'];
       if (!where.length) return;
-      const publication = item.draft ? 'Draft' : ({ internal: 'Internal', changed: 'Changed since published', draft: 'Draft' })[item.pub];
-      const status = [item.cancelled && 'Cancelled', publication].filter(Boolean).join(' · ');
-      const kind = count ? 'Referees' : item.kindLabel || (item.kind === 'run' ? 'Run' : 'Match');
+      // A read-only calendar has published items only, and no referee count view.
+      const publication = item.draft ? 'Draft' : ({ internal: 'Internal', changed: 'Changed since published', draft: 'Draft' })[item.pub]; // not translated
+      const status = [item.cancelled && gettext('Cancelled'), publication].filter(Boolean).join(' · ');
+      const type = item.kindLabel || (item.kind === 'run' ? gettext('Run') : gettext('Match'));
+      const kind = count ? 'Referees' : type; // not translated
       const row = {
         places: where, leagues: audience(item), columns: [...(columns.get(key) || [])], kind, status,
-        title: count ? item.name + ' available' : item.name || item.code || kind,
+        title: count ? item.name + ' available' : item.name || item.code || kind, // not translated
         sides: [item.home, item.away].filter(Boolean).join(' – '),
         invited: (item.scope?.teams || []).map(id => teams.get(id)).filter(Boolean),
       };
@@ -134,17 +136,18 @@
     }
     print.disabled = download.disabled = !picked.length;
     $('[data-export-count]').textContent = picked.length
-      ? picked.length + ' scheduled item' + (picked.length === 1 ? '' : 's') + ' · ' + source.tz
-      : 'No scheduled items match this selection.';
+      ? interpolate(ngettext('%(n)s scheduled item', '%(n)s scheduled items', picked.length), { n: picked.length }, true) + ' · ' + source.tz
+      : gettext('No scheduled items match this selection.');
   }
 
   root.querySelector('[data-export-open]').addEventListener('click', () => {
     source = snapshot(window.RCJCalendar.exportView());
     fields.replaceChildren();
-    choices('days', 'Days', source.days.map(d => [d.date, d.full]), id => source.day === 'tour' || source.day === id);
-    choices('locations', source.count ? 'Column' : 'Fields and rooms', [...source.locations]);
-    choices('leagues', 'Leagues', source.leagues.map(l => [l.id, l.name + ' (' + l.abbrev + ')']));
-    choices('columns', source.by === 'team' ? 'Teams' : 'People', source.columns.map(t => [t.id, t.name]));
+    choices('days', gettext('Days'), source.days.map(d => [d.date, d.full]), id => source.day === 'tour' || source.day === id);
+    const places = gettext('Fields and rooms');
+    choices('locations', source.count ? 'Column' : places, [...source.locations]); // not translated
+    choices('leagues', gettext('Leagues'), source.leagues.map(l => [l.id, l.name + ' (' + l.abbrev + ')']));
+    choices('columns', source.by === 'team' ? 'Teams' : 'People', source.columns.map(t => [t.id, t.name])); // not translated
     window.RCJPickList.init(fields);
     refresh();
     dialog.showModal();
@@ -160,7 +163,8 @@
     return '"' + safe.replaceAll('"', '""') + '"';
   }
   download.addEventListener('click', () => {
-    const rows = [['Date', 'Start', 'End', 'Time zone', 'Location', 'League', 'Type', 'Item', 'Teams', 'Status']];
+    // The column names stay the same in every language, for whatever reads the file.
+    const rows = [['Date', 'Start', 'End', 'Time zone', 'Location', 'League', 'Type', 'Item', 'Teams', 'Status']]; // not translated
     for (const r of picked) rows.push([r.date, r.start, r.end, source.tz, where(r), r.league, r.kind, r.title, r.teams, r.status]);
     const csv = rows.map(row => row.map(cell).join(',') + '\r\n');
     const link = node('a');
@@ -173,14 +177,15 @@
   function sheet(group, rows, perLocation) {
     const section = node('section'), table = node('table');
     const header = table.createTHead();
-    const heading = node('th', [title, staff ? 'Staff calendar' : 'Calendar', source.tz].join(' · '));
+    const calendar = staff ? 'Staff calendar' : gettext('Calendar'); // not translated
+    const heading = node('th', [title, calendar, source.tz].join(' · '));
     heading.colSpan = 4;
     const name = node('div', group);
     name.className = 'cal2-paper-title';
     heading.append(name);
     header.insertRow().append(heading);
     const labels = header.insertRow();
-    for (const text of ['Time', perLocation ? 'Date' : 'Location', 'League', 'Item']) labels.append(node('th', text));
+    for (const text of [gettext('Time'), perLocation ? gettext('Date') : gettext('Location'), gettext('League'), pgettext('calendar', 'Item')]) labels.append(node('th', text));
     const body = table.createTBody();
     for (const row of rows) {
       const info = node('td');

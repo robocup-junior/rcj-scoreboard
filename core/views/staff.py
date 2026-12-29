@@ -9,12 +9,13 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView, View
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.forms.join import JoinLinkForm, JoinSettingsForm
-from core.mixins import CapabilityRequiredMixin, archived_response
-from core.models import TodoDismissal
-from core.people.applications import SENTENCES, WAITING, _role_names, join_summary, link_sports
+from core.mixins import CapabilityRequiredMixin
+from core.models import JoinLink, TodoDismissal
+from core.people.applications import WAITING, link_sports
 from core.people.join_links import ensure_default_join_links
+from core.people.join_summary import SENTENCES, join_summary, role_names
 from core.people.slot_manager import NoJoinLinksMixin
 from core.roles import Cap
 from core.views.join import join_link_context, join_links, link_role_groups
@@ -66,7 +67,7 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
                     "at_once": lk.approves_at_once,
                     "has_roles": bool(lk.roles.all()),
                     "sports": len(link_sports(lk)),
-                    "roles": _role_names(lk),
+                    "roles": role_names(lk),
                 }
                 for lk in raw_links
             ],
@@ -107,8 +108,9 @@ class JoinLinkEditView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
             ctx["entry"] = join_link_context(self.request, link)
         ctx["link"] = link
         ctx["role_groups"] = link_role_groups(tournament, user, link)
-        if link:
-            ctx["link_form"] = JoinLinkForm(instance=link, role_groups=ctx["role_groups"])
+        ctx["link_form"] = JoinLinkForm(
+            instance=link or JoinLink(tournament=tournament), role_groups=ctx["role_groups"]
+        )
         return ctx
 
 
@@ -126,26 +128,22 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         shown = request.POST.getlist("fields")
         names = [name for name in JoinSettingsForm.Meta.fields if not shown or name in shown]
-        try:
-            with transaction.atomic():
-                tournament = lock_tournament(self.tournament.pk)
-                form = JoinSettingsForm(request.POST, instance=tournament, fields=names)
-                if form.stale:
-                    return render(
-                        request,
-                        "crud/conflict.html",
-                        {
-                            "form": form,
-                            "latest_url": safe_next_url(request)
-                            or self.url("tournament:join_links"),
-                        },
-                        status=409,
-                    )
-                for name in names:
-                    setattr(tournament, name, name in request.POST)
-                tournament.save(update_fields=[*names, "updated_at"])
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
+        with transaction.atomic():
+            tournament = lock_tournament(self.tournament.pk)
+            form = JoinSettingsForm(request.POST, instance=tournament, fields=names)
+            if form.stale:
+                return render(
+                    request,
+                    "crud/conflict.html",
+                    {
+                        "form": form,
+                        "latest_url": safe_next_url(request) or self.url("tournament:join_links"),
+                    },
+                    status=409,
+                )
+            for name in names:
+                setattr(tournament, name, name in request.POST)
+            tournament.save(update_fields=[*names, "updated_at"])
         messages.success(request, "Saved how people join.")
         return redirect(safe_next_url(request) or self.url("tournament:join_links"))
 

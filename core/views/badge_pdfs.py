@@ -3,7 +3,7 @@ rows the preview lists (its query). They write nothing, so they work on an archi
 
 from django.core.exceptions import PermissionDenied
 
-from core.people.grid import attach_role_summaries
+from core.people.role_tokens import attach_role_summaries
 from core.roles import Cap
 from core.views.badges import badge_pdf, people_list_badges
 from core.views.people import PeopleListView

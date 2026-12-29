@@ -1,0 +1,11 @@
+{% if items %}
+<tr class="{{ row_class }}">
+  <td colspan="{{ colspan }}"{% if td_class %} class="{{ td_class }}"{% endif %}>
+    <small{% if small_class %} class="{{ small_class }}"{% endif %}>
+      {% for field, msg in items %}
+        {% if prefix %}{{ prefix|safe }} {% endif %}<strong>{{ field }}:</strong> {{ msg }}{% if not forloop.last %} &middot; {% endif %}
+      {% endfor %}
+    </small>
+  </td>
+</tr>
+{% endif %}

@@ -1,5 +1,5 @@
 """Where the privacy answers show after the application (#692): the volunteer's own "Your data"
-page, the staff's page of the person, and the privacy step of the checklist."""
+on their profile page, the staff's page of the person, and the privacy step of the checklist."""
 
 import datetime
 import re
@@ -24,7 +24,13 @@ def _url(name, tournament, **kwargs):
 
 
 def _data(client, tournament):
-    return client.get(_url("volunteer_data", tournament))
+    return client.get(_url("volunteer_data", tournament), follow=True)
+
+
+def _section(page):
+    """The one tournament among the profile page's "Your data" cards."""
+    (section,) = page.context["sections"]
+    return section
 
 
 def _save(client, tournament, **ticked):
@@ -32,7 +38,7 @@ def _save(client, tournament, **ticked):
 
 
 def _privacy_step(client, tournament):
-    rows = client.get(_url("volunteer_checklist", tournament)).context["rows"]
+    rows = client.get(_url("volunteer_form", tournament)).context["rows"]
     return next((row for row in rows if row["step"].key == "privacy"), None)
 
 
@@ -51,13 +57,13 @@ class TestYourData:
         person = make_applicant(tournament=public_tournament, user=volunteer)
         # An earlier applicant was not asked, and can confirm the notice.
         page = _data(client, public_tournament)
-        assert not page.context["consent"]["asked"]
+        assert not _section(page)["consent"]["asked"]
         assert 'data-consent="not-asked"' in page.content.decode()
         _save(client, public_tournament, **TICK)
         person.refresh_from_db()
         assert person.privacy_notice.body == BUILT_IN_NOTICE
         page = _data(client, public_tournament)
-        assert page.context["form"].notice_confirmed_at == person.privacy_notice_at
+        assert _section(page)["form"].notice_confirmed_at == person.privacy_notice_at
         assert "data-notice-confirmed" in page.content.decode()
 
         # A changed notice is offered, and confirming it is recorded.
@@ -72,7 +78,7 @@ class TestYourData:
         assert "Original &lt;terms&gt;" in html
         assert f"#{first.pk}" in html
         assert "data-notice-changed" in html
-        assert page.context["consent"]["newer"]
+        assert _section(page)["consent"]["newer"]
         _save(client, public_tournament)  # saving without the tick confirms nothing
         person.refresh_from_db()
         assert person.privacy_notice == first
@@ -80,7 +86,7 @@ class TestYourData:
         person.refresh_from_db()
         assert person.privacy_notice.body == NEW_WORDS
         page = _data(client, public_tournament)
-        assert not page.context["consent"]["newer"]
+        assert not _section(page)["consent"]["newer"]
         assert "data-notice-changed" not in page.content.decode()
 
         # A notice changed while the page was open comes back with nothing saved.
@@ -93,7 +99,7 @@ class TestYourData:
         html = page.content.decode()
         assert "The privacy notice changed while you had this page open" in html
         assert "Changed again" in html
-        assert not page.context["form"]["retain_data"].value()  # withdrawn, as posted
+        assert not _section(page)["form"]["retain_data"].value()  # withdrawn, as posted
         assert "Nothing changed." not in html
         person.refresh_from_db()
         assert (person.privacy_notice_id, person.retain_data_at) == (None, since)
@@ -111,9 +117,9 @@ class TestYourData:
             other_events_at=None,
         )
         set_archived(public_tournament, True)
-        assert not _save(client, public_tournament).context["consent"]["asked"]
+        assert not _section(_save(client, public_tournament))["consent"]["asked"]
         set_archived(public_tournament, False)
-        assert _save(client, public_tournament).context["consent"]["asked"]
+        assert _section(_save(client, public_tournament))["consent"]["asked"]
         person.refresh_from_db()
         answered = person.answered_at
         _save(client, public_tournament)
@@ -123,7 +129,7 @@ class TestYourData:
         # An archived tournament takes a withdrawal and nothing new.
         _set(person, retain_data_at=since, privacy_notice=None, other_events_at=None)
         set_archived(public_tournament, True)
-        form = _data(client, public_tournament).context["form"]
+        form = _section(_data(client, public_tournament))["form"]
         assert "privacy_notice" not in form.fields
         assert form.fields["other_events"].disabled
         assert not form.fields["retain_data"].disabled
@@ -165,7 +171,7 @@ def test_a_rejected_applicant_of_a_private_tournament_can_withdraw_a_box(
         assert page.status_code == 200
         if not archived:
             assert [client.get(link).status_code for link in closed] == [404, 404, 404]
-            ask = client.get(_url("volunteer_ask", tournament))
+            ask = client.get(_url("volunteer_ask", tournament), follow=True)
             assert ask.status_code == 200
             for html in (page.content.decode(), ask.content.decode()):
                 assert not any(f'href="{link}"' in html for link in closed)
@@ -193,8 +199,6 @@ def test_the_staff_see_what_a_volunteer_answered(host_client, tournament):
 
 
 def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tournament):
-    assert _privacy_step(client, public_tournament)["action"][0] == "tournament:volunteer_form"
-
     public_tournament.timezone = "Asia/Tokyo"
     public_tournament.save(update_fields=["timezone"])
     person = confirmed(public_tournament, volunteer)
@@ -206,7 +210,7 @@ def test_the_privacy_step_follows_the_confirmation(client, volunteer, public_tou
 
     save_notice(public_tournament, NEW_WORDS, by=None)
     step = _privacy_step(client, public_tournament)
-    assert (step["state"], step["action"][0]) == ("todo", "tournament:volunteer_data")
+    assert (step["state"], step["action"][0]) == ("todo", _url("volunteer_data", public_tournament))
     assert "changed" in step["detail"]
     assert "17 Dec 2026" in step["detail"]
 

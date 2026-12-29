@@ -4,13 +4,14 @@ tournament copies a template on its Templates tab; editing one here never touche
 from django.contrib import messages
 from django.db.models import Count
 from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.shorturl import SiteAdminRequiredMixin
+from core.mixins import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
+from core.web.library_copy import LibraryDeleteView as _BaseLibraryDeleteView
 from documents.rubric import points_line
 from documents.scoring import payload_max_points
 from documents.tabs import SITE_BASE
@@ -58,12 +59,8 @@ class LibraryCopyRowView(LibraryCopyView):
     """ "Copy" on the site library: a new library template, opened in its editor."""
 
     edit_route = "interviews:library_edit"
-
-    def rows(self):
-        return _library()
-
-    def copy(self, row):
-        return copy_in_library(row)
+    rows_fn = staticmethod(_library)
+    copy_fn = staticmethod(copy_in_library)
 
 
 class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
@@ -85,12 +82,8 @@ class LibraryEditView(SiteAdminRequiredMixin, EditorMixin, TemplateView):
         return self.save(request)
 
 
-class LibraryDeleteView(SiteAdminRequiredMixin, View):
-    """Delete a library template. Tournament copies stay; they only lose "Update from
-    library"."""
+class LibraryDeleteView(_BaseLibraryDeleteView):
+    """Delete a library template. Tournament copies stay; they only lose "Update from library"."""
 
-    def post(self, request, *args, **kwargs):
-        template = get_object_or_404(_library(), pk=self.kwargs["pk"])
-        template.delete()
-        messages.success(request, f"Deleted {template.name}.")
-        return redirect("interviews:library")
+    rows_fn = staticmethod(_library)
+    list_route = "interviews:library"

@@ -54,15 +54,45 @@ def _take(row: RescueElementType, doc: dict, site: RescueElementType | None) -> 
     row.save()
 
 
-def copy_one(site: RescueElementType, stage) -> RescueElementType:
+def _preload_taken(stage):
+    existing = list(rows(stage))
+    taken_names: dict[str, set[str]] = {}
+    taken_ids: set[str] = set()
+    for r in existing:
+        taken_names.setdefault(r.group, set()).add(r.name.lower())
+        if r.document.get("id"):
+            taken_ids.add(r.document["id"])
+    return taken_names, taken_ids
+
+
+def copy_one(
+    site: RescueElementType,
+    stage,
+    *,
+    taken_names: dict[str, set[str]] | None = None,
+    taken_ids: set[str] | None = None,
+) -> RescueElementType:
     """``site``'s type as a new copy in ``stage`` (``source`` the library row). The name is made
     free in the group and the id in the league, when the stage already uses them."""
-    taken = rows(stage).filter(group=site.group).values_list("name", flat=True)
-    doc = {**site.document, "name": library.free_name(taken, site.name)}
-    if any(r.document.get("id") == doc["id"] for r in rows(stage)):
+    if taken_names is None:
+        taken = rows(stage).filter(group=site.group).values_list("name", flat=True)
+    else:
+        taken = taken_names.setdefault(site.group, set())
+    name = library.free_name(taken, site.name)
+    doc = {**site.document, "name": name}
+    id_taken = (
+        doc["id"] in taken_ids
+        if taken_ids is not None
+        else any(r.document.get("id") == doc["id"] for r in rows(stage))
+    )
+    if id_taken:
         doc["id"] = library.free_id(doc["id"], site.league, stage)
     copy = RescueElementType(stage=stage)
     _take(copy, doc, site)
+    if taken_names is not None:
+        taken_names.setdefault(site.group, set()).add(name.lower())
+    if taken_ids is not None:
+        taken_ids.add(doc["id"])
     return copy
 
 
@@ -129,8 +159,10 @@ def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bo
     link = RescueStageRules.objects.filter(stage=stage).first()
     # a stage with no rules row has nowhere to log the summary: its types log themselves
     with disable_auditlog() if link is not None else nullcontext():
-        for site in done.add:
-            copy_one(site, stage)
+        if done.add:
+            taken_names, taken_ids = _preload_taken(stage)
+            for site in done.add:
+                copy_one(site, stage, taken_names=taken_names, taken_ids=taken_ids)
         for copy in done.refresh:
             update_from_library(copy)
     text = f"{len(done.add)} added, {len(done.refresh)} updated" + (
@@ -155,10 +187,15 @@ def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bo
 
 
 def copy_group(stage, group: str) -> list[RescueElementType]:
-    """Copy every type of the library's ``group`` the stage has no copy of yet. Returns the new
-    copies (empty: it had them all, or the group is not in the library)."""
+    """Copy every type of the library's ``group`` the stage has no copy of yet."""
     with transaction.atomic():
-        return [copy_one(site, stage) for site in plan(stage, {group}).add]
+        to_add = plan(stage, {group}).add
+        if not to_add:
+            return []
+        taken_names, taken_ids = _preload_taken(stage)
+        return [
+            copy_one(site, stage, taken_names=taken_names, taken_ids=taken_ids) for site in to_add
+        ]
 
 
 def provision(stage) -> int:

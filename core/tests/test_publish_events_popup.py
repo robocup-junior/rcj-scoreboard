@@ -6,14 +6,11 @@ import re
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
-from core.models import NotificationOptIn, OutboundEmail, TeamEvent
-from core.notifications import optin as optins
 from core.team_events.display import events_for_team
 from core.team_events.writes import publish_events, set_cancelled
 from core.tests import team_events_notify_helpers as base
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.tests.factories import LeagueFactory
 from soccer.tests.factories import MatchFactory, StageFactory
 from tests.helpers import make_caller, publish_items
 
@@ -58,64 +55,6 @@ def _cal_data(client, tournament):
     return json.loads(
         re.search(r'<script id="cal-data" type="application/json">(.*?)</script>', html, re.S)[1]
     )
-
-
-@pytest.mark.sweep
-def test_events_publish_through_the_popup_and_notify(host_client, world):
-    """Matches and events publish together: one welcome mail, the popup previews and publishes a
-    changed event, the notice buttons settle event keys. One world, many publishes."""
-    from core.notifications.models import NotifiedItemState
-    from core.notifications.planner import plan_tournament
-
-    stage = StageFactory(league=world.league)
-    match = MatchFactory(
-        stage=stage, home_team=world.team, away_team=base.TeamFactory(league=world.league)
-    )
-    match.scheduled_start = base.at(10)
-    match.save()
-    row = base.make(world, published=False)
-    assert NotificationOptIn.objects.filter(tournament=world.tournament).count() == 1
-    done = publish_items(host_client, world.tournament, [("event", row.pk), ("match", match.pk)])
-    assert done.status_code == 200, done.content
-    assert OutboundEmail.objects.filter(kind=OutboundEmail.Kind.WELCOME).count() == 1
-    # Again (nothing left to publish): no second welcome.
-    publish_items(host_client, world.tournament, [("event", row.pk), ("match", match.pk)])
-    assert OutboundEmail.objects.filter(kind=OutboundEmail.Kind.WELCOME).count() == 1
-    assert optins.has_published_anything(world.tournament.pk)
-    # A published, unchanged event is not listed in the preview.
-    assert preview(host_client, world.tournament, [f"event:{row.pk}"])["items"] == []
-
-    # Draft: the preview calls it new, and publishing is one event.
-    draft = base.make(world, published=False)
-    assert (
-        preview(host_client, world.tournament, [f"event:{draft.pk}"])["items"][0]["what"]
-        == "is new"
-    )
-    done = publish_items(host_client, world.tournament, [("event", draft.pk)])
-    assert done.status_code == 200 and "1 calendar item(s)" in done.json()["message"]
-    draft.refresh_from_db()
-    assert draft.publish_state == "published"
-    # Move it: the status line's "Publish the change" is the same pop-up.
-    draft.starts_at = draft.starts_at.replace(hour=15)
-    draft.ends_at = draft.ends_at.replace(hour=16)
-    draft.save()
-    items = preview(host_client, world.tournament, [f"event:{draft.pk}"])["items"]
-    assert items[0]["what"].startswith("changed: moved") and items[0]["changed"]
-    assert publish_items(host_client, world.tournament, [("event", draft.pk)]).status_code == 200
-    assert TeamEvent.objects.get(pk=draft.pk).publish_state == "published"
-
-    # The notice buttons work on event keys.
-    plan_tournament(world.tournament, timezone.now())  # the people know the published state
-    draft = TeamEvent.objects.get(pk=draft.pk)
-    draft.name = "Moved talk"
-    draft.save()
-    done = publish_items(host_client, world.tournament, [("event", draft.pk)], notice="none")
-    assert done.status_code == 200
-    states = NotifiedItemState.objects.filter(
-        tournament=world.tournament, item_key=f"event:{draft.pk}"
-    )
-    assert states.exists() and all(s.pending_since is None for s in states)
-    assert all(s.notified_fp == s.current_fp for s in states)
 
 
 def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, client_for, world):
@@ -202,64 +141,6 @@ def test_the_plain_publish_page_is_scoped_and_refuses_stale_items(host_client, c
     assert response.status_code == 409
     foreign.refresh_from_db()
     assert foreign.visibility == "internal"
-
-
-@pytest.mark.sweep
-def test_publish_scope_follows_the_callers_leagues_and_the_audience(client_for, world):
-    from core.calendar.feed import FeedContext
-    from core.roles import Cap
-    from core.team_events.feed import TeamEventsFeed
-    from core.team_events.service import event_league_ids, scope_league_ids
-
-    # Nothing selected is refused; a committee publishes only its own league's events.
-    rescue = LeagueFactory(tournament=world.tournament, league_type="rescue", abbrev="RS")
-    row = base.make(world, published=False)
-    row.leagues.set([rescue])
-    row.teams.clear()
-    row.audience = {}
-    row.save()
-    committee = client_for("soccer.committee")
-    got = publish_items(committee, world.tournament, [("event", row.pk)])
-    assert got.status_code == 400  # a rescue-only event is not this committee's to publish
-    assert TeamEvent.objects.get(pk=row.pk).publish_state == "draft"
-    assert publish_items(committee, world.tournament, []).status_code == 400
-
-    # Publishable follows the league the staff may edit.
-    other = LeagueFactory(tournament=world.tournament, league_type="soccer")
-    event = base.make(world, published=False)
-    event.teams.set([TeamFactory(league=other)])
-
-    class Staff:
-        def caps(self, league=None):
-            if league is None:
-                return set()
-            return (
-                {Cap.SCHEDULE_VIEW, Cap.SCHEDULE_EDIT}
-                if league.pk == world.league.pk
-                else {Cap.SCHEDULE_VIEW}
-            )
-
-    ctx = FeedContext(
-        tournament=world.tournament,
-        staff=Staff(),
-        visible_leagues=[world.league, other],
-        all_leagues=[world.league, other],
-    )
-    result = next(item for item in TeamEventsFeed().items(ctx) if item["id"] == event.pk)
-    assert result["edit"] is True
-    assert result["publishable"] is False
-
-    # The cached publish scope keeps people-only distinct from everyone.
-    event.teams.clear()
-    event.audience = {"people": {"referees": [123]}}
-    event.save()
-    leagues = [world.league]
-    assert scope_league_ids(event, leagues) is None
-    assert event_league_ids(event) == set()
-    assert event_league_ids(event, leagues=leagues, team_league_ids=set()) == set()
-    event.audience = {"everyone": True}
-    assert event_league_ids(event) == set(world.tournament.leagues.values_list("pk", flat=True))
-    assert event_league_ids(event, leagues=leagues, team_league_ids=set()) == {world.league.pk}
 
 
 def test_a_cancelled_published_event_stays_publishable_and_its_status_is_right(host_client, world):

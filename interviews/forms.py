@@ -101,10 +101,9 @@ class TemplateForm(_SettingsForm):
 def audience_choices(sports) -> list[tuple[str, str]]:
     """ "Everyone" and the interview sports; only ``sports`` when given (a committee files under
     its own sports; everyone's templates are the hosts', as for document templates)."""
-    everyone = [("", "Everyone")] if sports is None else []
-    return everyone + [
-        (sport.value, sport.label) for sport in HUB_SPORTS if sports is None or sport in sports
-    ]
+    from core.web.sport_tabs import audience_choices as _audience_choices
+
+    return _audience_choices(sports, allowed=HUB_SPORTS)
 
 
 class AssignForm(forms.Form):

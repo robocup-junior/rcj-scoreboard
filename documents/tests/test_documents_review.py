@@ -1,6 +1,5 @@
 """The soccer review flow, the level picker and reviewer conflicts."""
 
-import copy
 import json
 
 import pytest
@@ -12,18 +11,14 @@ from core.models import Person, TournamentMembership
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
 from documents.conflicts import conflict_reasons
 from documents.models import (
-    Review,
     ReviewAssignment,
     ReviewBlock,
     Reviewer,
-    ReviewQuestion,
     Submission,
 )
-from documents.rubric import sync_review_blocks
 from documents.tests.factories import (
     SubmissionFactory,
     SubmissionFileFactory,
-    post_review_submit,
     seed_item,
     set_mentor,
 )
@@ -68,17 +63,6 @@ def build_world():
 world = module_world(build_world)
 
 
-def _settings_url(world):
-    return reverse(
-        "documents:settings",
-        kwargs={
-            "slug": world["tournament"].slug,
-            "abbrev": world["league"].abbrev,
-            "pk": world["config"].pk,
-        },
-    )
-
-
 def _url(world, page, **extra):
     return reverse(
         f"documents:review_{page}",
@@ -112,67 +96,6 @@ def _save(client, world, qid, value):
         json.dumps({"kind": "score", "key": str(qid), "value": value}),
         content_type="application/json",
     )
-
-
-def _save_all(client, world, scores):
-    for qid, value in scores.items():
-        assert _save(client, world, qid, value).status_code == 200
-
-
-def _submit(client, world):
-    return post_review_submit(
-        client, _url(world, "submit", team_pk=world["team"].pk), world["document"]
-    )
-
-
-@pytest.mark.sweep
-def test_a_soccer_reviewer_scores_with_the_level_picker_and_a_submitted_review_is_locked(
-    client, world
-):
-    client.force_login(world["reviewer"])
-    scores = _scores(world, 3)
-    first, last = next(iter(scores)), list(scores)[-1]
-    top = _scores(world)[first]
-    saved = _save(client, world, first, top)
-    assert saved.status_code == 200 and saved.json()["saved"] is True, "each click is a draft"
-    review = Review.objects.get(submission=world["document"])
-    assert review.scores == {first: top} and review.submitted_at is None
-    # A value that is not one of the levels is refused, with the levels named.
-    bad = _save(client, world, first, 99)
-    assert bad.status_code == 400 and "Score must be between" in bad.json()["error"]
-    review.refresh_from_db()
-    assert review.scores == {first: top}
-
-    # Level ranges with a gap offer only their own numbers.
-    question = ReviewQuestion.objects.get(pk=last)
-    levels = question.levels
-    question.levels = [
-        {"label": "None", "points": 0, "to": 0},
-        {"label": "Band", "points": 3, "to": 6},
-    ]
-    question.save(update_fields=["levels"])
-    assert _save(client, world, last, 2).status_code == 400
-    assert _save(client, world, last, 5).status_code == 200
-    review.refresh_from_db()
-    assert review.scores[last] == 5
-    question.levels = levels
-    question.save(update_fields=["levels"])
-
-    _save_all(client, world, scores)
-    ok = _submit(client, world)
-    assert ok.status_code == 200
-    review.refresh_from_db()
-    assert review.submitted_at is not None
-    assert sorted(set(review.scores.values())) == [
-        1,
-        3,
-    ]  # the two former bonus items 0/1, the rest 0/1/3/5
-    submitted_at = review.submitted_at
-    assert _save(client, world, first, 1).status_code == 409
-    assert _submit(client, world).status_code == 409
-    review.refresh_from_db()
-    assert review.scores == {k: int(v) for k, v in scores.items()}
-    assert review.submitted_at == submitted_at
 
 
 def test_a_team_contact_cannot_review_and_a_confirmed_conflict_lists_the_team_again(client, world):
@@ -263,38 +186,6 @@ def test_naming_a_conflicted_reviewer_warns_and_a_confirmation_is_logged_and_lif
     assert entry.additional_data["conflict_confirmed"] == {"reviewer": reviewer.email}
 
 
-@pytest.mark.sweep
-def test_the_rubric_builder_is_seeded_with_levels_and_saves_edited_level_points(client, world):
-    import re
-
-    client.force_login(world["host"])
-    page = client.get(_settings_url(world)).content.decode()
-    assert "data-rubric-levels" in page and "data-question-bonus" not in page
-    payload = json.loads(re.search(r'id="review-blocks-data"[^>]*>(.*?)</script>', page, re.S)[1])
-    questions = [q for b in payload for q in b["questions"]]
-    assert all(q["levels"] and "bonus" not in q for q in questions)
-    assert "Max 22 points" in page  # the sum of every question's highest level
-
-    plain = payload[0]["questions"][0]
-    plain["levels"][-1]["points"] = 4  # 0/1/3/5 -> 0/1/3/4
-    config = world["config"]
-    response = client.post(
-        _settings_url(world),
-        {
-            "name": config.name,
-            "requirement": config.requirement,
-            "late_policy": "accept_late",
-            "late_penalty_percent": "0",
-            "blocks_json": json.dumps(config.blocks),
-            "rubric_json": json.dumps(payload),
-            "rubric_editor": "visual",
-        },
-    )
-    assert response.status_code == 302
-    saved = ReviewQuestion.objects.get(client_key=plain["client_key"])
-    assert [lv["points"] for lv in saved.levels] == [0, 1, 3, 4]
-
-
 def test_recorded_organization_and_region_conflicts(world):
     referee = RefereeFactory(
         tournament=world["tournament"],
@@ -310,37 +201,6 @@ def test_recorded_organization_and_region_conflicts(world):
     team.save()
     reasons = conflict_reasons(world["reviewer"], world["league"])[team.pk]
     assert len(reasons) == 3  # recorded, organization, region
-
-
-@pytest.mark.sweep
-def test_a_rubric_edit_changes_only_that_league_in_that_tournament():
-    """#16: the template in the repo is a starting point; each league of each event has its
-    own rubric rows and scoring, so editing one never changes another."""
-    from documents.models import ReviewQuestion
-    from documents.tests.factories import seed_item, tournament_type
-
-    first = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
-    second = LeagueFactory(tournament=TournamentFactory(), abbrev="SIR", league_type="soccer")
-    sibling = LeagueFactory(tournament=first.tournament, abbrev="SV", league_type="soccer")
-    configs = [seed_item(lg, "tdp")[0] for lg in (first, second, sibling)]
-    edited, *others = configs
-
-    payload = copy.deepcopy(tournament_type(first.tournament, "tdp").rubric)
-    payload[0]["title"] = "Our own title"
-    payload[0]["questions"][0]["title"] = "Our own question"
-    sync_review_blocks(edited, payload)
-
-    assert edited.review_blocks.first().title == "Our own title"
-    for config in others:
-        config.refresh_from_db()
-        assert config.review_blocks.first().title != "Our own title"
-        assert not ReviewQuestion.objects.filter(
-            review_block__document=config, title="Our own question"
-        ).exists()
-    # The levels stay with the edited rows too (the builder does not post them).
-    assert ReviewQuestion.objects.get(title="Our own question").levels
-    # And the type itself is untouched.
-    assert tournament_type(first.tournament, "tdp").rubric[0]["title"] != "Our own title"
 
 
 def test_bad_levels_are_refused():

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load i18n %}
+{# The volunteer form inside the frame of applications_form.html. There is no <form> around it, and the frame's sandbox blocks sending and links to other pages. #}
+
+{% block title %}{{ join_tournament.name }}{% endblock %}
+{% block app_class %} nosidebar form-preview{% endblock %}
+{% block sidebar %}{% endblock %}
+
+{% block content %}
+{# Links would open a new tab, which the frame's sandbox does not allow: a click does nothing. #}
+<base target="_blank">
+<div class="page">
+  {% include "people/_introduction.html" %}
+  <div id="registration-form">
+    {% translate "Send request" as submit_label %}
+    {% include "people/_application_cards.html" with cancel_url="#registration-form" %}
+  </div>
+</div>
+{% endblock %}

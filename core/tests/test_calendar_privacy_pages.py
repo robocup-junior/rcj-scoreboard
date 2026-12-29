@@ -21,7 +21,8 @@ from soccer.tests.factories import RefereeFactory
 
 pytestmark = pytest.mark.django_db
 
-STAFF = ("Ida", "Asker", "Rita", "Refson", "Jude", "Judgeson")
+# Long enough not to turn up by chance in a page's random CSRF token, as "Ida" did.
+STAFF = ("Idalina", "Asker", "Rita", "Refson", "Jude", "Judgeson")
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +38,7 @@ def seated(host_client, tournament):
     tournament.save()
     league = LeagueFactory(tournament=tournament, abbrev="SOC")
     team = TeamFactory(league=league, name="Wolves")
-    ida = _volunteer(tournament, "Ida", "Asker", "Interviewer")
+    ida = _volunteer(tournament, "Idalina", "Asker", "Interviewer")
     rita = RefereeFactory(
         tournament=tournament,
         person__first_name="Rita",
@@ -79,9 +80,10 @@ def test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed(seated):
         team = getattr(seated, which)
         client, _user = contact_client(team, email=f"{which}@example.test")
         base = {"slug": seated.t.slug, "team_pk": team.pk}
-        calendar = client.get(reverse("portal:calendar_data", kwargs=base))
+        calendar = client.get(reverse("portal:calendar_data", kwargs=base), {"view": "list"})
         assert calendar.status_code == 200
         data = calendar.json()
+        assert "Talk" in data["list_html"], which
         assert [e["name"] for e in data["events"]] == ["Talk"], which
         runs = [m["home"] for m in data["matches"] if m["kind"] == "run"]
         assert runs == (["Rescuers"] if which == "rescuers" else []), which
@@ -92,9 +94,11 @@ def test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed(seated):
 
     # The public calendar shows the item and run, and a run only once its stage is published.
     url = reverse("tournament:public_calendar", kwargs={"slug": seated.t.slug})
-    response = Client().get(url)
+    assert "list_html" not in Client().get(url).json()  # the grid is shown: no list
+    response = Client().get(url, {"view": "list"})
     assert response.status_code == 200
     data = response.json()
+    assert "Talk" in data["list_html"]
     assert [e["name"] for e in data["events"]] == ["Talk"]
     assert [m["home"] for m in data["matches"]] == ["Rescuers"]
     assert all(e["people"] == [] for e in data["events"] + data["matches"])

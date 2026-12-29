@@ -1,0 +1,11 @@
+{# When a volunteer arrives and leaves, each with its "I don't know yet" (core.forms.travel). Needs form. The page loads js/travel_times.js. #}
+<div class="row g-3" data-travel-times>
+  <div class="col-sm-6">
+    {% include "tournament/_form_field.html" with field=form.arrival_at %}
+    {% include "people/_check.html" with field=form.arrival_unknown %}
+  </div>
+  <div class="col-sm-6">
+    {% include "tournament/_form_field.html" with field=form.departure_at %}
+    {% include "people/_check.html" with field=form.departure_unknown %}
+  </div>
+</div>

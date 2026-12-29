@@ -21,15 +21,14 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.activity.audit import created_changes, log_bulk
-from core.archive_views import TournamentLockedPostMixin
-from core.calendar.availability import diff, paint
+from core.calendar.availability import apply_day_windows, paint
 from core.calendar.component import app_page_context
 from core.calendar.filters import parse
 from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.page import build_calendar_data, team_view
 from core.concurrency import token_matches
 from core.forms.calendar import RESTORE, CalendarPaintForm
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import Field, UserPreference
 from core.people.role_shortfalls import RoleShortfalls
 from core.referees import calendar as rc
@@ -341,7 +340,7 @@ class _PaintWriter(View):
                 end=data["end"],
                 mode=data["mode"],
             )
-            self._write_day(field, day, day_rows, new, FieldAvailability)
+            apply_day_windows(field, day, day_rows, new, model=FieldAvailability)
 
     def _restore(self, fields, snapshot):
         from soccer.models import FieldAvailability, FieldHoursDay
@@ -351,23 +350,12 @@ class _PaintWriter(View):
             for day, spans in snapshot.get(str(field.pk), {}).items():
                 day_rows = [row for row in rows if row.date == day]
                 if spans is None:  # the day followed the default before: it does again
-                    self._write_day(field, day, day_rows, [], FieldAvailability)
+                    apply_day_windows(field, day, day_rows, [], model=FieldAvailability)
                     for mark in FieldHoursDay.objects.filter(field=field, date=day):
                         mark.delete()
                     continue
                 FieldHoursDay.objects.get_or_create(field=field, date=day)
-                self._write_day(field, day, day_rows, list(spans), FieldAvailability)
-
-    @staticmethod
-    def _write_day(field, day, day_rows, new, model):
-        change = diff(day_rows, new)
-        for row, (starts_at, ends_at) in change.update:
-            row.starts_at, row.ends_at = starts_at, ends_at
-            row.save()
-        for starts_at, ends_at in change.create:
-            model(field=field, date=day, starts_at=starts_at, ends_at=ends_at).save()
-        for row in change.delete:
-            row.delete()
+                apply_day_windows(field, day, day_rows, list(spans), model=FieldAvailability)
 
     def _message(self, fields, data) -> str:
         """ "Table 3, Table 4: closed 12:00-13:00 on Sat" (the undo toast's text)."""

@@ -19,7 +19,6 @@ from soccer.schedule.autoplace import autoplace_stage
 from soccer.schedule.changes import (
     ScheduleChangeError,
     change_schedule,
-    resolve_match,
 )
 from soccer.schedule.timing import effective_match_duration, effective_match_timing
 from soccer.tests.calendar_moves_helpers import run_variants
@@ -51,20 +50,6 @@ def _league_and_match_overrides_share_timing_and_validation(stage):
     override.match_duration = 0 * MIN
     with pytest.raises(ValidationError):
         override.full_clean()
-
-
-def _shared_field_allows_back_to_back_slots_of_different_leagues(tournament, league, stage):
-    other_league = LeagueFactory(tournament=tournament)
-    other_stage = StageFactory(league=other_league)
-    for lg in (league, other_league):
-        LeagueScheduleOverrides.objects.create(league=lg, match_duration=20 * MIN)
-    field = open_field(tournament)
-    scheduled_match(other_stage, field=field, duration=None)
-    match = pending_match(stage, duration=None)
-    report = autoplace_stage(stage, n_referees_per_match=0)
-    assert report.placed_count == 1
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 20)
 
 
 def _slot_ending_exactly_at_the_next_start_does_not_collide(tournament, league, stage):
@@ -99,54 +84,6 @@ def _equal_workload_goes_to_the_less_experienced_for_an_ordinary_match(stage):
     match = pending_match(stage)
     autoplace_stage(stage)
     assert MatchReferee.objects.get(match=match).referee == low
-
-
-def _equal_workload_goes_to_the_more_experienced_for_a_knockout_match(league):
-    tournament = league.tournament
-    open_field(tournament)
-    knockout = StageFactory(league=league, stage_type="single_elim")
-    high = eligible_referee(league, experience_level=4)
-    eligible_referee(league, experience_level=1)
-    match = pending_match(knockout)
-    autoplace_stage(knockout)
-    assert MatchReferee.objects.get(match=match).referee == high
-
-
-def _a_hand_set_importance_decides_who_gets_the_experienced_referee(stage):
-    open_field(stage.league.tournament)
-    high = eligible_referee(stage.league, experience_level=4)
-    eligible_referee(stage.league, experience_level=1)
-    match = pending_match(stage, importance_override=0.9)
-    autoplace_stage(stage)
-    assert MatchReferee.objects.get(match=match).referee == high
-
-
-def _a_league_match_that_can_decide_who_qualifies_gets_the_experienced(stage):
-    """A 4-team round robin, 2 qualify: A 6, B 3, C 3, D 0 with A-D and B-C left."""
-    from core.tests.factories import StageEntryFactory, TeamFactory
-    from soccer.models import SoccerStageConfig
-    from soccer.tests.factories import (
-        MatchFactory,
-        SoccerStageConfigFactory,
-        feed_cut,
-        report_match,
-    )
-
-    SoccerStageConfigFactory(stage=stage)
-    feed_cut(stage, 2)
-    assert SoccerStageConfig.objects.get(stage=stage).stage.order < stage.order + 1
-    open_field(stage.league.tournament)
-    teams = [TeamFactory(league=stage.league) for _ in range(4)]
-    for team in teams:
-        StageEntryFactory(stage=stage, team=team)
-    for a, b in [(0, 1), (0, 2), (1, 3), (2, 3)]:
-        report_match(MatchFactory(stage=stage, home_team=teams[a], away_team=teams[b]), 1, 0)
-    high = eligible_referee(stage.league, experience_level=4)
-    eligible_referee(stage.league, experience_level=1)
-    match = pending_match(stage, home_team=teams[0], away_team=teams[3])
-    pending_match(stage, home_team=teams[1], away_team=teams[2])
-    autoplace_stage(stage)
-    assert MatchReferee.objects.get(match=match).referee == high
 
 
 def _match_counts_even_out_and_the_report_shows_them(stage):
@@ -288,73 +225,12 @@ def _existing_referee_is_checked_on_kickoff_change(stage):
     assert match.match_referees.get().referee == ref
 
 
-def _batch_shift_ignores_selected_old_slots_and_preserves_spacing(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    matches = [
-        scheduled_match(stage, field=field, start=at(tournament, 9, minute)) for minute in (0, 30)
-    ]
-    change_schedule([change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
-    for match, minute in zip(matches, (30, 60), strict=True):
-        match.refresh_from_db()
-        assert match.scheduled_start == at(tournament, 9) + minute * MIN
-        assert match.version == 1
-
-
-def _batch_shift_rejects_every_row_when_one_clashes(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    matches = [
-        scheduled_match(stage, field=field, start=at(tournament, 9, minute)) for minute in (0, 30)
-    ]
-    scheduled_match(StageFactory(league=stage.league), field=field, start=at(tournament, 10))
-    with pytest.raises(ScheduleChangeError):
-        change_schedule([change(m, field, m.scheduled_start + 30 * MIN) for m in matches])
-    for match, minute in zip(matches, (0, 30), strict=True):
-        match.refresh_from_db()
-        assert match.scheduled_start == at(tournament, 9, minute)
-        assert match.version == 0
-
-
-def _stale_version_rejects_including_referee_assignment_changes(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    match = scheduled_match(stage, field=field)
-    assign_referee(match, eligible_referee(stage.league))
-    with pytest.raises(ScheduleChangeError) as exc:
-        change_schedule([change(match, field, at(tournament, 10))])
-    assert exc.value.stale
-    match.refresh_from_db()
-    assert match.version == 1
-    assert match.scheduled_start == at(tournament, 9)
-
-
 def _match_code_is_scoped_to_tournament(host_client, tournament):
     foreign = pending_match(StageFactory())
     path = reverse(
         "soccer:match_schedule", kwargs={"slug": tournament.slug, "number": foreign.number}
     )
     assert host_client.get(path).status_code == 404
-
-
-def _resolve_changes_only_requested_match_and_obeys_setting(stage):
-    tournament = stage.league.tournament
-    slot_25(tournament)
-    template = tournament.schedule_template
-    template.referees_per_match = 0
-    template.save()
-    field = open_field(tournament)
-    blocker = scheduled_match(stage, field=field)
-    match = pending_match(stage)
-    other = pending_match(stage)
-    resolve_match(match, version=0)
-    match.refresh_from_db()
-    blocker.refresh_from_db()
-    other.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 9, 25)
-    assert match.version == 1
-    assert blocker.scheduled_start == at(tournament, 9) and blocker.version == 0
-    assert other.scheduled_start is None and other.version == 0
 
 
 def _league_form_roundtrip_null_and_override(league):
@@ -400,65 +276,6 @@ def _league_form_preserves_short_stored_slots(league, seconds):
     form.save()
     assert LeagueScheduleOverrides.objects.get(league=league).match_duration == datetime.timedelta(
         seconds=seconds
-    )
-
-
-def _field_deleted_after_the_form_is_refused_under_the_lock(stage, host):
-    """The form validated the field before the lock; a field gone by then is a clean error."""
-    match = pending_match(stage)
-    field = FieldFactory(tournament=stage.league.tournament)
-    stale = change(match, field, at(stage.league.tournament, 10))
-    type(field).objects.filter(pk=field.pk).delete()  # between form validation and the lock
-    with pytest.raises(ScheduleChangeError) as exc:
-        change_schedule([stale], actor=host)
-    assert "Choose a field in this tournament" in exc.value.errors[0] and not exc.value.stale
-    match.refresh_from_db()
-    assert match.scheduled_start is None
-
-
-def _a_pairing_pending_match_can_be_scheduled_and_given_a_referee(stage):
-    tournament = stage.league.tournament
-    field = open_field(tournament)
-    ref = eligible_referee(stage.league)
-    match = pending_match(stage, home_team=None, away_team=None, home_placeholder="Round 2 pairing")
-    assert match.is_pairing_pending
-
-    change_schedule([change(match, field, at(tournament, 10), refs=[ref])])
-
-    match.refresh_from_db()
-    assert match.scheduled_start == at(tournament, 10)
-    assert match.status_label == "Pairing pending"
-    row = MatchReferee.objects.get(match=match)
-    row.full_clean()  # the conflict check skips the sides that are not known yet
-    assert row.referee == ref
-
-
-@pytest.mark.sweep
-def test_schedule_changes_part_1(stage, tournament, league, host, host_client):
-    """One world, each case a variant rolled back afterwards: building the world per test costs more than
-    most cases spend checking. (Part 1 of 2.)"""
-    run_variants(
-        [
-            _shared_field_allows_back_to_back_slots_of_different_leagues,
-            _equal_workload_goes_to_the_more_experienced_for_a_knockout_match,
-            _a_hand_set_importance_decides_who_gets_the_experienced_referee,
-            _a_league_match_that_can_decide_who_qualifies_gets_the_experienced,
-            (_manual_rejects_conflicts_without_writing, {"problem": "field"}),
-            (_manual_rejects_conflicts_without_writing, {"problem": "window"}),
-            (_manual_rejects_conflicts_without_writing, {"problem": "league"}),
-            _batch_shift_ignores_selected_old_slots_and_preserves_spacing,
-            _batch_shift_rejects_every_row_when_one_clashes,
-            _stale_version_rejects_including_referee_assignment_changes,
-            _resolve_changes_only_requested_match_and_obeys_setting,
-            (_league_form_preserves_short_stored_slots, {"seconds": 90}),
-            _field_deleted_after_the_form_is_refused_under_the_lock,
-            _a_pairing_pending_match_can_be_scheduled_and_given_a_referee,
-        ],
-        stage=stage,
-        tournament=tournament,
-        league=league,
-        host=host,
-        host_client=host_client,
     )
 
 

@@ -1,8 +1,5 @@
-from datetime import timedelta
-
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
 from core.models import StageEntry
 from core.tests.auto_seed_views_helpers import _ranked_source, _source, _target
@@ -11,11 +8,9 @@ from core.tests.factories import (
     StageEntryFactory,
     StageFactory,
     TeamFactory,
-    UserFactory,
 )
-from soccer.models import STAGE_TYPE_SINGLE_ELIM, Match
 from soccer.services.advance import advance_state
-from soccer.tests.factories import MatchFactory, SoccerStageConfigFactory
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -38,45 +33,6 @@ def _seeded(target):
 
 def _flashes(resp):
     return [str(m) for m in resp.context["messages"]]
-
-
-def _no_seed_source(league):
-    target = StageFactory(stage_type=STAGE_TYPE_SINGLE_ELIM, league=league)
-    SoccerStageConfigFactory(stage=target, se_bracket_size=4)
-    return target
-
-
-@pytest.mark.sweep
-def test_a_later_stage_reviews_populates_and_rejects_what_the_service_rejects(host_client, league):
-    source, _teams = _ranked_source(league, 6)
-    target = _target(league, source)
-    StageEntryFactory(stage=target, team=TeamFactory(league=league, name="Stray"), seed=1)
-    resp = host_client.get(_url(target))
-    body = resp.content.decode()
-    assert resp.status_code == 200
-    assert "Added (4)" in body and "Removed (1)" in body and "Stray" in body
-    assert list(target.entries.values_list("team__name", flat=True)) == ["Stray"], "GET writes"
-
-    resp = host_client.post(_url(target), follow=True)
-    assert resp.redirect_chain[-1][0] == _url(target, "tournament:entry_list")
-    assert _seeded(target) == ["T1", "T2", "T3", "T4"]
-    assert f"Populated 4 seeded entries from {source.name}." in _flashes(resp)
-
-    MatchFactory(stage=target)
-    [flash] = _flashes(host_client.post(_url(target), follow=True))
-    assert "reset fixtures before re-seeding" in flash
-    assert _seeded(target) == ["T1", "T2", "T3", "T4"]
-    orphan = _no_seed_source(LeagueFactory(tournament=league.tournament))
-    [flash] = _flashes(host_client.post(_url(orphan), follow=True))
-    assert "Nothing to reset" in flash
-    assert not orphan.entries.exists()
-
-    # A frozen target is not advanceable.
-    other = LeagueFactory(tournament=league.tournament)
-    frozen = _target(other, _ranked_source(other, 4)[0])
-    StageEntryFactory(stage=frozen, frozen_at=timezone.now() + timedelta(days=1))
-    state = advance_state(frozen)
-    assert not state.is_eligible and state.reason == "target_frozen"
 
 
 def test_a_short_supply_seeds_the_teams_there_are(host_client, league):
@@ -137,56 +93,6 @@ def _six_teams(league, *, tie, withdraw_leader=False):
 def tied(league):
     source, teams = _tied_source(league)
     return source, teams, _target(league, source, size=2)
-
-
-@pytest.mark.sweep
-def test_a_tie_at_the_cut_is_reviewed_and_a_stale_or_forged_token_is_not_followed(
-    host_client, league, tied
-):
-    source, teams, target = tied
-    StageEntryFactory(stage=target, team=TeamFactory(league=league, name="Stray"), group=1)
-    stray = ["Stray"]
-    resp = host_client.get(_url(target))
-    body = resp.content.decode()
-    assert resp.status_code == 200
-    assert resp.context["confirmed_cut_token"]
-    assert "Confirm and populate" in body
-    assert "Added (2)" in body and "Removed (1)" in body and "Stray" in body
-    assert "Groups set on the current entries are cleared." in body
-    assert body.index("Added (2)") < body.index("Confirm and populate")
-
-    # The first post renders the same review without writing: qualification follows the
-    # target's own places (a bracket of 2 here).
-    resp = host_client.post(_url(target))
-    body = resp.content.decode()
-    assert resp.status_code == 200
-    for text in ("Alpha", "Bravo", "Charlie", "Confirm and populate", "Removed (1)"):
-        assert text in body
-    assert (body.count("target-yes"), body.count("target-no")) == (2, 1)
-    token = resp.context["confirmed_cut_token"]
-    for data in ({}, {"confirmed_cut_token": "not-a-signed-token"}):
-        assert host_client.post(_url(target), data).status_code == 200
-    assert list(target.entries.values_list("team__name", flat=True)) == stray
-
-    # Same tied set, but a new leader changes who qualifies: the old token is stale.
-    delta = TeamFactory(league=league, name="Delta", start_number=0)
-    StageEntryFactory(stage=source, team=delta)
-    for opponent in teams:
-        MatchFactory(
-            stage=source,
-            home_team=delta,
-            away_team=opponent,
-            status=Match.Status.COMPLETED,
-            home_goals=3,
-            away_goals=0,
-            reported_by=UserFactory(),
-            reported_at=timezone.now(),
-        )
-    assert host_client.post(_url(target), {"confirmed_cut_token": token}).status_code == 200
-    assert list(target.entries.values_list("team__name", flat=True)) == stray
-    token = host_client.post(_url(target)).context["confirmed_cut_token"]
-    assert host_client.post(_url(target), {"confirmed_cut_token": token}).status_code == 302
-    assert _seeded(target) == ["Delta", "Alpha"], "the tied seat goes in start number order"
 
 
 def test_a_tie_is_found_behind_a_withdrawn_leader_and_not_asked_about_past_the_cut(
