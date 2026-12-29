@@ -586,10 +586,65 @@ def test_a_copy_brought_from_another_stage_counts_as_this_stages_type_of_that_id
     gate = own_type(stage)
     foreign = {**embed.embedded(gate), "source": "stage:999999"}  # as Save As leaves it
     map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[foreign]))
+    maze = RescueElementType(stage=stage, league="maze")  # left over: no type of this Line stage
+    maze.set_document(validate_type({**gate.document, "league": "maze"}))
+    maze.save()
     changed(gate, colour="#000000")
     assert embed.update_stage_maps(stage, [gate]) == 1
     now = type_of(stored(map_))
     assert (now["colour"], now["source"]) == ("#000000", embed.ref(gate))
+    # so re-scoring, once runs are judged, offers this stage's later changes
+    RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SCORED)
+    changed(gate, effects={"ends_stretch": True})
+    assert [c["source"] for c in embed.map_diff(map_)] == [embed.ref(gate)]
+
+
+def test_a_source_that_names_a_type_of_another_id_is_no_source():
+    """A file from another installation may carry any id."""
+    stage = _run_stage()
+    blue = own_type(stage, id="blue", name="Blue")
+    gate = {**embed.embedded(blue), "id": "gate", "name": "Gate"}
+    map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[gate]))
+    changed(blue, colour="#000000")
+    assert embed.update_stage_maps(stage, [blue]) == 0
+    assert type_of(stored(map_))["name"] == "Gate"
+
+
+def test_only_a_type_the_stage_still_has_is_left_out_of_the_builder_pages_token():
+    stage = _run_stage()
+    gate = own_type(stage)
+    doc = line_doc(["h* h"], extra_types=[embed.embedded(gate)])
+    assert type_of(embed.without_untouched_types(doc, stage)) == {"id": "gate"}
+    gate.delete()  # nothing would bring an old page's copy up to date now
+    assert type_of(embed.without_untouched_types(doc, stage)) == type_of(doc)
+
+
+@pytest.mark.parametrize(
+    ("change", "stays_ready"),
+    [({"colour": "#000000", "name": "Arch"}, True), ({"effects": {"ends_stretch": True}}, False)],
+)
+def test_a_placed_type_that_changes_in_more_than_looks_makes_the_map_a_draft(change, stays_ready):
+    stage = _run_stage()
+    gate = own_type(stage)
+    doc = line_doc(["h* h"], {(0, 0): {"gate": True}}, extra_types=[embed.embedded(gate)])
+    map_ = RescueMapFactory(stage=stage, definition=doc, is_finished=True)
+    changed(gate, **change)
+    assert embed.update_stage_maps(stage, [gate]) == 1
+    map_.refresh_from_db()
+    assert map_.is_finished is stays_ready
+
+
+def test_save_as_into_another_stage_takes_that_stages_type(client):
+    stage = _run_stage()
+    other = _run_stage(stage.league.tournament, league=stage.league)
+    host_client(client, stage.league.tournament)
+    doc = line_doc(["h* h"], extra_types=[embed.embedded(own_type(stage))])
+    map_ = RescueMapFactory(stage=stage, definition=doc)
+    theirs = own_type(other, colour="#000000")
+    url = stage_url("rescue:stage_map_save_as", stage, map_pk=map_.pk)
+    assert client.post(url, {"name": "Copy", "target_stage": other.pk}).status_code == 302
+    now = type_of(stored(other.rescue_maps.get(name="Copy")))
+    assert (now["colour"], now["source"]) == ("#000000", embed.ref(theirs))
 
 
 @pytest.mark.parametrize(
