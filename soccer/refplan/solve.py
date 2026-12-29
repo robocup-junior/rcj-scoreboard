@@ -15,8 +15,8 @@ from soccer.refplan.snapshot import Snapshot, build_snapshot
 ADVISORY_NAMESPACE = 382
 
 
-#: Most matches one run takes. A solve has to fit in a request (gunicorn kills a worker after
-#: 30 s), so a bigger scope is refused until the #184 background worker can run it.
+#: Most matches one run takes. A solve has to fit in a request (see timeout in gunicorn.conf.py),
+#: so a bigger scope is refused until the #184 background worker can run it.
 MAX_SCOPE_MATCHES = 200
 
 

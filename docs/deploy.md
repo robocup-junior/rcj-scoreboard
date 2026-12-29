@@ -153,7 +153,7 @@ House style matches `rcj-slot-manager`.
      Leave nginx request buffering on (the default,
      `proxy_request_buffering on`): the proxy receives the whole upload
      before forwarding it, so a slow 500 MB upload does not hold one of
-     the sync gunicorn workers (`--timeout 120`) for its full duration.
+     the sync gunicorn workers (120 s timeout) for its full duration.
 5. **Create the first site admin.** No account is granted admin rights
    automatically. Once the stack is up, open a console on the `web`
    container (Portainer → *Containers* → `web` → *Console*) and run
@@ -175,7 +175,9 @@ House style matches `rcj-slot-manager`.
   otherwise); `db` has a `pg_isready` healthcheck and `web` waits for
   it to be healthy.
 - The `scheduler` container (same image, `scripts/run-scheduler.sh`) is recreated with
-  `web`. Until `web` has migrated, its commands fail and the next round tries again. Its
+  `web`. It runs `manage.py check` once: if that fails, the container stops with the error in
+  its log and Docker restarts it. Its commands and its healthcheck then pass `--skip-checks`.
+  Until `web` has migrated, the commands fail and the next round tries again. The
   healthcheck is `send_due_notifications --check` (see Operational notes, Notifications).
 
 Some of the release notes below say a change lives in core `0001_initial` until the first production deploy.
@@ -752,7 +754,8 @@ only to `/metrics/`. Invalid credentials return HTTP 401. Leave the variable
 empty to allow only staff sessions. To revoke a token, clear or replace the
 variable and redeploy.
 
-Gunicorn loads `gunicorn.conf.py` from the project root. Each master creates
+Gunicorn loads `gunicorn.conf.py` from the project root. It holds every Gunicorn option (port,
+workers, the 120 s timeout), for `scripts/start-web.sh` and the image's own command. Each master creates
 a fresh temporary directory for its workers' metrics. A scrape combines all
 workers in that container. Scrape each replica separately. Restarting the
 master resets the counters.
@@ -776,7 +779,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   compiler. `REFEREE_SOLVER_ENABLED=0` hides the planner; it also hides itself, with
   the reason, if the library fails to import. A run plans one day or one stage (at most
   200 matches) and is capped by the plan setting's time limit, model build included, so it
-  ends well inside gunicorn's 30 s worker timeout. Under load the same input can return a
+  ends well inside gunicorn's 120 s worker timeout. Under load the same input can return a
   different, equally good plan, because the search stops on the clock. Whole-event planning
   waits for the background worker (#184).
 - **Uploaded files** (robot photos, Cabinet, document

@@ -20,7 +20,6 @@ from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
     _batch_deadlines,
     _MailScopeMixin,
-    _open_connection,
     _report_compose_result,
     _template_pool,
     send_outbound_email,
@@ -682,7 +681,6 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             *((email, None) for email in dict.fromkeys(found["other_emails"])),
         ]
         connection = get_connection()
-        _open_connection(connection)
         try:
             reviews = open_reviews(mailing.recipient_rule, self.tournament)
             deadlines = _batch_deadlines(found["recipients"].values(), self.tournament, texts)
