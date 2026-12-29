@@ -43,7 +43,14 @@ _SCORE_EVENTS = frozenset({"goal", "goal_removed", "takeover"})
 DOUBLE_GOAL_WINDOW = datetime.timedelta(seconds=5)
 #: What the audit log says about them. ``key`` is the phone or controller.
 _LOGGED_FIELDS = ("type", "home", "away", "at", "key", "data")
-_STAGES = frozenset({"first_half", "half_time", "second_half", "full_time"})
+_STAGES = frozenset(
+    {
+        LiveEvent.Stage.FIRST_HALF,
+        LiveEvent.Stage.HALF_TIME,
+        LiveEvent.Stage.SECOND_HALF,
+        LiveEvent.Stage.FULL_TIME,
+    }
+)
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]+")
 _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 

@@ -162,43 +162,36 @@ def test_cors_preflight_and_wrong_method(client):
 
 @pytest.mark.sweep
 @pytest.mark.parametrize(
-    "change",
+    ("key", "change"),
     [
-        {"v": 2},
-        {"event_id": "test-gc-9f0c-7"},  # the suffix is not the seq
-        {"state": "halftime"},
-        {"clock": {"elapsed_s": -1}},
-        {"clock": {"elapsed_s": 10**6}},  # game_ms is an int32
-        {"score": {"home": "2", "away": 1}},
-        {"score": {"home": 32768, "away": 1}},  # home and away are smallints
-        {"seq": 2**63},
-        {"sent_at": "2026-13-01T00:00:00Z"},
-        {"sent_at": "0001-01-01T00:00:00+14:00"},  # before year 1 in UTC
-        {"source": "gc\x00"},
-        {"subject": {"kind": "run", "code": "R1"}},
-        {
-            "subject": {
-                "kind": "match",
-                "teams": [{"side": "home", "name": "A"}, {"side": "home", "name": "B"}],
-            }
-        },
+        ("v", {"v": 2}),
+        ("event_id", {"event_id": "test-gc-9f0c-7"}),  # the suffix is not the seq
+        ("state", {"state": "halftime"}),
+        ("clock", {"clock": {"elapsed_s": -1}}),
+        ("clock", {"clock": {"elapsed_s": 10**6}}),  # game_ms is an int32
+        ("score", {"score": {"home": "2", "away": 1}}),
+        ("score", {"score": {"home": 32768, "away": 1}}),  # home and away are smallints
+        ("seq", {"seq": 2**63, "event_id": f"test-gc-9f0c-{2**63}"}),
+        ("sent_at", {"sent_at": "2026-13-01T00:00:00Z"}),
+        ("sent_at", {"sent_at": "0001-01-01T00:00:00+14:00"}),  # before year 1 in UTC
+        ("__all__", {"source": "gc\x00"}),
+        ("subject", {"subject": {"kind": "run", "code": "R1"}}),
+        (
+            "subject",
+            {
+                "subject": {
+                    "kind": "match",
+                    "teams": [{"side": "home", "name": "A"}, {"side": "home", "name": "B"}],
+                }
+            },
+        ),
     ],
 )
-def test_a_malformed_body_is_refused_with_its_errors(client, feed, change):
+def test_a_malformed_body_is_refused_with_its_error(client, feed, key, change):
     response = send(client, feed[1], body() | change)
     assert response.status_code == 400
     assert response.json()["ok"] is False
-    assert set(response.json()["errors"]) & {
-        "v",
-        "seq",
-        "event_id",
-        "sent_at",
-        "state",
-        "clock",
-        "score",
-        "subject",
-        "__all__",
-    }
+    assert set(response.json()["errors"]) == {key}
 
 
 @pytest.mark.sweep
