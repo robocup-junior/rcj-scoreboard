@@ -12,7 +12,12 @@ from soccer.models import LiveEvent, LiveState, Match
 from soccer.services.live_events import continued_runs, of_runs
 
 _SHOWN = ("goal", "goal_removed", "stage_change", "takeover", "match_end")
-_PERIODS = {"half_time": "Half-time", "second_half": "Second half", "full_time": "Full time"}
+_PERIODS = {
+    "first_half": "First half",
+    "half_time": "Half-time",
+    "second_half": "Second half",
+    "full_time": "Full time",
+}
 
 
 @dataclass
