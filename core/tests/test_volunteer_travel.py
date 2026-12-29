@@ -77,11 +77,8 @@ def test_organizers_read_the_note_and_the_team_with_the_application(public_tourn
         assert "Late on Friday" in html and "RoboOtters" in html, url
 
 
-@pytest.mark.parametrize("beds,shirts", [(True, True), (True, False), (False, True)])
-def test_the_line_above_the_days_names_only_what_the_tournament_offers(
-    public_tournament, beds, shirts
-):
+@pytest.mark.parametrize("beds", [True, False])
+def test_the_line_above_the_days_is_there_only_with_beds(public_tournament, beds):
     public_tournament.accommodation_enabled = beds
-    public_tournament.tshirts_enabled = shirts
-    line = VolunteerForm(tournament=public_tournament).takes_longer
-    assert ("accommodation" in line, "T-shirts" in line) == (beds, beds and shirts)
+    public_tournament.tshirts_enabled = True
+    assert bool(VolunteerForm(tournament=public_tournament).takes_longer) == beds

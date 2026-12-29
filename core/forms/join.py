@@ -371,7 +371,15 @@ class VolunteerForm(
                 *BOX_FIELDS,
             ]
         )
-        self.takes_longer = self._takes_longer()
+        # The line above the days, only where the tournament offers beds.
+        self.takes_longer = (
+            gettext(
+                "Confirming resources (like accommodation or T-shirts) needs logistics and often "
+                "takes longer than being accepted to help."
+            )
+            if self.offers_beds
+            else ""
+        )
         apply_texts(self, tournament)
 
     def _add_bed_request(self, tournament, person) -> None:
@@ -416,19 +424,6 @@ class VolunteerForm(
         if not data["wants_bed"]:
             return {}
         return {"nights": data["nights"], "note": data["bed_note"]}
-
-    def _takes_longer(self) -> str:
-        """The line above the days: what is confirmed later than the application itself."""
-        if self.offers_beds and "tshirt_size" in self.fields:
-            return gettext(
-                "Confirming accommodation and T-shirts can often take longer than being accepted "
-                "as a volunteer."
-            )
-        if self.offers_beds:
-            return gettext(
-                "Confirming accommodation can often take longer than being accepted as a volunteer."
-            )
-        return ""
 
     #: The least a Document reviewer wish asks for in total (shown in the section).
     review_min = MIN_TOTAL
