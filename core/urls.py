@@ -4,6 +4,7 @@ from django.urls import path
 
 from core import shorturl
 from core.backups import views as backup_views
+from core.i18n import views as language_views
 from core.ical import views as ical_views
 from core.mail import views as mail_views
 from core.notifications import views as notification_views
@@ -56,6 +57,13 @@ urlpatterns = [
         "tournaments/import-catigoal/confirm/",
         catigoal_import.CatigoalImportConfirmView.as_view(),
         name="catigoal_import_confirm",
+    ),
+    # The language menu, and the texts scripts show in the chosen language.
+    path("language/", language_views.set_language, name="set_language"),
+    path(
+        "language/<str:language>/<str:version>.js",
+        language_views.ScriptCatalog.as_view(),
+        name="script_catalog",
     ),
     # The sidebar's sport groups, in the order the user dragged them (any tournament).
     path("nav/sport-order/", sport.SportOrderView.as_view(), name="sport_order"),

@@ -718,6 +718,8 @@ GLOBAL = {
     "favicon": G_PUBLIC,  # the static icon redirect, no login
     "metrics": G_DJANGO_ADMIN,
     "core:home": G_PUBLIC,
+    "core:set_language": G_PUBLIC,  # the visitor's own language; POST only
+    "core:script_catalog": G_PUBLIC,  # the texts scripts show, the same for everyone
     "core:ical_feed": G_PUBLIC,  # the export token in the URL is the credential
     "core:mail_click": G_PUBLIC,  # tracking link, token in the URL
     "core:mail_open": G_PUBLIC,  # tracking pixel, token in the URL

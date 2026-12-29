@@ -11,7 +11,7 @@
 
   const E = (root.RCJEditor = root.RCJEditor || {});
   const P = E.place;
-  const GROUP = "My types";
+  const GROUP = "My types"; // not translated: it is written into the map file
 
   // `text` as an id nobody in `taken` has: "my cone" -> "my-cone", "my-cone-2", ...
   function slug(text, taken) {
@@ -84,18 +84,18 @@
     box.querySelector("[data-nt-create]").addEventListener("click", () => {
       error.hidden = true;
       const title = name.value.trim();
-      if (!title) return fail("Give the type a name.");
-      if (ed.doc.types.some((t) => t.name.toLowerCase() === title.toLowerCase())) return fail("This map already has a type called " + title + ".");
+      if (!title) return fail(gettext("Give the type a name."));
+      if (ed.doc.types.some((t) => t.name.toLowerCase() === title.toLowerCase())) return fail(interpolate(gettext("This map already has a type called %(name)s."), { name: title }, true));
       const keys = new Set();
       const hand = [];
       for (const f of fields) {
         const label = f.label.trim();
-        if (!label) return fail("Give every field a name.");
+        if (!label) return fail(gettext("Give every field a name."));
         const field = { key: slug(label, keys), label, kind: f.kind, show_on_map: f.show };
         keys.add(field.key);
         if (f.kind === "choice") {
           field.options = f.options.split("\n").map((s) => s.trim()).filter(Boolean);
-          if (!field.options.length) return fail("The field " + label + " needs at least one option, one per line.");
+          if (!field.options.length) return fail(interpolate(gettext("The field %(name)s needs at least one option, one per line."), { name: label }, true));
         }
         hand.push(field);
       }
@@ -112,7 +112,7 @@
       name.value = "";
       fieldList.reset();
       box.open = false;
-      ed.say(title + " is on this map's list now. Pick a tile, wall or corner to place it.");
+      ed.say(interpolate(gettext("%(type)s is on this map's list now. Pick a tile, wall or corner to place it."), { type: title }, true));
     });
     showRole();
   }
@@ -173,7 +173,7 @@
       download(new Blob([JSON.stringify(d, null, 2) + "\n"], { type: "application/json" }), fileName(d.name) + ".json");
       ed.markSaved();
       ed.draftWrite();
-      ed.say("The map is exported. Import it here, or on a tournament's Maps page, to open it again.");
+      ed.say(gettext("The map is exported. Import it here, or on a tournament's Maps page, to open it again."));
     });
 
     // --- import -------------------------------------------------------------------------------------
@@ -184,7 +184,7 @@
       file.value = "";
       if (!picked) return;
       if (picked.size > MAX_BYTES) {
-        ed.say("This file is too large to be a map.", true);
+        ed.say(gettext("This file is too large to be a map."), true);
         return;
       }
       const body = new FormData();
@@ -195,25 +195,27 @@
         const res = await fetch(env.checkUrl, { method: "POST", body, credentials: "same-origin" });
         answer = await res.json();
       } catch (e) {
-        ed.say("The file could not be checked. Are you online?", true);
+        ed.say(gettext("The file could not be checked. Are you online?"), true);
         return;
       }
       if (!answer.ok) {
-        ed.say("This file can't be opened: " + answer.error, true);
+        ed.say(interpolate(gettext("This file can't be opened: %(reason)s"), { reason: answer.error }, true), true);
         return;
       }
       if (answer.document.league !== ed.doc.league) {
-        ed.say("This is a " + answer.document.league + " map. Open the " + answer.document.league + " builder for it.", true);
+        ed.say(answer.document.league === "line"
+          ? gettext("This is a line map. Open the line builder for it.")
+          : gettext("This is a maze map. Open the maze builder for it."), true);
         return;
       }
       const open = () => {
         ed.replace(answer.document, "import");
         ed.markSaved();
         ed.draftWrite();
-        ed.say("Opened " + (answer.document.name || picked.name) + ".");
+        ed.say(interpolate(gettext("Opened %(name)s."), { name: answer.document.name || picked.name }, true));
       };
       if (ed.dirty()) {
-        root.rcjConfirm("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo.", open, "Open the file", { danger: true });
+        root.rcjConfirm(gettext("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo."), open, gettext("Open the file"), { danger: true });
       } else {
         open();
       }
@@ -225,10 +227,10 @@
         ed.draftDrop();
         ed.replace(D.clone(hooks.blank), "new map");
         ed.markSaved();
-        ed.say("A new map.");
+        ed.say(gettext("A new map."));
       };
       if (ed.dirty() || D.stable(ed.doc) !== D.stable(hooks.blank)) {
-        root.rcjConfirm("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost.", fresh, "Start a new map", { danger: true });
+        root.rcjConfirm(gettext("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost."), fresh, gettext("Start a new map"), { danger: true });
       } else {
         fresh();
       }
@@ -248,7 +250,7 @@
         }
         download(await res.blob(), name);
       } catch (e) {
-        ed.say("That could not be made. Are you online?", true);
+        ed.say(gettext("That could not be made. Are you online?"), true);
       }
     }
     button("[data-public-png]").addEventListener("click", () => {

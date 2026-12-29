@@ -239,7 +239,7 @@ def _send_on_commit(person, then) -> None:
     mail = volunteer_mail(
         person.tournament,
         MailTemplate.Purpose.CVENT_REGISTERED,
-        to=address(person),
+        reader=person,
         applicant=person,
     )
     claimed = claim(mail)

@@ -22,7 +22,7 @@ from core.enquiries import service
 from core.enquiries.models import Enquiry, EnquiryMessage
 from core.enquiries.retention import mails_to_delete
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import address, grant_mails, send_claimed, volunteer_mail
+from core.mail.volunteer_texts import grant_mails, send_claimed, volunteer_mail
 from core.models import SiteSettings
 from core.people.accommodation_models import AccommodationRequest
 from core.people.applications import record_application
@@ -306,13 +306,16 @@ def test_an_archive_while_volunteer_mail_goes_out_is_no_error(settings, monkeypa
 @pytest.mark.sweep
 def test_mail_sent_before_a_change_of_address_is_deleted_too(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@old.test")
-    accepted = volunteer_mail(tournament, Purpose.ACCEPTED, to=address(ada), applicant=ada)
+    accepted = volunteer_mail(tournament, Purpose.ACCEPTED, reader=ada, applicant=ada)
     accepted.save()
     ada.email = "ada@new.test"
     ada.save(update_fields=["email"])
     # The approvers' mail about her names nobody.
     waiting = volunteer_mail(
-        tournament, Purpose.APPROVAL_WAITING, to="boss@example.test", applicant=ada
+        tournament,
+        Purpose.APPROVAL_WAITING,
+        reader=UserFactory(email="boss@example.test"),
+        applicant=ada,
     )
     assert (accepted.person, waiting.person) == (ada, None)
 
@@ -355,7 +358,7 @@ def test_the_migration_links_earlier_mail_to_its_one_volunteer(tournament):
 def test_role_mail_to_a_volunteers_account_and_earlier_draft_reminders_name_them(tournament):
     ada = PersonFactory(tournament=tournament, email="ada@home.test", user=UserFactory())
     reminder = volunteer_mail(
-        tournament, Purpose.DRAFT_REMINDER, to=address(ada.user), applicant=ada.user
+        tournament, Purpose.DRAFT_REMINDER, reader=ada.user, applicant=ada.user
     )
     reminder.save()
     (granted,) = grant_mails(ada, tournament, [])

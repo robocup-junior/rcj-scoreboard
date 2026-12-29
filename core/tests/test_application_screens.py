@@ -149,8 +149,8 @@ def _a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
     assert response["Location"].startswith(editor)
 
     page = host_client.get(response["Location"])
-    text = rejection_text(tournament)
-    assert (page.context["subject"], page.context["body"]) == (text.subject, text.html_body)
+    _language, subject, body = rejection_text(person)
+    assert (page.context["subject"], page.context["body"]) == (subject, body)
     done = host_client.post(editor, {**form_data(page.content.decode(), editor), "action": "skip"})
     assert done["Location"] == accepted
 

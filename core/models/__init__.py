@@ -171,7 +171,7 @@ audit_register(Tournament, tournament="self", m2m_fields={"default_roles"})
 # Above any tournament: their entries are site-scoped (core.activity.audit.SITE_MODELS). The password
 # hash never reaches the log, a login is not a change to the account, and the sidebar's
 # sport order is personal UI state.
-audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_order"])
+audit_register_site(User, exclude_fields=["password", "last_login", "nav_sport_order", "language"])
 audit_register_site(RegionAdmin)
 # A request exists before its tournament does (it is approved into one), so it is site-scoped.
 audit_register_site(OrganizerRequest)

@@ -1,68 +1,86 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load i18n tz %}
 
-{% block title %}Volunteer · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Volunteer" context "page title" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Application</span>
+  <span class="cur">{% translate "Application" context "volunteer application" %}</span>
 {% endblock %}
 
 {% block tournament_content %}
 <div class="page" style="max-width:720px">
-  <h2 class="h4 mb-3">Apply to volunteer</h2>
+  <h2 class="h4 mb-3">{% translate "Apply to volunteer" %}</h2>
   {% if user.is_authenticated and not slot_manager %}
-    <p class="small"><a href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">Your checklist</a> · <a href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">Your data</a>{% if tournament.accommodation_enabled %} · <a href="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}">Accommodation</a>{% endif %} · <a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">Ask the organizers a question</a> · <a href="{% url 'tournament:contact' slug=tournament.slug %}">Contact form</a></p>
+    <p class="small"><a href="{% url 'tournament:volunteer_checklist' slug=tournament.slug %}">{% translate "Your checklist" %}</a> · <a href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">{% translate "Your data" %}</a>{% if tournament.accommodation_enabled %} · <a href="{% url 'tournament:volunteer_accommodation' slug=tournament.slug %}">{% translate "Accommodation" %}</a>{% endif %} · <a href="{% url 'tournament:volunteer_ask' slug=tournament.slug %}">{% translate "Ask the organizers a question" %}</a> · <a href="{% url 'tournament:contact' slug=tournament.slug %}">{% translate "Contact form" %}</a></p>
   {% else %}
-    <p class="small">A question before you apply? <a href="{% url 'tournament:contact' slug=tournament.slug %}">Write to the organizers</a>.</p>
+    {% url 'tournament:contact' slug=tournament.slug as contact_url %}
+    <p class="small">{% blocktranslate trimmed %}
+      A question before you apply? <a href="{{ contact_url }}">Write to the organizers</a>.
+    {% endblocktranslate %}</p>
   {% endif %}
 
   {% if slot_manager %}
     {% include "people/_slot_manager_line.html" %}
-    <p class="text-muted mt-2 mb-0">{{ tournament.name }} takes volunteer applications in the slot manager. If you were given a join link or code, use that instead.</p>
+    <p class="text-muted mt-2 mb-0">{% blocktranslate trimmed with tournament=tournament.name %}
+      {{ tournament }} takes volunteer applications in the slot manager. If you were given a join link or code, use that instead.
+    {% endblocktranslate %}</p>
   {% elif rate_limited %}
     <p>
+      {% blocktranslate trimmed %}
       You have sent too many volunteer requests in the last hour. Please wait a
       while and try again.
+      {% endblocktranslate %}
     </p>
   {% elif volunteer_request %}
     {% timezone tournament.timezone %}
     <div class="panel" aria-labelledby="request-status-title">
       <div class="panel-head">
         <div class="panel-title" id="request-status-title">
-          Your request
-          {% if volunteer_request.status == "approved" %}<span class="pill ok">approved</span>
-          {% else %}<span class="pill warn">pending</span>{% endif %}
+          {% translate "Your request" %}
+          {% if volunteer_request.status == "approved" %}<span class="pill ok">{% translate "approved" context "volunteer application" %}</span>
+          {% else %}<span class="pill warn">{% translate "pending" context "volunteer application" %}</span>{% endif %}
         </div>
       </div>
       <div class="panel-body">
         {% if volunteer_request.status == "approved" %}
           <p>
-            {% if volunteer_request.decided_at %}The organizers approved your request on
-            {{ volunteer_request.decided_at|date:"j M Y" }}.{% endif %}
-            {% if as_referee %}You are on the
-            referee list of {{ tournament.name }}.{% else %}You are now a volunteer at {{ tournament.name }}.{% endif %}
+            {% if volunteer_request.decided_at %}
+              {% blocktranslate trimmed with date=volunteer_request.decided_at|date:"SHORT_DATE_FORMAT" %}
+              The organizers approved your request on {{ date }}.
+              {% endblocktranslate %}
+            {% endif %}
+            {% if as_referee %}
+              {% blocktranslate trimmed with tournament=tournament.name %}
+              You are on the referee list of {{ tournament }}.
+              {% endblocktranslate %}
+            {% else %}
+              {% blocktranslate trimmed with tournament=tournament.name %}
+              You are now a volunteer at {{ tournament }}.
+              {% endblocktranslate %}
+            {% endif %}
           </p>
           {% if as_referee %}
-          <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">My schedule →</a>
+          <a class="btn btn-primary" href="{% url 'tournament:my_matches' slug=tournament.slug %}">{% translate "My schedule" %} →</a>
           {% else %}
-          <a class="btn btn-primary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">Tournament overview →</a>
+          <a class="btn btn-primary" href="{% url 'tournament:dashboard' slug=tournament.slug %}">{% translate "Tournament overview" %} →</a>
           {% endif %}
         {% else %}
           <p class="mb-2">
-            Sent {{ volunteer_request.applied_at|date:"j M Y H:i T" }}. The organizers
-            have not decided yet. You will get an email at
-            <strong>{{ request.user.email }}</strong> once they do.
+            {% blocktranslate trimmed with date=volunteer_request.applied_at|date:"SHORT_DATETIME_FORMAT" email=request.user.email %}
+            Sent {{ date }}. The organizers have not decided yet. You will get an email at
+            <strong>{{ email }}</strong> once they do.
+            {% endblocktranslate %}
           </p>
           <dl class="kv mb-0">
-            <dt>Name</dt>
+            <dt>{% translate "Name" context "volunteer application" %}</dt>
             <dd>{{ volunteer_request.full_name }}</dd>
             {% if wishes %}
-              <dt>Wishes</dt>
+              <dt>{% translate "Wishes" context "volunteer application" %}</dt>
               <dd>{% for wish in wishes %}{% if wish.league %}<code>{{ wish.league.abbrev }}</code> {% endif %}{{ wish.role_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>
             {% endif %}
             {% if volunteer_request.application_note %}
-              <dt>Note</dt>
+              <dt>{% translate "Note" context "volunteer application" %}</dt>
               <dd class="desc">{{ volunteer_request.application_note|linebreaksbr }}</dd>
             {% endif %}
           </dl>
@@ -75,8 +93,10 @@
     {% if denied_request %}
       {% timezone tournament.timezone %}
       <div class="alert alert-warning" role="status">
-        Your application of {{ denied_request.applied_at|date:"j M Y" }} was not accepted, so you
+        {% blocktranslate trimmed with date=denied_request.applied_at|date:"SHORT_DATE_FORMAT" %}
+        Your application of {{ date }} was not accepted, so you
         cannot send it again. Contact the organizers if you have questions.
+        {% endblocktranslate %}
       </div>
       {% endtimezone %}
     {% endif %}
@@ -84,52 +104,86 @@
     {% if approved_request %}
       {% timezone tournament.timezone %}
       <div class="alert alert-success" role="status">
-        {% if approved_request.decided_at %}The organizers approved your request on
-        {{ approved_request.decided_at|date:"j M Y" }}.{% endif %}
-        {% if as_referee %}You are on the referee list of {{ tournament.name }}.{% else %}You are a volunteer at {{ tournament.name }}.{% endif %}
-        {% if not closed %}Send the form again to change anything in it: the organizers see what changed.{% endif %}
-        <a href="{% if as_referee %}{% url 'tournament:my_matches' slug=tournament.slug %}{% else %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endif %}">{% if as_referee %}My schedule{% else %}Tournament overview{% endif %} →</a>
+        {% if approved_request.decided_at %}
+          {% blocktranslate trimmed with date=approved_request.decided_at|date:"SHORT_DATE_FORMAT" %}
+          The organizers approved your request on {{ date }}.
+          {% endblocktranslate %}
+        {% endif %}
+        {% if as_referee %}
+          {% blocktranslate trimmed with tournament=tournament.name %}
+          You are on the referee list of {{ tournament }}.
+          {% endblocktranslate %}
+        {% else %}
+          {% blocktranslate trimmed with tournament=tournament.name %}
+          You are a volunteer at {{ tournament }}.
+          {% endblocktranslate %}
+        {% endif %}
+        {% if not closed %}{% translate "Send the form again to change anything in it: the organizers see what changed." %}{% endif %}
+        <a href="{% if as_referee %}{% url 'tournament:my_matches' slug=tournament.slug %}{% else %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endif %}">{% if as_referee %}{% translate "My schedule" %}{% else %}{% translate "Tournament overview" %}{% endif %} →</a>
       </div>
       {% endtimezone %}
     {% endif %}
 
     {% if closed %}
       {% if approved_request %}
-        <p>{{ tournament.name }} is not taking changes to applications right now.</p>
+        <p>{% blocktranslate trimmed with tournament=tournament.name %}
+          {{ tournament }} is not taking changes to applications right now.
+        {% endblocktranslate %}</p>
         {% include "people/_retract.html" %}
       {% else %}
       <p>
-        {{ tournament.name }} is not taking volunteer requests right now.
+        {% blocktranslate trimmed with tournament=tournament.name %}
+        {{ tournament }} is not taking volunteer requests right now.
         If you were given a join link or code, use that instead.
+        {% endblocktranslate %}
       </p>
       {% endif %}
       {% if not request.user.is_authenticated %}
+        {% url 'accounts:login' as login_url %}
         <p class="mb-0">
+          {% blocktranslate trimmed with next=request.get_full_path|urlencode %}
           Already sent a request?
-          <a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Sign in to see it</a>.
+          <a href="{{ login_url }}?next={{ next }}">Sign in to see it</a>.
+          {% endblocktranslate %}
         </p>
       {% endif %}
     {% elif not denied_request %}
       {% if not approved_request %}
+      {% translate "j M" context "date format" as day_format %}
       <p>
-        {{ tournament.start_date|date:"j M" }} – {{ tournament.end_date|date:"j M Y" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
-        Ask the organizers of {{ tournament.name }} to add you as a volunteer. You are signed in as
-        <strong>{{ request.user.email }}</strong>; you will get an email there once they decide.
+        {{ tournament.start_date|date:day_format }} – {{ tournament.end_date|date:"SHORT_DATE_FORMAT" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
+        {% blocktranslate trimmed with tournament=tournament.name email=request.user.email %}
+        Ask the organizers of {{ tournament }} to add you as a volunteer. You are signed in as
+        <strong>{{ email }}</strong>; you will get an email there once they decide.
+        {% endblocktranslate %}
       </p>
       {% endif %}
       {% if past_closing and not approved_request %}
         <div class="alert alert-warning" role="status" data-late-banner>
-          Applications closed on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}.
+          {% blocktranslate trimmed with date=tournament.volunteer_applications_close_on|date:"SHORT_DATE_FORMAT" %}
+          Applications closed on {{ date }}.
           You can still send your application, but it is late and the organizers may not consider it.
+          {% endblocktranslate %}
         </div>
       {% endif %}
       {% if draft %}
-        <div class="alert alert-info py-2" data-draft-banner>This is a draft, saved on {{ draft.updated_at|date:"j M, H:i T" }}. Nobody can read it until you send it.{% if tournament.volunteer_applications_close_on %} Applications close on {{ tournament.volunteer_applications_close_on|date:"j M Y" }}.{% endif %}</div>
+        {% translate "j M, H:i T" context "date format" as saved_format %}
+        <div class="alert alert-info py-2" data-draft-banner>
+          {% blocktranslate trimmed with date=draft.updated_at|date:saved_format %}
+          This is a draft, saved on {{ date }}. Nobody can read it until you send it.
+          {% endblocktranslate %}
+          {% if tournament.volunteer_applications_close_on %}
+            {% blocktranslate trimmed with date=tournament.volunteer_applications_close_on|date:"SHORT_DATE_FORMAT" %}
+            Applications close on {{ date }}.
+            {% endblocktranslate %}
+          {% endif %}
+        </div>
       {% endif %}
       <form method="post" novalidate>
         {% csrf_token %}
         {% url 'tournament:dashboard' slug=tournament.slug as cancel_url %}
-        {% include "people/_application_cards.html" with submit_label=approved_request|yesno:"Send changes,Send request" cancel_url=cancel_url draft_button=can_save_draft %}
+        {% if approved_request %}{% translate "Send changes" as submit_label %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
+        {% include "people/_application_cards.html" with cancel_url=cancel_url draft_button=can_save_draft %}
       </form>
       {% if approved_request %}{% include "people/_retract.html" %}{% endif %}
     {% endif %}

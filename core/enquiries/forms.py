@@ -4,6 +4,8 @@ and sorting (staff), and choosing the tournament's mailbox (organizers)."""
 from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from django.utils.translation import gettext, pgettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.enquiries.access import assignment_scopes
@@ -39,33 +41,35 @@ def _league_needs_sport(form) -> None:
     if data.get("category") != Enquiry.Category.LEAGUE:
         data["sport"] = ""
     elif not data.get("sport"):
-        form.add_error("sport", "Choose the league.")
+        form.add_error("sport", gettext("Choose the league."))
 
 
 class ContactForm(forms.Form):
     """The public contact form. ``website`` is a trap for programs that fill every field: people
     do not see it, and a message that fills it is dropped."""
 
-    name = forms.CharField(label="Your name", max_length=200)
-    email = forms.EmailField(label="Your e-mail address", max_length=254)
+    name = forms.CharField(label=_("Your name"), max_length=200)
+    email = forms.EmailField(label=_("Your e-mail address"), max_length=254)
     category = forms.ChoiceField(
-        label="What is it about?",
+        label=_("What is it about?"),
         choices=[
-            (Enquiry.Category.LEAGUE, "A league"),
-            (Enquiry.Category.ACCOMMODATION, "Accommodation"),
-            (Enquiry.Category.REGISTRATION, "Registration"),
-            (Enquiry.Category.GENERAL, "Something else"),
+            (Enquiry.Category.LEAGUE, _("A league")),
+            (Enquiry.Category.ACCOMMODATION, _("Accommodation")),
+            (Enquiry.Category.REGISTRATION, _("Registration")),
+            (Enquiry.Category.GENERAL, _("Something else")),
         ],
         initial=Enquiry.Category.GENERAL,
-        widget=PickList(single=True, label="What is it about?"),
+        widget=PickList(single=True, label=_("What is it about?")),
     )
     sport = forms.ChoiceField(
-        label="Which league?", required=False, widget=PickList(single=True, label="Which league?")
+        label=_("Which league?"),
+        required=False,
+        widget=PickList(single=True, label=_("Which league?")),
     )
-    subject = forms.CharField(label="Subject", max_length=200)
-    message = _message_field("Your message")
+    subject = forms.CharField(label=pgettext_lazy("message", "Subject"), max_length=200)
+    message = _message_field(_("Your message"))
     website = forms.CharField(
-        label="Website (leave this empty)",
+        label=_("Website (leave this empty)"),
         required=False,
         max_length=200,
         widget=forms.TextInput(attrs={"tabindex": "-1", "autocomplete": "off"}),
@@ -73,7 +77,10 @@ class ContactForm(forms.Form):
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["sport"].choices = [("", "None"), *_sport_choices(tournament)]
+        self.fields["sport"].choices = [
+            ("", pgettext("league", "None")),
+            *_sport_choices(tournament),
+        ]
 
     def clean(self):
         _league_needs_sport(self)
@@ -88,7 +95,7 @@ class ContactForm(forms.Form):
 class AskForm(forms.Form):
     """A signed-in volunteer's question."""
 
-    message = _message_field("Your question")
+    message = _message_field(_("Your question"))
 
 
 class MessageForm(forms.Form):

@@ -590,6 +590,8 @@ ROOT = {
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row
     "core:organizer_request_list": R_NONE,
     "core:organizer_request_review": R_NEW,  # approving creates a new tournament
+    "core:script_catalog": R_NONE,
+    "core:set_language": R_NONE,  # the visitor's own language, not tournament rows
     "core:sport_order": R_NONE,  # the user's own sidebar order, not tournament rows
 }
 

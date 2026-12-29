@@ -24,6 +24,7 @@ from functools import cache
 
 from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
+from django.utils.translation import gettext
 
 from core.calendar.hours import day_label
 from core.mail.volunteer_texts import link_draft_reminders
@@ -305,7 +306,7 @@ def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     )
 
 
-def _wish_role(wish, roles) -> Role | None:
+def wish_role(wish, roles) -> Role | None:
     """The role of ``roles`` that one wish names: by name (a Referee wish: the referee role) in
     the wished league, else the one of no league."""
     name, league = wish["role_name"], (wish["league"] or "").strip().casefold()
@@ -323,15 +324,15 @@ def _ranked(person) -> list[dict]:
 
 
 def wished_role(person, roles) -> Role | None:
-    """The role of ``roles`` that ``person``'s first wish names (:func:`_wish_role`)."""
+    """The role of ``roles`` that ``person``'s first wish names (:func:`wish_role`)."""
     wishes = _ranked(person)
-    return _wish_role(wishes[0], roles) if wishes else None
+    return wish_role(wishes[0], roles) if wishes else None
 
 
 def wished_roles(person, roles) -> list[Role]:
     """The roles of ``roles`` that ``person``'s wishes name, best first; a league pick without
     an offer to referee (a Volunteer wish) names none."""
-    found = (_wish_role(wish, roles) for wish in _ranked(person))
+    found = (wish_role(wish, roles) for wish in _ranked(person))
     return list(dict.fromkeys(role for role in found if role is not None))
 
 
@@ -349,7 +350,7 @@ def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) 
     name of the league it had, or None) at its new name, or at the role ``to`` that replaces it:
     a wish names its role by name (:func:`role_wish`), so a rename or replacement would otherwise
     orphan it. A league role takes the wishes in its league; a general role those of no league,
-    or of a league without a role of that name (:func:`_wish_role`). A Referee wish names no
+    or of a league without a role of that name (:func:`wish_role`). A Referee wish names no
     role name."""
     old = old_name.strip().casefold()
     new_name = role_wish(to or role)["role_name"]
@@ -597,8 +598,10 @@ def record_application(
         )
     if person.status == Person.Status.DECLINED:
         raise Rejected(
-            "The organizers declined your earlier application to volunteer at this tournament, "
-            "so it can't be sent again. Contact the organizers."
+            gettext(
+                "The organizers declined your earlier application to volunteer at this "
+                "tournament, so it can't be sent again. Contact the organizers."
+            )
         )
     if person.status == Person.Status.APPROVED:
         before, note = _application_state(person), person.application_note
@@ -656,7 +659,8 @@ def record_application(
         differing = {day for day, pick in availability.items() if have.get(day, "off") != pick}
         crossing, problems = availability_blocks(person, availability, differing)
         person.availability_kept = [
-            f"{day_label(day)}: has a window past midnight, which only the organizers change"
+            gettext("%(day)s: has a window past midnight, which only the organizers change")
+            % {"day": day_label(day)}
             for day in sorted(crossing)
         ]
         writable = differing - crossing
