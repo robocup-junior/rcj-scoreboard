@@ -405,8 +405,7 @@ class RuleSetEditView(
             ctx["version"] = rule_set.versions.filter(
                 content_hash=version_hash(rule_set.definition, rule_set.layout)
             ).first()
-        # GET only: counting scores every outdated run, and save and try hold the tournament lock.
-        if current and ctx["mine"] and self.request.method == "GET":
+        if current and ctx["mine"]:
             stale = rescore.stale_count(stage)
             ctx["stale_runs"] = stale
             ctx["kept_runs"] = rescore.older_counts(stage) - stale

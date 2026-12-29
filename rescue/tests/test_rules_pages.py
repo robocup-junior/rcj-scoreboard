@@ -20,6 +20,7 @@ from rescue.tests.rules_helpers import (
     host_client,
     linked_rule_set,
     messages,
+    post,
     rules_stage,
     scored_run,
     stage_url,
@@ -105,6 +106,8 @@ def test_the_editor_counts_the_runs_to_re_score_and_keeps_re_score_judged_runs_a
     body = page.content.decode()
     assert page.context["stale_runs"] == 1 and "Re-score 1 run<" in body
     assert f'class="dropdown-item" href="{confirm}?judged=1"' in body
+    # the page answering a post still warns
+    assert post(client, url, rule_set.definition, "try").context["stale_runs"] == 1
 
 
 def test_the_dialogs_actions_return_to_the_page_they_were_posted_from(client, world):
