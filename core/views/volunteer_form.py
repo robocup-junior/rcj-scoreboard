@@ -9,7 +9,7 @@ Volunteer applications page (``core.views.applications``), through
 makes a referee with :func:`core.people.approval.make_referee`.
 """
 
-from functools import cached_property
+from functools import cached_property, partial
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
@@ -33,7 +33,7 @@ from core.forms.referee_card import card_initial
 from core.forms.retract import RetractRequestForm
 from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
-from core.mixins import LoginRequiredVisibleMixin
+from core.mixins import LoginRequiredVisibleMixin, refusing_late_archive
 from core.models import PendingToast
 from core.people.accommodation import may_ask, night_words, record_bed_request, request_of
 from core.people.applications import (
@@ -106,7 +106,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             if not self.tournament.accepts_volunteer_requests:
                 return self._render(status=404, closed=True)
             # Past the sign-in gate of the mixins: anybody may fill the form in.
-            return View.dispatch(self, request, *args, **kwargs)
+            return refusing_late_archive(request, partial(View.dispatch, self), *args, **kwargs)
         return super().dispatch(request, *args, **kwargs)
 
     @cached_property

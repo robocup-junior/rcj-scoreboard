@@ -70,7 +70,7 @@ const UNSEEN = {
   title: "This text appears when the mouse rests on the outlined part.",
   alt: "You cannot see this text on the page: screen readers read it out for the outlined picture.",
 };
-const LABELS = {agent: "agent-translated, not reviewed", reviewed: "reviewed", missing: "missing", same: "", changed: "the English changed"};
+const LABELS = {agent: "agent-translated, not reviewed", reviewed: "reviewed", missing: "missing", changed: "the English changed"};
 const make = (tag, className, text) => {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -163,26 +163,12 @@ function shot([number, boxes]) {
 }
 dialog.querySelector("button").onclick = () => dialog.close();
 
-// A second form of a language (formal German) takes a text from the first until it has its own.
-const follows = (translation) => translation.state === "same" && translation.forms.every((form) => !form);
-
 function field(text, code) {
   const translation = text.translations[code], language = DATA.languages[code];
   const cell = make("div", "cell"), head = make("div", "head"), state = make("span");
   const warning = make("p", "warn"), button = make("button", "main");
   head.append(make("span", "", language.name), state);
   cell.append(head);
-  if (follows(translation)) {
-    const parent = Object.keys(DATA.languages).find((one) => DATA.languages[one].name === language.parent);
-    const own = make("button", "", "Write a different text");
-    own.onclick = () => {
-      translation.forms = [...text.translations[parent].forms];
-      cell.replaceWith(field(text, code));
-      count();
-    };
-    cell.append(make("p", "note", `Same as ${language.parent}`), own);
-    return cell;
-  }
   if (translation.before) cell.append(make("p", "before", `Translated from: “${translation.before}”`));
   const update = () => {
     const now = translation.done ? "reviewed" : translation.state;
@@ -224,12 +210,11 @@ function field(text, code) {
 }
 
 const chosen = () => [...document.querySelectorAll("#languages input:checked")].map((box) => box.value);
-const reviewed = (translation) => follows(translation) || translation.done || (translation.state === "reviewed" && same(translation.forms, translation.original));
+const reviewed = (translation) => translation.done || (translation.state === "reviewed" && same(translation.forms, translation.original));
 function count() {
   $("#count").textContent = chosen().map((code) => {
-    const own = DATA.texts.filter((text) => !follows(text.translations[code]));
-    const done = own.filter((text) => reviewed(text.translations[code])).length;
-    return `${DATA.languages[code].name}: ${done} of ${own.length} reviewed`;
+    const done = DATA.texts.filter((text) => reviewed(text.translations[code])).length;
+    return `${DATA.languages[code].name}: ${done} of ${DATA.texts.length} reviewed`;
   }).join(" · ");
   $("#download").disabled = !Object.keys(DATA.languages).some((code) => DATA.texts.some((text) => text.translations[code].done));
   const open = DATA.texts.flatMap((text) => Object.values(text.translations)).filter(unconfirmed).length;

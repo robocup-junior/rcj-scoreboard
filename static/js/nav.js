@@ -94,7 +94,7 @@
   });
 })();
 
-// Switching the language reloads the page (templates/_language_menu.html, _language_offer.html), so
+// Switching the language reloads the page (templates/_language_menu.html), so
 // ask first when something was entered, or when the server sent a form back with its problems.
 (function () {
   let entered = Boolean(document.querySelector("[data-error-summary]"));

@@ -2,7 +2,7 @@
 opt-in boxes (``core.people.consent``). The same three fields are the volunteer's own page."""
 
 from django import forms
-from django.utils.translation import pgettext
+from django.utils.translation import gettext, pgettext
 
 from core.people.consent import (
     BOXES_HELP,
@@ -57,10 +57,7 @@ class ConsentFieldsMixin:
                 label=pgettext("consent", "I have read and accept the privacy notice"),
                 widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
                 error_messages={
-                    "required": pgettext(
-                        "consent",
-                        "Confirm that you have read and accept the privacy notice.",
-                    )
+                    "required": gettext("Confirm that you have read and accept the privacy notice.")
                 },
             )
         self.fields["retain_data"] = _box(RETAIN_LABEL)
@@ -86,8 +83,7 @@ class ConsentFieldsMixin:
         ticked = self.cleaned_data[NOTICE_FIELD]
         if ticked and self.data.get(self.add_prefix(NOTICE_SHOWN)) != self.notice_token:
             raise forms.ValidationError(
-                pgettext(
-                    "consent",
+                gettext(
                     "The privacy notice changed while you had this page open. Read it again and "
                     "confirm it.",
                 )
