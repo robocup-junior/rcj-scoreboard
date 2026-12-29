@@ -51,7 +51,7 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0008_enquiries.py": (
         "sets the delete actions of the enquiry tables' foreign keys on PostgreSQL; no row changes"
     ),
-    "core/migrations/0022_venue_requirements.py": (
+    "core/migrations/0023_venue_requirements.py": (
         "sets the delete actions of the venue tables' foreign keys on PostgreSQL; no row changes"
     ),
     "core/migrations/0012_volunteer_todo.py": (

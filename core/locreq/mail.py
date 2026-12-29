@@ -14,14 +14,7 @@ from django.utils.html import format_html, format_html_join
 
 from core.locreq.models import ReqLine, ReqNode
 from core.mail.models import OutboundEmail
-from core.mail.volunteer_texts import (
-    Purpose,
-    claim,
-    compose,
-    ensure_volunteer_texts,
-    page_url,
-    send_claimed,
-)
+from core.mail.volunteer_texts import Purpose, claim, page_url, send_claimed, volunteer_mail
 
 _PAGE = "tournament:locreq"
 
@@ -33,18 +26,16 @@ def _send(mail: OutboundEmail) -> None:
 
 def editor_added(node: ReqNode, user) -> None:
     """Tell a new editor what they edit and where: the tournament's "role assigned" text, as a
-    new organizer gets it."""
-    tournament = node.tournament
-    text = ensure_volunteer_texts(tournament)[Purpose.ROLE_ASSIGNED]
+    new organizer gets it, in the reader's language. The role's name stays as the pages of the
+    venue requirements write it: they are not translated."""
+    role = f"{node.editor_title} of {node.name}"
     _send(
-        compose(
-            tournament,
+        volunteer_mail(
+            node.tournament,
             Purpose.ROLE_ASSIGNED,
-            to=user.email,
-            subject=text.subject,
-            html=text.html_body,
+            reader=user,
             applicant=user,
-            role_names=f"{node.editor_title} of {node.name}",
+            role_names=lambda: role,
             page=_PAGE,
         )
     )
