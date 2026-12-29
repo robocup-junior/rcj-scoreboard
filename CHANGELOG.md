@@ -20,7 +20,7 @@
 - **People** Volunteers pick the languages they speak from a list.
 - **People** Volunteers can explain their days on the application, say which competing team they travel with and, at international tournaments, ask for a visa invitation letter.
 - **People** Volunteers can ask for a bed in their application and say when they arrive and leave, or that they do not know yet. Organizers decide about the bed once the volunteer is accepted, and can filter the applications for those who do not know their journey yet.
-- **People** Volunteers can change an application that still waits for a decision. Organizers see when it was last changed and which sections changed.
+- **People** Volunteers can change an application that still waits for a decision. Organizers see when it was last changed and which sections changed. A change during the hold ends the hold, and the application waits for a new decision.
 - **People** The volunteer page lists the questions a volunteer asked, each with "Answered" or "Waiting for an answer".
 - **People** "Volunteer at RoboCupJunior" on Home lists the tournaments that are not over, how long you can apply, and where to enter a join code.
 - **People** The card of a tournament you volunteer at says how many things you still have to do, and leads to your volunteer page. The tournament page shows whether you are accepted, and as what.

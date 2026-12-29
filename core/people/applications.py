@@ -647,8 +647,9 @@ def record_application(
     A declined (vetoed) person raises :class:`Rejected`: they apply again only once an approver
     lifts the veto. An application that is still waiting is replaced by this one and keeps the
     day it was first sent (``applied_at``, ``applied_late``) and, when no join link is passed, its
-    own with the leagues picked there (:func:`_with_league_picks`); a held one stays held, with
-    its hold and approval. An approved person stays
+    own with the leagues picked there (:func:`_with_league_picks`); a held one stays held here,
+    and the caller ends the hold when something changed
+    (``core.people.approval.end_changed_hold``). An approved person stays
     approved, with name, decision, ``applied_at`` and roles unchanged: the application only adds
     to their wishes and replaces the details (with the note), referee answers, availability,
     review numbers and qualification values they filled in (a blank one keeps the stored value,
@@ -713,7 +714,8 @@ def record_application(
             picks = _with_league_picks(person, picks, referee_answers)
         person.first_name, person.last_name = first_name, last_name
         if person.status not in (Person.Status.HELD, Person.Status.WAITLISTED):
-            # A held one keeps its hold and approval, one on the waiting list its place.
+            # A held one keeps its hold until the caller knows that something changed, one on
+            # the waiting list its place.
             person.status = Person.Status.APPLIED
             person.decided_by = person.decided_at = person.wishes_changed_at = None
             if not waits:
