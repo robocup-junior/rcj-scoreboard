@@ -162,6 +162,17 @@ VOLUNTEER_DEFAULTS = {
             "<p>See or change your bed request: ${my_page_url}</p>"
         ),
     ),
+    MailTemplate.Purpose.BED_DECLINED: (
+        "Bed declined",  # not translated
+        gettext_noop("Your bed request - ${tournament_name}"),
+        gettext_noop(
+            "<p>Hi ${first_name},</p>"
+            "<p>You are still a volunteer at <strong>${tournament_name}</strong>, but we cannot "
+            "give you a bed in the volunteer accommodation.</p>"
+            "<p>Please book a room yourself, or keep the one you have.</p>"
+            "<p>Your bed request: ${my_page_url}</p>"
+        ),
+    ),
 }
 
 #: The reviewer reminder (not a saved text: it is the editor's starting point, written by

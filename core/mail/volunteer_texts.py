@@ -54,6 +54,7 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.CVENT_REGISTERED,
     Purpose.ACCOMMODATION_CONFIRMED,
     Purpose.BED_WAITLISTED,
+    Purpose.BED_DECLINED,
 )
 #: ``${my_page_url}`` of a mail about an application, and of one about a role or the approval
 #: digest.
@@ -289,11 +290,11 @@ def acceptance_mails(person, roles) -> list[OutboundEmail]:
     return [volunteer_mail(person.tournament, Purpose.ACCEPTED, reader=person, applicant=person)]
 
 
-def rejection_text(person) -> tuple[str, str, str]:
-    """``(language, subject, html)`` of the saved ``rejected`` text for ``person``, which the
+def editable_text(person, purpose) -> tuple[str, str, str]:
+    """``(language, subject, html)`` of the saved text of ``purpose`` for ``person``, which the
     organizer edits before it is sent."""
     tournament = person.tournament
-    text = ensure_volunteer_texts(tournament)[Purpose.REJECTED]
+    text = ensure_volunteer_texts(tournament)[purpose]
     return text_for(text, tournament, reader_language(tournament, person))
 
 
