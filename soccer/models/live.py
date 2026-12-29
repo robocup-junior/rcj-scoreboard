@@ -95,6 +95,8 @@ class LiveState(LiveReading):
     seq = models.PositiveIntegerField()
     #: The server time the reading belongs to; a running clock is advanced from here.
     as_of = models.DateTimeField()
+    #: The server's clock minus the sender's (``live_events.set_clock``).
+    lag = models.DurationField(null=True)
     #: The last time the phone was heard, a heartbeat included.
     last_seen = models.DateTimeField()
     #: The phone's own send time of the newest batch, to ignore one that arrives out of order.

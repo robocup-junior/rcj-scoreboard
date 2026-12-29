@@ -106,6 +106,11 @@ def _json(code, **body):
 
 
 class _ControllerView(View):
+    def dispatch(self, request, *args, **kwargs):
+        # Before the limits and the sign-in, which take time that the match clock did not.
+        self.received_at = timezone.now()
+        return super().dispatch(request, *args, **kwargs)
+
     def _authenticate(self, request):
         """``(token, None)`` or ``(None, refusal)``."""
         if getattr(request, "limited", False):
@@ -160,7 +165,7 @@ class LiveEventsAPIView(_ControllerView):
             raw = json.loads(request.body.decode("utf-8"))
         except UnicodeDecodeError, ValueError, RecursionError:
             raw = None
-        body, errors = feed.parse(raw)
+        body, errors = feed.parse(raw, self.received_at)
         if errors:
             return _json(400, ok=False, errors=errors)
         self._touch(token)

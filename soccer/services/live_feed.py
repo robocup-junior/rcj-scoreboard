@@ -12,6 +12,7 @@ Storage: a session keeps one row, replaced by each newer update; a final also ke
 
 from __future__ import annotations
 
+import copy
 import datetime
 import logging
 import math
@@ -56,7 +57,6 @@ logger = logging.getLogger(__name__)
 VERSION = 1
 STATES = ("pre", "running", "paused", "half_time", "finished")
 SIDES = ("home", "away")
-_READING = ("game_stage", "game_ms", "remaining_ms", "running", "home", "away")
 MAX_BODY = 64 * 1024
 MAX_TEXT = 200
 MAX_SEQ = 2**63 - 1  # ControllerUpdate.seq, a bigint
@@ -96,6 +96,9 @@ class Body:
     session: str
     seq: int
     sent_at: datetime.datetime
+    #: ``sent_at`` by the controller's own clock, which may be ahead, and when it arrived.
+    clock_at: datetime.datetime
+    arrived: datetime.datetime
     match_id: int | None
     match_code: str
     field_name: str
@@ -149,8 +152,9 @@ def _unstorable(raw) -> bool:
     return False
 
 
-def parse(raw) -> tuple[Body | None, dict]:
+def parse(raw, arrived=None) -> tuple[Body | None, dict]:
     """``(body, {})`` for a valid v1 body, else ``(None, errors)`` in the referee API's shape."""
+    arrived = arrived or timezone.now()
     if not isinstance(raw, dict):
         return None, {"__all__": ["malformed body"]}
     if _unstorable(raw):
@@ -179,16 +183,15 @@ def parse(raw) -> tuple[Body | None, dict]:
         else:
             session = event_id[: -len(suffix)]
     try:
-        sent_at = parse_datetime(raw["sent_at"]) if isinstance(raw.get("sent_at"), str) else None
-        if sent_at is not None:
-            if timezone.is_naive(sent_at):
-                sent_at = sent_at.replace(tzinfo=datetime.UTC)
-            # A clock that runs ahead must not make every other session's updates look older.
-            sent_at = min(sent_at.astimezone(datetime.UTC), timezone.now())
+        clock_at = parse_datetime(raw["sent_at"]) if isinstance(raw.get("sent_at"), str) else None
+        if clock_at is not None:
+            if timezone.is_naive(clock_at):
+                clock_at = clock_at.replace(tzinfo=datetime.UTC)
+            clock_at = clock_at.astimezone(datetime.UTC)
     except ValueError, OverflowError:  # a month 13; a time before year 1 in UTC
-        sent_at = None
+        clock_at = None
     # Go writes year 1 for a time that was never set; no page could show it in its zone.
-    if sent_at is None or sent_at.year < 2000:
+    if clock_at is None or clock_at.year < 2000:
         bad("sent_at", "must be an ISO 8601 time after 1999")
 
     subject = raw.get("subject")
@@ -267,7 +270,10 @@ def parse(raw) -> tuple[Body | None, dict]:
         event_id=event_id,
         session=session,
         seq=seq,
-        sent_at=sent_at,
+        # A clock that runs ahead must not make every other session's updates look older.
+        sent_at=min(clock_at, arrived),
+        clock_at=clock_at,
+        arrived=arrived,
         match_id=match_id,
         match_code=match_code,
         field_name=field_name,
@@ -557,31 +563,30 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, swapped: bool, n
     """
     home, away = (body.away, body.home) if swapped else (body.home, body.away)
     stage = _stage_of(body)
+    reading = {
+        "game_stage": stage,
+        "game_ms": _ms(body.clock.get("elapsed_s")) or 0,
+        "remaining_ms": _ms(body.clock.get("remaining_s")),
+        "running": body.state == "running",
+    }
     controller = LiveState.objects.filter(match=match, source=LiveState.Source.CONTROLLER)
     row = controller.select_for_update().first()
-    before = row or _BEFORE_KICKOFF
+    before = copy.copy(row) if row else _BEFORE_KICKOFF
     if before.game_stage == LiveState.Stage.FULL_TIME and stage == LiveState.Stage.PRE:
         return  # The controller was reset for its next match; the final may still wait.
     key = f"{CONTROLLER_KEY}{token.pk}"
     run = uuid.uuid5(uuid.NAMESPACE_OID, f"{key}/{body.session}")
-    state = LiveState(
-        pk=row.pk if row else None,
-        match=match,
-        source=LiveState.Source.CONTROLLER,
-        key=key,
-        run=run,
-        seq=_last_seq(match, key, run),
-        game_stage=stage,
-        game_ms=_ms(body.clock.get("elapsed_s")) or 0,
-        remaining_ms=_ms(body.clock.get("remaining_s")),
-        running=body.state == "running",
-        # A controller reports the score only when it has one; keep the last known one otherwise.
-        home=before.home if home is None else home,
-        away=before.away if away is None else away,
-        as_of=now,
-        last_seen=now,
-        sent_at=body.sent_at,
-    )
+    # A controller reports the score only when it has one; keep the last known one otherwise.
+    score = {
+        "home": before.home if home is None else home,
+        "away": before.away if away is None else away,
+    }
+    state = row or LiveState(match=match, source=LiveState.Source.CONTROLLER, running=False)
+    if (state.key, state.run) != (key, run):
+        state.key, state.run, state.lag = key, run, None  # another clock
+    state.home, state.away, state.seq = score["home"], score["away"], _last_seq(match, key, run)
+    live_events.set_clock(state, reading, at=body.clock_at, sent_at=body.clock_at, now=body.arrived)
+    after = LiveState(**reading, **score)
     events = [
         LiveEvent(
             match=match,
@@ -593,9 +598,10 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, swapped: bool, n
             data=data,
             at=body.sent_at,
             received_at=now,
-            **{name: getattr(state, name) for name in _READING},
+            **reading,
+            **score,
         )
-        for seq, (event_type, data) in enumerate(_events_between(before, state), state.seq + 1)
+        for seq, (event_type, data) in enumerate(_events_between(before, after), state.seq + 1)
     ]
     state.seq += len(events)
     if row:

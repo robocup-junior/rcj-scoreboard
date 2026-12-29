@@ -22,7 +22,7 @@ from soccer.api.auth import LIVE_RATE, LIVE_TOKEN_RATE
 from soccer.models import ControllerUpdate, LiveFeedToken, LiveState, Match, TeamAlias
 from soccer.publish.matches import set_visibility
 from soccer.services import live_feed
-from soccer.services.live_events import possible_double_goals
+from soccer.services.live_events import possible_double_goals, set_clock
 from soccer.services.live_feed import MAX_BODY, confirm_final
 from soccer.services.live_timeline import timeline
 from soccer.tests.factories import MatchFactory, report_match
@@ -423,6 +423,26 @@ def test_an_update_moves_the_live_state_and_pushes_it(client, feed, match, pushe
 
 
 @pytest.mark.sweep
+def test_a_countdown_in_whole_seconds_stays_within_100_ms():
+    """As SSL sends it: never the time played."""
+    ms = dt.timedelta(milliseconds=1)
+    state = LiveState(running=False, game_stage="pre", game_ms=0, remaining_ms=300_000)
+    for beat in range(100):
+        played = beat * 1370
+        sent_at = BASE + played * ms
+        now = sent_at + (beat % 4 * 100 + 20) * ms
+        reading = {
+            "game_stage": "first_half",
+            "game_ms": 0,
+            "remaining_ms": 300_000 - played // 1000 * 1000,
+            "running": True,
+        }
+        set_clock(state, reading, at=sent_at, sent_at=sent_at, now=now)
+        left = state.remaining_ms - (now - state.as_of) / ms
+        assert abs(left - (300_000 - (now - BASE) / ms)) < 100
+
+
+@pytest.mark.sweep
 @pytest.mark.parametrize(
     ("state", "period", "expected"),
     [
@@ -680,7 +700,8 @@ def test_the_differences_between_updates_are_the_matchs_events(
         *("First half", home, home, away, f"{home} removed", away, "Second half", "Full time")
     ]
     logged = LogEntry.objects.get_for_objects(match.live_events.all())
-    assert logged.count() == 5
+    assert logged.count() == len(events)
+    assert logged.filter(additional_data__category="gameplay").count() == 5
     assert {entry.additional_data["source"] for entry in logged} == {"live_feed"}
 
 

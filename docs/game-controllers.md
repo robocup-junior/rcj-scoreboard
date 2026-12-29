@@ -64,12 +64,12 @@ Browser tools can call the API from any origin.
 |---|---|
 | `event_id` | `<session>-<seq>`. The session is any text that is new each time the controller starts, for example its name and a random part. |
 | `seq` | goes up with every update of the session |
-| `sent_at` | the controller's time, ISO 8601, not before the year 2000 |
+| `sent_at` | the controller's time at the moment it read the match clock, ISO 8601 with milliseconds, not before the year 2000. Only its steady run matters; it need not be the right time. |
 | `subject.match_id` | the `id` of the loaded match |
 | `subject.teams` | who plays on the controller's home and away side. The scoreboard turns the score round if the sides are swapped. |
 | `state` | `pre`, `running`, `paused`, `half_time` or `finished` |
 | `period` | free text. Words such as `second`, `extra`, `overtime`, `shootout` and `penalty` decide which period the pages show. |
-| `clock` | seconds; either value may be missing |
+| `clock` | seconds, with fractions if the controller has them; either value may be missing. With whole seconds, send an update when the clock starts: the scoreboard then counts from that moment and stays within 100 ms. |
 | `score` | the goals without a penalty shoot-out |
 | `final` | `true` when the match is decided. Organizers see it once, also if the controller goes on sending the same final state. |
 | `detail` | anything else, stored as sent. Shoot-out goals go into `detail.shootout`: `{"home": 3, "away": 2}`. |

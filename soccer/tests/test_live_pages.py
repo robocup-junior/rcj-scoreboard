@@ -20,7 +20,7 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.models import Match
+from soccer.models import LiveState, Match
 from soccer.publish.matches import PUBLISH, UNPUBLISH, set_visibility
 from soccer.services import live_push, live_socket
 from soccer.services.match_reopen import reopen_match
@@ -232,7 +232,12 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
         await asyncio.sleep(0.2)
         while not page.sent.empty():
             assert "heard" not in json.loads((await page.message())["text"])
-        await asyncio.to_thread(in_thread, lambda: change(match, home=1, away=0))
+
+        def heartbeat():
+            LiveState.objects.filter(match=match).update(last_seen=timezone.now())
+            live_push.push(match.pk)
+
+        await asyncio.to_thread(in_thread, heartbeat)
         assert (await page.news())["heard"] == [match.pk]
 
         def reopen():

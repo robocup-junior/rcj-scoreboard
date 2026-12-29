@@ -31,7 +31,7 @@ TICK = 1.0
 #: A tick with nothing to name is sent only this often, to show that the feed is alive.
 QUIET_TICKS = 2
 #: A reading this close to what the pages already count forward to is not sent as a change.
-_DRIFT_MS = 1000
+_DRIFT_MS = 50
 
 GONE = {"type": "websocket.close", "code": 1012}
 #: The page asks ``soccer.views.live`` for a new pass, which checks its access.
@@ -61,6 +61,8 @@ def _same_reading(old, new) -> bool:
     for name in ("home", "away", "stage", "running", "down", "final"):
         if old[name] != new[name]:
             return False
+    if old["stage"] == "half_time":
+        return True  # the pages show no clock
     passed = new["as_of"] - old["as_of"] if old["running"] else 0
     # A page that counts down shows only the time left.
     if not new["down"] and abs(old["ms"] + passed - new["ms"]) >= _DRIFT_MS:
