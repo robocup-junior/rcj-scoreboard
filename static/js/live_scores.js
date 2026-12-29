@@ -15,6 +15,8 @@
   const places = new Map(); // match id -> its elements on this page
   const states = new Map(); // match id -> the newest state, as soccer/services/live_push.py sends it
   let offset = 0; // the server's clock minus performance.now()
+  let ahead = 0; // the same without the time that messages travel, so a little too small
+  let trip = 150; // that time: half of the quickest question and answer, in ms
   let heardFeed = 0; // performance.now() of the last message
   let failures = 0;
   let connected = false; // a socket has brought scores to this page
@@ -123,13 +125,31 @@
     feed.classList.toggle("is-quiet", old);
   }
 
+  function tick() {
+    if (heardFeed) {
+      drawFeed();
+      for (const id of states.keys()) draw(id);
+    }
+    // Wakes up right when a clock reaches its next second.
+    const now = performance.now() + offset;
+    let next = 250;
+    for (const state of states.values()) {
+      if (state.running) next = Math.min(next, 1000 - ((state.ms + now - state.as_of) % 1000));
+    }
+    setTimeout(tick, next + 1);
+  }
+
   // --- What arrives
 
-  function take(message) {
-    const newOffset = message.now - performance.now();
-    // Delays on the way only ever make the server's clock look behind.
-    offset = heardFeed ? Math.max(offset, newOffset) : newOffset;
-    heardFeed = performance.now();
+  function take(message, asked) {
+    const at = performance.now();
+    // Delays on the way only ever make the server's clock look behind. An old message counts
+    // less with time, as the two clocks drift apart.
+    const known = ahead - (at - heardFeed) / 5000;
+    ahead = heardFeed ? Math.max(known, message.now - at) : message.now - at;
+    if (asked) trip = Math.min(trip, (at - asked) / 2);
+    offset = ahead + trip;
+    heardFeed = at;
     feed.hidden = false;
     pulse(feedDot);
     drawFeed();
@@ -165,6 +185,7 @@
     const mine = new WebSocket(url);
     let silence = 0;
     let over = false;
+    let asked = 0;
     const listen = () => {
       clearTimeout(silence);
       silence = setTimeout(() => close({ code: 0 }), DEAD);
@@ -182,7 +203,10 @@
       setTimeout(connect, random(0, Math.min(3000 * 2 ** (failures - 1), 60000)));
     };
     listen();
-    mine.onopen = () => mine.send(feed.dataset.pass);
+    mine.onopen = () => {
+      asked = performance.now();
+      mine.send(feed.dataset.pass);
+    };
     mine.onclose = close;
     mine.onmessage = (event) => {
       if (over) return;
@@ -191,12 +215,14 @@
       connected = true;
       clearTimeout(polling);
       polling = 0;
-      take(JSON.parse(event.data));
+      take(JSON.parse(event.data), asked);
+      asked = 0;
     };
   }
 
   async function poll() {
     const mine = polling;
+    const asked = performance.now();
     let message = null;
     try {
       const answer = await fetch(feed.dataset.url, { signal: AbortSignal.timeout(10000) });
@@ -205,7 +231,7 @@
       // Offline: the page says how old its scores are.
     }
     if (polling !== mine) return; // the WebSocket was back meanwhile: this answer is old
-    if (message) take(message);
+    if (message) take(message, asked);
     polling = setTimeout(poll, random(0.9 * POLL, 1.1 * POLL));
     if (expired && message?.pass) {
       expired = false;
@@ -218,11 +244,7 @@
     started = true;
     if (feed.dataset.pass) connect();
     else polling = setTimeout(poll, 0); // this server has no WebSockets
-    setInterval(() => {
-      if (!heardFeed) return;
-      drawFeed();
-      for (const id of states.keys()) draw(id);
-    }, 250);
+    tick();
   }
 
   // Finds the page's matches; a page that changes its own (static/js/overlay.js) asks again.
