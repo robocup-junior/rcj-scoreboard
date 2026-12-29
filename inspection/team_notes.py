@@ -103,8 +103,8 @@ def next_conditions(kind, teams):
 
 
 class NoteReviewMixin:
-    """GET shows the review, POST saves one decision per team. A sport's view sets ``kind``,
-    ``template_name`` and ``readers`` and writes the hooks below."""
+    """GET shows the review, POST saves one decision per team. A sport's view sets ``kind`` and
+    ``template_name`` and writes the hooks below; ``words`` picks the texts by ``kind``."""
 
     kind = None  # the sport's ``OccasionKind``
     template_name = ""
