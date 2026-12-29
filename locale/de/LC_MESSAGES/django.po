@@ -5068,6 +5068,7 @@ msgstr "Reisenachweis"
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
+msgctxt "consent"
 msgid ""
 "Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, "
 "give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no "
@@ -5095,6 +5096,7 @@ msgstr "Löschen"
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
+msgctxt "consent"
 msgid ""
 "Untick \"I need a bed\" and save to withdraw your request: its proof of travel is deleted with "
 "it."
