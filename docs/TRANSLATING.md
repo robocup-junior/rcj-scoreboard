@@ -37,6 +37,14 @@ picture. The page lists them last, with their place in the code.
 An agent looks at the pictures before it writes a translation: they are in
 `.translation-page/pictures/`, and `index.json` there says where each text stands on them.
 
+Texts with the same English stand together, also when only the case or the mark at the end differs.
+One button confirms the whole group, another takes one translation for every text with exactly the
+same English. A text that pages and scripts share is one text there and has one translation: `update`
+copies it to the other file, and `check` reports a difference.
+
+Mark the same English with the same words again rather than a variant of it. Give it a context only
+if its meaning differs, such as "Open" for a state and for a button.
+
 Send `translations.html` to the reviewers. They need only this file and a browser. They confirm
 or correct translations, download `translations.json` and send it back to you. A corrected text
 is in the download only after they pressed "Use my text". Then put the file on a branch and open

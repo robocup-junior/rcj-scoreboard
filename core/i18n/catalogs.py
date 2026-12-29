@@ -281,12 +281,34 @@ def update():
     messages = source_messages()
     still_open = 0
     for language in languages():
-        for domain in DOMAINS:
-            path = folder(language) / f"{domain}.po"
-            catalog = merge(load(path) if path.exists() else _new_file(language), messages[domain])
+        paths = [folder(language) / f"{domain}.po" for domain in DOMAINS]
+        catalogs = [
+            merge(load(path) if path.exists() else _new_file(language), messages[domain])
+            for path, domain in zip(paths, DOMAINS, strict=True)
+        ]
+        for page, script in shared(*catalogs):
+            _fill(page, script)
+            _fill(script, page)
+        for path, catalog in zip(paths, catalogs, strict=True):
             _write(path, str(catalog).encode())
             still_open += sum(e.fuzzy or not is_translated(e) for e in catalog)
     return still_open
+
+
+def shared(pages, scripts):
+    """The texts that stand in both files of a language, as pairs of entries."""
+    known = {(e.msgctxt, *english_of(e)): e for e in pages if not e.obsolete}
+    for entry in scripts:
+        if not entry.obsolete and (twin := known.get((entry.msgctxt, *english_of(entry)))):
+            yield twin, entry
+
+
+def _fill(entry, twin):
+    """Translate ``entry`` like the same text in the other file, if it has nothing yet."""
+    if not is_translated(entry) and is_translated(twin) and not twin.fuzzy:
+        entry.msgstr, entry.msgstr_plural = twin.msgstr, dict(twin.msgstr_plural)
+        entry.tcomment, entry.flags, entry.previous_msgid = twin.tcomment, [], None
+        entry.previous_msgid_plural = None
 
 
 def lost_placeholders(entry) -> bool:
@@ -330,13 +352,23 @@ def check(messages=None):
     messages = messages or source_messages()
     found = []
     for language in languages():
+        files = []
         for domain in DOMAINS:
             path = folder(language) / f"{domain}.po"
             name = f"{language}/{path.name}"
             if path.exists():
-                found.extend(problems(load(path), messages[domain], name))
+                files.append(load(path))
+                found.extend(problems(files[-1], messages[domain], name))
             else:
                 found.append(f"{name}: the file is missing")
+        if len(files) == len(DOMAINS):
+            found.extend(
+                f"{language}: pages and scripts translate it differently: {page.msgid!r}"
+                for page, script in shared(*files)
+                if is_translated(page)
+                and is_translated(script)
+                and forms_of(page) != forms_of(script)
+            )
     return found
 
 

@@ -1655,7 +1655,7 @@ msgstr "Eingebaut"
 # agent-translated
 #: static/js/rescue_editor_palette.js
 msgid "Other"
-msgstr "Andere"
+msgstr "Sonstiges"
 
 # agent-translated
 #: static/js/rescue_editor_palette.js
