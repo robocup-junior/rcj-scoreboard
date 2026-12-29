@@ -195,7 +195,8 @@
     });
     // Name and the victims are the form's: they count as unsaved changes too.
     const formState = () => [name.value, live ? live.value : "", dead ? dead.value : ""].join("|");
-    let savedForm = formState();
+    // From the defaults: a reload that puts typed values back (Firefox) must still count them as unsaved.
+    let savedForm = [name, live, dead].map((f) => (f ? f.defaultValue : "")).join("|");
     const baseDirty = ed.dirty.bind(ed);
     const baseSaved = ed.markSaved.bind(ed);
     ed.dirty = () => baseDirty() || formState() !== savedForm;
@@ -213,6 +214,7 @@
     }
     ed.on("change", syncSave);
     [name, live, dead].forEach((f) => { if (f) f.addEventListener("input", syncSave); });
+    root.addEventListener("pageshow", syncSave); // restored values arrive after this script ran
     syncSave();
 
     // The map on screen with the form's fields in it: what is posted, exported and kept as a draft.

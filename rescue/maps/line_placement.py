@@ -1,6 +1,5 @@
 """Placing on a Line map document: tiles from the tile set, turning and mirroring them, elements,
-floor changes, the start (the first start-role tile)
-and walls.
+floor changes, the start (the first start-role tile) and walls.
 
 Every function edits a document (:mod:`rescue.maps.format`) in place and raises
 :class:`rescue.maps.elements.PlacementError` with the sentence the builder shows. Elements and floor
