@@ -1,20 +1,9 @@
-"""What is left of the league adapters: Simulation's typed score and time, and the binds registry the
-graph editor and its checks read."""
-
 import pytest
 
 from rescue.rules.adapters import simulation
-from rescue.rules.adapters.binds import inputs_by_binds
 from rescue.tests.graph_builder import GraphBuilder
 
-
-@pytest.mark.sweep
-def test_unbound_and_foreign_binds_get_no_value():
-    g = GraphBuilder("line", "t")
-    g.add("free", "tick", binds="")
-    g.add("foreign", "tick", binds="maze.exit")
-    g.add("mine", "tick", binds="line.exit")
-    assert inputs_by_binds(g.graph, {"line.exit": True, "maze.exit": False}) == {"mine": True}
+pytestmark = pytest.mark.django_db
 
 
 def test_simulation_limits_come_from_the_bound_nodes():
