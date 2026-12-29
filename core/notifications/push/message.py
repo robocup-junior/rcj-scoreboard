@@ -1,23 +1,26 @@
 """The text of a push message: a title, a few short lines and the page a tap opens (#746).
 
-Google and Apple carry the text, so it holds only what, when and where. The service takes at
-most 4096 bytes for one message; every part has its own limit far below that.
+Google and Apple carry the message, so it is encrypted for the phone (``webpush``). A phone that
+gave no key gets only the news that there is something to read, never the text. The service takes
+at most 4096 bytes for one message; every part has its own limit far below that.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import json
 
 from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext, ngettext
 
+from core.notifications.push import webpush
 from core.notifications.wording import speaking
 
 #: The Android notification channel the app creates.
 ANDROID_CHANNEL = "scoreboard"
 TITLE_BYTES = 200
 BODY_BYTES = 600
-PATH_BYTES = 1000
+PATH_BYTES = 500
 MAX_LINES = 3
 #: How long an undelivered message without its own end is worth showing.
 DEFAULT_TTL = dt.timedelta(days=1)
@@ -43,29 +46,45 @@ def _change_line(part: dict) -> str:
     return f"{change['item']}, {place}" if place else change["item"]
 
 
-def build(*, title: str, body: str, kind: str, path: str, now, expires_at=None) -> dict:
-    """The FCM v1 message without its ``token``."""
+def build(device, *, title: str, body: str, kind: str, path: str, now, expires_at=None) -> dict:
+    """The FCM v1 message for ``device``, without its ``token``.
+
+    An Android phone with a key gets data only: its app decrypts and shows it. An iPhone always
+    shows a notification, so it gets the neutral one, which the app's extension replaces."""
     if not path.startswith("/") or path.startswith("//") or len(path.encode()) > PATH_BYTES:
         path = "/"
     until = expires_at or now + DEFAULT_TTL
     seconds = max(1, int((until - now).total_seconds()))
-    return {
-        "notification": {"title": cut(title, TITLE_BYTES), "body": cut(body, BODY_BYTES)},
-        "data": {"type": kind, "path": path},
-        "android": {
-            "priority": "HIGH",
-            "ttl": f"{seconds}s",
-            "notification": {"channel_id": ANDROID_CHANNEL},
-        },
+    aps = {"sound": "default", "content-available": 1}
+    message = {
+        "data": {"path": "/app/"},
+        "android": {"priority": "HIGH", "ttl": f"{seconds}s"},
         "apns": {
             "headers": {
                 "apns-priority": "10",
                 "apns-push-type": "alert",
                 "apns-expiration": str(int(until.timestamp())),
             },
-            "payload": {"aps": {"sound": "default", "content-available": 1}},
+            "payload": {"aps": aps},
         },
     }
+    if device.push_key:
+        content = {
+            "title": cut(title, TITLE_BYTES),
+            "body": cut(body, BODY_BYTES),
+            "type": kind,
+            "path": path,
+        }
+        text = json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode()
+        message["data"]["encrypted"] = webpush.encrypt(text, device.push_key, device.push_secret)
+        aps["mutable-content"] = 1
+    if not device.push_key or device.platform == device.Platform.IOS:
+        message["notification"] = {
+            "title": gettext("News from the scoreboard"),
+            "body": gettext("Open the app to read it."),
+        }
+        message["android"]["notification"] = {"channel_id": ANDROID_CHANNEL}
+    return message
 
 
 def for_delivery(row, now) -> dict:
@@ -91,6 +110,7 @@ def _for_delivery(row, now) -> dict:
     # Each line is cut on its own, so one long name cannot push out "and 2 more".
     body = "\n".join(cut(line, BODY_BYTES // (MAX_LINES + 1)) for line in lines)
     return build(
+        row.device,
         title=title,
         body=body,
         kind=str(row.kind),

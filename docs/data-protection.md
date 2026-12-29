@@ -481,7 +481,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *What is kept:* for each phone signed in to the app, the account, Android or iPhone, the app
     version, when it was signed in and last used (to the hour), and hashes of its secret and of
     the browser session it was signed in with. If the person switches notifications on, also the
-    push token that Google gives the app. The push log has one row per message and phone with its
+    push token that Google gives the app and the phone's public key for encrypting messages. The push log has one row per message and phone with its
     text, time and result. As for mail, the planner keeps the address with the matches and tasks
     the person was already told about.
   - *Purpose:* showing the person's own calendar in the app, and telling them about their
@@ -489,9 +489,11 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Consent:* switching notifications on in the app is the person's own choice and counts for
     push only. The opt-in for schedule mail is separate, and neither changes the other. Switching
     it off or signing out deletes the push token at once.
-  - *Who receives it:* Google (Firebase Cloud Messaging) gets the push token and the text of
-    each message, and for an iPhone passes both on to Apple. The text names the match or task,
-    its time and its place. It holds no results of others, contacts or notes.
+  - *Who receives it:* Google (Firebase Cloud Messaging) gets the push token and the message, and
+    for an iPhone passes both on to Apple. The text is encrypted for the phone, which alone has the
+    key to read it, so Google and Apple see only that there is news and when. The text names the
+    match or task, its time and its place. It holds no results of others, contacts or notes. An
+    app that gave no key gets only the news that there is something to read.
   - *Deleted:* a signed-out device after 30 days, a device not used for 270 days, and rows of the
     push log after 90 days. Deleting the account deletes its devices and their push log.
     Deactivating it signs them out. Archiving a tournament drops its waiting messages. The

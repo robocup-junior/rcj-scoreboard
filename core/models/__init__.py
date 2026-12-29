@@ -254,7 +254,15 @@ audit_register_site(BackupRun)
 # A phone signed in to the RefMate app belongs to an account, not to a tournament (#746). The
 # entries say that a device was added or signed out; its secrets are never logged.
 audit_register_site(
-    AppDevice, exclude_fields=["token_hash", "session_hash", "push_token", "last_seen_at"]
+    AppDevice,
+    exclude_fields=[
+        "token_hash",
+        "session_hash",
+        "push_token",
+        "push_key",
+        "push_secret",
+        "last_seen_at",
+    ],
 )
 # The list of RoboCup tournaments volunteers choose from; only site admins change it.
 audit_register_site(PastTournament)

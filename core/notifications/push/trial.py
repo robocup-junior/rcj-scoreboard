@@ -20,6 +20,7 @@ def send_test(devices) -> list[tuple[str, bool]]:
         outcome = sender.send(
             device.push_token,
             message.build(
+                device,
                 title="Test notification",
                 body="Notifications from the scoreboard reach this device.",
                 kind="test",
