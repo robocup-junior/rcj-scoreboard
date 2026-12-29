@@ -5,6 +5,7 @@ import json
 
 import pytest
 from django.urls import reverse
+from django.utils import translation
 
 from rescue.maps.tile_library import (
     connections,
@@ -331,6 +332,19 @@ def test_an_unchanged_bundled_drawing_is_worked_out_once_and_an_edited_one_every
         shown = palette.entry(row)
         assert worked_out and shown["paths"] == {"east": "west", "west": "east"}
         assert shown["routes"] == connections.design_routes({"shapes": [ACROSS]})
+
+
+def test_what_is_kept_of_a_bundled_tile_is_the_same_in_every_language(monkeypatch):
+    """The process keeps one result for visitors of all languages, so it holds no translated text."""
+    few = palette._bundled_file()
+    each = {(t.get("role"), *sorted({s["kind"] for s in t["shapes"]})): t for t in few["tiles"]}
+    few["tiles"] = list(each.values())  # one tile for each role and set of shape kinds
+    monkeypatch.setattr(palette, "_bundled_file", lambda: few)
+    monkeypatch.setattr(palette, "_prepared", lambda shapes: None)  # work them out on each read
+    english = json.dumps(palette._read_bundled())
+    for name in ("gettext", "pgettext", "ngettext", "npgettext"):  # every translated text differs
+        monkeypatch.setattr(translation._trans, name, lambda *texts: f"translated {texts}")
+    assert json.dumps(palette._read_bundled()) == english
 
 
 def test_the_notes_name_the_designs_with_a_link_the_rule_set_lacks_and_public_mode_has_none():
