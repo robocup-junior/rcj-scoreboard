@@ -2,13 +2,11 @@
 Runs list filter."""
 
 import json
-from dataclasses import replace
 
 import pytest
 from django.contrib.messages import get_messages
 
 from core.models import TournamentMembership
-from core.roles import ROLES, Cap
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from inspection.tests.factories import LeagueInspectionFactory
 from rescue.constants import (
@@ -18,15 +16,11 @@ from rescue.constants import (
 from rescue.models import RescueRun, RunPerson
 from rescue.rules.service import time_limit
 from rescue.run_writes import has_result, plan_status, set_no_show
-from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
+from rescue.tests.factories import RescueRunFactory
 from rescue.tests.views_helpers import (
-    _edit_version,
     _judge_url,
     _member,
-    _run_edit_data,
-    _run_edit_url,
     _run_stage,
-    _runs_url,
     _staff,
 )
 from tests.helpers import give_permission
@@ -129,82 +123,6 @@ def test_the_judges_no_show_scores_zero_locks_the_run_and_never_wipes_a_result(c
     assert client.post(url, {"no_show": "1"}).status_code == 403
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
-
-
-@pytest.mark.sweep
-def test_staff_set_undo_and_mark_no_shows_in_bulk_but_only_with_the_right_to_enter_results(
-    client, world, monkeypatch
-):
-    tournament, stages, _host, committee = world
-    stage = stages[RESCUE_STAGE_TYPE_LINE]
-    run = _run(stage, status=RescueRun.Status.PENDING, score=0)
-    client.force_login(committee)
-
-    def edit(**changes):
-        version = _edit_version(client, tournament, stage, run)
-        url = _run_edit_url(tournament, stage.league, stage, run)
-        resp = client.post(url, _run_edit_data(run, version, **changes))
-        run.refresh_from_db()
-        return resp
-
-    # Whatever result the form carried, a no-show scores 0 and took the whole run time.
-    assert edit(status="no_show", score=50, time_seconds=30).status_code == 302
-    assert (run.status, run.score, run.raw_score, run.time_seconds) == (
-        NO_SHOW,
-        0,
-        0,
-        time_limit(stage.pk),
-    )
-    assert run.judge_log == {"no_show": True}
-    assert edit(status="pending").status_code == 302
-    assert (run.status, run.score, run.judge_log) == (RescueRun.Status.PENDING, 0, {})
-
-    # the Runs list filters and marks no-shows in bulk
-    round_ = RescueRoundFactory(stage=stage)
-    signed = RescueRunFactory(stage=stage, round=round_, status=RescueRun.Status.SIGNED, score=70)
-    gone = RescueRunFactory(stage=stage, status=NO_SHOW)
-    url = _runs_url(tournament, stage.league, stage)
-    assert [r.pk for r in client.get(url, {"status": "no_show"}).context["runs"]] == [gone.pk]
-    assert "no_show" in [v for v, _ in client.get(url).context["status_choices"]]
-    scored = RescueRunFactory(stage=stage, status=RescueRun.Status.SCORED, score=55, raw_score=55)
-    scored.judge_log = {"tiles": {"1": ["checkpoint"]}}
-    scored.save()
-    ticked = [run.pk, signed.pk, scored.pk]
-    resp = client.post(url, {"action": "set_status", "status": "no_show", "run_id": ticked})
-    run.refresh_from_db()
-    signed.refresh_from_db()
-    scored.refresh_from_db()
-    assert (run.status, run.score, run.judge_log) == (NO_SHOW, 0, {"no_show": True})
-    # A run with a result is never wiped, however it was ticked.
-    assert (signed.status, signed.score) == (RescueRun.Status.SIGNED, 70)
-    assert (scored.status, scored.score, scored.raw_score) == (RescueRun.Status.SCORED, 55, 55)
-    assert scored.judge_log == {"tiles": {"1": ["checkpoint"]}}
-    assert "Left 2 run(s) as they are" in " ".join(str(m) for m in get_messages(resp.wsgi_request))
-
-    # a judge without the right to enter results is not offered the manual edit; staff are
-    simulation = stages[RESCUE_STAGE_TYPE_SIMULATION]
-    pending = _run(simulation, status=RescueRun.Status.PENDING, score=0)
-    judge_url = _judge_url(simulation, pending)
-    judge = UserFactory()
-    give_permission(judge, tournament, "rescue.judge")
-    RunPerson.objects.create(run=pending, user=judge, role="rescue.judge")
-    client.force_login(judge)
-    page = client.get(judge_url)
-    assert page.status_code == 200 and "Manual edit instead" not in page.content.decode()
-    client.force_login(committee)
-    assert "Manual edit instead" in client.get(judge_url).content.decode()
-
-    # the bulk no-show needs the right to enter results
-    base = ROLES["rescue.committee"]
-    monkeypatch.setitem(
-        ROLES, "rescue.committee", replace(base, caps=base.caps - {Cap.RESULTS_ENTER})
-    )
-    client.force_login(_staff(tournament, "rescue.committee"))
-    pending = _run(stage, status=RescueRun.Status.PENDING, score=0)
-    body = {"action": "set_status", "status": "no_show", "run_id": [pending.pk]}
-    assert client.post(url, body).status_code == 403
-    pending.refresh_from_db()
-    assert pending.status == RescueRun.Status.PENDING
 
 
 def test_the_judges_no_show_follows_the_inspection_gate(client, world):

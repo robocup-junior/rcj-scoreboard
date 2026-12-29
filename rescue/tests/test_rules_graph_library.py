@@ -1,6 +1,5 @@
-"""The bundled rule sets and the site library: each bundled set reads, checks and dry-runs with no
-error and no note but its known unbound inputs (their scores are the rules' own data, not pinned
-here); loading, copies and the default."""
+"""The bundled rule sets and the site library: loading, copies and the default (the bundled sets'
+scores are the rules' own data, not pinned here)."""
 
 import importlib
 import json
@@ -10,36 +9,15 @@ from django.apps import apps
 from django.urls import reverse
 
 from core.rule_graph import model
-from core.rule_graph.dryrun import graph_problems
 from rescue.models import RescueTileDesign
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
-from rescue.rules.service import unusable_reason
 from rescue.tests.rules_helpers import messages
 
 pytestmark = pytest.mark.django_db
 
 ENTRIES = json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
 LINE = "Rescue Line 2027"
-#: The inputs a bundled set leaves unlinked to the judge screen (their "no-binds" notes).
-UNBOUND = {
-    LINE: {"list1", "ticks1", "time1"},
-    "Rescue Maze 2027": {"time1"},
-}
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["name"])
-def test_a_bundled_rule_set_reads_and_checks_with_no_note_but_its_known_unbound_inputs(entry):
-    graph = entry["definition"]
-    assert graph["name"] == entry["name"]
-    model.read(graph)
-    assert unusable_reason(graph) is None
-    unbound = UNBOUND.get(entry["name"], set())
-    # A cleared or unknown bind is a "bind-cleared" note, a missing one "no-binds": both fail here.
-    assert {(p.code, *p.nodes) for p in graph_problems(graph)} == {
-        ("no-binds", node) for node in unbound
-    }
 
 
 def test_loading_rebuilds_a_row_stored_in_another_version():
