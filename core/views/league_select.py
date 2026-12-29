@@ -308,7 +308,9 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
             messages.info(request, "No changes to the leagues.")
         if wizard.on_step(request, self.tournament, "leagues"):
             # In the wizard, saving goes on: to the settings of the first ticked league.
-            return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
+            target = wizard.advance(self.tournament)
+            messages.success(request, wizard.went_on(target))
+            return redirect(wizard.page_url(self.tournament, target))
         return redirect("tournament:league_select", slug=self.tournament.slug)
 
     def _removal_to_confirm(self, rows, ticked, shown, removable):
