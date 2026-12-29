@@ -46,6 +46,8 @@ class CalendarExportLink(models.Model):
     token = models.CharField(
         max_length=TOKEN_LENGTH, unique=True, default=new_token, editable=False
     )
+    # What its entries are written in; empty: the tournament's main language.
+    language = models.CharField(max_length=20, blank=True, default="", db_default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

@@ -9,6 +9,8 @@ start waits in the tray.
 
 from __future__ import annotations
 
+from django.utils.translation import gettext
+
 from core.calendar.feed import FeedContext, minutes, register
 from core.models import Stage
 from core.people import seats as people
@@ -31,7 +33,7 @@ class RescueFeed:
             runs = RescueRun.objects.filter(
                 stage__league__in=[lg for lg in request.leagues if lg.league_type == "rescue"]
             ).exclude(stage__status=Stage.Status.DRAFT)
-            word = "Rescue run"
+            text = gettext("Rescue run #%(number)s: %(team)s (%(where)s)")
         elif request.scope == "referee" and request.referee and request.referee.person.user_id:
             runs = (
                 RescueRun.objects.filter(
@@ -41,7 +43,7 @@ class RescueFeed:
                 .exclude(stage__status=Stage.Status.DRAFT)
                 .distinct()
             )
-            word = "Judge"
+            text = gettext("Judge #%(number)s: %(team)s (%(where)s)")
         else:
             return []
         runs = list(
@@ -53,12 +55,17 @@ class RescueFeed:
         return [
             ExportItem(
                 key=f"run-{run.pk}",
-                summary=f"{word} #{run.reference}: {run.team.name if run.team_id else 'Rescue run'} "
-                f"({run.stage.league.abbrev}{f', {run.round.name}' if run.round_id else ''})",
+                summary=text
+                % {
+                    "number": run.reference,
+                    "team": run.team.name if run.team_id else gettext("Rescue run"),
+                    "where": run.stage.league.abbrev
+                    + (f", {run.round.name}" if run.round_id else ""),
+                },
                 starts_at=run.start_time,
                 ends_at=run.start_time + run.length_with(limits[run.stage_id]),
                 location=run.field.name,
-                categories=(run.stage.league.abbrev, "Run"),
+                categories=(run.stage.league.abbrev, gettext("Run")),
             )
             for run in runs
         ]

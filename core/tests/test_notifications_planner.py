@@ -11,7 +11,8 @@ from core.models import (
     NotifiedItemState,
     OutboundEmail,
 )
-from core.notifications.planner import fmt_when, plan_all
+from core.notifications.planner import plan_all
+from core.notifications.wording import fmt_when
 from core.tests.factories import (
     FieldFactory,
     LeagueFactory,

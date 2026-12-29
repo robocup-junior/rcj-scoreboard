@@ -37,7 +37,7 @@ def _join_link(tournament, person):
 
 
 def _details(tournament, person):
-    person.languages = "English, German"
+    person.languages = "de, en"
     person.save(update_fields=["languages"])
 
 

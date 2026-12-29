@@ -1,17 +1,19 @@
-{% load static ui form_extras %}
+{% load i18n static ui form_extras %}
 {% comment %} The volunteer application as one card per section (core.forms.join.VolunteerForm), on the
   tournament's volunteer page and on a join link's page: About you, Roles you would like, Refereeing
   and Documents you can review (each only while its role is picked: static/js/referee_card.js,
   review_counts.js), When you can help, Anything else, Your data (the privacy notice and the two
   opt-in boxes), then the action row. Needs ``form``; ``submit_label`` and ``cancel_url`` name the
   buttons. {% endcomment %}
-{% include "_error_summary.html" with title="Not sent" intro="Fix the problems below and send again." %}
+{% translate "Not sent" as summary_title %}
+{% translate "Fix the problems below and send again." as summary_intro %}
+{% include "_error_summary.html" with title=summary_title intro=summary_intro %}
 {{ form.token }}
 {% if form.stale %}<fieldset disabled>{% endif %}
 {# Before the card scripts, which defer in order and call it: any page that can show either card. #}
 <script src="{% static 'js/card_notice.js' %}" defer></script>
 
-{% card title="About you" id="about-you" %}
+{% card title=_("About you") id="about-you" %}
   {% include "tournament/_form_field.html" with field=form.first_name %}
   {% include "tournament/_form_field.html" with field=form.last_name %}
   {% include "tournament/_form_field.html" with field=form.gender %}
@@ -27,7 +29,7 @@
 {% endcard %}
 
 {% if "wish_roles" in form.fields %}
-{% card title="Roles you would like" id="roles" %}
+{% card title=_("Roles you would like") id="roles" %}
   <p class="form-text mt-0">{{ form.wish_roles.help_text }}</p>
   {% if form.wish_roles.errors %}{{ form.wish_roles|render_with_error_aria }}{% else %}{{ form.wish_roles }}{% endif %}
   {% include "people/_field_errors.html" with field=form.wish_roles %}
@@ -38,23 +40,23 @@
 {% include "people/_referee_card.html" %}
 {% include "people/_review_counts.html" %}
 
-{% card title="When you can help" id="availability" %}
+{% card title=_("When you can help") id="availability" %}
   {% include "people/_availability_times.html" %}
 {% endcard %}
 
 {% if "registration_support" in form.fields %}
-{% card title="RoboCup registration" id="registration" %}
+{% card title=_("RoboCup registration") id="registration" %}
   {% include "people/_check.html" with field=form.registration_support %}
   <p class="form-text mt-0 mb-2">{{ form.registration_support.help_text }}</p>
   {% include "people/_check.html" with field=form.symposium_attending %}
 {% endcard %}
 {% endif %}
 
-{% card title="Anything else" id="anything-else" %}
+{% card title=_("Anything else") id="anything-else" %}
   {% include "tournament/_form_field.html" with field=form.application_note %}
 {% endcard %}
 
-{% card title="Your data" id="your-data" %}
+{% card title=_("Your data") id="your-data" %}
   {% include "people/_consent_fields.html" %}
 {% endcard %}
 
@@ -62,10 +64,10 @@
   <button type="submit" class="btn btn-primary">{{ submit_label }}</button>
   {% if draft_button %}
     <button type="submit" name="save_draft" value="1" class="btn btn-outline-secondary">
-      Save
+      {% translate "Save" context "button" %}
     </button>
   {% endif %}
-  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
 </div>
 <p class="form-text" data-marker-notice>{% include "people/_marker_notice.txt" %}</p>
 {% if form.stale %}</fieldset>{% endif %}

@@ -1,15 +1,15 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras %}{% load wizard_extras %}{% load team_tags %}
+{% load i18n %}{% load form_extras %}{% load wizard_extras %}{% load team_tags %}
 
-{% block page_title %}Teams · {% endblock %}
+{% block page_title %}{% translate "Teams" %} · {% endblock %}
 {% block tournament_heading %}
-  Teams <span class="muted">· {{ total_count }}</span>
+  {% translate "Teams" %} <span class="muted">· {{ total_count }}</span>
 {% endblock %}
 
 {% block tournament_content %}
 {% wizard_on_page "teams" as in_teams_step %}
 {% if in_teams_step %}
-  <div class="alert alert-info" role="note" data-wizard-teams-note>
+  <div class="alert alert-info" role="note" data-wizard-teams-note translate="no">
     <strong>You do not need teams to finish setup.</strong>
     Teams can be added now, by hand or by CSV import, or after setup. Registration with a landing
     page, sign-up with an existing account and a limit to teams qualified in earlier tournaments
@@ -37,14 +37,14 @@
         </div>
         {% if "league.configure" in league_caps %}
           <div class="panel-actions">
-            <a class="btn btn-outline-secondary btn-sm me-2"
+            <a class="btn btn-outline-secondary btn-sm me-2" translate="no"
                href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">New team</a>
-            <a class="btn btn-outline-secondary btn-sm"
+            <a class="btn btn-outline-secondary btn-sm" translate="no"
                href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
           </div>
         {% endif %}
       </div>
-      {% if not teams %}<div class="panel-empty">No teams in this league yet.</div>{% else %}
+      {% if not teams %}<div class="panel-empty">{% translate "No teams in this league yet." %}</div>{% else %}
         {% if league.pk in view_as_league_ids or "league.configure" in league_caps %}
           {% include "team/_table.html" with table_caps=league_caps table_mb0=True show_actions=True %}
         {% else %}
@@ -55,15 +55,17 @@
   {% endfor %}
 {% elif chips %}
   <div class="panel">
-    <div class="panel-empty">No teams match these filters.</div>
+    <div class="panel-empty">{% translate "No teams match these filters." %}</div>
   </div>
 {% else %}
   <div class="panel">
     <div class="panel-empty">
-      No teams yet.
+      {% translate "No teams yet." %}
       {% if "tournament.leagues.manage" in caps %}
-        <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
-        first, then add teams to it from the league page.
+        <span translate="no">
+          <a href="{% url 'tournament:league_create' slug=tournament.slug %}">Create a league</a>
+          first, then add teams to it from the league page.
+        </span>
       {% endif %}
     </div>
   </div>

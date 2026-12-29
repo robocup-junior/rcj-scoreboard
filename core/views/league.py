@@ -26,6 +26,7 @@ from core.calendar.hours import TournamentHours, tournament_days
 from core.calendar.page import build_calendar_data, league_only
 from core.calendar.public import page_context
 from core.forms.league import LeagueForm
+from core.i18n import choice
 from core.league_catalog import CatalogLeague
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -286,12 +287,21 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
         # published results; this league's committee, hosts and admins keep the workspace.
         # Judged by capabilities in THIS league: another sport's committee gets the public view.
         ctx["public_view"] = Cap.LEAGUE_CONFIGURE not in self.staff.caps(self.league)
+        ctx["tools"] = league_tool_links(
+            SPORTS_BY_KEY[self.league.league_type],
+            self.staff.caps(self.league),
+            slug=self.tournament.slug,
+            league=self.league,
+            # The public view keeps its schedule and standings panels, not the open tools.
+            open_tools=not ctx["public_view"],
+        )
+        if not ctx["public_view"] or ctx["tools"]:
+            choice.keep_english(self.request)  # the workspace and the tools are not translated yet
         if ctx["public_view"]:
             # The Schedule panel: the league's items on the read-only calendar (#178).
             url = reverse("tournament:public_calendar", kwargs={"slug": self.tournament.slug})
-            ctx["public_calendar"] = page_context(
-                self.tournament, f"{url}?{urlencode({'league': self.league.abbrev})}"
-            )
+            query = {"league": self.league.abbrev, **choice.same_language(self.request)}
+            ctx["public_calendar"] = page_context(self.tournament, f"{url}?{urlencode(query)}")
         elif Cap.SCHEDULE_VIEW in self.staff.caps(self.league):
             ctx["league_calendar_html"] = self._calendar_html()
         # EXISTS annotation gates the per-stage Unfreeze button without N+1 queries.
@@ -312,14 +322,6 @@ class LeagueDetailView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
             else fixture_summaries(stages, with_changes=False)
         )
         can_schedule_edit = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)
-        ctx["tools"] = league_tool_links(
-            SPORTS_BY_KEY[self.league.league_type],
-            self.staff.caps(self.league),
-            slug=self.tournament.slug,
-            league=self.league,
-            # The public view keeps its schedule and standings panels, not the open tools.
-            open_tools=not ctx["public_view"],
-        )
         for stage in stages:
             stage.fixture_summary = summaries.get(stage.id)
             stage.advance_state = None

@@ -25,9 +25,12 @@ from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from django_countries.fields import CountryField
 
 from core.people.approval_models import Side
+from core.people.spoken import language_names
 from core.roles import ROLES, Sport
 
 
@@ -39,11 +42,16 @@ def league_type_choices():
 
 
 class EnglishLevel(models.TextChoices):
-    NONE = "none", "None"
-    BASIC = "basic", "Basic"
-    INTERMEDIATE = "intermediate", "Intermediate"
-    FLUENT = "fluent", "Fluent"
-    NATIVE = "native", "Native"
+    NONE = "none", pgettext_lazy("English level", "None")
+    BASIC = "basic", pgettext_lazy("English level", "Basic")
+    INTERMEDIATE = "intermediate", pgettext_lazy("English level", "Intermediate")
+    FLUENT = "fluent", pgettext_lazy("English level", "Fluent")
+    NATIVE = "native", pgettext_lazy("English level", "Native")
+
+    @property
+    def stored_name(self) -> str:
+        """The English name, which qualifications store and compare in any language."""
+        return self.value.capitalize()
 
 
 class Role(models.Model):
@@ -88,6 +96,8 @@ class Role(models.Model):
         default="",
         help_text="Shown with the role wherever people choose or are given it.",
     )
+    #: The texts in the tournament's other languages (core.i18n.content).
+    translations = models.JSONField(default=dict, db_default={}, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     acceptance_template = models.ForeignKey(
         "core.MailTemplate",
@@ -255,19 +265,19 @@ class Person(models.Model):
         XXXL = "xxxl", "XXXL"
 
     class Diet(models.TextChoices):
-        VEGETARIAN = "vegetarian", "Vegetarian"
-        VEGAN = "vegan", "Vegan"
-        NO_PORK = "no_pork", "No pork"
-        HALAL = "halal", "Halal"
-        KOSHER = "kosher", "Kosher"
-        GLUTEN_FREE = "gluten_free", "Gluten-free"
-        LACTOSE_FREE = "lactose_free", "Lactose-free"
-        NUT_ALLERGY = "nut_allergy", "Nut allergy"
+        VEGETARIAN = "vegetarian", _("Vegetarian")
+        VEGAN = "vegan", _("Vegan")
+        NO_PORK = "no_pork", _("No pork")
+        HALAL = "halal", _("Halal")
+        KOSHER = "kosher", _("Kosher")
+        GLUTEN_FREE = "gluten_free", _("Gluten-free")
+        LACTOSE_FREE = "lactose_free", _("Lactose-free")
+        NUT_ALLERGY = "nut_allergy", _("Nut allergy")
 
     class Gender(models.TextChoices):
-        MALE = "male", "Male"
-        FEMALE = "female", "Female"
-        UNISEX = "unisex", "Unisex"
+        MALE = "male", pgettext_lazy("gender", "Male")
+        FEMALE = "female", pgettext_lazy("gender", "Female")
+        UNISEX = "unisex", pgettext_lazy("gender", "Unisex")
 
     English = EnglishLevel
 
@@ -383,6 +393,7 @@ class Person(models.Model):
         ),
     )
     tshirt_size = models.CharField(max_length=4, choices=TShirt.choices, blank=True, default="")
+    #: Codes, and names typed before there was a list (``core.people.spoken``).
     languages = models.CharField(max_length=200, blank=True, default="")
     # The database trigger core_archive_diet (migration 0010) clears dietary and dietary_note when
     # a tournament is archived; renaming either column means updating the trigger.
@@ -455,6 +466,8 @@ class Person(models.Model):
             "were not asked, or confirmed none."
         ),
     )
+    #: Which translation of the notice they read; empty: its main text.
+    privacy_notice_language = models.CharField(max_length=10, blank=True, default="", db_default="")
     privacy_notice_at = models.DateTimeField(null=True, blank=True)
     retain_data_at = models.DateTimeField(
         null=True,
@@ -593,6 +606,11 @@ class Person(models.Model):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}"
+
+    @property
+    def language_names(self) -> str:
+        """The languages they speak, by name."""
+        return language_names(self.languages)
 
     def clean(self):
         super().clean()

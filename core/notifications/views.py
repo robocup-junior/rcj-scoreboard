@@ -11,8 +11,9 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.decorators import method_decorator
+from django.utils.translation import gettext, gettext_lazy
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -24,6 +25,7 @@ from core.activity.audit import audit_context
 from core.archive import TournamentArchived, lock_tournament
 from core.concurrency import ModelForm
 from core.ids import parse_pk
+from core.mail.language import language_of_address
 from core.mail.views import _MailScopeMixin
 from core.mixins import (
     CapabilityRequiredMixin,
@@ -50,6 +52,7 @@ from core.notifications.reminder_views import (
     plan_from_post,  # noqa: F401
     reminder_context,
 )
+from core.notifications.wording import confirm_follow
 from core.people.models import Person
 from core.ratelimit import client_ip
 from core.roles import Cap
@@ -240,6 +243,11 @@ class WelcomeEmailView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templ
         return redirect(self.url("tournament:notification_welcome"))
 
 
+def _is_one_click(request) -> bool:
+    """A mail program's RFC 8058 one-click opt-out, not a person on the page."""
+    return request.POST.get("List-Unsubscribe") == "One-Click"
+
+
 class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, View):
     """POST only: the caller switches their own schedule emails on or off.
 
@@ -249,7 +257,8 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
 
     http_method_names = ["post"]
 
-    required_role = "a team contact, referee or staff member of this tournament"
+    # Part of the English sentence of the 403 page.
+    required_role = "a team contact, referee or staff member of this tournament"  # not translated
 
     def has_required_role(self, user, tournament) -> bool:
         return (
@@ -263,7 +272,7 @@ class MyNotificationsView(TournamentLockedPostMixin, LoginRequiredVisibleMixin, 
     def post(self, request, *args, **kwargs):
         posted = (request.POST.get("email") or "").strip().lower()
         if posted and posted != request.user.email.lower():
-            raise PermissionDenied("You can only change your own notifications.")
+            raise PermissionDenied(gettext("You can only change your own notifications."))
         if request.POST.get("action") == "off":
             existing = NotificationOptIn.objects.filter(
                 tournament=self.tournament, email__iexact=request.user.email, channel="email"
@@ -331,7 +340,7 @@ class NotifyManageView(_TokenNotifyView):
         body = request.POST
         archived = optin.tournament.is_archived
         with audit_context(additional_data={"via": "manage_link"}):
-            if body.get("List-Unsubscribe") == "One-Click" or body.get("action") == "optout":
+            if _is_one_click(request) or body.get("action") == "optout":
                 optins.opt_out(optin)
             else:
                 reminders_on, changes = bool(body.get("reminders")), bool(body.get("changes"))
@@ -358,8 +367,8 @@ class NotifyManageView(_TokenNotifyView):
                         optin.source = NotificationOptIn.Source.SELF
                         optin.recorded_by = None
                     optin.save()
-        if body.get("List-Unsubscribe") == "One-Click":
-            return HttpResponse("Unsubscribed.", content_type="text/plain")
+        if _is_one_click(request):
+            return HttpResponse("Unsubscribed.", content_type="text/plain")  # not translated
         optin.refresh_from_db()
         return render(
             request,
@@ -380,7 +389,7 @@ class _NotificationScopeMixin(_MailScopeMixin):
 def _with_local_start(fp, tz):
     """A tracked item's fingerprint with its start, stored as an ISO instant, written in the
     tournament's zone (``Sat 14 Mar 14:20 CET``)."""
-    from core.notifications.planner import fmt_when
+    from core.notifications.wording import fmt_when
 
     if not fp:
         return fp
@@ -511,7 +520,7 @@ class NotificationLookupView(_NotificationScopeMixin, TemplateView):
 
 # --- public follow ----------------------------------------------------------------------------
 
-FOLLOW_NEUTRAL = (
+FOLLOW_NEUTRAL = gettext_lazy(
     "If this address can receive e-mail, we have sent it a confirmation link. "
     "Following starts once you open it."
 )
@@ -546,7 +555,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         try:
             validate_email(email)
         except ValidationError:
-            messages.error(request, "Enter a valid email address.")
+            messages.error(request, gettext("Enter a valid email address."))
             return redirect(back)
         by_ip = is_ratelimited(
             request, group="follow-ip", key=client_ip, rate="10/h", increment=True
@@ -574,7 +583,7 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
         """
         email = (request.user.email or "").strip().lower()
         if not email:
-            messages.error(request, "Your account has no email address.")
+            messages.error(request, gettext("Your account has no email address."))
             return
         stop = request.POST.get("action") == "stop"
         with transaction.atomic():
@@ -585,7 +594,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                     follow.unsubscribed_at = timezone.now()
                     follow.record("unsubscribed by signed-in account")
                     follow.save()
-                messages.info(request, f"You no longer get notifications for {team.name}.")
+                text = gettext("You no longer get notifications for %(team)s.")
+                messages.info(request, text % {"team": team.name})
                 return
             if follow is not None and follow.active:
                 return
@@ -598,7 +608,8 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
             follow.save()
             if not was_reachable:
                 optins.forget_pending_for_address(self.tournament.pk, email)
-        messages.success(request, f"You get notifications for {team.name}.")
+        text = gettext("You get notifications for %(team)s.")
+        messages.success(request, text % {"team": team.name})
 
     def _queue_confirmation(self, team, email):
         import secrets
@@ -623,6 +634,9 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                 follow.confirmed_at = None
                 follow.record("requested again")
             follow.save()
+            language = language_of_address(self.tournament, email)
+            with translation.override(language):
+                texts = confirm_follow(team, self.tournament)
             delivery = OutboundEmail.objects.create(
                 tournament=self.tournament,
                 to_email=email,
@@ -631,17 +645,11 @@ class TeamFollowView(PublicOrMemberMixin, LeagueScopedMixin, View):
                 sport=team.league.league_type,
                 team_name=team.name,
                 send_after=timezone.now(),
-                subject=f"Confirm: follow {team.name}",
+                subject=texts.pop("subject"),
                 payload={
-                    "heading": f"Follow {team.name}?",
-                    "lines": [
-                        f"Someone asked to follow {team.name} at {self.tournament.name} by email.",
-                        "If that was you, confirm below and you will get reminders and "
-                        "change notices about the team's schedule. If not, ignore this message.",
-                    ],
+                    **texts,
+                    "language": language,
                     "link_path": f"/notify/confirm/{follow.token}/",
-                    "link_label": "Confirm following",
-                    "why": "this address was entered on the team's public schedule page",
                 },
                 dedupe_key=f"fc:{follow.pk}:{secrets.token_hex(4)}",
             )
@@ -692,6 +700,6 @@ class NotifyFollowManageView(_FollowTokenView):
             follow.unsubscribed_at = timezone.now()
             follow.record("unsubscribed")
             follow.save()
-        if request.POST.get("List-Unsubscribe") == "One-Click":
-            return HttpResponse("Unsubscribed.", content_type="text/plain")
+        if _is_one_click(request):
+            return HttpResponse("Unsubscribed.", content_type="text/plain")  # not translated
         return render(request, self.template_name, {"follow": follow, "done": True})

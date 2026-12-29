@@ -14,6 +14,7 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
@@ -23,7 +24,8 @@ from core.forms.consent import NOTICE_FIELD
 from core.forms.join import VolunteerForm, wish_choices
 from core.forms.qualification_fields import initial_values
 from core.forms.referee_card import card_initial
-from core.mail.volunteer_texts import Purpose, address, send_now, volunteer_mail
+from core.i18n import content
+from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
 from core.mixins import LoginRequiredVisibleMixin
 from core.models import PendingToast
 from core.people.applications import (
@@ -32,6 +34,7 @@ from core.people.applications import (
     applicant_person,
     applications_closed,
     record_application,
+    wish_role,
     wished_roles,
 )
 from core.people.approval import Rejected, accept_sports, decision_toast_text, make_referee
@@ -39,7 +42,8 @@ from core.people.availability import day_picks
 from core.people.consent import earlier_answers, record_answers
 from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
-from core.people.models import Person
+from core.people.models import REFEREE_WISH, Person
+from core.people.names import shown_role, shown_role_name
 from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
@@ -57,7 +61,7 @@ def volunteer_link(request, tournament) -> dict | None:
     url = request.build_absolute_uri(
         reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
     )
-    return {"url": url, "qr_svg": qr_svg(url, title="QR code for the volunteer form link")}
+    return {"url": url, "qr_svg": qr_svg(url, title=_("QR code for the volunteer form link"))}
 
 
 class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
@@ -138,7 +142,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             # VA-03: someone who holds a role without a person here (a host or admin seat) has
             # no use for "Request to volunteer" (the button is hidden for them), so a typed or
             # bookmarked URL says so too.
-            messages.info(self.request, "You already have a role in this tournament.")
+            messages.info(self.request, _("You already have a role in this tournament."))
             return redirect("tournament:dashboard", slug=tournament.slug)
         return None
 
@@ -177,7 +181,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             if saved:
                 save_draft(tournament, request.user, _draft_data(self.get_form()))
         if saved:
-            messages.success(request, "Draft saved.")
+            messages.success(request, _("Draft saved."))
         return redirect("tournament:volunteer_form", slug=self.tournament.slug)
 
     def get_initial(self):
@@ -284,7 +288,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 if person.status in WAITING:
                     notify_hosts(
                         tournament,
-                        f"{person.full_name} asked to volunteer at {tournament.name}.",
+                        f"{person.full_name} asked to volunteer "  # not translated
+                        f"at {tournament.name}.",
                         exclude=user,
                     )
         except Rejected as exc:
@@ -293,7 +298,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if person.status == Person.Status.APPLIED:
             send_now(
                 volunteer_mail(
-                    tournament, Purpose.APPLICATION_RECEIVED, to=address(person), applicant=person
+                    tournament, Purpose.APPLICATION_RECEIVED, reader=person, applicant=person
                 )
             )
         if person.status == Person.Status.APPROVED:
@@ -301,13 +306,17 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             # on their page (Rulings G and AE).
             messages.info(
                 self.request,
-                f"You are already a volunteer at {tournament.name}. Your details were updated.",
+                _("You are already a volunteer at %(tournament)s. Your details were updated.")
+                % {"tournament": tournament.name},
             )
             warn_kept_days(self.request, getattr(person, "availability_kept", None))
             return redirect("tournament:dashboard", slug=tournament.slug)
         messages.success(
             self.request,
-            "Request sent. The organizers will review it, and you will get an email once they decide.",
+            _(
+                "Request sent. The organizers will review it, and you will get an email once "
+                "they decide."
+            ),
         )
         return redirect("tournament:volunteer_form", slug=tournament.slug)
 
@@ -326,10 +335,19 @@ def _draft_data(form) -> dict:
 def _wishes(person) -> list[dict]:
     """``person``'s wishes, best first, for the status page: the role name and the league."""
     wishes = sorted(person.preferred_roles or [], key=lambda wish: wish["rank"])
-    leagues = person.leagues_by_name
+    leagues, tournament = person.leagues_by_name, person.tournament
+    roles = []
+    if content.other_languages(tournament):
+        roles = list(tournament.roles.select_related("league"))
+
+    def name(wish):
+        # The wish to referee names no role: which one they get follows from the league.
+        role = None if wish["role_name"] == REFEREE_WISH else wish_role(wish, roles)
+        return shown_role(role, tournament) if role else shown_role_name(wish["role_name"])
+
     return [
         {
-            "role_name": wish["role_name"],
+            "role_name": name(wish),
             "league": leagues.get((wish["league"] or "").strip().casefold()),
         }
         for wish in wishes

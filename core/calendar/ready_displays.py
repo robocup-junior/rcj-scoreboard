@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from django.urls import reverse
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 
 from core.calendar.screen_setting import Setting
 from core.models import Field, HiddenReadyDisplay, League
@@ -17,7 +19,7 @@ from core.team_events.display import public_events
 from core.team_events.models import TeamEvent
 from core.web.widgets import PickGroup
 
-NEXT_MATCHES, ROOM_DOORS = "Next matches", "Room doors"
+NEXT_MATCHES, ROOM_DOORS = _("Next matches"), _("Room doors")
 
 
 @dataclass
@@ -52,7 +54,7 @@ def ready_displays(tournament) -> list[ReadyDisplay]:
             ReadyDisplay(
                 "next",
                 NEXT_MATCHES,
-                "All Soccer leagues",
+                gettext("All Soccer leagues"),
                 ", ".join(lg.abbrev for lg in soccer),
                 reverse("soccer:next_matches", kwargs={"slug": slug}),
                 "next" not in hidden,
@@ -81,7 +83,7 @@ def ready_displays(tournament) -> list[ReadyDisplay]:
                 key,
                 ROOM_DOORS,
                 room.name,
-                "Its interviews, now and next",
+                gettext("Its interviews, now and next"),
                 reverse("tournament:venue_screen", kwargs={"slug": slug}, query={"room": room.pk}),
                 key not in hidden,
                 everything,
@@ -111,7 +113,10 @@ def public_displays(tournament, ready=None) -> list[PublicDisplay]:
             label = f"{config.name} · {', '.join(lg.abbrev for lg in leagues)}"
             shown.append(
                 PublicDisplay(
-                    f"display-{config.pk}", "Displays", label, display_path(tournament.slug, config)
+                    f"display-{config.pk}",
+                    gettext("Displays"),
+                    label,
+                    display_path(tournament.slug, config),
                 )
             )
     # Rooms with a public interview, read only when a room door is public.

@@ -5,13 +5,21 @@
 (function () {
   "use strict";
 
-  function count(n) {
-    return n + " night" + (n === 1 ? "" : "s");
+  // "3 nights: Thu 8 – Sat 10 and Sun 11 – Mon 12."
+  function sentence(n, stays) {
+    return interpolate(
+      ngettext("%(count)s night: %(stays)s.", "%(count)s nights: %(stays)s.", n),
+      { count: n, stays: stays },
+      true
+    );
   }
 
   function and(words) {
     if (words.length < 2) return words.join("");
-    return words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
+    return interpolate(gettext("%(list)s and %(last)s"), {
+      list: words.slice(0, -1).join(", "),
+      last: words[words.length - 1],
+    }, true);
   }
 
   function keys(picker, name) {
@@ -59,15 +67,17 @@
         bar.classList.toggle("dropped", kind === "dropped");
         bar.classList.toggle("gap", kind === "gap");
         bar.querySelector(".nights-mark").textContent =
-          kind === "gap" ? "no bed" : kind || bar.getAttribute("data-mark");
+          kind === "gap" ? gettext("no bed") : kind || bar.getAttribute("data-mark");
       });
       var text = ticked.length
-        ? (lead ? lead + " " : "") + count(ticked.length) + ": " + words(ticked) + "."
-        : "No night ticked.";
+        ? (lead ? lead + " " : "") + sentence(ticked.length, words(ticked))
+        : gettext("No night ticked.");
+      // Only the organizers' page passes data-lead, data-final and data-asked.
       if (final) {
-        text += " Confirmed now: " + (final.length ? count(final.length) + ": " + words(final) : "none") + ".";
+        var now = final.length ? sentence(final.length, words(final)) : "none.";
+        text += " Confirmed now: " + now; // not translated
       } else if (asked.length) {
-        text += " Asked for " + asked.length + ": " + words(asked) + ".";
+        text += " Asked for " + asked.length + ": " + words(asked) + "."; // not translated
       }
       said.textContent = text;
     }

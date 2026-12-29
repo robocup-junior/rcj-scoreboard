@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  var KINDS = [["text", "Text"], ["number", "Number"], ["tick", "Yes / no"], ["choice", "Choice"]];
+  var KINDS = [["text", gettext("Text")], ["number", gettext("Number")], ["tick", gettext("Yes / no")], ["choice", gettext("Choice")]];
   var KNOWN_KINDS = KINDS.map(function (k) { return k[0]; });
 
   // Shared hand-fields editor used by element_type_edit.html and the public builder's "New type".
@@ -35,13 +35,14 @@
         } else {
           var label = el("input", {
             type: "text", class: inputClass, maxlength: "200",
-            "aria-label": "Field " + (n + 1) + " name", placeholder: "Name of the field",
+            "aria-label": interpolate(gettext("Name of field %(number)s"), { number: n + 1 }, true),
+            placeholder: gettext("Name of the field"),
           });
           label.value = field.label || "";
           label.addEventListener("input", function () { field.label = label.value; onChange(); });
           box.appendChild(el("div", { class: "mb-2" }, label));
 
-          var group = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Kind of field " + (n + 1) });
+          var group = el("div", { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": interpolate(gettext("Kind of field %(number)s"), { number: n + 1 }, true) });
           KINDS.forEach(function (k) {
             var b = el("button", {
               type: "button",
@@ -61,7 +62,8 @@
           if (field.kind === "choice") {
             var ta = el("textarea", {
               class: inputClass + " mb-2", rows: "3",
-              "aria-label": "Options of field " + (n + 1), placeholder: "One option per line",
+              "aria-label": interpolate(gettext("Options of field %(number)s"), { number: n + 1 }, true),
+              placeholder: gettext("One option per line"),
             });
             ta.value = optsAsArray ? (field.options || []).join("\n") : (field.options || "");
             ta.addEventListener("input", function () {
@@ -77,9 +79,9 @@
           tick.checked = !!field[showKey];
           tick.addEventListener("change", function () { field[showKey] = tick.checked; onChange(); });
           box.appendChild(el("div", { class: "form-check d-inline-block me-3" },
-            tick, el("label", { class: "form-check-label", for: idPrefix + n, text: "Show on the map" })));
+            tick, el("label", { class: "form-check-label", for: idPrefix + n, text: gettext("Show on the map") })));
         }
-        var remove = el("button", { type: "button", class: removeClass, text: "Remove" });
+        var remove = el("button", { type: "button", class: removeClass, text: gettext("Remove") });
         remove.addEventListener("click", function () { fields.splice(n, 1); onChange(); render(); });
         box.appendChild(remove);
         return box;
@@ -297,6 +299,6 @@
     addButton: form.querySelector("[data-add-field]"),
     fields: fields,
     onChange: function () { store.value = JSON.stringify(fields); },
-    emptyText: "No hand fields yet.",
+    emptyText: "No hand fields yet.", // not translated: organizers only
   });
 })();
