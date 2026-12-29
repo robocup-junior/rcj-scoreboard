@@ -128,7 +128,7 @@ def facet_topbar_jump_skips_next_on_a_post_rendered_page(host_client, tournament
 
     assert response.status_code == 400
     assert f'action="{_jump_url(tournament)}"' in topbar
-    assert 'name="next"' not in topbar
+    assert 'name="next"' not in topbar.split("language-menu")[0]  # the language menu keeps its own
 
 
 def facet_topbar_jump_hidden_outside_a_tournament(scorer_client, tournament):
