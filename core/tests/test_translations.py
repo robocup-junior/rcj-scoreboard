@@ -108,6 +108,21 @@ def _catalog(*entries):
     return catalog
 
 
+def test_a_text_of_pages_and_scripts_has_one_translation(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalogs, "folder", lambda *_: tmp_path)
+    messages = {domain: _messages(_entry("Save")) for domain in catalogs.DOMAINS}
+    monkeypatch.setattr(catalogs, "source_messages", lambda: messages)
+    page, script = tmp_path / "django.po", tmp_path / "djangojs.po"
+    _catalog(_entry("Save", "Speichern", tcomment=catalogs.AGENT_MARK)).save(str(page))
+    assert catalogs.update() == 0
+    (filled,) = catalogs.load(script)
+    assert filled.msgstr == "Speichern" and catalogs.is_agent_made(filled)
+    assert not catalogs.check()
+    _catalog(_entry("Save", "Sichern")).save(str(script))
+    (problem,) = catalogs.check()
+    assert "translate it differently: 'Save'" in problem
+
+
 def test_a_changed_text_keeps_its_translation_as_a_proposal():
     old = _catalog(_entry("Save your answers", "Antworten speichern"), _entry("Gone", "Weg"))
     messages = _messages(_entry("Save your answers now"))
