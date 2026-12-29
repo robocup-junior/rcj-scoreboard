@@ -190,9 +190,33 @@ def update_embedded(doc: dict, type_id: str, source_doc: dict) -> dict:
     }
 
 
+def _own_refs(stage) -> dict[str, str]:
+    """The ``source`` of each of ``stage``'s own types, by type id."""
+    return {row.document["id"]: ref(row) for row in RescueElementType.objects.filter(stage=stage)}
+
+
+def _as_stage_types(doc: dict, own: dict[str, str]) -> dict:
+    """``doc`` with each type that came from a stage or the library but has the id of one of the
+    stage's own types (``own``, :func:`_own_refs`) taken to be that type: the palette shows it as
+    such (Save As, an imported file)."""
+    types = [
+        {**t, "source": own[t["id"]]}
+        if t["id"] in own and t["source"].startswith(("stage:", "library:"))
+        else t
+        for t in doc["types"]
+    ]
+    return {**doc, "types": types}
+
+
+def _stored(map_row: RescueMap) -> dict:
+    """The stored document of ``map_row``, its types as :func:`_as_stage_types` sees them."""
+    return _as_stage_types(map_format.read(map_row.definition), _own_refs(map_row.stage))
+
+
 def sources_of(doc: dict, stage) -> dict[str, dict]:
     """The type documents ``doc``'s embedded types come from now, by ``source``: site library rows
-    and ``stage``'s own rows only (a file may name any id; another stage's rows stay unseen)."""
+    and ``stage``'s own rows only (a file may name any id; another stage's rows stay unseen, and a
+    row of another type id is no source)."""
     wanted = {"library": set(), "stage": set()}
     for t in doc["types"]:
         kind, _, pk = t["source"].partition(":")
@@ -201,14 +225,15 @@ def sources_of(doc: dict, stage) -> dict[str, dict]:
     rows = RescueElementType.objects.filter(
         Q(pk__in=wanted["library"], stage=None) | Q(pk__in=wanted["stage"], stage=stage)
     )
-    return {ref(row): row.document for row in rows}
+    named = {(t["source"], t["id"]) for t in doc["types"]}
+    return {ref(row): row.document for row in rows if (ref(row), row.document["id"]) in named}
 
 
 def map_diff(map_row: RescueMap) -> list[dict]:
     """:func:`diff_embedded` of a stored map against the rows its types came from (empty for a map
     that is not a readable document)."""
     try:
-        doc = map_format.read(map_row.definition)
+        doc = _stored(map_row)
     except map_format.MapFormatError:
         return []
     return diff_embedded(doc, sources_of(doc, map_row.stage))
@@ -228,6 +253,7 @@ def up_to_date(doc: dict, stage) -> dict:
     """``doc`` with each of ``stage``'s types that was saved since the map took its copy (its
     ``hash``) brought up to date; what the map itself changed in a copy stays otherwise. For a
     document about to be stored from somewhere else: a builder page, a draft, a file, a duplicate."""
+    doc = _as_stage_types(doc, _own_refs(stage))
     sources = sources_of(doc, stage)
     for t in doc["types"]:
         source = sources.get(t["source"])
@@ -251,7 +277,7 @@ def _brought_up_to_date(doc: dict, sources: dict[str, dict]) -> tuple[dict, list
 def updated_map_for_rescoring(map_row: RescueMap) -> RescueMap:
     """``map_row`` as a map with its types brought up to date, in memory only (never saved): what
     ``rescore.plan(..., maps={map_row.pk: this})`` scores the map's runs against."""
-    doc = map_format.read(map_row.definition)
+    doc = _stored(map_row)
     clone = copy.copy(map_row)
     clone.definition, _changes = _brought_up_to_date(doc, sources_of(doc, map_row.stage))
     return clone
@@ -267,7 +293,7 @@ def save_updated_types(map_row: RescueMap, *, user, reason: str) -> list[dict]:
     were judged on that field. One audit entry for the map
     carries the reason and the type changes. Returns the changes (empty: nothing to update, nothing
     written)."""
-    doc = map_format.read(map_row.definition)
+    doc = _stored(map_row)
     doc, changes = _brought_up_to_date(doc, sources_of(doc, map_row.stage))
     if changes:
         with audit_context(
@@ -278,20 +304,47 @@ def save_updated_types(map_row: RescueMap, *, user, reason: str) -> list[dict]:
     return changes
 
 
+def without_untouched_types(definition: dict) -> dict:
+    """``definition`` with each untouched copy of a type cut to its id: what a builder page is
+    compared by before it saves. A saved type alone then refuses no page, as saving brings the
+    page's copy up to date (:func:`up_to_date`)."""
+    return {
+        **definition,
+        "types": [
+            {"id": t["id"]}
+            if t["source"].startswith(("stage:", "library:"))
+            and t["hash"] == schema.content_hash(t)
+            else t
+            for t in definition["types"]
+        ],
+    }
+
+
+def _meaning_changed(old: dict, new: dict) -> bool:
+    """A type placed on the map changed in more than how it is named and drawn."""
+
+    def meaning(t):
+        looks = ("name", "group", "colour", "icon", "source", "hash")
+        return {k: v for k, v in t.items() if k not in looks}
+
+    before = {t["id"]: meaning(t) for t in old["types"]}
+    placed = {e["type"] for e in old["elements"]}
+    return any(t["id"] in placed and meaning(t) != before[t["id"]] for t in new["types"])
+
+
 @transaction.atomic
 def update_stage_maps(stage, rows: list[RescueElementType]) -> int:
     """Put the stage types ``rows``, as they are now, into every map of ``stage`` that holds a copy
-    of one and has no judged run; returns how many maps changed. A map's copy of another stage's row,
-    or of the library row, with the same type id counts too (Save As, an imported file): the palette
-    takes it for this stage's type. A changed map's ``updated_at``
-    moves, so a builder page opened before cannot save over it. A map whose elements had to move or
-    lose a value is a Draft again (D95); otherwise the field is as it was checked."""
+    of one (:func:`_as_stage_types`) and has no judged run; returns how many maps changed.
+
+    A map whose elements had to move or lose a value is a Draft again (D95), and so is one with a
+    placed type that changed in more than its looks (role, effects, link). A builder page opened
+    before, or a restored draft, can still save unless elements moved, a value was reset or the map
+    became a Draft (:func:`without_untouched_types`)."""
     if not rows:
         return 0
     sources = {ref(row): row.document for row in rows}
-    by_id = {row.document["id"]: row.document for row in rows}
-    # a copy of another of these rows is that type, not a namesake
-    own = {ref(row) for row in RescueElementType.objects.filter(stage=stage)}
+    own = _own_refs(stage)
     maps = (
         RescueMap.objects.select_for_update()
         .filter(stage=stage)
@@ -304,19 +357,17 @@ def update_stage_maps(stage, rows: list[RescueElementType]) -> int:
             doc = map_format.read(map_row.definition)
         except map_format.MapFormatError:
             continue
-        namesakes = {
-            t["source"]: by_id[t["id"]]
-            for t in doc["types"]
-            if t["id"] in by_id
-            and t["source"].startswith(("stage:", "library:"))
-            and t["source"] not in own
-        }
-        updated, changes = _brought_up_to_date(doc, {**namesakes, **sources})
+        updated, changes = _brought_up_to_date(_as_stage_types(doc, own), sources)
         if not changes:
             continue
-        moved = updated["elements"] != doc["elements"]
         map_row.definition = updated
+        fields = None  # elements moved or were reset: save() makes it a Draft
+        if updated["elements"] == doc["elements"]:
+            fields = ["definition", "updated_at"]
+            if _meaning_changed(doc, updated):
+                map_row.is_finished, map_row.course_check = False, {}
+                fields += ["is_finished", "course_check"]
         with audit_context(additional_data=_type_markers(changes)):
-            map_row.save(update_fields=None if moved else ["definition", "updated_at"])
+            map_row.save(update_fields=fields)
         count += 1
     return count

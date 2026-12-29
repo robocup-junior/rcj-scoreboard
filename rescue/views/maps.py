@@ -443,6 +443,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     required_caps = Cap.TOURNAMENT_MAPS_COPY
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
@@ -471,6 +472,8 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "Only hosts of the target tournament, its region admins "
                 "and site admins can save maps there."
             )
+        lock_tournament(target_stage.league.tournament_id)  # a type saved meanwhile is read
+        map_.refresh_from_db()
         if (
             not _eligible_save_as_stages(request.user, stage.stage_type)
             .filter(pk=target_stage.pk)

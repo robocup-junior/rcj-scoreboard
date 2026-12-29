@@ -3,6 +3,7 @@
 import copy
 import datetime
 import json
+from contextlib import suppress
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -188,6 +189,14 @@ class _MapEditorForm(ModelForm):
     builder holds, with the size and name of the form's own fields on top."""
 
     token_extra_fields = ("definition", "course_check", "is_finished")
+
+    def token_values(self, obj):
+        values = super().token_values(obj)
+        with suppress(MapFormatError):  # a stored definition that is no map is compared whole
+            values["definition"] = embed.without_untouched_types(
+                map_format.read(values["definition"])
+            )
+        return values
 
     def _document(self, cleaned) -> dict:
         """What the builder posted as a map document; a post with none keeps the stored map."""

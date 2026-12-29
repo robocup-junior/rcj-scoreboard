@@ -519,7 +519,7 @@ def type_of(doc, type_id="gate"):
     return next(t for t in doc["types"] if t["id"] == type_id)
 
 
-def test_saving_a_type_updates_the_unlocked_maps_and_refuses_a_builder_page_opened_before(client):
+def test_saving_a_type_updates_the_unlocked_maps_and_a_page_opened_before_still_saves(client):
     stage = _run_stage()
     host_client(client, stage.league.tournament)
     gate = own_type(stage)
@@ -547,11 +547,19 @@ def test_saving_a_type_updates_the_unlocked_maps_and_refuses_a_builder_page_open
     offered = client.get(editor).context["map_document"]
     assert type_of(offered)["name"] == "Arch"
 
+    # the page opened before (or its restored draft) still saves, with the newer type
     form = page.context["form"]
     post = {name: form[name].value() for name in ("name", "league_type", "token")}
     post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
-    assert client.post(editor, post).status_code == 409
+    assert client.post(editor, post).status_code == 302
     assert type_of(stored(open_map))["name"] == "Arch"
+
+    # a type form opened before that save is refused
+    form = client.get(edit).context["form"]
+    token = form["token"].value()
+    assert client.post(edit, {**data, "name": "Gate", "token": token}).status_code == 302
+    assert client.post(edit, {**data, "name": "Door", "token": token}).status_code == 409
+    assert type_of(stored(open_map))["name"] == "Gate"
 
 
 def test_a_save_takes_newer_types_and_keeps_what_the_map_changed_in_its_copy(client):
@@ -580,7 +588,8 @@ def test_a_copy_brought_from_another_stage_counts_as_this_stages_type_of_that_id
     map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[foreign]))
     changed(gate, colour="#000000")
     assert embed.update_stage_maps(stage, [gate]) == 1
-    assert type_of(stored(map_))["colour"] == "#000000"
+    now = type_of(stored(map_))
+    assert (now["colour"], now["source"]) == ("#000000", embed.ref(gate))
 
 
 @pytest.mark.parametrize(
