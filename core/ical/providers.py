@@ -8,17 +8,16 @@ team's or referee's feed. Sport-specific matches and runs come from the calendar
 from __future__ import annotations
 
 from django.utils.module_loading import import_string
+from django.utils.translation import gettext
 
 from core.calendar import feed as calendar_feed
 from core.ical.export import ExportItem, ExportRequest
 from core.models import TeamEvent
-from core.team_events.categories import attach_labels
+from core.team_events.categories import attach_labels, shown_label
 from core.team_events.display import events_for_staff, events_for_team, published_view
 from core.team_events.models import VENUE_KINDS
 from core.team_events.service import scope_league_ids
 from core.teams.schedule import team_schedule
-
-_NO_PLACE = {"Field to be confirmed", "To be decided"}
 
 
 def team_visible(event: TeamEvent) -> bool:
@@ -63,7 +62,7 @@ def export_block_items(request: ExportRequest) -> list[ExportItem]:
             summary=event.name,
             starts_at=event.starts_at,
             ends_at=event.ends_at,
-            categories=(event.get_kind_display().split(" (")[0],),
+            categories=(str(shown_label(event)),),
         )
         for event in events
     ]
@@ -88,7 +87,7 @@ def export_team_schedule_items(request: ExportRequest) -> list[ExportItem]:
                 summary=row.title,
                 starts_at=row.when,
                 ends_at=ends,
-                location="" if row.venue in _NO_PLACE else row.venue,
+                location=row.venue if row.placed else "",
                 categories=(team.league.abbrev,),
                 finished=row.finished,
             )
@@ -103,7 +102,7 @@ def _team_event_item(event: TeamEvent, *categories: str) -> ExportItem:
         starts_at=event.starts_at,
         ends_at=event.ends_at,
         location=event.place_label,
-        categories=(event.get_kind_display(), *categories),
+        categories=(str(shown_label(event)), *categories),
     )
 
 
@@ -127,7 +126,7 @@ def export_team_event_items(request: ExportRequest) -> list[ExportItem]:
             if not e.is_cancelled
         ]
         attach_labels(request.tournament, events)
-        return [_team_event_item(e, "Referee") for e in events]
+        return [_team_event_item(e, gettext("Referee")) for e in events]
     if request.scope == "user" and request.user is not None:
         events = [
             e
@@ -137,7 +136,7 @@ def export_team_event_items(request: ExportRequest) -> list[ExportItem]:
             if not e.is_cancelled
         ]
         attach_labels(request.tournament, events)
-        return [_team_event_item(e, "Staff") for e in events]
+        return [_team_event_item(e, gettext("Staff")) for e in events]
     return []
 
 

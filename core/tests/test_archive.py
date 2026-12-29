@@ -305,6 +305,7 @@ class TestCatigoal:
 
 # Every project management command, with what it does to an archived tournament.
 COMMANDS = {
+    "translations": "allowed: works on the files in locale/, no database rows",
     "backup_nightly": "allowed: pg_dump reads all tournaments without changing any rows",
     "check_media": (
         "allowed: only reads stored file names and checks storage, no rows change "

@@ -65,3 +65,7 @@ Dockerfile
 # Local reports and database backups
 .p9q/
 *.dump
+
+# scripts/translation_page
+.translation-page/
+translations.html

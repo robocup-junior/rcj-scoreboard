@@ -1,5 +1,16 @@
 # What changed
 
+## 2026-12-29
+
+### Changed
+- **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
+
+## 2026-12-28
+
+### Changed
+- **People** On a person's page, organizers pick the languages the person speaks from the same list as on the volunteer form.
+- **Team portal** The time an answer was saved is shown in the tournament's time zone.
+
 ## 2026-12-26
 
 ### Changed

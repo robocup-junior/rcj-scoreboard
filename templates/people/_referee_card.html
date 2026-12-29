@@ -1,4 +1,4 @@
-{% load static ui %}
+{% load i18n static ui %}
 {% comment %} The Refereeing card of the volunteer form (core.forms.referee_card): what a referee tells the
   organizers about themselves. static/js/referee_card.js shows the card (``#referee-card``) only while
   the Soccer referee role is picked in the ranked picker (always, when the join link enlists
@@ -6,13 +6,24 @@
   shows with a note, and the server asks for the fields only when the wish is posted. Needs ``form``.
   {% endcomment %}
 {% if form.has_card %}
-{% card title="Refereeing" id="referee-card" %}
+{% card title=_("Refereeing") id="referee-card" %}
 <div data-referee-card
      data-picker="{% if "wish_roles" in form.fields %}{{ form.wish_roles.html_name }}{% endif %}"
      data-roles="{{ form.card_role_ids|join:' ' }}"{% if form.card_always %} data-always{% endif %}
-     data-notice="Referee questions added below.">
-  <p class="form-text mt-0">{% if form.card_always %}This link signs you up as a referee.{% else %}Because you picked <strong>{{ form.card_wish_label }}</strong>.{% endif %} Only the organizers and the Soccer committee see these answers.</p>
-  <p class="form-text referee-card-nojs">Only if you picked {{ form.card_wish_label }}; otherwise leave this empty.</p>
+     data-notice="{% translate "Referee questions added below." %}">
+  <p class="form-text mt-0">
+    {% if form.card_always %}
+      {% translate "This link signs you up as a referee." %}
+    {% else %}
+      {% blocktranslate trimmed with role=form.card_wish_label %}
+      Because you picked <strong>{{ role }}</strong>.
+      {% endblocktranslate %}
+    {% endif %}
+    {% translate "Only the organizers and the Soccer committee see these answers." %}
+  </p>
+  <p class="form-text referee-card-nojs">{% blocktranslate trimmed with role=form.card_wish_label %}
+    Only if you picked {{ role }}; otherwise leave this empty.
+  {% endblocktranslate %}</p>
   {% include "tournament/_form_field.html" with field=form.leagues %}
   {% include "tournament/_form_field.html" with field=form.wanted_leagues %}
   {% include "tournament/_form_field.html" with field=form.organizations %}

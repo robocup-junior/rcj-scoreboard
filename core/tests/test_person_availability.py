@@ -3,6 +3,7 @@ from-to times), staff edit it on the person page, and referee planning reads it 
 
 import datetime
 import zoneinfo
+from unittest import mock
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -338,21 +339,23 @@ def _reapply(tournament, user, availability):
 
 def facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(assigned):
     t = assigned.tournament
-    person = _reapply(
-        t,
-        assigned.user,
-        {
-            _day(t, 0): (datetime.time(12), datetime.time(14)),  # the 10:00 match is not in it
-            _day(t, 1): (datetime.time(13), datetime.time(15)),  # no match: replaced
-        },
-    )
+    german = "%(name)s ist für %(match)s eingeteilt (%(time)s)"
+    with mock.patch("core.referees.csv_import.gettext", return_value=german):
+        person = _reapply(
+            t,
+            assigned.user,
+            {
+                _day(t, 0): (datetime.time(12), datetime.time(14)),  # the 10:00 match is not in it
+                _day(t, 1): (datetime.time(13), datetime.time(15)),  # no match: replaced
+            },
+        )
     day0, day1 = _day(t, 0), _day(t, 1)
     picks = day_picks(person)
     assert picks[day0] is None  # still the whole day
     assert picks[day1] == (datetime.time(13), datetime.time(15))  # the old window is gone
     assert len(person.availability.filter(starts_at__date=day1)) == 1
     assert len(person.availability_kept) == 1
-    assert assigned.match.code in person.availability_kept[0]
+    assert f"ist für {assigned.match.code} eingeteilt" in person.availability_kept[0]
 
 
 def facet_re_applying_a_different_pick_on_an_existing_day_replaces_it(public_tournament):

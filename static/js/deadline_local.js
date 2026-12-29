@@ -15,9 +15,15 @@
     const when = new Date(iso);
     if (isNaN(when.getTime())) return null;
     const local = localTime.stamp(when);
+    const yours = interpolate(gettext("%(time)s your time"), { time: local }, true);
+    const explained = interpolate(
+      gettext("In your time zone (%(zone)s): %(time)s."),
+      { zone: localTime.zone(when), time: local },
+      true
+    );
     return {
-      suffix: -when.getTimezoneOffset() === shownOffset ? "" : " · " + local + " your time",
-      title: title ? title + " In your time zone (" + localTime.zone(when) + "): " + local + "." : "",
+      suffix: -when.getTimezoneOffset() === shownOffset ? "" : " · " + yours,
+      title: title ? title + " " + explained : "",
     };
   }
 

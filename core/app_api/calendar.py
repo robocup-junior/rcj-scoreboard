@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from django.db.models import Q
 from django.urls import reverse
+from django.utils import translation
 
+from core.i18n import content
+from core.i18n.choice import supported
 from core.ical.export import ExportItem, ExportRequest
 from core.ical.providers import collect_items
 from core.models import Person, Team, TeamContact, Tournament
@@ -42,20 +45,28 @@ def _own_items(tournament, user, now) -> tuple[list[ExportItem], str | None]:
     return collect_items(request), reverse("tournament:my_matches", args=[tournament.slug])
 
 
+def _found(tournament, user, now) -> list[tuple[ExportItem, str | None]]:
+    """The person's own tasks and those of their teams, each with the page that shows it."""
+    items, url = _own_items(tournament, user, now)
+    found = [(item, url) for item in items]
+    teams = Team.objects.filter(
+        league__tournament=tournament, contacts__email__iexact=user.email
+    ).select_related("league__tournament")
+    for team in teams.distinct():
+        url = reverse(
+            "tournament:team_schedule", args=[tournament.slug, team.league.abbrev, team.pk]
+        )
+        request = ExportRequest(tournament, "team", team=team, now=now)
+        found += [(item, url) for item in collect_items(request)]
+    return found
+
+
 def calendar_items(user, now) -> list[dict]:
+    """The rows for the app, in the person's language, like a calendar link of theirs."""
     rows = []
     for tournament in _tournaments(user):
-        items, url = _own_items(tournament, user, now)
-        found = [(item, url) for item in items]
-        teams = Team.objects.filter(
-            league__tournament=tournament, contacts__email__iexact=user.email
-        ).select_related("league__tournament")
-        for team in teams.distinct():
-            url = reverse(
-                "tournament:team_schedule", args=[tournament.slug, team.league.abbrev, team.pk]
-            )
-            request = ExportRequest(tournament, "team", team=team, now=now)
-            found += [(item, url) for item in collect_items(request)]
+        with translation.override(supported(user.language) or content.main_language(tournament)):
+            found = _found(tournament, user, now)
         zone, seen = tournament_tz(tournament), set()
         for item, url in found:
             if item.key in seen or item.finished or item.ends_at <= now:

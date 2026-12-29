@@ -1,23 +1,24 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
 {% block page_title %}{{ league.abbrev }} {{ league.name }} · {% endblock %}
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
   {{ league.name }}
-  {% if "league.configure" in caps %}<span class="pill mute">order {{ league.order }}</span>{% endif %}
+  {% if "league.configure" in caps %}<span class="pill mute" translate="no">order {{ league.order }}</span>{% endif %}
 {% endblock %}
 
 {% block tournament_actions %}
-  {% if tournament.is_public %}<a class="btn" href="{% url 'tournament:venue_screen' slug=tournament.slug %}?league={{ league.abbrev }}">Venue screen</a>{% endif %}
+  {% if tournament.is_public %}<a class="btn" href="{% url 'tournament:venue_screen' slug=tournament.slug %}?league={{ league.abbrev }}">{% translate "Venue screen" %}</a>{% endif %}
   {% if "league.configure" in caps %}
-    <a class="btn" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Edit</a>
+    <a class="btn" translate="no" href="{% url 'tournament:league_edit' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Edit</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
 {% if public_view %}
 <div class="panel" id="league-schedule" aria-labelledby="league-schedule-title">
-  <div class="panel-head"><div class="panel-title" id="league-schedule-title">Schedule</div></div>
+  <div class="panel-head"><div class="panel-title" id="league-schedule-title">{% translate "Schedule" %}</div></div>
   <div class="panel-body">{% include "calendar/_readonly.html" with cal=public_calendar %}</div>
 </div>
 {% include "league/_standings_panel.html" %}
@@ -25,7 +26,7 @@
 {% if tools %}{% include "sport/_tools.html" %}{% endif %}
 
 {% if todo_panel and not todo_panel.empty %}
-<div class="panel" id="todo-panel">
+<div class="panel" id="todo-panel" translate="no">
   <div class="panel-head">
     <div class="panel-title">
       To do <span class="muted">· {{ todo_panel.open_count }} open</span>
@@ -41,16 +42,16 @@
 <div class="panel" id="stages-panel">
   <div class="panel-head">
     <div class="panel-title">
-      Stages <span class="muted">· {{ stages|length }}{% if "league.configure" in caps %} · drag the grips to reorder{% endif %}</span>
+      {% translate "Stages" %} <span class="muted">· {{ stages|length }}{% if "league.configure" in caps %}<span translate="no"> · drag the grips to reorder</span>{% endif %}</span>
     </div>
     {% if "league.configure" in caps %}
       {% if league.league_type == "soccer" %}
         {# New soccer stages are made on the Stages step, which opens at this league. #}
-        <a class="btn btn-sm btn-primary"
+        <a class="btn btn-sm btn-primary" translate="no"
            href="{% url 'tournament:stage_series' slug=tournament.slug %}#series-{{ league.abbrev }}">Add or change stages</a>
       {% elif league.league_type == "rescue" %}
         {# One click creates the picked stage (the stage form's POST) and opens it. #}
-        <details class="row-disclosure" id="rescue-stage-add">
+        <details class="row-disclosure" id="rescue-stage-add" translate="no">
           <summary>+ New Rescue stage</summary>
           <div class="row-disclosure-body">
             {% for stage_type, name in rescue_stage_picks %}
@@ -70,17 +71,17 @@
 
   {% if stages %}
     <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Stages">
+    <table class="table table-sm table-borderless stack" aria-label="{% translate "Stages" %}">
       <thead>
         <tr>
           {% if "league.configure" in caps %}<th style="width:26px"></th>{% endif %}
           <th style="width:48px">#</th>
-          <th>Name</th>
-          {% if not public_view %}<th>Type</th>{% endif %}
-          <th>Status</th>
+          <th>{% translate "Name" %}</th>
+          {% if not public_view %}<th translate="no">Type</th>{% endif %}
+          <th>{% translate "Status" %}</th>
           {% if not public_view %}
-          <th>Fixtures</th>
-          <th style="text-align:right">Actions</th>
+          <th translate="no">Fixtures</th>
+          <th translate="no" style="text-align:right">Actions</th>
           {% endif %}
         </tr>
       </thead>
@@ -106,28 +107,28 @@
               {% endif %}
             </td>
             {% if not public_view %}
-            <td data-label="Type">
+            <td data-label="Type" translate="no">
               <span class="pill mute">{% if stage.stage_type == "single_elim" %}Knockout{% if stage.soccer_config.knockout_format != "bracket" %} · {{ stage.soccer_config.get_knockout_format_display }}{% endif %}{% else %}{{ stage.get_stage_type_display|default:stage.stage_type }}{% endif %}</span>
             </td>
             {% endif %}
-            <td data-label="Status" style="white-space:nowrap">
+            <td data-label="{% translate "Status" %}" style="white-space:nowrap">
               {# Derived from fixture_summary: stage.status is never advanced by any view. #}
               {% if not stage.fixture_summary %}
-                <span class="pill mute" title="Generate fixtures from Fixtures">○ Pending fixtures</span>
+                <span class="pill mute" title="{% translate "This stage has no fixtures yet" %}">○ {% translate "Pending fixtures" %}</span>
               {% elif stage.fixture_summary.outstanding_count %}
-                <span class="pill accent" title="{{ stage.fixture_summary.outstanding_count }} match(es) still scheduled">● {{ stage.fixture_summary.reported_count }}/{{ stage.fixture_summary.progress_total }} done</span>
+                <span class="pill accent" title="{% blocktranslate trimmed count n=stage.fixture_summary.outstanding_count %}{{ n }} match still scheduled{% plural %}{{ n }} matches still scheduled{% endblocktranslate %}">● {% blocktranslate trimmed with done=stage.fixture_summary.reported_count total=stage.fixture_summary.progress_total %}{{ done }}/{{ total }} done{% endblocktranslate %}</span>
               {% elif stage.fixture_summary.rounds_left %}
-                <span class="pill accent" title="{{ stage.fixture_summary.rounds_left }} round{{ stage.fixture_summary.rounds_left|pluralize }} still to generate">● Round {{ stage.fixture_summary.current_round }} of {{ stage.fixture_summary.round_count }} done</span>
+                <span class="pill accent" title="{% blocktranslate trimmed count n=stage.fixture_summary.rounds_left %}{{ n }} round still to generate{% plural %}{{ n }} rounds still to generate{% endblocktranslate %}">● {% blocktranslate trimmed with done=stage.fixture_summary.current_round total=stage.fixture_summary.round_count %}Round {{ done }} of {{ total }} done{% endblocktranslate %}</span>
               {% elif stage.fixture_summary.round_plan_unknown %}
-                <span class="pill mute" title="This Swiss stage has no round count; set one in Edit">Rounds unknown</span>
+                <span class="pill mute" title="{% translate "This Swiss stage has no round count yet" %}">{% translate "Rounds unknown" %}</span>
               {% elif stage.fixture_summary.is_complete %}
-                <span class="pill ok" title="Every match in this stage has a result">● Complete</span>
+                <span class="pill ok" title="{% translate "Every match in this stage has a result" %}">● {% translate "Complete" %}</span>
               {% else %}
-                <span class="pill mute" title="Every match in this stage was cancelled">No results</span>
+                <span class="pill mute" title="{% translate "Every match in this stage was cancelled" %}">{% translate "No results" %}</span>
               {% endif %}
             </td>
             {% if not public_view %}
-            <td data-label="Fixtures">
+            <td data-label="Fixtures" translate="no">
               {% if stage.fixture_summary %}
                 {% with summary=stage.fixture_summary %}
                   {% if summary.current_round is not None %}
@@ -143,7 +144,7 @@
                 <span style="color:var(--dim)">—</span>
               {% endif %}
             </td>
-            <td class="stack-actions" data-label="" style="text-align:right">
+            <td class="stack-actions" data-label="" translate="no" style="text-align:right">
               <span class="row-actions">
                 {% if stage.league_app != "rescue" %}
                   <a class="btn btn-sm"
@@ -221,20 +222,20 @@
     </div>
   {% else %}
     <div class="panel-empty">
-      No stages yet.
-      {% if "league.configure" in caps %}
+      {% translate "No stages yet." %}
+      {% if "league.configure" in caps %}<span translate="no">
         {% if league.league_type == "soccer" %}
           <a href="{% url 'tournament:stage_series' slug=tournament.slug %}#series-{{ league.abbrev }}">Plan them on the Stages step</a>{% if format_suggestions %}, or apply a suggested format below{% endif %}.
         {% elif league.league_type == "rescue" %}
           <a href="{% url 'rescue:stage_create' slug=tournament.slug abbrev=league.abbrev %}">Create one</a>.
         {% endif %}
-      {% endif %}
+      </span>{% endif %}
     </div>
   {% endif %}
 </div>
 
 {% if format_suggestions %}
-  <div class="panel" id="format-suggestions">
+  <div class="panel" id="format-suggestions" translate="no">
     <div class="panel-head">
       <div class="panel-title">
         Suggested formats
@@ -294,22 +295,23 @@
   <div class="panel">
     <div class="panel-head">
       <div class="panel-title">
-        Up next <span class="muted">· times in {{ tournament.timezone }} · {% if upcoming_total > upcoming_matches|length %}next {{ upcoming_matches|length }} of {{ upcoming_total }}{% else %}{{ upcoming_total }} to play{% endif %}</span>
+        {% translate "Up next" %} <span class="muted">· {% blocktranslate trimmed with zone=tournament.timezone %}times in {{ zone }}{% endblocktranslate %} · {% if upcoming_total > upcoming_matches|length %}{% blocktranslate trimmed with shown=upcoming_matches|length total=upcoming_total %}next {{ shown }} of {{ total }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed with total=upcoming_total %}{{ total }} to play{% endblocktranslate %}{% endif %}</span>
       </div>
-      <a class="btn btn-sm" href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev|urlencode }}">Full schedule</a>
+      <a class="btn btn-sm" href="{% url 'soccer:schedule' slug=tournament.slug %}?league={{ league.abbrev|urlencode }}">{% translate "Full schedule" %}</a>
     </div>
     <ul class="upnext">
       {% timezone tournament.timezone %}
+      {% translate "l j M" context "date format" as day_format %}
       {% for m in upcoming_matches %}
         {% ifchanged m.scheduled_start|date:"Y-m-d" %}
-          <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:"l j M" }}{% else %}Time to be scheduled{% endif %}</li>
+          <li class="upnext-dayhead">{% if m.scheduled_start %}{{ m.scheduled_start|date:day_format }}{% else %}{% translate "Time to be scheduled" %}{% endif %}</li>
         {% endifchanged %}
         <li class="upnext-row">
           {% if "results.enter" in caps %}<a class="upnext-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{% else %}<div class="upnext-link">{% endif %}
-            <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}TBD{% endif %}</span>
+            <span class="upnext-time{% if not m.scheduled_start %} upnext-tbd{% endif %}">{% if m.scheduled_start %}{{ m.scheduled_start|date:"H:i" }}{% else %}{% translate "TBD" %}{% endif %}</span>
             <span class="upnext-match">
               <span class="upnext-team">{% if "schedule.view" in caps %}{{ m.home_label }}{% else %}{{ m.public_home_label }}{% endif %}</span>
-              <span class="upnext-vs">v</span>
+              <span class="upnext-vs">{% translate "v" %}</span>
               <span class="upnext-team">{% if "schedule.view" in caps %}{{ m.away_label }}{% else %}{{ m.public_away_label }}{% endif %}</span>
             </span>
             <span class="upnext-meta">
@@ -326,7 +328,7 @@
 
 {% if league_calendar_html %}
 {# Staff: the calendar cut to this league, editable as their rights allow (the public see the Schedule panel). #}
-<div class="panel" id="league-calendar" aria-labelledby="league-calendar-title">
+<div class="panel" id="league-calendar" aria-labelledby="league-calendar-title" translate="no">
   <div class="panel-head"><div class="panel-title" id="league-calendar-title">Calendar</div></div>
   <div class="panel-body">{{ league_calendar_html }}</div>
 </div>
@@ -339,6 +341,6 @@
   {% if todo_next %}
     {% include "_page_actions.html" with status=todo_next.hint primary_label=todo_next.title primary_url=todo_next.url %}
   {% elif todo_archived %}
-    <div class="page-actions" role="group" aria-label="Page actions"><span class="page-actions-status">Archived: read-only, no next step.</span></div>
+    <div class="page-actions" role="group" aria-label="Page actions" translate="no"><span class="page-actions-status">Archived: read-only, no next step.</span></div>
   {% endif %}
 {% endblock %}

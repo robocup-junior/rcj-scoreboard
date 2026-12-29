@@ -208,6 +208,22 @@ def test_a_pass_sends_push_and_a_retry_ends_after_the_last_attempt(
     assert [r.status for r in rows()] == ["error", "sent"]
 
 
+def test_a_message_and_the_place_in_it_follow_the_readers_language(world, phones, monkeypatch):
+    world.tournament.other_languages = ["de"]
+    world.tournament.save(update_fields=["other_languages"])
+    UserFactory._meta.model.objects.filter(email="h@example.test").update(language="de")
+    queue_reminder(world)
+    google = Google()
+    drain_push(at(13, 31), sender=sender(google))
+    assert "Do 14" in google.messages[0]["notification"]["body"]
+
+    monkeypatch.setattr(message, "gettext", lambda text: {"Field": "Feld"}.get(text, text))
+    change = {"item": "Spiel", "rows": [{"label": "Feld", "new": "Halle 2"}]}
+    payload = {"language": "de", "parts": [{"line": "Spiel", "change": change}]}
+    row = SimpleNamespace(kind="change", subject="Neu", payload=payload)
+    assert message.for_delivery(row, at(8))["notification"]["body"] == "Spiel, Halle 2"
+
+
 def test_long_names_are_cut_so_the_message_fits():
     text = "Žilina " * 900
     parts = [

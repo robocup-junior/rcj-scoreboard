@@ -9,6 +9,9 @@ from __future__ import annotations
 import datetime as dt
 
 from django.utils.dateparse import parse_datetime
+from django.utils.translation import gettext, ngettext
+
+from core.notifications.wording import speaking
 
 #: The Android notification channel the app creates.
 ANDROID_CHANNEL = "scoreboard"
@@ -18,8 +21,6 @@ PATH_BYTES = 1000
 MAX_LINES = 3
 #: How long an undelivered message without its own end is worth showing.
 DEFAULT_TTL = dt.timedelta(days=1)
-#: The labels of a change's rows that say where (``planner._describe_change``).
-PLACE_LABELS = ("Field", "Location")
 
 
 def cut(text: str, limit: int) -> str:
@@ -36,7 +37,9 @@ def _change_line(part: dict) -> str:
     change = part.get("change")
     if not change:
         return part["line"].split("\n")[0]
-    place = next((r["new"] for r in change["rows"] if r["label"] in PLACE_LABELS), "")
+    # The labels of the rows that say where, as ``wording.describe_change`` writes them.
+    where = (gettext("Field"), gettext("Location"))
+    place = next((r["new"] for r in change["rows"] if r["label"] in where), "")
     return f"{change['item']}, {place}" if place else change["item"]
 
 
@@ -66,7 +69,12 @@ def build(*, title: str, body: str, kind: str, path: str, now, expires_at=None) 
 
 
 def for_delivery(row, now) -> dict:
-    """The message of a queued ``PushDelivery``."""
+    """The message of a queued ``PushDelivery``, in the language the notice was written in."""
+    with speaking(row.payload):
+        return _for_delivery(row, now)
+
+
+def _for_delivery(row, now) -> dict:
     from core.models import OutboundEmail
 
     payload = row.payload
@@ -78,7 +86,8 @@ def for_delivery(row, now) -> dict:
         title = row.subject
         lines = [_change_line(part) for part in parts[:MAX_LINES]]
         if len(parts) > MAX_LINES:
-            lines.append(f"and {len(parts) - MAX_LINES} more")
+            more = len(parts) - MAX_LINES
+            lines.append(ngettext("and %(n)s more", "and %(n)s more", more) % {"n": more})
     # Each line is cut on its own, so one long name cannot push out "and 2 more".
     body = "\n".join(cut(line, BODY_BYTES // (MAX_LINES + 1)) for line in lines)
     return build(

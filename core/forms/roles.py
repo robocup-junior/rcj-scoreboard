@@ -6,9 +6,12 @@ from django import forms
 from core.activity.audit import created_changes, log_bulk
 from core.concurrency import ModelForm
 from core.forms.team import PinnedParentUniqueMixin
+from core.forms.translations import TranslationsMixin
+from core.i18n.content import other_languages
 from core.mail.models import MailTemplate
 from core.models import League, Role, VolunteerEvent
 from core.people.approval_models import ApprovalMode
+from core.people.names import built_in_role_name
 from core.people.role_tokens import league_label, role_names
 from core.people.service import BUILTIN_BY_LABEL, builtin_role_names
 from core.roles import ROLES
@@ -41,6 +44,7 @@ ACCEPTANCE_HELP = (
     "${first_name}, ${role_names} and ${my_page_url}. Leave subject and text empty to send the "
     "general text."
 )
+ACCEPTANCE_TRANSLATIONS_HELP = " Once it is saved, you can translate it under Messages, Templates."
 
 
 class _AcceptanceTextMixin:
@@ -50,6 +54,7 @@ class _AcceptanceTextMixin:
 
     def _add_acceptance_text(self):
         text = self.instance.acceptance_template if self.instance.pk else None
+        translated = other_languages(self.instance.tournament)
         self.fields["acceptance_subject"] = forms.CharField(
             label="Acceptance e-mail: subject",
             required=False,
@@ -61,14 +66,16 @@ class _AcceptanceTextMixin:
             required=False,
             widget=forms.Textarea(attrs={"rows": 6}),
             initial=text.html_body if text else "",
-            help_text=ACCEPTANCE_HELP,
+            help_text=ACCEPTANCE_HELP + (ACCEPTANCE_TRANSLATIONS_HELP if translated else ""),
         )
 
     def token_values(self, obj):
         # The text is its own row: a change to it alone must refuse an older page too.
         values = super().token_values(obj)
         text = obj.acceptance_template
-        values["acceptance_email"] = [text.subject, text.html_body] if text else None
+        values["acceptance_email"] = (
+            [text.subject, text.html_body, text.translations] if text else None
+        )
         return values
 
     def clean(self):
@@ -98,7 +105,14 @@ class _AcceptanceTextMixin:
         return saved
 
 
-class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
+class _RoleTranslationsMixin(TranslationsMixin):
+    """A role's name and description in the tournament's other languages."""
+
+    def built_in_translation(self, field, language):
+        return built_in_role_name(self._translated.name, language) if field == "name" else ""
+
+
+class VolunteerRoleForm(_AcceptanceTextMixin, _RoleTranslationsMixin, _TournamentPinnedForm):
     """Edit one role. New roles go through :class:`VolunteerRoleCreateForm`.
 
     A custom role that means one of the staff roles can be replaced by it
@@ -131,6 +145,7 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, tournament=tournament, **kwargs)
         self._add_acceptance_text()
+        self.add_translations(tournament)
         if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
             del self.fields["beds_loc_only"]  # the LOC confirms alone anyway
         if self.instance.is_referee or self.instance.permission:
@@ -163,13 +178,17 @@ class VolunteerRoleForm(_AcceptanceTextMixin, _TournamentPinnedForm):
         return cleaned
 
 
-class RoleDescriptionForm(_TournamentPinnedForm):
+class RoleDescriptionForm(_RoleTranslationsMixin, _TournamentPinnedForm):
     """What a junior exec changes on any role: its description (``core.people.role_edit``)."""
 
     class Meta:
         model = Role
         fields = ["description"]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, tournament, **kwargs):
+        super().__init__(*args, tournament=tournament, **kwargs)
+        self.add_translations(tournament)
 
 
 class RoleRulesForm(_AcceptanceTextMixin, RoleDescriptionForm):
@@ -208,7 +227,7 @@ def _builtin_name(name: str, tournament, *, exclude) -> str:
     return name
 
 
-class VolunteerRoleCreateForm(forms.Form):
+class VolunteerRoleCreateForm(TranslationsMixin, forms.Form):
     """One custom role name across any number of leagues: a role per ticked league, or
     one general role. Custom roles only label who does what; the built-in roles (with an
     effect) exist in every tournament already.
@@ -247,6 +266,7 @@ class VolunteerRoleCreateForm(forms.Form):
         self.fields["leagues"].queryset = tournament.leagues.all()
         self.fields["leagues"].label_from_instance = league_label
         self.fields["sport"].choices = _sport_choices()
+        self.add_translations(tournament, Role())
 
     def clean_name(self):
         return _custom_name(self.cleaned_data["name"].strip(), self.tournament)
@@ -270,7 +290,7 @@ class VolunteerRoleCreateForm(forms.Form):
 
     def save(self) -> list[Role]:
         data = self.cleaned_data
-        roles = Role.objects.bulk_create(
+        roles = [
             Role(
                 tournament=self.tournament,
                 league=league,
@@ -280,7 +300,10 @@ class VolunteerRoleCreateForm(forms.Form):
                 description=data["description"],
             )
             for league in (list(data["leagues"]) or [None])
-        )
+        ]
+        for role in roles:
+            role.translations = self.merged_translations(role)
+        Role.objects.bulk_create(roles)
         # bulk_create skips auditlog: one CREATE entry per league's role.
         log_bulk(roles, action=LogEntry.Action.CREATE, changes_for=created_changes)
         return roles

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from django.urls import reverse
+from django.utils.translation import gettext
 
 from core.models import League
 from core.scopes import is_linked_to
@@ -73,10 +74,10 @@ def trail(match, section, path, league, user, staff=False) -> list[Crumb]:
         crumbs.append(Crumb(sport.label, sport.url(slug)))
         tool = owning_tool(sport, view_name, sport.key)
         if tool is not None:
-            crumbs.append(Crumb(tool.label, tool.url(slug)))
+            crumbs.append(Crumb(gettext(tool.label), tool.url(slug)))
     elif section is not None:
         url = reverse(section.landing, kwargs={"slug": slug}) if section.landing else None
-        crumbs.append(Crumb(section.label, url))
+        crumbs.append(Crumb(gettext(section.label), url))
     # A shared tool's pages (Documents) are not in a league: the tool is the sidebar item,
     # whatever league they open.
     if league is not None and not (tool and tool.query):
