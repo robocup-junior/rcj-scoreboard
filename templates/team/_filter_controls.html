@@ -1,12 +1,12 @@
-{% load picklist_tags form_extras %}
-{% include "_filter_league_name.html" with q_placeholder="Search teams" %}
+{% load i18n picklist_tags form_extras %}
+{% include "_filter_league_name.html" with q_placeholder=_("Search teams") %}
 <div>
-  <label>Region</label>
-  {% picklist "region" region_choices|with_none:"Any region" selected=state.values.region single=True popover="Region" empty="any" label="Region" id="fbar-region" %}
+  <label>{% translate "Region" %}</label>
+  {% picklist "region" region_choices|with_none:_("Any region") selected=state.values.region single=True popover=_("Region") empty=_("any") label=_("Region") id="fbar-region" %}
 </div>
 {% if show_inspection %}
   <div>
-    <label>Inspection (today)</label>
-    {% picklist "inspection" inspection_choices|with_none:"Any" selected=state.values.inspection single=True popover="Inspection" empty="any" label="Inspection (today)" id="fbar-inspection" %}
+    <label>{% translate "Inspection (today)" %}</label>
+    {% picklist "inspection" inspection_choices|with_none:_("Any") selected=state.values.inspection single=True popover=_("Inspection") empty=_("any") label=_("Inspection (today)") id="fbar-inspection" %}
   </div>
 {% endif %}

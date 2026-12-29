@@ -156,3 +156,36 @@ def test_the_forms_say_what_is_missing_before_they_post(host_page, smoke):
     expect(items).to_have_value(re.compile(rf'"judge": ?"{judges[0].pk}"'))
     # The re-check request has answered, so none is running when the DB is cleared.
     expect(page.locator("[data-plan-status]")).to_contain_text("Checked")
+    # stage: picks made while a check runs wait for it, then the newest state is checked once
+    held, sent = [], []
+
+    def probe(route):
+        if route.request.method != "POST":
+            return route.continue_()
+        sent.append(route.request.post_data)
+        return held.append(route) if len(sent) == 1 else route.continue_()
+
+    page.route("**/*", probe)
+    cell.locator("input[type=radio]").evaluate_all(
+        "radios => radios.filter((r) => r.value).slice(0, 4).forEach((r) => r.click())"
+    )
+    last = items.input_value()
+    expect(page.locator("[data-plan-status]")).to_have_text("Checking…")
+    page.wait_for_timeout(300)  # a request sent for each pick would have gone out by now
+    assert len(sent) == 1
+    held[0].continue_()
+    expect(page.locator("[data-plan-status]")).to_contain_text("Checked")
+    assert len(sent) == 2
+    assert last in sent[1]
+    # stage: a check that gets no answer is given up, and the next change is checked again
+    sent.clear()
+    page.evaluate(
+        "() => { const real = AbortSignal.timeout; AbortSignal.timeout = () => real.call(AbortSignal, 200); window.realTimeout = real; }"
+    )
+    picks = cell.locator("input[type=radio]")
+    picks.nth(1).evaluate("r => r.click()")
+    expect(page.locator("[data-plan-status]")).to_contain_text("could not be run")
+    page.evaluate("() => { AbortSignal.timeout = window.realTimeout; }")
+    picks.nth(2).evaluate("r => r.click()")
+    expect(page.locator("[data-plan-status]")).to_contain_text("Checked")
+    page.unroute("**/*")

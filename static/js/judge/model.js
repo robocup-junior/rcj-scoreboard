@@ -228,7 +228,7 @@
         return { label: `${name}: ${next ? "ticked" : "not ticked"}`, edits: [{ path, to: next }] };
       }
       case "yesno":
-        return yesnoEdit(b, s, el, r, path, op, name, where);
+        return yesnoEdit(s, path, op, name, where);
       case "list": {
         const list = Array.isArray(value) ? value.slice() : [];
         const choice = listChoice(b, el);
@@ -255,7 +255,7 @@
 
   const elementPathIsRound = (path) => path[0] === "inputs" && path.length === 4;
 
-  function yesnoEdit(b, s, el, r, path, op, name, where) {
+  function yesnoEdit(s, path, op, name, where) {
     const now = get(s, path);
     const next = op === "yes" ? true : op === "no" ? false : op === "clear" ? null : now === true ? null : true;
     if (next === (now === undefined ? null : now)) return null;
@@ -440,8 +440,8 @@
 
   J.Model = {
     get, set, copy, rounds, round, viewRound, isLastRound, input, label, control, controlRow,
-    block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, clearAnswer, elementPath, elementValue, elementEdit, bounds,
-    listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState, rowToggle, rowStep,
-    mapRows, tileRows, tileSummary, rowName, correctedPaths, isRoundInput, tap,
+    block, group, groupShown, arrangement, controlValue, controlEffect, resolveEntry, elementPath, elementValue, bounds,
+    listChoice, countOf, optionLabel, roundNumber, rowFields, rowEntry, rowState,
+    mapRows, tileSummary, rowName, correctedPaths, isRoundInput, tap,
   };
 })(window);

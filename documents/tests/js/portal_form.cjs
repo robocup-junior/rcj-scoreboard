@@ -17,9 +17,9 @@ const doc = {createElement: fakeEl};
 const timers = [];
 const sent = [];
 let delay = 3;
-let reply = () => ({status: 200, data: {revision: 'r1', saved_at: '2026-11-13T10:44:00Z', conflict: false, current: null}});
+let reply = () => ({status: 200, data: {revision: 'r1', saved_time: '10:44 CET', conflict: false, current: null}});
 const notes1 = fakeEl(), notes2 = fakeEl();
-const notes = createNotes({doc, noteFor: qid => ({q1: notes1, q2: notes2}[qid]), useTheirs() {}, formatTime: () => '10:44'});
+const notes = createNotes({doc, noteFor: qid => ({q1: notes1, q2: notes2}[qid]), useTheirs() {}});
 let refused = '';
 const saver = createAutosave({
   send: (qid, value, base) => { sent.push([qid, value, base]); return Promise.resolve(reply(qid)); },
@@ -59,7 +59,7 @@ const saver = createAutosave({
   out.unchanged = sent.length;
 
   // A conflict marks that question only.
-  reply = qid => ({status: 200, data: {revision: 'r2', saved_at: '2026-11-13T10:44:00Z', conflict: qid === 'q1', current: '<p>theirs</p>'}});
+  reply = qid => ({status: 200, data: {revision: 'r2', saved_time: '10:44 CET', conflict: qid === 'q1', current: '<p>theirs</p>'}});
   saver.change('q1', '<p>mine</p>', true);
   saver.change('q2', 'again', true);
   await saver.flushAll();
@@ -112,7 +112,7 @@ const saver = createAutosave({
   t2[t2.length - 1].fn();
   await new Promise(r => setTimeout(r, 0));
   out.finalState = states[states.length - 1]; // "auth"
-  next = () => ({status: 200, data: {revision: 'r9', saved_at: 'x', conflict: false}});
+  next = () => ({status: 200, data: {revision: 'r9', conflict: false}});
   t2[t2.length - 1].fn();
   await new Promise(r => setTimeout(r, 0));
   out.recovered = states[states.length - 1];
@@ -132,8 +132,8 @@ const saver = createAutosave({
     send: (qid, value, base) => {
       s3sent.push([value, base]);
       return s3sent.length === 1
-        ? new Promise(res => { release = () => res({status: 200, data: {revision: 'rev-1', saved_at: 'x', conflict: false}}); })
-        : Promise.resolve({status: 200, data: {revision: 'rev-2', saved_at: 'x', conflict: false}});
+        ? new Promise(res => { release = () => res({status: 200, data: {revision: 'rev-1', conflict: false}}); })
+        : Promise.resolve({status: 200, data: {revision: 'rev-2', conflict: false}});
     },
     getDelay: () => 1, setTimer: () => 0, clearTimer() {},
   });

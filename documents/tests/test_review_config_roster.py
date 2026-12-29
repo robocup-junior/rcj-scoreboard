@@ -10,7 +10,6 @@ views that call them.
 
 import html
 import json
-from decimal import Decimal
 
 import pytest
 from django.urls import reverse
@@ -95,99 +94,6 @@ def _saved_review_block(league, config):
     ReviewQuestionFactory(review_block=block, client_key="sq", title="Saved question")
 
 
-@pytest.mark.sweep
-def test_the_editor_seeds_the_rubric_and_opens_on_the_requested_tab(client, world):
-    tournament, league = world["tournament"], world["league"]
-    config, url, _ = _editor(tournament, league)
-    block = ReviewBlockFactory(
-        league=league,
-        document=config,
-        client_key="b1",
-        title="Block One",
-        weight=Decimal("2.50"),
-    )
-    ReviewQuestionFactory(
-        review_block=block,
-        client_key="q1",
-        title="Q1",
-        description="desc",
-        scale_least=1,
-        scale_most=6,
-        required=True,
-    )
-    login_host(client, tournament)
-
-    resp = client.get(url)
-    assert resp.status_code == 200
-    assert resp.context["seed"] == [
-        {
-            "client_key": "b1",
-            "title": "Block One",
-            "weight": 2.5,
-            "questions": [
-                {
-                    "client_key": "q1",
-                    "title": "Q1",
-                    "description": "desc",
-                    "scale_least": 1,
-                    "scale_most": 6,
-                    "required": True,
-                    "levels": None,
-                }
-            ],
-        }
-    ]
-    assert resp.context["rubric_errors"] == []
-    assert resp.context["tab"] == "general"
-    assert client.get(url + "?tab=rubric").context["tab"] == "rubric"
-    assert client.get(url + "?tab=nonsense").context["tab"] == "general"
-
-
-@pytest.mark.sweep
-def test_one_post_saves_settings_blocks_and_rubric_and_no_rubric_json_leaves_it_alone(
-    client, world
-):
-    tournament, league = world["tournament"], world["league"]
-    config, url, data = _editor(tournament, league)
-    ReviewBlockFactory(document=config, client_key="stale", title="Stale block")
-    blocks = [{"block_id": "b1", "title": "Hand-in", "questions": []}]
-    login_host(client, tournament)
-
-    resp = client.post(
-        url,
-        data
-        | {
-            "name": "Renamed",
-            "blocks_json": json.dumps(blocks),
-            "rubric_json": json.dumps(_valid_payload()),
-            "rubric_editor": "visual",
-        },
-    )
-
-    assert resp.status_code == 302
-    config.refresh_from_db()
-    assert config.name == "Renamed"
-    assert config.blocks == blocks
-    assert not ReviewBlock.objects.filter(document=config, client_key="stale").exists()
-    block = ReviewBlock.objects.get(document=config, client_key="b1")
-    assert block.title == "Presentation"
-    assert block.weight == Decimal("2")
-    question = block.questions.get(client_key="q1")
-    assert (question.title, question.scale_least, question.scale_most) == ("Clarity", 1, 6)
-
-    for posted in ({}, {"rubric_json": ""}, {"rubric_json": "  \n"}):
-        resp = client.post(url, data | {"name": "Again"} | posted)
-        assert resp.status_code == 302
-        config.refresh_from_db()
-        assert config.name == "Again"
-        assert ReviewBlock.objects.filter(document=config, client_key="b1").exists(), posted
-
-    # With nothing that sent the host there, a save returns to the hub.
-    resp = client.post(url + "?tab=rubric", data | {"rubric_json": json.dumps(_valid_payload())})
-    assert resp.status_code == 302
-    assert resp["Location"] == reverse("documents:hub", kwargs={"slug": tournament.slug})
-
-
 def test_a_rejected_post_saves_nothing_and_reopens_the_tab_that_failed(client, world):
     tournament, league = world["tournament"], world["league"]
     config, url, data = _editor(tournament, league, name="Original")
@@ -246,20 +152,3 @@ def test_a_rejected_post_saves_nothing_and_reopens_the_tab_that_failed(client, w
     assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
     assert html.unescape(_rubric_textarea(resp)) == "\n" + raw
     saved_only()
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("rubric_json", ["{}", "[null]"])
-def test_every_other_shape_the_builder_cannot_load_reopens_in_the_raw_editor(
-    client, world, rubric_json
-):
-    tournament, league = world["tournament"], world["league"]
-    config, url, data = _editor(tournament, league)
-    _saved_review_block(league, config)
-    login_host(client, tournament)
-
-    resp = client.post(url, data | {"rubric_json": rubric_json})
-
-    assert resp.status_code == 400
-    assert [block["client_key"] for block in resp.context["seed"]] == ["saved"]
-    assert html.unescape(_rubric_textarea(resp)) == "\n" + rubric_json

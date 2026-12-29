@@ -1,7 +1,7 @@
 """Fixture generators: ``generate_fixtures`` dispatches on ``stage.stage_type``."""
 
+from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.edits import EditReview, FixtureEdits, review
-from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.fill_checks import FillNeedsConfirmation
 from soccer.fixtures.proposal import (
     FixtureProposal,

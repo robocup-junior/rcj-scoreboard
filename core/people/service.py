@@ -79,15 +79,19 @@ def _sync_interview_assignments_of(person, old_user_id=None) -> None:
     drop_lost_interview_assignments(person)
 
 
-def set_status(person, status: str, *, by, held_side="", vetoed_side="", hold_until=None) -> None:
-    """Move ``person`` to ``status``, recording who decided and when; their reviewer rows follow.
+def set_status(
+    person, status: str, *, by, held_side="", vetoed_side="", hold_until=None, decided_at=None
+) -> None:
+    """Move ``person`` to ``status``, recording who decided and when (now, unless ``decided_at``
+    is given); their reviewer rows follow.
     The hold and the veto of their application go with it: none unless given, so an approval by
     any path leaves neither. Leaving Declined cancels the rejection notice still owed. Setting
     the status they have changes nothing."""
     if person.status == status:
         return
     was_declined = person.status == Person.Status.DECLINED
-    person.status, person.decided_by, person.decided_at = status, by, timezone.now()
+    person.status, person.decided_by = status, by
+    person.decided_at = decided_at or timezone.now()
     person.held_side, person.vetoed_side, person.hold_until = held_side, vetoed_side, hold_until
     fields = ["status", "decided_by", "decided_at", "held_side", "vetoed_side", "hold_until"]
     person.save(update_fields=[*fields, *clear_retraction_on_decline(person)])
@@ -332,11 +336,18 @@ def referee_role(tournament) -> Role:
     """The tournament's built-in referee role (``is_referee``, no league, no permission set),
     created when missing."""
     role = Role.objects.filter(tournament=tournament, is_referee=True, league=None).first()
-    if role is None:
-        role = Role.objects.create(
-            tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
-        )
-    return role
+    if role is not None:
+        return role
+    try:
+        with transaction.atomic():
+            return Role.objects.create(
+                tournament=tournament, name=REFEREE_ROLE, sport=Sport.SOCCER, is_referee=True
+            )
+    except IntegrityError:
+        role = Role.objects.filter(tournament=tournament, is_referee=True, league=None).first()
+        if role is None:
+            raise
+        return role
 
 
 # -- the referee add-on ---------------------------------------------------------------

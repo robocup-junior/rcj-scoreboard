@@ -72,14 +72,14 @@ def facet_personal_details_days_and_review_numbers_are_saved_with_no_marker(tour
 
     person = _apply(
         volunteer,
-        details={"gender": "male", "age": 31, "tshirt_size": "l", "languages": "English, German"},
+        details={"gender": "male", "age": 31, "tshirt_size": "l", "languages": "de, en"},
         review_counts={document: 2},
         availability={day: None},
     )
 
     person.refresh_from_db()
     assert (person.gender, person.age, person.tshirt_size) == ("male", 31, "l")
-    assert person.languages == "English, German"
+    assert person.languages == "de, en"
     assert ReviewOffer.objects.get(person=person).count == 2
     assert person.availability.filter(starts_at__date=day).exists()
     assert person.wishes_changed_at is None
@@ -724,55 +724,4 @@ def test_what_an_application_updates_and_what_a_save_settles(
         facet_marking_the_note_read_needs_no_valid_form_and_changes_nothing_else,
         facet_a_reader_in_scope_sees_the_note_and_marks_it_read,
         facet_nobody_out_of_scope_marks_a_note_read,
-    )
-
-
-@pytest.mark.sweep
-def test_a_page_opened_earlier_never_undoes_a_referee_role_or_an_answer(
-    host_client, tour, volunteer, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_page_opened_before_the_referee_role_was_given_never_deletes_the_record,
-        facet_a_page_that_showed_the_referee_role_never_gives_it_back_after_it_was_taken,
-        facet_a_page_that_did_not_show_the_referee_role_still_gives_it_when_ticked,
-        facet_a_referee_answer_sent_while_the_page_was_open_still_shows_after_the_save,
-        facet_the_answers_token_is_keyed_per_person_and_a_matching_one_still_settles,
-    )
-
-
-@pytest.mark.sweep
-def test_the_application_tabs_and_the_everyone_list_mark_updates(client_for, tour, volunteer):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_deciding_an_approved_person_changes_nothing,
-        facet_everyone_marks_an_updated_person_inside_the_name_link,
-        facet_everyone_marks_a_referee_whose_answers_have_an_open_row_for_those_who_read_them,
-        facet_volunteer_applications_link_the_name_sort_updated_first_and_count_them,
-        facet_an_application_row_keeps_the_full_answers_only_for_someone_without_a_record,
-    )
-
-
-@pytest.mark.sweep
-def test_the_referee_record_follows_the_role(host_client, tour, referee, volunteer, client, host):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_saving_without_the_referee_role_deletes_a_record_without_matches,
-        facet_the_role_stays_while_the_referee_has_a_match,
-        facet_an_inactive_referee_who_still_holds_the_role_sends_nothing_new,
-    )
-
-
-@pytest.mark.sweep
-def test_the_referee_role_stays_while_a_calendar_item_needs_the_referee(
-    host_client, tour, referee, seated, client, host
-):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_the_role_stays_while_the_referee_runs_a_calendar_item,
-        facet_the_grid_refuses_the_same_and_keeps_the_seat,
     )

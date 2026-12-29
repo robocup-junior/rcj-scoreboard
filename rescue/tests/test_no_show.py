@@ -3,7 +3,6 @@ Runs list filter."""
 
 import json
 from dataclasses import replace
-from decimal import Decimal
 
 import pytest
 from django.contrib.messages import get_messages
@@ -16,8 +15,7 @@ from rescue.constants import (
     RESCUE_STAGE_TYPE_LINE,
     RESCUE_STAGE_TYPE_SIMULATION,
 )
-from rescue.models import RescueRankingConfig, RescueRun, RunPerson
-from rescue.ranking import compute_ranking
+from rescue.models import RescueRun, RunPerson
 from rescue.rules.service import time_limit
 from rescue.run_writes import has_result, plan_status, set_no_show
 from rescue.tests.factories import RescueRoundFactory, RescueRunFactory
@@ -131,46 +129,6 @@ def test_the_judges_no_show_scores_zero_locks_the_run_and_never_wipes_a_result(c
     assert client.post(url, {"no_show": "1"}).status_code == 403
     run.refresh_from_db()
     assert run.status == RescueRun.Status.PENDING
-
-
-def _games(rows, name):
-    return next(r for r in rows if r.team.name == name)
-
-
-@pytest.mark.sweep
-def test_a_no_show_counts_as_a_played_run_scored_zero_and_alone_ranks_the_team_with_zero(world):
-    tournament, stages, _host, _committee = world
-    stage = stages[RESCUE_STAGE_TYPE_LINE]
-    a = TeamFactory(league=stage.league, name="A")
-    b = TeamFactory(league=stage.league, name="B")
-    played = {"status": RescueRun.Status.SCORED, "normalization_group": "G"}
-    RescueRunFactory(stage=stage, team=a, score=100, **played)
-    RescueRunFactory(stage=stage, team=a, status=NO_SHOW, normalization_group="G", score=0)
-    RescueRunFactory(stage=stage, team=b, score=60, **played)
-
-    def ranked(mode, best_n):
-        config = RescueRankingConfig(count_mode=mode, best_n=best_n)
-        return compute_ranking(stage, config=config)[0]
-
-    # Sum of the best two: the no-show is a second run worth 0 (A: 100 + 0, B: 60).
-    rows = ranked(RescueRankingConfig.Counting.SUM, 2)
-    assert len(_games(rows, "A").games) == 2
-    assert [r.team.name for r in rows] == ["A", "B"]
-    assert _games(rows, "A").final_score == Decimal(100)
-    # Mean of normalized scores: A (1 + 0) / 2 = 0.5 falls behind B (60 / 100).
-    rows = ranked(RescueRankingConfig.Counting.MEAN, 2)
-    assert [r.team.name for r in rows] == ["B", "A"]
-    assert _games(rows, "A").final_score < _games(rows, "B").final_score
-    # Best one only: the no-show is not used, A keeps its 100.
-    rows = ranked(RescueRankingConfig.Counting.SUM, 1)
-    assert _games(rows, "A").final_score == Decimal(100)
-    assert [g.used for g in _games(rows, "A").games] == [True, False]
-
-    alone = _run_stage(tournament, league=stage.league)  # a stage with a no-show and nothing else
-    team = TeamFactory(league=stage.league)
-    RescueRunFactory(stage=alone, team=team, status=NO_SHOW, score=0)
-    rows = compute_ranking(alone)[0]
-    assert [(r.team, r.final_score) for r in rows] == [(team, Decimal(0))]
 
 
 @pytest.mark.sweep

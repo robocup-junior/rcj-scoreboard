@@ -4,11 +4,17 @@ from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.urls import reverse
+from django.utils.translation import pgettext_lazy
 
 from core.models import OrganizerRequest, TournamentMembership
+from core.people.names import shown_role_name
 from core.people.service import held_permissions
 from core.roles import INTERVIEWER_ROLE_KEYS, REVIEWER_ROLE_KEYS
-from core.scopes import TEAM_CONTACT_ROLE, can_create_tournaments
+from core.scopes import (
+    TEAM_CONTACT_ROLE,
+    can_create_tournaments,
+    user_is_committee_anywhere,
+)
 from core.teams.contacts import linked_teams
 
 
@@ -16,7 +22,7 @@ def member_portal_url(user) -> str | None:
     """The team portal when the user's only link is one ``member`` contact row and they hold no
     other role or link (``own_tournament_roles``: host, reviewer, staff, referee, volunteer,
     pending volunteer or organizer request; nor admin) and the tournament is not archived or past; else None. A removed row lands on Home."""
-    from core.models import TeamContact, tournament_tz
+    from core.models import TeamContact
     from core.scopes import own_tournament_roles
     from documents.portal import portal_url
 
@@ -41,11 +47,7 @@ def member_portal_url(user) -> str | None:
         return None
     team = rows[0].team
     tournament = team.league.tournament
-    if (
-        tournament.is_archived
-        or tournament_status(tournament, datetime.now(tournament_tz(tournament)).date())[0]
-        == "past"
-    ):
+    if is_over(tournament):
         return None
     return portal_url(team, tournament)
 
@@ -122,23 +124,38 @@ def _dashboard_url(tournament) -> str:
     return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
 
 
-def landing_tournament_url(user) -> str | None:
-    """The dashboard of ``landing_tournament(user)``, or None."""
+def landing_url(user) -> str | None:
+    """Where sign-in and ``/`` take ``user``, else None (Home). Someone with a volunteer
+    application and no organizer role: its volunteer page, but Home when they are a team contact
+    there or linked in any way (``linked_tournaments``) to another tournament. Roles and links in
+    tournaments that are over do not count; being a site or region admin always does.
+    Everyone else: the dashboard of ``landing_tournament(user)``."""
+    from core.scopes import linked_tournaments
+    from core.web.current_things import current_applications, volunteer_page_url
+
+    if applications := current_applications(user):
+        links = linked_tournaments(user).filter(is_archived=False)
+        current = [linked for linked in links if not is_over(linked)]
+        if not user_is_committee_anywhere(user, current):
+            tournament = applications[0].tournament
+            if (
+                any(other != tournament for other in current)
+                or linked_teams(user).filter(league__tournament=tournament).exists()
+            ):
+                return None
+            return volunteer_page_url(tournament)
     tournament = landing_tournament(user)
     return _dashboard_url(tournament) if tournament else None
 
 
 def post_login_url(user) -> str:
-    """A host's tournament (``hosted_tournament``) first; then the team portal for a member of
-    exactly one team with no other role (``member_portal_url``); My reviews when the user's only
-    role is document reviewer in exactly one tournament, My interviews when it is interviewer
-    there; else (a user who is also staff, team contact, referee or admin, or both reviewer and
-    interviewer, too) the dashboard of ``landing_tournament``; else
-    ``settings.LOGIN_REDIRECT_URL``."""
+    """The team portal for a member of exactly one team with no other role
+    (``member_portal_url``); My reviews when the user's only role is document reviewer in
+    exactly one tournament, My interviews when it is interviewer there; else (a host, or a user
+    who is also staff, team contact, referee or admin, or both reviewer and interviewer, too)
+    ``landing_url``; else ``settings.LOGIN_REDIRECT_URL``."""
     from documents.models import Reviewer
 
-    if hosted := hosted_tournament(user):
-        return _dashboard_url(hosted)
     if url := member_portal_url(user):
         return url
     reviewing = set(
@@ -161,7 +178,7 @@ def post_login_url(user) -> str:
         or linked_teams(user).exists()
         or user.person_records.filter(referee__isnull=False).exists()
     ):
-        return landing_tournament_url(user) or settings.LOGIN_REDIRECT_URL
+        return landing_url(user) or settings.LOGIN_REDIRECT_URL
     page = "documents:my_reviews" if reviewing else "interviews:my_interviews"
     return reverse(page, kwargs={"slug": next(iter(tournaments))})
 
@@ -213,6 +230,19 @@ def interview_todo_lines(user) -> list[dict]:
 
 PAST_SHOWN = 6
 
+# The links ``own_tournament_roles`` names that are no built-in role.
+_LINKS = {
+    "Host": pgettext_lazy("role", "Host"),
+    "Reviewer": pgettext_lazy("role", "Reviewer"),
+    "Request pending": pgettext_lazy("role", "Request pending"),
+    TEAM_CONTACT_ROLE: pgettext_lazy("role", "Team contact"),
+}
+
+
+def _shown_link(label: str) -> str:
+    """A pill label of ``own_tournament_roles`` in the reader's language."""
+    return str(_LINKS.get(label) or shown_role_name(label))
+
 
 def tournament_status(tournament, today) -> tuple[str, int]:
     """``("live" | "upcoming" | "past", days until start)`` on the tournament's own calendar."""
@@ -221,6 +251,14 @@ def tournament_status(tournament, today) -> tuple[str, int]:
     if tournament.start_date > today:
         return "upcoming", (tournament.start_date - today).days
     return "past", 0
+
+
+def is_over(tournament) -> bool:
+    """Archived, or past on the tournament's own calendar."""
+    from core.models import tournament_tz
+
+    today = datetime.now(tournament_tz(tournament)).date()
+    return tournament.is_archived or tournament_status(tournament, today)[0] == "past"
 
 
 def _group(cards: list[dict]) -> dict:
@@ -242,7 +280,8 @@ def _group(cards: list[dict]) -> dict:
 
 def tournament_cards(user) -> dict:
     """The home page's card groups ``{"yours", "others"}``: each ``{"shown", "more_past",
-    "count"}`` of cards ``{"tournament", "status", "days", "sports", "teams", "roles"}``.
+    "count"}`` of cards ``{"tournament", "status", "days", "sports", "teams", "roles", "badge"}``
+    (``badge``: what is left to do for the caller's application, else None).
 
     "Yours" holds the tournaments the caller is linked to, plus the private ones they see as
     an admin; "others" the rest of the visible (public) ones.
@@ -251,7 +290,9 @@ def tournament_cards(user) -> dict:
 
     from core.models import League, tournament_tz
     from core.scopes import own_tournament_roles, tournaments_visible_to
+    from core.web.current_things import current_applications, todo_badge
 
+    badges = {p.tournament_id: todo_badge(p) for p in current_applications(user)}
     roles = own_tournament_roles(user)
     tournaments = list(
         tournaments_visible_to(user).annotate(team_count=Count("leagues__teams", distinct=True))
@@ -278,7 +319,8 @@ def tournament_cards(user) -> dict:
                 if key in counts
             ],
             "teams": tournament.team_count,
-            "roles": roles.get(tournament.pk, []),
+            "roles": [_shown_link(label) for label in roles.get(tournament.pk, [])],
+            "badge": badges.get(tournament.pk),
         }
         mine = tournament.pk in roles or not tournament.is_public
         (yours if mine else others).append(card)

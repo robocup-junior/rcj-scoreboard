@@ -11,9 +11,8 @@ from django.shortcuts import redirect
 from django.template.loader import render_to_string
 from django.views.generic import TemplateView
 
-from core.archive import TournamentArchived, lock_tournament
+from core.archive import lock_tournament
 from core.concurrency import Stale, check_token, page_submitted, token_for
-from core.mixins import archived_response
 from core.team_events.models import TeamEvent
 from core.team_events.service import (
     event_league_ids,
@@ -27,7 +26,6 @@ from core.views.team_event import (
     CANCEL_WARNING,
     DELETE_WARNING,
     REINSTATE_WARNING,
-    _archived,
     _EventAccessMixin,
     _EventObjectMixin,
 )
@@ -154,8 +152,6 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             return JsonResponse(
                 {"stale": True, "message": str(exc), "state": self.state()}, status=409
             )
-        except TournamentArchived:
-            return archived_response(request, self.tournament)
         except TeamEvent.DoesNotExist:
             return JsonResponse(
                 {"error": "That calendar item is gone.", "errors": ["That calendar item is gone."]},
@@ -169,6 +165,9 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             )  # Delete lands on the calendar; others toast in place.
         return JsonResponse({"ok": True, "message": message, "state": state})
 
+    def success_url(self):
+        return self.url("tournament:team_event_list")
+
     def post(self, request, *args, **kwargs):
         if _wants_json(request):
             return self.command(request)
@@ -179,11 +178,9 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             self.apply_if_current(request.POST)
         except Stale as exc:
             return self.render_to_response(self.get_context_data(stale=str(exc)), status=409)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
         except TeamEvent.DoesNotExist:
             raise Http404 from None
-        return redirect(self.url("tournament:team_event_list"))
+        return redirect(self.success_url())
 
 
 class TeamEventCancelView(_EventConfirmView):
@@ -209,20 +206,8 @@ class TeamEventReinstateView(_EventConfirmView):
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=False)
 
-    def post(self, request, *args, **kwargs):
-        if _wants_json(request):
-            return self.command(request)
-        if self.foreign_leagues and request.POST.get("confirm_leagues") != "1":
-            return self.render_to_response(
-                self.get_context_data(leagues_unconfirmed=True), status=400
-            )
-        try:
-            self.apply()
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEvent.DoesNotExist:
-            raise Http404 from None
-        return redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
+    def success_url(self):
+        return self.url("tournament:team_event_edit", pk=self.event.pk)
 
 
 class TeamEventDeleteView(_EventConfirmView):
