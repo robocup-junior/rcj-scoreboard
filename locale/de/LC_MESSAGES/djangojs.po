@@ -195,21 +195,6 @@ msgid "Go to them"
 msgstr "Dorthin springen"
 
 # agent-translated
-#: static/js/copy_link.js
-msgid "Copy unavailable"
-msgstr "Kopieren nicht möglich"
-
-# agent-translated
-#: static/js/copy_link.js
-msgid "Couldn't copy"
-msgstr "Kopieren hat nicht geklappt"
-
-# agent-translated
-#: static/js/copy_link.js
-msgid "Copied"
-msgstr "Kopiert"
-
-# agent-translated
 #: static/js/deadline_local.js
 msgid "%(time)s your time"
 msgstr "%(time)s in Deiner Zeit"
@@ -847,6 +832,21 @@ msgid "%(name)s: removed"
 msgstr "%(name)s: entfernt"
 
 # agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Copy unavailable"
+msgstr "Kopieren nicht möglich"
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Copied"
+msgstr "Kopiert"
+
+# agent-translated
+#: static/js/rcj-behaviors.js
+msgid "Couldn't copy"
+msgstr "Kopieren hat nicht geklappt"
+
+# agent-translated
 #: static/js/rcj.js
 msgid "The server answered %(status)s."
 msgstr "Der Server hat mit %(status)s geantwortet."
@@ -1087,16 +1087,6 @@ msgstr "Checkpoint"
 msgctxt "route"
 msgid "direction %(number)s"
 msgstr "Richtung %(number)s"
-
-# agent-translated
-#: static/js/rescue_editor_cards.js
-msgid "Info"
-msgstr "Info"
-
-# agent-translated
-#: static/js/rescue_editor_cards.js
-msgid "Close"
-msgstr "Schließen"
 
 # agent-translated
 #: static/js/rescue_editor_checks.js
@@ -1538,6 +1528,16 @@ msgid "Drag the block to move it, or nudge it with the arrow keys."
 msgstr "Ziehe den Block, um ihn zu verschieben, oder rücke ihn mit den Pfeiltasten weiter."
 
 # agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Info"
+msgstr "Info"
+
+# agent-translated
+#: static/js/rescue_editor_inspector.js
+msgid "Close"
+msgstr "Schließen"
+
+# agent-translated
 #: static/js/rescue_editor_keys.js
 msgid "Tile %(x)s, %(y)s (taken out of the map)"
 msgstr "Kachel %(x)s, %(y)s (aus der Karte genommen)"
@@ -1608,96 +1608,9 @@ msgid "There is no %(type)s there."
 msgstr "Dort gibt es kein Element „%(type)s“."
 
 # agent-translated
-#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
-msgid "Choose a tile edge."
-msgstr "Wähle eine Kachelkante."
-
-# agent-translated
 #: static/js/rescue_editor_line.js
 msgid "The outer edge of the map can't have a wall."
 msgstr "Am äußeren Rand der Karte kann keine Wand stehen."
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Text"
-msgstr "Text"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Number"
-msgstr "Zahl"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Yes / no"
-msgstr "Ja / nein"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Choice"
-msgstr "Auswahl"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Name of field %(number)s"
-msgstr "Name von Feld %(number)s"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Name of the field"
-msgstr "Name des Feldes"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Kind of field %(number)s"
-msgstr "Art von Feld %(number)s"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Options of field %(number)s"
-msgstr "Optionen von Feld %(number)s"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "One option per line"
-msgstr "Eine Option pro Zeile"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Show on the map"
-msgstr "Auf der Karte anzeigen"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Remove"
-msgstr "Entfernen"
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Give the type a name."
-msgstr "Gib dem Typ einen Namen."
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "This map already has a type called %(name)s."
-msgstr "Diese Karte hat schon einen Typ namens %(name)s."
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Give every field a name."
-msgstr "Gib jedem Feld einen Namen."
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "The field %(name)s needs at least one option, one per line."
-msgstr "Das Feld %(name)s braucht mindestens eine Option, eine pro Zeile."
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "%(type)s is on this map's list now. Pick a tile, wall or corner to place it."
-msgstr ""
-"%(type)s steht jetzt in der Liste dieser Karte. Klicke zum Setzen auf eine Kachel, Wand oder "
-"Ecke."
 
 # agent-translated
 #: static/js/rescue_editor_palette.js
@@ -1766,6 +1679,11 @@ msgstr "In der Ecke %(side)s ist schon ein Element."
 #: static/js/rescue_editor_place.js
 msgid "The outer wall can't be changed."
 msgstr "Die Außenwand lässt sich nicht ändern."
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile edge."
+msgstr "Wähle eine Kachelkante."
 
 # agent-translated
 #: static/js/rescue_editor_place.js
@@ -1866,6 +1784,33 @@ msgstr "Dieses Element hat keine Richtung."
 #: static/js/rescue_editor_place.js
 msgid "Choose a tile corner."
 msgstr "Wähle eine Kachelecke."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "Give the type a name."
+msgstr "Gib dem Typ einen Namen."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "This map already has a type called %(name)s."
+msgstr "Diese Karte hat schon einen Typ namens %(name)s."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "Give every field a name."
+msgstr "Gib jedem Feld einen Namen."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "The field %(name)s needs at least one option, one per line."
+msgstr "Das Feld %(name)s braucht mindestens eine Option, eine pro Zeile."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "%(type)s is on this map's list now. Pick a tile, wall or corner to place it."
+msgstr ""
+"%(type)s steht jetzt in der Liste dieser Karte. Klicke zum Setzen auf eine Kachel, Wand oder "
+"Ecke."
 
 # agent-translated
 #: static/js/rescue_editor_public.js
@@ -2057,6 +2002,61 @@ msgstr "Einpassen"
 #: static/js/rescue_editor_view.js
 msgid "Fit the map to the window"
 msgstr "Karte ins Fenster einpassen"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Text"
+msgstr "Text"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Number"
+msgstr "Zahl"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Yes / no"
+msgstr "Ja / nein"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Choice"
+msgstr "Auswahl"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Name of field %(number)s"
+msgstr "Name von Feld %(number)s"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Name of the field"
+msgstr "Name des Feldes"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Kind of field %(number)s"
+msgstr "Art von Feld %(number)s"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Options of field %(number)s"
+msgstr "Optionen von Feld %(number)s"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "One option per line"
+msgstr "Eine Option pro Zeile"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Show on the map"
+msgstr "Auf der Karte anzeigen"
+
+# agent-translated
+#: static/js/rescue_element_form.js
+msgid "Remove"
+msgstr "Entfernen"
 
 # agent-translated
 #: static/js/rescue_maze_overlay.js

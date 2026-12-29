@@ -674,7 +674,7 @@ msgid "Calendar link revoked."
 msgstr "Kalenderlink ausgeschaltet."
 
 # agent-translated
-#: core/ical/team_events.py soccer/calendar/ical.py
+#: core/ical/providers.py soccer/calendar/ical.py
 msgid "Referee"
 msgstr "Schiedsrichter*in"
 
@@ -1928,29 +1928,29 @@ msgid "Round %(number)s · between %(start)s and %(end)s"
 msgstr "Runde %(number)s · zwischen %(start)s und %(end)s"
 
 # agent-translated
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "just now"
 msgstr "gerade eben"
 
 # agent-translated
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "from today, %(time)s"
 msgstr "von heute, %(time)s"
 
 # agent-translated
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "from yesterday, %(time)s"
 msgstr "von gestern, %(time)s"
 
 # agent-translated
-#: core/templatetags/saved_filter_extras.py templates/_tournament_card.html
+#: core/templatetags/form_extras.py templates/_tournament_card.html
 #: templates/people/volunteer_form.html
 msgctxt "date format"
 msgid "j M"
 msgstr "j. M"
 
 # agent-translated
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "from %(day)s, %(time)s"
 msgstr "vom %(day)s, %(time)s"
 
@@ -2301,7 +2301,7 @@ msgstr[1] "%(total)s Spiele"
 # agent-translated
 #: core/web/saved_filters.py templates/_filter_league_name.html templates/league/detail.html
 #: templates/rescue/_map_builder.html templates/rescue/public/_new_type.html
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Name"
 msgstr "Name"
 
@@ -3201,6 +3201,11 @@ msgstr "Viertelfinale"
 #: soccer/results/stage_ranking.py
 msgid "the round of %(teams)s"
 msgstr "Runde der letzten %(teams)s"
+
+# agent-translated
+#: soccer/results/stage_ranking.py
+msgid "knockout"
+msgstr "K.-o.-Runde"
 
 # agent-translated
 #: soccer/results/stage_ranking.py
@@ -5129,7 +5134,7 @@ msgid "What it unlocks"
 msgstr "Was danach möglich ist"
 
 # agent-translated
-#: templates/people/volunteer_checklist.html templates/team/list.html templates/team/list_all.html
+#: templates/people/volunteer_checklist.html templates/team/_table.html
 msgid "Actions"
 msgstr "Aktionen"
 
@@ -7092,32 +7097,67 @@ msgid "Recent activity"
 msgstr "Letzte Aktivitäten"
 
 # agent-translated
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Start #"
 msgstr "Startnr."
 
 # agent-translated
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Seed"
 msgstr "Setzplatz"
 
 # agent-translated
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "School / region"
 msgstr "Schule / Region"
 
 # agent-translated
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Contacts"
 msgstr "Kontakte"
 
 # agent-translated
-#: templates/team/list.html
+#: templates/team/_table.html
 msgid "Members"
 msgstr "Mitglieder"
 
 # agent-translated
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
+msgid "Inspection today"
+msgstr "Inspektion heute"
+
+# agent-translated
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Passed"
+msgstr "Bestanden"
+
+# agent-translated
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Failed"
+msgstr "Nicht bestanden"
+
+# agent-translated
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Conditional (open)"
+msgstr "Bedingt bestanden (offen)"
+
+# agent-translated
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Inspection before each match"
+msgstr "Inspektion vor jedem Spiel"
+
+# agent-translated
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Not inspected"
+msgstr "Nicht geprüft"
+
+# agent-translated
+#: templates/team/_table.html
 msgctxt "button"
 msgid "Edit"
 msgstr "Bearbeiten"
@@ -7131,41 +7171,6 @@ msgstr "Noch keine Teams."
 #: templates/team/list_all.html
 msgid "No teams in this league yet."
 msgstr "In dieser Liga gibt es noch keine Teams."
-
-# agent-translated
-#: templates/team/list_all.html
-msgid "Inspection today"
-msgstr "Inspektion heute"
-
-# agent-translated
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Passed"
-msgstr "Bestanden"
-
-# agent-translated
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Failed"
-msgstr "Nicht bestanden"
-
-# agent-translated
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Conditional (open)"
-msgstr "Bedingt bestanden (offen)"
-
-# agent-translated
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Inspection before each match"
-msgstr "Inspektion vor jedem Spiel"
-
-# agent-translated
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Not inspected"
-msgstr "Nicht geprüft"
 
 # agent-translated
 #: templates/team/list_all.html

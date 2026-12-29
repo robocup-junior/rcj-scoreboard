@@ -15,13 +15,14 @@ from core.people.consent import (
     confirmed_current,
     consent_record,
     current_notice,
+    mail_notice_change,
+    notice_mail_recipients,
     own_notice,
     record_answers,
     save_notice,
     shown_text,
 )
 from core.people.names import shown_role
-from core.people.notice_mail import mail_notice_change, notice_mail_recipients
 from core.setup.copy_tournament import copy_setup
 from core.tests.factories import RoleFactory, TournamentFactory, UserFactory, make_applicant
 from core.tests.qualification_helpers import level_rows

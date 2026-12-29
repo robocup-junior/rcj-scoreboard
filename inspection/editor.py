@@ -178,7 +178,7 @@ class ChecklistEditor:
             self.name_error = "Give the checklist a name."
         elif self.name.lower() != self.checklist.name.lower():
             try:
-                self.name = _free_name(self.checklist.tournament, self.name)
+                self.name = _free_name(self.checklist.tournament, self.name, self.checklist.sport)
             except ValueError as exc:
                 self.name_error = str(exc)
         valid = self.slot_formset.is_valid() and valid

@@ -133,7 +133,7 @@ def linked_tournaments(user_or_token, request=None) -> QuerySet[Tournament]:
     return Tournament.objects.filter(_own_q(user, request)) if user else Tournament.objects.none()
 
 
-def is_linked_to(user_or_token, slug: str) -> bool:
+def is_linked_to(user_or_token, slug: str, request=None) -> bool:
     """The caller would see tournament ``slug`` were it private: a link (host, a role with a
     permission (committee included), reviewer, referee, volunteer, team contact or a pending
     volunteer application; admin rights alone are no link), an admin of its region or a site admin. Everyone
@@ -144,7 +144,7 @@ def is_linked_to(user_or_token, slug: str) -> bool:
     if user.is_superuser:
         return True
     return Tournament.objects.filter(
-        Q(region__in=_admin_regions(user)) | _own_q(user), slug=slug
+        Q(region__in=_admin_regions(user)) | _own_q(user, request), slug=slug
     ).exists()
 
 
@@ -347,16 +347,26 @@ def staff_snapshot(
     is_admin: bool | None = None,
     membership_role: str | None = None,
     with_reviews: bool = True,
+    request=None,
 ) -> StaffSnapshot:
     """Load the caller's snapshot for ``tournament`` (or the tournament with ``slug``).
 
     Callers that already know ``is_admin`` and ``membership_role`` (the sidebar) pass
     them to save the queries; then ``membership_role=None`` means "no membership".
     ``with_reviews=False`` skips the reviewer lookup (no rescue league to review in).
+    When ``request`` is a read-only request and ``with_reviews`` is True, the snapshot is
+    reused across view and context processor for the lifetime of that request.
     """
     user = _resolve_principal(user_or_token)
     if user is None:
         return _NOBODY
+    cache_key = None
+    if request is not None and request.method in _READ_ONLY_METHODS and with_reviews:
+        t_slug = tournament.slug if tournament is not None else slug
+        cache_key = (user.pk, t_slug)
+        memo = request.__dict__.setdefault("_staff_snapshots", {})
+        if cache_key in memo:
+            return memo[cache_key]
     where = {"tournament": tournament} if tournament is not None else {"tournament__slug": slug}
     if is_admin is None:
         if tournament is None:
@@ -368,14 +378,72 @@ def staff_snapshot(
             .first()
         )
     if is_admin or membership_role == TournamentMembership.Role.HOST:
-        return _EVERYTHING
-    person = {f"person__{key}": value for key, value in where.items()}
-    return StaffSnapshot(
-        grants=frozenset(
-            held_permissions(person__user=user, **person).values_list("role__permission", flat=True)
-        ),
-        **(_reviewed_leagues(user, **where) if with_reviews else {}),
+        snap = _EVERYTHING
+    else:
+        person = {f"person__{key}": value for key, value in where.items()}
+        snap = StaffSnapshot(
+            grants=frozenset(
+                held_permissions(person__user=user, **person).values_list(
+                    "role__permission", flat=True
+                )
+            ),
+            **(_reviewed_leagues(user, **where) if with_reviews else {}),
+        )
+    if cache_key is not None:
+        request.__dict__["_staff_snapshots"][cache_key] = snap
+    return snap
+
+
+def staff_snapshots_for(
+    users, tournament: Tournament, *, with_reviews: bool = True
+) -> dict[int, StaffSnapshot]:
+    """Load :class:`StaffSnapshot` for many users of ``tournament`` in a fixed number of queries."""
+    resolved = [u for u in (_resolve_principal(x) for x in users) if u is not None]
+    if not resolved:
+        return {}
+    user_ids = [u.pk for u in resolved]
+    region_admins = set(
+        RegionAdmin.objects.filter(user_id__in=user_ids, region=tournament.region).values_list(
+            "user_id", flat=True
+        )
     )
+    hosts = set(
+        TournamentMembership.objects.filter(
+            user_id__in=user_ids,
+            tournament=tournament,
+            role=TournamentMembership.Role.HOST,
+        ).values_list("user_id", flat=True)
+    )
+    everything_ids = {u.pk for u in resolved if u.is_superuser} | region_admins | hosts
+    rest_ids = [uid for uid in user_ids if uid not in everything_ids]
+    grants_by_user: dict[int, set[str]] = {}
+    reviewed_by_user: dict[int, set[int]] = {}
+    sports_by_user: dict[int, set[str]] = {}
+    if rest_ids:
+        for uid, perm in held_permissions(
+            person__user_id__in=rest_ids, person__tournament=tournament
+        ).values_list("person__user_id", "role__permission"):
+            grants_by_user.setdefault(uid, set()).add(perm)
+        if with_reviews:
+            from documents.models import Reviewer
+
+            for uid, league_id, sport in Reviewer.objects.filter(
+                user_id__in=rest_ids, league__tournament=tournament
+            ).values_list("user_id", "league_id", "league__league_type"):
+                reviewed_by_user.setdefault(uid, set()).add(league_id)
+                sports_by_user.setdefault(uid, set()).add(sport)
+    return {
+        uid: (
+            _EVERYTHING
+            if uid in everything_ids
+            else StaffSnapshot(
+                grants=frozenset(grants_by_user.get(uid, ())),
+                reviewed=frozenset(reviewed_by_user.get(uid, ())),
+                reviewed_sports=frozenset(sports_by_user.get(uid, ())),
+            )
+        )
+        for uid in user_ids
+    }
 
 
 def _reviewed_leagues(user: User, **where) -> dict:

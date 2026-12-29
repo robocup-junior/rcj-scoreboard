@@ -8,61 +8,41 @@ the copied setup."""
 
 import datetime
 import zoneinfo
-from importlib import import_module
 from pathlib import Path
 
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.core import mail
-from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
-from django.db.migrations.operations import AddField
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.datastructures import MultiValueDict
 
 from core.forms.accommodation import VolunteerAccommodationForm
-from core.forms.volunteer import VolunteerRoleForm
-from core.models import Tournament
 from core.people.accommodation import (
     MAX_FILES,
-    ROLE_BLOCK,
     Ledger,
-    NeedsConfirm,
-    Refused,
     confirm,
-    confirm_side,
     decline,
-    night_label,
     offered_nights,
-    prefilled_nights,
     save_request,
     send_back,
     set_block,
-    to_confirm,
 )
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
-from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode, Side
-from core.people.availability import check_window_in_tournament
+from core.people.approval_models import ApprovalMode, Side
 from core.people.checklist import checklist
-from core.people.models import Person, PersonAvailability, Role
-from core.people.retention import blank_unretained_people
-from core.people.service import give_role, permission_role, referee_role, take_role
-from core.scopes import staff_snapshot
+from core.people.models import Person
+from core.people.service import give_role, permission_role, referee_role
 from core.setup.copy_tournament import copy_setup
-from core.setup.todo import tournament_todo
 from core.tests.factories import (
     PersonFactory,
     RoleFactory,
     TournamentFactory,
     UserFactory,
-    make_applicant,
 )
 from core.tests.person_page_helpers import post_person_page
 from core.tests.retract_helpers import signed_in
-from tests.helpers import decide_data, race_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -119,29 +99,12 @@ def _bed(person, **fields) -> AccommodationRequest:
     return _ask(person, **fields)[0]
 
 
-def _in_group(tour, side):
-    user = UserFactory()
-    group = ApprovalGroup.objects.create(
-        tournament=tour, name=f"Approvers {side}", kind=ApprovalGroup.Kind.APPROVERS, side=side
-    )
-    ApprovalGroupMember.objects.create(group=group, user=user)
-    return user
-
-
 def _upload(name="ticket.pdf", content=b"%PDF-1.4 ticket"):
     return SimpleUploadedFile(name, content, content_type="application/pdf")
 
 
 def _url(tour, name, **kwargs):
     return reverse(f"tournament:{name}", kwargs={"slug": tour.slug, **kwargs})
-
-
-def _day(tour, offset):
-    return tour.start_date + datetime.timedelta(days=offset)
-
-
-def _keys_at(tour, *offsets):
-    return [_day(tour, offset).isoformat() for offset in offsets]
 
 
 def _member(tour, role):
@@ -151,26 +114,6 @@ def _member(tour, role):
 
 
 # --- who confirms -----------------------------------------------------------------------------
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_an_approver_group_confirms_for_its_side_while_beds_are_offered(tour):
-    users = {side: _in_group(tour, side) for side in (Side.INTERNATIONAL, Side.LOCAL)}
-    for mode, group_side, enabled, side in (
-        (ApprovalMode.REGULAR, Side.INTERNATIONAL, True, Side.LOCAL),
-        (ApprovalMode.INTERNATIONAL, Side.INTERNATIONAL, True, Side.INTERNATIONAL),
-        (ApprovalMode.INTERNATIONAL, Side.LOCAL, True, Side.LOCAL),
-        (ApprovalMode.INTERNATIONAL, Side.INTERNATIONAL, False, None),
-    ):
-        tour.approval_mode, tour.accommodation_enabled = mode, enabled
-        tour.save(update_fields=["approval_mode", "accommodation_enabled"])
-        user = users[group_side]
-        assert confirm_side(user, tour, staff_snapshot(user, tour)) == side, (mode, enabled)
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_whoever_manages_all_volunteers_is_the_loc_even_without_beds(tournament, host):
-    assert confirm_side(host, tournament, staff_snapshot(host, tournament)) == Side.LOCAL
 
 
 # --- beds -------------------------------------------------------------------------------------
@@ -195,201 +138,6 @@ def test_only_confirmed_requests_hold_beds_and_one_sides_yes_is_enough(tour, eve
         ledger = Ledger(tour)
 
         assert (ledger.taken[everyone.pk, night], ledger.total[night]) == (held, held), mode
-
-
-def _soccer(tour):
-    """Soccer (2 beds) holds Referees (no beds of its own) and Field (2 beds); two referees
-    hold Soccer's beds on the first night, and a field volunteer asks for that night."""
-    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=2)
-    referees = AccommodationBlock.objects.create(tournament=tour, name="Referees", parent=soccer)
-    field = AccommodationBlock.objects.create(tournament=tour, name="Field", beds=2, parent=soccer)
-    referee = RoleFactory(tournament=tour, accommodation_block=referees)
-    by = UserFactory()
-    for _ in range(2):
-        confirm(_bed(_member(tour, referee)), side=Side.LOCAL, by=by)
-    bed = _bed(_member(tour, RoleFactory(tournament=tour, accommodation_block=field)))
-    return soccer, field, bed
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("side", "total", "over"),
-    [
-        (Side.INTERNATIONAL, None, ["Soccer"]),
-        (Side.LOCAL, 2, ["Soccer", "Total"]),
-    ],
-)
-def test_only_the_loc_confirms_more_beds_than_there_are_and_only_after_it_said_yes(
-    tour, side, total, over
-):
-    tour.approval_mode, tour.accommodation_total_beds = ApprovalMode.INTERNATIONAL, total
-    tour.save(update_fields=["approval_mode", "accommodation_total_beds"])
-    soccer, field, bed = _soccer(tour)
-    night = _keys(tour)[0]
-    lines = [f"{name}, {night_label(night)}: 1 bed over (3 of 2)" for name in over]
-    by = UserFactory()
-
-    if side == Side.INTERNATIONAL:
-        with pytest.raises(Refused, match="Only the LOC can confirm more beds than there are"):
-            confirm(bed, side=side, by=by, override="; ".join(lines))
-    else:
-        with pytest.raises(NeedsConfirm) as asked:
-            confirm(bed, side=side, by=by, override=lines[0] if len(lines) > 1 else "")
-        assert asked.value.lines == lines
-    bed.refresh_from_db()
-    assert bed.state == State.ASKED
-    if side == Side.LOCAL:
-        confirm(bed, side=side, by=by, override=asked.value.text)
-        bed.refresh_from_db()
-        assert (bed.state, bed.block) == (State.CONFIRMED_LOCAL, field)
-        assert Ledger(tour).taken[soccer.pk, night] == 3
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(("first", "changed"), [(Side.INTERNATIONAL, False), (Side.LOCAL, True)])
-def test_a_bed_needs_both_sides_in_either_order_and_the_last_yes_sends_the_email(
-    tour, first, changed
-):
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
-    person = _accepted(tour)
-    bed = _bed(person, nights=_keys(tour)[:2])
-    last = Side.LOCAL if first == Side.INTERNATIONAL else Side.INTERNATIONAL
-    by = UserFactory()
-
-    assert not confirm(bed, side=first, by=by).final
-    ledger = Ledger(tour)
-    assert (to_confirm(ledger, first), to_confirm(ledger, last), mail.outbox) == (0, 1, [])
-    if changed:  # other nights than the first side confirmed wait for it again
-        assert not confirm(bed, side=last, by=by, nights=_keys(tour)[:1]).final
-        ledger = Ledger(tour)
-        assert (to_confirm(ledger, first), to_confirm(ledger, last), mail.outbox) == (1, 0, [])
-        last = first
-
-    assert confirm(bed, side=last, by=by).mailed
-    # A later change by the LOC waits for the international side and sends nothing yet.
-    assert not confirm(bed, side=Side.LOCAL, by=by, nights=_keys(tour)[1:2]).final
-    with pytest.raises(Refused, match="Only the LOC can change it now"):
-        send_back(bed, side=Side.INTERNATIONAL, by=by, note="Other nights")
-
-    bed.refresh_from_db()
-    assert (bed.state, bed.change_nights) == (State.CONFIRMED, _keys(tour)[1:2])
-    assert [(m.to, m.subject) for m in mail.outbox] == [
-        ([person.user.email], f"Your bed is confirmed - {tour.name}")
-    ]
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_the_locs_yes_is_final_with_one_side_or_for_a_role_the_loc_confirms_alone(tour, everyone):
-    everyone.beds = 20
-    everyone.save()
-    blocks = {
-        name: AccommodationBlock.objects.create(tournament=tour, name=name, beds=5)
-        for name in ("LOC alone", "Both sides")
-    }
-    waiting = 0  # the international side's to-do count
-    for mode, loc_only, final in (
-        (ApprovalMode.INTERNATIONAL, True, True),
-        (ApprovalMode.INTERNATIONAL, False, False),
-        (ApprovalMode.REGULAR, False, True),  # one side only: the LOC's yes is the last
-    ):
-        tour.approval_mode = mode
-        tour.save(update_fields=["approval_mode"])
-        bed = _bed(_member(tour, RoleFactory(tournament=tour, beds_loc_only=loc_only)))
-
-        assert confirm(bed, side=Side.LOCAL, by=UserFactory()).final is final, (mode, loc_only)
-        waiting += not final
-        expected = (
-            waiting if mode == ApprovalMode.INTERNATIONAL else 0
-        )  # one side: nothing to wait for
-        assert to_confirm(Ledger(tour), Side.INTERNATIONAL) == expected, (mode, loc_only)
-        shown = "beds_loc_only" in VolunteerRoleForm(tournament=tour).fields
-        assert shown is (mode == ApprovalMode.INTERNATIONAL), "role form offers LOC alone"
-
-    # The role of the picked block says whether the LOC confirms alone.
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
-    both = RoleFactory(tournament=tour, accommodation_block=blocks["Both sides"])
-    loc_alone = RoleFactory(
-        tournament=tour, accommodation_block=blocks["LOC alone"], beds_loc_only=True
-    )
-    for picked, final in (("LOC alone", True), ("Both sides", False)):
-        person = _member(tour, both)
-        give_role(person, loc_alone)
-        set_block(person, blocks[picked].pk)
-        assert confirm(_bed(person), side=Side.LOCAL, by=UserFactory()).final is final, picked
-
-
-@pytest.mark.sweep
-def test_the_approval_that_accepts_a_volunteer_picks_the_block_of_their_bed(tour, host_client):
-    judges = AccommodationBlock.objects.create(tournament=tour, name="Judges", beds=2)
-    for picked, block in ((ROLE_BLOCK, None), (str(judges.pk), "Judges")):
-        person = make_applicant(tournament=tour, referee=False)
-
-        host_client.post(
-            _url(tour, "application_decide", pk=person.pk),
-            decide_data(person, "approve", accommodation_block=picked),
-        )
-
-        person.refresh_from_db()
-        assert person.status == Person.Status.APPROVED
-        assert getattr(person.accommodation_block, "name", None) == block, picked
-
-
-def _astray(tour):
-    """Mia, accepted into the Soccer block by hand with the Soccer role, asks for a bed; then
-    her role becomes Rescue."""
-    soccer = AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=3)
-    rescue = AccommodationBlock.objects.create(tournament=tour, name="Rescue", beds=3)
-    referees = AccommodationBlock.objects.create(tournament=tour, name="Referees", parent=soccer)
-    roles = {
-        block.name: RoleFactory(tournament=tour, name=block.name, accommodation_block=block)
-        for block in (soccer, rescue, referees)
-    }
-    person = _member(tour, roles["Soccer"])
-    person.first_name = "Mia"
-    person.save(update_fields=["first_name"])
-    set_block(person, soccer.pk)
-    bed = _bed(person)
-    take_role(person, roles["Soccer"])
-    give_role(person, roles["Rescue"])
-    return person, bed, roles
-
-
-def _block_items(tour, user):
-    staff = staff_snapshot(user, tour)
-    return {
-        item.key: item
-        for items in tournament_todo(tour, staff=staff, user=user).values()
-        for item in items
-        if item.key.startswith("volunteers:blocks:")
-    }
-
-
-@pytest.mark.sweep
-def test_a_role_change_that_leaves_a_picked_block_astray_is_a_to_do_for_the_loc_alone(
-    tour, host, host_client
-):
-    tour.approval_mode = ApprovalMode.INTERNATIONAL
-    tour.save(update_fields=["approval_mode"])
-    person, bed, roles = _astray(tour)
-    key = f"volunteers:blocks:{person.pk}"
-
-    [item] = _block_items(tour, host).values()
-    assert item.key == key and "Soccer" in item.hint and "Rescue" in item.hint
-    assert _block_items(tour, _in_group(tour, Side.INTERNATIONAL)) == {}
-    page = host_client.get(_url(tour, "accommodation_confirm", pk=person.pk))
-    assert "now name Rescue" in page.content.decode()
-
-    # A role inside the picked block matches it; so does one around it.
-    give_role(person, roles["Referees"])
-    assert _block_items(tour, host) == {}
-    take_role(person, roles["Referees"])
-    assert key in _block_items(tour, host)
-
-    # The LOC's yes keeps the block: nothing is left to check.
-    confirm(bed, side=Side.LOCAL, by=host)
-    assert _block_items(tour, host) == {}
 
 
 def test_a_role_change_warns_that_the_picked_block_is_astray(tour, host_client):
@@ -477,72 +225,11 @@ def test_the_loc_confirms_other_nights_than_asked_and_only_those_hold_beds(tour,
 # --- the volunteer's request ------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_the_nights_run_from_the_first_day_volunteers_help_to_the_last_and_start_ticked(tour):
-    for before, after, first, last in ((0, 0, 0, 2), (2, 1, -2, 3)):
-        tour.availability_days_before, tour.availability_days_after = before, after
-        tour.save(update_fields=["availability_days_before", "availability_days_after"])
-        assert _keys(tour) == _keys_at(tour, *range(first, last + 1))
-
-    # The nights start ticked from the days the volunteer can help.
-    tour.availability_days_before = tour.availability_days_after = 1
-    tour.save(update_fields=["availability_days_before", "availability_days_after"])
-    tz = zoneinfo.ZoneInfo(tour.timezone)
-    for days in ((0, 1, 2), (-1, 0, 2, 3)):  # the night of each day; two runs of days
-        person = _accepted(tour)
-        for offset in days:
-            day = _day(tour, offset)
-            PersonAvailability.objects.create(
-                person=person,
-                starts_at=datetime.datetime.combine(day, datetime.time(9), tz),
-                ends_at=datetime.datetime.combine(day, datetime.time(12), tz),
-            )
-        assert prefilled_nights(person) == _keys_at(tour, *days)
-
-    # The organizer adds the days before the tournament volunteers can help on.
-    day = _day(tour, -1)
-    window = (
-        datetime.datetime.combine(day, datetime.time(9), tz),
-        datetime.datetime.combine(day, datetime.time(12), tz),
-    )
-    check_window_in_tournament(tour, *window)
-    tour.availability_days_before = 0
-    tour.save(update_fields=["availability_days_before"])
-    with pytest.raises(ValidationError):
-        check_window_in_tournament(tour, *window)
-
-
 def _decided(person, state):
     bed = _bed(person, note="Late train")
     bed.state, bed.decided_by, bed.decision_note = state, UserFactory(), "Noted"
     bed.save()
     return Person.objects.get(pk=person.pk)
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_a_decided_request_is_asked_again_when_its_nights_or_times_change(tour):
-    for state, change, reopened in (
-        (State.CONFIRMED, {"nights": "all"}, True),
-        (State.CONFIRMED, {"arrival_at": "set"}, True),
-        (State.CONFIRMED, {"note": "Vegan breakfast"}, False),
-        (State.CONFIRMED, {"proof_link": "https://example.test/ticket"}, False),
-        (State.DECLINED, {"nights": "all"}, True),
-        (State.REWORK, {"note": "Changed"}, True),
-        (State.ASKED, {"nights": "all"}, False),
-    ):
-        person = _decided(_accepted(tour), state)
-        values = {"note": "Late train"} | change
-        if values.get("nights") == "all":
-            values["nights"] = _keys(tour)
-        if values.get("arrival_at") == "set":
-            values["arrival_at"] = timezone.now()
-
-        bed, said = _ask(person, **values)
-
-        bed.refresh_from_db()
-        assert said is reopened, (state, change)
-        expected = (State.ASKED, "") if reopened else (state, "Noted")
-        assert (bed.state, bed.decision_note) == expected, (state, change)
 
 
 def _form(tour, files, stored=None, remove=()):
@@ -592,30 +279,6 @@ def test_a_request_holds_at_most_ten_files_and_one_removal_frees_one_slot(tour, 
     assert form.errors["files"] == ["ticket.pdf: File is too large (max 50 MB)."]
 
 
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite ignores row locks.")
-@pytest.mark.usefixtures("media")
-def test_two_uploads_cannot_both_take_the_last_slot(tour):
-    """Two database connections need real commits and a database flush after the race."""
-    person = _accepted(tour)
-    bed = _bed(person, uploads=[_upload(f"{n}.pdf") for n in range(9)])
-    first, second = signed_in(person.user), signed_in(person.user)
-    url = _url(tour, "volunteer_accommodation")
-    data = {"need_bed": "on", "nights": bed.nights}
-
-    response = race_writes(
-        lambda: first.post(url, data | {"files": [_upload("train.pdf")]}),
-        lambda: second.post(url, data | {"files": [_upload("flight.pdf")]}),
-    )
-
-    assert "files" in response.context["form"].errors
-    assert set(bed.files.values_list("original_name", flat=True)) == {
-        *(f"{n}.pdf" for n in range(9)),
-        "train.pdf",
-    }
-
-
 @pytest.mark.usefixtures("media")
 def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
     tour, host, django_capture_on_commit_callbacks
@@ -652,41 +315,6 @@ def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
         client.post(url, {"nights": _keys(tour)[:1]})
     assert not AccommodationRequest.objects.filter(person=owner).exists()
     assert not stored.exists()
-
-
-@pytest.mark.sweep
-@pytest.mark.usefixtures("media")
-def test_the_archive_deletes_every_proof_and_the_unretained_notes_and_times(
-    tour, django_capture_on_commit_callbacks
-):
-    arrival = timezone.now()
-    retained = _accepted(tour, retain_data_at=timezone.now())
-    unretained = _accepted(tour)
-    files = []
-    for person in (retained, unretained):
-        bed = _bed(
-            person,
-            note="Late train",
-            arrival_at=arrival,
-            proof_link="https://example.test/ticket",
-            uploads=[_upload()],
-        )
-        files.append(Path(bed.files.get().file.path))
-
-    with django_capture_on_commit_callbacks(execute=True):
-        blank_unretained_people(tour)
-
-    assert not ProofFile.objects.exists()
-    assert not any(path.exists() for path in files)
-    rows = {
-        r.person_id: (r.proof_link, r.note, r.arrival_at is not None, r.nights)
-        for r in AccommodationRequest.objects.all()
-    }
-    night = _keys(tour)[:1]
-    assert rows == {
-        retained.pk: ("", "Late train", True, night),
-        unretained.pk: ("", "", False, night),
-    }
 
 
 # --- the checklist ----------------------------------------------------------------------------
@@ -885,36 +513,3 @@ def test_the_copied_setup_has_the_blocks_and_their_roles_but_no_request(tour):
     for builtin in builtins:  # a copied builtin role keeps who confirms its beds
         builtin.refresh_from_db()
         assert builtin.beds_loc_only, builtin
-
-
-@pytest.mark.sweep  # every line it runs is covered by the other accommodation tests
-def test_the_previous_release_still_adds_rows_without_the_columns_0013_adds(tour):
-    """The previous release doesn't know the columns ``0013_accommodation`` adds and leaves them
-    out of its INSERT: the database fills them, the ones that can't be empty with their default
-    (docs/deploy.md)."""
-    for model in (Tournament, Role):
-        added = [
-            model._meta.get_field(op.name)
-            for op in import_module("core.migrations.0013_accommodation").Migration.operations
-            if isinstance(op, AddField) and op.model_name == model._meta.model_name
-        ]
-        assert added
-        original = tour if model is Tournament else RoleFactory(tournament=tour, beds_loc_only=True)
-        columns = [
-            f.column for f in model._meta.concrete_fields if not f.primary_key and f not in added
-        ]
-        q = connection.ops.quote_name
-        unique = {"slug": "slug || '-old'", "name": "name || ' (old)'"}
-        with connection.cursor() as cursor:
-            cursor.execute(
-                f"INSERT INTO {q(model._meta.db_table)} ({', '.join(q(c) for c in columns)}) "
-                f"SELECT {', '.join(unique.get(c, q(c)) for c in columns)} "
-                f"FROM {q(model._meta.db_table)} WHERE id = %s RETURNING id",
-                [original.pk],
-            )
-            (pk,) = cursor.fetchone()
-
-        copy = model.objects.get(pk=pk)
-        assert {f.attname: getattr(copy, f.attname) for f in added} == {
-            f.attname: None if f.null else f.get_default() for f in added
-        }

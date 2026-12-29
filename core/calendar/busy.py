@@ -14,7 +14,17 @@ import datetime
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from django.db.models import DateTimeField, DurationField, ExpressionWrapper, F, Prefetch, Q, Value
+from django.db.models import (
+    DateTimeField,
+    DurationField,
+    ExpressionWrapper,
+    F,
+    IntegerField,
+    Prefetch,
+    Q,
+    Value,
+)
+from django.db.models.functions import Cast
 
 
 @dataclass(frozen=True)
@@ -131,7 +141,7 @@ def holds(
         # A run with a round ends at its slot's end, which SQL knows; a run with none ends by its
         # stage's rules (a JSON graph), so those are kept and checked below.
         slot = ExpressionWrapper(
-            F("round__slot_minutes") * Value(datetime.timedelta(minutes=1)),
+            Cast("round__slot_minutes", IntegerField()) * Value(datetime.timedelta(minutes=1)),
             output_field=DurationField(),
         )
         runs = runs.annotate(

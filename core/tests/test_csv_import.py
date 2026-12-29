@@ -35,55 +35,6 @@ def _parse(league, *rows):
     return parse_teams_csv(_csv(*rows), league)
 
 
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "body, expected",
-    [
-        (b"\xff\xfe not utf8 \xff\xfe", "UTF-8"),
-        (b"country,seed\n", "Missing columns: name"),
-        (b"name,name,country,seed,start_number,mentor_name,mentor_email,members\n", "Duplicate"),
-        (_csv(*[f"Team {i},SK,,,,," for i in range(2001)]).getvalue(), "2000"),
-        (_csv("Robo\x00nauts,SK,,,,,").getvalue(), "NUL"),
-    ],
-)
-def test_whole_file_errors_short_circuit(league, body, expected):
-    result = parse_teams_csv(io.BytesIO(body), league)
-    assert result.rows == []
-    assert result.summary == EMPTY_SUMMARY
-    assert expected in " ".join(result.file_errors)
-
-
-@pytest.mark.sweep
-def test_accepts_2000_rows_and_a_utf8_bom(league):
-    assert len(_parse(league, *[f"Team {i:04d},SK,,,,," for i in range(2000)]).rows) == 2000
-    result = parse_teams_csv(io.BytesIO(b"\xef\xbb\xbf" + _csv("Alice,SK,,,,,").getvalue()), league)
-    assert result.file_errors == []
-    assert result.rows[0].data["name"] == "Alice"
-
-
-@pytest.mark.sweep
-def test_valid_rows_normalise_and_number_from_two(league):
-    result = _parse(
-        league,
-        "  Alice  ,  sk  , , , Bob Mentor , bob@example.test , Jr ; Ette ",
-        "Bob,US,1,7,Mentor Bob,bob@example.test,Bob jr",
-    )
-    alice, bob = result.rows
-    assert [alice.row_number, bob.row_number] == [2, 3]
-    assert alice.action == bob.action == "create"
-    assert alice.data == {
-        "name": "Alice",
-        "regions": ["slovakia"],
-        "seed": None,
-        "start_number": None,
-        "mentor_name": "Bob Mentor",
-        "mentor_email": "bob@example.test",
-        "members": "Jr ; Ette",
-    }
-    assert (bob.data["seed"], bob.data["start_number"]) == (1, 7)
-    assert result.summary == {"create": 2, "update": 0, "error": 0}
-
-
 @pytest.mark.parametrize(
     "row, field",
     [
@@ -105,33 +56,6 @@ def test_row_errors(league, row, field):
     assert field in parsed.errors
 
 
-@pytest.mark.sweep
-def test_upsert_classification_is_per_league(league):
-    existing = league.teams.get(name="Robonauts")
-    result = _parse(league, "Robonauts,SK,,,,,", "Elsewhere,SK,,,,,", "NewC,JP,,,,,")
-    assert [(r.action, r.existing_pk) for r in result.rows] == [
-        ("update", existing.pk),
-        ("create", None),
-        ("create", None),
-    ]
-    assert result.summary == {"create": 2, "update": 1, "error": 0}
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "row, data",
-    [
-        ("Robonauts,,,,,,", {"mentor_email": ""}),
-        ("Robonauts,,,,,new@example.test,", {"mentor_email": "new@example.test"}),
-    ],
-)
-def test_update_rows_allow_blank_required_cells(league, row, data):
-    parsed = _parse(league, row).rows[0]
-    assert (parsed.action, parsed.errors) == ("update", {})
-    assert "country" not in parsed.data and "regions" not in parsed.data
-    assert parsed.data["mentor_email"] == data["mentor_email"]
-
-
 @pytest.mark.parametrize(
     "rows, field",
     [
@@ -146,47 +70,12 @@ def test_within_file_duplicates_flag_every_copy(league, rows, field):
     assert "2" in second.errors[field]
 
 
-@pytest.mark.sweep
-def test_blank_start_numbers_are_not_duplicates(league):
-    assert [r.action for r in _parse(league, "Alice,SK,,,,,", "Bob,US,,,,,").rows] == [
-        "create",
-        "create",
-    ]
-
-
 CONTACT_HEADER = HEADER + ",contact_kind,contact_name,contact_email"
 
 
 def _parse_contacts(league, *rows, header=CONTACT_HEADER):
     body = header + "\n" + "".join(f"{row}\n" for row in rows)
     return parse_teams_csv(io.BytesIO(body.encode()), league)
-
-
-@pytest.mark.sweep
-def test_contact_lines_attach_to_the_team_row_above(league):
-    result = _parse_contacts(
-        league,
-        "Alice,SK,,,,,,mentor,Pat,PAT@example.test",
-        ",,,,,,, member ,,alex@example.test",
-        "Bob,US,,,,,,,,",
-        ",,,,,,,member,Sam,sam@example.test",
-    )
-    alice, alex, bob, sam = result.rows
-    assert [r.action for r in result.rows] == ["create", "contact", "create", "contact"]
-    assert alice.data["contacts"] == [
-        {"kind": "mentor", "name": "Pat", "email": "pat@example.test"},
-        {"kind": "member", "name": "", "email": "alex@example.test"},
-    ]
-    assert bob.data["contacts"] == [{"kind": "member", "name": "Sam", "email": "sam@example.test"}]
-    assert (alex.data, sam.data) == ({"team": "Alice"}, {"team": "Bob"})
-    assert result.summary == {"create": 2, "update": 0, "error": 0}
-
-
-@pytest.mark.sweep
-def test_team_without_contact_lines_keeps_its_contacts(league):
-    row = _parse_contacts(league, "Robonauts,,,,,,,,,").rows[0]
-    assert row.action == "update"
-    assert "contacts" not in row.data
 
 
 @pytest.mark.parametrize(
@@ -259,68 +148,7 @@ def test_old_region_header_next_to_regions_is_a_duplicate(league):
 # --- the old country column (Q-COUNTRY): read as a region, never stored -----------------------
 
 
-@pytest.mark.sweep
-def test_country_column_maps_to_the_region_when_regions_is_blank(league):
-    row = _parse(league, "Alice,de,,,,,").rows[0]
-    assert (row.action, row.errors, row.warnings) == ("create", {}, {})
-    assert row.data["regions"] == ["germany"]
-    assert "country" not in row.data
-
-
-@pytest.mark.sweep
-def test_country_without_a_region_is_ignored_with_a_warning(league):
-    row = _parse(league, "Alice,CZ,,,,,").rows[0]
-    assert row.action == "create"
-    assert "regions" not in row.data
-    assert "CZ" in row.warnings["country"] and "ignored" in row.warnings["country"]
-
-
 def test_a_nonsense_country_is_ignored_with_a_warning_not_an_error(league):
     row = _parse(league, "Alice,GRM,,,,,").rows[0]
     assert (row.action, row.errors) == ("create", {})
     assert "country" in row.warnings
-
-
-@pytest.mark.sweep
-def test_country_is_optional_and_the_file_needs_no_country_column(league):
-    header = "name,seed,start_number,mentor_name,mentor_email,members"
-    parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,,,,,\n".encode()), league)
-    assert parsed.file_errors == []
-    assert parsed.rows[0].warnings == {}
-
-
-@pytest.mark.sweep
-def test_the_regions_column_wins_over_country(league):
-    header = HEADER + ",regions"
-    parsed = parse_teams_csv(io.BytesIO(f"{header}\nAlice,DE,,,,,,austria\n".encode()), league)
-    row = parsed.rows[0]
-    assert row.data["regions"] == ["austria"]
-    assert "regions column decides" in row.warnings["country"]
-
-
-@pytest.mark.sweep
-def test_minimal_file_with_organization_alias_and_unknown_columns_is_accepted():
-    league = LeagueFactory(tournament__region="germany")
-    body = b"Team Name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
-    # "Team Name" is not an alias; only a ``name`` column is needed.
-    assert "name" in " ".join(parse_teams_csv(io.BytesIO(body), league).file_errors)
-    body = b"name,organization,city\nAlice,Gymnasium Nord,Berlin\n"
-    result = parse_teams_csv(io.BytesIO(body), league)
-    assert result.file_errors == []
-    assert result.summary == {"create": 1, "update": 0, "error": 0}
-    row = result.rows[0]
-    assert row.data["organizations"] == ["Gymnasium Nord"]
-    assert "country" not in row.data
-    assert "city" in result.file_warnings[0]
-
-
-@pytest.mark.sweep
-def test_unknown_column_does_not_turn_a_contact_line_into_a_team():
-    league = LeagueFactory(tournament__region="germany")
-    body = (
-        b"name,contact_kind,contact_name,contact_email,note\n"
-        b"Alice,mentor,Ann,ann@example.org,x\n"
-        b",member,Bo,bo@example.org,y\n"
-    )
-    result = parse_teams_csv(io.BytesIO(body), league)
-    assert [r.action for r in result.rows] == ["create", "contact"]

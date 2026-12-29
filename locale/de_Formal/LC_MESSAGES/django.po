@@ -675,7 +675,7 @@ msgid "Calendar link revoked."
 msgstr ""
 
 # same-as-parent
-#: core/ical/team_events.py soccer/calendar/ical.py
+#: core/ical/providers.py soccer/calendar/ical.py
 msgid "Referee"
 msgstr ""
 
@@ -1921,29 +1921,29 @@ msgid "Round %(number)s · between %(start)s and %(end)s"
 msgstr ""
 
 # same-as-parent
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "just now"
 msgstr ""
 
 # same-as-parent
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "from today, %(time)s"
 msgstr ""
 
 # same-as-parent
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "from yesterday, %(time)s"
 msgstr ""
 
 # same-as-parent
-#: core/templatetags/saved_filter_extras.py templates/_tournament_card.html
+#: core/templatetags/form_extras.py templates/_tournament_card.html
 #: templates/people/volunteer_form.html
 msgctxt "date format"
 msgid "j M"
 msgstr ""
 
 # same-as-parent
-#: core/templatetags/saved_filter_extras.py
+#: core/templatetags/form_extras.py
 msgid "from %(day)s, %(time)s"
 msgstr ""
 
@@ -2295,7 +2295,7 @@ msgstr[1] ""
 # same-as-parent
 #: core/web/saved_filters.py templates/_filter_league_name.html templates/league/detail.html
 #: templates/rescue/_map_builder.html templates/rescue/public/_new_type.html
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Name"
 msgstr ""
 
@@ -3164,6 +3164,11 @@ msgstr ""
 # same-as-parent
 #: soccer/results/stage_ranking.py
 msgid "the round of %(teams)s"
+msgstr ""
+
+# same-as-parent
+#: soccer/results/stage_ranking.py
+msgid "knockout"
 msgstr ""
 
 # same-as-parent
@@ -5092,7 +5097,7 @@ msgid "What it unlocks"
 msgstr ""
 
 # same-as-parent
-#: templates/people/volunteer_checklist.html templates/team/list.html templates/team/list_all.html
+#: templates/people/volunteer_checklist.html templates/team/_table.html
 msgid "Actions"
 msgstr ""
 
@@ -7026,32 +7031,67 @@ msgid "Recent activity"
 msgstr ""
 
 # same-as-parent
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Start #"
 msgstr ""
 
 # same-as-parent
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Seed"
 msgstr ""
 
 # same-as-parent
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "School / region"
 msgstr ""
 
 # same-as-parent
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
 msgid "Contacts"
 msgstr ""
 
 # same-as-parent
-#: templates/team/list.html
+#: templates/team/_table.html
 msgid "Members"
 msgstr ""
 
 # same-as-parent
-#: templates/team/list.html templates/team/list_all.html
+#: templates/team/_table.html
+msgid "Inspection today"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Passed"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Failed"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Conditional (open)"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Inspection before each match"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_table.html
+msgctxt "inspection"
+msgid "Not inspected"
+msgstr ""
+
+# same-as-parent
+#: templates/team/_table.html
 msgctxt "button"
 msgid "Edit"
 msgstr ""
@@ -7064,41 +7104,6 @@ msgstr ""
 # same-as-parent
 #: templates/team/list_all.html
 msgid "No teams in this league yet."
-msgstr ""
-
-# same-as-parent
-#: templates/team/list_all.html
-msgid "Inspection today"
-msgstr ""
-
-# same-as-parent
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Passed"
-msgstr ""
-
-# same-as-parent
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Failed"
-msgstr ""
-
-# same-as-parent
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Conditional (open)"
-msgstr ""
-
-# same-as-parent
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Inspection before each match"
-msgstr ""
-
-# same-as-parent
-#: templates/team/list_all.html
-msgctxt "inspection"
-msgid "Not inspected"
 msgstr ""
 
 # same-as-parent

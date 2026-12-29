@@ -7,12 +7,12 @@ from typing import NamedTuple
 from django.db import transaction
 
 from soccer.fixtures.common import (
+    FixtureGenerationError,
     actor_context,
     assert_no_existing_matches,
     lock_stage,
 )
 from soccer.fixtures.edits import commit_review, review
-from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
     PlannedRow,

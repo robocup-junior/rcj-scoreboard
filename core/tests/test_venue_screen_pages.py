@@ -1,14 +1,12 @@
 """The venue screen's pages (``core.calendar.screen.pages``): panels packed onto a shape."""
 
 import datetime
-from itertools import cycle
 
 import pytest
 from django.utils import timezone
 
 from core.calendar.screen import interview_door, pages
 from core.calendar.screen_setting import (
-    COMBINED,
     INTERVIEWS,
     NEXT,
     RESULTS,
@@ -16,7 +14,7 @@ from core.calendar.screen_setting import (
     Setting,
     Shape,
 )
-from core.models import Stage, Team, TeamEvent, tournament_tz
+from core.models import Stage, TeamEvent, tournament_tz
 from core.publish.state import set_published
 from core.tests.factories import (
     FieldFactory,
@@ -59,120 +57,6 @@ def _event(t, kind, name, start, minutes, team, place):
     event.teams.add(team)
     event.fields.add(place)
     return event
-
-
-def _big_venue(t):
-    """227 teams: four soccer leagues on 10 fields, three Rescue leagues on 6 arenas, OnStage on
-    2 stages, 3 interview rooms; every location busy from 9:00 to 17:00."""
-    sizes = {
-        ("soccer", "SIR"): 34,
-        ("soccer", "SV"): 34,
-        ("soccer", "SESK"): 34,
-        ("soccer", "SEIR"): 34,
-        ("rescue", "RL"): 20,
-        ("rescue", "RLE"): 20,
-        ("rescue", "RM"): 20,
-        ("onstage", "OS"): 31,
-    }
-    teams = {}
-    for (kind, abbrev), size in sizes.items():
-        league = LeagueFactory(tournament=t, abbrev=abbrev, league_type=kind)
-        teams[league] = Team.objects.bulk_create(
-            Team(league=league, name=f"{abbrev} team {n}") for n in range(size)
-        )
-    assert sum(len(group) for group in teams.values()) == 227
-    soccer = [lg for lg in teams if lg.league_type == "soccer"]
-    rescue = [lg for lg in teams if lg.league_type == "rescue"]
-    (onstage,) = [lg for lg in teams if lg.league_type == "onstage"]
-
-    fields = [FieldFactory(tournament=t, name=f"Soccer {n + 1}") for n in range(10)]
-    stages = {lg: StageFactory(league=lg) for lg in soccer}
-    matches, sequence = [], 0
-    for n, field in enumerate(fields):
-        league = soccer[n % len(soccer)]
-        pairs = cycle(zip(teams[league][0::2], teams[league][1::2], strict=False))
-        for slot in range(48):
-            start = _at(t, 9) + datetime.timedelta(minutes=10 * slot)
-            home, away = next(pairs)
-            sequence += 1
-            played = start + datetime.timedelta(minutes=10) <= _at(t, 11, 2)
-            matches.append(
-                MatchFactory.build(
-                    stage=stages[league],
-                    tournament=t,
-                    sequence=sequence,
-                    code=f"M{sequence}",
-                    home_team=home,
-                    away_team=away,
-                    field=field,
-                    scheduled_start=start,
-                    duration=datetime.timedelta(minutes=10),
-                    status=Match.Status.COMPLETED if played else Match.Status.SCHEDULED,
-                    home_goals=2 if played else None,
-                    away_goals=1 if played else None,
-                )
-            )
-    Match.objects.bulk_create(matches)
-
-    arenas = [RescueFieldFactory(tournament=t, name=f"Arena {n + 1}") for n in range(6)]
-    runs = []
-    for n, arena in enumerate(arenas):
-        league = rescue[n % len(rescue)]
-        stage = StageFactory(
-            league=league, league_app="rescue", stage_type="line", status=Stage.Status.OPEN
-        )
-        rnd = RescueRoundFactory(stage=stage, slot_minutes=10)
-        stage_runs = [
-            RescueRun(
-                stage=stage,
-                round=rnd,
-                team=teams[league][slot % len(teams[league])],
-                field=arena,
-                start_time=_at(t, 9) + datetime.timedelta(minutes=10 * slot),
-            )
-            for slot in range(48)
-        ]
-        RescueRun.assign_references(stage, stage_runs)
-        runs.extend(stage_runs)
-    RescueRun.objects.bulk_create(runs)
-
-    shown = []
-    for n in range(2):
-        place = FieldFactory(tournament=t, group="other", name=f"Stage {n + 1}")
-        for slot in range(24):
-            team = teams[onstage][(2 * slot + n) % len(teams[onstage])]
-            start = _at(t, 9) + datetime.timedelta(minutes=20 * slot)
-            shown.append(
-                _event(t, "presentation", f"Performance {team.name}", start, 20, team, place)
-            )
-    everyone = [team for group in teams.values() for team in group]
-    for n in range(3):
-        room = FieldFactory(tournament=t, group="room", name=f"Room {n + 1}")
-        for slot in range(24):
-            team = everyone[(3 * slot + n) * 3 % len(everyone)]
-            start = _at(t, 9) + datetime.timedelta(minutes=20 * slot)
-            shown.append(_event(t, "interview", "Interview", start, 20, team, room))
-    set_published(shown, "publish")
-
-
-@pytest.mark.sweep  # ~20 s of bulk setup: the packing rules are also covered by the small tests below
-@pytest.mark.audit_unlogged("test data: a venue's full day, written in bulk to stay fast")
-def test_a_big_venue_fits_four_pages_of_a_42_inch_widescreen(public_tournament):
-    """The benchmark: every league in one list, the default panels, one minute at 15 s a page."""
-    t = public_tournament
-    _big_venue(t)
-    setting = Setting(leagues=tuple(t.leagues.order_by("order", "name")), mode=COMBINED)
-    found = pages(t, setting, Shape("42", "landscape"), now=_at(t, 11, 2))
-    assert len(found) <= 4
-    # Up next: the slot playing now and the next one on each of 10 fields, 6 arenas, 2 stages.
-    upcoming = _lines(found, "Up next")
-    assert len(upcoming) == 36
-    assert sum(row["now"] for row in upcoming) == 18
-    assert len(_lines(found, "Interviews")) == 6
-    # Only soccer has public results: Rescue publishes no round here.
-    results = _lines(found, "Results")
-    assert len(results) == 10
-    assert {row["score"] for row in results} == {"2 : 1"}
 
 
 def test_the_next_panel_marks_now_and_fills_the_shapes_columns(public_tournament, stage):

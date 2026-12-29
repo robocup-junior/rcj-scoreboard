@@ -134,15 +134,7 @@
 
   // --- the control -----------------------------------------------------------------------------
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => {
-      if (k === "class") node.className = attrs[k];
-      else node.setAttribute(k, attrs[k]);
-    });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = (...a) => root.rcj.el(...a);
 
   /*
    * Draw the rings control into `host`: the rings as nested buttons (click a ring, then pick its

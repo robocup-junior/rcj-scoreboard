@@ -195,21 +195,6 @@ msgstr ""
 msgid "Go to them"
 msgstr ""
 
-# same-as-parent
-#: static/js/copy_link.js
-msgid "Copy unavailable"
-msgstr ""
-
-# same-as-parent
-#: static/js/copy_link.js
-msgid "Couldn't copy"
-msgstr ""
-
-# same-as-parent
-#: static/js/copy_link.js
-msgid "Copied"
-msgstr ""
-
 # agent-translated
 #: static/js/deadline_local.js
 msgid "%(time)s your time"
@@ -857,6 +842,21 @@ msgid "%(name)s: removed"
 msgstr ""
 
 # same-as-parent
+#: static/js/rcj-behaviors.js
+msgid "Copy unavailable"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj-behaviors.js
+msgid "Copied"
+msgstr ""
+
+# same-as-parent
+#: static/js/rcj-behaviors.js
+msgid "Couldn't copy"
+msgstr ""
+
+# same-as-parent
 #: static/js/rcj.js
 msgid "The server answered %(status)s."
 msgstr ""
@@ -1094,16 +1094,6 @@ msgstr ""
 #: static/js/rescue_editor_builder.js
 msgctxt "route"
 msgid "direction %(number)s"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_cards.js
-msgid "Info"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_cards.js
-msgid "Close"
 msgstr ""
 
 # same-as-parent
@@ -1543,6 +1533,16 @@ msgstr ""
 "Ziehen Sie den Block, um ihn zu verschieben, oder rücken Sie ihn mit den Pfeiltasten weiter."
 
 # same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Info"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_editor_inspector.js
+msgid "Close"
+msgstr ""
+
+# same-as-parent
 #: static/js/rescue_editor_keys.js
 msgid "Tile %(x)s, %(y)s (taken out of the map)"
 msgstr ""
@@ -1612,97 +1612,10 @@ msgstr ""
 msgid "There is no %(type)s there."
 msgstr ""
 
-# agent-translated
-#: static/js/rescue_editor_line.js static/js/rescue_editor_place.js
-msgid "Choose a tile edge."
-msgstr "Wählen Sie eine Kachelkante."
-
 # same-as-parent
 #: static/js/rescue_editor_line.js
 msgid "The outer edge of the map can't have a wall."
 msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Text"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Number"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Yes / no"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Choice"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Name of field %(number)s"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Name of the field"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Kind of field %(number)s"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Options of field %(number)s"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "One option per line"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Show on the map"
-msgstr ""
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "Remove"
-msgstr ""
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Give the type a name."
-msgstr "Geben Sie dem Typ einen Namen."
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "This map already has a type called %(name)s."
-msgstr ""
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "Give every field a name."
-msgstr "Geben Sie jedem Feld einen Namen."
-
-# same-as-parent
-#: static/js/rescue_editor_newtype.js
-msgid "The field %(name)s needs at least one option, one per line."
-msgstr ""
-
-# agent-translated
-#: static/js/rescue_editor_newtype.js
-msgid "%(type)s is on this map's list now. Pick a tile, wall or corner to place it."
-msgstr ""
-"%(type)s steht jetzt in der Liste dieser Karte. Klicken Sie zum Setzen auf eine Kachel, Wand "
-"oder Ecke."
 
 # same-as-parent
 #: static/js/rescue_editor_palette.js
@@ -1769,6 +1682,11 @@ msgstr ""
 #: static/js/rescue_editor_place.js
 msgid "The outer wall can't be changed."
 msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_place.js
+msgid "Choose a tile edge."
+msgstr "Wählen Sie eine Kachelkante."
 
 # same-as-parent
 #: static/js/rescue_editor_place.js
@@ -1869,6 +1787,33 @@ msgstr ""
 #: static/js/rescue_editor_place.js
 msgid "Choose a tile corner."
 msgstr "Wählen Sie eine Kachelecke."
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "Give the type a name."
+msgstr "Geben Sie dem Typ einen Namen."
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "This map already has a type called %(name)s."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "Give every field a name."
+msgstr "Geben Sie jedem Feld einen Namen."
+
+# same-as-parent
+#: static/js/rescue_editor_public.js
+msgid "The field %(name)s needs at least one option, one per line."
+msgstr ""
+
+# agent-translated
+#: static/js/rescue_editor_public.js
+msgid "%(type)s is on this map's list now. Pick a tile, wall or corner to place it."
+msgstr ""
+"%(type)s steht jetzt in der Liste dieser Karte. Klicken Sie zum Setzen auf eine Kachel, Wand "
+"oder Ecke."
 
 # agent-translated
 #: static/js/rescue_editor_public.js
@@ -2057,6 +2002,61 @@ msgstr ""
 # same-as-parent
 #: static/js/rescue_editor_view.js
 msgid "Fit the map to the window"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Text"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Number"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Yes / no"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Choice"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Name of field %(number)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Name of the field"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Kind of field %(number)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Options of field %(number)s"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "One option per line"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Show on the map"
+msgstr ""
+
+# same-as-parent
+#: static/js/rescue_element_form.js
+msgid "Remove"
 msgstr ""
 
 # same-as-parent
