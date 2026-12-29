@@ -370,10 +370,11 @@ class TeamPortalDocumentsView(TeamPortalMixin, View):
 
 class TeamPortalCalendarDataView(TeamPortalMixin, View):
     """GET JSON: the team's own matches, runs and calendar items as the team sees them
-    (``core.calendar.public.team_data``), for the Overview's calendar card."""
+    (``core.calendar.public.team_data``), for the Overview's calendar card; ``?view=list`` adds
+    the list view as HTML."""
 
     def get(self, request, *args, **kwargs):
-        return JsonResponse(team_data(self.team))
+        return JsonResponse(team_data(self.team, with_list=request.GET.get("view") == "list"))
 
 
 class AutosaveSettingView(TeamPortalMixin, View):

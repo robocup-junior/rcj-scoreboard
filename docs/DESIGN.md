@@ -387,6 +387,8 @@ One calendar for every sport (`templates/calendar/_component.html`; its script i
 - **Locations**: fields, rooms and other locations are added, renamed and deleted on the per-sport Fields & rooms page; a location still used by a calendar item, match or run is not deleted (with a clear message).
 - **Default view**: one day.
 - **Print / Export** is an additional toolbar action on both staff and read-only calendars. It uses the current filters and starts with the current day. Choose days, fields or rooms and leagues in the dialog. Print by day or location, or download the same items as CSV. The public calendar uses its own published data.
+- **List** is loaded when it is switched to: a page or a data refresh that shows the grid carries no list rows (`C.LISTED`, `loadList`), so an edit on the grid drops them. A URL with `view=list` has the rows in the page.
+- **Several writes in a row** (Unplace on a selection) go one by one, each checked against its own version, stop at the first that is refused or cancelled, and read the data again once at the end (`submit`, then `reload`).
 - **Filters** update the calendar in place (no page reload); the URL, the back button and the saved filter state stay right.
 - **Publish** is one button with a menu, not a row of buttons.
 - **Match panel** (`templates/calendar/_match_panel.html`): while one match is selected that the user may schedule, a panel below the selection bar names it and holds its Important value (Automatic, Normal, Important), its Length (5-minute steps; empty follows the league's slot length, a stored length shows in the box) and Schedule automatically. Its time and field change by moving it. Schedule automatically's conflicts show in the panel's notice with "Schedule it anyway" inside it. A match's Schedule link (and the old Schedule Match URL) opens the calendar with the match selected, on its day and scrolled into view; a match without a time is selected in Matches without a time.
@@ -469,6 +471,9 @@ Every filtered list and every table behaves the same way:
   inside a `data-auto-submit` form: a tick filters at once, no Apply.
 - **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");
   no separate count under the table.
+- **A list whose rows hold many controls is paged on the server** (Everyone, 50 people; Rescue Runs): "← Previous", "Page n of m"
+  and "Next →" under the table, shown from two pages up. The filters, the count and actions on the whole list
+  (Print badges) cover every page, the links keep the filters and the layout, and a changed filter starts at page 1.
 - **Bulk selection** uses a checkbox in the table header (`data-select-rows="<name>"`,
   `static/js/select_rows.js`) that ticks or unticks the visible rows and shows indeterminate
   when only some are ticked; no "Select all" button.
