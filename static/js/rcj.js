@@ -36,6 +36,45 @@
   };
   rcj.raw = function (text) { return new SafeHtml(String(text)); }; // for markup the server already escaped
 
+  // ---- el / svg: DOM node builders --------------------------------------------------------
+  function appendKids(node, list) {
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c == null || c === false) continue;
+      if (Array.isArray(c)) appendKids(node, c);
+      else node.appendChild(c.nodeType ? c : doc.createTextNode(String(c)));
+    }
+  }
+  rcj.el = function (tag, attrs) {
+    var node = doc.createElement(tag);
+    if (typeof attrs === "string") {
+      if (attrs) node.className = attrs;
+    } else if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        var v = attrs[k];
+        if (v == null || v === false) return;
+        if (k === "class") node.className = v;
+        else if (k === "style") node.style.cssText = v;
+        else if (k === "text") node.textContent = v;
+        else if (k.slice(0, 2) === "on" && typeof v === "function") node.addEventListener(k.slice(2), v);
+        else node.setAttribute(k, v === true ? "" : String(v));
+      });
+    }
+    appendKids(node, Array.prototype.slice.call(arguments, 2));
+    return node;
+  };
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  rcj.svg = function (name, attrs, parent, text) {
+    var node = doc.createElementNS(SVG_NS, name);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v != null && v !== false) node.setAttribute(k, v === true ? "" : String(v));
+    });
+    if (text != null) node.textContent = text;
+    if (parent) parent.appendChild(node);
+    return node;
+  };
+
   // ---- api: JSON GET/POST with sequence numbers; never throws on a status ------------------
   var seqCounter = 0;
   var lastSent = {}; // key -> seq of the newest request with that key
@@ -510,12 +549,7 @@
     });
   };
 
-  function el(tag, cls, text) {
-    var n = doc.createElement(tag);
-    if (cls) n.className = cls;
-    if (text != null) n.textContent = text;
-    return n;
-  }
+  var el = rcj.el;
   function closeCurrent(result) { if (dialog.current) dialog.current.finish(result); }
 
   // opts: title, body (text or array of paragraphs), lines (bullets), tone ("amber"|"red"|"info"),

@@ -25,8 +25,7 @@ from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
 
-from core.publish import items as publish_items
-from core.roles import Cap  # noqa: F401
+from core.publish import state as publish_state
 
 DEFAULT_SHORT_NOTICE_MINUTES = 60
 
@@ -202,8 +201,8 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
     if events_ok:
         rows = [
             row
-            for row in publish_items.event_states(tournament)
-            if row.state in (publish_items.DRAFT, publish_items.CHANGED)
+            for row in publish_state.event_states(tournament)
+            if row.state in (publish_state.DRAFT, publish_state.CHANGED)
         ]
         if rows:  # what the scope checks below read, in two queries
             prefetch_related_objects([row.event for row in rows], "leagues", "teams")
@@ -217,7 +216,7 @@ def build(tournament, editable_league_ids, *, events_ok=False, host=False, now=N
                 & mine
             ):
                 continue  # the calendar does not let them publish it (TeamEventsFeed)
-            if row.state == publish_items.DRAFT:
+            if row.state == publish_state.DRAFT:
                 bar.draft_events += 1
             else:
                 bar.changed_events += 1

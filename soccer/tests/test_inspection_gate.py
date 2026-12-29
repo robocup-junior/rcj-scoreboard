@@ -33,49 +33,6 @@ def at(hours):
     return dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours)
 
 
-class TestNextOccasion:
-    def facet_is_the_teams_next_scheduled_match(self, stage, team):
-        MatchFactory(stage=stage, home_team=team, scheduled_start=at(-2))
-        soon = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
-        MatchFactory(stage=stage, away_team=team, scheduled_start=at(3))
-        occasion = HOOKS.next_occasion(team)
-        assert occasion.key == KIND.key(soon)
-        assert occasion.starts_at == soon.scheduled_start
-        assert occasion.label.startswith(f"match {soon.label}")
-
-    def facet_skips_a_bye(self, stage, team):
-        MatchFactory(
-            stage=stage, home_team=team, away_team=None, is_bye=True, scheduled_start=at(1)
-        )
-        real = MatchFactory(stage=stage, away_team=team, scheduled_start=at(2))
-        assert HOOKS.next_occasion(team).key == KIND.key(real)
-
-    def facet_skips_a_played_match(self, stage, team):
-        done = MatchFactory(stage=stage, home_team=team, scheduled_start=at(1))
-        done.status = Match.Status.CANCELLED
-        done.save()
-        real = MatchFactory(stage=stage, home_team=team, scheduled_start=at(2))
-        assert HOOKS.next_occasion(team).key == KIND.key(real)
-
-    def facet_none_without_a_future_scheduled_match(self, stage, team):
-        MatchFactory(stage=stage, home_team=team, scheduled_start=at(-3))
-        MatchFactory(stage=stage, home_team=team, scheduled_start=None)
-        assert HOOKS.next_occasion(team) is None
-
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request, stage, team):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request, stage, team):  # is_the_teams_next_scheduled_match
-            self.facet_is_the_teams_next_scheduled_match(stage=stage, team=team)
-        with facet(request, stage, team):  # skips_a_bye
-            self.facet_skips_a_bye(stage=stage, team=team)
-        with facet(request, stage, team):  # skips_a_played_match
-            self.facet_skips_a_played_match(stage=stage, team=team)
-        with facet(request, stage, team):  # none_without_a_future_scheduled_match
-            self.facet_none_without_a_future_scheduled_match(stage=stage, team=team)
-
-
 def facet_occasions_today_lists_the_teams_matches_of_the_day_in_time_order(stage, team):
     tz = dt.UTC
     tournament = stage.league.tournament

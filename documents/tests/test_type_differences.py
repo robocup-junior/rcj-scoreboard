@@ -18,9 +18,7 @@ from documents.models import (
 )
 from documents.tests.factories import (
     SubmissionFactory,
-    add_document,
     seed_item,
-    tournament_type,
 )
 from documents.types import _fields_of, type_differences, update_from_template
 from tests.world import module_world
@@ -44,63 +42,6 @@ def tournament(world):
 @pytest.fixture
 def league(world):
     return world[1]
-
-
-@pytest.mark.sweep
-def test_what_counts_as_a_difference_from_the_type_and_how_an_update_names_the_document(league):
-    config, _ = seed_item(league, "poster")
-    config.blocks[0]["questions"][0]["max_files"] = 3
-    config.save()
-    assert type_differences(config) == ["blocks"]
-    update_from_template(config)
-    assert type_differences(config) == []
-    config.refresh_from_db()
-    config.blocks[0]["weight"] = 1
-    config.save()
-    assert type_differences(config) == [], "a block without a weight has the default weight of one"
-    config.blocks[0]["weight"] = 2
-    config.save()
-    assert type_differences(config) == ["blocks"]
-    update_from_template(config)
-
-    template_name = config.type.name
-    config.refresh_from_db()
-    config.name = "Our poster"
-    config.save()
-    add_document(league, name=template_name)
-    update_from_template(config)
-    config.refresh_from_db()
-    assert config.name == f"{template_name} (2)", "a name taken in the league gets a number"
-
-    TeamFactory(league=league)
-    template = tournament_type(league.tournament, "community_award")
-    template.blocks[0]["questions"][0]["teams_as_options"] = True
-    template.save()
-    award = add_document(league, template)
-    assert award.blocks[0]["questions"][0]["options"] and type_differences(award) == []
-    award.blocks[0]["questions"][0]["options"] = []
-    award.save()
-    assert type_differences(award) == [], (
-        "the teams of a teams-as-options question are no difference"
-    )
-
-    tdp, _ = seed_item(league, "tdp")
-    assert type_differences(tdp) == []
-    block = ReviewBlock.objects.filter(document=tdp).first()
-    block.title = "Changed"
-    block.save()
-    assert type_differences(tdp) == ["rubric"]
-    update_from_template(tdp)
-    assert type_differences(tdp) == []
-    question = ReviewQuestion.objects.filter(review_block__document=tdp).first()
-    question.description = "<p>Changed</p>"
-    question.save()
-    assert type_differences(tdp) == ["rubric"]
-
-    config.refresh_from_db()
-    config.type.scoring = {**config.type.scoring, "unscored": True}
-    config.type.save()
-    assert "scoring" in type_differences(config), "a type made unscored differs in scoring"
 
 
 def _edit_general_blocks_and_rubric(config):

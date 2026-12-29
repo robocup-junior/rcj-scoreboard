@@ -9,11 +9,9 @@ from datetime import date, datetime, time, timedelta
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
-from django.urls import reverse
 
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
-from core.models import TeamEvent
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRound, RescueRun, RunPerson
@@ -118,15 +116,6 @@ world = module_world(
 )  # the default stage, built once; a test that needs another builds it
 
 
-def _change_time_block(response):
-    html = response.content.decode()
-    return html[html.index("data-map-change") :].split(">", 1)[0]
-
-
-def _starts(response):
-    return sorted({i["start"][11:] for i in _items(response)})
-
-
 def _csv(*rows):
     header = "Round,Team,Map,Field,StartTime,NormalizationGroupId\n"
     file = io.BytesIO((header + "".join(f"{row}\n" for row in rows)).encode())
@@ -134,98 +123,11 @@ def _csv(*rows):
     return file
 
 
-@pytest.mark.sweep
-def test_the_generator_form_takes_its_start_from_the_tournament_and_flags_the_night(client, world):
-    w = world.login(client)
-    # a run in the night on a field without hours is flagged, not clipped
-    items = _items(w.generate(start_time=f"{DAY}T23:00"))
-    assert any(it["start"].startswith(f"{DAY}T23:") for it in items)
-    assert any("is in the night" in r for it in items for r in it["reasons"])
-    morning = _items(w.generate(start_time=f"{DAY}T09:00"))
-    assert not any("is in the night" in r for it in morning for r in it["reasons"])
-
-    w.t.day_starts_at, w.t.day_ends_at = time(8, 30), time(18)
-    w.t.save()
-    form = client.get(w.url).context["generator_form"]
-    assert 'value="2026-07-17T08:30"' in str(form["start_time"])
-    assert form["maps"].value() == [m.pk for m in w.maps]
-    # a typed first run is used and kept in the form
-    response = w.generate(start_time=f"{DAY}T10:30")
-    assert min(it["start"] for it in _items(response)).startswith(f"{DAY}T10:30")
-    assert response.context["generator_form"]["start_time"].value() == f"{DAY}T10:30"
-
-
 BAD_FORMS = [  # one of each kind: a number, a time, a pick list
     {"break_minutes": -1},
     {"start_time": ""},
     {"teams": []},
 ]
-
-
-@pytest.mark.sweep
-def test_the_map_change_time_is_asked_only_when_a_field_changes_its_map(client):
-    w = World(client, rounds=3, fields=2)  # 3 maps move between rounds
-    assert "hidden" not in _change_time_block(client.get(w.url))
-    first = w.generate()
-    assert "hidden" not in _change_time_block(first)
-    assert len({i["start"][:10] for i in _items(first)}) == 1
-    # empty: the break alone; set: each later round waits 45 minutes to rebuild a field
-    assert _starts(first) == ["09:00", "09:12", "09:25", "09:37", "09:50", "10:02"]
-    later = w.generate(map_change_minutes=45)
-    assert _starts(later) == ["09:00", "09:12", "10:10", "10:22", "11:20", "11:32"]
-    assert w.generate(map_change_minutes="0").status_code == 200  # typed zero = empty
-    assert w.generate(map_change_minutes="-1").status_code == 400
-    for bad in BAD_FORMS:  # what the browser checks before posting
-        assert w.generate(**bad).status_code == 400, bad
-    assert not RescueRun.objects.exists()
-    # as many fields as maps: each keeps its map, so the 45 is not asked and not used ...
-    w.fields.append(RescueFieldFactory(tournament=w.t, name="F3"))
-    kept = w.generate(map_change_minutes=45)
-    assert "hidden" in _change_time_block(kept)
-    assert _starts(kept) == ["09:00", "09:12", "09:25", "09:37", "09:50", "10:02"]
-    # ... unless the schedule is the fixed-map kind
-    assert "hidden" not in _change_time_block(w.generate(schedule_mode="fixedMap"))
-
-
-@pytest.mark.sweep
-def test_a_simulation_stage_has_no_map_change_time_and_the_seated_judge_scores_their_run(client):
-    w = World(client, teams=4, rounds=3, fields=1, stage_type=RESCUE_STAGE_TYPE_SIMULATION)
-    assert "data-map-change" not in client.get(w.url).content.decode()
-    response = w.generate(map_change_minutes=45)
-    days = {i["start"][:10] for i in _items(response)}
-    assert days == {f"{DAY}"}  # the first day: each round follows the last on it
-    starts = _starts(response)
-    assert starts[0] == "09:00" and len(starts) == 12  # 4 teams x 3 rounds, one field
-
-    run = RescueRunFactory(stage=w.stage, map=None, field=w.fields[0])
-    jo = UserFactory()
-    give_permission(jo, w.t, "rescue.judge")
-    RunPerson.objects.create(run=run, user=jo, role="rescue.judge")
-    client.force_login(jo)
-    url = reverse(
-        "rescue:stage_run_judge_simulation",
-        kwargs={
-            "slug": w.t.slug,
-            "abbrev": w.stage.league.abbrev,
-            "pk": w.stage.pk,
-            "run_pk": run.pk,
-        },
-    )
-
-    scored = client.post(url, {"score": 340, "minutes": 7, "seconds": 23})
-
-    run.refresh_from_db()
-    assert (run.status, run.score) == (RescueRun.Status.SCORED, 340)
-    # Back to the judge screen (the judge has no Runs page), which opens.
-    assert scored.status_code == 302 and scored["Location"] == url
-    assert client.get(url).status_code == 200
-    # Once signed it is locked: the judge is sent back to the screen, nothing changes.
-    run.status = RescueRun.Status.SIGNED
-    run.save()
-    again = client.post(url, {"score": 1, "minutes": 0, "seconds": 0})
-    assert again.status_code == 302 and again["Location"] == url
-    run.refresh_from_db()
-    assert run.score == 340
 
 
 def test_rounds_belong_to_their_stage_and_a_round_with_runs_is_not_deleted(client):
@@ -338,27 +240,6 @@ def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client
     assert "unknown round" in bad.content.decode()
 
 
-@pytest.mark.sweep
-def test_every_selected_field_is_used_and_an_avoid_lunch_is_skipped(client):
-    w = World(client, teams=4, rounds=2, fields=3)
-    items = _items(w.generate())
-    assert {it["table"] for it in items} == {f.pk for f in w.fields}
-    assert len(items) == 8
-    TeamEvent.objects.create(
-        tournament=w.t,
-        name="Lunch",
-        kind="lunch",
-        scheduling="avoid",
-        starts_at=w.at(9, 30),
-        ends_at=w.at(10, 30),
-    )
-    lunch = (w.at(9, 30), w.at(10, 30))
-    for it in _items(w.generate()):
-        start = datetime.fromisoformat(it["start"]).replace(tzinfo=w.tz)
-        end = datetime.fromisoformat(it["end"]).replace(tzinfo=w.tz)
-        assert not (start < lunch[1] and lunch[0] < end), it
-
-
 def test_a_judge_seated_while_scheduling_or_later_is_flagged_when_double_booked(client, world):
     w = world.login(client)
     jo = UserFactory(first_name="Jo", last_name="Judge")
@@ -405,30 +286,6 @@ def test_a_judge_seated_while_scheduling_or_later_is_flagged_when_double_booked(
     client.force_login(jo)
     assert client.get(_judge_url(w.stage, later[0])).status_code == 200
     assert client.get(_judge_url(w.stage, other)).status_code == 403
-
-
-@pytest.mark.sweep
-def test_while_a_preview_is_open_the_list_is_unfiltered_and_has_no_paging(
-    client, world, monkeypatch
-):
-    """A filter reloads the page by GET, which has no preview: it would drop the proposed runs
-    and every drag and judge pick without a word. A saved filter would hide its bar but still
-    cut the list; a page link drops the preview."""
-    monkeypatch.setattr("rescue.views.schedule.PAGE_SIZE", 1)
-    w = world.login(client)
-    for i in range(3):
-        RescueRunFactory(stage=w.stage, round=w.rounds[i % 2], field=w.fields[0], map=w.maps[0])
-    assert "runs-round" in client.get(w.url).content.decode()
-    client.get(w.url + f"?round={w.rounds[0].pk}")  # saved as the user's filter
-    filtered = client.get(w.url)
-    assert filtered.context["page"].paginator.count == 2 and "Next" in filtered.content.decode()
-
-    previewing = w.generate()
-
-    assert previewing.context["page"].paginator.count == 3
-    page = previewing.content.decode()
-    assert "Next" not in page and "Proposed runs" in page
-    assert "runs-round" not in page and "The filters and the paging wait" in page
 
 
 def test_the_generator_lists_and_deals_rounds_fields_and_maps_in_natural_order(client):

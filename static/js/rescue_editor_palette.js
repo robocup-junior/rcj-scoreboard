@@ -16,12 +16,7 @@
   const P = E.place;
   const S = E.draw.svg;
 
-  function el(tag, attrs, text) {
-    const node = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => { if (attrs[k] !== false && attrs[k] !== undefined) node.setAttribute(k, attrs[k] === true ? "" : attrs[k]); });
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
+  const el = (...a) => root.rcj.el(...a);
 
   function store() {
     try {

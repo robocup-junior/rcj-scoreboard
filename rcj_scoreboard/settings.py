@@ -282,10 +282,6 @@ REFEREE_APP_ANDROID_SHA256_FINGERPRINTS = env.list(
 REFEREE_APP_IOS_APP_IDS = env.list("REFEREE_APP_IOS_APP_IDS", default=[])
 REFEREE_APP_DEEPLINK_SCHEME = env("REFEREE_APP_DEEPLINK_SCHEME", default="rcjrefmate")
 
-# Absolute site URL without a trailing slash (also read by #184's mails). iCal export UIDs use
-# its host.
-PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").rstrip("/")
-
 # Where volunteers apply for a tournament whose people come from the slot manager. Empty: the
 # pages say so without a link (no slot manager API is called yet).
 SLOT_MANAGER_URL = env("SLOT_MANAGER_URL", default="")
@@ -354,12 +350,10 @@ if not DEBUG:
         "NOTIFY_EMAILS_PER_HOUR",
         "NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR",
         "FOLLOW_EMAILS_PER_HOUR",
+        "ICAL_EXPORT_MAX_EVENTS",
     ):
         if globals()[_name] < 1:
             raise ImproperlyConfigured(f"{_name} must be at least 1.")
-    for _ical_name in ("ICAL_EXPORT_MAX_EVENTS",):
-        if globals()[_ical_name] < 1:
-            raise ImproperlyConfigured(f"{_ical_name} must be at least 1.")
     SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=True)
     # Default on only behind a trusted proxy; otherwise is_secure() is always False and

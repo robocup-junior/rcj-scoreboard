@@ -67,12 +67,7 @@
       uploadButton.disabled = true;
     }
 
-    function el(tag, className, text) {
-      var node = document.createElement(tag);
-      if (className) node.className = className;
-      if (text) node.textContent = text;
-      return node;
-    }
+    var el = window.rcj.el;
 
     function button(act, label, className, name) {
       var b = el("button", "btn btn-sm " + className, label);
