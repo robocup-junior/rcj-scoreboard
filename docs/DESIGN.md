@@ -467,6 +467,9 @@ Every filtered list and every table behaves the same way:
   inside a `data-auto-submit` form: a tick filters at once, no Apply.
 - **The filter bar shows the number of matching rows** (`count_label`: "12 of 30 teams");
   no separate count under the table.
+- **A list whose rows hold many controls is paged on the server** (Everyone, 50 people; Rescue Runs): "← Previous", "Page n of m"
+  and "Next →" under the table, shown from two pages up. The filters, the count and actions on the whole list
+  (Print badges) cover every page, the links keep the filters and the layout, and a changed filter starts at page 1.
 - **Bulk selection** uses a checkbox in the table header (`data-select-rows="<name>"`,
   `static/js/select_rows.js`) that ticks or unticks the visible rows and shows indeterminate
   when only some are ticked; no "Select all" button.
