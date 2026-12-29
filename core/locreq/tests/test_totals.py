@@ -300,9 +300,10 @@ def test_a_line_no_longer_counted_per_area_leaves_its_single_areas_behind(venue)
 
 def test_everyone_who_edits_the_list_of_a_deleted_number_is_told(venue, user, host):
     # The number is a single arena's, on the line's own competition area: its league's editors
-    # and those of the levels above edit that list.
+    # and those of the levels above edit that list. Who edits two of them is told once.
     other = UserFactory()
-    for node, who in [("Line", user), ("Line", other), (ROOT, host), ("Soccer", UserFactory())]:
+    editors = [("Line", user), ("Junior", user), ("Line", other), (ROOT, host)]
+    for node, who in [*editors, ("Soccer", UserFactory())]:
         ReqEditor.objects.create(node=venue.node(node), user=who)
     lost = moves.lost_numbers(venue.tree, _changed(venue.line("Arena", "Lamp"), basis="team"))
 

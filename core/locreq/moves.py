@@ -70,8 +70,10 @@ def told(tree: Tree, lost: list[Lost], actor) -> dict:
         editors.setdefault(editor.node_id, []).append(editor.user)
     out: dict = {}
     for one in lost:
-        for node in (one.node, *tree.ancestors(one.node)):
-            for user in editors.get(node.pk, []):
-                if user.pk != actor.pk and user.is_active and user.email:
-                    out.setdefault(user, []).append(one)
+        chain = (one.node, *tree.ancestors(one.node))
+        # By account: someone who edits two lists of the chain is told of the number once.
+        users = {user.pk: user for node in chain for user in editors.get(node.pk, [])}
+        for user in users.values():
+            if user.pk != actor.pk and user.is_active and user.email:
+                out.setdefault(user, []).append(one)
     return out
