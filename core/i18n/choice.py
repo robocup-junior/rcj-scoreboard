@@ -21,8 +21,9 @@ def supported(code) -> str:
 
 def chosen(request) -> str:
     """The language this visitor picked, or "" when they never did."""
-    user = request.user
-    saved = supported(user.language) if user.is_authenticated else ""
+    # An error page can come before the middleware that says who is signed in.
+    user = getattr(request, "user", None)
+    saved = supported(user.language) if user and user.is_authenticated else ""
     return saved or supported(request.COOKIES.get(settings.LANGUAGE_COOKIE_NAME))
 
 
