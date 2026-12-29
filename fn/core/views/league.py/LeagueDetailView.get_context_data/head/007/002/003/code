@@ -1,0 +1,8 @@
+                    featured_ranking = place_overrides.apply_to_ranking(
+                        featured_ranking,
+                        place_overrides.shown_for(featured, self.staff.caps(self.league)),
+                    )
+                    ctx["featured_ranking"] = (
+                        featured_ranking if featured_ranking.has_results else None
+                    )
+                    ctx["final_ready"] = bool(featured_ranking.complete and featured is stages[-1])

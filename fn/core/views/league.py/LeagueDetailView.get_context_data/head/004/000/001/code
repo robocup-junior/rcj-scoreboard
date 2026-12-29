@@ -1,0 +1,1 @@
+            featured = self._public_featured(stages, ctx)

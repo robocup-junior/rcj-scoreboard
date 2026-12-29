@@ -1,0 +1,1 @@
+            ctx["todo_next"] = next_step(todo_items, self.staff)

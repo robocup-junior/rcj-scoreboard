@@ -1,0 +1,11 @@
+        # "Up next" is for matches still to start: one whose start has passed is not upcoming,
+        # even while unreported (PUB-070); a match without a start time stays, listed last.
+        now = timezone.now()
+        queue = Match.objects.filter(
+            Q(scheduled_start__isnull=True) | Q(scheduled_start__gt=now),
+            stage__league=self.league,
+            status=Match.Status.SCHEDULED,
+            is_bye=False,
+        )
+        # Internal matches are for schedule editors; a viewer sees the published ones (Q6).
+        is_staff = Cap.SCHEDULE_EDIT in self.staff.caps(self.league)

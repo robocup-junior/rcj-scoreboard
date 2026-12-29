@@ -1,0 +1,70 @@
+{
+ "path": "core/views/league.py",
+ "blob": "8c3e390d71437a43fdaaa1800e953019a0507a83",
+ "s": 512,
+ "e": 528,
+ "sig": "def LeagueDetailView._add_todo(self, ctx, todo_ctx, todo_items)",
+ "lines": {
+  "0": {
+   "s": 514,
+   "e": 515,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 514,
+   "e": 515,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 514,
+   "e": 515
+  },
+  "1": {
+   "s": 516,
+   "e": 517,
+   "deltaCode": "if todo_ctx is None:"
+  },
+  "1.0": {
+   "s": 516,
+   "e": 517,
+   "deltaCode": "if todo_ctx is None:"
+  },
+  "1.0.0": {
+   "s": 516,
+   "e": 517,
+   "deltaCode": "if todo_ctx is None:"
+  },
+  "2": {
+   "s": 518,
+   "e": 526,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 518,
+   "e": 526,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 518,
+   "e": 526
+  },
+  "3": {
+   "s": 527,
+   "e": 528,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 527,
+   "e": 528,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 527,
+   "e": 527
+  },
+  "3.0.1": {
+   "s": 528,
+   "e": 528
+  }
+ }
+}

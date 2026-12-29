@@ -1,0 +1,3 @@
+                stage.advance_state = advance_state(nxt)
+                stage.advance_target_pk = nxt.pk
+                stage.advance_target_name = nxt.name

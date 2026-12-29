@@ -1,0 +1,1 @@
+            ctx.update(self._format_suggestions_context())

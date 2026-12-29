@@ -1,0 +1,1 @@
+            if featured.stage_type == STAGE_TYPE_SINGLE_ELIM:

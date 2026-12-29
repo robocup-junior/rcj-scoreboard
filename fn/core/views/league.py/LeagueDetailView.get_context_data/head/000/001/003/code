@@ -1,0 +1,1 @@
+            ctx["league_calendar_html"] = self._calendar_html()

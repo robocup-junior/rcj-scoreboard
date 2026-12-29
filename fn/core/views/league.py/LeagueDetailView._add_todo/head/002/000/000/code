@@ -1,0 +1,9 @@
+        archived = self.tournament.is_archived
+        ctx["todo_panel"] = build_panel(
+            todo_items,
+            staff=self.staff,
+            now=todo_ctx.now,
+            started=todo_ctx.now >= todo_ctx.event_start,
+            read_only=archived,
+        )
+        ctx["todo_archived"] = archived

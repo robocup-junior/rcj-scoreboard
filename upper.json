@@ -1,0 +1,327 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(league): load staff to-dos only for people with a role"
+    }
+  ],
+  "intro": "The league page now loads staff to-dos only for people who have a role in the tournament.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(league): load staff to-dos only for people with a role"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nThe league page loaded the league's staff to-do list for everyone and then hid it from anyone without a role in the tournament, so this change skips that load for them, which takes an anonymous Soccer league page from 47 SQL statements to 15.\n\n## Special things to note\n\n- The page looks the same for everyone. I compared the HTML of 20 pages before and after (visitor, signed-in person without a role, inspector, committee and host, on Soccer and Rescue, with a small and a large tournament), and every pair was identical apart from the CSRF token.\n- \"Has a role\" is the existing `staff.has_role` check that already decided whether the panel is shown. Approved volunteers and referees without a role count as visitors here, as they did before.\n- Unpublished changes stay internal: without a role the stage summaries come from `fixture_summaries(stages, with_changes=False)`, the same call that the to-do loader made for these visitors.\n\n## Change outline\n\nWhat `LeagueDetailView` does for each request:\n\n```diff\n LeagueDetailView.get_context_data\n-  todo_ctx   = TodoContext.load(...)      # for every caller\n-  todo_items = league_todo(...)\n+  if staff.has_role:\n+    todo_ctx   = TodoContext.load(...)\n+    todo_items = league_todo(...)\n+  else:\n+    todo_ctx, todo_items = None, []\n   summaries = to-do summaries if they were loaded,\n               else fixture_summaries(stages, with_changes=False)\n   _add_todo\n-    if not staff.has_role: no panel\n+    if todo_ctx is None:   no panel\n```\n\nSQL statements and rows read for one page load:\n\n| Page | Viewer | Statements before | after | Rows before | after |\n|---|---|---:|---:|---:|---:|\n| Soccer, 24 teams | anonymous | 47 | 15 | 1,553 | 206 |\n| Soccer, 24 teams | signed in, no role | 64 | 32 | 1,566 | 219 |\n| Soccer, demo size | anonymous | 47 | 15 | 311 | 43 |\n| Rescue | anonymous | 20 | 8 | 8 | 5 |\n| Rescue | signed in, no role | 37 | 25 | 21 | 18 |\n\nThe counts for inspectors, committees and hosts did not change. Median CPU time for the anonymous Soccer page with 24 teams went from 224 ms to 40 ms over 3 loads on a busy laptop, so take the times as a rough guide.\n\nThe new test in `core/tests/test_league_views.py` fails on `main` and passes here."
+    },
+    {
+      "id": "S3",
+      "name": "commit 5faa814",
+      "text": "perf(league): load staff to-dos only for people with a role\n\nPreviously the league page loaded the league's to-do list for everyone\nand then left the panel out for people without a role in the\ntournament. This commit checks for a role before loading, so a\nvisitor's page no longer loads referee conflicts, rest checks or\ninspections.\n\nAn anonymous Soccer league page with 24 teams goes from 47 to 15 SQL\nstatements and from 1,553 to 206 rows read; an anonymous Rescue page\ngoes from 20 to 8 statements.\n\n- Load `TodoContext` and run `league_todo` in `LeagueDetailView` only\n  when `staff.has_role` is true\n- Without a role, take the stage summaries from `fixture_summaries`\n  with `with_changes=False`, the same call that the to-do loader made\n  for these visitors\n- Keep who sees the panel as it was: hosts, committees and inspectors\n  still load their to-dos\n- Add a test that a visitor's Soccer and Rescue pages do not read the\n  dismissed to-dos and that an inspector's Soccer page does"
+    },
+    {
+      "id": "S4",
+      "name": "comment added in LeagueDetailView.get_context_data",
+      "text": "Without a role here nobody sees a to-do, so a visitor's page does not load them.",
+      "fn": "core/views/league.py\u0000LeagueDetailView.get_context_data"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/views/league.py",
+      "fn": "LeagueDetailView.get_context_data"
+    },
+    {
+      "id": "F2",
+      "file": "core/views/league.py",
+      "fn": "LeagueDetailView._add_todo"
+    }
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The league page now loads staff to-dos only for people who have a role in the tournament.",
+      "cites": [
+        {
+          "fn": "F1",
+          "entry": 1
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Pages for people without a role skip the to-do load",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`LeagueDetailView`, the view behind the league page, now checks `self.staff.has_role` before it calls `TodoContext.load` and `league_todo`. Without a role, `todo_ctx` stays `None` and `todo_items` stays an empty list.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The view loaded the to-do context and the league's to-dos for every viewer.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The view loads them only when the viewer has a role.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description gives this reason: \"The league page loaded the league's staff to-do list for everyone and then hid it from anyone without a role in the tournament\".",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors report that an anonymous Soccer league page with 24 teams drops from 47 to 15 SQL statements and from 1,553 to 206 rows read. They also report that an anonymous Rescue page drops from 20 to 8 statements. According to the PR description, the counts for inspectors, committees and hosts did not change.",
+            "cites": [
+              {
+                "source": "S3"
+              },
+              {
+                "source": "S3"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Stage summaries have a fallback when nothing was loaded",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The view still takes the Soccer stage summaries from the to-do context when that context has them. Otherwise it calls `fixture_summaries(stages, with_changes=False)`, and this now includes the case where there is no context at all.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The view always had a to-do context, and it used the fallback only when the context had no `\"soccer\"` data.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The view also uses the fallback for every viewer without a role.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description explains why this is safe: \"Unpublished changes stay internal\". It says that the to-do loader made this same call for these visitors.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The panel stays hidden from the same viewers",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`_add_todo`, which fills in the to-do panel, now returns early when `todo_ctx` is `None`.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`_add_todo` returned early when `self.staff.has_role` was false.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "It tests for the missing context, which the view leaves as `None` when the viewer has no role.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors say that approved volunteers and referees without a role count as visitors, as they did before.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that nothing else in `get_context_data` relies on `todo_ctx` being set or on `todo_items` being filled for viewers without a role.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `fixture_summaries(stages, with_changes=False)` gives visitors the same summaries that `TodoContext.load` gave them, because the diff does not show the loader.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new test covers anonymous viewers, a signed-in viewer without a role and a Soccer inspector, but it does not cover committees or hosts.",
+            "cites": [
+              {
+                "path": "core/tests/test_league_views.py",
+                "start": 249,
+                "end": 265
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The test detects the load by looking for the `TodoDismissal` table in the queries, and it checks whether `todo_panel` is set. It does not compare stage summaries or statement counts.",
+            "cites": [
+              {
+                "path": "core/tests/test_league_views.py",
+                "start": 258,
+                "end": 265
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The claim that the page looks the same rests on the authors' own HTML comparison of 20 pages, where every pair matched apart from the CSRF token.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`core/tests/test_league_views.py` gains one test for which viewers load to-dos and see the panel, along with the imports that it needs.",
+            "cites": [
+              {
+                "path": "core/tests/test_league_views.py",
+                "start": 11,
+                "end": 14
+              },
+              {
+                "path": "core/tests/test_league_views.py",
+                "start": 246,
+                "end": 265
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says that this test fails on the main branch and passes with this change.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 1,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.041096799999999996
+  }
+}

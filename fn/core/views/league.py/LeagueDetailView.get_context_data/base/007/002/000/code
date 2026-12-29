@@ -1,0 +1,2 @@
+                # Internal until the final ranking is published (S08b): the panel says so.
+                if not ctx["final_visible"]:

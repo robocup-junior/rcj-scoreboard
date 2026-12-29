@@ -1,0 +1,5 @@
+        summaries = (
+            todo_ctx.data["soccer"].summaries
+            if "soccer" in todo_ctx.data
+            else fixture_summaries(stages, with_changes=False)
+        )

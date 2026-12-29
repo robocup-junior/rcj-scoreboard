@@ -1,0 +1,6 @@
+        # Suggested formats are soccer stage plans; Rescue provisions its own stages.
+        if (
+            Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league)
+            and not stages
+            and self.league.league_type == League.Type.SOCCER
+        ):

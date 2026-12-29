@@ -1,0 +1,54 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "5faa814b013ef094fcb7ce8957a89c2d0dd5f8b8",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 892,
+  "title": "perf(league): load staff to-dos only for people with a role",
+  "body": "## Why the change\n\nThe league page loaded the league's staff to-do list for everyone and then hid it from anyone without a role in the tournament, so this change skips that load for them, which takes an anonymous Soccer league page from 47 SQL statements to 15.\n\n## Special things to note\n\n- The page looks the same for everyone. I compared the HTML of 20 pages before and after (visitor, signed-in person without a role, inspector, committee and host, on Soccer and Rescue, with a small and a large tournament), and every pair was identical apart from the CSRF token.\n- \"Has a role\" is the existing `staff.has_role` check that already decided whether the panel is shown. Approved volunteers and referees without a role count as visitors here, as they did before.\n- Unpublished changes stay internal: without a role the stage summaries come from `fixture_summaries(stages, with_changes=False)`, the same call that the to-do loader made for these visitors.\n\n## Change outline\n\nWhat `LeagueDetailView` does for each request:\n\n```diff\n LeagueDetailView.get_context_data\n-  todo_ctx   = TodoContext.load(...)      # for every caller\n-  todo_items = league_todo(...)\n+  if staff.has_role:\n+    todo_ctx   = TodoContext.load(...)\n+    todo_items = league_todo(...)\n+  else:\n+    todo_ctx, todo_items = None, []\n   summaries = to-do summaries if they were loaded,\n               else fixture_summaries(stages, with_changes=False)\n   _add_todo\n-    if not staff.has_role: no panel\n+    if todo_ctx is None:   no panel\n```\n\nSQL statements and rows read for one page load:\n\n| Page | Viewer | Statements before | after | Rows before | after |\n|---|---|---:|---:|---:|---:|\n| Soccer, 24 teams | anonymous | 47 | 15 | 1,553 | 206 |\n| Soccer, 24 teams | signed in, no role | 64 | 32 | 1,566 | 219 |\n| Soccer, demo size | anonymous | 47 | 15 | 311 | 43 |\n| Rescue | anonymous | 20 | 8 | 8 | 5 |\n| Rescue | signed in, no role | 37 | 25 | 21 | 18 |\n\nThe counts for inspectors, committees and hosts did not change. Median CPU time for the anonymous Soccer page with 24 teams went from 224 ms to 40 ms over 3 loads on a busy laptop, so take the times as a rough guide.\n\nThe new test in `core/tests/test_league_views.py` fails on `main` and passes here.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/892",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "LeagueDetailView.get_context_data",
+   "file": "core/views/league.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "LeagueDetailView._add_todo",
+   "file": "core/views/league.py",
+   "status": "changed",
+   "changed": 2
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_the_league_page_loads_to_dos_only_for_people_with_a_role",
+   "file": "core/tests/test_league_views.py",
+   "status": "new",
+   "changed": 17,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/tests/test_league_views.py",
+   "lines": 3
+  }
+ ],
+ "unsupported": [],
+ "calls": 15,
+ "cached": 33,
+ "frozen": 0,
+ "cost": 0.2149702,
+ "created": "2026-12-29T01:21:29Z"
+}

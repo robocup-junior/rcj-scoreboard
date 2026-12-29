@@ -1,0 +1,2 @@
+        ctx["todo_panel"] = None
+        ctx["todo_next"] = None

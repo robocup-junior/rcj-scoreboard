@@ -1,0 +1,1 @@
+summaries = cached or fixture_summaries(stages)

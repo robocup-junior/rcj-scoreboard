@@ -1,0 +1,3 @@
+        ctx["upcoming_matches"] = upcoming
+        # Stage tags on each row are noise unless the queue spans several stages.
+        ctx["upcoming_multistage"] = len({m.stage_id for m in upcoming}) > 1

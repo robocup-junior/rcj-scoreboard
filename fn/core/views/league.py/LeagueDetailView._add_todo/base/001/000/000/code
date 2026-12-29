@@ -1,0 +1,2 @@
+        if not self.staff.has_role:
+            return
