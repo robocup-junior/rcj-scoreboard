@@ -4,20 +4,26 @@ from django.urls import path
 
 from core import shorturl
 from core.backups import views as backup_views
+from core.enquiries import site_views as enquiry_site_views
+from core.enquiries.public_views import ContactView
 from core.i18n import views as language_views
 from core.ical import views as ical_views
 from core.mail import views as mail_views
 from core.notifications import views as notification_views
 from core.notifications.sending_views import MailSendingView
 from core.views import (
+    apply_confirm,
     catigoal_import,
     changelog,
     join,
     onsite,
     organizer_request,
+    past_tournaments,
     sport,
     tournament,
+    volunteer_list,
 )
+from core.views.profile import ProfileView
 
 app_name = "core"
 
@@ -26,8 +32,12 @@ urlpatterns = [
     path("ical/<str:token>.ics", ical_views.feed, name="ical_feed"),
     path("", tournament.HomeView.as_view(), name="home"),
     path("whats-new/", changelog.WhatsNewView.as_view(), name="whats_new"),
+    path("volunteer/", volunteer_list.VolunteerListView.as_view(), name="volunteer_list"),
     path("join/", join.JoinCodeEntryView.as_view(), name="join"),
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
+    # An application sent without signing in: "Check your email", and the mailed link.
+    path("apply/sent/", apply_confirm.apply_sent, name="apply_sent"),
+    path("apply/confirm/", apply_confirm.apply_confirm, name="apply_confirm"),
     path(
         "tournaments/new/",
         tournament.TournamentCreateView.as_view(),
@@ -100,6 +110,15 @@ urlpatterns = [
     path("backups/start/", backup_views.BackupStartView.as_view(), name="backup_start"),
     # The site's default check-in points, copied by each tournament that turns check-in on.
     path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
+    path("profile/", ProfileView.as_view(), name="profile"),
+    path("contact/", ContactView.as_view(), name="contact"),
+    # Questions sent there without a tournament (site admins).
+    path("questions/", enquiry_site_views.QuestionListView.as_view(), name="question_list"),
+    path(
+        "questions/<int:pk>/",
+        enquiry_site_views.QuestionDetailView.as_view(),
+        name="question_detail",
+    ),
     # The scheduler's last run, the sending switch and "Run now" (site admins).
     path("mail-sending/", MailSendingView.as_view(), name="mail_sending"),
     # --- Short URL redirect service (superuser-only admin, public redirect) ---
@@ -117,6 +136,27 @@ urlpatterns = [
     ),
     path(
         "shortlinks/<int:pk>/qr.<str:fmt>", shorturl.ShortLinkQrView.as_view(), name="shortlink_qr"
+    ),
+    # The RoboCup tournaments volunteers can say they have been to (site admins).
+    path(
+        "past-tournaments/",
+        past_tournaments.PastTournamentListView.as_view(),
+        name="past_tournament_list",
+    ),
+    path(
+        "past-tournaments/new/",
+        past_tournaments.PastTournamentCreateView.as_view(),
+        name="past_tournament_create",
+    ),
+    path(
+        "past-tournaments/<int:pk>/edit/",
+        past_tournaments.PastTournamentEditView.as_view(),
+        name="past_tournament_edit",
+    ),
+    path(
+        "past-tournaments/<int:pk>/delete/",
+        past_tournaments.PastTournamentDeleteView.as_view(),
+        name="past_tournament_delete",
     ),
     path("s/<slug:code>/", shorturl.ShortLinkRedirectView.as_view(), name="shortlink_redirect"),
 ]

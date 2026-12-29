@@ -3,21 +3,25 @@ my data" (#692), when the site switch ``archive_deletes_data`` is on (``core.ret
 Those who ticked it keep everything.
 
 What goes: the contact address and the id of the system a CSV came from, gender, age, country,
-English level, languages, T-shirt size, dietary requirements, the symposium answer, the notes,
+region, English level, languages, T-shirt size, dietary requirements, other limitations, the
+symposium and visa letter answers, when they arrive and leave, the team they travel with, the notes,
 preferences, application note and retraction reason, the wishes and referee answers (and the
-copies a decider last saw), the past tournaments they worked at, when they can help, their custom
+copies a decider last saw), the past tournaments they have been to, when they can help, their custom
 qualifications, the warnings recorded with their decisions (they quote those values), and the
-note and times of their request for a bed. What stays: the name, the
-sign-in account, the status and roles they had, the referee record and the matches it is on,
+note of their request for a bed. What stays: the name, the sign-in account, the status and roles
+they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
-collected, their Cvent registration (asked for, sent, registered), the nights and decision of
-their request for a bed, and the two answers themselves. So the tournament's records (who
-refereed which match, who did which job, who was there) stay as they were.
+collected, their Cvent registration (asked for, sent, registered), the visa letter the organizers
+uploaded, the nights and decision of their request for a bed, and the two answers themselves. So
+the tournament's records (who refereed which match, who did which job, who was there) stay as they
+were.
 
 The proof of travel of every request for a bed is deleted, whatever "Retain my data" says.
 
 The application drafts nobody sent are deleted, whatever their boxes say: a draft is no
-application, so its "Retain my data" was never given.
+application, so its "Retain my data" was never given. The same goes for the applications whose
+address nobody confirmed (``core.people.unconfirmed``); no count or message mentions those, as
+organizers must not learn of them.
 
 Called through ``core.teams.contact_retention.purge_kept_data``: when archiving (the Archive page
 or the Django admin) or later from "Delete kept data", under the tournament row lock. With the
@@ -38,25 +42,43 @@ from django.db.models import Q
 
 from core.activity.audit import audit_context
 from core.people.accommodation import UNRETAINED_DETAILS, blank_details, delete_proofs
-from core.people.approval_models import ApplicationDecision, ApplicationDraft
+from core.people.approval_models import (
+    ApplicationDecision,
+    ApplicationDraft,
+    UnconfirmedApplication,
+)
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import PersonQualification
 
 #: The blanked fields and their blank values (callables: a fresh empty list or dict each time).
 BLANK = {
+    "past_tournaments": list,
     "external_id": "",
     "email": "",
     "gender": "",
     "age": None,
     "country": "",
+    "region": "",
     "english_proficiency": "",
     "notes": "",
     "preferences": "",
     "languages": "",
     "tshirt_size": "",
+    "application_changed_at": None,
+    "application_changed_parts": list,
     "dietary": list,
     "dietary_note": "",
+    "other_limitations": "",
     "symposium_attending": False,
+    "availability_note": "",
+    "travelling_with_team": False,
+    "team_name": "",
+    "visa_letter": False,
+    "staying_with_team": None,
+    "arrival_at": None,
+    "departure_at": None,
+    "arrival_unknown": False,
+    "departure_unknown": False,
     "application_note": "",
     "retraction_reason": "",
     "preferred_roles": list,
@@ -75,8 +97,7 @@ def people_to_blank(tournament):
     """The people an archive of ``tournament`` would blank: no "Retain my data", and something
     left to blank."""
     has_details = (
-        Q(experience__isnull=False)
-        | Q(availability__isnull=False)
+        Q(availability__isnull=False)
         | Q(qualification_values__isnull=False)
         | Q(application_decisions__in=_decisions_with_warnings())
         | UNRETAINED_DETAILS
@@ -110,15 +131,14 @@ class Blanked(NamedTuple):
 
 def blank_unretained_people(tournament, actor=None) -> Blanked:
     """Blank the personal details of everyone in ``tournament`` who did not tick "Retain my
-    data", and delete the drafts nobody sent and every proof of travel. The caller holds the
-    tournament row lock in its transaction."""
+    data", and delete the drafts nobody sent, the unconfirmed applications and every proof of
+    travel. The caller holds the tournament row lock in its transaction."""
     people = list(people_to_blank(tournament))
     with audit_context(actor=actor, additional_data={"operation": "archive_purge"}):
         for person in people:
             for name, blank in BLANK.items():
                 setattr(person, name, blank() if callable(blank) else blank)
             person.save(update_fields=list(BLANK))
-            person.experience.clear()
         PersonAvailability.objects.filter(person__in=people).delete()
         PersonQualification.objects.filter(person__in=people).delete()
         blank_details(people)
@@ -127,5 +147,6 @@ def blank_unretained_people(tournament, actor=None) -> Blanked:
             decision.warnings = []
             decision.save(update_fields=["warnings"])
         drafts = drafts_to_delete(tournament).delete()[1].get(ApplicationDraft._meta.label, 0)
+        UnconfirmedApplication.objects.filter(tournament=tournament).delete()
         proofs = delete_proofs(tournament)
     return Blanked(people=len(people), drafts=drafts, proofs=proofs)

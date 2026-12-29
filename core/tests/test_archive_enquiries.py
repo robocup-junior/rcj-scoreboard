@@ -48,10 +48,11 @@ def _text(response):
 
 
 def _ask(tournament, person, subject):
-    """A question ``person`` asked signed in. It waits for an answer."""
+    """An e-mail ``person`` wrote. It waits for an answer. Its label in the log is the subject,
+    unlike that of a question from the contact page."""
     return service.open_enquiry(
         tournament,
-        source=Enquiry.Source.QUESTION,
+        source=Enquiry.Source.EMAIL,
         from_email=person.user.email,
         from_name=f"{person.first_name} {person.last_name}",
         subject=subject,
@@ -224,7 +225,7 @@ def test_a_deleted_enquiry_leaves_its_subject_out_of_the_log(tournament):
         SiteSettings(archive_deletes_data=switched_on).save()
         enquiry = service.open_enquiry(
             tournament,
-            source=Enquiry.Source.FORM,
+            source=Enquiry.Source.EMAIL,
             from_email="finder@example.test",
             subject="Lost and found",
             body="I left my robot.",

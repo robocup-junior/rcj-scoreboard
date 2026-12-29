@@ -34,7 +34,7 @@
 <div class="page">
   <div class="d-flex gap-2">
     {% if not rate_limited %}
-      <a class="btn btn-primary" href="{% url 'core:join' %}">{% translate "Enter a code" %}</a>
+      <a class="btn btn-primary" href="{% url 'core:volunteer_list' %}#join">{% translate "Enter a code" %}</a>
     {% endif %}
     <a class="btn btn-outline-secondary" href="/">{% translate "Home" %}</a>
   </div>

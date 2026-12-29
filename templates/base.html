@@ -160,6 +160,7 @@
 
       <footer class="site-footer">
         <nav class="site-footer-links" aria-label="{% translate "Site links" %}">
+          <a href="{% url 'core:contact' %}{% if tournament.slug %}?tournament={{ tournament.slug }}{% endif %}">{% translate "Contact" %}</a>
           <a href="{% url 'rescue_public:home' %}">{% translate "Map builders" %}</a>
           <a href="https://github.com/robocup-junior/rcj-scoreboard"
              target="_blank" rel="noopener">{% translate "Source" %}</a>
@@ -199,6 +200,8 @@
     <script src="{% static 'js/kbar.js' %}" defer></script>
     <script src="{% static 'js/deadline_local.js' %}" defer></script>
     <script src="{% static 'js/picklist.js' %}" defer></script>
+    <script src="{% static 'js/past_tournaments.js' %}" defer></script>
+    <script src="{% static 'js/dietary.js' %}" defer></script>
     <script src="{% static 'js/fixture_preview.js' %}" defer></script>
     <script src="{% static 'js/tab_swap.js' %}" defer></script>
     <script src="{% static 'js/table_sort.js' %}" defer></script>

@@ -47,12 +47,13 @@ def _asking(tournament, subject="Parking"):
 
 
 def test_the_outbox_sends_a_reply_left_unsent_by_a_crash_unless_it_is_stale(
-    host_client, host, tournament, settings, monkeypatch
+    host_client, host, public_tournament, settings, monkeypatch
 ):
     """A request interrupted after committing the reply is recovered by the outbox once its claim
     expires: reply, reply and resolve, and resolve followed by a new question from the asker
     (the enquiry then waits again); an old resolve does not override a newer reply; a reply to
     a mailbox that changed hands is dropped."""
+    tournament = public_tournament  # so the replies may name its mailbox
     settings.PUBLIC_BASE_URL = "https://scores.example.org"
     later = lambda: timezone.now() + outbox.CLAIM_TTL + datetime.timedelta(minutes=1)  # noqa: E731
 

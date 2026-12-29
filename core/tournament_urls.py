@@ -12,6 +12,7 @@ from core.standings_pdf import views as standings_pdf
 from core.views import (
     accommodation,
     activity,
+    application_form,
     application_pages,
     application_retract,
     application_settings,
@@ -59,10 +60,11 @@ from core.views import (
     todo,
     tournament,
     venue_screen,
-    volunteer_checklist,
+    visa_letters,
     volunteer_data,
     volunteer_form,
     volunteer_peers,
+    volunteer_sections,
 )
 from soccer.views import autoplace, fixtures, swiss
 
@@ -246,6 +248,11 @@ people_patterns = [
         accommodation.AccommodationConfirmView.as_view(),
         name="accommodation_confirm",
     ),
+    path(
+        "<int:pk>/accommodation/decline/",
+        accommodation.AccommodationDeclineView.as_view(),
+        name="accommodation_decline",
+    ),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
         "<int:pk>/delete/",
@@ -300,21 +307,6 @@ people_patterns = [
         name="qualification_delete",
     ),
     path(
-        "past-tournaments/new/",
-        role_setup.PastEventCreateView.as_view(),
-        name="past_event_create",
-    ),
-    path(
-        "past-tournaments/<int:pk>/edit/",
-        role_setup.PastEventUpdateView.as_view(),
-        name="past_event_edit",
-    ),
-    path(
-        "past-tournaments/<int:pk>/delete/",
-        role_setup.PastEventDeleteView.as_view(),
-        name="past_event_delete",
-    ),
-    path(
         "applications/",
         applications.ApplicationListView.as_view(tab="waiting"),
         name="applications",
@@ -325,6 +317,11 @@ people_patterns = [
         name="applications_held",
     ),
     path(
+        "applications/waiting-list/",
+        applications.ApplicationListView.as_view(tab="waitlist"),
+        name="applications_waitlist",
+    ),
+    path(
         "applications/approved/",
         applications.ApplicationListView.as_view(tab="approved"),
         name="applications_approved",
@@ -333,6 +330,26 @@ people_patterns = [
         "applications/declined/",
         applications.ApplicationListView.as_view(tab="declined"),
         name="applications_declined",
+    ),
+    path(
+        "applications/form/",
+        application_form.ApplicationFormView.as_view(),
+        name="applications_form",
+    ),
+    path(
+        "applications/form/preview/",
+        application_form.ApplicationFormPreviewView.as_view(),
+        name="applications_form_preview",
+    ),
+    path(
+        "applications/form/settings/",
+        application_form.ApplicationFormSettingsView.as_view(),
+        name="applications_form_settings",
+    ),
+    path(
+        "applications/form/texts/<str:key>/",
+        application_form.FormTextView.as_view(),
+        name="applications_form_text",
     ),
     path(
         "applications/settings/",
@@ -411,6 +428,7 @@ people_patterns = [
         registration.RegistrationExportView.as_view(),
         name="registration_export",
     ),
+    path("visa-letters/", visa_letters.VisaLettersView.as_view(), name="visa_letters"),
     path("join-links/settings/", staff.JoinSettingsView.as_view(), name="join_link_settings"),
     path(
         "join-links/warning-done/",
@@ -801,12 +819,12 @@ urlpatterns = [
     ),
     path(
         "volunteer/checklist/",
-        volunteer_checklist.VolunteerChecklistView.as_view(),
+        volunteer_sections.VolunteerChecklistView.as_view(),
         name="volunteer_checklist",
     ),
     path(
         "volunteer/accommodation/",
-        accommodation.VolunteerAccommodationView.as_view(),
+        volunteer_sections.VolunteerAccommodationView.as_view(),
         name="volunteer_accommodation",
     ),
     path(
@@ -814,14 +832,19 @@ urlpatterns = [
         accommodation.AccommodationFileView.as_view(),
         name="accommodation_file",
     ),
+    path(
+        "volunteer/visa-letter/<int:file_pk>/",
+        visa_letters.VisaLetterFileView.as_view(),
+        name="visa_letter_file",
+    ),
     path("volunteer/data/", volunteer_data.VolunteerDataView.as_view(), name="volunteer_data"),
     path(
         "volunteer/ask/",
-        enquiry_public_views.VolunteerAskView.as_view(),
+        enquiry_public_views.VolunteerAskRedirectView.as_view(),
         name="volunteer_ask",
     ),
     path("venue/", include("core.locreq.urls")),
-    path("contact/", enquiry_public_views.ContactView.as_view(), name="contact"),
+    path("contact/", enquiry_public_views.ContactRedirectView.as_view(), name="contact"),
     path("mail/enquiries/", enquiry_views.EnquiryListView.as_view(), name="mail_enquiries"),
     path(
         "mail/enquiries/mailbox/",
