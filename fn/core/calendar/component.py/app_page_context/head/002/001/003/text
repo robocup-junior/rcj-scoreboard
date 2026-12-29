@@ -1,0 +1,1 @@
+day = get day or date or default_day()

@@ -1,0 +1,1 @@
+        return JsonResponse(team_data(self.team, with_list=request.GET.get("view") == "list"))

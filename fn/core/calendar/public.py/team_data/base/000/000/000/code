@@ -1,0 +1,3 @@
+    tournament = team.league.tournament
+    matches = team_matches(team, *_MATCH_RELATED)
+    runs = _runs(RescueRun.objects.filter(team=team, stage__league=team.league))

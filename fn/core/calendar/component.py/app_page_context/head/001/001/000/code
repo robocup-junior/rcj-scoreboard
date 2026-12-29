@@ -1,0 +1,2 @@
+        # Old links: ``?league=<pk>`` meant "only this league".
+        only = parse_pk(get.get("league"))

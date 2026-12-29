@@ -1,0 +1,1 @@
+query = cleaned request.GET, or return window_only

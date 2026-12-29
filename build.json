@@ -1,0 +1,189 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "a9074562379692d41a1c4c741ec16feb27e48e99",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 901,
+  "title": "perf(calendar): load the list when it is shown, refresh once after a bulk Unplace",
+  "body": "## Why the change\n\nThe calendar opens on the grid, but every page and every refresh also carried the list view as hidden HTML, and unplacing (unscheduling) several items read the whole calendar again after each one; with this change the list is sent only when it is shown, and a bulk Unplace reads the calendar once, at the end.\n\n## Measurements\n\nBaseline: `origin/main` at e702af939. Data: a seeded tournament with 252 scheduled matches, all days shown.\n\n| Grid shown | Before, raw / gzip | After, raw / gzip |\n|---|---:|---:|\n| Staff page | 417,336 / 27,528 bytes | 245,893 / 21,135 bytes |\n| Staff data refresh | 349,426 / 14,163 bytes | 166,657 / 8,203 bytes |\n| Public calendar data | 218,068 / 9,726 bytes | 96,125 / 5,346 bytes |\n\n| In the browser | Before | After |\n|---|---:|---:|\n| Hidden list elements on the staff page | 2,484 | 0 |\n| Hidden list elements on the public dashboard | 1,868 | 0 |\n| Requests to unplace 20 matches | 40 | 21 |\n| Response bytes for those requests, uncompressed | 6,835,850 | 167,589 |\n\nWith the list shown, the page and the data are as large as before. Server time stays about the same (CPU time for a staff refresh: 194 ms before, 180 ms after; for the staff page: 199 ms before, 202 ms after), because the server still collects the rows' data for a grid request and skips only rendering and sending them.\n\n## Special things to note\n\n- The first switch to the list makes one request and shows \"Loading the list…\" meanwhile. If it fails, the page says so and offers \"Try again\". The response contains all days, so changing the day needs no other request. After the grid has been refreshed, for example by an edit, the next switch loads the list again.\n- A page opened with `view=list` still contains the rows, even without JavaScript. Print and CSV export build their output from the calendar data, so they do not need the list.\n- A staff page that was opened before the deploy keeps the old script. If somebody edits the grid there and then switches to the list, the list shows the old rows until the page is reloaded.\n\n## Change outline\n\nLoading the list (`calendar_core.js`, `calendar_app.js`) and the server views that return the calendar data:\n\n```diff\n open the calendar on the grid\n-  page contains the grid data and the hidden list rows\n+  page contains the grid data\n\n reload()                      # for example after an edit or a change of \"Show by\"\n-  GET data                    # always with list_html\n+  GET data?view=grid          # no list_html; the old rows are removed\n+  GET data?view=list          # list_html, only while the list is shown\n\n switch to the list\n-  show the hidden rows\n+  loadList()\n+    rows are in the page  -\u003e show them\n+    otherwise             -\u003e reload() with view=list\n```\n\nUnplacing a selection. Each write is still checked against that item's version, and the first item that the server refuses or the user cancels still stops the rest. When an item stops the rest, the message now also says how many items were unscheduled before that one.\n\n```diff\n unplaceSelected()\n   for each selected item\n-    write()                   # POST, then reload()\n+    submit()                  # POST only\n+    refused or cancelled -\u003e stop\n+  reload()                    # once, if anything changed or the page's data is out of date\n\n+write() = submit() + reload() if needed   # the other calendar actions, as before\n```\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/901",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "public_data",
+   "file": "core/calendar/public.py",
+   "status": "changed",
+   "changed": 7
+  },
+  {
+   "name": "team_data",
+   "file": "core/calendar/public.py",
+   "status": "changed",
+   "changed": 7
+  },
+  {
+   "name": "CalendarDataView.get",
+   "file": "core/views/calendar_api.py",
+   "status": "changed",
+   "changed": 3
+  },
+  {
+   "name": "PublicCalendarDataView.get",
+   "file": "core/views/tournament.py",
+   "status": "changed",
+   "changed": 3
+  },
+  {
+   "name": "app_page_context",
+   "file": "core/calendar/component.py",
+   "status": "changed",
+   "changed": 2
+  },
+  {
+   "name": "TeamPortalCalendarDataView.get",
+   "file": "documents/portal.py",
+   "status": "changed",
+   "changed": 2
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_reload",
+   "file": "tests/browser/test_calendar_list_and_url.py",
+   "status": "changed",
+   "changed": 27,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "facet_the_calendar_box_cards_and_continue_buttons_of_a_generated_stage",
+   "file": "soccer/tests/test_stage_fixtures_page.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_no_staff_name_reaches_a_team_contact_the_public_or_a_team_feed",
+   "file": "core/tests/test_calendar_privacy_pages.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "refresh",
+   "file": "core/tests/test_referee_calendar_refresh.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_person_column_shows_double_bookings_and_acts_on_the_real_items",
+   "file": "tests/browser/test_calendar_show_by_people.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_referee_refresh_keeps_the_data_the_undo_target_the_mode_and_the_filters",
+   "file": "core/tests/test_referee_calendar_refresh.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_selecting_on_the_grid_by_shift_ctrl_and_the_select_all_toggle_then_shifting_it",
+   "file": "tests/browser/test_calendar_shift_select.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_visitor_opens_an_item_s_pop_up_nothing_moves_and_the_team_finder_opens_a_team",
+   "file": "tests/browser/test_public_calendar.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "placed",
+   "file": "soccer/tests/test_stage_fixtures_page.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/calendar_app.js",
+   "status": "changed",
+   "changed": 63,
+   "reason": "748 lines, over --max-lines 300"
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/calendar_core.js",
+   "status": "changed",
+   "changed": 59,
+   "reason": "552 lines, over --max-lines 300"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/calendar/component.py",
+   "lines": 6
+  },
+  {
+   "file": "core/views/calendar_api.py",
+   "lines": 4
+  },
+  {
+   "file": "core/views/tournament.py",
+   "lines": 3
+  },
+  {
+   "file": "documents/portal.py",
+   "lines": 3
+  },
+  {
+   "file": "soccer/tests/test_stage_fixtures_page.py",
+   "lines": 3
+  },
+  {
+   "file": "static/js/calendar_core.js",
+   "lines": 5
+  },
+  {
+   "file": "tests/browser/test_calendar_list_and_url.py",
+   "lines": 4
+  },
+  {
+   "file": "tests/browser/test_calendar_show_by_people.py",
+   "lines": 2
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/DESIGN.md",
+   "lines": 2
+  },
+  {
+   "file": "static/css/calendar_app.css",
+   "lines": 1
+  },
+  {
+   "file": "templates/calendar/_component.html",
+   "lines": 3
+  }
+ ],
+ "calls": 30,
+ "cached": 17,
+ "frozen": 0,
+ "cost": 0.5953148,
+ "created": "2026-12-29T04:43:37Z"
+}

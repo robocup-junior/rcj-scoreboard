@@ -1,0 +1,12 @@
+    # The Leagues pick list: the leagues shown, the others greyed or hidden ("hide the others").
+    # A query from the old chips (``hide=d:rescue``) reads the same way: a league's state is the
+    # worse of its discipline's and its own.
+    league_state = {
+        lg["id"]: max(
+            state.chip(f"d:{lg['discipline']}"),
+            state.chip(f"l:{lg['id']}"),
+            key=("show", "grey", "hide").index,
+        )
+        for lg in data["leagues"]
+    }
+    league_filtered = any(s != SHOW for s in league_state.values())

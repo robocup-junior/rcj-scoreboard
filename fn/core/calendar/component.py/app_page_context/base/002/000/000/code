@@ -1,0 +1,2 @@
+    state.teams &= set(teams)
+    days = [d["date"] for d in data["days"]]

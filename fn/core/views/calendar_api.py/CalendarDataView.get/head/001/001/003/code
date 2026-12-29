@@ -1,0 +1,1 @@
+            return json_reply(window_only(data, query["window"]))

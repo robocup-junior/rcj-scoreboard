@@ -1,0 +1,1 @@
+            league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())

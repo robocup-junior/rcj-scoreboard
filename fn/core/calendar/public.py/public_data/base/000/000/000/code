@@ -1,0 +1,1 @@
+    return _with_list(public_items(tournament, leagues=None if league is None else [league]))

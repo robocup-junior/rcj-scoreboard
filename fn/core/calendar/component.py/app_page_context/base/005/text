@@ -1,0 +1,1 @@
+set row state, grey if stage is not None and differs, event_state, match_state

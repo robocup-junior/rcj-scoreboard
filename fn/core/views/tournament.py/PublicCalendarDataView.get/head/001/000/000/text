@@ -1,0 +1,1 @@
+with_list = request.GET.get("view") == "list"

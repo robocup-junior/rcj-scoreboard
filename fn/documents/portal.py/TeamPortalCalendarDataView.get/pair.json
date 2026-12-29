@@ -1,0 +1,43 @@
+{
+ "file": "documents/portal.py",
+ "fn": "TeamPortalCalendarDataView.get",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  373,
+  374,
+  377
+ ],
+ "deleted": [
+  373,
+  376
+ ],
+ "hunks": [
+  {
+   "os": 373,
+   "oc": 1,
+   "ns": 373,
+   "nc": 2
+  },
+  {
+   "os": 376,
+   "oc": 1,
+   "ns": 377,
+   "nc": 1
+  }
+ ],
+ "h2b": {
+  "376": 375
+ },
+ "p2b": {
+  "377": 376
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 3,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.022950900000000003
+ }
+}

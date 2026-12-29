@@ -1,0 +1,51 @@
+{
+ "path": "core/views/tournament.py",
+ "blob": "993840d1c6908204ae7ebf26a60bc86c61985483",
+ "s": 187,
+ "e": 192,
+ "sig": "def PublicCalendarDataView.get(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 188,
+   "e": 190,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 188,
+   "e": 190,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 188,
+   "e": 188
+  },
+  "0.0.1": {
+   "s": 189,
+   "e": 189
+  },
+  "0.0.2": {
+   "s": 190,
+   "e": 190
+  },
+  "1": {
+   "s": 191,
+   "e": 192,
+   "deltaCode": "with_list = request.GET.get(\"view\") == …"
+  },
+  "1.0": {
+   "s": 191,
+   "e": 192,
+   "deltaCode": "with_list = request.GET.get(\"view\") == …"
+  },
+  "1.0.0": {
+   "s": 191,
+   "e": 191,
+   "deltaCode": "with_list = request.GET.get(\"view\") == …"
+  },
+  "1.0.1": {
+   "s": 192,
+   "e": 192,
+   "deltaCode": "return JsonResponse(public_data(self.to…"
+  }
+ }
+}

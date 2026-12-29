@@ -1,0 +1,24 @@
+{
+ "path": "documents/portal.py",
+ "blob": "54d657a00195ae70d2ad28ced4df0c9874b1673d",
+ "s": 376,
+ "e": 377,
+ "sig": "def TeamPortalCalendarDataView.get(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 377,
+   "e": 377,
+   "deltaCode": "return JsonResponse(team_data(self.team…"
+  },
+  "0.0": {
+   "s": 377,
+   "e": 377,
+   "deltaCode": "return JsonResponse(team_data(self.team…"
+  },
+  "0.0.0": {
+   "s": 377,
+   "e": 377,
+   "deltaCode": "return JsonResponse(team_data(self.team…"
+  }
+ }
+}

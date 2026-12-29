@@ -1,0 +1,2 @@
+    data = data if data is not None else build_calendar_data(tournament, staff)
+    list_data = list_data if list_data is not None else data

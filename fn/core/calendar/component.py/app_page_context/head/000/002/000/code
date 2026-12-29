@@ -1,0 +1,4 @@
+    leagues = {lg["id"]: lg for lg in data["leagues"]}
+    teams = {t["id"]: t for t in data["teams"]}
+    state = parse(get)
+    state.field_types &= {ft["code"] for ft in data["fieldTypes"]}

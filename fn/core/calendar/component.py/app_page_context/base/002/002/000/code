@@ -1,0 +1,4 @@
+    view = "list" if get.get("view") == "list" else "calendar"
+    level = "blocks" if get.get("detail") == "blocks" else "every"
+    rows = list_days(list_data)
+    location_types = list_data["locationTypes"]

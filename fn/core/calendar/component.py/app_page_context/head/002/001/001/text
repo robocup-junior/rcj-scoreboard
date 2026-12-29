@@ -1,0 +1,1 @@
+day = get day or first_day_of_stage()

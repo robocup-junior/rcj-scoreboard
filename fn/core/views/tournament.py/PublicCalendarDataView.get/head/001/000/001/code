@@ -1,0 +1,1 @@
+        return JsonResponse(public_data(self.tournament, league=league, with_list=with_list))

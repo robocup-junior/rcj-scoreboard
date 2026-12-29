@@ -1,0 +1,1 @@
+set row state = event_state or match_state by kind

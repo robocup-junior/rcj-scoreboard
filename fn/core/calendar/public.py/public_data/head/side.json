@@ -1,0 +1,39 @@
+{
+ "path": "core/calendar/public.py",
+ "blob": "9f20362eb1f51b3eeb21c2e0c88b5e1e58623f45",
+ "s": 43,
+ "e": 46,
+ "sig": "def public_data(tournament, *, league, with_list) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 45,
+   "e": 45,
+   "deltaCode": "data = public_items(tournament, leagues…"
+  },
+  "0.0": {
+   "s": 45,
+   "e": 45,
+   "deltaCode": "data = public_items(tournament, leagues…"
+  },
+  "0.0.0": {
+   "s": 45,
+   "e": 45,
+   "deltaCode": "data = public_items(tournament, leagues…"
+  },
+  "1": {
+   "s": 46,
+   "e": 46,
+   "deltaCode": "return _with_list(data) if with_list el…"
+  },
+  "1.0": {
+   "s": 46,
+   "e": 46,
+   "deltaCode": "return _with_list(data) if with_list el…"
+  },
+  "1.0.0": {
+   "s": 46,
+   "e": 46,
+   "deltaCode": "return _with_list(data) if with_list el…"
+  }
+ }
+}

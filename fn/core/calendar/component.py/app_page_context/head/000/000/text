@@ -1,0 +1,1 @@
+data = data if set else build_calendar_data()

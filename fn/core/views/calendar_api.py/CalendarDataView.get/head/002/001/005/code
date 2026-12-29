@@ -1,0 +1,1 @@
+            data = list_data = league_only(data, parse_pk(league_page))

@@ -1,0 +1,51 @@
+{
+ "path": "core/calendar/public.py",
+ "blob": "9f20362eb1f51b3eeb21c2e0c88b5e1e58623f45",
+ "s": 79,
+ "e": 86,
+ "sig": "def team_data(team, *, with_list) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 82,
+   "e": 84
+  },
+  "0.0": {
+   "s": 82,
+   "e": 84
+  },
+  "0.0.0": {
+   "s": 82,
+   "e": 84
+  },
+  "1": {
+   "s": 85,
+   "e": 85,
+   "deltaCode": "data = _build(tournament, matches, runs…"
+  },
+  "1.0": {
+   "s": 85,
+   "e": 85,
+   "deltaCode": "data = _build(tournament, matches, runs…"
+  },
+  "1.0.0": {
+   "s": 85,
+   "e": 85,
+   "deltaCode": "data = _build(tournament, matches, runs…"
+  },
+  "2": {
+   "s": 86,
+   "e": 86,
+   "deltaCode": "return _with_list(data) if with_list el…"
+  },
+  "2.0": {
+   "s": 86,
+   "e": 86,
+   "deltaCode": "return _with_list(data) if with_list el…"
+  },
+  "2.0.0": {
+   "s": 86,
+   "e": 86,
+   "deltaCode": "return _with_list(data) if with_list el…"
+  }
+ }
+}

@@ -1,0 +1,611 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(calendar): load the list when it is shown, refresh once after a bulk Unplace"
+    }
+  ],
+  "intro": "The calendar now loads its list view only when that view is shown, and unplacing several items reads the data once, at the end.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(calendar): load the list when it is shown, refresh once after a bulk Unplace"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nThe calendar opens on the grid, but every page and every refresh also carried the list view as hidden HTML, and unplacing (unscheduling) several items read the whole calendar again after each one; with this change the list is sent only when it is shown, and a bulk Unplace reads the calendar once, at the end.\n\n## Measurements\n\nBaseline: `origin/main` at e702af939. Data: a seeded tournament with 252 scheduled matches, all days shown.\n\n| Grid shown | Before, raw / gzip | After, raw / gzip |\n|---|---:|---:|\n| Staff page | 417,336 / 27,528 bytes | 245,893 / 21,135 bytes |\n| Staff data refresh | 349,426 / 14,163 bytes | 166,657 / 8,203 bytes |\n| Public calendar data | 218,068 / 9,726 bytes | 96,125 / 5,346 bytes |\n\n| In the browser | Before | After |\n|---|---:|---:|\n| Hidden list elements on the staff page | 2,484 | 0 |\n| Hidden list elements on the public dashboard | 1,868 | 0 |\n| Requests to unplace 20 matches | 40 | 21 |\n| Response bytes for those requests, uncompressed | 6,835,850 | 167,589 |\n\nWith the list shown, the page and the data are as large as before. Server time stays about the same (CPU time for a staff refresh: 194 ms before, 180 ms after; for the staff page: 199 ms before, 202 ms after), because the server still collects the rows' data for a grid request and skips only rendering and sending them.\n\n## Special things to note\n\n- The first switch to the list makes one request and shows \"Loading the list…\" meanwhile. If it fails, the page says so and offers \"Try again\". The response contains all days, so changing the day needs no other request. After the grid has been refreshed, for example by an edit, the next switch loads the list again.\n- A page opened with `view=list` still contains the rows, even without JavaScript. Print and CSV export build their output from the calendar data, so they do not need the list.\n- A staff page that was opened before the deploy keeps the old script. If somebody edits the grid there and then switches to the list, the list shows the old rows until the page is reloaded.\n\n## Change outline\n\nLoading the list (`calendar_core.js`, `calendar_app.js`) and the server views that return the calendar data:\n\n```diff\n open the calendar on the grid\n-  page contains the grid data and the hidden list rows\n+  page contains the grid data\n\n reload()                      # for example after an edit or a change of \"Show by\"\n-  GET data                    # always with list_html\n+  GET data?view=grid          # no list_html; the old rows are removed\n+  GET data?view=list          # list_html, only while the list is shown\n\n switch to the list\n-  show the hidden rows\n+  loadList()\n+    rows are in the page  -\u003e show them\n+    otherwise             -\u003e reload() with view=list\n```\n\nUnplacing a selection. Each write is still checked against that item's version, and the first item that the server refuses or the user cancels still stops the rest. When an item stops the rest, the message now also says how many items were unscheduled before that one.\n\n```diff\n unplaceSelected()\n   for each selected item\n-    write()                   # POST, then reload()\n+    submit()                  # POST only\n+    refused or cancelled -\u003e stop\n+  reload()                    # once, if anything changed or the page's data is out of date\n\n+write() = submit() + reload() if needed   # the other calendar actions, as before\n```"
+    },
+    {
+      "id": "S3",
+      "name": "commit a907456",
+      "text": "fix(calendar): end a shift preview after an edit in the list view\n\nA read that only fetches the list's rows keeps an open shift preview.\n`reload()` recognized such a read by the missing rows, so after a failed\nload of the list it also kept the preview when the user unplaced the\nmatches in it. Apply then failed, because the preview held their old\nversions. Now `loadList()` says that it only needs the rows, and every\nother read ends the preview.\n\n- Pass `rowsOnly` from `loadList()` to `reload()` instead of deriving it\n  from the view and `C.LISTED`"
+    },
+    {
+      "id": "S4",
+      "name": "commit 2ff39fa",
+      "text": "fix(calendar): keep a shift preview when the list loads\n\nSince the list's rows are loaded on the first switch to the list, that\nswitch ended an open shift preview, because `reload()` ends the preview\nafter every read. The host then had to build the shift again. A read\nthat only fetches the rows now keeps the preview, as the switch did\nbefore the rows were deferred.\n\n- Skip `endShiftPreview()` in `reload()` when only the rows are missing\n- Check it in the Shift stage of the calendar's browser test\n- Put \"2 of 3 items were unscheduled before this one.\" on its own line\n  in the message, where it ran on after the link\n- Add padding to the text shown while the list loads or has failed\n- Stop saying in the stage fixtures test that it checks the fading"
+    },
+    {
+      "id": "S5",
+      "name": "commit 010297c",
+      "text": "refactor(calendar): fade other stages' list rows only in the browser\n\nThe stage fixtures page always opens on the grid, so its page no longer\ncontains list rows. The server code that faded the rows of other stages\nhad no effect any more, and the page's test still looked for the rows.\nThe browser fades them when the list is loaded, as it already did.\n\n- Remove the `stage` branch for the row state in `app_page_context`\n- Check that the stage fixtures page contains no list rows"
+    },
+    {
+      "id": "S6",
+      "name": "commit 3443157",
+      "text": "fix(calendar): let the keyboard retry the list, and Unplace run once\n\nOn the public and team calendars, Enter and Space did nothing on the\n\"Try again\" button that is shown when the list cannot be loaded: the\nlist's key handler cancelled both keys everywhere in the list. A second\nclick on Unplace, while the page was still reading the data after the\nfirst, sent the same items again and showed an error about them.\n\n- Cancel Enter and Space only on a row of the list, which they open\n- Keep the `unplacing` guard until the final `reload()` is done\n- Check the failed load and the retry in the public calendar's browser\n  test, with the keyboard, instead of in the Show by People test"
+    },
+    {
+      "id": "S7",
+      "name": "commit 9232460",
+      "text": "perf(calendar): load the list when shown, refresh once after Unplace\n\nPreviously every calendar page and data refresh carried the list view as\nHTML, even while the grid was shown and the list was hidden. Unplacing\n20 items read the whole calendar again after each one, 40 requests in\nall. Now the list is loaded when somebody switches to it, and a bulk\nUnplace reads the calendar once, after the last write.\n\n- The data endpoints for the staff, public and team portal calendars add\n  `list_html` only for `?view=list`. The Calendar page renders the rows\n  only for that view, so a page opened with it still contains them.\n- A refresh of the grid drops the loaded rows, so switching to the list\n  after an edit loads fresh ones. If the list cannot be loaded, the page\n  says so and offers \"Try again\".\n- `submit` sends one write and `write` is `submit` plus a refresh.\n  Unplace sends one `submit` per item, each checked against its own\n  version. As before, it stops at the first item that the server refuses\n  or the user cancels; the message now also says how many were\n  unscheduled before it.\n- The privacy test of the public and team calendars now requests the\n  list as well, because staff names could also appear in its rows."
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/calendar/public.py",
+      "fn": "public_data"
+    },
+    {
+      "id": "F2",
+      "file": "core/calendar/public.py",
+      "fn": "team_data"
+    },
+    {
+      "id": "F3",
+      "file": "core/views/calendar_api.py",
+      "fn": "CalendarDataView.get"
+    },
+    {
+      "id": "F4",
+      "file": "core/views/tournament.py",
+      "fn": "PublicCalendarDataView.get"
+    },
+    {
+      "id": "F5",
+      "file": "core/calendar/component.py",
+      "fn": "app_page_context"
+    },
+    {
+      "id": "F6",
+      "file": "documents/portal.py",
+      "fn": "TeamPortalCalendarDataView.get"
+    }
+  ],
+  "misses": [
+    "`loadList(true)` is not in the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The calendar now loads its list view only when that view is shown, and unplacing several items reads the data once, at the end.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The server sends the list only when it is asked for",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The staff, public and team portal data endpoints now add `list_html`, which is the list view rendered as HTML, only for `view=list`. The functions `public_data` and `team_data` take a new `with_list` argument for this. The Calendar page template also renders the rows only when `view` is `list`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "path": "templates/calendar/_component.html",
+                "start": 159,
+                "end": 162
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "Every calendar page and every data reply carried the list, even while the grid was shown.",
+            "cites": [
+              {
+                "source": "S7"
+              },
+              {
+                "path": "templates/calendar/_component.html",
+                "start": 159,
+                "end": 162
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "A request for the grid gets no list rows.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "path": "templates/calendar/_component.html",
+                "start": 159,
+                "end": 162
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors give this reason: \"every page and every refresh also carried the list view as hidden HTML\". They also say that server time stays about the same, \"because the server still collects the rows' data for a grid request and skips only rendering and sending them\".",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The browser loads the list on the first switch to it",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The flag `C.LISTED` records whether the rows in the page match the current data. When somebody switches to the list and the flag is false, the new function `loadList` shows \"Loading the list…\" and calls `reload`. If the rows do not arrive, it says so and offers a \"Try again\" button. A reload on the grid drops the old rows.",
+            "cites": [
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 82,
+                "end": 83
+              },
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 137,
+                "end": 148
+              },
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 311,
+                "end": 311
+              },
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 140,
+                "end": 145
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 312,
+                "end": 312
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "A switch to the list showed rows that were already in the page.",
+            "cites": [
+              {
+                "path": "templates/calendar/_component.html",
+                "start": 159,
+                "end": 162
+              },
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 311,
+                "end": 311
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The first switch, and the first switch after a reload on the grid, fetch the rows.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 137,
+                "end": 148
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 312,
+                "end": 312
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A read that only fetches the rows passes `rowsOnly`, so an open shift preview stays. A commit message explains that such a read keeps the preview, \"as the switch did before the rows were deferred\".",
+            "cites": [
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 309,
+                "end": 309
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 348,
+                "end": 348
+              },
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A bulk Unplace reads the data once",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The old `write` function is split in two. The new `submit` sends one write and reports `ok`, `reload` and `cancelled`, and `write` calls `submit` and then reloads if needed. `unplaceSelected` calls `submit` for each item and calls `reload` once after the loop.",
+            "cites": [
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 256,
+                "end": 298
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 256,
+                "end": 298
+              },
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 286,
+                "end": 305
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "Each successful write in the loop read the whole calendar again.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 294,
+                "end": 298
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The data is read once, after the last write, and the loop still stops at the first refused or cancelled item.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 291,
+                "end": 304
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The message now says how many items were unscheduled before the loop stopped. A new `unplacing` guard ignores a second click until the final reload is done. For 20 matches, the authors measured 40 requests before and 21 after.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 301,
+                "end": 303
+              },
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 285,
+                "end": 305
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The public and team calendars can retry a failed load",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The read-only calendar now updates its note and its Export button from the `rcj-calendar-reload` event, so a later successful retry also updates them. The event now carries `ok`. Because the read-only data names no `urls`, `reload` keeps the ones that the page already has.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 739,
+                "end": 748
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 359,
+                "end": 359
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 330,
+                "end": 330
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The list's key handler cancelled Enter and Space everywhere in the list.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 330,
+                "end": 330
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "It cancels them only on a row, so the keys work on \"Try again\".",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 328,
+                "end": 330
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Only the browser fades rows of other stages",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`app_page_context` no longer sets the rows of other stages to `grey`. A commit message gives the reason: \"The stage fixtures page always opens on the grid, so its page no longer contains list rows.\" The browser still fades these rows when the list is loaded.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 5
+              },
+              {
+                "source": "S5"
+              },
+              {
+                "source": "S5"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check the case where a reload fails while the list is shown and already loaded. `C.LISTED` stays true, so `loadList` returns early even though it is told that the read failed, and the old rows stay without an error in the list.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 138,
+                "end": 138
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 326,
+                "end": 360
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A `rowsOnly` read still replaces `C.D` with fresh data but keeps the shift preview. Check what happens on Apply if another editor changed a previewed match in the meantime.",
+            "cites": [
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 330,
+                "end": 348
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`unplacing` is reset after `await reload()` without a `finally`. Check that nothing in `reload` can throw and leave Unplace blocked.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 304,
+                "end": 305
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`loadList` starts no request while `C.LOADING` is true and relies on the running `reload` to call it again. Check quick switches between the grid and the list during a reload.",
+            "cites": [
+              {
+                "path": "static/js/calendar_app.js",
+                "start": 147,
+                "end": 147
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 310,
+                "end": 360
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description warns that a staff page opened before the deploy keeps the old script. After an edit on the grid, its list shows old rows until the page is reloaded.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`docs/DESIGN.md` describes the deferred list and the single read after several writes.",
+            "cites": [
+              {
+                "path": "docs/DESIGN.md",
+                "start": 389,
+                "end": 390
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A CSS rule adds padding to the loading and error text.",
+            "cites": [
+              {
+                "path": "static/css/calendar_app.css",
+                "start": 221,
+                "end": 221
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The privacy test now requests the list too and checks that the public reply without `view=list` has no `list_html`.",
+            "cites": [
+              {
+                "path": "core/tests/test_calendar_privacy_pages.py",
+                "start": 84,
+                "end": 103
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The referee refresh test checks that `list_html` comes only with `view=list`.",
+            "cites": [
+              {
+                "path": "core/tests/test_referee_calendar_refresh.py",
+                "start": 111,
+                "end": 114
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The stage fixtures test now checks that the page contains no list rows.",
+            "cites": [
+              {
+                "path": "soccer/tests/test_stage_fixtures_page.py",
+                "start": 261,
+                "end": 266
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A browser test covers a bulk Unplace with one refused write and counts its requests.",
+            "cites": [
+              {
+                "path": "tests/browser/test_calendar_list_and_url.py",
+                "start": 165,
+                "end": 187
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Other browser tests cover the shift preview, the deferred loading and the keyboard retry.",
+            "cites": [
+              {
+                "path": "tests/browser/test_calendar_shift_select.py",
+                "start": 189,
+                "end": 193
+              },
+              {
+                "path": "tests/browser/test_calendar_show_by_people.py",
+                "start": 70,
+                "end": 79
+              },
+              {
+                "path": "tests/browser/test_public_calendar.py",
+                "start": 42,
+                "end": 46
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Docstrings and script comments are updated to match the new behaviour.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              },
+              {
+                "path": "static/js/calendar_core.js",
+                "start": 19,
+                "end": 24
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.2566721
+  }
+}

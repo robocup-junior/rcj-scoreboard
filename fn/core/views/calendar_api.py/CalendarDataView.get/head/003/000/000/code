@@ -1,0 +1,17 @@
+        context = app_page_context(
+            self.tournament,
+            self.staff,
+            request.GET,
+            self.url("tournament:calendar"),
+            data=data,
+            list_data=list_data,
+        )
+        by_html = render_to_string(
+            "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}, request
+        )
+        day_html = render_to_string("calendar/_day_select.html", context, request)
+        reply = {
+            **data,
+            "by_html": by_html,
+            "day_html": day_html,
+        }

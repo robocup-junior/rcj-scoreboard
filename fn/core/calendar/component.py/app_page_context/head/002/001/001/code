@@ -1,0 +1,1 @@
+        day = get.get("day") or first_day_of_stage(data, stage.pk)

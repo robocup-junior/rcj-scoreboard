@@ -1,0 +1,24 @@
+{
+ "path": "core/calendar/public.py",
+ "blob": "82b9148ac357847580f2199b447892217120a933",
+ "s": 43,
+ "e": 45,
+ "sig": "def public_data(tournament, *, league) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 45,
+   "e": 45,
+   "deltaCode": "return _with_list(public_items(tourname…"
+  },
+  "0.0": {
+   "s": 45,
+   "e": 45,
+   "deltaCode": "return _with_list(public_items(tourname…"
+  },
+  "0.0.0": {
+   "s": 45,
+   "e": 45,
+   "deltaCode": "return _with_list(public_items(tourname…"
+  }
+ }
+}

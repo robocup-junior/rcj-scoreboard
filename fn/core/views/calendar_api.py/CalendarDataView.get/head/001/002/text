@@ -1,0 +1,1 @@
+drop "by" if query has venue or league_page

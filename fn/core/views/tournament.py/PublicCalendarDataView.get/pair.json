@@ -1,0 +1,47 @@
+{
+ "file": "core/views/tournament.py",
+ "fn": "PublicCalendarDataView.get",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  184,
+  185,
+  191,
+  192
+ ],
+ "deleted": [
+  184,
+  190
+ ],
+ "hunks": [
+  {
+   "os": 184,
+   "oc": 1,
+   "ns": 184,
+   "nc": 2
+  },
+  {
+   "os": 190,
+   "oc": 1,
+   "ns": 191,
+   "nc": 2
+  }
+ ],
+ "h2b": {
+  "187": 186,
+  "188": 187,
+  "189": 188,
+  "190": 189
+ },
+ "p2b": {
+  "192": 190
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 4,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.034390199999999996
+ }
+}

@@ -1,0 +1,1 @@
+        if abbrev := request.GET.get("league"):

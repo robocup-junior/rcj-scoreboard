@@ -1,0 +1,1 @@
+return team_data(self.team) as JSON

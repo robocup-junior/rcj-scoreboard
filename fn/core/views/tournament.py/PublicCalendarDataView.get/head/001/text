@@ -1,0 +1,1 @@
+return public data, with_list if GET "view" is "list", as JSON

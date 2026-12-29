@@ -1,0 +1,64 @@
+    return {
+        "data": data,
+        # Publishing a cancelled event remains possible even though it cannot be dragged.
+        "can_publish": any(m["edit"] for m in [*list_data["matches"], *list_data["unplaced"]])
+        or any(e.get("publishable", False) for e in list_data["events"]),
+        "rows": rows,
+        "rem_units": [name for name, _ in reminders.UNITS],
+        "filters": state,
+        "view": view,
+        "level": level,
+        "day": day,
+        "embed_stage": stage.pk if stage is not None else None,
+        "compact": compact or stage is not None,
+        "slice": slice,
+        "page_state": {"view": view, "level": level, "day": day, **state.as_dict()},
+        "by": data.get("by", "location"),
+        "by_choices": [("location", "Location"), ("people", "People"), ("team", "Team")],
+        # The match panel's Important pick list (calendar/_match_panel.html).
+        "importance_choices": importance_choices(),
+        "league_groups": [
+            (
+                PickGroup(d["label"]),
+                [
+                    (lg["id"], f"{lg['name']} ({lg['abbrev']})")
+                    for lg in data["leagues"]
+                    if lg["discipline"] == d["key"]
+                ],
+            )
+            for d in data["disciplines"]
+        ],
+        "league_picked": [i for i, s in league_state.items() if s == SHOW]
+        if league_filtered
+        else [],
+        "league_hide_others": any(s == HIDE for s in league_state.values()),
+        "league_attrs": {"data-league": ""},
+        "field_type_groups": [
+            (
+                PickGroup(label),
+                [(ft["code"], ft["name"]) for ft in data["fieldTypes"] if ft["group"] == group],
+            )
+            for group, label in FIELD_TYPE_GROUPS
+        ],
+        "field_type_picked": sorted(state.field_types),
+        "field_type_attrs": {"data-field-type": ""},
+        "team_groups": [
+            (
+                league_group(SimpleNamespace(pk=lg["id"], name=lg["name"], abbrev=lg["abbrev"])),
+                [
+                    (t["id"], t["name"])
+                    for t in sorted(data["teams"], key=lambda t: t["name"].casefold())
+                    if t["league"] == lg["id"]
+                ],
+            )
+            for lg in data["leagues"]
+        ],
+        "team_picked": sorted(state.teams),
+        "team_attrs": {"data-team": ""},
+        # The tray's own Rounds pick list (the Leagues and Teams lists above apply to it too).
+        "round_groups": round_groups(list_data),
+        # The published chips beside the Leagues and Teams filters: (key, label, switched on).
+        "pub_chips": [(key, label, key in state.pub) for key, label in PUB_LABELS.items()],
+        "return_to": without_review(return_to),
+        "total_rows": sum(len(d["rows"]) for d in rows),
+    }

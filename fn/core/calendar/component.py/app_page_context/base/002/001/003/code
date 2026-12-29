@@ -1,0 +1,2 @@
+        default = default_day(tournament, [d["date"] for d in data["days"] if not d.get("outside")])
+        day = get.get("day") or get.get("date") or default

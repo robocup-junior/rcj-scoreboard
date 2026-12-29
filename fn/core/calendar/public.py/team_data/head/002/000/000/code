@@ -1,0 +1,1 @@
+    return _with_list(data) if with_list else data

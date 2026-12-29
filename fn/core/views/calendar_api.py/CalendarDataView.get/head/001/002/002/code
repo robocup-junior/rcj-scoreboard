@@ -1,0 +1,4 @@
+            # The Fields & rooms page shows locations only, a league page by location: Show by
+            # does not apply.
+            query = query.copy()
+            query.pop("by", None)

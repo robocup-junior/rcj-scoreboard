@@ -1,0 +1,1 @@
+league = get league by abbrev.upper() or 404
