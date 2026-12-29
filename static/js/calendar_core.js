@@ -298,16 +298,16 @@
   }
   /* The page's data again, from the data endpoint with the page's query (Show by, its filters)
      or with ``query`` (an in-place change of Show by: the URL follows only once it arrived, with
-     ``push`` a new history entry). Answers true when the data came, false when it did not, and
-     null for an answer overtaken by a newer request (ignored). */
+     ``push`` a new history entry). ``rowsOnly``: only the list's rows are missing and nothing was
+     edited, so an open shift preview stays. Answers true when the data came, false when it did
+     not, and null for an answer overtaken by a newer request (ignored). */
   let reloads = 0;
   C.LOADING = false; // a reload is on its way
   // The clash notices above the Calendar page ({% clash_notices %}): filled again with the data.
   // A stage page's embed leaves them to its page (stage_fixtures.js: that stage's notices only).
   const NOTICES = STAGE == null && !WINDOW ? document.querySelector('[data-clash-host]') : null;
-  async function reload(query = null, push = false) {
+  async function reload(query = null, push = false, rowsOnly = false) {
     const mine = ++reloads, view = S.view, list = $('[data-list-host]');
-    const rowsOnly = view === 'list' && !C.LISTED; // asked by loadList: nothing was edited
     C.LOADING = true;
     if (list && view !== 'list') { C.LISTED = false; list.replaceChildren(); }
     // The small calendar asks for its days' cut (core.calendar.page.window_only); a read-only one

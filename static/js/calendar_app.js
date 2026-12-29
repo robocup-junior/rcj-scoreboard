@@ -144,7 +144,7 @@
       return;
     }
     say('Loading the list\u2026');
-    if (!C.LOADING) reload();
+    if (!C.LOADING) reload(null, false, true);
   }
   function counts() { // a copy in a person's or team's column counts once, as the item it shows
     const ms = realMatches().filter((m) => m.day && matchState(m) !== 'hide').length;
