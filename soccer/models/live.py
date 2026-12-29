@@ -10,13 +10,13 @@ class LiveReading(models.Model):
     """The clock and score at one moment of a match."""
 
     class Stage(models.TextChoices):
-        PRE = "pre"
-        FIRST_HALF = "first_half"
-        HALF_TIME = "half_time"
-        SECOND_HALF = "second_half"
-        EXTRA_TIME = "extra_time"
-        SHOOTOUT = "shootout"
-        FULL_TIME = "full_time"
+        PRE = "pre", "Before the start"
+        FIRST_HALF = "first_half", "First half"
+        HALF_TIME = "half_time", "Half-time"
+        SECOND_HALF = "second_half", "Second half"
+        EXTRA_TIME = "extra_time", "Extra time"
+        SHOOTOUT = "shootout", "Penalty shoot-out"
+        FULL_TIME = "full_time", "Full time"
 
     game_stage = models.CharField(max_length=16, choices=Stage.choices)
     #: Time played across both halves; half-time does not count.

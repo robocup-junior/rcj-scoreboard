@@ -23,7 +23,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='liveevent',
             name='game_stage',
-            field=models.CharField(choices=[('pre', 'Pre'), ('first_half', 'First Half'), ('half_time', 'Half Time'), ('second_half', 'Second Half'), ('extra_time', 'Extra Time'), ('shootout', 'Shootout'), ('full_time', 'Full Time')], max_length=16),
+            field=models.CharField(choices=[('pre', 'Before the start'), ('first_half', 'First half'), ('half_time', 'Half-time'), ('second_half', 'Second half'), ('extra_time', 'Extra time'), ('shootout', 'Penalty shoot-out'), ('full_time', 'Full time')], max_length=16),
         ),
         migrations.AlterField(
             model_name='liveevent',
@@ -33,7 +33,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='livestate',
             name='game_stage',
-            field=models.CharField(choices=[('pre', 'Pre'), ('first_half', 'First Half'), ('half_time', 'Half Time'), ('second_half', 'Second Half'), ('extra_time', 'Extra Time'), ('shootout', 'Shootout'), ('full_time', 'Full Time')], max_length=16),
+            field=models.CharField(choices=[('pre', 'Before the start'), ('first_half', 'First half'), ('half_time', 'Half-time'), ('second_half', 'Second half'), ('extra_time', 'Extra time'), ('shootout', 'Penalty shoot-out'), ('full_time', 'Full time')], max_length=16),
         ),
         migrations.AlterField(
             model_name='livestate',

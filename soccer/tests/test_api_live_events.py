@@ -189,6 +189,8 @@ def test_events_out_of_order_or_late_keep_the_newest_reading(send, phone, match)
         {"type": "x"},
         {"key": "short"},
         {"sent_at": "2026-06-30T09:14:03"},
+        {"sent_at": "0001-01-01T00:00:00Z"},
+        {"sent_at": "9999-12-31T23:30:00Z"},
         {"events": None},
         {"clock": {"run": "x"}},
         {"clock": 3},
@@ -542,11 +544,12 @@ def test_a_goal_that_a_replaced_phone_sends_late_is_a_todo_with_a_timeline(
 
     report_match(match, 2, 1)
     assert late_goals(tournament) == []
-
-
-@pytest.mark.sweep
-def test_the_timeline_has_words_for_every_period():
-    assert set(live_timeline._PERIODS) == set(LiveEvent.Stage.values)
+    # One more, which nobody can have known about when that result was saved. This phone's clock
+    # is behind the other's; the timeline keeps the order of the two phones.
+    send(phone.batch(phone.goal(at=(timezone.now() + dt.timedelta(hours=1)).isoformat())))
+    [found] = late_goals(tournament)
+    assert len(found.late_goals) == 1
+    assert [moment.phone for moment in live_timeline.timeline(match)] == [1] * 4 + [2] * 3 + [None]
 
 
 @pytest.mark.sweep

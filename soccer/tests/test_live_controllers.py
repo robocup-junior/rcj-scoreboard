@@ -18,7 +18,7 @@ from core.tests.factories import (
     LeagueFactory,
     TeamFactory,
 )
-from soccer.api.auth import LIVE_RATE
+from soccer.api.auth import LIVE_RATE, LIVE_TOKEN_RATE
 from soccer.models import ControllerUpdate, LiveFeedToken, LiveState, Match, TeamAlias
 from soccer.publish.matches import set_visibility
 from soccer.services import live_feed
@@ -131,6 +131,7 @@ def test_cors_preflight_and_wrong_method(client):
         ("seq", {"seq": 2**63, "event_id": f"test-gc-9f0c-{2**63}"}),
         ("sent_at", {"sent_at": "2026-13-01T00:00:00Z"}),
         ("sent_at", {"sent_at": "0001-01-01T00:00:00+14:00"}),  # before year 1 in UTC
+        ("sent_at", {"sent_at": "0001-01-01T00:00:00Z"}),  # Go's time that was never set
         ("__all__", {"source": "gc\x00"}),
         ("subject", {"subject": {"kind": "run", "code": "R1"}}),
         (
@@ -144,11 +145,8 @@ def test_cors_preflight_and_wrong_method(client):
         ),
     ],
 )
-def test_a_malformed_body_is_refused_with_its_error(client, feed, key, change):
-    response = send(client, feed[1], body() | change)
-    assert response.status_code == 400
-    assert response.json()["ok"] is False
-    assert set(response.json()["errors"]) == {key}
+def test_a_malformed_body_has_its_error(key, change):
+    assert set(live_feed.parse(body() | change)[1]) == {key}
 
 
 @pytest.mark.sweep
@@ -165,6 +163,9 @@ def test_a_deeply_nested_body_is_refused(client, feed):
 
 
 def test_not_json_and_too_large_bodies_are_refused(client, feed):
+    refused = send(client, feed[1], body() | {"state": "halftime"})
+    assert (refused.status_code, refused.json()["ok"]) == (400, False)
+    assert set(refused.json()["errors"]) == {"state"}
     assert send(client, feed[1], "{not json").status_code == 400
     assert (
         send(client, feed[1], json.dumps(body() | {"detail": {"x": "y" * MAX_BODY}})).status_code
@@ -433,11 +434,9 @@ def test_an_update_moves_the_live_state_and_pushes_it(client, feed, match, pushe
         ("finished", "penalty_shootout", "full_time"),
     ],
 )
-def test_the_controllers_state_and_period_give_the_stage(
-    client, feed, match, pushed, state, period, expected
-):
-    send(client, feed[1], body(code=match.code, state=state, period=period))
-    assert LiveState.objects.get(match=match).game_stage == expected
+def test_the_controllers_state_and_period_give_the_stage(state, period, expected):
+    parsed, _ = live_feed.parse(body(state=state, period=period))
+    assert live_feed._stage_of(parsed) == expected
 
 
 def test_a_phone_is_not_offered_to_go_on_from_a_controller(client, feed, match, pushed):
@@ -488,6 +487,26 @@ def test_the_rate_limit_counts_each_session_of_a_token(client, feed, match, monk
     assert (limited.status_code, limited.json()) == (429, {"ok": False, "reason": "rate_limited"})
     assert limited["Retry-After"] == "60"
     assert send(client, feed[1], body(4, session="b", code=match.code)).status_code == 202
+
+
+@pytest.mark.sweep
+def test_new_session_names_do_not_get_around_the_limits_of_a_token(
+    client, feed, match, monkeypatch
+):
+    split = django_ratelimit.core._split_rate
+    monkeypatch.setattr(
+        django_ratelimit.core,
+        "_split_rate",
+        lambda r: (4, 3600) if r == LIVE_TOKEN_RATE else split(r),
+    )
+    monkeypatch.setattr(live_feed, "MAX_ROWS", 2)
+    answers = [
+        send(client, feed[1], body(session=name, code=match.code)).status_code for name in "abc"
+    ]
+    assert answers == [202, 202, 403]
+    # A session that is known goes on.
+    assert send(client, feed[1], body(2, session="a", code=match.code)).status_code == 202
+    assert send(client, feed[1], body(session="d", code=match.code)).status_code == 429
 
 
 def _phone_row(**over):

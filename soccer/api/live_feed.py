@@ -3,7 +3,8 @@ lists the matches a controller can load, ``POST /api/v1/live/events/`` takes the
 
 Answers to an update: 202 ``{"ok": true, "subject", "status"}`` (plus ``"final": "staged"``
 for a final: a feed final never saves itself), 400 ``{"ok": false, "errors"}``, 401, 429. Beyond the
-contract: 403 when the body names a match outside the token's league or field, and 423
+contract: 403 when the body names a match outside the token's league or field or the token
+has stored too many updates, and 423
 when the tournament is archived; a controller treats every 4xx but 429 as permanent.
 
 Browser tools post cross-origin, so the view answers the CORS preflight itself; no cookies
@@ -29,6 +30,7 @@ from soccer.api.auth import (
     LIVE_ADDRESS_RATE,
     LIVE_RATE,
     LIVE_RETRY_AFTER,
+    LIVE_TOKEN_RATE,
     bearer_credentials,
 )
 from soccer.models import LiveFeedToken
@@ -50,16 +52,21 @@ def _session_of(request) -> str:
 
 
 def token_key(group, request):
-    """The verified token's selector and the body's session, else the address
-    (as ``capability_token_key``). By session, as one tournament token feeds many
-    controllers at once."""
+    """The verified token's selector, else the address (as ``capability_token_key``)."""
     credentials = None if getattr(request, "limited", False) else bearer_credentials(request)
     if credentials is not None:
         selector, secret = credentials
         token = LiveFeedToken.objects.only("verifier_hash").filter(selector=selector).first()
         if token is not None and token.verify_secret(secret):
-            return f"live:{selector}:{_session_of(request)}"
+            return f"live:{selector}"
     return f"ip:{client_ip(group, request)}"
+
+
+def session_key(group, request):
+    """The token and the body's session: one tournament token feeds many controllers at once.
+    The sender names the session, so ``token_key`` limits all of them together first."""
+    key = token_key(group, request)
+    return key if key.startswith("ip:") else f"{key}:{_session_of(request)}"
 
 
 def authenticate(request) -> LiveFeedToken | None:
@@ -141,7 +148,8 @@ class LiveEventsAPIView(_ControllerView):
     http_method_names = ["post", "options"]
 
     @method_decorator(ratelimit(key=client_ip, rate=LIVE_ADDRESS_RATE, method="POST", block=False))
-    @method_decorator(ratelimit(key=token_key, rate=LIVE_RATE, method="POST", block=False))
+    @method_decorator(ratelimit(key=token_key, rate=LIVE_TOKEN_RATE, method="POST", block=False))
+    @method_decorator(ratelimit(key=session_key, rate=LIVE_RATE, method="POST", block=False))
     def post(self, request):
         token, refusal = self._authenticate(request)
         if refusal is not None:
@@ -160,6 +168,9 @@ class LiveEventsAPIView(_ControllerView):
             outcome = feed.ingest(token, body)
         except feed.OutsideToken as exc:
             return _json(403, ok=False, errors={"subject": [str(exc)]})
+        except feed.TokenFull:
+            message = "this token has stored its last update; an organizer has to create a new one"
+            return _json(403, ok=False, errors={"__all__": [message]})
         out = {"ok": True, "subject": outcome.subject, "status": outcome.status}
         if outcome.final:
             out["final"] = outcome.final

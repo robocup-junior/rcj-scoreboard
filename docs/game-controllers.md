@@ -64,7 +64,7 @@ Browser tools can call the API from any origin.
 |---|---|
 | `event_id` | `<session>-<seq>`. The session is any text that is new each time the controller starts, for example its name and a random part. |
 | `seq` | goes up with every update of the session |
-| `sent_at` | the controller's time, ISO 8601 |
+| `sent_at` | the controller's time, ISO 8601, not before the year 2000 |
 | `subject.match_id` | the `id` of the loaded match |
 | `subject.teams` | who plays on the controller's home and away side. The scoreboard turns the score round if the sides are swapped. |
 | `state` | `pre`, `running`, `paused`, `half_time` or `finished` |
@@ -87,8 +87,8 @@ A controller that cannot load a match may leave out `match_id` and send `match_c
 | 202 | `{"ok": true, "subject": "<match code or null>", "status": "applied"}`; a final also has `"final": "staged"` | nothing. Other values of `status`: `duplicate`, `stale` (older than the last one) and `stored_unmatched` (no match found). |
 | 400 | `{"ok": false, "errors": {"<field>": ["..."]}}` | correct the update; do not repeat it |
 | 401 | `{"ok": false, "reason": "unauthorized"}` | the token is wrong, expired or revoked |
-| 403 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match is outside the token's league or field |
+| 403 | `{"ok": false, "errors": {"subject": ["..."]}}` | the match is outside the token's league or field. With `__all__` instead of `subject`, the token has stored its last update (3,000 sessions and final results), and an organizer has to create a new one. |
 | 423 | `{"ok": false, "reason": "archived"}` | the tournament is archived |
 | 429 | `{"ok": false, "reason": "rate_limited"}` with `Retry-After` | wait that many seconds |
 
-The limit is 120 requests a minute for each session. A body may have up to 64 KiB.
+The limit is 120 requests a minute for each session, and 1,200 for all sessions of a token together. A body may have up to 64 KiB.

@@ -526,7 +526,7 @@ def late_goals(tournament) -> list[Match]:
     """Matches with a goal that a phone sent after another one had gone on without it.
 
     Each match carries these goals, and removed goals, as ``late_goals``, the newest arrival last.
-    The server cannot know whether the referee added them on the other phone. A result that
+    The server cannot know whether the referee added them on the other phone. A later result that
     differs from that phone's score was decided by somebody, so the match leaves the list.
     """
     known = continued_runs(match__stage__league__tournament=tournament)
@@ -539,20 +539,20 @@ def late_goals(tournament) -> list[Match]:
             late[event.match_id].append(event)
     matches = (
         Match.objects.filter(
-            Q(status=Match.Status.SCHEDULED)
-            | Q(
-                status=Match.Status.COMPLETED,
-                home_goals=F("live_state__home"),
-                away_goals=F("live_state__away"),
-            ),
-            pk__in=late,
+            status__in=(Match.Status.SCHEDULED, Match.Status.COMPLETED), pk__in=late
         )
-        .select_related("stage", "home_team", "away_team")
+        .select_related("stage", "home_team", "away_team", "live_state")
         .order_by("number", "pk")
     )
     found = []
     for match in matches:
-        match.late_goals = _without_undone(late[match.pk])
+        goals, live = _without_undone(late[match.pk]), match.live_state
+        if match.status == Match.Status.COMPLETED and (match.home_goals, match.away_goals) != (
+            live.home,
+            live.away,
+        ):
+            goals = [goal for goal in goals if goal.received_at > match.reported_at]
+        match.late_goals = goals
         if match.late_goals:
             found.append(match)
     return found
@@ -608,6 +608,8 @@ def _pairs(events):
     previous = {}
     for goal in events:
         if goal.type != "goal" or goal.data["automatic"] or str(goal.event_id) in removed:
+            continue
+        if goal.from_controller:  # no referee tapped it twice
             continue
         first = previous.get(goal.data["side"])
         previous[goal.data["side"]] = goal

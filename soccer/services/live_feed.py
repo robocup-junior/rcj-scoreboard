@@ -60,8 +60,14 @@ _READING = ("game_stage", "game_ms", "remaining_ms", "running", "home", "away")
 MAX_BODY = 64 * 1024
 MAX_TEXT = 200
 MAX_SEQ = 2**63 - 1  # ControllerUpdate.seq, a bigint
+#: Sessions and finals of one token. A week of matches on every field needs a few hundred.
+MAX_ROWS = 3000
 MAX_GOALS = 32767  # LiveState.home/away, smallints
 MAX_SECONDS = 10**6  # in milliseconds, LiveState.game_ms and remaining_ms stay in an int32
+
+
+class TokenFull(Exception):
+    """The token has stored ``MAX_ROWS`` updates; an organizer has to create another one."""
 
 
 class OutsideToken(Exception):
@@ -181,8 +187,9 @@ def parse(raw) -> tuple[Body | None, dict]:
             sent_at = min(sent_at.astimezone(datetime.UTC), timezone.now())
     except ValueError, OverflowError:  # a month 13; a time before year 1 in UTC
         sent_at = None
-    if sent_at is None:
-        bad("sent_at", "must be an ISO 8601 time")
+    # Go writes year 1 for a time that was never set; no page could show it in its zone.
+    if sent_at is None or sent_at.year < 2000:
+        bad("sent_at", "must be an ISO 8601 time after 1999")
 
     subject = raw.get("subject")
     match_id, match_code, field_name, teams = None, "", "", []
@@ -198,8 +205,6 @@ def parse(raw) -> tuple[Body | None, dict]:
         match_code = _text(subject.get("match_code"), limit=40)
         if match_code is None:
             bad("subject", "match_code must be text")
-        if _text(subject.get("external_id")) is None:
-            bad("subject", "external_id must be text")
         field_name = _text(subject.get("field"), limit=80)
         if field_name is None:
             bad("subject", "field must be text")
@@ -526,8 +531,7 @@ def _events_between(before: LiveState, after: LiveState) -> list[tuple[str, dict
     for side in SIDES:
         goals = getattr(after, side) - getattr(before, side)
         if goals > 0:
-            # ``automatic``: no referee tapped it twice, so it is never a possible double goal.
-            events.append(("goal", {"side": side, "automatic": True}))
+            events.append(("goal", {"side": side, "automatic": False}))
         elif goals < 0:
             events.append(("goal_removed", {"side": side, "goal_id": None}))
     if after.game_stage != before.game_stage:
@@ -645,7 +649,7 @@ def ingest(token: LiveFeedToken, body: Body) -> Outcome:
     its own row, staged. A replay of the session's newest is a duplicate; an older one is stale
     and not kept (a final is kept, stale).
 
-    Raises ``OutsideToken`` (403).
+    Raises ``OutsideToken`` or ``TokenFull`` (403).
     """
     try:
         return _ingest(token, body)
@@ -696,6 +700,11 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
             "swapped": resolved.swapped,
             "status": status,
         }
+        is_repeat = body.final and _is_repeat(row, body, resolved.match)
+        if (row is None or (body.final and not is_repeat)) and (
+            ControllerUpdate.objects.filter(token=token).count() >= MAX_ROWS
+        ):
+            raise TokenFull
         # Another subject: the host's decision was about the previous match.
         reset = (
             {"final_state": ControllerUpdate.Final.NONE, "handled_by": None, "handled_at": None}
@@ -714,7 +723,7 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
                 _move_state(token, resolved.match, body, resolved.swapped, now)
         if not body.final:
             return Outcome(status, _code(resolved.match))
-        if _is_repeat(row, body, resolved.match):
+        if is_repeat:
             return Outcome(status, _code(resolved.match), final=ControllerUpdate.Final.STAGED)
         dismissed = (
             row is not None
