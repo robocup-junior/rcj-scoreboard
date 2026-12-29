@@ -238,8 +238,8 @@ def test_the_check_before_saving_says_what_the_saved_runs_clash_with(world):
     move check says of the runs once they are saved."""
     w = world
     jo = UserFactory(first_name="Jo", last_name="Judge")
-    first = _run_stage(w.t, league=w.stage.league, name="Before", order=w.stage.order - 1)
-    there = RescueRunFactory(stage=first, team=w.teams[0], field=w.fields[1], start_time=w.at(9))
+    final = _run_stage(w.t, league=w.stage.league, name="Final")
+    there = RescueRunFactory(stage=final, team=w.teams[0], field=w.fields[1], start_time=w.at(9))
     RunPerson.objects.create(run=there, user=jo, role="rescue.judge")
     event(
         w.t,
