@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
   <h1>RoboCup Soccer referee app</h1>
-  <p>If the app didn't open automatically, install it and try the link again:</p>
+  {# iPhones do not open the app for a link on this site. The script takes the token from the address, so the page never repeats it. #}
+  <p><a class="btn btn-primary btn-lg" data-app-scheme="{{ app_scheme }}" rel="noreferrer" hidden>Open referee app</a></p>
+  <p>Nothing happens? Install the app and try the link again:</p>
   <p><a href="{{ store_url }}" rel="noreferrer">Get the app</a></p>
 {% endblock %}

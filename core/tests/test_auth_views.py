@@ -377,16 +377,29 @@ def test_an_address_without_a_mail_looks_the_same_on_the_code_page():
 
 
 @pytest.mark.usefixtures("_freeze_ratelimit_window")
-def test_code_tries_are_limited_per_address_across_browsers():
+def test_wrong_codes_of_a_stranger_do_not_block_the_owner():
     user = UserFactory()
-    for _ in range(5):
-        browser = Client()
-        _post(browser, user.email)
-        for _ in range(5):
-            assert _type_code(browser, "22222222").status_code == 200
-    limited = _type_code(browser, _mailed_code())
-    assert limited.status_code == 429
-    assert not _signed_in(browser)
+    for _ in range(4):
+        stranger = Client()
+        _post(stranger, user.email)
+        for _ in range(10):
+            _type_code(stranger, "22222222")
+    owner = Client()
+    _post(owner, user.email)
+    _type_code(owner, _mailed_code())
+    assert _signed_in(owner)
+
+
+@pytest.mark.parametrize("email", ["known@example.test", "not-an-address"])
+def test_asking_again_keeps_where_the_person_was_going(client, email):
+    UserFactory(email="known@example.test")
+    sent = client.post(LOGIN_URL, {"email": email, "next": "/app/"})
+    assert sent["Location"] == f"{SENT_URL}?next=%2Fapp%2F"
+    pages = client.get(sent["Location"]), client.post(SENT_URL, {"code": "2", "next": "/app/"})
+    for page in pages:
+        assert f'href="{LOGIN_URL}?next=%2Fapp%2F"' in page.content.decode()
+    outside = client.post(LOGIN_URL, {"email": email, "next": "https://evil.example/"})
+    assert outside["Location"] == SENT_URL
 
 
 def _post_via_proxy(client, email, forwarded_for):

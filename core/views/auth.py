@@ -27,7 +27,6 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import translation
-from django.utils.crypto import salted_hmac
 from django.utils.translation import gettext, gettext_noop
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
@@ -40,7 +39,7 @@ from core.i18n.choice import keep_on_account, supported
 from core.people.service import link_people
 from core.ratelimit import client_ip
 from core.web.landing import post_login_url
-from core.web.nav import safe_next_url
+from core.web.nav import append_next, safe_next_url
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -48,8 +47,8 @@ logger = logging.getLogger(__name__)
 SESSION_CHALLENGE_KEY = "login_challenge"
 # Where verify sends the user; set only from a ``safe_next_url``-validated value.
 SESSION_NEXT_KEY = "login_next"
-# A digest of the address last typed, whether or not a mail went out: the bucket for code tries.
-SESSION_ADDRESS_KEY = "login_address"
+# Set for every address, so that the session cookie does not tell which ones got a mail.
+SESSION_ASKED_KEY = "login_asked"
 _CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
@@ -79,10 +78,6 @@ def _rate_limit_email_key(_group, request):
     if not at:
         return domain
     return f"{local.split('+', 1)[0]}@{domain}"
-
-
-def _code_address_key(group, request):
-    return request.session.get(SESSION_ADDRESS_KEY) or client_ip(group, request)
 
 
 def _site_mail_key(_group, _request):
@@ -154,7 +149,8 @@ def _send_login_link(request, user, email) -> bool:
             "requested it, and expires in 1 hour."
         )
         code_text = gettext(
-            "Or type this code on the page where you requested the link. It expires in 15 minutes."
+            "Or type this code on the page where you requested the link. It expires in 15 minutes. "
+            "Do not give the code to anyone. If you did not ask for it, ignore this e-mail."
         )
     try:
         send_mail(
@@ -192,10 +188,7 @@ def login_view(request):
             content_type="text/plain",
         )
     email = _normalise_email(request.POST.get("email"))
-    # Stored on every path, so the session cookie does not tell which addresses got a mail.
-    request.session[SESSION_ADDRESS_KEY] = salted_hmac(
-        "core.login_address", _rate_limit_email_key(None, request), algorithm="sha256"
-    ).hexdigest()
+    request.session[SESSION_ASKED_KEY] = True
     # Timing parity: a PBKDF2 hash on every path swamps the lookup-vs-insert delta.
     make_password("dummy-for-timing-parity")
     user = None
@@ -211,7 +204,8 @@ def login_view(request):
         # A deactivated account gets no mail, the same as an unknown address.
         if user is not None and user.is_active and _send_login_link(request, user, email):
             _remember_next(request)
-    return HttpResponseRedirect(reverse("accounts:login_sent"))
+    # In the address for everybody, so that asking again keeps it and nothing tells who got a mail.
+    return HttpResponseRedirect(append_next(reverse("accounts:login_sent"), safe_next_url(request)))
 
 
 def _remember_next(request):
@@ -226,7 +220,6 @@ def _remember_next(request):
 @sensitive_post_parameters("code")
 @require_http_methods(["GET", "HEAD", "POST"])
 @ratelimit(key=client_ip, rate="60/h", method="POST", block=False)
-@ratelimit(key=_code_address_key, rate="25/h", method="POST", block=False)
 def login_sent(request):
     """The page after asking for a link, with the form for the code from the same mail."""
     error, status = "", 200
@@ -249,6 +242,7 @@ def login_sent(request):
             "message": gettext(_GENERIC_SENT_MESSAGE),
             "new_accounts_busy": busy,
             "code_error": error and gettext(error),
+            "next_url": safe_next_url(request),
         },
         status=status,
     )
@@ -258,7 +252,7 @@ def _sign_in(request, user):
     """Sign ``user`` in and go to the page that sent them: the end of the link and the code."""
     request.session.pop(SESSION_CHALLENGE_KEY, None)
     request.session.pop(login_code.SESSION_CODE_KEY, None)
-    request.session.pop(SESSION_ADDRESS_KEY, None)
+    request.session.pop(SESSION_ASKED_KEY, None)
     # Popped before login(), which flushes the session when switching users.
     next_url = request.session.pop(SESSION_NEXT_KEY, None)
     login(request, user, backend="sesame.backends.ModelBackend")

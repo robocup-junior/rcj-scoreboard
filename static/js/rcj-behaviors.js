@@ -74,6 +74,12 @@
     window.setTimeout(function () { button.disabled = true; }, 0);
   });
 
+  // ---- [data-app-scheme]: this page's own address, opened in the referee app ----------------
+  doc.querySelectorAll("[data-app-scheme]").forEach(function (link) {
+    link.href = link.dataset.appScheme + ":/" + window.location.pathname.replace(/\/$/, "");
+    link.hidden = false;
+  });
+
   // ---- Modalize #publish-reminder cancel dialog if present --------------------------------
   (function () {
     var dialog = doc.getElementById("publish-reminder");

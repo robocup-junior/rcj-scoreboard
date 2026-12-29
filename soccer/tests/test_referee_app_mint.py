@@ -86,6 +86,7 @@ def facet_landing_page_sets_no_store_and_does_not_echo_token(client):
     assert resp["Cache-Control"] == "no-store"
     assert resp["Referrer-Policy"] == "no-referrer"
     assert b"abc.def" not in resp.content
+    assert f'data-app-scheme="{settings.REFEREE_APP_DEEPLINK_SCHEME}"'.encode() in resp.content
 
 
 @override_settings(
