@@ -3,6 +3,7 @@
 import datetime
 
 import pytest
+from django.http import Http404
 from django.test import Client
 from django.urls import reverse
 from django.utils import translation
@@ -18,6 +19,7 @@ from core.tests.factories import (
     make_applicant,
     make_rescue_league,
 )
+from core.views.errors import not_found
 from core.visibility import Visibility
 from documents.tests.factories import team_contact
 from soccer.fixtures import generate_single_elim
@@ -60,6 +62,11 @@ def test_a_missing_page_says_so_in_german(client, url):
     response = client.get(url, **GERMAN_BROWSER)
     assert response.status_code == 404
     assert "Seite nicht gefunden" in response.content.decode()
+
+
+def test_a_missing_page_is_answered_before_it_is_known_who_asks(rf):
+    response = not_found(rf.get("/static/gone.css", **GERMAN_BROWSER), Http404())
+    assert response.status_code == 404 and '<html lang="de">' in response.content.decode()
 
 
 def test_a_refused_page_is_explained_in_german(client, team):
