@@ -9,7 +9,8 @@ their volunteer page. The e-mail carries no attachment, so the letter lies in on
 Only the account it was sent to and those who manage all volunteers open a letter
 (``core.views.visa_letters``). Once the volunteer has another account, or none, they cannot open
 it (:func:`own_letter`): the organizers upload it again. A letter is a record of the tournament:
-archiving keeps it, whatever "Retain my data" says.
+archiving keeps it, whatever "Retain my data" says, and so does deleting the application
+(:func:`kept_letters`).
 """
 
 from collections.abc import Callable
@@ -134,6 +135,12 @@ def letter_rows(tournament) -> list[LetterRow]:
     return [LetterRow(person, letter_of(person), mails.get(person.pk)) for person in people]
 
 
+def kept_letters(tournament):
+    """The letters whose application was deleted, by name: only those who manage all volunteers
+    open them."""
+    return VisaLetter.objects.filter(tournament=tournament, person=None).order_by("name", "pk")
+
+
 def to_send_count(slug) -> int:
     """How many accepted volunteers of the tournament ``slug`` asked and have no letter yet that
     they can open (:func:`own_letter`)."""
@@ -159,7 +166,12 @@ def upload(person, file, then: Callable[[bool], None]) -> None:
         account = link_account(person)
         VisaLetter.objects.filter(person=person).delete()
         VisaLetter.objects.create(
-            person=person, account=account, file=file, original_name=file.name[:255]
+            tournament=person.tournament,
+            person=person,
+            name=person.full_name[:255],
+            account=account,
+            file=file,
+            original_name=file.name[:255],
         )
         _send_on_commit(person, then)
 
@@ -193,3 +205,13 @@ def remove(person) -> bool:
         return False
     letter.delete()
     return True
+
+
+def remove_kept(tournament, pk) -> str | None:
+    """Delete a letter of :func:`kept_letters`; returns its volunteer's name, None when there is
+    no such letter."""
+    letter = kept_letters(tournament).filter(pk=pk).first()
+    if letter is None:
+        return None
+    letter.delete()
+    return letter.name

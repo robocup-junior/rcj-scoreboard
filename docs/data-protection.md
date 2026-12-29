@@ -427,11 +427,13 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     a letter for a volunteer without an account links the account of their address, and creates it
     if there is none. An access-checked view serves the file, never a public media URL. The e-mail
     to the volunteer links to their volunteer page and does not carry the letter.
-  - *Kept at the archive* for everyone, "Retain my data" or not and whatever the site switch says:
-    the letters are records of the tournament (decided by the owner, 2026-12-29). The privacy
-    notice says so.
-  - *Deleted:* when the organizers replace or remove it, and when the application is retracted or
-    deleted. Deleting the volunteer's account keeps the letter, without its link to the account;
+  - *Kept* for everyone, "Retain my data" or not and whatever the site switch says, at the archive
+    and also when the application is deleted: the letters are records of the tournament (decided
+    by the owner, 2026-12-29). The letter of a deleted application is listed on the page "Visa
+    letters" under the volunteer's name, and only those who manage all volunteers open it. The
+    privacy notice says so, and so does the volunteer page of someone who has a letter, where they
+    retract the application.
+  - *Deleted:* when the organizers replace or remove it, and with the tournament. Deleting the volunteer's account keeps the letter, without its link to the account;
     then only those who manage all volunteers open it.
   - *Audit log:* the file and its name are masked.
   - Where Cvent sends the letters, the Cvent file says who asked, and the scoreboard holds none.

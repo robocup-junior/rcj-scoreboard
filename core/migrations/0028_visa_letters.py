@@ -7,7 +7,7 @@ from django.db import migrations, models
 
 from ._delete_actions import set_delete_actions
 
-RELATIONS = {"VisaLetter": ("person", "account")}
+RELATIONS = {"VisaLetter": ("tournament", "person", "account")}
 
 
 def install_delete_actions(apps, editor):
@@ -45,7 +45,10 @@ class Migration(migrations.Migration):
                 ('file', models.FileField(max_length=255, upload_to=core.people.visa_models.visa_letter_path)),
                 ('original_name', models.CharField(max_length=255)),
                 ('account', models.ForeignKey(help_text="The volunteer's account at the upload; empty once that account is deleted.", null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
-                ('person', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='visa_letter_file', to='core.person')),
+                ('name', models.CharField(help_text="The volunteer's name at the upload.", max_length=255)),
+                ('uploaded_at', models.DateTimeField(auto_now_add=True)),
+                ('tournament', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='visa_letters', to='core.tournament')),
+                ('person', models.OneToOneField(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='visa_letter_file', to='core.person')),
             ],
         ),
         migrations.RunPython(install_delete_actions, migrations.RunPython.noop),

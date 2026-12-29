@@ -28,17 +28,22 @@ class VisaLettersBy(models.TextChoices):
 def visa_letter_path(instance, filename):
     """media/visa-letters/<tournament_id>/<uuid>-<filename>: the uuid keeps two letters of one
     name apart, and the address is never served as public media."""
-    return f"visa-letters/{instance.person.tournament_id}/{uuid.uuid4().hex}-{filename}"
+    return f"visa-letters/{instance.tournament_id}/{uuid.uuid4().hex}-{filename}"
 
 
 class VisaLetter(models.Model):
     """The visa invitation letter the organizers uploaded for one volunteer. Replacing it makes a
     new row, so the old file goes with the old row. It belongs to the account it was sent to: a
-    volunteer whose account is changed later does not open it."""
+    volunteer whose account is changed later does not open it. It is a record of the tournament:
+    once the application is deleted it stays, without ``person`` and under ``name``."""
 
-    person = models.OneToOneField(
-        "core.Person", on_delete=models.CASCADE, related_name="visa_letter_file"
+    tournament = models.ForeignKey(
+        "core.Tournament", on_delete=models.CASCADE, related_name="visa_letters"
     )
+    person = models.OneToOneField(
+        "core.Person", on_delete=models.SET_NULL, null=True, related_name="visa_letter_file"
+    )
+    name = models.CharField(max_length=255, help_text="The volunteer's name at the upload.")
     account = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -48,6 +53,7 @@ class VisaLetter(models.Model):
     )
     file = models.FileField(upload_to=visa_letter_path, max_length=255)
     original_name = models.CharField(max_length=255)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self) -> str:
         # The audit entry's name: never the file's, which may name the volunteer.
@@ -56,5 +62,5 @@ class VisaLetter(models.Model):
 
 @receiver(post_delete, sender=VisaLetter)
 def _delete_visa_letter(sender, instance, **kwargs):
-    """Remove the stored file with its row: on a replacement, a removal or a deleted application."""
+    """Remove the stored file with its row: on a replacement or a removal."""
     delete_storage_file_on_commit(instance.file, "visa letter")

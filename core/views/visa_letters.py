@@ -16,12 +16,14 @@ from core.people.models import Person
 from core.people.registration import offered
 from core.people.visa_letters import (
     MAX_FILE_MB,
+    kept_letters,
     letter_of,
     letter_rows,
     letter_token,
     organizers_send,
     own_letter,
     remove,
+    remove_kept,
     resend,
     upload,
 )
@@ -47,7 +49,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
 
     @staticmethod
     def _letters_left(tournament) -> bool:
-        return VisaLetter.objects.filter(person__tournament=tournament).exists()
+        return VisaLetter.objects.filter(tournament=tournament).exists()
 
     def permission_denied_message(self) -> str:
         if not offered(self.tournament):
@@ -61,6 +63,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
             sends=sends,
             international=offered(self.tournament),
             rows=rows,
+            kept=kept_letters(self.tournament),
             to_send=sum(row.to_send for row in rows),
             max_mb=MAX_FILE_MB,
             **kwargs,
@@ -69,6 +72,12 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
     def locked_post(self, request, *args, **kwargs):
         back = redirect(self.url("tournament:visa_letters"))
         action = request.POST.get("action")
+        if action == "remove_kept":
+            if name := remove_kept(self.tournament, _int(request.POST.get("letter"))):
+                messages.success(request, f"Removed the letter of {name}.")
+                return self._after_removal(back)
+            messages.info(request, "This letter is not there any more.")
+            return back
         people = Person.objects.filter(tournament=self.tournament)
         if action != "remove":  # a letter can go whatever became of the application
             people = people.filter(status=Person.Status.APPROVED)
@@ -113,13 +122,16 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
         elif action == "remove":
             if remove(person):
                 messages.success(request, f"Removed the letter of {name}.")
-                if not offered(self.tournament) and not self._letters_left(self.tournament):
-                    return redirect(self.url("tournament:people"))  # nothing is left here
-            else:
-                messages.info(request, f"{name} has no letter.")
+                return self._after_removal(back)
+            messages.info(request, f"{name} has no letter.")
         else:
             messages.error(request, "Nothing to record.")
         return back
+
+    def _after_removal(self, back):
+        if offered(self.tournament) or self._letters_left(self.tournament):
+            return back
+        return redirect(self.url("tournament:people"))  # nothing is left here
 
 
 class VisaLetterFileView(OwnRecordVisibleMixin, View):
@@ -129,13 +141,14 @@ class VisaLetterFileView(OwnRecordVisibleMixin, View):
 
     def get(self, request, *args, **kwargs):
         letter = (
-            VisaLetter.objects.filter(pk=kwargs["file_pk"], person__tournament=self.tournament)
+            VisaLetter.objects.filter(pk=kwargs["file_pk"], tournament=self.tournament)
             .select_related("person")
             .first()
         )
         if letter is None:
             raise Http404
-        own = letter.person.user_id == request.user.pk and own_letter(letter.person) is not None
+        person = letter.person  # None once the application is deleted
+        own = person is not None and person.user_id == request.user.pk and bool(own_letter(person))
         if not own and Cap.TOURNAMENT_VOLUNTEERS_MANAGE not in self.staff.caps():
             raise Http404
         try:

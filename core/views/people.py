@@ -63,6 +63,7 @@ from core.people.service import (
     refused_message,
 )
 from core.people.updates import note_unread, referee_updated_ids
+from core.people.visa_letters import letter_of
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
@@ -810,5 +811,7 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
             "Their roles, preferences and past tournaments go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
+        if letter_of(self.object):
+            warning += " Their visa letter stays under People, Visa letters."
         loss = None if self._refusal else referee_delete_loss(self.object)
         return f"{warning} {loss}" if loss else warning

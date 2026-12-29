@@ -20,6 +20,7 @@
     Until they delete it, your application stays as it is and you can cancel the request.
     {% endblocktranslate %}
   </p>
+  {% if retract_person.visa_letter_file %}<p>{% translate "The visa letter the organizers uploaded for you stays in the tournament's records. Once your application is deleted, only the people managing all volunteers can open it, so download it before." context "consent" %}</p>{% endif %}
   <form method="post" action="{% url 'tournament:volunteer_retract' slug=tournament.slug %}" novalidate>
     {% csrf_token %}
     {% include "_error_summary.html" with form=retract_form %}
