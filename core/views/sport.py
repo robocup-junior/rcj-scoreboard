@@ -36,8 +36,6 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        if self.has_staff_role:
-            choice.keep_english(self.request)  # the organizers' tools are not translated yet
         slug = self.tournament.slug
         leagues = list(
             self.tournament.leagues.filter(league_type=self.sport)
@@ -65,6 +63,10 @@ class SportOverviewView(PublicOrMemberMixin, TemplateView):
         sport = SPORTS_BY_KEY[self.sport]
         ctx["sport"] = sport
         caps = self.staff.caps(sport=self.sport)
+        if Cap.LEAGUE_CONFIGURE in caps or any(
+            tool.cap in caps for tool in sport.tools if tool.cap
+        ):
+            choice.keep_english(self.request)  # the tools of the staff are not translated yet
         tools = tool_links(sport, caps, slug=slug, leagues=leagues)
         if Cap.REFEREES_MANAGE not in caps:
             # The public and roles below committee: the roster stays in the sidebar of who needs it.

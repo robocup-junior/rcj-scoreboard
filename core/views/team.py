@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django.utils.translation import pgettext_lazy
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -28,6 +29,7 @@ from core.notifications import reminders
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
+from core.scopes import is_below_committee
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
 from core.teams.withdrawal import consequences, withdraw_from_tournament
@@ -70,8 +72,8 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
         return self.league.teams.all()
 
     def get_context_data(self, **kwargs):
-        if self.has_staff_role:
-            choice.keep_english(self.request)
+        if Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league):
+            choice.keep_english(self.request)  # adding and editing teams is not translated yet
         ctx = super().get_context_data(**kwargs)
         first = ctx["teams"][0] if ctx["teams"] else None
         ctx["can_view_as"] = bool(first) and can_view_as_team_cached(
@@ -83,12 +85,12 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
 
 
 INSPECTION_LABELS = {
-    "ok": "Passed",
-    "failed": "Failed",
-    "conditional": "Conditional (open)",
-    "missing": "Not inspected yet",
-    "pregame": "Inspection before each match",
-    "not_ok": "Not passed today",
+    "ok": pgettext_lazy("inspection", "Passed"),
+    "failed": pgettext_lazy("inspection", "Failed"),
+    "conditional": pgettext_lazy("inspection", "Conditional (open)"),
+    "missing": pgettext_lazy("inspection", "Not inspected yet"),
+    "pregame": pgettext_lazy("inspection", "Inspection before each match"),
+    "not_ok": pgettext_lazy("inspection", "Not passed today"),
 }
 
 
@@ -166,8 +168,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         )
 
     def get_context_data(self, **kwargs):
-        if self.has_staff_role:
-            choice.keep_english(self.request)
+        if not is_below_committee(self.staff):
+            choice.keep_english(self.request)  # adding and editing teams is not translated yet
         ctx = super().get_context_data(**kwargs)
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         values = state.values

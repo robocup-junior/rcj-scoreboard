@@ -121,7 +121,7 @@ class LeagueStandingsView(PublicOrMemberMixin, LeagueScopedMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         league = self.league
-        if self.has_staff_role:
+        if Cap.LEAGUE_CONFIGURE in self.staff.caps(league):
             choice.keep_english(self.request)  # publishing and overrides are not translated yet
         if league.league_type == League.Type.RESCUE:
             from rescue.publishing import public_overall, round_tables
@@ -140,7 +140,7 @@ class StageStandingsView(PublicOrMemberMixin, SoccerStageMixin, StageScopedMixin
     template_name = "soccer/standings/host.html"
 
     def get_context_data(self, **kwargs):
-        if self.has_staff_role:
+        if Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league):
             choice.keep_english(self.request)
         card = _soccer_card(self.league, self.stage, self.staff.caps(self.league))
         return super().get_context_data(card=card, **kwargs)
