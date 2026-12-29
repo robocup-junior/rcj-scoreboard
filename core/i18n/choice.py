@@ -1,6 +1,5 @@
 """Which language a visitor reads: the one saved on their account, else the one this browser
-chose before, else English. Team pages open in the browser's language when nothing was chosen; the
-sign-up pages only offer it, so nobody fills in a form in a language they did not pick."""
+chose before, else the browser's, else English."""
 
 from django.conf import settings
 from django.utils import translation
@@ -40,27 +39,22 @@ def _preferred(request) -> str:
     return ""
 
 
-def offered(request) -> str:
-    """The browser's language, when the page is not in it and the visitor has not chosen yet."""
-    if request.follows_browser or chosen(request):
-        return ""
-    found = _preferred(request)
-    return "" if found == ENGLISH else found
-
-
-def activate(request, *, follow_browser: bool):
+def activate(request):
     """Show the rest of this request in the visitor's language."""
     request.translated_page = True
-    request.follows_browser = follow_browser
-    preferred = _preferred(request) if follow_browser else ""
-    translation.activate(chosen(request) or preferred or ENGLISH)
+    translation.activate(chosen(request) or _preferred(request) or ENGLISH)
 
 
 def keep_english(request):
-    """For a view that shows some people a part that is not translated yet: the whole page in
+    """For a view that shows organizers tools that are not translated yet: the whole page in
     English, not half of it."""
     request.translated_page = False
     translation.activate(ENGLISH)
+
+
+def same_language(request) -> dict:
+    """What a page adds to the address of its data, so both come in one language."""
+    return {} if request.translated_page else {"english": "1"}
 
 
 def set_cookie(response, request, code):
@@ -96,18 +90,16 @@ class LanguageMiddleware:
         return response
 
     def process_view(self, request, _view, _args, _kwargs):
-        name = request.resolver_match.view_name
-        if name in pages.VIEWS:
-            activate(request, follow_browser=name in pages.FOLLOW_BROWSER)
+        if request.resolver_match.view_name in pages.VIEWS:
+            activate(request)
 
 
 def languages(request):
-    """Context processor: the language menu and the offer, on translated pages only."""
+    """Context processor: the language menu, on translated pages only."""
     if not getattr(request, "translated_page", False):
         return {}
     current = translation.get_language()
     return {
         "language_menu": options(),
-        "language_offer": offered(request),
         "language_script": "" if current == ENGLISH else catalogs.script_version(current),
     }
