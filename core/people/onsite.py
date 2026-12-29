@@ -305,21 +305,40 @@ def onsite_delete_refusal(person) -> str | None:
     )
 
 
-def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[str], int, int]:
+def dietary_entries(text) -> list[str]:
+    """The entries of a dietary text, separated by commas or lines, each once in any case."""
+    entries = (" ".join(part.split()) for part in (text or "").replace("\n", ",").split(","))
+    found = {}
+    for entry in entries:
+        if entry:
+            found.setdefault(entry.casefold(), entry)
+    return list(found.values())
+
+
+def catering_counts(tournament) -> tuple[list[tuple[str, int]], list[tuple[str, int]], int, int]:
     """For the caterer, without names: each dietary requirement the accepted volunteers stated
-    with its count (most first), their other notes (sorted), how many stated any and how many
-    are accepted."""
+    with its count (most first), their own entries the same way (one row for all of a volunteer's
+    entries, so "nut allergy, not even traces" stays together; alike in any case count together),
+    how many stated any and how many are accepted."""
     rows = Person.objects.filter(tournament=tournament, status=Person.Status.APPROVED).values_list(
         "dietary", "dietary_note"
     )
     labels = dict(Person.Diet.choices)
-    counts, notes, stated, total = Counter(), [], 0, 0
+    counts, own, spelled, stated, total = Counter(), Counter(), {}, 0, 0
     for picked, note in rows:
         total += 1
         known = [value for value in picked or [] if value in labels]
         counts.update(known)
-        if note.strip():
-            notes.append(note.strip())
-        stated += bool(known or note.strip())
+        entry = " ".join(note.split())
+        if entry:
+            own[entry.casefold()] += 1
+            spelled.setdefault(entry.casefold(), entry)
+        stated += bool(known or entry)
     ordered = sorted(counts.items(), key=lambda item: (-item[1], labels[item[0]]))
-    return [(labels[key], n) for key, n in ordered], sorted(notes, key=str.casefold), stated, total
+    entered = sorted(own.items(), key=lambda item: (-item[1], item[0]))
+    return (
+        [(labels[key], n) for key, n in ordered],
+        [(spelled[key], n) for key, n in entered],
+        stated,
+        total,
+    )

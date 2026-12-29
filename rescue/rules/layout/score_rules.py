@@ -3,11 +3,11 @@ compiled by :mod:`rescue.judge.flow_rules` and evaluated by :mod:`rescue.judge.c
 
 ``RULE = {"id", "if": EXPR, "op": "add" | "set" | "at_least", "input", "field"?, "n" | "value",
 "scope": "stretch" | "tile" | "run"}``;
-``EXPR = {"is": SRC, "value"} | {"isnot": SRC, "value"} | {"cmp": SRC, "op", "n"} | {"all": [EXPR]}
+``EXPR = {"is": SRC, "value"} | {"cmp": SRC, "op", "n"} | {"all": [EXPR]}
 | {"any": [EXPR]} | {"not": EXPR}``; ``SRC = {"answer": control id} | {"map": name} | {"run": name}``.
 ``{"all": []}`` is always true (a loop starts the action), ``{"any": []}`` never (an unconnected
 condition). A source with no value yet (an unanswered question, a fact the row does not have) makes
-``is``, ``isnot`` and ``cmp`` false; ``not`` turns that false into true.
+``is`` and ``cmp`` false; ``not`` turns that false into true.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ SOURCES: dict[str, dict[str, tuple[str, ...] | None]] = {
     },
     "run": {"clock": YES_NO, "left": None, "round": None, "last": YES_NO},
 }
-LOGIC = ("is", "isnot", "cmp", "all", "any", "not")
+LOGIC = ("is", "cmp", "all", "any", "not")
 
 
 def whole(value) -> bool:

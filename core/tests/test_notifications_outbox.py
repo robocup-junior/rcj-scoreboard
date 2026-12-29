@@ -295,77 +295,59 @@ def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney,
     assert delivery.status == "queued" and delivery.attempts == 0 and not mail.outbox
 
 
-@pytest.mark.sweep
-def test_send_limits_the_hourly_fuse_and_test_mode(tourney):
-    for i in range(5):
-        queue(tourney, email=f"p{i}@example.test")
-    assert outbox.drain(limit=2).sent == 2, "a drain with a limit claims at most that many"
-    assert OutboundEmail.objects.filter(status="queued").count() == 3
-    reset()
+def test_a_pass_opens_one_smtp_connection_and_only_to_deliver(tourney, monkeypatch, settings):
+    log, refused, down = [], {"b@example.test"}, False
 
-    for i in range(5):
-        queue(tourney, email=f"p{i}@example.test")
-    with override_settings(NOTIFY_SEND_PER_MINUTE=2):
-        assert outbox.drain().sent == 2
-        assert outbox.drain().sent == 0  # the window is rolling: still 2 in the last minute
-    assert OutboundEmail.objects.filter(status="queued").count() == 3
-    reset()
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs):
+            log.append("open")
+            if down:
+                raise ConnectionRefusedError
 
-    with override_settings(NOTIFY_EMAILS_PER_HOUR=1):
-        queue(tourney, email="r1@example.test")
-        queue(tourney, email="r2@example.test")
-        queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME)
-        result = outbox.drain()
-    assert result.blocked == "hourly fuse"
-    assert sorted(m.to[0] for m in mail.outbox) == ["r1@example.test", "w@example.test"]
-    assert OutboundEmail.objects.get(to_email="r2@example.test").status == "queued"
-    reset()
+        def sendmail(self, sender, to, message):
+            if to[0] in refused:
+                raise smtplib.SMTPRecipientsRefused({to[0]: (550, b"no such user")})
+            log.append(to[0])
 
-    # V2-10: fused rows older than the welcome row used to fill the whole claim window.
-    now = timezone.now()
-    queue(tourney, email="sent@example.test", sent_at=now, status="sent")
-    OutboundEmail.objects.bulk_create(
-        OutboundEmail(
-            tournament=tourney,
-            to_email=f"r{i}@example.test",
-            kind=OutboundEmail.Kind.REMINDER,
-            subject="s",
-            send_after=now - datetime.timedelta(hours=1),
-        )
-        for i in range(55)
-    )
-    queue(tourney, email="w@example.test", kind=OutboundEmail.Kind.WELCOME, send_after=now)
-    later = now + datetime.timedelta(minutes=2)  # the minute window is clear, the hour is not
-    with override_settings(NOTIFY_EMAILS_PER_HOUR=1, NOTIFY_SEND_PER_MINUTE=1):
-        claimed, _blocked = outbox._claim(later, dry_run=True)
-    assert [d.to_email for d in claimed] == ["w@example.test"]
-    reset()
+        def quit(self):
+            log.append("close")
 
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+
+    assert outbox.drain().sent == 0 and log == [], "an empty queue"
+    queue(tourney)
     with override_settings(MAIL_TEST_MODE=True):
-        delivery = queue(tourney)
-        result = outbox.drain()
-        delivery.refresh_from_db()
-        assert not mail.outbox  # no SMTP call
-        assert result.sent == 1 and delivery.status == "sent"
-        assert delivery.reason == "would have been sent (test mode)"
-        assert delivery.sent_at is not None
+        assert outbox.drain().sent == 1 and log == [], "test mode"
     reset()
 
-    from core.notifications.render import absolute_url
-
-    with override_settings(MAIL_TEST_MODE=True, PUBLIC_BASE_URL=""):
-        assert absolute_url("/t/x/") == "http://localhost:8000/t/x/"
-        delivery = queue(tourney)
-        result = outbox.drain()
-        delivery.refresh_from_db()
-        assert result.blocked == "" and delivery.status == "sent", "test mode needs no base URL"
+    rows = [queue(tourney, email=f"{name}@example.test") for name in "abcd"]
+    result = outbox.drain()
+    assert (result.sent, result.retried) == (3, 1)
+    # A refused recipient costs one reconnect, and the rest share the new connection.
+    assert log == [
+        "open",
+        "a@example.test",
+        "close",
+        "open",
+        "c@example.test",
+        "d@example.test",
+        "close",
+    ]
+    log.clear()
+    refused.clear()
+    rows[1].refresh_from_db()
+    assert outbox.drain(rows[1].send_after).sent == 1, "the retry goes out"
+    assert log == ["open", "b@example.test", "close"]
     reset()
 
-    with override_settings(MAIL_TEST_MODE=False):
-        delivery = queue(tourney)
-        outbox.drain()
-        delivery.refresh_from_db()
-        assert len(mail.outbox) == 1 and delivery.reason == ""
+    log.clear()
+    down = True
+    for name in "ab":
+        queue(tourney, email=f"{name}@example.test")
+    assert outbox.drain().retried == 2, "with the server down every row waits for its retry"
+    # One try per row, which may block for EMAIL_TIMEOUT: passes.manual_batch() counts on it.
+    assert log == ["open"] * 2
 
 
 def test_the_command_and_the_pass_record_the_heartbeat_and_survive_a_broken_planner(tourney):

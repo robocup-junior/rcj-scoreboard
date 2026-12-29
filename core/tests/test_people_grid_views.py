@@ -1,6 +1,8 @@
 """The Everyone grid and the Roles page: inline saves and the roles a committee may or may not give
 (``people_inline_assign``, ``role_edit``, the reviewer rows a role carries)."""
 
+import re
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -270,6 +272,26 @@ def facet_the_list_posts_back_the_staff_roles_each_row_shows(host_client, tourna
     for params in ({}, {"view": "grid"}):
         body = host_client.get(_url("people", tournament), params).content.decode()
         assert f'name="shown_{judge.pk}" value="rescue.judge"' in body
+
+
+def facet_a_table_row_carries_the_roles_held_and_the_page_lists_the_others_once(
+    host_client, tournament, vocabulary
+):
+    """However many roles and people there are; people.js fills a picker when it opens."""
+    maze = str(vocabulary["maze"].pk)
+    judge = PersonFactory(tournament=tournament, staff_roles=["rescue.judge"])
+    RoleAssignmentFactory(person=judge, role=vocabulary["maze"])
+    PersonFactory(tournament=tournament)
+
+    response = host_client.get(_url("people", tournament))
+
+    rows, choices = response.content.decode().split("<template data-role-choices>")
+    boxes = re.findall(r'value="([^"]*)" data-role-type="[^"]*"([^>]*)>', rows)
+    assert {value for value, _ in boxes} == {"rescue.judge", maze}
+    assert all(f'name="row_roles_{judge.pk}"' in rest and "checked" in rest for _, rest in boxes)
+    offered = re.findall(r'value="([^"]*)" data-role-type', choices)
+    assert offered == [option.token for option in response.context["role_options"]]
+    assert maze in offered and "name=" not in choices.split("</template>")[0]
 
 
 def facet_deleting_a_custom_role_drops_its_assignments(host_client, tournament, vocabulary):
@@ -563,15 +585,15 @@ def facet_picker_offers_the_referee_role_to_a_soccer_committee_only(client, tour
 
 
 def facet_the_inline_save_takes_the_tournament_lock(host_client, tournament, monkeypatch):
-    import core.archive_views as archive_views
+    import core.mixins as core_mixins
 
     locked = []
-    real = archive_views.lock_tournament
+    real = core_mixins.lock_tournament
     person = PersonFactory(tournament=tournament)
 
     with monkeypatch.context() as patch:
         patch.setattr(
-            archive_views, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
+            core_mixins, "lock_tournament", lambda pk, **kw: locked.append(pk) or real(pk, **kw)
         )
         host_client.post(_url("people_inline_assign", tournament), {"row": [person.pk]})
 
@@ -607,6 +629,7 @@ def test_the_people_grid_and_roles_page(
         facet_autosave_refuses_a_row_it_cannot_save,
         facet_inline_save_ignores_foreign_rows_and_roles,
         facet_the_list_posts_back_the_staff_roles_each_row_shows,
+        facet_a_table_row_carries_the_roles_held_and_the_page_lists_the_others_once,
         facet_deleting_a_custom_role_drops_its_assignments,
         facet_a_role_only_autosave_hands_back_refreshed_statistics,
         facet_creating_a_role_across_leagues_returns_to_setup,

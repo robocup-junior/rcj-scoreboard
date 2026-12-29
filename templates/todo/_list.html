@@ -1,7 +1,6 @@
 {% load static %}
 {% comment %}A to-do list: a league's, or the dashboard's of every league. Needs: panel, tournament, next_url.
 Optional: league_tags, each row's league tags (the dashboard's list).{% endcomment %}
-<link rel="stylesheet" href="{% static 'css/todo.css' %}">
 {% if panel.open_count %}
   {% for urgency, label, rows in panel.groups %}
     <section class="todo-group" aria-label="{{ label }}">

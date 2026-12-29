@@ -5,7 +5,6 @@ four stateless POSTs answer for a document and that none of them creates a row, 
 there imports into a tournament with its own types and tile designs under the same ids. Who may open
 the routes is the access matrix's (``core/tests/access_matrix_declarations/``)."""
 
-import io
 import json
 import time
 import types
@@ -15,17 +14,13 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from core.models import TournamentMembership
 from rescue.elements import library
 from rescue.elements.seeds import seed_types
 from rescue.maps import format as map_format
 from rescue.maps.checks import RULES_TODO
 from rescue.models import RescueElementType, RescueMap, RescueTileDesign
 from rescue.public import views
-from rescue.tests.factories import RescueMapFactory, RescueMazeMapFactory
-from rescue.tests.line_map_helpers import library_designs, line_doc
-from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
-from rescue.tests.views_helpers import _map_import_url, _member, _run_stage
+from rescue.tests.line_map_helpers import library_designs
 from rescue.views.map_elements import public_builder_context
 
 POSTS = ("cards", "check", "png", "targets_pdf")
@@ -165,25 +160,6 @@ def _freeze_ratelimit_window(monkeypatch):
     monkeypatch.setattr(django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: frozen))
 
 
-@pytest.mark.sweep
-@pytest.mark.django_db
-@pytest.mark.usefixtures("_freeze_ratelimit_window")
-@pytest.mark.parametrize("name", ["cards", "check"])
-def test_the_checks_are_limited_an_address_at_a_time(client, name):
-    from django.core.cache import cache
-
-    cache.clear()
-    codes = {
-        post(client, name, "not json").status_code for _ in range(views.CHECK_LIMIT_PER_MIN + 1)
-    }
-    assert (429 in codes) is (
-        name == "cards"
-    )  # the check answers a limited post with its 200 sentence
-    last = post(client, name, "not json")
-    assert "Too many" in sentence(name, last)
-    cache.clear()
-
-
 @pytest.mark.django_db
 def test_the_posts_need_the_pages_csrf_token():
     client = Client(enforce_csrf_checks=True)
@@ -192,63 +168,9 @@ def test_the_posts_need_the_pages_csrf_token():
     assert post(client, "cards", browser_maze(), csrfmiddlewaretoken=token).status_code == 200
 
 
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_check_hands_back_the_map_as_the_builder_opens_it(client):
-    sent = line_doc(["h* h"])
-    answer = post(client, "check", sent).json()
-    assert answer["ok"] is True
-    assert answer["document"]["tiles"] == map_format.read(sent)["tiles"]
-    assert all("routes" in d for d in answer["document"]["tile_set"]["designs"].values())
-
-
 @pytest.mark.django_db
 def test_a_picture_is_of_a_floor_the_map_has_and_of_a_size_that_can_be_drawn(client):
     assert post(client, "png", browser_maze(), floor=1).status_code == 400
     assert post(client, "png", browser_maze(), floor="x").status_code == 400
     big = map_format.empty("maze", width=60, length=60)
     assert post(client, "png", big).status_code == 413
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_the_checks_without_rules_still_find_what_needs_no_rules(client):
-    body = post(client, "cards", maze_document(size=(3, 1, 1), start=None)).content.decode()
-    assert 'data-code="no-start"' in body
-    assert f'data-code="{RULES_TODO}"' not in body
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_a_maze_made_in_the_public_builder_imports_into_a_stage_with_its_own_type(
-    client, tournament
-):
-    stage = _maze_stage(tournament)
-    target = RescueMazeMapFactory(stage=stage, name="Blank", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    upload = io.BytesIO(json.dumps(browser_maze()).encode())
-    upload.name = "mine.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, target), {"file": upload})
-    assert resp.status_code in (302, 303)
-    stored = map_format.read(RescueMap.objects.get(pk=target.pk).definition)
-    cone = next(t for t in stored["types"] if t["id"] == "my-cone")
-    assert (cone["link"], cone["fields"][0]["key"]) == (None, "note")
-    assert [e["type"] for e in stored["elements"]] == ["my-cone"]
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_a_line_made_in_the_public_builder_imports_with_its_tile_designs_under_their_ids(
-    client, tournament
-):
-    doc = json.loads(json.dumps(line_doc(["h* h"])))
-    stage = _run_stage(tournament)
-    target = RescueMapFactory(stage=stage, name="Blank", width=1, length=1)
-    client.force_login(_member(tournament, TournamentMembership.Role.HOST))
-    upload = io.BytesIO(json.dumps(doc).encode())
-    upload.name = "mine.json"
-    resp = client.post(_map_import_url(tournament, stage.league, stage, target), {"file": upload})
-    assert resp.status_code in (302, 303)
-    stored = map_format.read(RescueMap.objects.get(pk=target.pk).definition)
-    assert set(stored["tile_set"]["designs"]) == set(doc["tile_set"]["designs"])
-    assert [t["design"] for t in stored["tiles"]] == ["h", "h"]

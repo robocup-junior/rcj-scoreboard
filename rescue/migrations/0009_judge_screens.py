@@ -111,6 +111,8 @@ class Migration(migrations.Migration):
                 ('agrees', models.BooleanField(blank=True, null=True)),
                 ('comment', models.TextField(blank=True)),
                 ('cannot_sign_reason', models.CharField(blank=True, max_length=300)),
+                ('score', models.IntegerField(blank=True, null=True)),
+                ('time_seconds', models.PositiveIntegerField(blank=True, null=True)),
                 ('withdrawn_at', models.DateTimeField(blank=True, null=True)),
                 ('withdrawn_reason', models.TextField(blank=True)),
                 ('run', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='signatures', to='rescue.rescuerun')),

@@ -99,9 +99,9 @@ follow from the moved cursor. `rescue.schedule_fit.calendar_fit` builds `fit` fr
   `interview_schedule.js` to `plan_preview.js` and made generic (slot location key `table`, the
   location groups to show from the page's data, the form marked `data-plan-form`). Interviews
   use the same file.
-- The probe writes the proposed runs and seats inside a transaction, runs
-  `evaluate_run_move` on each (so proposed runs clash with each other too), then rolls back, as
-  the interview planner does with calendar items.
+- The probe runs the run move check (`evaluate_run_moves`) on all the proposed runs together, so
+  they clash with each other too. It only reads, as the interview planner does with calendar
+  items.
 - Judge clashes: `evaluate_run_move`'s judge check (other runs, matches refereed, calendar item
   seats) for the preview and bulk assignment; the runs list marks overlapping runs of one judge.
 

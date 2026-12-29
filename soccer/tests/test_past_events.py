@@ -15,7 +15,7 @@ from core.tests.factories import (
     StageFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerEventFactory,
+    past_entry,
 )
 from soccer.models import Match, Referee
 from soccer.referees.past_events import counts_for, fill_if_blank
@@ -57,8 +57,8 @@ def _volunteer(user, tournament, ticks):
     volunteer = Person.objects.filter(tournament=tournament, user=user).first() or PersonFactory(
         tournament=tournament, user=user
     )
-    for _ in range(ticks):
-        volunteer.experience.add(VolunteerEventFactory(tournament=tournament))
+    volunteer.past_tournaments = [past_entry(year=2000 + tick) for tick in range(ticks)]
+    volunteer.save()
     return volunteer
 
 
@@ -67,6 +67,7 @@ def _the_count_is_the_larger_of_the_two_and_each_is_kept_for_the_hover(tournamen
     referee = RefereeFactory(tournament=tournament, person__user=user)
     _worked_elsewhere(user, 1)
     _volunteer(user, tournament, 3)
+    referee.person.refresh_from_db()
     counts = counts_for(referee)
     assert (counts.system, counts.volunteer, counts.suggested) == (1, 3, 3)
     assert (

@@ -61,7 +61,6 @@ pytestmark = [pytest.mark.django_db, pytest.mark.sweep]
         ("tournament:applications_declined", "people"),
         ("tournament:application_decide", "people"),
         ("tournament:join_links", "people"),
-        ("tournament:past_event_create", "people"),
         ("tournament:people", "people"),
     ],
 )

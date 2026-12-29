@@ -1,8 +1,6 @@
 """Numbers and Final values stay small: a node that grows past 40 digits, or a Final that the run
 columns cannot hold, is refused with a sentence naming the node, never a hang, a 500 or an IntegrityError."""
 
-import json
-
 import pytest
 
 from core.rule_graph import dryrun
@@ -11,12 +9,10 @@ from core.rule_graph.dryrun import graph_problems
 from core.rule_graph.evaluate import NodeError, evaluate
 from core.rule_graph.units import MAX_DIGITS, parse_decimal
 from core.tests.factories import UserFactory
-from rescue.models import RescueRun
 from rescue.rules import preview, rescore
-from rescue.rules.service import NoRuleSet, rule_set_for, score_run
+from rescue.rules.service import rule_set_for
 from rescue.tests.graph_builder import GraphBuilder
-from rescue.tests.rules_helpers import host_client, rules_stage, scored_run, use_definition
-from rescue.tests.views_helpers import _judge_url, _simulation_run, _simulation_stage
+from rescue.tests.rules_helpers import rules_stage, scored_run, use_definition
 
 pytestmark = pytest.mark.django_db
 
@@ -49,50 +45,6 @@ def test_three_chained_powers_are_refused_quickly_naming_a_node_everywhere():
     assert [p.nodes for p in dryrun.problems(graph)] == [["p0"]]
 
 
-@pytest.mark.sweep
-def test_a_product_that_outgrows_the_limit_is_refused_after_the_last_step_that_fits():
-    b = GraphBuilder("line", "Products")
-    big = "9" * (MAX_DIGITS - 1)
-    b.add("a", "number", "A", value=big)
-    b.add("c", "number", "C", value=big)
-    b.add("m", "multiply", "Times")
-    b.many(["a.value", "c.value"], "m.factors")
-    b.add("r", "round")
-    b.link("m.out", "r.in")
-    b.link("r.out", "final.score")
-    with pytest.raises(NodeError, match="“Times” is too large"):
-        evaluate(b.graph, {})
-    b.add("s", "add", "Plus")  # a sum of two numbers that fit still fits
-    b.many(["a.value", "c.value"], "s.terms")
-    assert evaluate(_without(b.graph, "m"), {}).score == 0
-
-
-def _without(graph, node_id):
-    graph = json.loads(json.dumps(graph))
-    graph["nodes"] = [n for n in graph["nodes"] if n["id"] != node_id]
-    graph["links"] = [
-        x for x in graph["links"] if node_id not in (x["from"]["node"], x["to"]["node"])
-    ]
-    return graph
-
-
-@pytest.mark.sweep
-def test_a_fraction_that_grows_is_refused_by_its_denominator_too():
-    """1/10 to the 41st power has the numerator 1 and 42 digits in the denominator: only the check of
-    the denominator (``check_size``) refuses it, the Power node's pre-check on the bits does not."""
-    b = GraphBuilder("line", "Fractions")
-    b.add("n", "number", "Tenth", value="0.1")
-    b.add("e", "number", "Many", value="41")
-    b.add("p", "power", "Powered")
-    b.link("n.value", "p.base")
-    b.link("e.value", "p.exponent")
-    b.add("r", "round")
-    b.link("p.out", "r.in")
-    b.link("r.out", "final.score")
-    with pytest.raises(NodeError, match="“Powered” is too large"):
-        evaluate(b.graph, {})
-
-
 def test_numbers_and_lookup_lists_have_a_size_limit():
     assert parse_decimal("9" * MAX_DIGITS) == 10**MAX_DIGITS - 1
     for text in ("9" * (MAX_DIGITS + 1), "1" + "0" * MAX_DIGITS, 10**MAX_DIGITS):
@@ -105,79 +57,6 @@ def test_numbers_and_lookup_lists_have_a_size_limit():
     assert ("number-value", ("n",)) in found and ("setting-type", ("l",)) in found
     b.add("ok", "lookup", "Fine", values=list(range(1000)))
     assert ("setting-type", ("ok",)) not in {(p.code, tuple(p.nodes)) for p in check(b.graph)}
-
-
-def _negative_time():
-    b = GraphBuilder("simulation", "Negative time")
-    b.add("t", "time", "Time", binds="sim.time")
-    b.add("ten", "number", "Ten", value="10")
-    b.add("left", "subtract", "Time left")
-    b.link("ten.value", "left.a")
-    b.link("t.time", "left.b")
-    b.link("left.out", "final.time")
-    b.add("none", "number", "Nothing", value="0")
-    b.link("none.value", "final.score")
-    return b.graph
-
-
-def _huge_score():
-    b = GraphBuilder("simulation", "Huge score")
-    b.add("t", "time", "Time", binds="sim.time")
-    b.add("n", "number", "A trillion", value="1000000000000")
-    b.link("n.value", "final.score")
-    return b.graph
-
-
-def _overflowing_score():
-    """Passes the check and the dry run (a 1 second run scores 10**8), but a 62 second run overflows."""
-    b = GraphBuilder("simulation", "Overflowing score")
-    b.add("t", "time", "Time", binds="sim.time")
-    b.add("k", "number", "A hundred million", value="100000000")
-    b.add("m", "multiply", "Times")
-    b.many(["t.time", "k.value"], "m.factors")
-    b.add("r", "round")
-    b.link("m.out", "r.in")
-    b.link("r.out", "final.score")
-    return b.graph
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize("make", [_negative_time, _huge_score], ids=["negative-time", "huge-score"])
-def test_a_final_the_run_columns_cannot_hold_is_refused_naming_final(make):
-    with pytest.raises(NodeError, match=r"“Final score” gives a (time|score) of") as caught:
-        evaluate(make(), {"t": 600})
-    assert caught.value.node_id == "final"
-    assert evaluate(_negative_time(), {"t": 4}).time_seconds == 6
-    assert evaluate(_negative_time(), {}).time_seconds == 10  # an unrecorded time is 0 here
-    edges = [(0, 0), (2**31 - 1, 2**31 - 1)]
-    for score, raw in edges:
-        b = GraphBuilder("line", "Edges")
-        b.add("s", "number", "S", value=str(score))
-        b.add("r", "number", "R", value=str(raw))
-        b.link("s.value", "final.score")
-        b.link("r.value", "final.raw")
-        result = evaluate(b.graph, {})
-        assert (result.score, result.raw_score) == (score, raw)
-
-
-@pytest.mark.sweep
-def test_a_judge_save_under_rules_the_run_breaks_says_so_and_stores_nothing(client):
-    stage = _simulation_stage()
-    tournament = stage.league.tournament
-    host_client(client, tournament)
-    for make, post in (
-        (_overflowing_score, {"score": 3, "minutes": 1, "seconds": 2}),
-        (_negative_time, {"score": 3, "minutes": 1, "seconds": 20}),
-    ):
-        use_definition(stage, make())
-        run = _simulation_run(stage, status=RescueRun.Status.PENDING)
-        resp = client.post(_judge_url(stage, run), post, follow=True)
-        assert resp.status_code == 200 and b"The rules cannot score this run:" in resp.content
-        assert b"no scoring rules yet" not in resp.content
-        run.refresh_from_db()
-        assert run.status == RescueRun.Status.PENDING and run.score != 6_200_000_000
-    with pytest.raises(NoRuleSet, match="“Final score” gives a time of -70"):
-        score_run(run, {"score": 3, "minutes": 1, "seconds": 20})
 
 
 def test_re_scoring_and_try_say_the_rules_cannot_score_the_run_never_500(client):

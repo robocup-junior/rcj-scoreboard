@@ -18,8 +18,9 @@
  * another file uses. A value that is assigned again while the page runs is read and written
  * as C.<name> everywhere, never copied into a local name: C.D (the dataset; reload() replaces
  * it), C.LG, C.TEAM, C.TBL, C.MATCH and C.EVENT (its indexes), C.WIN, C.PXM, C.LW, C.G, C.gridW,
- * C.FLASH and C.SHIFT. What never changes (constants, functions, S, PROP, REM) a later file takes
- * from C once, at its top; what a later file declares is reached as C.<name> when it is used.
+ * C.FLASH, C.SHIFT, C.LISTED and C.LOADING. What never changes (constants, functions, S, PROP,
+ * REM) a later file takes from C once, at its top; what a later file declares is reached as
+ * C.<name> when it is used.
  */
 (() => {
   'use strict';
@@ -77,25 +78,16 @@
   // the first syncUrl rewrites the address.
   const QS = new URLSearchParams(location.search);
   const REVIEW = STAGE == null && !VENUE && !WINDOW && !RO && QS.has('review') ? { focus: QS.get('focus') || '' } : null;
+  // The list's rows are in the page and match C.D. They come only while the list is shown; every
+  // reload of the grid drops them, and switching to the list asks for them (loadList).
+  C.LISTED = !RO && S.view === 'list';
   C.FLASH = new Set(); // the keys blinking after "Review on the calendar"
   const bulk = [];
 
   const pad = (n) => String(n).padStart(2, '0');
   const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  function h(tag, attrs, ...kids) {
-    const e = document.createElement(tag);
-    for (const k in attrs || {}) {
-      const v = attrs[k];
-      if (v == null || v === false) continue;
-      if (k === 'class') e.className = v;
-      else if (k === 'style') e.style.cssText = v;
-      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-      else e.setAttribute(k, v === true ? '' : v);
-    }
-    for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
-    return e;
-  }
+  const h = window.rcj.el;
 
   /* ---- data indexes ---- */
   // C.LG, C.TEAM, C.TBL, C.MATCH, C.EVENT: set by index(), again after every reload
@@ -218,7 +210,7 @@
     (root.querySelector('dialog[open]') || root).append(t); // inside an open modal, or it sits under the backdrop
     t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
     if (undo) {
-      const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo');
+      const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo'); // not translated
       b.addEventListener('click', () => { t.hidden = true; undo(); });
       t.append(' \u00b7 ', b);
     }
@@ -227,14 +219,14 @@
   }
   function showLatest() {
     const t = $('[data-toast]');
-    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, 'Open latest version in a new tab'));
+    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, 'Open latest version in a new tab')); // not translated
   }
   /* Every question goes through the one dialog (rcj.dialog, static/js/rcj.js). This keeps the
      calendar's call shape: ask(lines, {title, button, cancel, strong, neutral, silence, published,
      tick, select}) -> {ok, silence, published, value, tick}. */
   function ask(lines, o) {
     const ticks = [];
-    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` });
+    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` }); // not translated
     if (o.tick) ticks.push({ key: 'tick', label: o.tick.label });
     const opts = {
       title: o.title, action: o.button, cancel: o.cancel, danger: !!o.strong, frame: root, ticks,
@@ -257,16 +249,18 @@
       body: JSON.stringify(body),
     });
     let json = {};
-    try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; }
+    try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; } // not translated
     return { status: r.status, json };
   }
-  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.';
-  /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
-  async function write(url, payload) {
+  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.'; // not translated
+  /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. Answers
+     {ok, reload, cancelled}: ``reload`` when the page's data is out of date now (write reads it
+     again; several writes in a row do so once, at their end). */
+  async function submit(url, payload) {
     let confirm = {};
     for (let round = 0; round < 6; round++) {
       const r = await post(url, Object.assign({}, payload, { confirm }));
-      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; }
+      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); return { ok: true, reload: true }; } // not translated
       const j = r.json;
       if (r.status === 409 && j.needs_confirm) {
         const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && rcj.dialog.isSuppressed('swap');
@@ -275,12 +269,12 @@
           const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral ? 'swap' : null,
-            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?',
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway',
+            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?', // not translated
+            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway', // not translated
           });
           ok = res.ok;
         }
-        if (!ok) return false;
+        if (!ok) return { ok: false, reload: false, cancelled: true };
         confirm = {
           kinds: j.kinds || [], strong: !!j.strong, accepted: j.accepted || [], faded: !!j.faded, swap: !!j.swap,
           referees: j.referees != null ? j.referees : confirm.referees, leagues: !!j.leagues || !!confirm.leagues, overlaps: !!j.overlaps || !!confirm.overlaps,
@@ -289,46 +283,55 @@
       }
       if (r.status === 423 || j.reason === 'archived') {
         toast(ARCHIVED, 'bad');
-        await reload();
-        return false;
+        return { ok: false, reload: true };
       }
-      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad');
-      if (j.stale) { showLatest(); await reload(); }
-      return false;
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad'); // not translated
+      if (j.stale) showLatest();
+      return { ok: false, reload: !!j.stale };
     }
-    return false;
+    return { ok: false, reload: false };
+  }
+  async function write(url, payload) {
+    const done = await submit(url, payload);
+    if (done.reload) await reload();
+    return done.ok;
   }
   /* The page's data again, from the data endpoint with the page's query (Show by, its filters)
      or with ``query`` (an in-place change of Show by: the URL follows only once it arrived, with
-     ``push`` a new history entry). Answers true when the data came, false when it did not, and
-     null for an answer overtaken by a newer request (ignored). */
+     ``push`` a new history entry). ``rowsOnly``: only the list's rows are missing and nothing was
+     edited, so an open shift preview stays. Answers true when the data came, false when it did
+     not, and null for an answer overtaken by a newer request (ignored). */
   let reloads = 0;
+  C.LOADING = false; // a reload is on its way
   // The clash notices above the Calendar page ({% clash_notices %}): filled again with the data.
   // A stage page's embed leaves them to its page (stage_fixtures.js: that stage's notices only).
   const NOTICES = STAGE == null && !WINDOW ? document.querySelector('[data-clash-host]') : null;
-  async function reload(query = null, push = false) {
-    const mine = ++reloads;
-    // The small calendar asks for its days' cut (core.calendar.page.window_only).
-    const q = query || (WINDOW ? new URLSearchParams({ window: winDays().join(',') }) : new URLSearchParams(location.search));
+  async function reload(query = null, push = false, rowsOnly = false) {
+    const mine = ++reloads, view = S.view, list = $('[data-list-host]');
+    C.LOADING = true;
+    if (list && view !== 'list') { C.LISTED = false; list.replaceChildren(); }
+    // The small calendar asks for its days' cut (core.calendar.page.window_only); a read-only one
+    // is no part of the page's query.
+    const q = query || new URLSearchParams(WINDOW ? { window: winDays().join(',') } : RO ? '' : location.search);
     let ok = false, fresh = null;
     try {
       const url = new URL(C.D.urls.data, location.href);
       q.forEach((v, k) => url.searchParams.append(k, v));
       url.searchParams.set('next', location.pathname + '?' + q.toString());
+      if (!WINDOW) url.searchParams.set('view', view);
       if (NOTICES) url.searchParams.set('notices', '1');
       const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
       if (r.status === 401) { rcj.api.signIn(await r.json()); return null; }
       // Any other HTML answer (a proxy's page) is a failure too.
       if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) { fresh = await r.json(); ok = true; }
-    } catch (e) { /* keep what we have */ }
+    } catch (e) { /* keep what we have */ } finally { if (mine === reloads) C.LOADING = false; }
     if (mine !== reloads) return null;
     if (ok) {
-      C.D = fresh;
+      C.D = { urls: C.D.urls, ...fresh }; // the read-only feed names no urls: the page's stay
       if (query && !WINDOW && !RO) {
         try { history[push ? 'pushState' : 'replaceState'](null, '', location.pathname + '?' + query.toString()); } catch (e) { /* ignore */ }
       }
-      const list = $('[data-list-host]');
-      if (list && typeof C.D.list_html === 'string') list.innerHTML = C.D.list_html;
+      if (list && typeof C.D.list_html === 'string') { list.innerHTML = C.D.list_html; C.LISTED = true; }
       const bar = $('[data-by-bar]');
       if (bar && typeof C.D.by_html === 'string') {
         bar.innerHTML = C.D.by_html;
@@ -342,7 +345,7 @@
       }
       if (NOTICES && typeof C.D.notices_html === 'string') NOTICES.innerHTML = C.D.notices_html;
     }
-    if (C.SHIFT) C.endShiftPreview(); // its items may have changed: preview it again
+    if (C.SHIFT && !rowsOnly) C.endShiftPreview(); // its items may have changed: preview it again
     index();
     if (ok && !WINDOW && S.day !== 'tour' && !C.D.days.some((d) => d.date === S.day)) {
       // The shown day went (an outside day with nothing left on it): the selected match's day, else the first.
@@ -353,7 +356,8 @@
     if (ok) syncDaySelect();
     for (const k of [...S.sel]) if (!C.MATCH[k] && !(k.startsWith('event:') && C.EVENT[k.slice(6)])) S.sel.delete(k);
     C.renderAll();
-    root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: C.D } }));
+    root.dispatchEvent(new CustomEvent('rcj-calendar-reload', { detail: { data: C.D, ok } }));
+    C.loadList(view === 'list'); // switched to the list meanwhile, or its rows did not come
     return ok;
   }
 
@@ -405,7 +409,7 @@
   function applySlice() {
     root.classList.toggle('sliced', sliced());
     const b = $('[data-slice-btn]');
-    if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; }
+    if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; } // not translated
   }
   /* A calendar item sits in the column of a location it holds, or is a band across the columns
      of its scope; one with neither among the shown columns waits in the Calendar items lane. The
@@ -471,21 +475,26 @@
   }
 
   /* ---- scope text ---- */
+  const timeSpan = (a, b) => interpolate(gettext('%(start)s to %(end)s'), { start: hhmm(a), end: hhmm(b) }, true); // spoken: the aria-labels
+  const itemName = (name, cancelled) => (cancelled ? interpolate(gettext('%(name)s (cancelled)'), { name }, true) : name);
+  const teamName = (id) => (C.TEAM[id] ? C.TEAM[id].name : gettext('a team'));
   function scopeText(sc) {
-    if (sc.kind === 'competition') return 'Whole tournament';
+    if (sc.kind === 'competition') return gettext('Whole tournament');
     const parts = sc.disciplines.map((d) => (C.D.disciplines.find((x) => x.key === d) || { label: d }).label)
       .concat(sc.leagues.filter((i) => C.LG[i]).map((i) => C.LG[i].name))
-      .concat(sc.teams.length === 1 ? [(C.TEAM[sc.teams[0]] || { name: 'a team' }).name] : sc.teams.length ? [sc.teams.length + ' teams'] : []);
+      .concat(sc.teams.length === 1 ? [teamName(sc.teams[0])]
+        : sc.teams.length ? [interpolate(ngettext('%(n)s team', '%(n)s teams', sc.teams.length), { n: sc.teams.length }, true)] : []);
     return parts.join(' + ');
   }
   function badge(e, big) {
     const sc = e.scope;
     const parts = sc.disciplines.map((d) => d.toUpperCase()).concat(sc.leagues.filter((i) => C.LG[i]).map((i) => C.LG[i].abbrev));
-    if (sc.teams.length === 1) parts.push('TEAM'); else if (sc.teams.length) parts.push('GROUP ' + sc.teams.length);
-    return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : 'ALL');
+    if (sc.teams.length === 1) parts.push(gettext('TEAM'));
+    else if (sc.teams.length) parts.push(interpolate(gettext('GROUP %(n)s'), { n: sc.teams.length }, true));
+    return h('span', { class: 'cal2-sb k-' + sc.kind + (big ? ' lg' : ''), title: scopeText(sc) }, parts.length ? parts.join('+') : gettext('ALL'));
   }
   const hasLabel = (e, l) => e.scheduling === l;
-  const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try') ? ' tta' : '');
+  const labelClass = (e) => (hasLabel(e, 'avoid') ? ' avoid' : hasLabel(e, 'try') ? ' tta' : ''); // not translated
   function hexHs(hex) { // "#rrggbb" -> [hue, saturation %] for the --eh / --es variables
     const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
@@ -524,7 +533,7 @@
   function teamsText(it) {
     if (!it.scope) return it.home + (it.away ? ' - ' + it.away : '');
     const sc = it.scope;
-    if (sc.teams.length) return sc.teams.map((t) => (C.TEAM[t] || { name: 'a team' }).name).join(', ');
+    if (sc.teams.length) return sc.teams.map(teamName).join(', ');
     return sc.kind === 'competition' ? '' : scopeText(sc);
   }
   // The "!" next to the name of someone who does not meet what a role asks for (role_mark.js shows
@@ -539,7 +548,7 @@
       if (label) out.push(label + ': ');
       // The mark before the name: a narrow card cuts off the end of the line.
       p.names.forEach((n, i) => { out.push(i ? ', ' : '', roleMark((p.marks || {})[i]), n); });
-      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?'));
+      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?')); // not translated
     }
     return out.length ? out : null;
   }
@@ -563,9 +572,9 @@
   Object.assign(C, {
     root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, PXM_BASE, CSRF, PUB_WORDS, S, REVIEW, bulk, hhmm, clamp, h, index,
     realMatches, realEvents, fieldName, mkey, plusDays, realKey, hue, worst, chip, matchState, eventState, itemState,
-    selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, showLatest, ask, post, ARCHIVED, write, reload,
+    selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, showLatest, ask, post, ARCHIVED, submit, write, reload,
     pickOf, pickSet, syncDaySelect, winDays, shownDays, Y, SLICE, sliceKey, sliceTables, applySlice, inLane, columns,
-    laneLayout, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
+    laneLayout, timeSpan, itemName, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
     teamsText, roleMark, peopleTitle, cardBody,
   });
   window.RCJCalendarParts = C;

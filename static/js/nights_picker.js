@@ -1,17 +1,25 @@
 // The nights picker (people/_nights_picker.html). Says the ticked nights below the days as stays,
 // each from its first evening to its last morning, as core.people.accommodation.night_words
 // does; marks an unticked night between two ticked ones "no bed"; and, while a confirmed bed is
-// changed (data-final), marks each night "new" or "dropped". Without JS the ticks still work.
+// changed (data-final), marks each night "new" or "dropped". data-no-gap leaves out "no bed". Without JS the ticks still work.
 (function () {
   "use strict";
 
-  function count(n) {
-    return n + " night" + (n === 1 ? "" : "s");
+  // "3 nights: Thu 8 – Sat 10 and Sun 11 – Mon 12."
+  function sentence(n, stays) {
+    return interpolate(
+      ngettext("%(count)s night: %(stays)s.", "%(count)s nights: %(stays)s.", n),
+      { count: n, stays: stays },
+      true
+    );
   }
 
   function and(words) {
     if (words.length < 2) return words.join("");
-    return words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
+    return interpolate(gettext("%(list)s and %(last)s"), {
+      list: words.slice(0, -1).join(", "),
+      last: words[words.length - 1],
+    }, true);
   }
 
   function keys(picker, name) {
@@ -20,13 +28,14 @@
   }
 
   function setUp(picker) {
-    var days = picker.querySelectorAll(".nights-day");
     var bars = Array.prototype.slice.call(picker.querySelectorAll(".nights-bar"));
     var said = picker.querySelector(".nights-said");
     var lead = picker.getAttribute("data-lead");
     var asked = keys(picker, "data-asked") || [];
     var final = keys(picker, "data-final");
-    // Bar i is the night between days[i] and days[i + 1].
+    var noGap = picker.hasAttribute("data-no-gap");
+    // Each bar stands between the day its night starts on and the next morning. Two nights that
+    // follow each other share the day between them.
     var nights = bars.map(function (bar) {
       return bar.querySelector("input").value;
     });
@@ -35,12 +44,14 @@
       var stays = [];
       nights.forEach(function (night, i) {
         if (picked.indexOf(night) < 0) return;
+        var evening = bars[i].previousElementSibling;
+        var morning = bars[i].nextElementSibling;
         var last = stays[stays.length - 1];
-        if (last && last[1] === i) last[1] = i + 1;
-        else stays.push([i, i + 1]);
+        if (last && last[1] === evening) last[1] = morning;
+        else stays.push([evening, morning]);
       });
       return and(stays.map(function (stay) {
-        return days[stay[0]].getAttribute("data-short") + " – " + days[stay[1]].getAttribute("data-short");
+        return stay[0].getAttribute("data-short") + " – " + stay[1].getAttribute("data-short");
       }));
     }
 
@@ -54,20 +65,22 @@
         var on = bar.querySelector("input").checked;
         var kind = "";
         if (final && on !== (final.indexOf(nights[i]) >= 0)) kind = on ? "new" : "dropped";
-        else if (!on && i > first && i < last) kind = "gap";
+        else if (!noGap && !on && i > first && i < last) kind = "gap";
         bar.classList.toggle("new", kind === "new");
         bar.classList.toggle("dropped", kind === "dropped");
         bar.classList.toggle("gap", kind === "gap");
         bar.querySelector(".nights-mark").textContent =
-          kind === "gap" ? "no bed" : kind || bar.getAttribute("data-mark");
+          kind === "gap" ? gettext("no bed") : kind || bar.getAttribute("data-mark");
       });
       var text = ticked.length
-        ? (lead ? lead + " " : "") + count(ticked.length) + ": " + words(ticked) + "."
-        : "No night ticked.";
+        ? (lead ? lead + " " : "") + sentence(ticked.length, words(ticked))
+        : gettext("No night ticked.");
+      // Only the organizers' page passes data-lead, data-final and data-asked.
       if (final) {
-        text += " Confirmed now: " + (final.length ? count(final.length) + ": " + words(final) : "none") + ".";
+        var now = final.length ? sentence(final.length, words(final)) : "none.";
+        text += " Confirmed now: " + now; // not translated
       } else if (asked.length) {
-        text += " Asked for " + asked.length + ": " + words(asked) + ".";
+        text += " Asked for " + asked.length + ": " + words(asked) + "."; // not translated
       }
       said.textContent = text;
     }

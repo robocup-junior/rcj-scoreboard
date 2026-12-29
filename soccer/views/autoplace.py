@@ -293,11 +293,9 @@ class _AutoplaceReport:
 
 def pop_report(request, stage) -> _AutoplaceReport | None:
     """The report the last auto-place POST stashed for ``stage``, consumed on first read."""
-    payload = request.session.pop(f"{SESSION_KEY_PREFIX}{stage.pk}", None)
-    if not payload:
-        return None
-    known = _AutoplaceReport.__dataclass_fields__
-    return _AutoplaceReport(**{k: v for k, v in payload.items() if k in known})
+    from core.web.actions import pop_session_report
+
+    return pop_session_report(request.session, f"{SESSION_KEY_PREFIX}{stage.pk}", _AutoplaceReport)
 
 
 def _fields_page(tournament) -> str:
@@ -570,13 +568,14 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         try:
             with transaction.atomic():
                 # A stale confirm page must not run what the checks now refuse, plain or reset.
-                if refused := self._refuse(reset=reset):
+                plan, refused = self._refuse(reset=reset)
+                if refused is not None:
                     return refused
                 result = autoplace_stage(
                     self.stage,
                     mode=ACTION_RESET if reset else "fill",
                     actor=request.user,
-                    round_index=self.build_plan().selected_round,
+                    round_index=plan.selected_round,
                 )
                 lines = [
                     f"{p.match.code}: "
@@ -683,15 +682,15 @@ class StageAutoplaceView(StageActionView, SessionReportMixin):
         plan = self.build_plan()
         if reset:
             if plan.can_reset:
-                return None
-            return self.render_error(
+                return plan, None
+            return plan, self.render_error(
                 "Nothing was cleared: the schedule can only be re-run once every match "
                 "has a time and the checks below pass.",
                 plan=plan,
             )
         if plan.preconditions.passes:
-            return None
-        return self.render_error(
+            return plan, None
+        return plan, self.render_error(
             "Nothing was scheduled: a check below no longer passes.", plan=plan
         )
 

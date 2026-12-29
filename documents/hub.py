@@ -12,25 +12,16 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.functional import cached_property
 from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
 from core.ids import parse_pk
-from core.mixins import CapabilityRequiredMixin
 from core.models import League, tournament_tz
 from core.roles import Cap
 from core.scopes import leagues_for
 from core.sports import DOCUMENTS_LIST
-from core.web.picklists import league_filter_groups
-from core.web.saved_filters import (
-    ONCE_PARAM,
-    FilterSpec,
-    filter_bar_context,
-    leagues_cleaner,
-    resolve_filters,
-    sport_key,
-)
+from core.web.saved_filters import ONCE_PARAM
+from core.web.sport_tabs import SportTabMixin, resolve_league_filter
 from core.web.ui import tab_items
 from documents import todo
 from documents.deadlines import (
@@ -46,48 +37,22 @@ from documents.deadlines import (
     zone_regions,
     zone_tz,
 )
-from documents.models import Document, Reviewer, Submission
+from documents.models import Document, DocumentType, Reviewer, Submission
 from documents.nav import DOCUMENTS_TABS
 from documents.scoring import document_max_points
-from documents.types import templates_for_league, type_differences
+from documents.types import type_differences
 
 
-class DocumentsTabMixin(CapabilityRequiredMixin):
+class DocumentsTabMixin(SportTabMixin):
     """The capability and the tab bar every tab of the Documents area shares. ``?sport=`` keeps
     one sport's leagues and its sidebar entry."""
 
     required_caps = Cap.DOCS_CONFIGURE
+    tabs = DOCUMENTS_TABS
     active_tab = "items"
-
-    @cached_property
-    def sport(self) -> str:
-        sport = self.request.GET.get("sport", "")
-        return sport if sport in League.Type.values else ""
-
-    def leagues(self, *, all_sports=False) -> list:
-        """The leagues the caller configures documents in (of ``?sport=``, unless
-        ``all_sports``); looked up once per request."""
-        cache = self.__dict__.setdefault("_leagues", {})
-        if all_sports not in cache:
-            sport = None if all_sports else self.sport or None
-            cache[all_sports] = list(
-                leagues_for(self.request.user, self.tournament, Cap.DOCS_CONFIGURE, sport).order_by(
-                    "order", "name"
-                )
-            )
-        return cache[all_sports]
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["tabs"] = tab_items(
-            self.request,
-            DOCUMENTS_TABS,
-            self.active_tab,
-            keep=("sport",),
-            slug=self.tournament.slug,
-        )
-        ctx["tournament"] = self.tournament
-        ctx["sport"] = self.sport
         ctx["can_mail"] = self.staff.everything or any(
             Cap.MAIL_SEND in self.staff.caps(league) for league in self.leagues()
         )
@@ -110,17 +75,15 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         every_league = self.leagues()
-        spec = FilterSpec(
-            key=sport_key(DOCUMENTS_LIST, self.sport),
-            fields={
-                "league": leagues_cleaner(self.tournament, within=[lg.pk for lg in every_league])
-            },
-            multi=frozenset({"league"}),
-            carry=("sport",),
+        lf = resolve_league_filter(
+            self.request,
+            self.tournament,
+            list_key=DOCUMENTS_LIST,
+            leagues=every_league,
+            sport=self.sport,
         )
-        state = resolve_filters(self.request, self.tournament, spec)
-        picked = {league.pk for league in state.values.get("league", [])}
-        leagues = [lg for lg in every_league if not picked or lg.pk in picked]
+        leagues = lf.leagues
+        all_types = list(DocumentType.objects.filter(tournament=self.tournament))
         configs_by_league = {}
         with_type = Document.objects.select_related("type").prefetch_related(
             "review_blocks__questions"
@@ -192,7 +155,11 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                     ),
                     "type_choices": [
                         ("", "An empty document"),
-                        *((t.pk, f"From template: {t.name}") for t in templates_for_league(league)),
+                        *(
+                            (t.pk, f"From template: {t.name}")
+                            for t in all_types
+                            if t.audience in ("", league.league_type)
+                        ),
                     ],
                     "team_count": teams.get(league.pk, 0),
                     "mail": bool(on),
@@ -215,11 +182,7 @@ class DocumentsHubView(DocumentsTabMixin, TemplateView):
                 "zone_default": AOE_VALUE,
                 "requirements": Document.Requirement.choices,
                 "has_leagues": bool(leagues),
-                "league_groups": league_filter_groups(every_league),
-                "selected_leagues": sorted(picked),
-                **filter_bar_context(
-                    spec, state, shown=len(leagues), total=len(every_league), noun="league"
-                ),
+                **lf.context(),
             }
         )
         return ctx

@@ -14,6 +14,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.utils.http import content_disposition_header
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView, View
 from django_ratelimit.decorators import ratelimit
 
@@ -25,8 +26,8 @@ from rescue.maps import format as map_format
 from rescue.maps import line_zone, targets_pdf
 from rescue.maps import model as map_model
 from rescue.maps.elements import MAZE
+from rescue.maps.targets_pdf import targets_of
 from rescue.views.map_elements import public_builder_context, public_cards
-from rescue.views.map_targets import targets_of
 
 #: The largest document a POST here is read from, in characters (a 100 by 100 map is well under it).
 MAX_BODY = 1_000_000
@@ -85,7 +86,7 @@ class _DocumentPost(View):
         if (
             len(raw) > MAX_BODY
         ):  # the CSRF check has read the body: Django's own cap (2.5 MB) bounded it
-            return self.refuse("This map is too large.", 413)
+            return self.refuse(_("This map is too large."), 413)
         try:
             document = map_format.load_text(raw)
         except map_format.MapFormatError as error:
@@ -106,7 +107,7 @@ class _CheckedPost(_DocumentPost):
     @CHECK_LIMIT
     def post(self, request, *args, **kwargs):
         if getattr(request, "limited", False):
-            return self.refuse("Too many checks just now; try again in a minute.", 429)
+            return self.refuse(_("Too many checks just now; try again in a minute."), 429)
         return super().post(request, *args, **kwargs)
 
 
@@ -130,7 +131,8 @@ class CheckView(_CheckedPost):
 
 def _attachment(content: bytes, content_type: str, name: str) -> HttpResponse:
     response = HttpResponse(content, content_type=content_type)
-    response["Content-Disposition"] = content_disposition_header(as_attachment=True, filename=name)
+    disposition = content_disposition_header(as_attachment=True, filename=name)
+    response["Content-Disposition"] = disposition
     return response
 
 
@@ -140,7 +142,7 @@ class PngView(_DocumentPost):
     @RENDER_LIMIT
     def post(self, request, *args, **kwargs):
         if getattr(request, "limited", False):
-            return self.refuse("Too many pictures just now; try again in a minute.", 429)
+            return self.refuse(_("Too many pictures just now; try again in a minute."), 429)
         return super().post(request, *args, **kwargs)
 
     def answer(self, request, document):
@@ -148,11 +150,11 @@ class PngView(_DocumentPost):
         try:
             floor = int(request.POST.get("floor", 0))
         except ValueError:
-            return self.refuse("That is not a floor.", 400)
+            return self.refuse(_("That is not a floor."), 400)
         if not 0 <= floor < size["floors"]:
-            return self.refuse("This map has no such floor.", 400)
+            return self.refuse(_("This map has no such floor."), 400)
         if size["width"] * size["length"] > MAX_PICTURE_TILES:
-            return self.refuse("This map is too large for a picture.", 413)
+            return self.refuse(_("This map is too large for a picture."), 413)
         draw = render_maze_map_png if document["league"] == MAZE else render_line_map_png
         buffer = io.BytesIO()
         draw(document, floor=floor).save(buffer, format="PNG")
@@ -167,7 +169,7 @@ class TargetsPdfView(_DocumentPost):
     @RENDER_LIMIT
     def post(self, request, *args, **kwargs):
         if getattr(request, "limited", False):
-            return self.refuse("Too many pages just now; try again in a minute.", 429)
+            return self.refuse(_("Too many pages just now; try again in a minute."), 429)
         return super().post(request, *args, **kwargs)
 
     def answer(self, request, document):

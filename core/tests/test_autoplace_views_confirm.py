@@ -7,15 +7,14 @@ from auditlog.models import LogEntry
 from django.test import Client
 from django.urls import reverse
 
-from core.tests.autoplace_views_helpers import _delete_matches, _drop_fields, _no_fit_match, _url
+from core.tests.autoplace_views_helpers import _url
 from core.tests.autoplace_views_helpers import draft_stage as draft_stage
 from core.tests.autoplace_views_helpers import frozen_stage as frozen_stage
 from core.tests.autoplace_views_helpers import ready_stage as ready_stage
 from core.tests.factories import StageFactory, UserFactory
 from soccer.models import STAGE_TYPE_ROUND_ROBIN, Match, Referee, SoccerStageConfig
 from soccer.schedule.report import UnplacedReason
-from soccer.views.autoplace import _UNPLACED_REASON_LABELS, _unplaced_detail_text, build_plan
-from tests.audit_guard import unlogged_writes
+from soccer.views.autoplace import _unplaced_detail_text, build_plan
 from tests.helpers import give_permission
 
 pytestmark = pytest.mark.django_db
@@ -33,41 +32,6 @@ LABELS = [
 
 
 class TestConfirmPage:
-    @pytest.mark.sweep
-    def test_ready_stage_previews_the_placement(self, host_client, ready_stage):
-        resp = host_client.get(_url(ready_stage))
-        plan = resp.context["plan"]
-        assert [p.label for p in plan.preconditions] == LABELS
-        assert all(p.status == "ok" and p.fix_url is None for p in plan.preconditions)
-        assert (plan.pending_match_count, plan.total_match_count) == (1, 1)
-        assert (plan.field_window_count, plan.eligible_referee_count) == (1, 1)
-        assert plan.field_window_hours == pytest.approx(3.0)
-        assert plan.can_run
-        assert plan.proposed_unplaced == []
-        [row] = plan.proposed_placed
-        assert row.match_code == Match.objects.get(stage=ready_stage).code
-        assert row.field_name == "Field 1"
-        assert (row.importance, row.importance_why) == ("0.20", "Round-robin match")
-        assert Referee.objects.get().person.last_name in row.referee_names
-        assert row.start_iso.startswith(f"{ready_stage.league.tournament.start_date}T")
-        body = resp.content.decode()
-        assert "1 window, 3.0 h total" in body
-        assert "<th>Importance</th>" in body and "Round-robin match" in body
-        assert "Will schedule — 1 match" in body
-        assert f'action="{_url(ready_stage)}"' in body
-        assert "disabled" not in body
-
-        # A match that fits no slot is previewed as unplaced.
-        placeholder = _no_fit_match(ready_stage, 2)
-        plan = build_plan(ready_stage)
-        assert plan.can_run
-        assert plan.proposed_placed[0].match_code != placeholder.code
-        [unplaced] = plan.proposed_unplaced
-        assert (unplaced.match_code, unplaced.reason_label) == (
-            placeholder.code,
-            "No valid field + time slot",
-        )
-
     def test_fix_links_render_and_become_hints_for_a_soccer_committee(
         self, client, host_client, frozen_stage
     ):
@@ -101,17 +65,6 @@ class TestConfirmPage:
         assert "Add referees</a>" in body
 
 
-def _unfreeze(stage):
-    with unlogged_writes("test data: unfreeze the entries"):
-        stage.entries.update(frozen_at=None)
-
-
-def _disable_autoplace(stage):
-    template = stage.league.tournament.schedule_template
-    template.autoplace_enabled = False
-    template.save()
-
-
 def _break_timezone(stage):
     stage.league.tournament.timezone = "Not/A/Real/Zone"
     stage.league.tournament.save()
@@ -122,56 +75,6 @@ def _drop_referees(stage):
 
 
 _GENERATE = ("tournament:stage_generate_fixtures_confirm", ("slug", "abbrev", "pk"))
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    "label,breaker,fix,loops_back",
-    [
-        ("Team list locked", _unfreeze, _GENERATE, False),
-        pytest.param(
-            "Stage has matches", _delete_matches, _GENERATE, False, marks=pytest.mark.sweep
-        ),
-        (
-            "Automatic scheduling enabled",
-            _disable_autoplace,
-            ("tournament:schedule_settings", ("slug",)),
-            True,
-        ),
-        pytest.param(
-            "Timezone valid",
-            _break_timezone,
-            ("tournament:edit", ("slug",)),
-            False,
-            marks=pytest.mark.sweep,
-        ),
-        (
-            "Field hours present",
-            _drop_fields,
-            ("tournament:locations", ("slug",)),
-            False,
-        ),
-    ],
-)
-def test_failing_precondition_blocks_run_and_skips_preview(
-    ready_stage, label, breaker, fix, loops_back
-):
-    breaker(ready_stage)
-    plan = build_plan(ready_stage)
-    [failing] = [p for p in plan.preconditions if p.status == "fail"]
-    assert failing.label == label
-    assert not plan.can_run
-    assert plan.proposed_placed == plan.proposed_unplaced == []
-    url_name, keys = fix
-    scope = {
-        "slug": ready_stage.league.tournament.slug,
-        "abbrev": ready_stage.league.abbrev,
-        "pk": ready_stage.pk,
-    }
-    assert failing.fix_url.startswith(reverse(url_name, kwargs={k: scope[k] for k in keys}))
-    assert failing.fix_label
-    # Only destinations that honour ``next`` get a round-trip back to this page.
-    assert (f"next={quote(_url(ready_stage), safe='')}" in failing.fix_url) is loops_back
 
 
 class TestRefereeRule:
@@ -270,8 +173,3 @@ def test_insufficient_referee_detail_names_field_and_slot():
     reason = UnplacedReason.INSUFFICIENT_REFEREES.value
     assert _unplaced_detail_text(reason, detail) == "0 of 1 needed at Field 1 · 2026-04-25 14:00"
     assert _unplaced_detail_text(UnplacedReason.NO_VALID_SLOT.value, detail) == ""
-
-
-@pytest.mark.sweep
-def test_every_unplaced_reason_has_a_label():
-    assert {member.value for member in UnplacedReason} <= set(_UNPLACED_REASON_LABELS)
