@@ -12,7 +12,7 @@ import datetime
 
 from core.calendar.feed import FeedContext, minutes, register
 from core.models import Field
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
 from core.team_events.categories import categories_of
 from core.team_events.display import calendar_events, published_view
@@ -102,6 +102,11 @@ class TeamEventsFeed:
                 "teameventreferee_set__referee__person",
             )
         )
+        if ctx.without:
+            rows = [e for e in rows if e.pk not in ctx.without or not e.is_draft]
+            for event in rows:
+                if event.pk in ctx.without:  # not saved: the calendar as it will be
+                    event.status = TeamEvent.Status.CANCELLED
         if not can_see_drafts(staff, editable=mine):
             # Viewers see published events only: no name, place, time or count of a draft.
             rows = published_view([event for event in rows if not event.is_draft])
@@ -112,7 +117,9 @@ class TeamEventsFeed:
         members = audiences([e for e in rows if not e.is_venue])
         # A cancelled item stays on the calendar but blocks nothing and clashes with nothing.
         conflicts = conflict_count(
-            tournament, [e for e in rows if e.status != TeamEvent.Status.CANCELLED]
+            tournament,
+            [e for e in rows if e.status != TeamEvent.Status.CANCELLED],
+            without=ctx.without,
         )
         locked = tournament.is_archived
         seated = _seated(tournament, rows) if ctx.people_ok else {}

@@ -1,4 +1,4 @@
-{% load static %}{% comment %} The body of the dashboard's "Approved volunteers" card: every approved volunteer of the tournament with
+{% load static role_marks %}{% comment %} The body of the dashboard's "Approved volunteers" card: every approved volunteer of the tournament with
    tick boxes for only the roles the viewer holds. Context: peer_rows, peer_columns (core.people.peers); the card
    (_dashboard_approvals.html) is only drawn when the viewer holds a role to give. {% endcomment %}
 <section aria-labelledby="approved-title" data-approved-volunteers>
@@ -14,7 +14,7 @@
       <tbody>
         {% for row in peer_rows %}
           <tr data-approved-row data-search="{{ row.name|lower }} {{ row.user.email|lower }}">
-            <th scope="row" class="text-start fw-normal">{{ row.name }}{% if row.name != row.user.email %} <span class="muted small">{{ row.user.email }}</span>{% endif %}</th>
+            <th scope="row" class="text-start fw-normal">{{ row.name }}{% role_mark row.user %}{% if row.name != row.user.email %} <span class="muted small">{{ row.user.email }}</span>{% endif %}</th>
             {% for cell in row.cells %}
               <td>
                 <input class="form-check-input" type="checkbox" form="approved-{{ row.user.pk }}" name="roles" value="{{ cell.role.key }}" id="approved-{{ row.user.pk }}-{{ cell.role.key }}" data-person="{{ row.name }}" data-role-label="{{ cell.role.label }}"{% if cell.checked %} checked title="Granted by {% if cell.granted_by %}{{ cell.granted_by.email }}{% else %}unknown{% endif %}{% if cell.locked %}. Only they can take it back{% endif %}"{% endif %}{% if cell.locked %} disabled{% endif %}>

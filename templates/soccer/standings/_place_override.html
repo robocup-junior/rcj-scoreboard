@@ -1,11 +1,12 @@
 {% comment %}Organizer override of a shown place: the "overridden" mark and, for hosts, the in-page form. Expects row (overridden, computed_place, override_reason, team, place), and optionally can_override, override_url and csrf_token.{% endcomment %}
+{% load i18n %}
 {% if row.overridden %}
-  <span class="pill warn" data-overridden title="An organizer set this place by hand{% if row.override_reason %}. Reason: {{ row.override_reason }}{% endif %}">overridden</span>
-  {% if row.computed_place %}<span class="muted small" data-computed-place>computed {{ row.computed_place }}</span>{% endif %}
+  <span class="pill warn" data-overridden title="{% translate "An organizer set this place by hand" %}{% if row.override_reason %}. {% blocktranslate trimmed with reason=row.override_reason %}Reason: {{ reason }}{% endblocktranslate %}{% endif %}">{% translate "overridden" %}</span>
+  {% if row.computed_place %}<span class="muted small" data-computed-place>{% blocktranslate trimmed with place=row.computed_place %}computed {{ place }}{% endblocktranslate %}</span>{% endif %}
   {% if row.override_reason %}<span class="muted small" data-override-reason>· {{ row.override_reason }}</span>{% endif %}
 {% endif %}
 {% if can_override and override_url %}
-  <details class="d-inline-block place-override">
+  <details class="d-inline-block place-override" translate="no">
     <summary class="small">{% if row.overridden %}Change place{% else %}Override place{% endif %}</summary>
     <form method="post" action="{{ override_url }}" class="d-flex flex-wrap gap-1 align-items-center">
       <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">

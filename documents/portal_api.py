@@ -8,9 +8,12 @@ import json
 
 from django.http import Http404, JsonResponse
 from django.urls import reverse
+from django.utils.translation import gettext
 from django.views.generic import View
 
 from core.archive import locks_tournament
+from core.mixins import TournamentScopedMixin
+from core.models import tournament_tz
 from core.roles import Cap
 from documents.file_serving import serve_file
 from documents.forms import AnswerImageUploadForm
@@ -44,7 +47,7 @@ class _DraftEndpoint(TeamPortalMixin, View):
         switched off still does."""
         config = items_for_team(self.team, on=True).filter(pk=self.kwargs["pk"]).first()
         if config is None:
-            return _error("This document is not available.", 404)
+            return _error(gettext("This document is not available."), 404)
         Submission.objects.get_or_create(team=self.team, document=config)
         submission = (
             Submission.objects.select_for_update()
@@ -55,9 +58,9 @@ class _DraftEndpoint(TeamPortalMixin, View):
         if not (self.staff_can(Cap.DOCS_CONFIGURE) or open_for_team):
             if submission.enabled:
                 return _error(
-                    "The deadline has passed. This document can no longer be changed.", 409
+                    gettext("The deadline has passed. This document can no longer be changed."), 409
                 )
-            return _error("This document is not open for your team.", 409)
+            return _error(gettext("This document is not open for your team."), 409)
         self.submission = submission
         return None
 
@@ -75,7 +78,7 @@ class _DraftEndpoint(TeamPortalMixin, View):
 
 class AnswerView(_DraftEndpoint):
     """POST ``{"question_id", "value", "base_revision"}``: save one question of the draft. 200
-    ``{"saved_at", "revision", "conflict", "current"}``; ``conflict`` is true when someone else
+    ``{"saved_at", "saved_time", "revision", "conflict", "current"}``; ``conflict`` is true when someone else
     saved that question since ``base_revision`` (this save still stands and ``current`` is the
     answer it replaced)."""
 
@@ -86,7 +89,7 @@ class AnswerView(_DraftEndpoint):
         data = self.json_body(request)
         question_id = data.get("question_id") if data else None
         if not isinstance(question_id, str) or "value" not in data:
-            return _error("Send the question_id and its value.")
+            return _error("Send the question_id and its value.")  # not translated
         base = data.get("base_revision")
         try:
             result = save_answer(
@@ -100,6 +103,8 @@ class AnswerView(_DraftEndpoint):
         return JsonResponse(
             {
                 "saved_at": result.saved_at.isoformat(),
+                # As the page shows it: the tournament's clock, with its zone.
+                "saved_time": f"{result.saved_at.astimezone(tournament_tz(self.tournament)):%H:%M %Z}",
                 "revision": result.revision,
                 "conflict": result.conflict,
                 "current": result.current,
@@ -119,7 +124,7 @@ class AnswerFileView(_DraftEndpoint):
         question_id = request.GET.get("question_id")
         file_id = request.GET.get("file", "")
         if not question_id or not file_id.isdecimal():
-            return _error("Name the question_id and the file.")
+            return _error("Name the question_id and the file.")  # not translated
         if not items_for_team(self.team, on=True).filter(pk=self.kwargs["pk"]).exists():
             raise Http404
         stored = SubmissionFile.objects.filter(
@@ -134,7 +139,7 @@ class AnswerFileView(_DraftEndpoint):
         try:
             file = stored.file.open("rb")
         except FileNotFoundError as exc:
-            raise Http404("The file is missing from storage.") from exc
+            raise Http404("The file is missing from storage.") from exc  # not translated
         return serve_file(request, file, stored.file.name, stored.original_name)
 
     @locks_tournament
@@ -144,7 +149,7 @@ class AnswerFileView(_DraftEndpoint):
         question_id = request.POST.get("question_id")
         upload = request.FILES.get("file")
         if not question_id or upload is None:
-            return _error("Send the question_id and a file.")
+            return _error("Send the question_id and a file.")  # not translated
         try:
             stored, revision = upload_answer_file(self.submission, question_id, upload)
         except AnswerRejected as exc:
@@ -163,8 +168,12 @@ class AnswerFileRemoveView(_DraftEndpoint):
         data = self.json_body(request)
         question_id = data.get("question_id") if data else None
         file_id = data.get("file_id") if data else None
-        if not isinstance(question_id, str) or not isinstance(file_id, int):
-            return _error("Send the question_id and the file_id.")
+        if (
+            not isinstance(question_id, str)
+            or isinstance(file_id, bool)
+            or not isinstance(file_id, int)
+        ):
+            return _error("Send the question_id and the file_id.")  # not translated
         try:
             revision = remove_answer_file(self.submission, question_id, file_id)
         except AnswerRejected as exc:
@@ -185,7 +194,7 @@ class SubmitView(_DraftEndpoint):
             return refusal
         data = self.json_body(request)
         if data is None:
-            return _error("Send a JSON object.")
+            return _error("Send a JSON object.")  # not translated
         share = data.get("share")
         if data.get("check") is True:
             return JsonResponse({"missing": required_missing(self.submission)})
@@ -220,7 +229,7 @@ class ShareView(_DraftEndpoint):
         data = self.json_body(request)
         public = data.get("public") if data is not None else None
         if not isinstance(public, bool):
-            return _error('Send {"public": true or false}.')
+            return _error('Send {"public": true or false}.')  # not translated
         if self.submission.public != public:
             self.submission.public = public
             self.submission.save(update_fields=["public"])
@@ -245,7 +254,7 @@ class AnswerImageUploadView(_DraftEndpoint):
             if question.get("type") == "input"
         }
         if question_id not in valid_qids:
-            return _error("Unknown question.")
+            return _error(gettext("Unknown question."))
         form = AnswerImageUploadForm(request.POST, request.FILES)
         if not form.is_valid():
             return _error(" ".join(form.errors.get("file", [])))
@@ -257,3 +266,23 @@ class AnswerImageUploadView(_DraftEndpoint):
             kwargs={"slug": self.tournament.slug, "key": image.access_key},
         )
         return JsonResponse({"url": url})
+
+
+class AnswerImageView(TournamentScopedMixin, View):
+    """Serve one inline answer image by its unguessable ``access_key``."""
+
+    def get(self, request, *args, **kwargs):
+        from django.http import FileResponse, Http404
+        from django.shortcuts import get_object_or_404
+
+        image = get_object_or_404(
+            SubmissionImage,
+            access_key=kwargs["key"],
+            submission__team__league__tournament=self.tournament,
+        )
+        try:
+            response = FileResponse(image.file.open("rb"))
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
+        except FileNotFoundError as exc:
+            raise Http404("Answer image is missing from storage.") from exc  # not translated

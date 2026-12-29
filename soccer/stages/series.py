@@ -45,7 +45,7 @@ from core.activity.audit import created_changes, log_bulk
 from core.models import Stage, StageEntry
 from core.setup import wizard
 from soccer.fixtures import generate_fixtures
-from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.single_elim import is_planned_row, plan_single_elim
 from soccer.models import (
     MAX_RR_LEGS,
@@ -594,14 +594,7 @@ def _enter_and_generate(league, first: Stage, row: Row, result: Result, actor) -
             "calendar of the first stage to generate them."
         )
         return
-    if row.kind == KNOCKOUT:
-        # A knockout as the first stage takes every team; its bracket is generated from
-        # the Fixtures page once the teams are seeded.
-        pairs = [(t, None) for t in teams]
-    elif row.kind == GROUPS:
-        pairs = snake_groups(teams, row.groups)
-    else:
-        pairs = [(t, None) for t in teams]
+    pairs = snake_groups(teams, row.groups) if row.kind == GROUPS else [(t, None) for t in teams]
     entries = StageEntry.objects.bulk_create(
         StageEntry(stage=first, team=team, group=group, seed=i)
         for i, (team, group) in enumerate(pairs, start=1)

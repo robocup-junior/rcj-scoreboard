@@ -15,7 +15,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.models import StageRound
-from soccer.fixtures.errors import FixtureGenerationError
+from soccer.fixtures.common import FixtureGenerationError
 from soccer.models import Match, MatchReferee
 from soccer.models.match import match_code
 from soccer.referees.assignments import unassign_conflicted_referees
@@ -71,7 +71,7 @@ def describe_planned(match, tz) -> str:
     """Time, table and referee count of a planned row, for the preview and the flash."""
     bits = []
     if match.scheduled_start is not None:
-        bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M"))
+        bits.append(timezone.localtime(match.scheduled_start, tz).strftime("%a %H:%M %Z"))
     if match.field_id:
         bits.append(match.field.name)
     if referees := MatchReferee.objects.filter(match=match).count():
@@ -332,9 +332,6 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
                         (m.away_placeholder, m.away_seat),
                     )
                 )
-            match.home_team, match.away_team = home, away
-            match.home_placeholder = m.home_placeholder
-            match.away_placeholder = m.away_placeholder
             if now_as != planned_as:
                 result.changed.append(
                     f"{m.label} is now {_pairing_text(match, now_as)} "

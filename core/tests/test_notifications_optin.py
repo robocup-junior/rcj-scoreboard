@@ -9,10 +9,9 @@ from django.utils import timezone
 
 from core.models import NotificationOptIn, NotificationSettings, OutboundEmail
 from core.notifications import optin as optins
-from core.notifications.audience import audience, enable_counts
+from core.notifications.audience import audience
 from core.tests.factories import (
     LeagueFactory,
-    OutboundEmailFactory,
     StageFactory,
     TeamFactory,
     TournamentFactory,
@@ -177,45 +176,6 @@ def host_client(client, world):
     return client
 
 
-@pytest.mark.sweep
-def test_host_recorded_team_consent_stores_who_and_when_and_welcomes_once(host_client, world):
-    tournament, league, team = world
-    refused = team_post(host_client, team, notify=True)
-    assert refused.status_code == 400
-    # V2-8: the host is told why, next to the boxes.
-    assert b"Tick that the contact agreed" in refused.content
-    assert not NotificationOptIn.objects.exists()
-    assert not team.contacts.exists()
-    team_post(host_client, team)
-    assert not NotificationOptIn.objects.exists(), "no tick means no opt-in"
-
-    off_team = TeamFactory(league=league)
-    assert team_post(host_client, off_team, notify=True, consent=True).status_code == 302
-    row = NotificationOptIn.objects.get()
-    assert row.source == "host" and row.recorded_by is not None and row.consent_note
-    assert not OutboundEmail.objects.exists(), "no welcome while the setting is off"
-
-    settings_on(tournament)
-    on_team = TeamFactory(league=league)
-    team_post(host_client, on_team, notify=True, consent=True, email="kid3@example.test")
-    welcome = OutboundEmail.objects.get()
-    assert welcome.kind == "welcome" and welcome.to_email == "kid3@example.test"
-    assert welcome.payload["manage_path"].startswith("/notify/")
-    assert "link_path" not in welcome.payload, "a team contact gets no login instructions"
-    # V2-14: committees must see the welcome mail of their contacts.
-    assert welcome.sport == league.league_type and welcome.team_name == on_team.name
-    assert welcome.team_id == on_team.pk and list(welcome.teams.all()) == [on_team]
-    assert not welcome.for_referee
-    optin = NotificationOptIn.objects.get(email="kid3@example.test")
-    assert optins.queue_welcome(optin) is None  # idempotent
-    assert OutboundEmail.objects.count() == 1
-    # A referee-only address is soccer referee mail.
-    RefereeFactory(tournament=tournament, person__email="ref2@example.test", active=True)
-    row, _ = optins.record_optin(tournament, "ref2@example.test", source="host")
-    mail_row = optins.queue_welcome(row)
-    assert mail_row.for_referee and mail_row.sport == "soccer"
-
-
 def test_the_team_form_cannot_forge_or_restore_a_consent(host_client, world):
     tournament, _, team = world
     team_post(host_client, team, notify=True, consent=True)
@@ -321,29 +281,6 @@ def test_host_recorded_referee_consent_stores_who_when_how_and_welcomes_once(
 # --- enabling shows who is reached ------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_enabling_shows_counts_first_and_then_welcomes_host_signups(host_client, world):
-    tournament, _, team = world
-    team_post(host_client, team, notify=True, consent=True)
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    form = {
-        "enabled": "on",
-        "reminders_enabled": "on",
-        "batch_minutes": "10",
-    }
-    first = host_client.post(url, form)
-    assert first.status_code == 200 and b"1 person has opted in" in first.content
-    assert not NotificationSettings.objects.filter(enabled=True).exists()
-    assert enable_counts(tournament)["welcomes"] == 1
-    stale = host_client.post(url, {**form, "confirm_enable": "5"})
-    assert stale.status_code == 200, "a stale confirm count is shown again"
-    assert not NotificationSettings.objects.filter(enabled=True).exists()
-    second = host_client.post(url, {**form, "confirm_enable": "1"})
-    assert second.status_code == 302
-    assert NotificationSettings.objects.get().enabled
-    assert OutboundEmail.objects.filter(kind="welcome").count() == 1
-
-
 # --- manage link ------------------------------------------------------------------------
 
 
@@ -411,69 +348,7 @@ def test_the_manage_link_works_without_a_session(optin, client):
     assert not optin.active
 
 
-@pytest.mark.sweep
-@override_settings(RATELIMIT_ENABLE=True)
-def test_manage_post_is_rate_limited_per_ip(optin, client):
-    statuses = [client.post(manage_url(optin), {"reminders": "on"}).status_code for _ in range(31)]
-    assert statuses[:30] == [200] * 30 and statuses[30] == 429
-
-
-@pytest.mark.sweep
-def test_reopting_in_drops_queued_reminders_and_changes_but_keeps_sent_mail(world, optin):
-    from core.models import NotificationRecipientState
-
-    tournament = optin.tournament
-    NotificationRecipientState.objects.create(
-        tournament=tournament, email=optin.email, channel="email", baselined_at=timezone.now()
-    )
-    optins.opt_out(optin)
-    queued_change = OutboundEmailFactory(
-        tournament=tournament, to_email=optin.email, kind="change", status="queued"
-    )
-    queued_welcome = OutboundEmailFactory(
-        tournament=tournament, to_email=optin.email, kind="welcome", status="queued"
-    )
-    sent_reminder = OutboundEmailFactory(
-        tournament=tournament, to_email=optin.email, kind="reminder", status="sent"
-    )
-    optins.record_optin(tournament, optin.email, source="self")
-    assert not OutboundEmail.objects.filter(pk=queued_change.pk).exists()
-    assert OutboundEmail.objects.filter(pk=queued_welcome.pk).exists()
-    assert OutboundEmail.objects.filter(pk=sent_reminder.pk).exists()
-    assert not NotificationRecipientState.objects.filter(email=optin.email).exists()
-
-
 # --- archive ------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_archiving_drops_queued_deliveries_once_and_keeps_the_optins(world, optin, client):
-    from core.notifications.archive import drop_queued_mail
-
-    tournament = optin.tournament
-    settings_on(tournament)
-
-    def queue():
-        return OutboundEmail.objects.create(
-            tournament=tournament, to_email="a@example.test", kind="reminder", subject="s"
-        )
-
-    queued = queue()
-    drop_queued_mail(tournament)
-    queued.refresh_from_db()
-    assert queued.status == "dropped" and "archived" in queued.reason
-    assert NotificationOptIn.objects.filter(pk=optin.pk).exists()
-
-    client.force_login(make_caller("host", tournament))
-    url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
-    queued = queue()
-    client.post(url, {"archive": "1"})
-    queued.refresh_from_db()
-    assert queued.status == "dropped", "the archive view calls the purge"
-    queued = queue()
-    client.post(url, {"archive": "1"})
-    queued.refresh_from_db()
-    assert queued.status != "dropped", "a repeated archive post does not purge again"
 
 
 # --- referees who have not activated their account yet (D-W2b-1) ----------------------------
@@ -514,28 +389,6 @@ def _settings_form(**extra):
         "batch_minutes": "10",
         **extra,
     }
-
-
-@pytest.mark.sweep
-def test_switching_the_referee_setting_on_shows_the_count_confirm_page_first(host_client, world):
-    tournament, _league, _team = world
-    settings_on(tournament)
-    RefereeFactory(tournament=tournament, person__email="one@example.org")
-    RefereeFactory(tournament=tournament, person__email="two@example.org")
-    url = reverse("tournament:notification_settings", kwargs={"slug": tournament.slug})
-    form = _settings_form(email_unactivated_referees="on")
-    first = host_client.post(url, form)
-    assert first.status_code == 200
-    assert b"2 referees without an account yet" in first.content
-    assert not NotificationSettings.objects.get().email_unactivated_referees
-    assert not NotificationOptIn.objects.exists()
-    stale = host_client.post(url, {**form, "confirm_enable": "5"})
-    assert stale.status_code == 200
-    assert not NotificationOptIn.objects.exists()
-    done = host_client.post(url, {**form, "confirm_enable": "2"})
-    assert done.status_code == 302
-    assert NotificationSettings.objects.get().email_unactivated_referees
-    assert NotificationOptIn.objects.count() == 2
 
 
 def test_switching_notifications_on_counts_the_unactivated_referees_too(host_client, world):

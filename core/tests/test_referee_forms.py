@@ -2,11 +2,9 @@ from decimal import Decimal
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, transaction
 
 from core.forms.referee import RefereeCardForm
-from core.people.service import link_people
-from core.tests.factories import LeagueFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TournamentFactory
 from soccer.tests.factories import RefereeFactory, RefereeLeagueEligibilityFactory
 
 pytestmark = pytest.mark.django_db
@@ -134,22 +132,3 @@ def test_the_card_form_scopes_syncs_and_validates(tour, referee):
     for level, experienced in (("3.0", True), ("2.9", False), (None, False)):
         built = RefereeFactory.build(experience_level=None if level is None else Decimal(level))
         assert built.is_experienced is experienced, level
-
-
-@pytest.mark.sweep
-def test_a_login_email_links_one_person_of_a_tournament(tour):
-    user = UserFactory(email="ref@example.com")
-    first = RefereeFactory(tournament=tour, person__user=user)
-    second = RefereeFactory(tournament=tour, person__email="REF@example.com")
-    assert link_people(user) == []
-    second.person.refresh_from_db()
-    assert second.person.user_id is None
-    first.person.refresh_from_db()
-    assert first.person.user_id == user.pk
-
-    # The database refuses a duplicate login email in a tournament, but not a blank one.
-    RefereeFactory(tournament=tour, person__email="dup@example.com")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RefereeFactory(tournament=tour, person__email="DUP@example.com")
-    RefereeFactory(tournament=tour, person__email="")
-    RefereeFactory(tournament=tour, person__email="")

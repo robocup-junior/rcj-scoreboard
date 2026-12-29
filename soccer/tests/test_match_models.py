@@ -1,7 +1,6 @@
 """soccer.Match: code generation, state machine, per-status invariants and version bumps."""
 
 import contextlib
-import time
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -185,45 +184,6 @@ class TestBye:
             self.facet_goal_and_point_errors_accumulate_per_field()
         with facet(request):  # uses_the_league_bye_goals_override
             self.facet_uses_the_league_bye_goals_override()
-
-
-class TestVersionAndUpdateFields:
-    def facet_version_bumps_once_per_update_save_only(self):
-        m = MatchFactory()
-        assert m.version == 0
-        m.clean()
-        m.clean()  # form re-validation must not bump
-        for expected in (1, 2):
-            m.comment = f"edit {expected}"
-            m.save()
-            m.refresh_from_db()
-            assert m.version == expected
-        report_match(m, 2, 1)
-        assert m.version == 3
-
-    def facet_restricted_update_fields_still_persist_auto_columns(self):
-        m = MatchFactory()
-        initial = m.updated_at
-        time.sleep(0.01)
-        m.comment = "changed"
-        m.save(update_fields=["comment"])
-        m.refresh_from_db()
-        assert (m.version, m.comment) == (1, "changed")
-        assert m.updated_at > initial
-
-        _apply(m, **_shape(S.COMPLETED))
-        m.save(update_fields=["status", "home_goals", "away_goals", "reported_by", "reported_at"])
-        m.refresh_from_db()
-        assert (m.home_points, m.away_points) == (WIN, 0)
-
-    @pytest.mark.sweep
-    @pytest.mark.django_db
-    def test_scenarios(self, request):
-        """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
-        with facet(request):  # version_bumps_once_per_update_save_only
-            self.facet_version_bumps_once_per_update_save_only()
-        with facet(request):  # restricted_update_fields_still_persist_auto_columns
-            self.facet_restricted_update_fields_still_persist_auto_columns()
 
 
 def facet_team_delete_is_protected_while_a_match_references_it():

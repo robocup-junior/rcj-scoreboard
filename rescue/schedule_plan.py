@@ -1,19 +1,18 @@
 """The Runs page's schedule preview: proposed runs (from the generator or a CSV), checked on the
 calendar before anything is saved.
 
-``check`` writes the proposed runs and their judge seats inside a savepoint, runs the calendar's
-own run move check (``rescue.calendar_moves.evaluate_run_move``) on each, so they clash with each
-other as well as with what is on the calendar, and rolls back, as the interview planner does with
-calendar items (``interviews.schedule``). The page draws them dashed on the small calendar
-(``static/js/plan_preview.js``) and posts them back, perhaps moved: ``parse`` reads them, ``check``
-answers a drag, ``save`` writes them for good (refusing the rows the check refuses).
+``check`` runs the calendar's own run move check (``rescue.calendar_moves.evaluate_run_moves``) on
+the proposed runs, so they clash with each other as well as with what is on the calendar. It only
+reads, as the interview planner does with calendar items (``interviews.schedule``). The page draws
+them dashed on the small calendar (``static/js/plan_preview.js``) and posts them back, perhaps
+moved: ``parse`` reads them, ``check`` answers a drag, ``save`` writes them for good (refusing the
+rows the check refuses).
 """
 
 from __future__ import annotations
 
 import datetime
 import json
-import re
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
@@ -23,8 +22,14 @@ from django.db import transaction
 from core.activity.audit import created_changes, import_context, log_bulk
 from core.calendar.component import plan_item
 from core.models import Field, Team, User, tournament_tz
-from core.people import service as people
-from rescue.calendar_moves import AVOID_PERIOD, LOCATION, RunVerdict, evaluate_run_move
+from core.people import seats as people
+from rescue.calendar_moves import (
+    AVOID_PERIOD,
+    LOCATION,
+    RunMove,
+    RunVerdict,
+    evaluate_run_moves,
+)
 from rescue.models import MAP_STAGE_TYPES, RescueMap, RescueRound, RescueRun, RunPerson
 from rescue.rules.service import time_limit, time_limits
 
@@ -65,7 +70,11 @@ class Planned:
 
     @property
     def end(self) -> datetime.datetime:
-        return self.start + RescueRun(round=self.round).length_with(self.limit)
+        """In UTC, as a saved run's: plain ``+`` on local time counts the hour a clock change
+        skips."""
+        return self.start.astimezone(datetime.UTC) + RescueRun(round=self.round).length_with(
+            self.limit
+        )
 
     @property
     def label(self) -> str:
@@ -206,41 +215,35 @@ def _create(stage, planned: list[Planned], actor=None) -> list[RescueRun]:
     return runs
 
 
-_RUN_REF = re.compile(r"\brun (\d+) · \S+(?: \([^)]*\))?")
-
-
-def _mark(planned: list[Planned], runs: list[RescueRun]) -> None:
-    """Each proposed run's check, with every other one on the calendar too. The check names a
-    run by its number; a proposed run has none worth showing, so it is named by its label."""
-    labels = {run.number: p.label for run, p in zip(runs, planned, strict=True)}
-
-    def named(text):
-        return _RUN_REF.sub(lambda m: labels.get(int(m[1]), m[0]), text)
-
-    for run, p in zip(runs, planned, strict=True):
-        verdict = evaluate_run_move(run, run.start_time, run.field, resized=True)
-        verdict.refused = [named(t) for t in verdict.refused]
-        verdict.soft = list(dict.fromkeys(named(t) for t in verdict.soft))
-        p.verdict = verdict
-
-
 def check(stage, planned: list[Planned]) -> None:
-    """Run the calendar's check on every proposed run; writes nothing."""
-    with transaction.atomic():
-        _mark(planned, _create(stage, planned))
-        transaction.set_rollback(True)
+    """Run the calendar's check on every proposed run, with every other one on the calendar too;
+    only reads. A proposed run has no number yet, so the check names it by its label."""
+    moves = [
+        RunMove(
+            run=p.run(stage),
+            # In UTC: Python compares two times of one zone by the clock on the wall.
+            start=p.start.astimezone(datetime.UTC),
+            end=p.end,
+            location=p.field,
+            judges={p.judge.pk: p.judge} if p.judge else {},
+            resized=True,
+            label=p.label,
+        )
+        for p in planned
+    ]
+    for p, verdict in zip(planned, evaluate_run_moves(stage.league, moves), strict=True):
+        p.verdict = verdict
 
 
 def save(stage, planned: list[Planned], *, actor, imported: bool) -> list[RescueRun]:
     """Write the proposed runs and their judges (the page showed the warnings; saving confirms
     them). Raises ``PlanError`` when the check refuses one; then nothing is written."""
+    check(stage, planned)
+    refused = [f"{p.label}: {line}" for p in planned for line in p.verdict.refused]
+    if refused:
+        raise PlanError(" ".join(refused))
     with import_context("rescue_csv") if imported else nullcontext(), transaction.atomic():
-        runs = _create(stage, planned, actor)
-        _mark(planned, runs)
-        refused = [f"{p.label}: {line}" for p in planned for line in p.verdict.refused]
-        if refused:
-            raise PlanError(" ".join(refused))
-    return runs
+        return _create(stage, planned, actor)
 
 
 def to_json(tournament, planned: list[Planned]) -> list[dict]:

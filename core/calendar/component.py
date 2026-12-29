@@ -1,9 +1,9 @@
 """The context of the calendar component: the page (``calendar/app.html``) and the stage
 fixtures page embed the same ``calendar/_component.html`` with it.
 
-The embed passes its ``stage``: matches of other stages and leagues are then shown *faded*
-(state ``grey``, as a chip greys them), and moving one asks first (F4b). The browser applies
-the same rule in ``static/js/calendar_app.js`` (``matchState``): keep the two in step.
+The embed passes its ``stage``: the browser then shows matches of other stages and leagues
+*faded* (state ``grey``, as a chip greys them; ``matchState`` in ``static/js/calendar_core.js``),
+and moving one asks first (F4b).
 """
 
 from __future__ import annotations
@@ -69,12 +69,14 @@ def round_groups(data: dict) -> list:
 
 
 def list_html(context, request=None) -> str:
-    """Render the same list rows for the initial page and a data refresh."""
+    """Render the same list rows for the initial page and a data refresh.
+
+    ``request`` only gives the page to return to: the template takes no context processors."""
     if request is not None:
         from core.web.nav import safe_next_url
 
         context = {**context, "return_to": safe_next_url(request) or context.get("return_to", "")}
-    return render_to_string("calendar/_app_list.html", context, request=request)
+    return render_to_string("calendar/_app_list.html", context)
 
 
 @dataclass(frozen=True)
@@ -174,8 +176,6 @@ def app_page_context(
                 row["state"] = event_state(state, row["data"], leagues, teams)
             else:
                 row["state"] = match_state(state, row["data"], leagues)
-                if stage is not None and row["data"].get("stage") != stage.pk:
-                    row["state"] = "grey"
             if field_state(state, row["data"], location_types) == HIDE:
                 row["state"] = HIDE
             row["selected_scope"] = scope_badge(row.get("data", {}).get("scope"), leagues, teams)
@@ -297,17 +297,28 @@ def mini_window(tables, day: str, start: int, end: int, held) -> dict:
 
 
 def mini_context(
-    tournament, staff, *, day=None, start=None, end=None, held=(), hide="", days=(), only=None
+    tournament,
+    staff,
+    *,
+    day=None,
+    start=None,
+    end=None,
+    held=(),
+    hide="",
+    days=(),
+    only=None,
+    without=frozenset(),
 ) -> dict:
     """The context of ``calendar/_mini.html``: the day's cut of the calendar data and the window
     around the item (``mini_window``). Without a ``day`` (nothing placed yet) it opens on the
     tournament's first day at its first hours. ``hide``: the key of the item the page draws
     itself as the movable one (``event:12``, ``match:7``). ``days``: several days side by side
     (``day`` is the first), cut in one go so the window needs no refresh. ``only``: location ids;
-    the other location columns are left out (the Calendar items lane stays)."""
+    the other location columns are left out (the Calendar items lane stays). ``without``: pks of
+    calendar items to show as already replaced (``FeedContext.without``)."""
     from core.calendar.page import window_only
 
-    full = build_calendar_data(tournament, staff)
+    full = build_calendar_data(tournament, staff, without=without)
     all_days = [d["date"] for d in full["days"]]
     day = day or (all_days[0] if all_days else tournament.start_date.isoformat())
     if start is None or end is None:
@@ -354,11 +365,11 @@ def plan_item(tournament, start, end, location, label, level, reasons) -> dict:
     }
 
 
-def plan_calendar(tournament, staff, spans, *, only=None) -> dict:
+def plan_calendar(tournament, staff, spans, *, only=None, without=frozenset()) -> dict:
     """The small calendar over every day of a plan, as ``plan_preview.js`` draws it: ``spans`` are
     ``(start, end, location)`` of the proposed items (aware). It opens on the first one's day and
-    hours, with its location held; ``only``: location ids to keep as columns (``mini_context``).
-    Empty when nothing is proposed."""
+    hours, with its location held; ``only``: location ids to keep as columns, ``without``: the
+    calendar items the plan replaces (``mini_context``). Empty when nothing is proposed."""
     if not spans:
         return {}
     tz = tournament_tz(tournament)
@@ -373,4 +384,5 @@ def plan_calendar(tournament, staff, spans, *, only=None) -> dict:
         end=minutes(end),
         held=[location.pk],
         only=only,
+        without=without,
     )

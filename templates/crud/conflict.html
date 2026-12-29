@@ -14,7 +14,16 @@
   {% include "_error_summary.html" %}
   <fieldset disabled>
     <legend>Your draft</legend>
-    {% for field in form.visible_fields %}{% include "tournament/_form_field.html" %}{% endfor %}
+    {% for field in form.visible_fields %}{% if not field.field.is_translation %}{% include "tournament/_form_field.html" %}{% endif %}{% endfor %}
+    {% for language in form.translation_languages %}
+      <fieldset>
+        <legend class="h6">Translations: <span lang="{{ language.code }}">{{ language.name }}</span></legend>
+        {% for row in language.rows %}
+          {% include "tournament/_form_field.html" with field=row.field %}
+          {% if row.outdated %}{% include "tournament/_form_field.html" with field=row.outdated %}{% endif %}
+        {% endfor %}
+      </fieldset>
+    {% endfor %}
   </fieldset>
   {% endif %}
   {% if settings %}<dl>{% for field, value in settings.items %}<dt>{{ field }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}

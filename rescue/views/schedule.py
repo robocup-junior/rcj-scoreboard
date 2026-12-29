@@ -25,16 +25,16 @@ from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.busy import holds
 from core.calendar.component import plan_calendar
 from core.concurrency import Stale, page_submitted, token_for, token_matches
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.csv_io import ParsedImport, decode_upload
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin, TournamentLockedPostMixin
 from core.models import Field, User, tournament_tz
 from core.numbering import natural_name_key
-from core.people import service as people
+from core.people import seats as people
 from core.roles import Cap
-from core.teams.csv_import import ParsedImport, decode_upload
+from core.team_events.service import BlockingEvents
 from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
@@ -43,7 +43,7 @@ from core.web.saved_filters import (
 )
 from core.web.ui import tab_list
 from rescue import schedule_plan as plan
-from rescue.calendar_moves import commit_run_move, judge_lines
+from rescue.calendar_moves import calendar_fit, commit_run_move, judge_lines
 from rescue.forms import (
     RescueCsvImportForm,
     RescueRoundForm,
@@ -56,7 +56,6 @@ from rescue.rules import rescore
 from rescue.rules.service import time_limit
 from rescue.run_page import STATUS_PILL
 from rescue.run_writes import BULK_STATUS_CHOICES, plan_bulk_status, status_change
-from rescue.schedule_fit import calendar_fit
 from rescue.schedule_generator import generate_schedule
 from rescue.views.guards import _is_map_stage, _require_rescue_stage, _require_run_stage
 
@@ -520,7 +519,8 @@ class RescueRunsView(
             held = holds(
                 self.tournament, fresh.start_time, end, user_ids=[user.pk], exclude_runs={run.pk}
             )
-            for line in judge_lines(self.tournament, {user.pk: user}, fresh.start_time, end, held):
+            events = BlockingEvents(self.tournament, fresh.start_time, end)
+            for line in judge_lines(events, {user.pk: user}, fresh.start_time, end, held):
                 clashes.append(f"{plan.label_of(run)}: {line}")
         done = len(runs) - len(stale) - len(invalid)
         who = judges[user.pk] if user else "Nobody"

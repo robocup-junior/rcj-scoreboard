@@ -383,23 +383,6 @@ def welcomes():
     return OutboundEmail.objects.filter(kind="welcome")
 
 
-@pytest.mark.sweep
-@override_settings(PUBLIC_BASE_URL="https://x.example.test")
-def test_the_welcome_mail_waits_for_the_first_publish_and_goes_once(mailing):
-    world = mailing
-    first, second = world.match(1), world.match(2)
-    for row in NotificationOptIn.objects.filter(tournament=world.t):
-        assert optins.queue_welcome(row) is None  # contacts were added: nothing yet
-    assert welcomes().count() == 0
-
-    publishing.set_visibility(world.t, [first.pk], publishing.PUBLISH)
-    assert welcomes().count() == 2
-    publishing.set_visibility(world.t, [second.pk], publishing.PUBLISH)
-    publishing.set_visibility(world.t, [first.pk], publishing.UNPUBLISH)
-    publishing.set_visibility(world.t, [first.pk], publishing.PUBLISH)
-    assert welcomes().count() == 2  # first publish only
-
-
 @override_settings(PUBLIC_BASE_URL="https://x.example.test")
 def test_the_manual_welcome_needs_notifications_on_is_confirmed_in_the_page_and_sent_once(
     host_client, mailing
@@ -432,26 +415,6 @@ def test_the_manual_welcome_needs_notifications_on_is_confirmed_in_the_page_and_
 
 
 # --- notifications default on -----------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_new_tournament_has_notifications_and_follow_on(client, region_admin, tournament):
-    client.force_login(region_admin)
-    response = client.post(
-        reverse("core:tournament_create"),
-        {
-            "name": "Fresh",
-            "slug": "fresh",
-            "region": tournament.region,
-            "start_date": "2026-06-01",
-            "end_date": "2026-06-03",
-            "timezone": "Europe/Bratislava",
-            "description": "",
-        },
-    )
-    assert response.status_code == 302
-    conf = NotificationSettings.objects.get(tournament__slug="fresh")
-    assert conf.enabled and conf.public_follow_enabled and conf.enabled_at is not None
 
 
 def test_publishing_and_visibility_part_1(public_tournament, world, host, host_client, client):

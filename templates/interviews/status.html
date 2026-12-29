@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui role_marks %}
 {# The Status tab (interviews.hub.StatusView): per interview, each team's interviewers with their score's state and total, the team's result and its team page. #}
 {% block page_title %}Status · Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
@@ -21,7 +21,7 @@
         <tr>
           <th scope="row" data-label="Team">{{ row.team.name }}</th>
           <td data-label="Interviewers">
-            <div>{% for e in row.entries %}<div>{{ e.interviewer.get_full_name|default:e.interviewer.email }} <span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{{ e.total|floatformat:"-2" }} pts</span>{% endif %}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}
+            <div>{% for e in row.entries %}<div>{{ e.interviewer.get_full_name|default:e.interviewer.email }}{% role_mark e.interviewer %} <span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{{ e.total|floatformat:"-2" }} pts</span>{% endif %}</div>{% empty %}<span class="muted">None assigned</span>{% endfor %}
             {% if row.short and row.entries %}<div class="doc-hint">Fewer than {{ card.interview.interviewers_per_team }} interviewers</div>{% endif %}</div>
           </td>
           <td data-label="Result">{% if row.result.scored %}{{ row.result.score|floatformat:"-2" }} of {{ row.result.max_points|floatformat:"-2" }}{% else %}<span class="muted">No submitted score</span>{% endif %}</td>

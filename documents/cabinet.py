@@ -285,7 +285,7 @@ def _file_response(cabinet_file):
             as_attachment=True,
         )
     except FileNotFoundError as exc:
-        raise Http404("Cabinet file is missing from storage.") from exc
+        raise Http404("Cabinet file is missing from storage.") from exc  # not translated
 
 
 class CabinetServeView(CabinetCapabilityMixin, View):

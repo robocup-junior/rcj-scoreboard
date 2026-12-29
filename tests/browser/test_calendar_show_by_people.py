@@ -1,6 +1,6 @@
 """Show by People (#553): a person's column draws the real items. Two at one time sit side by
 side; selecting a card selects its match, which the selection bar then unplaces; the Leagues
-pick list still filters the list."""
+pick list still filters the list, which is loaded when it is switched to."""
 
 import datetime as dt
 import zoneinfo
@@ -66,10 +66,15 @@ def test_a_person_column_shows_double_bookings_and_acts_on_the_real_items(host_p
     a.refresh_from_db()
     assert a.scheduled_start is None or a.field_id is None or a.status != Match.Status.SCHEDULED
 
-    # In the list, the Leagues pick list still hides the rows.
+    # The list is loaded when it is switched to, with the edit made on the grid.
+    rows = page.locator("[data-list-host] [data-item]")
+    expect(rows).to_have_count(0)
     page.locator('[data-view-btn="list"]').click()
     row = page.locator(f'[data-item="match:{b.pk}"]')
     expect(row).to_be_visible()
+    expect(page.locator(f'[data-item="match:{a.pk}"]')).to_have_count(0)
+
+    # There, the Leagues pick list still hides the rows.
     page.locator("[data-league-summary]").click()
     page.locator(f'#cal2-leagues input[value="{other.pk}"]').check()
     page.locator("[data-league-others]").check()  # the Smoke League is hidden

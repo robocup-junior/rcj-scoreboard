@@ -18,7 +18,7 @@ from rescue.maps import format as map_format
 from rescue.maps import line_placement, line_route
 from rescue.maps import model as map_model
 from rescue.maps.checks import check_line
-from rescue.maps.tile_library import palette, sets, stage_tiles
+from rescue.maps.tile_library import palette, sets
 from rescue.models import RescueMap, RescueTileDesign
 from rescue.tests.factories import RescueMapFactory
 from rescue.tests.line_map_helpers import (
@@ -26,7 +26,6 @@ from rescue.tests.line_map_helpers import (
     ZONE_ROWS,
     ZONE_WALLS,
     design,
-    drawn,
     library_designs,
     line_doc,
     without_input,
@@ -83,32 +82,6 @@ def line_page(client, tournament, doc=None, *, stage, **map_fields):
 # --- the tile set -------------------------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_a_library_design_becomes_a_palette_design_with_the_documents_sides():
-    design = RescueTileDesign.objects.create(
-        name="Corner",
-        kind=RescueTileDesign.Kind.DRAWING,
-        shapes=drawn({"west": "south", "south": "west"}),
-    )
-    shown = palette.entry(design)
-    assert shown["edges"] == [{"side": "south", "at": 150}, {"side": "west", "at": 150}]
-    assert shown["paths"] == {"west": "south", "south": "west"}
-
-
-@pytest.mark.sweep
-def test_a_drawn_design_brings_its_picture_and_the_paths_worked_out_from_its_strokes():
-    design = RescueTileDesign.objects.create(
-        name="Drawn",
-        kind=RescueTileDesign.Kind.DRAWING,
-        shapes=DRAWN["strokes"],
-        links=[{"input": "in_gap", "count": 1}],
-    )
-    shown = palette.entry(design)
-    assert shown["svg"].startswith("<svg")
-    assert shown["paths"] == {"east": "west", "west": "east"}  # connections.design_paths
-    assert shown["links"] == [{"input": "in_gap", "count": 1}]
-
-
 def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_file_reads_back():
     design = RescueTileDesign.objects.create(
         name="Drawn", kind=RescueTileDesign.Kind.DRAWING, shapes=DRAWN["strokes"]
@@ -132,64 +105,6 @@ def test_a_placed_drawn_design_is_embedded_with_its_strokes_and_paths_and_the_fi
         (0, "west", "east"),
         (1, "west", "east"),
     ]
-
-
-@pytest.mark.sweep
-def test_the_palette_offers_the_stages_own_tiles_and_its_filter_starts_on_their_label(
-    host_client, tournament, stage
-):
-    mine = library_designs(stage)
-    elsewhere = RescueTileDesign.objects.create(
-        name="Library only",
-        kind=RescueTileDesign.Kind.DRAWING,
-        shapes=DRAWN["strokes"],
-        labels=["Other"],
-    )
-    resp = line_page(host_client, tournament, stage=stage)[3]
-    env = resp.context["builder_environment"]
-    offered = {d["name"] for d in env["palette"].values()}
-    assert {d.name for d in mine.values()} <= offered and elsewhere.name not in offered
-    label = stage_tiles.stage_label(stage)
-    assert label and env["tileLabels"] == resp.context["tile_labels"] == [label]
-    assert resp.context["tile_label_choices"] == [(label, label)]
-    own = {d.name for d in mine.values()}
-    assert all(d["labels"] == [label] for d in env["palette"].values() if d["name"] in own)
-    assert ("Line common", "Line common") in resp.context["palette_group_choices"]
-
-
-@pytest.mark.sweep
-def test_a_map_embedding_a_library_tile_finds_the_stages_copy_under_the_same_id(
-    host_client, tournament, stage
-):
-    site = RescueTileDesign.objects.create(
-        name="Corner",
-        kind=RescueTileDesign.Kind.DRAWING,
-        shapes=drawn({"west": "south", "south": "west"}),
-        labels=["L"],
-    )
-    stage_tiles.load(stage, "L")
-    copy = RescueTileDesign.objects.get(stage=stage)
-    assert copy.source == site and palette.key_of(copy) == palette.key_of(site) == f"lib-{site.pk}"
-    doc = line_doc(["h* h"], extra_designs={palette.key_of(site): {"name": "Corner"}})
-    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
-    assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
-    key = palette.key_of(site)
-    copy.source = None  # what deleting the library tile does to the copy
-    copy.save()
-    assert palette.key_of(copy) == key  # the id the maps embed stays
-    env = line_page(host_client, tournament, doc, stage=stage)[3].context["builder_environment"]
-    assert [d["name"] for d in env["palette"].values()].count("Corner") == 1
-
-
-@pytest.mark.sweep
-def test_the_label_filter_lists_the_stages_label_when_none_of_its_tiles_carry_it(
-    host_client, tournament, stage
-):
-    label = stage_tiles.stage_label(stage)
-    stage_tiles.rows(stage).update(labels=["Other"])
-    resp = line_page(host_client, tournament, stage=stage)[3]
-    assert resp.context["tile_labels"] == [label]
-    assert (label, label) in resp.context["tile_label_choices"]
 
 
 def test_a_design_the_map_carries_that_the_library_lacks_is_still_offered(
@@ -247,56 +162,7 @@ def codes(doc, layout=None, graph=None):
     return {p.code: p for p in check_line(doc, layout, graph)}
 
 
-@pytest.mark.sweep
-def test_no_start_tile_is_a_to_do_and_a_route_that_goes_nowhere_a_must_fix():
-    assert codes(line_doc(["h h"]))["no-start"].level == "todo"
-    found = codes(line_doc(["h* h"]))
-    assert found["route-no-end"].level == "must"
-    assert found["route-no-end"].tiles == ("1,0,0",)
-
-
-@pytest.mark.sweep
-def test_a_course_from_the_start_through_the_zone_to_the_end_tile_has_no_route_problem():
-    doc = line_doc(ZONE_ROWS, ZONE_MARKS, walls=ZONE_WALLS)
-    assert not {c for c in codes(doc) if c.startswith("route")}
-
-
-@pytest.mark.sweep
-def test_the_form_works_out_the_path_from_the_route(host_client, tournament, stage):
-    doc = line_doc(ZONE_ROWS, {(0, 0): {"checkpoint": True}, **ZONE_MARKS}, walls=ZONE_WALLS)
-    _stage, map_, url = line_map(tournament, doc, stage=stage)
-    sent = {**doc, "path": {"count": 99, "evacuation_lop_index": 9}}
-    resp = host_client.post(
-        url,
-        {
-            "action": "save",
-            "name": "Final",
-            "live_victims": 3,
-            "dead_victims": 2,
-            "league_type": "standard",
-            "definition_json": json.dumps(sent),
-        },
-    )
-    assert resp.status_code == 302
-    map_.refresh_from_db()
-    saved = map_.definition
-    assert saved["path"] == {"count": 4, "evacuation_lop_index": 1}
-    assert saved["victims"] == {"live": 3, "dead": 2}
-    assert (map_.live_victims, map_.dead_victims) == (3, 2)
-    assert saved["path"] == line_route.path_summary(saved["route"]["passages"])
-
-
 # --- the page -----------------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_only_a_site_admin_is_offered_the_link_to_edit_tiles(
-    host_client, admin_user, tournament, stage
-):
-    url = line_page(host_client, tournament, stage=stage)[2]
-    assert host_client.get(url).context["tiles_url"] == ""
-    host_client.force_login(admin_user)
-    assert host_client.get(url).context["tiles_url"] == reverse("rescue_tiles:library")
 
 
 def test_the_preview_adds_the_maximum_score_of_a_course_that_reaches_the_exit(

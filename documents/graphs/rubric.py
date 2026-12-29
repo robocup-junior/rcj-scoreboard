@@ -13,9 +13,15 @@ from fractions import Fraction
 from core.rule_graph.evaluate import evaluate_scores
 from documents.graphs import bundled, overall
 from documents.graphs.adopt import carriers_of, item_nodes
-from documents.graphs.parts import DOCUMENT, INTERVIEW, Part, judged_input, question_rows
+from documents.graphs.parts import (
+    DOCUMENT,
+    INTERVIEW,
+    Part,
+    judged_input,
+    question_rows,
+    rubric_questions,
+)
 from documents.models import Document
-from documents.scoring import document_max_points
 
 COMBINE = ("avg", "trim", "median")
 
@@ -33,13 +39,14 @@ def part_of(item) -> Part:
 
 def _alone(part, team_ids):
     """The bundled chain of one item as a graph of its own, evaluated for ``team_ids``; returns
-    ``(graph, outputs)``."""
+    ``(graph, outputs, judged)``."""
+    questions = rubric_questions(part.item)
     graph = bundled.new_graph(part.label)
-    chain = bundled.chain_for(part, question_rows(part.item), prefix="x")
+    chain = bundled.chain_for(part, question_rows(part.item, questions=questions), prefix="x")
     bundled.add_chain(graph, chain)
     graph["nodes"].append(bundled.node_of("result", "result", 9, 0))
     bundled.connect(graph, chain["score"] + ".score", "result.score")
-    judged = judged_input(part, team_ids)
+    judged = judged_input(part, team_ids, questions=questions)
     runs = {t: {"x_item": judged.assessed[t]} for t in team_ids}
     outputs: dict = {}
     evaluate_scores(graph, runs, node_outputs=outputs)
@@ -47,23 +54,26 @@ def _alone(part, team_ids):
 
 
 def _source(item, evaluation):
-    """``(graph, outputs, scored team ids, part)`` for ``item``: the league graph's when it has a
-    Score on its pages node for the item, else the item's own bundled chain."""
+    """``(graph, outputs, scored team ids, part, max_points)`` for ``item``: the league graph's
+    when it has a Score on its pages node for the item, else the item's own bundled chain."""
     part = part_of(item)
     evaluation = evaluation or overall.evaluate(item.league)
     judged = evaluation.values.judged.get(part.key)
     # A league graph that could not be worked out has no values for the part: its own chain does.
     if judged is not None and not evaluation.error and evaluation.points(part.key) is not None:
-        return evaluation.graph, evaluation.outputs, judged.scored, part
-    team_ids = list(item.league.teams.values_list("pk", flat=True))
+        return evaluation.graph, evaluation.outputs, judged.scored, part, judged.max_points
+    team_ids = (
+        list(evaluation.values.missing)
+        if evaluation is not None and evaluation.values.missing
+        else list(item.league.teams.values_list("pk", flat=True))
+    )
     graph, outputs, judged = _alone(part, team_ids)
-    return graph, outputs, judged.scored, part
+    return graph, outputs, judged.scored, part, judged.max_points
 
 
 def _rows(item, flag, source) -> dict:
-    graph, outputs, scored, part = source
+    graph, outputs, scored, part, maximum = source
     node = next(n for n in carriers_of(graph, part.key) if n["type"] == "part_score")
-    maximum = document_max_points(item)
     return {
         team: {
             "score": points(out[node["id"]]["score"]),
@@ -137,7 +147,7 @@ def breakdowns(document, evaluation=None) -> dict:
     """``{team_id: {"score", "reviewed", "max_points", "averages", "before_penalty"}}`` for every
     team of the league."""
     source = _source(document, evaluation)
-    graph, outputs, _scored, part = source
+    graph, outputs, _scored, part, _maximum = source
     return {
         team: {**row, **read_breakdown(graph, part.key, outputs[team])}
         for team, row in _rows(document, "reviewed", source).items()

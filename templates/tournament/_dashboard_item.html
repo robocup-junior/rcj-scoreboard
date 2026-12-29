@@ -1,0 +1,8 @@
+<li class="dash-item{% if item.state %} is-{{ item.state }}{% endif %}">
+  <span class="mono">{{ item.time }}{% if item.end %}–{{ item.end }}{% endif %}</span>
+  {% if item.state == "now" %}<span class="pill ok">now</span>{% elif item.state == "over" %}<span class="visually-hidden">(over)</span>{% endif %}
+  {% if item.league %}<span class="lg-code">{{ item.league }}</span>{% endif %}
+  <strong>{{ item.title }}</strong>
+  <span>{{ item.detail }}{% if item.result %} · {{ item.result }}{% endif %}</span>
+  {% if item.where %}<span class="muted">{{ item.where }}</span>{% endif %}
+</li>
