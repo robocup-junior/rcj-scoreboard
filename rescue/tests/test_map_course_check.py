@@ -6,6 +6,7 @@ from importlib import import_module
 import pytest
 from django.apps import apps
 from django.urls import reverse
+from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
@@ -120,9 +121,10 @@ def test_a_save_that_changes_nothing_keeps_the_check(client, course):
 
 
 @pytest.mark.sweep
+@pytest.mark.audit_unlogged("a migration writes through historical models, which log nothing")
 def test_the_migration_drops_the_kind_that_would_reset_the_check(course):
     stored = {"tile_set": {"designs": {"lib-1": {"kind": "drawing", "name": "A"}}}}
-    RescueMap.objects.filter(pk=course.pk).update(definition=stored)
+    RescueMap.objects.filter(pk=course.pk).update(definition=stored, updated_at=timezone.now())
     migration = import_module("rescue.migrations.0010_remove_rescuetiledesign_kind")
     migration.drop_the_kind_from_maps(apps, None)
     course.refresh_from_db()

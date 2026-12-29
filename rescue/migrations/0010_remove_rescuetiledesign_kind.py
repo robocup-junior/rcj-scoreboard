@@ -1,4 +1,5 @@
 from django.db import migrations, models
+from django.utils import timezone
 
 
 def drop_the_kind_from_maps(apps, schema_editor):
@@ -6,11 +7,13 @@ def drop_the_kind_from_maps(apps, schema_editor):
     stored document makes the map a Draft again and clears its course check."""
     Map = apps.get_model("rescue", "RescueMap")
     for pk, definition in Map.objects.values_list("pk", "definition").iterator():
-        designs = ((definition or {}).get("tile_set") or {}).get("designs") or {}
-        if any("kind" in design for design in designs.values()):
-            for design in designs.values():
-                design.pop("kind", None)
-            Map.objects.filter(pk=pk).update(definition=definition)
+        try:
+            designs = definition["tile_set"]["designs"].values()
+            found = [design.pop("kind") for design in designs if "kind" in design]
+        except KeyError, TypeError, AttributeError:
+            continue  # no tile set, or a definition the reader refuses too: leave it
+        if found:
+            Map.objects.filter(pk=pk).update(definition=definition, updated_at=timezone.now())
 
 
 class Migration(migrations.Migration):
