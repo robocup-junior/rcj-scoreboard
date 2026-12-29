@@ -1,0 +1,1 @@
+page_list += own, by_shape[each] = paginate(turns=league_turns)

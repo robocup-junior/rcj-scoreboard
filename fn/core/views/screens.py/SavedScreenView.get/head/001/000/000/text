@@ -1,0 +1,1 @@
+for config in screen.shown_configs():

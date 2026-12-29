@@ -1,0 +1,1 @@
+    now = timezone.localtime(now or timezone.now(), tz)

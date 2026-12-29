@@ -1,0 +1,4 @@
+        found = [
+            Page(setting, league, sections)
+            for sections in _pack(_sections(setting, days, now, leagues, runs, standings), shape)
+        ]

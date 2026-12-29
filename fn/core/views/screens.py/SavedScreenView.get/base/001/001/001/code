@@ -1,0 +1,3 @@
+            # A configuration whose leagues were all deleted shows nothing, never every league.
+            if not setting.leagues:
+                continue

@@ -1,0 +1,1 @@
+setting = Setting.from_config(config)

@@ -1,0 +1,33 @@
+{
+ "path": "core/calendar/screen.py",
+ "blob": "9039329cfc4d8900aac1621bc4a77cbb707bd362",
+ "s": 418,
+ "e": 420,
+ "sig": "def pages(tournament, setting, shape, now) -\u003e list[Page]",
+ "lines": {
+  "0": {
+   "s": 420,
+   "e": 420,
+   "delta": [
+    "setting",
+    "now"
+   ]
+  },
+  "0.0": {
+   "s": 420,
+   "e": 420,
+   "delta": [
+    "setting",
+    "now"
+   ]
+  },
+  "0.0.0": {
+   "s": 420,
+   "e": 420,
+   "delta": [
+    "setting",
+    "now"
+   ]
+  }
+ }
+}

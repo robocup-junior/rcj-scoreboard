@@ -1,0 +1,359 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(screens): read a TV group's schedule once for all screen shapes"
+    }
+  ],
+  "intro": "A TV group now reads each configuration's data once for all screen shapes, and a standings-only screen no longer reads the schedule.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(screens): read a TV group's schedule once for all screen shapes"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nOn every refresh, a TV read its schedule once for each screen shape (size and orientation) in its group, even if it showed only standings; now it reads the data once for each configuration (a saved choice of leagues and panels), and skips the schedule when only standings are shown.\n\n## Special things to note\n\n- The screens show the same as before. I compared the HTML of 27 screens at 10 clock times (270 pages) before and after, and every pair was the same. The set covers midnight, page changes, a group whose shapes have different page counts, a configuration without leagues, and a match that staff moved without publishing it.\n- Every shape in the group still has to be paginated on every request, because the largest page count in the group sets how long a configuration stays on. That step works on data already in memory.\n- The public Soccer schedule page also reads the matches of every soccer league before it filters. I left that page out of this pull request. Only its league filter could move to SQL, and the \"N of M matches\" label would then need one more query for the total. Day and field have to be filtered in Python, because they come from the published version of a match.\n\n## Change outline\n\nThe page builder is split into a step that reads and a step that only cuts pages:\n\n```diff\n core/calendar/screen.py\n-pages(tournament, setting, shape, now)\n-  read schedule, results, standings\n-  cut into pages for shape\n+league_turns(tournament, setting, now)       # reads, once per configuration\n+  if any panel besides standings\n+    read schedule\n+  read Rescue run results, standings if shown\n+paginate(setting, turns, shape)              # no queries, leaves turns unchanged\n+pages(tournament, setting, shape, now)       # both steps, for an ad hoc link\n```\n\nA saved TV reads outside the loop over shapes:\n\n```diff\n SavedScreenView.get\n   for each configuration\n-    for each shape in the group\n-      pages(...)                   # reads everything again\n+    turns = league_turns(...)      # one read\n+    for each shape in the group\n+      paginate(setting, turns, shape)\n     stay on for the largest page count\n```\n\nQueries and rows read per request, before (`main` at e702af939) → after, on a tournament with 96 teams and 4 soccer leagues. An ad hoc link opens a screen whose settings are in the URL (`/t/\u003cslug\u003e/screen/?…`), without a saved TV.\n\n| Screen | Queries | Rows |\n|---|---|---|\n| Group of one shape, default panels | 17 → 17 | 527 → 527 |\n| Group of two shapes, default panels | 27 → 17 | 1,046 → 528 |\n| Group of three shapes, default panels | 37 → 17 | 1,565 → 529 |\n| Group of three shapes, all panels | 152 → 58 | 2,061 → 697 |\n| Group of three shapes, only standings | 152 → 48 | 2,061 → 179 |\n| Ad hoc link, only standings | 50 → 40 | 687 → 169 |\n| Ad hoc link, default panels | 13 → 13 | 523 → 523 |\n\nBoth new checks fail on `main`. `test_a_tv_group_of_several_shapes_turns_together_and_reads_its_data_once` counts 58 queries for three shapes and 24 for one, on its own smaller data set. `test_the_results_and_standings_panels_show_only_what_is_published` fails because `main` reads calendar items even when only standings are shown."
+    },
+    {
+      "id": "S3",
+      "name": "commit 772f58c",
+      "text": "refactor(screens): convert the time inside league_turns\n\nPreviously `league_turns()` expected its callers to convert `now` to the\ntournament's time zone, and its docstring did not say so. Both callers\ndo, so no screen was wrong, but a new caller that passed a UTC time\nwould get the wrong day near midnight. This commit converts the time in\nthe function that uses it.\n\n- Convert `now` in `league_turns()`, next to the time zone it already\n  looks up.\n- Drop the conversion from `pages()`, which still defaults to the\n  current time."
+    },
+    {
+      "id": "S4",
+      "name": "commit 04070f6",
+      "text": "perf(screens): read a TV group's schedule once for all screen shapes\n\nPreviously a saved TV read the schedule of its leagues again for every\nscreen shape (size and orientation) in its group, and a TV showing only\nstandings read a schedule that it never displayed. This commit reads the\ndata once per configuration, cuts it into pages for each shape, and\nskips the schedule when standings are the only panel. What the screens\nshow does not change.\n\n- Split `pages()` in `core/calendar/screen.py` into `league_turns()`,\n  which reads the data, and `paginate()`, which cuts it into pages for\n  one shape and neither reads nor changes any data. `pages()` still does\n  both for a screen opened from an ad hoc link.\n- Use both in `SavedScreenView`, so that three shapes take as many\n  queries as one: 17 instead of 37 on a 96-team tournament.\n- Add a test with scheduled matches in a group of three shapes. It\n  checks that three shapes take as many queries as one, and that two TVs\n  with different page counts change configuration together.\n- Check that a screen with only standings does not read calendar items."
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/calendar/screen.py",
+      "fn": "pages"
+    },
+    {
+      "id": "F2",
+      "file": "core/calendar/screen.py",
+      "fn": "league_turns",
+      "status": "new"
+    },
+    {
+      "id": "F3",
+      "file": "core/calendar/screen.py",
+      "fn": "paginate",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/views/screens.py",
+      "fn": "SavedScreenView.get"
+    }
+  ],
+  "misses": [
+    "`KeyError` is not in the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "A TV group now reads each configuration's data once for all screen shapes, and a standings-only screen no longer reads the schedule.",
+      "cites": [
+        {
+          "fn": "F4",
+          "entry": 1
+        },
+        {
+          "fn": "F2",
+          "entry": 0
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "A TV group reads its data once per configuration",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A configuration is a saved choice of leagues and panels, and a shape is a screen's size and orientation. A saved TV needs the page count for every shape in its group, because the largest count decides how long a configuration stays on.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`SavedScreenView.get` called `pages()` for the TV's own shape and again for each other shape, and every call read the data again.",
+            "cites": [
+              {
+                "path": "core/views/screens.py",
+                "start": 74,
+                "end": 80
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The view calls `league_turns()` once per configuration and then calls `paginate()` on that result for each shape.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description reports that a group of three shapes with default panels needed 37 queries before and needs 17 now, on a tournament with 96 teams and 4 soccer leagues.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Reading and cutting into pages are separate steps",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The old `pages()` function is split in two.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F1",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`league_turns()` loads the data and returns `(league, sections)` pairs, which are the content of each turn before it is cut into pages. In combined mode, or with fewer than two leagues, it returns a single pair. Otherwise it returns one pair per league. It also converts `now` to the tournament's local time.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`paginate()` cuts those pairs into pages for one shape and interleaves the leagues' pages. It still returns one empty page when there is nothing to show.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`pages()` now just calls both functions, and it still uses the current time when no `now` is given.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 6
+              },
+              {
+                "path": "core/calendar/screen.py",
+                "start": 379,
+                "end": 420
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A standings-only screen skips the schedule",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`pages()` always read the public schedule items, built the list of days and added the interview details, whatever the panels were.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`league_turns()` does this only if the configuration has a panel other than `STANDINGS`.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description says that the new code \"skips the schedule when only standings are shown\". It also says that \"The screens show the same as before\" and that the authors compared the HTML of 270 pages before and after.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that `shapes` always contains the TV's own `shape`, because the lookup `by_shape[shape]` would otherwise fail.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that `_pack()` neither changes `sections` nor triggers a query, because all shapes now share the same `turns`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Combined mode now passes through the `if page` filter, which only the rotating mode used before, so check that a real `Page` can never be false.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that every panel other than standings that needs `days` appears in `setting.panels`, and check what should happen when `panels` is empty, because the schedule is then skipped.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The new standings-only assertion only looks for queries on the `TeamEvent` table, so consider whether it should also check that matches are not read.",
+            "cites": [
+              {
+                "path": "core/tests/test_venue_screen_pages.py",
+                "start": 204,
+                "end": 208
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "A new test in `core/tests/test_screens.py` checks that three shapes take as many queries as one, and that TVs of different shapes change configuration together.",
+            "cites": [
+              {
+                "path": "core/tests/test_screens.py",
+                "start": 227,
+                "end": 277
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The test for the results and standings panels now also checks that a standings-only screen reads no calendar items.",
+            "cites": [
+              {
+                "path": "core/tests/test_venue_screen_pages.py",
+                "start": 204,
+                "end": 208
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.116791
+  }
+}

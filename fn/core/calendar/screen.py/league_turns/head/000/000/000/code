@@ -1,0 +1,4 @@
+    tz = tournament_tz(tournament)
+    now = timezone.localtime(now, tz)
+    leagues = list(setting.leagues)
+    days = []

@@ -1,0 +1,4 @@
+    data = public_items(tournament, leagues=leagues)
+    days = list_days(data)
+    _interview_details(data, days)
+    runs = _run_results(leagues, tz) if RESULTS in setting.panels else {}

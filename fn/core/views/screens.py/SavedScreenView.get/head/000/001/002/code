@@ -1,0 +1,1 @@
+            shapes.update(other.shape() for other in screen.group.screens.all())

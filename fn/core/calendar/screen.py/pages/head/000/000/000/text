@@ -1,0 +1,1 @@
+return paginate(league_turns(tournament), shape)

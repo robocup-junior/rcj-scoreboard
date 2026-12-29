@@ -1,0 +1,88 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "772f58c0472cab68721e04db56acea6670eba89c",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 894,
+  "title": "perf(screens): read a TV group's schedule once for all screen shapes",
+  "body": "## Why the change\n\nOn every refresh, a TV read its schedule once for each screen shape (size and orientation) in its group, even if it showed only standings; now it reads the data once for each configuration (a saved choice of leagues and panels), and skips the schedule when only standings are shown.\n\n## Special things to note\n\n- The screens show the same as before. I compared the HTML of 27 screens at 10 clock times (270 pages) before and after, and every pair was the same. The set covers midnight, page changes, a group whose shapes have different page counts, a configuration without leagues, and a match that staff moved without publishing it.\n- Every shape in the group still has to be paginated on every request, because the largest page count in the group sets how long a configuration stays on. That step works on data already in memory.\n- The public Soccer schedule page also reads the matches of every soccer league before it filters. I left that page out of this pull request. Only its league filter could move to SQL, and the \"N of M matches\" label would then need one more query for the total. Day and field have to be filtered in Python, because they come from the published version of a match.\n\n## Change outline\n\nThe page builder is split into a step that reads and a step that only cuts pages:\n\n```diff\n core/calendar/screen.py\n-pages(tournament, setting, shape, now)\n-  read schedule, results, standings\n-  cut into pages for shape\n+league_turns(tournament, setting, now)       # reads, once per configuration\n+  if any panel besides standings\n+    read schedule\n+  read Rescue run results, standings if shown\n+paginate(setting, turns, shape)              # no queries, leaves turns unchanged\n+pages(tournament, setting, shape, now)       # both steps, for an ad hoc link\n```\n\nA saved TV reads outside the loop over shapes:\n\n```diff\n SavedScreenView.get\n   for each configuration\n-    for each shape in the group\n-      pages(...)                   # reads everything again\n+    turns = league_turns(...)      # one read\n+    for each shape in the group\n+      paginate(setting, turns, shape)\n     stay on for the largest page count\n```\n\nQueries and rows read per request, before (`main` at e702af939) → after, on a tournament with 96 teams and 4 soccer leagues. An ad hoc link opens a screen whose settings are in the URL (`/t/\u003cslug\u003e/screen/?…`), without a saved TV.\n\n| Screen | Queries | Rows |\n|---|---|---|\n| Group of one shape, default panels | 17 → 17 | 527 → 527 |\n| Group of two shapes, default panels | 27 → 17 | 1,046 → 528 |\n| Group of three shapes, default panels | 37 → 17 | 1,565 → 529 |\n| Group of three shapes, all panels | 152 → 58 | 2,061 → 697 |\n| Group of three shapes, only standings | 152 → 48 | 2,061 → 179 |\n| Ad hoc link, only standings | 50 → 40 | 687 → 169 |\n| Ad hoc link, default panels | 13 → 13 | 523 → 523 |\n\nBoth new checks fail on `main`. `test_a_tv_group_of_several_shapes_turns_together_and_reads_its_data_once` counts 58 queries for three shapes and 24 for one, on its own smaller data set. `test_the_results_and_standings_panels_show_only_what_is_published` fails because `main` reads calendar items even when only standings are shown.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/894",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "pages",
+   "file": "core/calendar/screen.py",
+   "status": "changed",
+   "changed": 22
+  },
+  {
+   "name": "league_turns",
+   "file": "core/calendar/screen.py",
+   "status": "new",
+   "changed": 10
+  },
+  {
+   "name": "paginate",
+   "file": "core/calendar/screen.py",
+   "status": "new",
+   "changed": 9
+  },
+  {
+   "name": "SavedScreenView.get",
+   "file": "core/views/screens.py",
+   "status": "changed",
+   "changed": 7
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_a_tv_group_of_several_shapes_turns_together_and_reads_its_data_once",
+   "file": "core/tests/test_screens.py",
+   "status": "new",
+   "changed": 49,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_at",
+   "file": "core/tests/test_screens.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_results_and_standings_panels_show_only_what_is_published",
+   "file": "core/tests/test_venue_screen_pages.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/tests/test_screens.py",
+   "lines": 11
+  },
+  {
+   "file": "core/tests/test_venue_screen_pages.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/screens.py",
+   "lines": 2
+  }
+ ],
+ "unsupported": [],
+ "calls": 21,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 0.3405691,
+ "created": "2026-12-29T01:46:04Z"
+}

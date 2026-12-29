@@ -1,0 +1,4 @@
+            turns = league_turns(tournament, setting, now)
+            by_shape = {each: paginate(setting, turns, each) for each in shapes}
+            own = by_shape[shape]
+            slots = max(map(len, by_shape.values()))

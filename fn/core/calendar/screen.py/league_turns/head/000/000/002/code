@@ -1,0 +1,3 @@
+        data = public_items(tournament, leagues=leagues)
+        days = list_days(data)
+        _interview_details(data, days)

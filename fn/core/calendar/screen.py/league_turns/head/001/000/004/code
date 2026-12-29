@@ -1,0 +1,1 @@
+        return [(league, _sections(setting, days, now, leagues, runs, standings))]

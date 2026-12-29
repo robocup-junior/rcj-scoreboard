@@ -1,0 +1,2 @@
+    runs = _run_results(leagues, tz) if RESULTS in setting.panels else {}
+    standings = _standings(leagues, setting.standings_top) if STANDINGS in setting.panels else {}

@@ -1,0 +1,1 @@
+    return paginate(setting, league_turns(tournament, setting, now or timezone.now()), shape)

@@ -1,0 +1,10 @@
+        index, seconds_left = clock_page(page_list, now)
+        context = screen_context(
+            request,
+            tournament,
+            shape,
+            page_list,
+            index,
+            refresh_seconds=seconds_left,
+            next_url=request.get_full_path(),
+        )

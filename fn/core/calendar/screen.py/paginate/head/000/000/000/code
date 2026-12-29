@@ -1,0 +1,5 @@
+    by_league = [
+        [Page(setting, league, sections) for sections in _pack(shown, shape)]
+        for league, shown in turns
+    ]
+    found = [page for turn in zip_longest(*by_league) for page in turn if page]

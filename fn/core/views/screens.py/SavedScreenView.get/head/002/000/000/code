@@ -1,0 +1,10 @@
+        if not page_list:
+            return render(
+                request,
+                "screens/empty.html",
+                {
+                    "tournament": tournament,
+                    "screen": screen,
+                    "refresh_seconds": EMPTY_REFRESH_SECONDS,
+                },
+            )

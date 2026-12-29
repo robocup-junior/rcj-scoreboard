@@ -1,0 +1,1 @@
+slots = max(len(own), others' len(pages))  # 0

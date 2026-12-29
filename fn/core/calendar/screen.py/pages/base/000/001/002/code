@@ -1,0 +1,1 @@
+    standings = _standings(leagues, setting.standings_top) if STANDINGS in setting.panels else {}

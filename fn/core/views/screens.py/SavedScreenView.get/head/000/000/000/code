@@ -1,0 +1,4 @@
+        tournament = self.tournament
+        screen = get_object_or_404(Screen, tournament=tournament, code=self.kwargs["code"])
+        now = timezone.localtime(timezone.now(), tournament_tz(tournament))
+        shape = screen.shape()

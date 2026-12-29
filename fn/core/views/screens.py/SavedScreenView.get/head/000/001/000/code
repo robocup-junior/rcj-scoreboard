@@ -1,0 +1,3 @@
+        # A grouped screen keeps each configuration on for as many pages as the group's
+        # largest page count for it, so a shape that needs fewer pages cannot run ahead.
+        shapes = {shape}

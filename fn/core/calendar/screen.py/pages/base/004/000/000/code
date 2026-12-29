@@ -1,0 +1,10 @@
+        turns = [
+            [
+                Page(setting, league, sections)
+                for sections in _pack(
+                    _sections(setting, _of_league(days, league), now, [league], runs, standings),
+                    shape,
+                )
+            ]
+            for league in leagues
+        ]

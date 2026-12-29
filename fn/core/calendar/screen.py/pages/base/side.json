@@ -1,0 +1,145 @@
+{
+ "path": "core/calendar/screen.py",
+ "blob": "377cf9fa2cbdf84f017faff8aad5d001e555ccbe",
+ "s": 381,
+ "e": 413,
+ "sig": "def pages(tournament, setting, shape, now) -\u003e list[Page]",
+ "lines": {
+  "0": {
+   "s": 385,
+   "e": 392,
+   "deltaCode": "now = timezone.localtime(now or timezon…"
+  },
+  "0.0": {
+   "s": 385,
+   "e": 386,
+   "deltaCode": "now = timezone.localtime(now or timezon…"
+  },
+  "0.0.0": {
+   "s": 385,
+   "e": 385
+  },
+  "0.0.1": {
+   "s": 386,
+   "e": 386,
+   "deltaCode": "now = timezone.localtime(now or timezon…"
+  },
+  "0.1": {
+   "s": 387,
+   "e": 392
+  },
+  "0.1.0": {
+   "s": 387,
+   "e": 387
+  },
+  "0.1.1": {
+   "s": 388,
+   "e": 391
+  },
+  "0.1.2": {
+   "s": 392,
+   "e": 392
+  },
+  "1": {
+   "s": 393,
+   "e": 393
+  },
+  "1.0": {
+   "s": 393,
+   "e": 393
+  },
+  "1.0.0": {
+   "s": 393,
+   "e": 393
+  },
+  "2": {
+   "s": 394,
+   "e": 400,
+   "deltaCode": "found = […"
+  },
+  "2.0": {
+   "s": 394,
+   "e": 396
+  },
+  "2.0.0": {
+   "s": 394,
+   "e": 394
+  },
+  "2.0.1": {
+   "s": 395,
+   "e": 395
+  },
+  "2.0.2": {
+   "s": 396,
+   "e": 396
+  },
+  "2.1": {
+   "s": 397,
+   "e": 400,
+   "deltaCode": "found = […"
+  },
+  "2.1.0": {
+   "s": 397,
+   "e": 400,
+   "deltaCode": "found = […"
+  },
+  "3": {
+   "s": 401,
+   "e": 401,
+   "deltaCode": "else:"
+  },
+  "3.0": {
+   "s": 401,
+   "e": 401,
+   "deltaCode": "else:"
+  },
+  "3.0.0": {
+   "s": 401,
+   "e": 401,
+   "deltaCode": "else:"
+  },
+  "4": {
+   "s": 402,
+   "e": 412,
+   "delta": [
+    "shape"
+   ]
+  },
+  "4.0": {
+   "s": 402,
+   "e": 411,
+   "delta": [
+    "shape"
+   ]
+  },
+  "4.0.0": {
+   "s": 402,
+   "e": 411,
+   "delta": [
+    "shape"
+   ]
+  },
+  "4.1": {
+   "s": 412,
+   "e": 412,
+   "deltaCode": "found = [page for turn in zip_longest(*…"
+  },
+  "4.1.0": {
+   "s": 412,
+   "e": 412,
+   "deltaCode": "found = [page for turn in zip_longest(*…"
+  },
+  "5": {
+   "s": 413,
+   "e": 413
+  },
+  "5.0": {
+   "s": 413,
+   "e": 413
+  },
+  "5.0.0": {
+   "s": 413,
+   "e": 413
+  }
+ }
+}

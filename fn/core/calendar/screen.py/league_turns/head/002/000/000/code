@@ -1,0 +1,4 @@
+    return [
+        (league, _sections(setting, _of_league(days, league), now, [league], runs, standings))
+        for league in leagues
+    ]

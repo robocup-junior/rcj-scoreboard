@@ -1,0 +1,1 @@
+        found = [page for turn in zip_longest(*turns) for page in turn if page]

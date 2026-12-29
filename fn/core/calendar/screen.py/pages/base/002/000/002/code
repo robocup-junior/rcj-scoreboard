@@ -1,0 +1,1 @@
+        league = leagues[0] if len(leagues) == 1 else None
