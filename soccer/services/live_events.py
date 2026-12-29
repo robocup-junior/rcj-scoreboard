@@ -444,17 +444,23 @@ def resume_state(match, now) -> dict | None:
     state = LiveState.objects.filter(match=match).first()
     if state is None or match.status != Match.Status.SCHEDULED:
         return None
+    # The clock when the phone was last heard, in the whole seconds of the format.
+    passed = 0
+    if state.running:
+        passed = min(max(0, (state.last_seen - state.as_of) // _MS), state.remaining_ms)
+        passed -= (passed - state.remaining_ms) % 1000
+    in_half = state.game_stage != LiveState.GameStage.HALF_TIME
     return {
         "key": state.key,
         "run": str(state.run),
         "seq": state.seq,
         "stage": state.game_stage,
-        "game_ms": state.game_ms,
-        "remaining_ms": state.remaining_ms,
+        "game_ms": state.game_ms + (passed if in_half else 0),
+        "remaining_ms": state.remaining_ms - passed,
         "running": state.running,
         "home": state.home,
         "away": state.away,
-        "age_ms": _age_ms(state.as_of, now),
+        "age_ms": _age_ms(state.as_of + passed * _MS, now),
         "last_seen_ms": _age_ms(state.last_seen, now),
         "robots_out": _robots_out(state),
     }

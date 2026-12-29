@@ -538,6 +538,21 @@ def test_a_second_phone_goes_on_with_the_match(send, live, phone, match):
     assert live() is None
 
 
+def test_a_second_phone_gets_the_clock_of_the_last_heartbeat(send, live, phone, match):
+    """The app subtracts its ``game_ms`` from the times of the robots off the field."""
+    send(phone.batch(phone.start()))
+    now = timezone.now()
+    LiveState.objects.update(
+        game_ms=999,  # corrected within a second
+        remaining_ms=599_001,
+        as_of=now - dt.timedelta(milliseconds=90_300),
+        last_seen=now - dt.timedelta(seconds=20),
+    )
+    left = live()
+    assert (left["game_ms"], left["remaining_ms"]) == (71_000, 529_000)
+    assert 20_200 <= left["age_ms"] < 25_000
+
+
 def test_a_goal_that_a_replaced_phone_sends_late_is_a_todo_with_a_timeline(
     send, live, phone, match, tournament, host_client
 ):
