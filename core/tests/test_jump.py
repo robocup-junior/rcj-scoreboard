@@ -95,6 +95,8 @@ def test_a_team_shows_what_is_on_now_and_next_on_its_calendar(client_for, tourna
     )
 
     now = timezone.now()
+    # A run in progress inside the event that began before it: the run is what is on now.
+    RescueRunFactory(stage=stage, team=team, start_time=now - datetime.timedelta(minutes=1))
     TeamEvent.objects.create(
         tournament=tournament,
         name="Briefing",
@@ -107,6 +109,7 @@ def test_a_team_shows_what_is_on_now_and_next_on_its_calendar(client_for, tourna
     (item,) = [i for i in search(client_for("host"), tournament, "comet") if i["kind"] == "team"]
 
     assert [line.split(" · ")[0] for line in item["lines"]] == ["Now", "Next"]
+    assert "Briefing" not in item["lines"][0]
 
 
 def test_the_exact_number_comes_first_and_only_for_who_enters_results(

@@ -199,7 +199,8 @@ class Finder:
             " · ".join(filter(None, [title, row.title, fmt_when(row.when, zone), row.venue]))
             for title, row in (
                 (gettext("Last"), done[-1] if done else None),
-                (gettext("Now"), current[0] if current else None),
+                # The one that started last: a day-long event does not hide the match inside it.
+                (gettext("Now"), current[-1] if current else None),
                 (gettext("Next"), ahead[0] if ahead else None),
             )
             if row

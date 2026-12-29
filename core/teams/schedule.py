@@ -53,7 +53,8 @@ class TeamAppointment:
     finished: bool
     # Only a calendar item says something here ("Cancelled").
     status: str = ""
-    # For the calendar export (#411): when it ends and a stable id; the pages ignore both.
+    # For the calendar export (#411): when it ends (the Ctrl K overlay reads it too) and a
+    # stable id; the pages ignore both.
     ends: datetime | None = None
     key: str = ""
     # False while ``venue`` only says that there is none yet.
