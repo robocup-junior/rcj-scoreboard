@@ -194,7 +194,7 @@ class _MapEditorForm(ModelForm):
         values = super().token_values(obj)
         with suppress(MapFormatError):  # a stored definition that is no map is compared whole
             values["definition"] = embed.without_untouched_types(
-                map_format.read(values["definition"])
+                map_format.read(values["definition"]), obj.stage
             )
         return values
 
