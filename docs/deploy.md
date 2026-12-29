@@ -674,9 +674,9 @@ Test databases kept by `--reuse-db` (`test_*` on the same Postgres): run pytest 
   on the Cvent registration page and in that file.
 - **Going back:** the migration that reverts this one deletes the uploaded letters' rows. Their files
   stay in `visa-letters/` under `MEDIA_ROOT` and can hold passport details: delete that folder too.
-  If you go back to the old app but keep the schema, it can delete a volunteer, and with them the
-  row of their letter, but not the file: then delete the files in that folder that no row of
-  `core_visaletter` names.
+  If you go back to the old app but keep the schema, deleting a volunteer keeps their letter, and
+  deleting a tournament deletes the rows of its letters but not the files: then delete the files in
+  that folder that no row of `core_visaletter` names.
 
 ## Notes for the volunteer form settings release (#853, migration core 0029_volunteer_form_settings)
 

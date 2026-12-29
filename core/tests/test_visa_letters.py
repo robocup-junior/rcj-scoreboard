@@ -1,5 +1,5 @@
 """Visa invitation letters (``core.people.visa_letters``): Cvent or the organizers send them, the
-upload with its e-mail, who may open a letter, when it is deleted, and the checklist step."""
+upload with its e-mail, who may open a letter, how long it is kept, and the checklist step."""
 
 import csv
 import io
@@ -12,10 +12,12 @@ from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.urls import reverse
+from django.utils import timezone
 
 from core.activity.audit import REDACTED
 from core.forms.application_settings import ApplicationRulesForm
 from core.mail.models import OutboundEmail
+from core.models import Tournament
 from core.people import visa_letters
 from core.people.approval_models import ApprovalMode
 from core.people.checklist import checklist
@@ -23,6 +25,7 @@ from core.people.cvent_export import HEADERS, cvent_file
 from core.people.models import Person
 from core.people.registration import case_rows, confirm_sent, mark_registered
 from core.people.retention import blank_unretained_people
+from core.people.retract import delete_application
 from core.people.service import set_account
 from core.people.visa_models import VisaLetter, VisaLettersBy
 from core.tests.factories import PersonFactory, UserFactory
@@ -84,6 +87,17 @@ def post(organizer, tour, django_capture_on_commit_callbacks):
         return [str(message) for message in get_messages(response.wsgi_request)]
 
     return send
+
+
+def _stored(person, **fields):
+    return VisaLetter.objects.create(
+        tournament=person.tournament,
+        person=person,
+        name=person.full_name,
+        file=_pdf(),
+        original_name="letter.pdf",
+        **fields,
+    )
 
 
 def _step(person):
@@ -180,7 +194,7 @@ def test_the_page_is_in_the_sidebar_while_the_organizers_send_or_letters_are_lef
     tour.visa_letters_by = VisaLettersBy.CVENT
     tour.save(update_fields=["visa_letters_by"])
     assert link not in organizer.get(home).content.decode()
-    VisaLetter.objects.create(person=person, file=_pdf(), original_name="letter.pdf")
+    _stored(person)
     assert link in organizer.get(home).content.decode()
 
 
@@ -327,7 +341,7 @@ def test_once_the_organizers_no_longer_send_a_letter_can_only_be_removed(
     tour, organizer, post, setting, value
 ):
     person, other = _asking(tour), _asking(tour)
-    VisaLetter.objects.create(person=person, file=_pdf(), original_name="letter.pdf")
+    _stored(person)
     setattr(tour, setting, value)
     tour.save(update_fields=[setting])
 
@@ -357,9 +371,7 @@ def test_only_accepted_volunteers_of_this_tournament_get_a_letter(tour, post):
 
 def test_only_the_volunteer_and_the_organizers_open_a_letter(tour, host):
     owner, other = _asking(tour), _asking(tour)
-    letter = VisaLetter.objects.create(
-        person=owner, account=owner.user, file=_pdf(), original_name="letter.pdf"
-    )
+    letter = _stored(owner, account=owner.user)
     url = _url(tour, "visa_letter_file", file_pk=letter.pk)
 
     for user, status in (
@@ -402,22 +414,46 @@ def test_a_letter_stays_with_the_account_it_was_sent_to(organizer, tour, host, p
     assert visa_letters.to_send_count(tour.slug) == 0
 
 
-def test_the_archive_keeps_letters_and_a_deleted_application_takes_its_own(
-    tour, django_capture_on_commit_callbacks
+def test_a_letter_outlives_the_archive_and_its_application(
+    organizer, tour, host, post, django_capture_on_commit_callbacks
 ):
-    people = [_asking(tour), _asking(tour)]  # neither ticked "Retain my data"
-    files = [
-        Path(VisaLetter.objects.create(person=p, file=_pdf(), original_name="l.pdf").file.path)
-        for p in people
-    ]
+    person = _asking(tour, first_name="Ada", last_name="Lovelace", applied_at=timezone.now())
+    user = person.user
+    post("upload", person, letter=_pdf())
+    letter = VisaLetter.objects.get()
+    path, url = Path(letter.file.path), _url(tour, "visa_letter_file", file_pk=letter.pk)
+    page = signed_in(user).get(reverse("tournament:volunteer_form", kwargs={"slug": tour.slug}))
+    assert "visa letter the organizers uploaded for you stays" in page.content.decode()
 
     with django_capture_on_commit_callbacks(execute=True):
-        assert blank_unretained_people(tour).people == 2
-    assert VisaLetter.objects.count() == 2 and all(path.exists() for path in files)
+        blank_unretained_people(tour)
+        delete_application(Person.objects.get(), kind="retracted", reason="", by=host)
 
+    assert not Person.objects.exists() and path.exists()
+    [kept] = organizer.get(_url(tour)).context["kept"]
+    assert (kept, kept.person, kept.name) == (letter, None, "Ada Lovelace")
+    applied_again = _asking(tour, user=user)
+    committee = make_caller("soccer.committee", tour)
+    for reader, status in ((user, 404), (committee, 404), (host, 200)):
+        response = signed_in(reader).get(url)
+        assert response.status_code == status
+        response.close()
+    assert visa_letters.letter_of(applied_again) is None
+
+    # Whatever the setting says now, the organizers find it, and only they remove it.
+    Tournament.objects.filter(pk=tour.pk).update(approval_mode=ApprovalMode.REGULAR)
+    assert _url(tour) in organizer.get(_url(tour, "dashboard")).content.decode()
     with django_capture_on_commit_callbacks(execute=True):
-        people[0].delete()
-    assert [path.exists() for path in files] == [False, True]
+        organizer.post(_url(tour), {"action": "remove_kept", "letter": letter.pk})
+    assert not VisaLetter.objects.exists() and not path.exists()
+
+
+def test_only_a_letter_without_an_application_is_removed_as_a_kept_one(organizer, tour, post):
+    person = _asking(tour)
+    post("upload", person, letter=_pdf())
+    letter = VisaLetter.objects.get()
+    organizer.post(_url(tour), {"action": "remove_kept", "letter": letter.pk})
+    assert VisaLetter.objects.get() == letter
 
 
 @pytest.mark.sweep  # a migration test: it replays the schema before visa letters
@@ -426,12 +462,13 @@ def test_previous_release_deletes_volunteers_with_letters(tour):
     old = earlier_release("0027_unconfirmed_application")
     leaving, staying = _asking(tour), _asking(tour)
     for person in (leaving, staying):
-        VisaLetter.objects.create(
-            person=person, account=person.user, file=_pdf(), original_name="l.pdf"
-        )
+        _stored(person, account=person.user)
 
     old.get_model("core", "Person").objects.filter(pk=leaving.pk).delete()
     old.get_model("core", "User").objects.filter(pk=staying.user_id).delete()
 
-    letter = VisaLetter.objects.get()
+    left, letter = VisaLetter.objects.order_by("pk")
+    assert (left.person, left.name) == (None, leaving.full_name)
     assert (letter.person, letter.account) == (staying, None)
+    old.get_model("core", "Tournament").objects.filter(pk=tour.pk).delete()
+    assert not VisaLetter.objects.exists()

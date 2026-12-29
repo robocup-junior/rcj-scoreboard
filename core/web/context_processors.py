@@ -305,7 +305,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
                     "role"
                 )[:1]
             ),
-            letters_left=Exists(VisaLetter.objects.filter(person__tournament=OuterRef("pk"))),
+            letters_left=Exists(VisaLetter.objects.filter(tournament=OuterRef("pk"))),
         )
         .values_list(
             "pk",

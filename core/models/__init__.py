@@ -398,7 +398,7 @@ audit_register(
 )
 audit_register(
     VisaLetter,
-    tournament="person__tournament",
+    tournament="tournament",
     mask_fields=["file", "original_name"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
