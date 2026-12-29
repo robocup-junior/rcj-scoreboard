@@ -31,9 +31,9 @@ from soccer.fixtures import (
     prior_bye_team_ids,
     select_bye,
 )
-from soccer.fixtures.edits import FixtureEdits
+from soccer.fixtures.edits import HAND_SET_KEEP, FixtureEdits
 from soccer.fixtures.proposal import require_fingerprint
-from soccer.fixtures.swiss import _rank_roster
+from soccer.fixtures.swiss import _rank_roster, hand_set_rows
 from soccer.models import STAGE_TYPE_SWISS, max_rounds_for
 from soccer.results import standings
 from soccer.views.fixture_preview import (
@@ -68,10 +68,33 @@ class NextRoundPlan(ActionPlan):
     bye_recipient_name: str | None = None
     top_standings: list[_StandingsLine] = field(default_factory=list)
     preview: PreviewData | None = None
+    # The round's matches that hold teams set by hand, and the answer to what Generate does
+    # with them ("keep" / "redraw"; "" while the page still asks).
+    hand_set: list = field(default_factory=list)
+    hand_set_answer: str = ""
 
     @property
     def fingerprint(self) -> str:
         return self.preview.fingerprint if self.preview else ""
+
+    @property
+    def asks_hand_set(self) -> bool:
+        """Pairs set by hand and no answer yet: the page asks before it shows any pairing."""
+        return bool(self.hand_set) and not self.hand_set_answer and self.preconditions.passes
+
+    @property
+    def keeps_hand_set(self) -> bool:
+        return self.hand_set_answer == HAND_SET_KEEP
+
+    @property
+    def can_run(self) -> bool:
+        return super().can_run and not self.asks_hand_set
+
+    @property
+    def blocked_reason(self) -> str:
+        if self.asks_hand_set:
+            return "Choose above what to do with the pairs set by hand."
+        return super().blocked_reason
 
     @property
     def top_standings_has_results(self) -> bool:
@@ -134,7 +157,9 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
     config = getattr(stage, "soccer_config", None)
     rounds_max = config.swiss_rounds if config is not None else None
 
-    roster, roster_error = roster_for_checks(stage, edits or FixtureEdits())
+    # Not ``edits or``: edits that only carry the answer about pairs set by hand are falsy.
+    edits = edits if edits is not None else FixtureEdits()
+    roster, roster_error = roster_for_checks(stage, edits)
     active_ids = {row.team.pk for row in roster}
     # Withdrawn teams won't be paired, so hide them; ranks stay absolute (gaps are intended).
     active_rows = [row for row in standings.compute(stage) if row.team.pk in active_ids]
@@ -210,10 +235,18 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
             **manage_teams_fix(stage),
         )
 
-    preview = build_preview(stage, edits or FixtureEdits(), checks) if checks.passes else None
+    hand_set = hand_set_rows(stage, target) if checks.passes else []
+    asks = bool(hand_set) and not edits.hand_set
+    preview = build_preview(stage, edits, checks) if checks.passes and not asks else None
+    if preview is not None:
+        # Around pairs set by hand the bye can go to another team than the lowest ranked.
+        bye_match = next((m for m in preview.proposal.matches if m.is_bye), None)
+        bye = preview.proposal.team_at(bye_match.home_seat) if bye_match else None
 
     return NextRoundPlan(
         preview=preview,
+        hand_set=hand_set,
+        hand_set_answer=edits.hand_set if hand_set else "",
         stage_name=stage.name,
         current_round_index=current,
         target_round_index=target,
@@ -251,6 +284,12 @@ class StageNextRoundView(StageActionView):
         stage = self.stage
         plan = self.build_plan()
         edits, _error = self.request_edits()
+        if plan.asks_hand_set:
+            # Pairs were set by hand and this POST does not say what to do with them (they
+            # may have been set after the page was shown): ask, as the page does.
+            return self.render_error(
+                "Nothing was generated. Choose what to do with the pairs set by hand.", plan=plan
+            )
         if not plan.can_run:
             # The disabled button is advisory; direct POSTs must still be refused.
             return self.render_error(

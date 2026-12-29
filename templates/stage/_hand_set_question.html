@@ -1,0 +1,30 @@
+{% comment %}
+  "Generate round N" found pairs set by hand (the Teams card of a match not paired yet) and asks
+  what to do with them. Needs ``plan`` (soccer.views.swiss.NextRoundPlan). Both buttons reload
+  the page with the answer (``hand-set``), as "Update preview" does; the pairings shown after
+  that are the ones Generate writes. Once answered, a line says which answer the pairings follow.
+{% endcomment %}
+{% if plan.asks_hand_set %}
+  <section id="hand-set-question" class="alert alert-warning" aria-labelledby="hand-set-question-title" style="margin:0 0 14px">
+    <h2 class="h5" id="hand-set-question-title">Round {{ plan.target_round_index }} has {{ plan.hand_set|length }} match{{ plan.hand_set|length|pluralize:"es" }} with teams set by hand</h2>
+    <ul>
+      {% for m in plan.hand_set %}
+        <li><span class="mono">{{ m.code }}</span> {% if m.home_team %}{{ m.home_team.name }}{% else %}<span class="muted">open</span>{% endif %} vs {% if m.away_team %}{{ m.away_team.name }}{% else %}<span class="muted">open</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    <p>What should Generate do with them? Nothing is saved until you generate.</p>
+    <div class="inline-actions">
+      <button type="submit" class="btn" form="action-confirm-form" formmethod="get" formaction="{{ page_url }}" name="hand-set" value="keep">Keep the pairs set by hand and draw the rest</button>
+      <button type="submit" class="btn" form="action-confirm-form" formmethod="get" formaction="{{ page_url }}" name="hand-set" value="redraw">Draw the whole round again</button>
+    </div>
+  </section>
+{% elif plan.hand_set_answer %}
+  <div id="hand-set-answer" class="alert alert-info" role="status" style="margin:0 0 14px">
+    {% if plan.keeps_hand_set %}
+      <strong>The pairs set by hand are kept</strong> and the rest is drawn: {{ plan.hand_set|length }} match{{ plan.hand_set|length|pluralize:"es" }} stay{{ plan.hand_set|length|pluralize:"s," }} as set. An open seat gets a drawn opponent.
+    {% else %}
+      <strong>The whole round is drawn again.</strong> Generate replaces the teams set by hand in {% for m in plan.hand_set %}<span class="mono">{{ m.code }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}.
+    {% endif %}
+    <a href="{{ page_url }}">Choose again</a>
+  </div>
+{% endif %}

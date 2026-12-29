@@ -1,7 +1,9 @@
 """Fixture generators: ``generate_fixtures`` dispatches on ``stage.stage_type``."""
 
+from functools import partial
+
 from soccer.fixtures.common import FixtureGenerationError
-from soccer.fixtures.edits import EditReview, FixtureEdits, review
+from soccer.fixtures.edits import HAND_SET_KEEP, EditReview, FixtureEdits, review
 from soccer.fixtures.fill_checks import FillNeedsConfirmation
 from soccer.fixtures.proposal import (
     FixtureProposal,
@@ -77,7 +79,10 @@ def review_fixtures(stage, edits=None):
     config = getattr(stage, "soccer_config", None)
     if config is None:
         raise FixtureGenerationError(f"Stage {stage.name!r} has no SoccerStageConfig.")
-    return review(stage, config, _for_type(_PLANNERS, stage), load_roster(stage), edits)
+    planner = _for_type(_PLANNERS, stage)
+    if planner is plan_swiss_round and edits is not None and edits.hand_set == HAND_SET_KEEP:
+        planner = partial(plan_swiss_round, keep_hand_set=True)
+    return review(stage, config, planner, load_roster(stage), edits)
 
 
 def generate_fixtures(stage, *, actor=None, fingerprint=None, edits=None, confirmed_kinds=None):

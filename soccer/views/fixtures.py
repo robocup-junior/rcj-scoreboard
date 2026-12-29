@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from django.shortcuts import redirect
 from django.template.defaultfilters import pluralize
+from django.urls import reverse
 
 from core.models import StageRound
 from core.web.actions import (
@@ -33,6 +34,7 @@ from soccer.fixtures.single_elim import (
     bracket_round_count,
     is_planned_row,
     plan_single_elim,
+    seated_by_hand,
     team_count_problem,
 )
 from soccer.models import (
@@ -277,17 +279,22 @@ def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
         checks.fail("Edits", edit_error or roster_error)
     matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
     # A knockout planned ahead is filled in by Generate, so its rows are not "existing".
-    existing = sum(not is_planned_row(m) for m in Match.objects.filter(stage=stage))
-    detail = _EXISTING_MATCHES_DETAIL.get(
-        stage.stage_type,
-        "{n} match(es) already exist; delete all matches of this stage to generate again.",
-    )
-    checks.check(
-        existing == 0,
-        "No existing matches",
-        fail_detail=detail.format(n=existing),
-        **fix_link(stage, "tournament:stage_unfreeze", "Delete all matches of this stage"),
-    )
+    rows = list(Match.objects.filter(stage=stage).select_related("home_team", "away_team"))
+    existing = [m for m in rows if not is_planned_row(m)]
+    by_hand = [m for m in existing if seated_by_hand(m)]
+    if by_hand and len(by_hand) == len(existing):
+        _planned_bracket_holds_teams(stage, by_hand, checks)
+    else:
+        detail = _EXISTING_MATCHES_DETAIL.get(
+            stage.stage_type,
+            "{n} match(es) already exist; delete all matches of this stage to generate again.",
+        )
+        checks.check(
+            not existing,
+            "No existing matches",
+            fail_detail=detail.format(n=len(existing)),
+            **fix_link(stage, "tournament:stage_unfreeze", "Delete all matches of this stage"),
+        )
     preview = build_preview(stage, edits, checks) if checks.passes else None
     return FixturePlan(
         stage_type_display=stage_type_label(stage),
@@ -296,6 +303,29 @@ def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
         predicted_match_count=matches,
         predicted_round_count=rounds,
         preconditions=checks,
+    )
+
+
+def _planned_bracket_holds_teams(stage, by_hand, checks):
+    """A bracket planned ahead with a team already in a seat: say why Generate stops and how
+    to go on. (Generate seeds every seat from the team list, so it has no pair to keep.)"""
+    seats = "; ".join(
+        f"{m.code} ({', '.join(getattr(m, f'{side}_team').name for side in seated_by_hand(m))})"
+        for m in by_hand
+    )
+    first = by_hand[0]
+    checks.fail(
+        "No team set by hand",
+        f"This bracket was planned ahead and already holds {'teams' if len(by_hand) > 1 else 'a team'}"
+        f" set by hand: {seats}. Generate seeds every seat of the bracket from the team list, "
+        "so it cannot run while a seat is taken. On the match page, under Teams, pick "
+        "“No team” for that seat and press Change teams. Then generate, and seat the team "
+        "where you want it by swapping it in the pairings Generate shows.",
+        fix_url=reverse(
+            "soccer:match_edit",
+            kwargs={"slug": stage.league.tournament.slug, "number": first.number},
+        ),
+        fix_label=f"Open {first.code}",
     )
 
 

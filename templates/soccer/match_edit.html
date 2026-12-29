@@ -87,7 +87,7 @@
 
   {% if timeline %}<div class="my-3">{% include "soccer/_match_timeline.html" %}</div>{% endif %}
 
-  {% if team_options %}
+  {% if home_options or teams_note %}
     {% include "soccer/_match_teams.html" %}
   {% endif %}
 

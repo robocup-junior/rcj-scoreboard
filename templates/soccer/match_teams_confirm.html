@@ -1,8 +1,8 @@
 {% extends "tournament/_base_confirm.html" %}
 {% comment %}
   Second step of every team change (soccer.views.match_edit.MatchTeamsView): says what a
-  change after pairing affects, lists what this one breaks and posts the same picks back
-  with confirm=1.
+  change after pairing affects (in a Swiss round not paired yet, what Generate does with
+  teams set by hand), lists what this one breaks and posts the same picks back with confirm=1.
 {% endcomment %}
 
 {% block title %}Change the teams of {{ match.code }}? · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
@@ -10,13 +10,13 @@
 {% block confirm_heading %}Change the teams of {{ match.code }}?{% endblock %}
 
 {% block confirm_lead %}
-  <p>{{ match.home_label }} vs {{ match.away_label }} becomes {% if home %}{{ home.name }}{% else %}{{ match.home_label }}{% endif %} vs {% if away %}{{ away.name }}{% else %}{{ match.away_label }}{% endif %}.</p>
+  <p>{{ match.home_label }} vs {{ match.away_label }} becomes {% if home %}{{ home.name }}{% elif match.home_team_id %}no team{% else %}{{ match.home_label }}{% endif %} vs {% if away %}{{ away.name }}{% elif match.away_team_id %}no team{% else %}{{ match.away_label }}{% endif %}.</p>
 {% endblock %}
 
-{% block confirm_warning_class %}alert-danger{% endblock %}
+{% block confirm_warning_class %}{% if unpaired_round %}alert-info{% else %}alert-danger{% endif %}{% endblock %}
 
 {% block confirm_warning %}
-  <p{% if not warnings %} class="mb-0"{% endif %}>{% include "soccer/_match_teams_warning.html" %}</p>
+  <p{% if not warnings %} class="mb-0"{% endif %}>{% if unpaired_round %}{% include "soccer/_match_teams_unpaired.html" %}{% else %}{% include "soccer/_match_teams_warning.html" %}{% endif %}</p>
   {% if warnings %}<ul class="mb-0">{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>{% endif %}
 {% endblock %}
 

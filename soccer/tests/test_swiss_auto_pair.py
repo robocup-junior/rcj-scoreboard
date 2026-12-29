@@ -92,7 +92,7 @@ def facet_on_the_next_round_is_paired_once_all_results_are_in_and_stays_internal
     _play(paired)
     last = paired.matches.filter(is_bye=False).order_by("sequence").last()
 
-    def boom(_stage):
+    def boom(_stage, _edits):
         raise FixtureGenerationError("cannot be paired")
 
     with pytest.MonkeyPatch.context() as patch:

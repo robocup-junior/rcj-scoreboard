@@ -3,6 +3,7 @@
 {# "Update preview" sends as a GET. Without JavaScript each seat is a select. #}
 {% if plan.preview %}{% with preview=plan.preview %}
   <input type="hidden" name="fingerprint" value="{{ plan.fingerprint }}" form="action-confirm-form">
+  {% if plan.hand_set_answer %}<input type="hidden" name="hand-set" value="{{ plan.hand_set_answer }}" form="action-confirm-form">{% endif %}
   <input type="hidden" name="rendered-roster" form="action-confirm-form"
          value="{% for team in preview.roster_teams %}{{ team.pk }}{% if not forloop.last %},{% endif %}{% endfor %}">
 
@@ -40,6 +41,7 @@
                 {% if row.home_seat %}
                   {% include "stage/_seat_select.html" with seat=row.home_seat current=row.home_id preview=preview side="home" %}
                 {% else %}{{ row.home }}{% endif %}
+                {% if row.hand_set %}<span class="pill" data-by-hand{% if not row.home_by_hand %} hidden{% endif %}>set by hand</span>{% endif %}
                 {% if row.is_bye %}<span class="pill mute">bye</span>{% endif %}
               </td>
               <td>
@@ -47,6 +49,7 @@
                 {% elif row.away_seat %}
                   {% include "stage/_seat_select.html" with seat=row.away_seat current=row.away_id preview=preview side="away" %}
                 {% else %}{{ row.away }}{% endif %}
+                {% if row.hand_set %}<span class="pill" data-by-hand{% if not row.away_by_hand %} hidden{% endif %}>set by hand</span>{% endif %}
                 {% for text in row.warnings %}
                   <span class="pill warn" title="{{ text }}">⚠ {{ text }}</span>
                 {% endfor %}
@@ -65,7 +68,7 @@
     <div class="inline-actions" style="padding:0 18px 14px">
       <button type="submit" class="btn" formmethod="get" formaction="{{ page_url }}"
               form="action-confirm-form" id="update-preview">Update preview</button>
-      <a class="btn btn-outline-secondary" href="{{ page_url }}">Reset pairings</a>
+      <a class="btn btn-outline-secondary" href="{{ page_url }}{% if plan.hand_set_answer %}?hand-set={{ plan.hand_set_answer }}{% endif %}">Reset pairings</a>
       <span id="fixture-preview-status" class="form-actions-help seat-status" role="status" aria-live="polite"></span>
     </div>
     {% if preview.proposal.fills_count %}

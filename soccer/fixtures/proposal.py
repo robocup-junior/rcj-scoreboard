@@ -96,6 +96,9 @@ class ProposedMatch:
     fills: int | None = None
     # Single-elim: the label the match is planned under (``QF1``), for the host's notes.
     label: str = ""
+    # Swiss: the sides ("home", "away") whose team was set by hand before the round was
+    # paired and is kept (``plan_swiss_round(keep_hand_set=True)``).
+    hand_set: tuple[str, ...] = ()
 
 
 @dataclass
@@ -118,6 +121,10 @@ class FixtureProposal:
     kept: list[PlannedRow] = field(default_factory=list)
     # Swiss: later rounds the commit plans ahead as pairing-pending rows (round 1 only).
     later_rounds: int = 0
+    # Swiss: (row pk, home team id, away team id) of the round's rows that hold a team set by
+    # hand, kept or not. Part of the fingerprint: Generate must not overwrite or keep teams
+    # that were set after the preview was shown.
+    set_by_hand: list[tuple] = field(default_factory=list)
 
     def __post_init__(self):
         if not self.assignment:
@@ -146,9 +153,23 @@ class FixtureProposal:
         return len(sections) or None
 
     def rows(self) -> list[dict]:
-        """Display rows: code, section, readable sides, bye flag, what a filled row keeps."""
+        """Display rows: code, section, readable sides, bye flag, what a filled row keeps.
+
+        ``home_by_hand`` / ``away_by_hand``: the side holds a team set by hand into this match.
+        The mark follows the team when the pair is turned around and goes when a swap in the
+        preview moves the team to another match.
+        """
+        planned_team = {seat.key: seat.team.pk for seat in self.seats if seat.team}
+        by_hand = {
+            m.code: {planned_team[getattr(m, f"{side}_seat")] for side in m.hand_set}
+            for m in self.matches
+            if m.hand_set
+        }
         return [
             {
+                "hand_set": m.code in by_hand,
+                "home_by_hand": self._team_id(m.home_seat) in by_hand.get(m.code, ()),
+                "away_by_hand": self._team_id(m.away_seat) in by_hand.get(m.code, ()),
                 "keeps": self.planned[m.fills].note if m.fills in self.planned else "",
                 "fills": m.fills is not None,
                 "code": m.code,
@@ -170,6 +191,10 @@ class FixtureProposal:
         return sum(1 for m in self.matches if m.fills is not None)
 
     @property
+    def hand_set_count(self) -> int:
+        return sum(1 for m in self.matches if m.hand_set)
+
+    @property
     def dropped_notes(self) -> list[str]:
         return [row.described for row in self.dropped]
 
@@ -188,6 +213,8 @@ class FixtureProposal:
             # Which planned rows the commit fills and deletes: rows that appeared, went or
             # changed since the preview make it stale. Their times and referees may change.
             "fills": [(m.code, m.fills) for m in self.matches if m.fills is not None],
+            "hand_set": [(m.code, m.hand_set) for m in self.matches if m.hand_set],
+            "set_by_hand": self.set_by_hand,
             "dropped": sorted(row.pk for row in self.dropped),
         }
         blob = json.dumps(payload, sort_keys=True, default=str).encode()
@@ -337,8 +364,9 @@ def write_matches(stage, proposal: FixtureProposal) -> GeneratedBracket:
                     f"{m.label} is now {_pairing_text(match, now_as)} "
                     f"(was {planned_as[0]} vs {planned_as[1]})"
                 )
-            # A referee on a planned row may have a conflict against a team just placed there.
-            team_ids = {t.pk for t in (home, away) if t}
+            # A referee on a planned row may have a conflict against a team just placed there
+            # (not against a team set there by hand earlier: that one was confirmed then).
+            team_ids = {t.pk for t in (home, away) if t} - {match.home_team_id, match.away_team_id}
             if not proposal.keep_planned:
                 result.unassigned += len(unassign_conflicted_referees(match, team_ids))
         match.home_team, match.away_team = home, away

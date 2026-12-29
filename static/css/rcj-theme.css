@@ -698,6 +698,7 @@ a.side-group-link:hover { background: var(--surface-2); color: var(--ink); text-
 .pill.warn { color: var(--warn); border-color: rgba(138,90,0,.3); background: var(--warn-soft); }
 .pill.danger { color: var(--danger); border-color: rgba(77,11,24,.3); background: var(--danger-soft); }
 .pill.big { font-size: 12px; padding: 3px 10px; }
+.pill[hidden] { display: none; }
 
 .diff-old { text-decoration: line-through; color: var(--mute); }
 .diff-new { font-weight: 600; }

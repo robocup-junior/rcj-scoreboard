@@ -181,13 +181,20 @@ def _planned_rounds(team, *, public):
     rounds = rounds.filter(matches__visibility=Visibility.PUBLISHED, matches__is_bye=False)
     appointments = []
     for round_ in rounds.distinct():
+        published = published_view(
+            Match.objects.published()
+            .filter(stage_round=round_, is_bye=False)
+            .select_related("stage__league__tournament__schedule_template")
+        )
+        if any(
+            team.pk in (m.home_team_id, m.away_team_id)
+            for m in published
+            if m.status != Match.Status.CANCELLED
+        ):
+            continue  # set by hand into a match of this round: the team sees that match
         matches = [
             m
-            for m in published_view(
-                Match.objects.published()
-                .filter(stage_round=round_, is_bye=False)
-                .select_related("stage__league__tournament__schedule_template")
-            )
+            for m in published
             if m.status != Match.Status.CANCELLED and m.scheduled_start is not None
         ]
         title = gettext("Soccer round %(number)s: opponent and field to be decided") % {

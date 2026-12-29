@@ -61,9 +61,9 @@ from soccer.services.match_reopen import reopen_match
 from soccer.services.match_teams import (
     TeamChangeError,
     TeamChangeNeedsConfirmation,
+    card_context,
     change_teams,
-    match_refusal,
-    team_choices,
+    unpaired_round,
 )
 from soccer.services.match_writes import (
     cleared_payload,
@@ -251,8 +251,8 @@ class MatchEditView(MatchEditAccessMixin, View):
                 "needs_referee": needs_referee(match, len(assignees), required),
                 "required": required,
             }
-        if Cap.SCHEDULE_EDIT in context["caps"] and match_refusal(match) is None:
-            context["team_options"] = [(team.pk, team.name) for team in team_choices(match)]
+        if Cap.SCHEDULE_EDIT in context["caps"]:
+            context.update(card_context(match))
         return context
 
     def get(self, request, *args, **kwargs):
@@ -635,7 +635,12 @@ class MatchTeamsView(MatchMixin, CapabilityRequiredMixin, View):
             )
         except TeamChangeNeedsConfirmation as exc:
             context = self.get_context_data(
-                match=match, warnings=exc.warnings, home=home, away=away, version=version
+                match=match,
+                warnings=exc.warnings,
+                home=home,
+                away=away,
+                version=version,
+                unpaired_round=unpaired_round(match),
             )
             return render(request, "soccer/match_teams_confirm.html", context)
         except TeamChangeError as exc:

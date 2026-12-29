@@ -6,6 +6,8 @@ No-rematch is a hard invariant; a dead end raises rather than falling back.
 import logging
 import zoneinfo
 from dataclasses import dataclass
+from itertools import combinations
+from typing import NamedTuple
 
 from django.db import transaction
 from django.db.models import Count, Q
@@ -14,7 +16,7 @@ from django.utils import timezone
 from core.models import StageEntry, StageRound
 from core.numbering import natural_name_key
 from soccer.fixtures.common import FixtureGenerationError, actor_context, lock_stage
-from soccer.fixtures.edits import commit_review, review
+from soccer.fixtures.edits import HAND_SET_KEEP, commit_review, review
 from soccer.fixtures.proposal import (
     FixtureProposal,
     PlannedRow,
@@ -48,7 +50,61 @@ KEPT_ROW_COUNT_ATTR = "_kept_row_count"
 _DFS_PAIR_CALL_LIMIT = 100_000
 
 
-def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> FixtureProposal:
+class Draw(NamedTuple):
+    """``bye`` is None with ``needs_bye`` when nobody may take it; ``pairing`` is None when the
+    teams cannot be paired without a rematch."""
+
+    needs_bye: bool
+    bye: object
+    pairing: list | None
+
+
+def draw_round(ranked, played_pairs, bye_team_ids, *, kept=frozenset(), half=frozenset()) -> Draw:
+    """The Swiss draw of one round around pairs set by hand. Pure: a team needs only ``pk``.
+
+    ``ranked`` are the round's teams by rank. ``kept`` (team ids) sit in a match with both
+    teams set by hand and are left out of the draw; they may have played each other before,
+    because the organizers set that pair. ``half`` (team ids) were set into a match whose other
+    seat is open: each is drawn an opponent, never the bye and never another ``half`` team.
+    The rest is paired nearest rank first, without a pair of ``played_pairs``.
+    """
+    pool = [team for team in ranked if team.pk not in kept]
+    needs_bye = len(pool) % 2 == 1
+    bye = None
+    if needs_bye:
+        bye = select_bye(
+            [team for team in pool if team.pk not in half], prior_bye_team_ids=bye_team_ids
+        )
+        if bye is None:
+            return Draw(True, None, None)
+    apart = {frozenset(pair) for pair in combinations(half, 2)}
+    return Draw(
+        needs_bye, bye, _dfs_pair([team for team in pool if team is not bye], played_pairs | apart)
+    )
+
+
+def hand_set_rows(stage, round_index=None) -> list:
+    """The matches of the round not paired yet that hold a team set by hand, by sequence.
+
+    ``round_index`` defaults to the first round not paired yet.
+    """
+    rounds = StageRound.objects.filter(stage=stage, paired_at__isnull=True)
+    if round_index is not None:
+        rounds = rounds.filter(index=round_index)
+    round_ = rounds.order_by("index").first()
+    if round_ is None:
+        return []
+    return list(
+        Match.objects.filter(stage_round=round_, is_bye=False, status=Match.Status.SCHEDULED)
+        .filter(Q(home_team__isnull=False) | Q(away_team__isnull=False))
+        .select_related("home_team", "away_team")
+        .order_by("sequence")
+    )
+
+
+def plan_swiss_round(
+    stage, config, roster=None, *, keep_planned=False, keep_hand_set=False
+) -> FixtureProposal:
     """The next Swiss round of ``stage``, without writing anything.
 
     One seat per match side plus a bye seat. ``roster`` defaults to the active entries; a
@@ -56,6 +112,10 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
 
     ``keep_planned`` (the automatic pairing, which nobody previews): planned rows the pairings
     do not need are kept (cancelled) instead of deleted, and referees on planned rows stay.
+
+    ``keep_hand_set``: matches of this round that hold teams set by hand (the Teams card of a
+    match not paired yet) stay as set and only the other teams are drawn (``draw_round``).
+    Without it the whole round is drawn and those matches are overwritten.
     """
     if roster is None:
         roster = load_roster(stage)
@@ -67,52 +127,92 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
         )
     where = f"Swiss round {next_index} for stage {stage.name!r}"
 
-    ranked = _rank_roster(stage, roster, first_round=next_index == 1)
-    bye_team = None
-    if len(ranked) % 2 == 1:
-        bye_team = select_bye(ranked, prior_bye_team_ids=prior_bye_team_ids(stage))
-        if bye_team is None:
-            raise FixtureGenerationError(
-                f"{where}: all remaining active teams have already received a bye; "
-                f"host must intervene (drop a team, or finish the Swiss stage early)."
+    # A round planned ahead (#378): its pending rows take the pairings, keeping their times,
+    # tables and referees; rows beyond what is needed go, pairings beyond the rows get new ones.
+    planned_round = StageRound.objects.filter(stage=stage, index=next_index).first()
+    rows = []
+    if planned_round is not None:
+        rows = list(
+            Match.objects.filter(
+                stage_round=planned_round, is_bye=False, status=Match.Status.SCHEDULED
             )
+            .select_related("field", "stage__league", "home_team", "away_team")
+            .order_by("sequence")
+        )
+    hand_rows = [m for m in rows if m.home_team_id or m.away_team_id] if keep_hand_set else []
+    full_rows = [m for m in hand_rows if m.home_team_id and m.away_team_id]
+    # Team id -> (row, side) of a team set alone into a match.
+    half = {
+        getattr(m, f"{side}_team_id"): (m, side)
+        for m in hand_rows
+        if m not in full_rows
+        for side in ("home", "away")
+        if getattr(m, f"{side}_team_id")
+    }
+    kept = {pk for m in full_rows for pk in (m.home_team_id, m.away_team_id)}
+    if planned_round is not None:
+        # A pair set by hand and already played (or forfeited) has had its match of this round.
+        settled = (
+            Match.objects.filter(
+                stage_round=planned_round, home_team__isnull=False, away_team__isnull=False
+            )
+            .exclude(status__in=[Match.Status.SCHEDULED, Match.Status.CANCELLED])
+            .values_list("home_team_id", "away_team_id")
+        )
+        kept.update(pk for pair in settled for pk in pair)
+    playing = {row.team.pk for row in roster}
+    for m in hand_rows:
+        for team in (m.home_team, m.away_team):
+            if team is not None and team.pk not in playing:
+                raise FixtureGenerationError(
+                    f"{where}: {team.name} is set by hand in {m.code} but is not among the "
+                    f"teams of this round. Take it out on the match page of {m.code}, or draw "
+                    f"the whole round again."
+                )
 
-    to_pair = [team for team in ranked if team is not bye_team]
+    ranked = _rank_roster(stage, roster, first_round=next_index == 1)
     played_pairs = _played_pairs(stage)
     try:
-        pairing = _dfs_pair(to_pair, played_pairs)
+        draw = draw_round(
+            ranked, played_pairs, prior_bye_team_ids(stage), kept=kept, half=frozenset(half)
+        )
     except _DfsBudgetExceeded as exc:
         logger.error(
             "Swiss DFS budget exhausted for stage %s round %s; N=%d, prior pairs=%d.",
             stage.pk,
             next_index,
-            len(to_pair),
+            len(ranked),
             len(played_pairs),
         )
         raise FixtureGenerationError(
             f"{where}: pairing search exceeded its iteration budget (likely a corrupted "
             f"played-pairs set). Contact an operator to inspect the stage's match rows."
         ) from exc
-    if pairing is None:
+    bye_team = draw.bye
+    if draw.needs_bye and bye_team is None:
+        raise FixtureGenerationError(
+            f"{where}: all remaining active teams have already received a bye; "
+            f"host must intervene (drop a team, or finish the Swiss stage early)."
+        )
+    if draw.pairing is None:
         raise FixtureGenerationError(
             f"{where}: cannot be paired without rematches. Options: finish the "
             f"stage early, add teams, or reduce swiss_rounds."
         )
 
-    pairs = list(_home_away(pairing))
-    # A round planned ahead (#378): its pending rows take the pairings, keeping their times,
-    # tables and referees; rows beyond what is needed go, pairings beyond the rows get new ones.
-    planned_round = StageRound.objects.filter(stage=stage, index=next_index).first()
-    slots, surplus = [], []
-    if planned_round is not None:
-        rows = list(
-            Match.objects.filter(
-                stage_round=planned_round, is_bye=False, status=Match.Status.SCHEDULED
-            )
-            .select_related("field", "stage__league")
-            .order_by("sequence")
-        )
-        slots, surplus = _slots_for_pairings(rows, len(pairs))
+    # A pair drawn for a team set alone into a match goes into that match, the team on the
+    # side it was set on; the other pairs take the free rows.
+    pairs, own_slot = [], {}
+    for index, (home, away) in enumerate(_home_away(draw.pairing)):
+        seated = next((half[t.pk] for t in (home, away) if t.pk in half), None)
+        if seated is not None:
+            row, side = seated
+            if getattr(row, f"{side}_team_id") != (home.pk if side == "home" else away.pk):
+                home, away = away, home
+            own_slot[index] = row
+        pairs.append((home, away))
+    free_rows = [m for m in rows if m not in hand_rows]
+    slots, surplus = _slots_for_pairings(free_rows, len(pairs) - len(own_slot))
     dropped_pks = {m.pk for m in surplus} if not keep_planned else set()
     last = (
         Match.objects.filter(stage=stage).exclude(pk__in=dropped_pks).order_by("-sequence").first()
@@ -123,7 +223,7 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
     seats, matches, planned = [], [], {}
     section = f"Round {next_index}"
 
-    def add(home_team, away_team, is_bye, slot=None):
+    def add(home_team, away_team, is_bye, slot=None, hand_set=()):
         nonlocal next_seq
         n = len(matches)
         home = Seat(key="bye" if is_bye else f"m{n}h", team=home_team)
@@ -152,13 +252,21 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
                 is_bye=is_bye,
                 in_round=True,
                 fills=slot.pk if slot is not None else None,
+                hand_set=hand_set,
             )
         )
 
     if bye_team is not None:
         add(bye_team, None, True)
+    free_slots = iter(slots)
     for pair_index, (home, away) in enumerate(pairs):
-        add(home, away, False, slots[pair_index] if pair_index < len(slots) else None)
+        if pair_index in own_slot:
+            row = own_slot[pair_index]
+            add(home, away, False, row, ("home",) if row.home_team_id else ("away",))
+        else:
+            add(home, away, False, next(free_slots, None))
+    for row in full_rows:
+        add(row.home_team, row.away_team, False, row, ("home", "away"))
     return FixtureProposal(
         stage=stage,
         kind=STAGE_TYPE_SWISS,
@@ -170,10 +278,13 @@ def plan_swiss_round(stage, config, roster=None, *, keep_planned=False) -> Fixtu
         keep_planned=keep_planned,
         dropped=[] if keep_planned else _planned_rows(surplus, tz),
         kept=_planned_rows(surplus, tz) if keep_planned else [],
+        set_by_hand=[
+            (m.pk, m.home_team_id, m.away_team_id) for m in rows if m.home_team_id or m.away_team_id
+        ],
         # Round 1 paired from scratch: rounds 2..R are planned ahead as pending rows (#378).
         later_rounds=(
             max(0, (config.swiss_rounds or 0) - 1)
-            if next_index == 1 and planned_round is None and pairs
+            if next_index == 1 and planned_round is None and draw.pairing
             else 0
         ),
     )
@@ -187,12 +298,16 @@ def generate_swiss_round(
     A round planned ahead (#378) is filled instead of created: its pending rows take the
     pairings and keep their times, tables and referees. ``keep_planned`` is for the automatic
     pairing: planned rows left over are cancelled, not deleted, and no referee is unassigned.
+    ``edits.hand_set`` says what happens to pairs set by hand (``plan_swiss_round``).
     """
+    keep_hand_set = edits is not None and edits.hand_set == HAND_SET_KEEP
     with transaction.atomic(), actor_context(actor):
         stage, config = lock_stage(stage, STAGE_TYPE_SWISS, lock_parents=("league",))
 
         def planner(stage, config, roster):
-            return plan_swiss_round(stage, config, roster, keep_planned=keep_planned)
+            return plan_swiss_round(
+                stage, config, roster, keep_planned=keep_planned, keep_hand_set=keep_hand_set
+            )
 
         result = review(stage, config, planner, load_roster(stage, for_update=True), edits)
         written = commit_review(stage, result, edits, fingerprint, confirmed_kinds)
@@ -370,9 +485,13 @@ def previous_round_status(stage, target_round_index: int) -> PreviousRoundStatus
 
 
 def _played_pairs(stage):
-    """Team-id pairs with a non-cancelled Swiss-round match (byes and stray rows excluded)."""
+    """Team-id pairs with a non-cancelled match of a paired Swiss round (byes and stray rows
+    excluded). A pair set by hand in a round not paired yet has not played."""
     qs = Match.objects.filter(
-        stage=stage, stage_round__isnull=False, home_team__isnull=False, away_team__isnull=False
+        stage=stage,
+        stage_round__paired_at__isnull=False,
+        home_team__isnull=False,
+        away_team__isnull=False,
     ).exclude(status=Match.Status.CANCELLED)
     return {frozenset(pair) for pair in qs.values_list("home_team_id", "away_team_id")}
 
