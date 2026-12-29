@@ -604,19 +604,32 @@ def test_a_source_that_names_a_type_of_another_id_is_no_source():
     stage = _run_stage()
     blue = own_type(stage, id="blue", name="Blue")
     gate = {**embed.embedded(blue), "id": "gate", "name": "Gate"}
-    map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[gate]))
+    mine = {**embed.embedded(blue), "source": "stage:999999"}  # taken over: the same source
+    map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[gate, mine]))
     changed(blue, colour="#000000")
-    assert embed.update_stage_maps(stage, [blue]) == 0
-    assert type_of(stored(map_))["name"] == "Gate"
+    assert embed.update_stage_maps(stage, [blue]) == 1
+    after = stored(map_)
+    assert (type_of(after)["name"], type_of(after, "blue")["colour"]) == ("Gate", "#000000")
 
 
-def test_only_a_type_the_stage_still_has_is_left_out_of_the_builder_pages_token():
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_page_opened_before_a_type_was_deleted_saves_and_keeps_its_last_version(client, edited):
     stage = _run_stage()
+    host_client(client, stage.league.tournament)
     gate = own_type(stage)
     doc = line_doc(["h* h"], extra_types=[embed.embedded(gate)])
-    assert type_of(embed.without_untouched_types(doc, stage)) == {"id": "gate"}
-    gate.delete()  # nothing would bring an old page's copy up to date now
-    assert type_of(embed.without_untouched_types(doc, stage)) == type_of(doc)
+    map_ = RescueMapFactory(stage=stage, definition=doc)
+    editor = stage_url("rescue:stage_map_editor", stage, map_pk=map_.pk)
+    form = client.get(editor).context["form"]
+    post = {name: form[name].value() for name in ("name", "league_type", "token")}
+    post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
+    if edited:
+        changed(gate, colour="#000000")
+        embed.update_stage_maps(stage, [gate])
+    kept = type_of(stored(map_))["colour"]
+    gate.delete()
+    assert client.post(editor, post).status_code == 302
+    assert type_of(stored(map_))["colour"] == kept
 
 
 @pytest.mark.parametrize(
