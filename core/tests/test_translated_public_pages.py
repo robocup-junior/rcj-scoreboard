@@ -14,6 +14,8 @@ from core.tests.factories import (
     TournamentFactory,
     TournamentMembershipFactory,
     UserFactory,
+    add_staff,
+    make_applicant,
     make_rescue_league,
 )
 from core.visibility import Visibility
@@ -128,6 +130,26 @@ def _result_pages(stage):
     }
 
 
+def _pages_for(stage):
+    """Every public page of the tournament that also carries tools for organizers."""
+    tournament = stage.league.tournament
+    pages = _result_pages(stage) | {
+        "dashboard": _dashboard(tournament),
+        "teams": _team_list(tournament),
+        "schedule": reverse("soccer:schedule", kwargs={"slug": tournament.slug}),
+    }
+    del pages["display"]  # a screen for the hall: nothing on it is for organizers
+    return pages
+
+
+def _in_english(client, pages):
+    return {
+        name
+        for name, url in pages.items()
+        if '<html lang="en">' in client.get(url, **GERMAN_BROWSER).content.decode()
+    }
+
+
 def test_the_results_open_in_german(client, played):
     client.force_login(team_contact(played.entries.first().team))
     texts = {
@@ -154,21 +176,30 @@ def test_a_knockout_ranking_says_in_german_how_a_place_was_reached():
         assert [row.how for row in stage_ranking(stage)] == ["Finale gewonnen", "Finale verloren"]
 
 
-def test_an_organizers_pages_stay_in_english_as_a_whole(client, played):
+def test_an_accepted_volunteer_reads_the_public_pages_in_their_language(client, played):
+    tournament = played.league.tournament
+    person = make_applicant(tournament=tournament, status="approved", leagues=[played.league])
+    client.force_login(person.user)
+    assert _in_english(client, _pages_for(played)) == set()
+
+
+def test_pages_with_tools_for_organizers_stay_in_english_as_a_whole(client, played):
     tournament, host = played.league.tournament, UserFactory()
     TournamentMembershipFactory(
         tournament=tournament, user=host, role=TournamentMembership.Role.HOST
     )
     client.force_login(host)
-    pages = _result_pages(played) | {
-        "dashboard": _dashboard(tournament),
-        "teams": _team_list(tournament),
-        "schedule": reverse("soccer:schedule", kwargs={"slug": tournament.slug}),
-    }
-    del pages["display"]  # a screen for the hall: nothing on it is for organizers
-    wrong = [
-        name
-        for name, url in pages.items()
-        if '<html lang="en">' not in client.get(url, **GERMAN_BROWSER).content.decode()
-    ]
-    assert wrong == []
+    pages = _pages_for(played)
+    assert _in_english(client, pages) == set(pages)
+    # A committee has its tools on the pages of its own sport, the others it reads as a visitor.
+    client.force_login(add_staff(tournament, "rescue.committee"))
+    assert _in_english(client, pages) == {"dashboard", "teams"}
+
+
+def test_a_volunteer_who_may_give_roles_gets_only_the_dashboard_in_english(client, played):
+    """The dashboard shows them the panel "Approved volunteers", and its calendar follows it."""
+    client.force_login(add_staff(played.league.tournament, "rescue.reviewer"))
+    pages = _pages_for(played)
+    assert _in_english(client, pages) == {"dashboard"}
+    page = client.get(pages["dashboard"], **GERMAN_BROWSER)
+    assert page.context["public_calendar"]["data"]["urls"]["data"].endswith("?english=1")

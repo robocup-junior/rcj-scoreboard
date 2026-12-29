@@ -161,10 +161,9 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@rcj-scoreboard.l
 TIME_ZONE = "UTC"
 # English is what the source is written in. To add a language: name it here (in its own words),
 # run `manage.py translations update` and give it date formats in rcj_scoreboard/formats/.
-# A second form of a language, such as a formal one, also goes into VARIANTS in
-# core/i18n/catalogs.py. Which pages are translated is listed in core/i18n/pages.py.
+# Which pages are translated is listed in core/i18n/pages.py.
 LANGUAGE_CODE = "en"
-LANGUAGES = [("en", "English"), ("de", "Deutsch (Du)"), ("de-formal", "Deutsch (Sie)")]
+LANGUAGES = [("en", "English"), ("de", "Deutsch (Du)")]
 LOCALE_PATHS = [BASE_DIR / "locale"]
 FORMAT_MODULE_PATH = "rcj_scoreboard.formats"
 

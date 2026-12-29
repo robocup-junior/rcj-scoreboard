@@ -59,16 +59,17 @@ page was made. It lists each refused text and leaves its translation as it was: 
 to have those reviewed again.
 
 Without the page, a person who reviewed a translation removes its `# agent-translated` line.
-Privacy and consent texts (context `consent`) are shown in English until that line is gone.
+A text with the context `consent` is shown in English until that line is gone. Give it only to
+texts that say what happens to personal data or what somebody agrees to, not to the labels and
+hints around them.
 
 ## When you translate another page
 
 Mark its texts, then add its view, template, Python and script files to `core/i18n/pages.py`.
 Pages that are not listed there are shown in English as a whole, dates included.
 
-A view in `FOLLOW_BROWSER` opens in the browser's language until the visitor chooses one. Put views
-there that people mostly read. Pages whose form is an application, such as the sign-up, only offer
-the browser's language.
+A listed page opens in the browser's language until the visitor chooses one. If it also shows
+organizers tools that are not translated yet, its view calls `keep_english` for them.
 
 ## When you add a language
 
@@ -78,19 +79,10 @@ the browser's language.
    marks, and keep the month as a name and the zone (`T`).
 3. Run `python manage.py translations update` and translate the new files.
 
-A second form of a language, such as a formal one, also goes into `VARIANTS` in
-`core/i18n/catalogs.py`, with the words it never uses. Its files hold only the texts that read
-differently. Leave a text that reads the same empty and write `# same-as-parent` above it: it is
-taken from the first form, and follows its corrections. The check finds a text that uses a word of
-the other form, but not every one: an imperative like "Wähl" has no such word.
-
-Readers of one form get the texts an organizer wrote in the other, before those in the
-tournament's main language.
-
 ## German
 
-"Deutsch (Du)" (`de`) is informal, with a capital: Du, Dir, Dich, Dein. "Deutsch (Sie)"
-(`de-formal`) is its formal form. Names of stages and leagues stay as they are.
+"Deutsch (Du)" (`de`) is informal, with a capital: Du, Dir, Dich, Dein. There is no formal form.
+Names of stages and leagues stay as they are.
 
 | English | German |
 |---|---|

@@ -53,7 +53,6 @@ def test_the_portal_opens_in_the_browsers_language(client, team):
     client.force_login(team_contact(team))
     text = _page(client, _portal(team), **GERMAN_BROWSER)
     assert '<html lang="de">' in text and "Unterlagen" in text
-    assert "language-offer" not in text
     assert '<html lang="en">' in _page(client, _portal(team), HTTP_ACCEPT_LANGUAGE="fr")
     assert '<html lang="en">' in _page(client, _portal(team))
 
@@ -96,9 +95,7 @@ def test_the_contact_form_stores_the_same_in_german(client, team):
     assert Enquiry.objects.get().category == Enquiry.Category.GENERAL
 
 
-@pytest.mark.parametrize(
-    ("language", "size"), [("en", "1.5\xa0MB"), ("de", "1,5\xa0MB"), ("de-formal", "1,5\xa0MB")]
-)
+@pytest.mark.parametrize(("language", "size"), [("en", "1.5\xa0MB"), ("de", "1,5\xa0MB")])
 def test_file_sizes_use_the_languages_separator(language, size):
     with translation.override(language):
         assert file_size(1536 * 1024) == size

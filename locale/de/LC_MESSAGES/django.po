@@ -382,13 +382,11 @@ msgstr "Ich habe diesen Datenschutzhinweis gelesen"
 
 # agent-translated
 #: core/forms/consent.py
-msgctxt "consent"
 msgid "Confirm that you have read the privacy notice."
 msgstr "Bestätige, dass Du den Datenschutzhinweis gelesen hast."
 
 # agent-translated
 #: core/forms/consent.py
-msgctxt "consent"
 msgid "The privacy notice changed while you had this page open. Read it again and confirm it."
 msgstr ""
 "Der Datenschutzhinweis hat sich geändert, während Du diese Seite offen hattest. Lies ihn noch "
@@ -406,7 +404,6 @@ msgstr "Ernährung"
 
 # agent-translated
 #: core/forms/dietary.py
-msgctxt "consent"
 msgid ""
 "Pick every one that applies, so the catering can plan. Only the organizers and those who manage "
 "the volunteers see it; the caterer gets counts without names."
@@ -555,7 +552,6 @@ msgstr ""
 
 # agent-translated
 #: core/forms/referee_card.py
-msgctxt "consent"
 msgid ""
 "The RoboCupJunior region you belong to. Only the organizers and the Soccer committee see this."
 msgstr ""
@@ -615,7 +611,6 @@ msgstr "Weitere Interessenkonflikte"
 
 # agent-translated
 #: core/forms/referee_card.py
-msgctxt "consent"
 msgid ""
 "Teams not registered yet, clubs, family: anything the list above cannot name. Only the "
 "organizers and the Soccer committee read it."
@@ -1344,7 +1339,6 @@ msgstr "Sag uns, wie Du helfen möchtest."
 
 # agent-translated
 #: core/people/checklist.py
-msgctxt "consent"
 msgid "You confirm it when you send the volunteer form."
 msgstr "Du bestätigst ihn, wenn Du das Volunteer-Formular abschickst."
 
@@ -1499,13 +1493,12 @@ msgid "The organizers can decide."
 msgstr "Das Organisationsteam kann entscheiden."
 
 # agent-translated
-#: core/people/checklist.py
+#: core/people/checklist.py templates/people/_consent_record.html
 msgid "Privacy notice"
 msgstr "Datenschutzhinweis"
 
 # agent-translated
 #: core/people/checklist.py
-msgctxt "consent"
 msgid "You know how your data is used. Nothing else depends on it."
 msgstr "Du weißt, wie Deine Daten verwendet werden. Sonst hängt nichts davon ab."
 
@@ -2150,6 +2143,42 @@ msgid "These days were left as they were: %(days)s. Ask the organizers to change
 msgstr "Diese Tage sind unverändert: %(days)s. Bitte das Organisationsteam, sie zu ändern."
 
 # agent-translated
+#: core/views/team.py templates/team/_table.html
+msgctxt "inspection"
+msgid "Passed"
+msgstr "Bestanden"
+
+# agent-translated
+#: core/views/team.py templates/team/_table.html
+msgctxt "inspection"
+msgid "Failed"
+msgstr "Nicht bestanden"
+
+# agent-translated
+#: core/views/team.py templates/team/_table.html
+msgctxt "inspection"
+msgid "Conditional (open)"
+msgstr "Bedingt bestanden (offen)"
+
+# agent-translated
+#: core/views/team.py
+msgctxt "inspection"
+msgid "Not inspected yet"
+msgstr "Noch nicht inspiziert"
+
+# agent-translated
+#: core/views/team.py templates/team/_table.html
+msgctxt "inspection"
+msgid "Inspection before each match"
+msgstr "Inspektion vor jedem Spiel"
+
+# agent-translated
+#: core/views/team.py
+msgctxt "inspection"
+msgid "Not passed today"
+msgstr "Heute nicht bestanden"
+
+# agent-translated
 #: core/views/team.py templates/team/_filter_controls.html
 msgid "Region"
 msgstr "Region"
@@ -2188,7 +2217,6 @@ msgstr "Beendet"
 
 # agent-translated
 #: core/views/volunteer_data.py
-msgctxt "consent"
 msgid ""
 "%(tournament)s is archived: you can withdraw a choice, but not make a new one or confirm the "
 "notice."
@@ -3381,17 +3409,6 @@ msgid "Language"
 msgstr "Sprache"
 
 # agent-translated
-#. put the name of your own language here in place of English.
-#: templates/_language_offer.html
-msgid "You can also read this page in English."
-msgstr "Du kannst diese Seite auch auf Deutsch lesen."
-
-# agent-translated
-#: templates/_language_offer.html
-msgid "Switch the language"
-msgstr "Auf Deutsch umstellen"
-
-# agent-translated
 #: templates/_latest_link.html
 msgid "Open latest version in a new tab"
 msgstr "Neueste Version in einem neuen Tab öffnen"
@@ -3972,7 +3989,6 @@ msgstr "Behebe das Problem unten und sende die Nachricht noch einmal."
 
 # agent-translated
 #: templates/enquiries/ask.html
-msgctxt "consent"
 msgid ""
 "The people who manage volunteers at %(tournament)s read this. The answer comes by e-mail to "
 "%(email)s and shows on this page."
@@ -4053,7 +4069,6 @@ msgstr "Behebe die Probleme unten und schick das Formular noch einmal ab."
 
 # agent-translated
 #: templates/enquiries/contact.html
-msgctxt "consent"
 msgid ""
 "A league question goes to the organizers of that league. Every other message goes to the people "
 "who manage volunteers. They see your name, your e-mail address and your message."
@@ -4126,7 +4141,6 @@ msgstr ""
 
 # agent-translated
 #: templates/ical/_personal_link.html
-msgctxt "consent"
 msgid ""
 "Anyone with this link can see your team's times, so don't post it. It is never sent by e-mail. "
 "If it gets out, make a new one."
@@ -4136,7 +4150,6 @@ msgstr ""
 
 # agent-translated
 #: templates/ical/_personal_link.html
-msgctxt "consent"
 msgid ""
 "Anyone with this link can see your times, so don't post it. It is never sent by e-mail. If it "
 "gets out, make a new one."
@@ -4817,31 +4830,27 @@ msgstr "Von–bis"
 
 # agent-translated
 #: templates/people/_consent_fields.html
-msgctxt "consent"
 msgid "You confirmed this notice on %(date)s."
 msgstr "Du hast diesen Hinweis am %(date)s bestätigt."
 
 # agent-translated
 #: templates/people/_consent_fields.html
-msgctxt "consent"
 msgid "This notice changed since you confirmed it on %(date)s."
 msgstr "Dieser Hinweis hat sich geändert, seit Du ihn am %(date)s bestätigt hast."
 
 # agent-translated
 #: templates/people/_consent_fields.html
-msgctxt "consent"
 msgid "Your choice"
 msgstr "Deine Entscheidung"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
+msgctxt "recorded answer"
 msgid "not asked"
 msgstr "nicht gefragt"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
 msgid ""
 "Nothing is recorded: the application is older than the privacy notice, or the organizers entered"
 " it."
@@ -4857,43 +4866,33 @@ msgstr "j. M Y, H:i T"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
-msgid "Privacy notice"
-msgstr "Datenschutzhinweis"
-
-# agent-translated
-#: templates/people/_consent_record.html
-msgctxt "consent"
 msgid "confirmed on %(date)s"
 msgstr "am %(date)s bestätigt"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
 msgid "newer text not confirmed"
 msgstr "neuerer Text nicht bestätigt"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
 msgid "Confirmed notice #%(number)s (%(date)s)"
 msgstr "Hinweis Nr. %(number)s bestätigt (%(date)s)"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
+msgctxt "recorded answer"
 msgid "not confirmed"
 msgstr "nicht bestätigt"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
 msgid "yes, since %(date)s"
 msgstr "ja, seit %(date)s"
 
 # agent-translated
 #: templates/people/_consent_record.html
-msgctxt "consent"
+msgctxt "recorded answer"
 msgid "no"
 msgstr "nein"
 
@@ -4929,7 +4928,6 @@ msgstr "Weil Du <strong>%(role)s</strong> ausgewählt hast."
 
 # agent-translated
 #: templates/people/_referee_card.html
-msgctxt "consent"
 msgid "Only the organizers and the Soccer committee see these answers."
 msgstr "Nur das Organisationsteam und das Soccer-Komitee sehen diese Antworten."
 
@@ -5070,7 +5068,6 @@ msgstr "Reisenachweis"
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
-msgctxt "consent"
 msgid ""
 "Show that you travel to the tournament: a train or flight ticket, or a booking. Upload a file, "
 "give a link, or both. Only the organizers who confirm beds see it. It is deleted when you no "
@@ -5098,7 +5095,6 @@ msgstr "Löschen"
 
 # agent-translated
 #: templates/people/volunteer_accommodation.html
-msgctxt "consent"
 msgid ""
 "Untick \"I need a bed\" and save to withdraw your request: its proof of travel is deleted with "
 "it."
@@ -5175,13 +5171,11 @@ msgstr "Als Volunteer bewerben"
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid "The privacy notice of %(tournament)s and your two choices."
 msgstr "Der Datenschutzhinweis von %(tournament)s und Deine beiden Entscheidungen."
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid ""
 "What you entered when you applied is on <a href=\"%(nav_my_application_url)s\">your "
 "application</a>."
@@ -5191,7 +5185,6 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid ""
 "%(tournament)s is archived: you can withdraw a choice here, but not make a new one or confirm "
 "the notice."
@@ -5201,26 +5194,22 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid "Privacy notice and your choices"
 msgstr "Datenschutzhinweis und Deine Entscheidungen"
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid "You have not confirmed this notice. Nothing depends on it; you can confirm it here."
 msgstr ""
 "Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab. Du kannst ihn hier bestätigen."
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid "You have not confirmed this notice. Nothing depends on it."
 msgstr "Du hast diesen Hinweis nicht bestätigt. Es hängt nichts davon ab."
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid "What is recorded"
 msgstr "Was erfasst ist"
 
@@ -5234,7 +5223,6 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid ""
 "To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>, or <a "
 "href=\"%(retract_url)s\">ask them to delete your whole application</a>."
@@ -5245,7 +5233,6 @@ msgstr ""
 
 # agent-translated
 #: templates/people/volunteer_data.html
-msgctxt "consent"
 msgid "To have your data corrected or deleted, <a href=\"%(ask_url)s\">ask the organizers</a>."
 msgstr ""
 "Wenn Deine Daten berichtigt oder gelöscht werden sollen, <a href=\"%(ask_url)s\">frag das "
@@ -5661,7 +5648,6 @@ msgstr "Diese Abgabe mit den anderen Teams des Turniers teilen"
 
 # agent-translated
 #: templates/portal/document.html
-msgctxt "consent"
 msgid "Share with other teams"
 msgstr "Mit anderen Teams teilen"
 
@@ -7125,30 +7111,6 @@ msgstr "Mitglieder"
 #: templates/team/_table.html
 msgid "Inspection today"
 msgstr "Inspektion heute"
-
-# agent-translated
-#: templates/team/_table.html
-msgctxt "inspection"
-msgid "Passed"
-msgstr "Bestanden"
-
-# agent-translated
-#: templates/team/_table.html
-msgctxt "inspection"
-msgid "Failed"
-msgstr "Nicht bestanden"
-
-# agent-translated
-#: templates/team/_table.html
-msgctxt "inspection"
-msgid "Conditional (open)"
-msgstr "Bedingt bestanden (offen)"
-
-# agent-translated
-#: templates/team/_table.html
-msgctxt "inspection"
-msgid "Inspection before each match"
-msgstr "Inspektion vor jedem Spiel"
 
 # agent-translated
 #: templates/team/_table.html

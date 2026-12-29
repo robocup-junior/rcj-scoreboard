@@ -9,7 +9,7 @@ from playwright.sync_api import expect
 from core.i18n import catalogs
 
 
-def _text(english, german, formal="Formell"):
+def _text(english, german):
     return {
         "domain": "django",
         "context": None,
@@ -18,22 +18,16 @@ def _text(english, german, formal="Formell"):
         "at": ["templates/home.html"],
         "places": [],
         "hidden": None,
-        "translations": {
-            "de": {"forms": [german], "state": "agent"},
-            "de-formal": {"forms": [formal], "state": "agent" if formal else "same"},
-        },
+        "translations": {"de": {"forms": [german], "state": "agent"}},
     }
 
 
 @pytest.fixture
 def review_page(browser, tmp_path):
     data = {
-        "languages": {
-            "de": {"name": "Deutsch", "forms": ["1", "0, 2, 3, 4, …"]},
-            "de-formal": {"name": "Formal", "forms": ["1", "0, 2, 3, 4, …"], "parent": "Deutsch"},
-        },
+        "languages": {"de": {"name": "Deutsch", "forms": ["1", "0, 2, 3, 4, …"]}},
         "pictures": [],
-        "texts": [_text("Home", "Startseite", formal=""), _text("Send", "Senden")],
+        "texts": [_text("Home", "Startseite"), _text("Send", "Senden")],
         "placeholder": catalogs._PLACEHOLDER.pattern,
         "tag": catalogs._TAG.pattern,
     }
@@ -54,8 +48,8 @@ def test_a_changed_text_counts_only_once_it_is_confirmed(review_page):
     home.get_by_role("button", name="Looks right").click()
     expect(notice).to_be_hidden()
 
-    send.locator("textarea").first.fill("Abschicken")
-    expect(send.locator(".state").first).to_have_text("not confirmed yet")
+    send.locator("textarea").fill("Abschicken")
+    expect(send.locator(".state")).to_have_text("not confirmed yet")
     expect(notice).to_contain_text("1 text you changed is not in the download yet")
     review_page.locator("#filter").select_option("open")
     expect(review_page.locator(".row")).to_have_count(1)
@@ -66,8 +60,3 @@ def test_a_changed_text_counts_only_once_it_is_confirmed(review_page):
         review_page.locator("#download").click()
     texts = json.loads(download.value.path().read_text("utf-8"))["de"]
     assert [text["forms"] for text in texts] == [["Startseite"], ["Abschicken"]]
-
-    # A formal text that starts as a copy counts too, before anyone types.
-    review_page.locator("#filter").select_option("all")
-    review_page.get_by_role("button", name="Write a different text").click()
-    expect(notice).to_contain_text("1 text you changed is not in the download yet")
