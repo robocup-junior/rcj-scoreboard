@@ -74,10 +74,13 @@ def test_every_listed_text_replaces_what_the_form_shows(organizer, tour):
     assert "When you can help" not in page
 
 
-def test_the_built_in_line_of_another_time_zone_is_dropped(organizer, tour):
+@pytest.mark.parametrize(
+    "own",
+    ["The bus leaves in this zone: Asia/Tokyo.", "The bus uses Time zone: Asia/Tokyo. Be early."],
+)
+def test_the_built_in_line_of_another_time_zone_is_dropped(organizer, tour, own):
     """An own help text starts as that line, so it keeps the zone of the tournament it was copied
     from. The organizer's own words stay, also those that name a zone."""
-    own = "The bus leaves in this zone: Asia/Tokyo."
     FormText.objects.create(
         tournament=tour, key="arrival_at.help", text=f"Time zone: America/Sao_Paulo. {own}"
     )

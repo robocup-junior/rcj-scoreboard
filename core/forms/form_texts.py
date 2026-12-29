@@ -137,11 +137,15 @@ def apply_texts(form, tournament) -> None:
 
 def _without_zone(text: str) -> str:
     """``text`` without the built-in line that names a zone
-    (``core.forms.datetime.localize_datetime_fields``), in any language of the app."""
+    (``core.forms.datetime.localize_datetime_fields``), in any language of the app: the first
+    sentence that is this line. The same words within a sentence are the organizer's own."""
     for language, _name in settings.LANGUAGES:
         with translation.override(language):
             before, after = (gettext("Time zone: %(zone)s.") % {"zone": "\0"}).split("\0")
-        text = re.sub(re.escape(before) + r"[\w/+-]+" + re.escape(after) + r"\s*", "", text)
+        line = re.escape(before) + r"[\w/+-]+" + re.escape(after) + r"\s*"
+        text, dropped = re.subn(r"(^|[.!?]\s+|\n)" + line, r"\1", text, count=1)
+        if dropped:
+            break
     return text.strip()
 
 
