@@ -61,6 +61,15 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
     expect(score.locator(".live-clock")).to_have_text(re.compile(r"^1:0\d$"))
     expect(score.locator(".overlay-vs")).to_be_hidden()
     expect(page.locator("[data-live-feed]")).to_have_text("Live scores are not final")
+    note = score.locator(".live-note")
+    expect(note).to_be_hidden()
+
+    # The referee's phone is silent while the server is there: the score says how old it is.
+    feed.pass_time(3000)
+    feed.say()
+    feed.pass_time(3000)
+    expect(note).to_be_visible()
+    expect(note).to_have_text(re.compile(r"^last update \d+ seconds ago$"))
 
     # The next match takes over, with the score this page heard before it was on.
     report_match(first, 2, 1)
