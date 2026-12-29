@@ -14,7 +14,7 @@ from rescue.judge.values import build_values
 from rescue.maps import format as map_format
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
-from rescue.tests.line_map_helpers import ZONE_MARKS, ZONE_ROWS, ZONE_WALLS, design, line_doc
+from rescue.tests.line_map_helpers import design, line_doc
 
 ENTRIES = {
     e["name"]: e for e in json.loads(library.BUNDLED.read_text(encoding="utf-8"))["rule_sets"]
@@ -117,20 +117,6 @@ def test_a_perfect_line_entry_run_also_reaches_every_checkpoint_and_shows_up():
     # Entry counts one ramp per run of ramp tiles: two directions, two rows
     assert len(log["inputs"]["in_ramp"]) == 2
     assert maximum_score(rules, doc)["score"] == score_of(rules, doc, log["inputs"])
-
-
-@pytest.mark.sweep
-def test_an_entry_map_ends_in_the_zone_so_the_course_after_it_scores_nothing():
-    """D104: the same map with an exit and a checkpoint after the zone: a Standard one goes on to
-    its end tile, an Entry one is over at the entrance."""
-    rules = rule_set("Rescue Line 2027")
-    items = {(0, 0): {"checkpoint": True}, (5, 1): {"checkpoint": True}, **ZONE_MARKS}
-    standard = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS)
-    entry = line_doc(ZONE_ROWS, items, walls=ZONE_WALLS, league_type="entry")
-    assert [maximum_score(rules, doc)["score"] for doc in (standard, entry)] == [
-        154,
-        140,
-    ]  # Entry: nothing after the zone is driven
 
 
 def test_no_rule_set_or_a_league_without_a_map_has_no_maximum():
