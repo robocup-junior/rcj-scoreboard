@@ -68,7 +68,7 @@
           {{ person.get_english_proficiency_display|default:"—" }}
         </td>
         <td data-label="Experience" class="text-end">
-          {{ person.experience_count }}
+          {{ person.tournaments_worked }}
         </td>
         <td data-label="Preferences">
           {% if person.preferences %}{{ person.preferences|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}

@@ -54,10 +54,10 @@ class ConsentFieldsMixin:
                 self.notice_earlier_at = person.privacy_notice_at
             self.fields[NOTICE_FIELD] = forms.BooleanField(
                 required=tick_required,
-                label=pgettext("consent", "I have read this privacy notice"),
+                label=pgettext("consent", "I have read and accept the privacy notice"),
                 widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
                 error_messages={
-                    "required": gettext("Confirm that you have read the privacy notice.")
+                    "required": gettext("Confirm that you have read and accept the privacy notice.")
                 },
             )
         self.fields["retain_data"] = _box(RETAIN_LABEL)

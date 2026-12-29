@@ -20,9 +20,7 @@ from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, Side
 from core.people.approvers import may_join_group
 from core.people.consent import (
     NOTICE_TOO_LONG,
-    current_notice,
     mail_notice_change,
-    notice_mail_recipients,
 )
 from core.people.drafts import remind_drafts, unsent_drafts
 from core.roles import Cap
@@ -57,13 +55,9 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
                 instance=self.tournament, fields=["volunteers_may_decide_requests"]
             ),
             tabs=application_tabs(self, "settings"),
-            volunteer_events=self.tournament.volunteer_events.all(),
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
-            notice_form=NoticeForm(tournament=self.tournament) if organizer else None,
-            notice_shown=current_notice(self.tournament) if organizer else None,
-            notice_mail_count=len(notice_mail_recipients(self.tournament)) if organizer else 0,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
             group_purposes=group_purposes(),
@@ -144,6 +138,7 @@ class ApplicationNoticeView(_SettingsWrite):
     """The tournament's own privacy notice (``core.people.consent``): the posted ``body`` becomes
     its newest text. A blank one shows the site's notice again. Earlier texts are kept."""
 
+    done = "tournament:applications_form"
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
@@ -165,6 +160,7 @@ class ApplicationNoticeMailView(_SettingsWrite):
     """Send the mail about the changed privacy notice (``core.people.consent``) to every
     volunteer who confirmed an older text and has not had it for this one."""
 
+    done = "tournament:applications_form"
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):

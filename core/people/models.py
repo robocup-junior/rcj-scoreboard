@@ -1,5 +1,5 @@
 """People: one record per human per tournament (volunteers, applicants, ...), the
-tournament's one role list, past events, and the roles people were assigned.
+tournament's one role list, and the roles people were assigned.
 
 Roles belong to the tournament's own ``core.League`` rows (or to none: general roles). Every
 tournament has the built-in roles (``core.people.builtin_roles.ensure_builtin_roles``): one carrying each
@@ -21,16 +21,16 @@ from django.core.validators import (
 )
 from django.db import models
 from django.db.models.functions import Lower
-from django.db.models.signals import m2m_changed
-from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 from django_countries.fields import CountryField
 
+from core.people import past_tournaments as past
 from core.people.approval_models import Side
 from core.people.spoken import language_names
+from core.regions import region_choices
 from core.roles import ROLES, Sport
 
 
@@ -125,6 +125,9 @@ class Role(models.Model):
         "the LOC and the international side, in either order. On: the LOC's confirmation alone "
         "is final.",
     )
+    on_volunteer_form = models.BooleanField(
+        "Offered on the volunteer form", default=True, db_default=True
+    )
 
     class Meta:
         # nulls_first pinned explicitly so SQLite and PostgreSQL order alike: general
@@ -185,32 +188,6 @@ class Role(models.Model):
             raise ValidationError(errors)
 
 
-class VolunteerEvent(models.Model):
-    """A past event volunteers tick as RoboCup experience (host-managed list)."""
-
-    tournament = models.ForeignKey(
-        "core.Tournament", on_delete=models.CASCADE, related_name="volunteer_events"
-    )
-    name = models.CharField(max_length=120, help_text="For example 'RoboCup Bordeaux'.")
-    year = models.PositiveSmallIntegerField(
-        validators=[MinValueValidator(1990), MaxValueValidator(2100)]
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        verbose_name = "past tournament"
-        verbose_name_plural = "past tournaments"
-        ordering = ["-year", "name", "id"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["tournament", "name", "year"], name="core_volunteerevent_name_year_uniq"
-            )
-        ]
-
-    def __str__(self):
-        return f"{self.name} ({self.year})"
-
-
 #: The ``role_name`` of a refereeing wish; its ``league`` is the league's name.
 REFEREE_WISH = "Referee"
 #: The ``role_name`` of a league an applicant picked without offering to referee.
@@ -241,9 +218,9 @@ def validate_preferred_roles(value):
 class Person(models.Model):
     """A person at this tournament: a volunteer, or someone applying to be one.
 
-    Holds personal data (gender, age, country, languages, the application note). Gender and age
-    show on the People pages (organizers and the sport's committee), never on applications;
-    Volunteer applications shows languages and the note to the
+    Holds personal data (gender, region, age, country, languages, the application note). Gender and age
+    show on the People pages (organizers and the sport's committee), never on applications, whose
+    list can only be filtered by age group; Volunteer applications shows languages and the note to the
     organizers and committee members who may decide the application, and the dashboard shows
     deciding volunteers a short excerpt of the note (docs/data-protection.md, 2026-11-21).
     ``notes`` and ``preferences`` are free text and must not collect anything more sensitive.
@@ -252,6 +229,7 @@ class Person(models.Model):
     class Status(models.TextChoices):
         APPLIED = "applied", "Waiting"
         HELD = "held", "Held"
+        WAITLISTED = "waitlist", "Waiting list"
         APPROVED = "approved", "Accepted"
         DECLINED = "declined", "Declined"
 
@@ -277,7 +255,7 @@ class Person(models.Model):
     class Gender(models.TextChoices):
         MALE = "male", pgettext_lazy("gender", "Male")
         FEMALE = "female", pgettext_lazy("gender", "Female")
-        UNISEX = "unisex", pgettext_lazy("gender", "Unisex")
+        UNISEX = "unisex", pgettext_lazy("gender", "Other")
 
     English = EnglishLevel
 
@@ -304,15 +282,19 @@ class Person(models.Model):
     age = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(10), MaxValueValidator(120)]
     )
+    #: The RCJ region they belong to.
+    region = models.CharField(
+        max_length=50, choices=region_choices, blank=True, default="", db_default=""
+    )
     country = CountryField(blank=True)
     english_proficiency = models.CharField(
         max_length=12, choices=English.choices, blank=True, default=""
     )
-    experience = models.ManyToManyField(
-        VolunteerEvent,
+    past_tournaments = models.JSONField(
+        default=list,
+        db_default=[],
         blank=True,
-        related_name="volunteers",
-        help_text="Past tournaments this volunteer worked at.",
+        help_text="The RoboCup tournaments they have been to (core.people.past_tournaments).",
     )
     notes = models.TextField(
         blank=True,
@@ -406,7 +388,21 @@ class Person(models.Model):
         help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
     )
     dietary_note = models.CharField(
-        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
+        "Own dietary entries",
+        max_length=200,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="What they added to the list, separated by commas.",
+    )
+    # Health details: seen like the dietary answers, but never handed to the caterer.
+    other_limitations = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        max_length=500,
+        validators=[MaxLengthValidator(500)],
+        help_text="Limitations besides food (mobility, hearing, vision), asked with the diet.",
     )
     # db_default: code that doesn't know these columns (the previous release) can still add
     # people (docs/deploy.md).
@@ -422,6 +418,47 @@ class Person(models.Model):
         default=False,
         db_default=False,
         help_text="They said they will attend the RoboCup Symposium (international tournaments).",
+    )
+    # The database trigger core_archive_application (migration 0023) clears these nine and
+    # other_limitations when a tournament is archived, like the dietary answers.
+    availability_note = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        max_length=500,
+        validators=[MaxLengthValidator(500)],
+        help_text="What they wrote about their days, on the volunteer form.",
+    )
+    travelling_with_team = models.BooleanField(default=False, db_default=False)
+    team_name = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="The competing team they travel with, as they typed it.",
+    )
+    visa_letter = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They need a visa invitation letter (international tournaments).",
+    )
+    staying_with_team = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="Whether they stay in the same place as that team; empty: not answered.",
+    )
+    arrival_at = models.DateTimeField(null=True, blank=True)
+    departure_at = models.DateTimeField(null=True, blank=True)
+    # "I don't know yet" is an answer of its own: someone never asked has neither it nor a time.
+    arrival_unknown = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They said they do not know yet when they arrive.",
+    )
+    departure_unknown = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="They said they do not know yet when they leave.",
     )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
@@ -526,6 +563,19 @@ class Person(models.Model):
         related_name="+",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    application_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the volunteer last sent their application again with something changed.",
+    )
+    application_changed_parts = models.JSONField(
+        default=list,
+        blank=True,
+        db_default=models.Value([], models.JSONField()),
+        help_text=(
+            "The parts that change touched (core.people.updates.PARTS), without their values."
+        ),
+    )
     # db_default on the NOT NULL columns 0007 adds: the previous release leaves them out of its
     # INSERT while a revert is deployed (docs/deploy.md).
     applied_late = models.BooleanField(
@@ -611,6 +661,15 @@ class Person(models.Model):
     def language_names(self) -> str:
         """The languages they speak, by name."""
         return language_names(self.languages)
+
+    @property
+    def tournaments_worked(self) -> int:
+        """How many past tournaments they helped at, by their own answer."""
+        return past.worked_at(self.past_tournaments)
+
+    @property
+    def past_tournament_lines(self) -> list[str]:
+        return past.lines(self.past_tournaments)
 
     def clean(self):
         super().clean()
@@ -891,23 +950,6 @@ class ApplicationMarker(models.Model):
         if self.kind == self.Kind.NO_SHOW:
             return "Did not show up"
         return "Retracted an application"
-
-
-@receiver(m2m_changed, sender=Person.experience.through)
-def _validate_person_experience_invariant(sender, instance, action, pk_set, reverse, **kwargs):
-    """``person.experience.add`` bypasses ``clean()``; keep events in-tournament."""
-    if action != "pre_add" or not pk_set:
-        return
-    if reverse:
-        people = Person.objects.filter(pk__in=pk_set).exclude(tournament_id=instance.tournament_id)
-        names = ", ".join(str(p) for p in people.order_by("last_name", "first_name"))
-    else:
-        events = VolunteerEvent.objects.filter(pk__in=pk_set).exclude(
-            tournament_id=instance.tournament_id
-        )
-        names = ", ".join(str(e) for e in events.order_by("-year", "name"))
-    if names:
-        raise ValueError(f"Cannot link experience across tournaments: {names}")
 
 
 def in_discipline(queryset, sport: str):
