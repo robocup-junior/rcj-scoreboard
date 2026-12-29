@@ -898,34 +898,3 @@ fieldset .loc-leagues-drop > .cal2-dropbox { width: min(22rem, calc(100vw - 3rem
 [data-pdf-hint] .sign-sample { aspect-ratio: 1.414; }
 @media (max-width: 980px) { .pdf-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .pdf-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-/* Tournament dashboard (templates/tournament/_dashboard_*.html). */
-.dash-col .alert { margin-bottom: 16px; }
-.dash-col .panel { margin-left: 0; margin-right: 0; }
-dl.kv.dash-kv { grid-template-columns: 108px minmax(0, 1fr); }
-.dash-kv dd .form-text { margin: 4px 0 0; }
-.dash-public-link { padding: 10px 14px; border-top: 1px solid var(--line); }
-.dash-public-link .form-label { margin-bottom: 4px; }
-.dash-public-link .form-text { margin: 4px 0 0; }
-.dash-card-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
-.dash-card-foot form { margin: 0; }
-.dash-share { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
-.dash-share-link { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; flex: 1 1 26rem; min-width: 0; }
-.dash-share-link .join-qr-svg { width: 96px; height: 96px; }
-.dash-share-link .join-url-row { margin-top: 6px; }
-.dash-invite { display: flex; flex-wrap: wrap; gap: 20px 32px; }
-.dash-invite-link { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
-.dash-invite-link h3 { margin: 0; }
-.dash-invite-link .join-url-row { width: min(22rem, 100%); }
-.dash-more { margin: 0; padding: 8px 16px 12px; font-size: 12.5px; }
-.dash-request { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
-.dash-request:first-child { border-top: 0; }
-.dash-request-who { flex: 1 1 14rem; min-width: 0; }
-.dash-request-who .muted { margin-left: 6px; }
-.dash-request form { margin: 0; }
-.dash-col .lg-code { min-width: 3.2rem; text-align: center; }
-@media (max-width: 760px) {
-  .dash-col .btn, .dash-request .btn, .dash-col .alert .btn { min-height: 44px; }
-  .dash-request summary { display: flex; align-items: center; min-height: 44px; }
-  .dash-col div.join-url-row > .btn.btn, .dash-invite div.join-url-row > .btn.btn { min-height: 44px; }
-}

@@ -9,14 +9,16 @@ from documents.scoring import is_scored, question_top
 from interviews.models import InterviewAssignment, InterviewScore
 
 
-def counting_scores_qs(interview):
-    """Submitted, non-conflicted scores whose interviewer is still assigned to the team."""
+def counting_scores_qs(*interviews):
+    """Submitted, non-conflicted scores of ``interviews`` whose interviewer is still assigned."""
     assigned = InterviewAssignment.objects.filter(
-        interview=interview, team=OuterRef("team"), interviewer=OuterRef("interviewer")
+        interview=OuterRef("interview"),
+        team=OuterRef("team"),
+        interviewer=OuterRef("interviewer"),
     )
     return InterviewScore.objects.filter(
         Exists(assigned),
-        interview=interview,
+        interview__in=interviews,
         submitted_at__isnull=False,
         conflict_declared_at__isnull=True,
     )

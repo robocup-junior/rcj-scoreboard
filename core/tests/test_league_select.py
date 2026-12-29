@@ -192,7 +192,7 @@ def test_leagues_made_by_hand_are_recognised_and_coming_soon_ones_stay(host_clie
     assert sorted(league.abbrev for league in response.context["custom_leagues"]) == ["IR", "V2"]
     html = response.content.decode()
     assert "also called 1vs1 Lightweight" in html  # W-16: the event's wording is found
-    assert "Your own leagues" in html and "custom" in html
+    assert 'id="your-leagues"' in html and ">custom</span>" in html
     # A key beats a name: this league says it is Vision whatever it is called.
     LeagueFactory(
         tournament=tournament, abbrev="X", name="Soccer Infrared", catalog_key="soccer_vision"

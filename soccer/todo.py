@@ -287,6 +287,7 @@ def _setup_items(league, ctx, data, stages) -> list[TodoItem]:
         ),
         url=reverse("tournament:referee_list", kwargs={"slug": slug}),
         cap=Cap.REFEREES_MANAGE,
+        cap_sport="soccer",
         done=data.referees_per_match == 0 or data.referees_ready,
         step="referees",
     )

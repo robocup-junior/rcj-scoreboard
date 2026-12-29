@@ -16,6 +16,7 @@ from core.models import League
 from core.roles import Cap
 from core.setup import setup_templates, wizard
 from core.setup.leagues import create_catalog_leagues
+from core.sports import SPORTS_BY_KEY
 from soccer.models import Match
 
 
@@ -42,7 +43,7 @@ class _PickerRow:
     def note(self) -> str:
         """Why the box is locked, shown under it."""
         if self.league is not None and not self.entry.selectable:
-            return "Edit or delete this league on the dashboard."
+            return "Edit or delete this league in the list of leagues."
         return self.blocked
 
     @property
@@ -130,6 +131,16 @@ def _with_usage(leagues):
     )
 
 
+def managed_leagues(tournament):
+    """The rows of the Choose leagues page's list, with why Delete is off for a league in use."""
+    leagues = _with_usage(tournament.leagues.order_by("order", "name"))
+    rows = list(leagues.annotate(stage_count=Count("stages", distinct=True)))
+    for league in rows:
+        league.sport = SPORTS_BY_KEY.get(league.league_type)
+        league.in_use = _in_use(league)
+    return rows
+
+
 def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League]]:
     """Catalog rows plus the tournament's leagues that match no catalog entry.
 
@@ -183,11 +194,12 @@ def _picker_rows(tournament, ticked=None) -> tuple[list[_PickerRow], list[League
 
 
 class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
-    """Choose catalog leagues from the dashboard or the setup wizard's Leagues step.
-    Tick leagues to create them and untick unused leagues to remove them.
+    """The tournament's leagues (reorder, edit, delete, add) and the catalog picker; in the setup
+    wizard's Leagues step the picker and the own leagues only. Tick leagues to create them and
+    untick unused leagues to remove them.
 
     Disabled rows (other apps, leagues in use, taken names) never change, so a
-    tampered POST for them is ignored. Custom leagues are listed read-only.
+    tampered POST for them is ignored.
 
     Disabled boxes are never posted, so the form also posts the pks of the
     leagues it showed (``shown``) and of those whose box was enabled
@@ -223,14 +235,26 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         picker = CatalogLeaguePicker(
             choices=[(row.entry.abbrev, row) for row in rows], label="Leagues"
         )
+        wizard_mode = wizard.on_step(self.request, self.tournament, "leagues")
+        manage = not self.tournament.is_archived
+        leagues = managed_leagues(self.tournament)
+        own = {league.pk for league in custom}
+        for league in leagues:
+            league.custom = league.pk in own
+        if wizard_mode:
+            # The picker changes the catalog leagues it can tick; the rest are managed here.
+            locked = {row.league.pk for row in rows if row.league and not row.entry.selectable}
+            leagues = [league for league in leagues if league.custom or league.pk in locked]
         return super().get_context_data(
             rows=rows,
+            leagues=leagues,
+            manage_leagues=manage,
+            custom_leagues=custom,
             league_picker=picker.render(
                 "leagues", [row.entry.abbrev for row in rows if row.checked]
             ),
-            custom_leagues=custom,
             errors=list(errors),
-            wizard_mode=wizard.on_step(self.request, self.tournament, "leagues"),
+            wizard_mode=wizard_mode,
             wizard_preticked=bool(preticked),
             template_label=self._template_label() if preticked else "",
             **kwargs,
@@ -285,7 +309,7 @@ class LeagueSelectView(CapabilityRequiredMixin, TemplateView):
         if wizard.on_step(request, self.tournament, "leagues"):
             # In the wizard, saving goes on: to the settings of the first ticked league.
             return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
-        return redirect("tournament:dashboard", slug=self.tournament.slug)
+        return redirect("tournament:league_select", slug=self.tournament.slug)
 
     def _removal_to_confirm(self, rows, ticked, shown, removable):
         """The unticked leagues that carry setup (stages, eligibilities, ...) and would be

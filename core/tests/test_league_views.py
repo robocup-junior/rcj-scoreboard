@@ -4,6 +4,7 @@ Each test walks one scenario: it builds the world once and checks its facets in 
 """
 
 import datetime
+import re
 
 import pytest
 from django.urls import reverse
@@ -38,15 +39,72 @@ def _soccer(**fields):
     return {"league_type": "soccer", **scoring, **fields}
 
 
-def _dashboard_url(tournament):
-    return reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+def _rescue(subleague="line"):
+    return {
+        "name": "Rescue Line",
+        "abbrev": "RL",
+        "league_type": "rescue",
+        "rescue_subleague": subleague,
+    }
+
+
+def _leagues_url(tournament):
+    """Choose leagues: the list hosts reorder, edit, delete and add leagues on."""
+    return reverse("tournament:league_select", kwargs={"slug": tournament.slug})
 
 
 def _create_url(tournament):
     return reverse("tournament:league_create", kwargs={"slug": tournament.slug})
 
 
-# --- dashboard -------------------------------------------------------------
+def _row_html(html, league):
+    """The list row of ``league`` (up to the next row)."""
+    return html.split(f'data-pk="{league.pk}"', 1)[1].split("data-pk=", 1)[0]
+
+
+# --- the list of leagues ---------------------------------------------------
+
+
+@pytest.mark.sweep
+def test_choose_leagues_lists_leagues_in_order_with_their_controls(
+    client_for, public_tournament, league
+):
+    tournament = public_tournament
+    leagues_url = _leagues_url(tournament)
+    host = client_for("host")
+    # The list's address (and the Leagues crumb) lead to where the caller finds leagues.
+    listed = reverse("tournament:league_list", kwargs={"slug": tournament.slug})
+    assert host.get(listed).url == leagues_url
+    assert client_for("soccer.committee").get(listed).url == reverse(
+        "tournament:dashboard", kwargs={"slug": tournament.slug}
+    )
+    host = client_for("host")
+    tournament.is_archived = True
+    tournament.save()
+    assert "leagues" not in host.get(listed).url  # nothing to manage: the dashboard
+    tournament.is_archived = False
+    tournament.save()
+
+    TeamFactory(league=league)
+    free = LeagueFactory(tournament=tournament, abbrev="SV", name="Vision", order=1000)
+    for abbrev, name, order in [("Z", "Zed", 1003), ("A", "Alpha", 1001), ("M", "Mid", 1002)]:
+        LeagueFactory(tournament=tournament, abbrev=abbrev, name=name, order=order)
+
+    page = host.get(leagues_url).content.decode()
+    panel = page.split('id="your-leagues"', 1)[1].split("</section>", 1)[0]
+    for name in ("league_create", "league_reorder"):
+        assert reverse(f"tournament:{name}", kwargs={"slug": tournament.slug}) in page, name
+    assert _league_url("league_detail", league) in panel
+    assert _league_url("league_edit", league) in panel
+    assert _league_url("league_delete", free) in panel
+    assert panel.index("Alpha") < panel.index("Mid") < panel.index("Zed")
+
+    # Delete is off, with the reason, while a league has teams.
+    busy = _row_html(page, league)
+    assert re.search(r"<button[^>]*disabled[^>]*>Delete</button>", busy)
+    assert "In use: 1 team." in busy
+    assert _league_url("league_delete", league) not in page
+    assert f'action="{_league_url("league_delete", free)}"' in _row_html(page, free)
 
 
 # --- host-only pages -------------------------------------------------------
@@ -115,7 +173,7 @@ def test_the_add_league_form_offers_standard_leagues_once(host_client, tournamen
     assert tournament.leagues.count() == 1
     # The page it was refused on saves the host's own league and returns to ``next``.
     assert 'type="hidden" name="template"' not in response.content.decode()
-    back = _dashboard_url(tournament)
+    back = _leagues_url(tournament)
     response = host_client.post(f"{create}?next={back}", _soccer(name="Junior Cup", abbrev="JC"))
     assert response["Location"] == back
     own = tournament.leagues.get(abbrev="JC")
@@ -128,7 +186,7 @@ def test_the_add_league_form_offers_standard_leagues_once(host_client, tournamen
 
 def test_delete_a_league(host_client, league):
     tournament = league.tournament
-    back = _dashboard_url(tournament)
+    back = _leagues_url(tournament)
 
     # With teams it is refused.
     team = TeamFactory(league=league)

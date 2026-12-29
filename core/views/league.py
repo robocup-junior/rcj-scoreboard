@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.http import QueryDict
 from django.shortcuts import redirect
 from django.template.loader import render_to_string
@@ -46,6 +46,7 @@ from core.views.league_select import (
     _PickerRow,
     _setup_summary,
     _with_usage,
+    managed_leagues,  # noqa: F401
 )
 from core.views.ordering import AppendOrderMixin, ReorderMixin
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
@@ -120,22 +121,11 @@ class _LeagueOrderMixin:
 
 class LeagueListRedirect(PublicOrMemberMixin, View):
     def get(self, request, **kwargs):
-        return redirect("tournament:dashboard", slug=self.tournament.slug)
-
-
-def dashboard_leagues(tournament, *, manage):
-    """Only hosts need the usage counts that explain why Delete is disabled."""
-    leagues = tournament.leagues.order_by("order", "name")
-    if manage:
-        leagues = _with_usage(leagues)
-    else:
-        leagues = leagues.annotate(team_count=Count("teams", distinct=True))
-    rows = list(leagues.annotate(stage_count=Count("stages", distinct=True)))
-    for league in rows:
-        league.sport = SPORTS_BY_KEY.get(league.league_type)
-        if manage:
-            league.in_use = _in_use(league)
-    return rows
+        manages = (
+            not self.tournament.is_archived and Cap.TOURNAMENT_LEAGUES_MANAGE in self.staff.caps()
+        )
+        page = "tournament:league_select" if manages else "tournament:dashboard"
+        return redirect(page, slug=self.tournament.slug)
 
 
 class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
@@ -157,7 +147,7 @@ class _LeagueFormMixin(FormPageMixin, UniqueRaceMixin):
         return self.url("tournament:league_detail", abbrev=self.object.abbrev)
 
     def get_cancel_url(self):
-        return reverse("tournament:dashboard", kwargs={"slug": self.tournament.slug})
+        return reverse("tournament:league_select", kwargs={"slug": self.tournament.slug})
 
 
 # Create and reorder lock the tournament (the order parent): they re-check the archive
@@ -618,9 +608,9 @@ class LeagueDeleteView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         return self.request.POST.get("confirm") != "1" and bool(_setup_summary(self.object))
 
     def get_success_url(self):
-        # ``next``: opened from the dashboard or a sport overview, the user goes back there.
+        # ``next``: opened from Choose leagues or a sport overview, the user goes back there.
         return self.get_next_url() or reverse(
-            "tournament:dashboard", kwargs={"slug": self.tournament.slug}
+            "tournament:league_select", kwargs={"slug": self.tournament.slug}
         )
 
     def get_cancel_url(self):

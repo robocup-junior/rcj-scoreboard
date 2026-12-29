@@ -1,8 +1,8 @@
 {% load ui static %}{% comment %}
   The dashboard's to-dos: every league's in one list, each row tagged with the leagues it counts for.
   Above it, the filter (League, the tournament-wide switch and, while the viewer has a volunteer to-do
-  or it is on, Show; saved per user). The card is open while something is needed from the viewer or
-  a filter is on, folded otherwise; the browser remembers the viewer's choice. Context: todo_panel,
+  or it is on, Show; saved per user). The card is folded unless a filter is on ("Needs you" above
+  links it); the browser remembers the viewer's choice. Context: todo_panel,
   todo_filter, dates_in_past
   (core.views.tournament.TournamentDashboardView._todo_panel).
 {% endcomment %}

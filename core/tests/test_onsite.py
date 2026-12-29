@@ -315,7 +315,10 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
 
     # the caterer gets counts and notes without names (accepted people only)
     approved = Person.objects.filter(tournament=tour, status=Person.Status.APPROVED).count()
-    for name, diet, note in [("Ada", ["vegan"], ""), ("Bea", ["vegan", "halal"], "No nuts")]:
+    for name, diet, note in [
+        ("Adalbert", ["vegan"], ""),
+        ("Beatrice", ["vegan", "halal"], "No nuts"),
+    ]:
         PersonFactory(
             tournament=tour,
             first_name=name,
@@ -331,7 +334,7 @@ def test_dietary_requirements_for_the_caterer_organizers_and_the_volunteer(tour,
     assert response.context["counts"] == [("Vegan", 2), ("Halal", 1)]
     assert response.context["notes"] == ["No nuts"]
     assert (response.context["stated"], response.context["total"]) == (2, approved + 2)
-    assert "Ada" not in html and "Bea" not in html and "Kosher" not in html
+    assert "Adalbert" not in html and "Beatrice" not in html and "Kosher" not in html
 
 
 def test_the_sites_points_are_copied_once_and_a_copied_setup_has_nobody_checked_in(
