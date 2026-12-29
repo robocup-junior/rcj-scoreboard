@@ -171,16 +171,76 @@ def test_a_bed_already_decided_or_listed_does_not_go_on_the_list(tour):
         assert len(mail.outbox) == sent
 
 
-@pytest.mark.parametrize(("action", "state"), [("undo", State.ASKED), ("decline", State.DECLINED)])
-def test_a_request_leaves_the_list(tour, host_client, action, state):
+def test_a_request_is_put_back_from_the_list(tour, host_client):
     bed = _bed(tour)
     waitlist(bed, side=Side.LOCAL, by=UserFactory())
 
-    _post(host_client, bed, action)
+    _post(host_client, bed, "undo")
 
     bed.refresh_from_db()
-    assert bed.state == state
+    assert bed.state == State.ASKED
     assert len(mail.outbox) == 1, "only the mail about the list"
+
+
+def _decline_url(bed):
+    return reverse(
+        "tournament:accommodation_decline",
+        kwargs={"slug": bed.person.tournament.slug, "pk": bed.person.pk},
+    )
+
+
+@pytest.mark.parametrize("action", ["send", "skip"])
+def test_declining_a_bed_offers_the_email_first(tour, host_client, action):
+    bed = _bed(tour)
+    page = host_client.get(_decline_url(bed)).context
+    bed.refresh_from_db()
+    assert (bed.state, len(mail.outbox)) == (State.ASKED, 0), "opening the page decides nothing"
+
+    host_client.post(
+        _decline_url(bed),
+        {
+            "action": action,
+            "token": page["token"],
+            "subject": page["subject"],
+            "body": page["body"] + "<p>The hall is closed.</p>",
+        },
+    )
+
+    bed.refresh_from_db()
+    assert bed.state == State.DECLINED
+    sent = [(m.to, "The hall is closed." in m.alternatives[0][0]) for m in mail.outbox]
+    assert sent == ([([bed.person.user.email], True)] if action == "send" else [])
+
+
+def test_a_bed_is_not_declined_from_an_old_page_or_without_a_text(tour, host_client):
+    bed = _bed(tour)
+    page = host_client.get(_decline_url(bed)).context
+    posted = {"action": "send", "token": page["token"], "subject": "Sorry", "body": " "}
+
+    empty = host_client.post(_decline_url(bed), posted)
+    bed.refresh_from_db()
+    assert (empty.context["subject"], bed.state) == ("Sorry", State.ASKED)
+
+    confirm(bed, side=Side.LOCAL, by=UserFactory())
+    sent = len(mail.outbox)
+    old = host_client.post(_decline_url(bed), {**posted, "body": "<p>My own words</p>"})
+    bed.refresh_from_db()
+    assert (old.status_code, bed.state, len(mail.outbox)) == (409, State.CONFIRMED, sent)
+    assert old.context["body"] == "<p>My own words</p>"
+
+
+def test_the_international_side_cannot_decline_a_bed_the_loc_confirmed(international):
+    bed = _bed(international)
+    confirm(bed, side=Side.INTERNATIONAL, by=UserFactory())
+    bed.refresh_from_db()
+    confirm(bed, side=Side.LOCAL, by=UserFactory())
+    sent = len(mail.outbox)
+    client = signed_in(group_member(international, Side.INTERNATIONAL))
+
+    assert client.get(_decline_url(bed)).status_code == 302
+
+    bed.refresh_from_db()
+    assert (bed.state, len(mail.outbox)) == (State.CONFIRMED, sent)
 
 
 def test_a_bed_is_confirmed_from_the_list(tour, host_client):
