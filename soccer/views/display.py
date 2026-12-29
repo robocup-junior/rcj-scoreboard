@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.generic import TemplateView
 
+from core.i18n import choice
 from core.mixins import LeagueScopedMixin, PublicOrMemberMixin
 from core.models import Field
 from soccer.models import Match
@@ -82,6 +83,7 @@ class NextMatchesView(PublicOrMemberMixin, TemplateView):
         return None
 
     def get_context_data(self, **kwargs):
+        choice.fix(self.request, self.request.GET.get("lang"))  # the link a TV opens
         league = self.display_league()
         now = timezone.now()
         now_playing, upcoming = partition_now_playing(

@@ -1,5 +1,5 @@
-{% load static %}<!doctype html>
-<html lang="en">
+{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,7 +14,7 @@
 <body>
 <main class="venue">
   <header><h1>{{ tournament.name }} <span>· {{ screen.name }}</span></h1></header>
-  <div class="panel panel-empty" role="status">This TV has nothing to show yet. Give it a display on the Displays page.</div>
+  <div class="panel panel-empty" role="status">{% translate "This TV has nothing to show yet. Give it a display on the Displays page." %}</div>
 </main>
 </body>
 </html>

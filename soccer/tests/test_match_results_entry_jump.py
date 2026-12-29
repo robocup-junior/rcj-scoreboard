@@ -1,13 +1,25 @@
-"""Results entry: the jump-to-match resolver and the top-bar Jump box."""
+"""Results entry: the jump-to-match resolver, the top-bar Jump box and the popup it opens."""
+
+import json
+import re
 
 import pytest
 from django.contrib.messages import get_messages
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, StageFactory
 from core.web.nav import jump_target
 from soccer.tests.factories import MatchFactory
-from soccer.tests.match_results_entry_helpers import _edit_url, _entry_row_url, _grid_url
+from soccer.tests.match_results_entry_helpers import (
+    _edit_url,
+    _entry_row_url,
+    _grid_url,
+    _json_url,
+    _score,
+)
 from soccer.tests.match_results_entry_helpers import match as match
 from tests.facets import cases, facet
 from tests.helpers import get_home
@@ -149,6 +161,34 @@ def facet_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
     assert 'id="mre-jump-code"' in content
 
 
+def facet_entry_row_fragment_skips_the_page_shell_and_its_token_saves(scorer, match):
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(scorer)
+
+    with CaptureQueriesContext(connection) as queries:
+        content = client.get(
+            _entry_row_url(match.stage.league.tournament, match.code)
+        ).content.decode()
+
+    # The context processors, which load the shell's nav, look for pending toasts on every run.
+    assert not [q["sql"] for q in queries if "core_pendingtoast" in q["sql"]]
+    tokens = re.findall(r'name="csrfmiddlewaretoken" value="(\w+)"', content)
+    assert len(tokens) == 2  # the score form and the referee-app form
+
+    def save(**headers):
+        return client.post(
+            _json_url(match),
+            data=json.dumps(_score(match, 2, 1)),
+            content_type="application/json",
+            headers=headers,
+        )
+
+    assert save().status_code == 403
+    assert save(**{"X-CSRFToken": tokens[0]}).status_code == 200
+    match.refresh_from_db()
+    assert (match.home_goals, match.away_goals) == (2, 1)
+
+
 def facet_jump_opens_the_judge_screen_for_the_run_type(host_client, tournament, kind):
     from rescue.tests.factories import RescueRunFactory
     from rescue.tests.views_helpers import _judge_url, _run_stage
@@ -247,6 +287,12 @@ def test_scenarios(request, tournament):
     ) as get:  # grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup
         facet_grid_has_the_topbar_box_and_its_own_field_and_both_open_the_popup(
             scorer_client=get("scorer_client"), tournament=tournament
+        )
+    with facet(
+        request, tournament
+    ) as get:  # entry_row_fragment_skips_the_page_shell_and_its_token_saves
+        facet_entry_row_fragment_skips_the_page_shell_and_its_token_saves(
+            scorer=get("scorer"), match=get("match")
         )
     for p0 in cases("kind", ["line", "maze", "simulation"]):
         with facet(request, tournament) as get:  # jump_opens_the_judge_screen_for_the_run_type
