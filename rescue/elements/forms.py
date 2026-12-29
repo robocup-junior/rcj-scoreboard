@@ -297,6 +297,10 @@ class ElementTypeForm(TokenFormMixin, forms.Form):
         colour = self.doc.get("colour", PALETTE[1])
         return {
             "inputs": {c["id"]: self._columns(c) for c in self.choices if c["list"]},
+            "rings": next(
+                (f["rings"] for f in self.doc.get("fields", []) if f["kind"] == "rings"),
+                COGNITIVE_RINGS,
+            ),
             "icons": [
                 {
                     "key": key,

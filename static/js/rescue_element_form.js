@@ -107,7 +107,7 @@
     } else if (icon || framed || !covers) {
       var plain = !framed && !icon; // initials on a fill: white, edged in the colour
       text.textContent = icon ? icon.value : initials(nameInput && nameInput.value);
-      text.setAttribute("font-size", r * (icon ? 1.5 : 1.15));
+      text.setAttribute("font-size", r * (!icon ? 1.15 : [...icon.value].length > 2 ? 1 : 1.5));
       text.setAttribute("fill", plain ? "#fff" : ink);
       text.setAttribute("stroke", plain ? colour : "none");
       text.setAttribute("stroke-width", plain ? "0.5" : "0");
@@ -225,6 +225,18 @@
     return node;
   }
 
+  // The rings a row's total gives, as the map card draws them (ringsOf in rescue_editor_doc.js).
+  function ringsOf(row) {
+    var states = {};
+    rows.forEach(function (o) {
+      if (o.shown === "rings" && String(o.sum) !== "other") states[o.sum] = Number(o.sum);
+    });
+    var colours = {};
+    Object.keys(table.rings.colours).sort().forEach(function (c) { colours[c] = table.rings.colours[c]; });
+    var rule = { colours: colours, count: table.rings.count, states: states, other: "other" };
+    return window.RCJRings.pattern(String(row.sum), rule, function () { return 0; });
+  }
+
   // The picture of a row's icon, as the map draws it: a data URI, characters or rings.
   function picture(row) {
     var cell = el("span", { class: "option-picture", "aria-hidden": "true" });
@@ -233,7 +245,11 @@
     var own = row.shown === "" ? currentIcon() : null; // the type's icon
     if (own && own.kind !== "text") src = imageSrc(own, "#111827");
     if (src) cell.appendChild(el("img", { src: src, alt: "" }));
-    else if (row.shown === "rings") cell.appendChild(el("span", { class: "option-rings" }));
+    else if (row.shown === "rings") {
+      var mark = el("span", { class: "option-rings" });
+      mark.style.background = window.RCJRings.background(ringsOf(row));
+      cell.appendChild(mark);
+    }
     else cell.textContent = row.shown === "text" ? row.text : own ? own.value : initials(nameInput && nameInput.value);
     return cell;
   }
@@ -281,7 +297,7 @@
     var name = el("input", { type: "text", class: "form-control form-control-sm", maxlength: "200", "aria-label": "Name of option " + (n + 1), "data-key": "name" });
     name.value = row.name;
     name.addEventListener("input", function () { row.name = name.value; save(); });
-    tr.appendChild(el("td", {}, [name]));
+    tr.appendChild(el("td", { "data-label": "Option" }, [name]));
     cols.forEach(function (col, c) {
       var items = col.choices.concat([["", "Not in the rules"]]);
       if (c === 0) items.push([NONE, "No victim"]);
@@ -294,7 +310,7 @@
         else row.values[col.key] = pick.value;
         draw();
       });
-      tr.appendChild(el("td", {}, [pick]));
+      tr.appendChild(el("td", { "data-label": col.label }, [pick]));
     });
     var shown = select({ "aria-label": "Icon of " + called, "data-key": "shown" }, iconChoices(row), row.shown);
     shown.addEventListener("change", function () {
@@ -335,7 +351,7 @@
     var input = fileBox(row);
     icon.appendChild(button("Upload...", "Upload an icon for " + called, false, "upload", function () { input.click(); }));
     icon.appendChild(input);
-    tr.appendChild(el("td", {}, [icon]));
+    tr.appendChild(el("td", { "data-label": "Icon on the map" }, [icon]));
     tr.appendChild(el("td", {}, [el("div", { class: "d-flex gap-1" }, [
       button("\u2191", "Move " + called + " up", n === 0, "up", function () { move(n, -1); draw(); }),
       button("\u2193", "Move " + called + " down", n === rows.length - 1, "down", function () { move(n, 1); draw(); }),

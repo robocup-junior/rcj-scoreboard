@@ -794,11 +794,12 @@ def test_removing_renaming_and_moving_options_carries_the_placed_elements():
     gone = {**cognitive, "options": [unharmed, harmed, fake]}
     after = embed.update_embedded(doc, "cognitive", gone)
     first, second = after["elements"]
-    assert (first["option"], first["reset"]) == ("unharmed", {"option": "unharmed"})
+    reset = {"option": "unharmed", "option_was": "Stable"}
+    assert (first["option"], first["reset"]) == ("unharmed", reset)
     assert "reset" not in second and second["attrs"] == doc["elements"][1]["attrs"]
     assert sum({"B": 2, "G": 1, "Y": 0, "R": -1, "K": -2}[c] for c in first["attrs"]["rings"]) == 0
     (note,) = [p for p in check_maze(map_format.read(after), None, None) if p.code == "value-reset"]
-    assert note.message.endswith("the element type changed, so it is now Unharmed.")
+    assert note.message.endswith("so “Stable” was removed and it is now Unharmed.")
 
     after = embed.update_embedded(after, "cognitive", {**smiley, "options": []})
     assert not any("option" in e for e in after["elements"])

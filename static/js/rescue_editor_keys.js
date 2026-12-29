@@ -234,14 +234,16 @@
         else if (k === "d") { ev.preventDefault(); duplicate(); }
         return;
       }
-      if (inField) return;
+      if (inField && !(ev.key === "Escape" && ed.cards && ed.cards.of(ev.target))) return;
       if (ev.key === "Escape") {
+        const card = ed.cards && ed.cards.of(ev.target); // found before deselecting redraws it
         if (ed.gesturing && ed.gesturing()) ed.cancel();
         ed.select(null);
         ed.armed = null;
         ed.armedDesign = null;
         view.cursor = null;
         ed.emit("tool");
+        if (card) ed.cards.dismiss(card);
         return;
       }
       if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(); return; }

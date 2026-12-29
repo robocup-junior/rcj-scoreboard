@@ -296,11 +296,17 @@ def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
             labels = {f["key"]: f["label"] for f in t["fields"]}
             names = {o["id"]: o["name"] for o in t.get("options") or ()}
             values = "; ".join(
-                _("it is now %(value)s") % {"value": names[v]}
+                (
+                    _("“%(was)s” was removed and it is now %(value)s")
+                    % {"was": reset["option_was"], "value": names[v]}
+                    if "option_was" in reset
+                    else _("it is now %(value)s") % {"value": names[v]}
+                )
                 if k == "option"
                 else _("%(field)s is now %(value)s")
                 % {"field": labels.get(k, k), "value": _value_words(v)}
                 for k, v in reset.items()
+                if k != "option_was"
             )
             found.append(
                 MapProblem(

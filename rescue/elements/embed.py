@@ -162,16 +162,18 @@ def _fit_values(element: dict, element_type: dict) -> None:
             element["reset"] = {**element.get("reset", {}), key: value}
 
 
-def _fit_option(element: dict, element_type: dict) -> None:
-    """Give ``element`` an option its type has (the first, noted in ``reset``, when its own is gone;
-    a renamed or moved option keeps its id) and rings that give it."""
+def _fit_option(element: dict, element_type: dict, old_type: dict) -> None:
+    """Give ``element`` an option its type has (the first, noted in ``reset`` with the name the gone
+    one had in ``old_type``; a renamed or moved option keeps its id) and rings that give it."""
     options = element_type.get("options") or []
     if not options:
         element.pop("option", None)
         return
-    if element.get("option") not in [o["id"] for o in options]:
+    if (gone := element.get("option")) not in [o["id"] for o in options]:
         element["option"] = options[0]["id"]
         element["reset"] = {**element.get("reset", {}), "option": element["option"]}
+        if was := next((o["name"] for o in old_type.get("options") or () if o["id"] == gone), None):
+            element["reset"]["option_was"] = was
     if (ring := element_options.ring_rule(element_type)) is None:
         return
     key, rule = ring
@@ -214,7 +216,7 @@ def update_embedded(doc: dict, type_id: str, source_doc: dict) -> dict:
             if new["placement"] != old["placement"]:
                 _fit_place(doc, elements, element, new["placement"])
             _fit_values(element, new)
-            _fit_option(element, new)
+            _fit_option(element, new, old)
     return {
         **doc,
         "types": [new if t["id"] == type_id else t for t in doc["types"]],

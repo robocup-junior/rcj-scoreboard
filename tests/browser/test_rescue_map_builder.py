@@ -372,6 +372,26 @@ def test_info_cards_open_stack_drag_and_close(host_page, smoke):
     assert (len(elements(page, "phi")), elements(page, "psi")) == (1, [])
 
 
+def test_a_card_opened_from_the_tile_card_takes_the_focus_and_escape_gives_it_back(
+    host_page, smoke
+):
+    page, _ = maze(host_page, smoke, placed=[("phi", 1, 0, 0, "north")])
+    tool(page, "select")
+    click(page, 1.5, 0.5)  # the tile
+    listed = page.locator(".med-card [data-element]")
+    listed.focus()
+    page.keyboard.press("Enter")
+    card = page.locator('.med-card[data-card="element"]')
+    expect(card.locator('[data-option][aria-pressed="true"]')).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(card).to_have_count(0)
+    expect(listed).to_be_focused()
+    assert page.evaluate("rcjEditor.selection") is None  # Escape still deselects
+    page.keyboard.press("Escape")
+    expect(page.locator(".med-card")).to_have_count(0)
+    expect(page.locator(".med-svg")).to_be_focused()
+
+
 # --- floors -------------------------------------------------------------------------------------
 
 

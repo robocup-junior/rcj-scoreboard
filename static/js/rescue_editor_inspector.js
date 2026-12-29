@@ -220,7 +220,7 @@
       here.forEach((e) => {
         const t = ed.type(e.type);
         const li = el("li");
-        const b = el("button", { type: "button", class: "btn btn-sm" }, (t ? t.name : e.type) + (D.whereOf(e) ? " (" + D.WHERE_NAMES[D.whereOf(e)] + ")" : ""));
+        const b = el("button", { type: "button", class: "btn btn-sm", "data-element": e.id }, (t ? t.name : e.type) + (D.whereOf(e) ? " (" + D.WHERE_NAMES[D.whereOf(e)] + ")" : ""));
         b.addEventListener("click", () => ed.select({ kind: "element", id: e.id }));
         li.appendChild(b);
         ul.appendChild(li);
@@ -411,6 +411,21 @@
       cards.slice().forEach(close);
     }
 
+    // Close a card the reader is in (x, Escape) and put the focus back where the card was opened from.
+    function dismiss(c) {
+      close(c);
+      const back = c.target.kind === "element" && cards.includes(c.from) && c.from.node.querySelector('[data-element="' + CSS.escape(c.target.id) + '"]');
+      (back || stage.querySelector(".med-svg")).focus({ preventScroll: true });
+    }
+
+    // A card opened from another card takes the focus: the button that opened it is drawn anew.
+    function enter(c, from) {
+      if (!from || from === c) return;
+      c.from = from;
+      // never a field (shortcuts are off in one) or Delete
+      (c.body.querySelector('[data-option][aria-pressed="true"]:not([disabled])') || c.node.querySelector(".med-card-close")).focus({ preventScroll: true });
+    }
+
     function raise(c) {
       top += 1;
       c.node.style.zIndex = String(top);
@@ -454,12 +469,14 @@
 
     function open(s) {
       const key = keyOf(s);
+      const from = cards.find((x) => x.node.contains(document.activeElement));
       let c = cards.find((x) => x.key === key);
       if (s.kind === "region") cards.filter((x) => x.target.kind === "region" && x !== c).forEach(close);
       if (c) {
         c.target = s;
         refresh(c);
         raise(c);
+        enter(c, from);
         return;
       }
       const node = document.createElement("div");
@@ -480,7 +497,7 @@
       body.className = "med-card-body";
       node.append(head, body);
       c = { key, target: s, node, title, body };
-      x.addEventListener("click", () => close(c));
+      x.addEventListener("click", () => dismiss(c));
       head.addEventListener("pointerdown", (ev) => { raise(c); drag(c, ev); });
       node.addEventListener("pointerdown", () => raise(c));
       if (!refresh(c)) return;
@@ -488,6 +505,7 @@
       stage.appendChild(node);
       raise(c);
       place(c, s);
+      enter(c, from);
     }
 
     ed.on("select", () => {
@@ -506,7 +524,7 @@
       if (cards.length && !stage.contains(ev.target)) closeAll();
     });
 
-    ed.cards = { closeAll, count: () => cards.length };
+    ed.cards = { closeAll, dismiss, of: (node) => cards.find((c) => c.node.contains(node)), count: () => cards.length };
   }
 
   E.cards = { mount };

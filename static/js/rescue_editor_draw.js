@@ -84,7 +84,7 @@
     } else if (ic && ic.kind !== "text") {
       svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * 1.15, "font-weight": 700, fill: colour }, g, initials(type.name));
     } else {
-      svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * (ic ? 1.5 : 1.15), "font-weight": 700, fill: colour }, g, ic ? ic.value : initials(type.name));
+      svg("text", { "text-anchor": "middle", "dominant-baseline": "central", "font-size": r * (!ic ? 1.15 : [...ic.value].length > 2 ? 1 : 1.5), "font-weight": 700, fill: colour }, g, ic ? ic.value : initials(type.name));
     }
     return g;
   }
