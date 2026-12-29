@@ -71,13 +71,24 @@ A text with the context `consent` is shown in English until that line is gone. G
 the privacy notice and what somebody agrees to, to what personal data is kept, deleted or shared,
 and to the record of opened mails. Labels, and hints about who reads a field, are ordinary texts.
 
-## When you translate another page
+## What is translated
 
-Mark its texts, then add its view, template, Python and script files to `core/i18n/pages.py`.
-Pages that are not listed there are shown in English as a whole, dates included.
+Every page opens in the browser's language until the visitor chooses one. A new page needs only
+marked texts: `check` looks through all templates, Python files and scripts, and names the texts
+that nobody marked.
 
-A listed page opens in the browser's language until the visitor chooses one. If it also shows
-organizers tools that are not translated yet, its view calls `keep_english` for them.
+These stay in English for everyone:
+
+- exported files, printed sheets and answers to other programs: `ENGLISH_VIEWS` in
+  `core/i18n/pages.py` lists their addresses;
+- what is stored: the activity log's field names and values, reasons kept with an entry, the names
+  of roles and field types. A page may show a stored name through a translated label, as
+  `shown_role_name` in `core/people/names.py` does;
+- names that people typed.
+
+End a line whose text is not for a page with `# not translated` (`// not translated` in a script),
+and say why when it is not obvious. In a template, `translate="no"` on an element marks a name or a
+code, never a label. Files whose texts reach no page are in `UNCHECKED` in `core/i18n/pages.py`.
 
 ## When you add a language
 
@@ -104,6 +115,18 @@ Names of stages and leagues stay as they are.
 | registration (RoboCup, Cvent) | Registrierung; "Anmeldung" is the sign-in |
 | join link, join code | Beitrittslink, Beitrittscode |
 | proof of travel | Reisenachweis |
+| hold (after an approval) | Wartefrist |
+| approvers | Genehmigende |
+| waiting list | Warteliste |
+| stage, knockout | Phase, K.-o.-Runde |
+| standings; final ranking | Tabelle; Endplatzierung |
+| cut line, qualified | Qualifikationsgrenze, qualifiziert |
+| Advance | Weiterkommen; the button: Teams übernehmen |
+| scoring graph | Punktegraph |
+| fixtures, schedule | Spielplan, Zeitplan |
+| run (Rescue) | Lauf |
+| Cabinet | Dateiablage |
+| display, TV | Anzeige, Fernseher |
 | privacy notice | Datenschutzhinweis |
 
 ## Mails to volunteers

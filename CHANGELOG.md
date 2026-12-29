@@ -3,6 +3,7 @@
 ## 2026-12-29
 
 ### Added
+- **Languages** Organizers, committees, judges and referees read all their pages in German too: settings, people, calendar, documents, inspections, map editors, results and messages. Choose the language in the menu in the top bar. Exported files, printed sheets and the values in the activity log stay in English.
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
 
 ### Changed
@@ -20,7 +21,7 @@
 - **Calendar** Choose the language of your calendar link on My schedule or the team's portal. The entries in your calendar app follow it.
 - **Languages** The sign-in mail comes in your language, and so does the line under an answer to an enquiry.
 - **Languages** The team portal, a team's schedule, the contact form and the pages behind schedule mails can be read in German. They open in your browser's language until you choose one. Exported files keep their English column names.
-- **Languages** Home, a tournament's public page and the "page not found" page open in German when your browser is set to German. Pages with tools for organizers stay in English for now.
+- **Languages** Home, a tournament's public page and the "page not found" page open in German when your browser is set to German.
 - **Languages** The team lists and the soccer schedule open in German too when your browser is set to German. Region, league and stage names stay as they are.
 - **Languages** The league pages, the standings and the sport overviews open in German too when your browser is set to German.
 - **Languages** The public map builders for Rescue Line and Maze open in German too when your browser is set to German. The names of element types and tiles stay in English, because they are part of the map file.
