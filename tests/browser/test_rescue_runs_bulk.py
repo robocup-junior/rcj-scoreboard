@@ -177,4 +177,15 @@ def test_the_forms_say_what_is_missing_before_they_post(host_page, smoke):
     expect(page.locator("[data-plan-status]")).to_contain_text("Checked")
     assert len(sent) == 2
     assert last in sent[1]
+    # stage: a check that gets no answer is given up, and the next change is checked again
+    sent.clear()
+    page.evaluate(
+        "() => { const real = AbortSignal.timeout; AbortSignal.timeout = () => real.call(AbortSignal, 200); window.realTimeout = real; }"
+    )
+    picks = cell.locator("input[type=radio]")
+    picks.nth(1).evaluate("r => r.click()")
+    expect(page.locator("[data-plan-status]")).to_contain_text("could not be run")
+    page.evaluate("() => { AbortSignal.timeout = window.realTimeout; }")
+    picks.nth(2).evaluate("r => r.click()")
+    expect(page.locator("[data-plan-status]")).to_contain_text("Checked")
     page.unroute("**/*")
