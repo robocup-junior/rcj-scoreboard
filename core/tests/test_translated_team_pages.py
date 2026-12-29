@@ -91,7 +91,7 @@ def test_the_contact_form_stores_the_same_in_german(client, team):
     assert "Wähl ein Turnier oder „Keins / etwas anderes“." in refused.content.decode()
     answers["tournament"] = tournament.slug
     done = client.post(url, answers, follow=True, **GERMAN_BROWSER)
-    assert "Gesendet. Wir antworten per E-Mail." in done.content.decode()
+    assert "Gesendet. Die Antwort kommt per E-Mail an a@example.org." in done.content.decode()
     assert Enquiry.objects.get().category == Enquiry.Category.GENERAL
 
 
