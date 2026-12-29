@@ -5,6 +5,7 @@ import re
 
 from playwright.sync_api import expect
 
+from core.setup import wizard
 from core.tests.factories import TeamFactory, UserFactory
 from rescue.models import RescueRun
 from rescue.tests.factories import (
@@ -50,14 +51,18 @@ def _filter_ten_times(page):
     left = []
     for swap in range(1, 11):
         page.evaluate(
-            """() => {
-                const bar = document.getElementById("runs-bulk");
-                bar.setAttribute("data-old", "");
-                window.oldBars.push(new WeakRef(bar));
-            }"""
+            """(swap) => {
+                window.oldBars.push(new WeakRef(document.getElementById("runs-bulk")));
+                // The new content's scripts run in order after it is on the page: wait for the last.
+                document.addEventListener("content:swapped", (event) => {
+                    const scripts = [...event.detail.root.querySelectorAll("script[src]")];
+                    scripts.at(-1).addEventListener("load", () => { window.swapsDone = swap; });
+                }, { once: true });
+            }""",
+            swap,
         )
         page.get_by_label("Without a judge only").click()
-        expect(page.locator("#runs-bulk:not([data-old])")).to_be_attached()
+        page.wait_for_function("(swap) => window.swapsDone === swap", arg=swap)
         if swap in (2, 10):
             cdp.send("HeapProfiler.collectGarbage")
             counters = cdp.send("Memory.getDOMCounters")
@@ -72,6 +77,7 @@ def test_the_bulk_bar_shows_for_ticked_runs_dims_its_buttons_and_asks_before_it_
 ):
     stage = _stage_with_runs(smoke, "scored", "pending")
     give_permission(UserFactory(), smoke.tournament, "rescue.judge")
+    wizard.enable(smoke.tournament)  # a filter change replaces the setup bar too (wizard.js)
     page = host_page
     page.goto(_runs_url(smoke.tournament, stage.league, stage))
     bar = page.get_by_role("region", name="Actions for the ticked runs")

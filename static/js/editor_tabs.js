@@ -38,8 +38,9 @@
     }
   }
 
-  if (window.rcjEditorTabs) return; // tab_swap.js runs the swapped region's scripts again
-  window.rcjEditorTabs = true;
+  // tab_swap.js runs this again after a filter change: add the listeners once per document.
+  if (document.documentElement.dataset.editorTabsWired) return;
+  document.documentElement.dataset.editorTabsWired = "1";
 
   document.addEventListener("click", function (event) {
     const link = event.target.closest('nav.page-tabs[data-tabs="panels"] a[data-tab]');
