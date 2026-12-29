@@ -11,9 +11,10 @@ qualifications, the warnings recorded with their decisions (they quote those val
 note of their request for a bed. What stays: the name, the sign-in account, the status and roles
 they had, the referee record and the matches it is on,
 the decisions and comments on the application, the check-ins on site and the food vouchers
-collected, their Cvent registration (asked for, sent, registered), the nights and decision of
-their request for a bed, and the two answers themselves. So the tournament's records (who
-refereed which match, who did which job, who was there) stay as they were.
+collected, their Cvent registration (asked for, sent, registered), the visa letter the organizers
+uploaded, the nights and decision of their request for a bed, and the two answers themselves. So
+the tournament's records (who refereed which match, who did which job, who was there) stay as they
+were.
 
 The proof of travel of every request for a bed is deleted, whatever "Retain my data" says.
 

@@ -162,6 +162,17 @@ VOLUNTEER_DEFAULTS = {
             "<p>See or change your bed request: ${my_page_url}</p>"
         ),
     ),
+    MailTemplate.Purpose.VISA_LETTER: (
+        "Visa letter",  # not translated
+        gettext_noop("Your visa letter - ${tournament_name}"),
+        gettext_noop(
+            "<p>Hi ${first_name},</p>"
+            "<p>Your visa invitation letter for <strong>${tournament_name}</strong> is ready. "
+            "Download it from your volunteer page: ${my_page_url}</p>"
+            "<p>If something in it is wrong, such as the spelling of your name, please tell us "
+            "before you use it.</p>"
+        ),
+    ),
     MailTemplate.Purpose.BED_DECLINED: (
         "Bed declined",  # not translated
         gettext_noop("Your bed request - ${tournament_name}"),

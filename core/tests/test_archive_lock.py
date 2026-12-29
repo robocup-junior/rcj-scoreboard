@@ -110,6 +110,7 @@ READ_ONLY = frozenset(
         "tournament:mail_enquiries",
         "tournament:volunteer_checklist",
         "tournament:accommodation_file",
+        "tournament:visa_letter_file",
         "tournament:mail_detail",
         "tournament:notification_log",
         "tournament:notification_lookup",
@@ -196,6 +197,7 @@ READ_ONLY = frozenset(
 LOCKED = frozenset(
     {
         "tournament:registration",
+        "tournament:visa_letters",
         "tournament:accommodation",
         "tournament:accommodation_blocks",
         "tournament:accommodation_confirm",
@@ -744,8 +746,20 @@ def _international_approver(world) -> Client:
     return client
 
 
+def _international_host(world) -> Client:
+    """The visa letters page's writer: an organizer of an international tournament."""
+    with unlogged_writes("test data: visa letters are only in an international tournament"):
+        Tournament.objects.filter(pk=world.tournament.pk).update(
+            approval_mode=ApprovalMode.INTERNATIONAL
+        )
+    return new_client("host", world)
+
+
 # Routes no world caller may write to, with the writer the sanity checks use instead.
-OWN_WRITERS = {"tournament:registration": _international_approver}
+OWN_WRITERS = {
+    "tournament:registration": _international_approver,
+    "tournament:visa_letters": _international_host,
+}
 
 
 def writer_for(route, method: str, sport, world) -> str:

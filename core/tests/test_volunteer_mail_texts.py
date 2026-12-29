@@ -42,6 +42,7 @@ VOLUNTEER_PURPOSES = {
     Purpose.ACCOMMODATION_CONFIRMED,
     Purpose.BED_WAITLISTED,
     Purpose.BED_DECLINED,
+    Purpose.VISA_LETTER,
 }
 
 

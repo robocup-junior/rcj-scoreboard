@@ -16,6 +16,7 @@ from core.models.hours import (
 )
 from core.models.users import User
 from core.people.approval_models import ApprovalMode
+from core.people.visa_models import VisaLettersBy
 from core.regions import region_choices
 
 
@@ -181,6 +182,16 @@ class Tournament(models.Model):
         default=True,
         db_default=True,
         help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
+    )
+    visa_letters_by = models.CharField(
+        "Who sends visa letters?",
+        max_length=10,
+        choices=VisaLettersBy.choices,
+        default=VisaLettersBy.CVENT,
+        db_default=VisaLettersBy.CVENT,
+        help_text="For an international tournament, whose volunteers can ask for a visa invitation "
+        "letter. Cvent: the request goes to Cvent with the Cvent file. The organizers: the page "
+        "Visa letters opens under People, where you upload a letter for each volunteer who asked.",
     )
     # On site (Shape 6): each is off until the organizers turn it on; People > On site shows
     # what is on. db_default: the previous release leaves these columns out of its INSERT while

@@ -31,18 +31,22 @@ class ApplicationRulesForm(ModelForm):
             "availability_days_before",
             "availability_days_after",
             "tshirts_enabled",
+            "visa_letters_by",
             "checkin_enabled",
             "vouchers_enabled",
             "asks_dietary",
         )
         widgets = {
             "approval_mode": PickList(single=True, label="Approval mode"),
+            "visa_letters_by": PickList(single=True, label="Who sends visa letters?"),
             "peer_approval_from": forms.DateInput(attrs={"type": "date"}),
             "volunteer_applications_close_on": forms.DateInput(attrs={"type": "date"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.approval_mode != ApprovalMode.INTERNATIONAL:
+            del self.fields["visa_letters_by"]  # only international tournaments ask
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs["class"] = "form-check-input d-block"

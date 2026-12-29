@@ -64,6 +64,8 @@ from core.people.service import (
     refused_message,
 )
 from core.people.updates import note_unread, referee_updated_ids
+from core.people.visa_letters import letter_of
+from core.people.visa_models import detach_letter
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
@@ -840,6 +842,7 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
         from soccer.models import Referee
 
         Referee.objects.filter(person=self.object).delete()
+        detach_letter(self.object)
         return super().form_valid(form)
 
     def get_confirm_warning(self):
@@ -847,5 +850,7 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
             "Their roles, preferences and past tournaments go with them, and with their "
             "roles the permissions those roles gave their sign-in account."
         )
+        if letter_of(self.object):
+            warning += " Their visa letter stays under People, Visa letters."
         loss = None if self._refusal else referee_delete_loss(self.object)
         return f"{warning} {loss}" if loss else warning

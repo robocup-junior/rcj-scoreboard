@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.messages import constants as message_constants
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, Exists, OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
 
@@ -32,6 +32,8 @@ from core.people.registration import international_seats
 from core.people.role_edit import opens_roles_page
 from core.people.role_tokens import role_names
 from core.people.seats import JUDGE
+from core.people.visa_letters import to_send_count
+from core.people.visa_models import VisaLetter, VisaLettersBy
 from core.roles import Cap
 from core.scopes import (
     has_link_beyond_roles,
@@ -208,6 +210,7 @@ def people_links(
     on_site_view=False,
     registration=False,
     accommodation=False,
+    visa_letters: int | None = None,
 ) -> list[dict]:
     """The sidebar's People group: label, url, active flag and badge of each nested page the
     caller may open, in order; the group links to the first. Everyone is a sport committee's too
@@ -226,7 +229,8 @@ def people_links(
     international tournament (``registration``, ``core.people.registration.works_cases``), not
     the LOC's. Accommodation is for those who manage all volunteers and, while the tournament
     offers beds, an approver group's members (``accommodation``,
-    ``core.people.accommodation.confirm_side``)."""
+    ``core.people.accommodation.confirm_side``). Visa letters is there while the organizers send
+    them; ``visa_letters`` is how many are still to send, ``None`` without the page."""
     caps = snapshot.caps()
     if not caps & _PEOPLE_CAPS and not junior_exec and not registration and not accommodation:
         return []
@@ -250,6 +254,12 @@ def people_links(
         items.append(("On site", "people", ("onsite",), "?view=onsite"))
     if registration:
         items.append(("Cvent registration", "registration", ("registration_",), ""))
+    if visa_letters is not None:
+        items.append(("Visa letters", "visa_letters", ("visa_letters_",), ""))
+    badges = {
+        "applications": (application_count, "Waiting for approval"),
+        "visa_letters": (visa_letters, "Visa letters to send"),
+    }
     namespace, _, page = (view_name or "").rpartition(":")
     in_on_site = on_site_item and on_site_view
     return [
@@ -258,7 +268,8 @@ def people_links(
             "url": reverse(f"tournament:{name}", kwargs={"slug": slug}) + query,
             "active": namespace == "tournament"
             and (page.startswith(others) or (page == name and bool(query) == in_on_site)),
-            "badge": application_count if name == "applications" else 0,
+            "badge": badges.get(name, (0, ""))[0],
+            "badge_title": badges.get(name, (0, ""))[1],
         }
         for label, name, others, query in items
     ]
@@ -284,8 +295,8 @@ def has_application_page(user, slug, is_referee) -> bool:
 def _tournament_context(user, slug, is_region_admin, request, match):
     """Signed-in tournament context, plus the page's league and sidebar section (both reused
     by the breadcrumb trail)."""
-    # One query for the caller's membership, how volunteers apply and how they are approved, and
-    # whether anything is on site.
+    # One query for the caller's membership, how volunteers apply and how they are approved, who
+    # sends the visa letters and whether one is stored, and whether anything is on site.
     row = (
         Tournament.objects.filter(slug=slug)
         .annotate(
@@ -293,7 +304,8 @@ def _tournament_context(user, slug, is_region_admin, request, match):
                 TournamentMembership.objects.filter(user=user, tournament=OuterRef("pk")).values(
                     "role"
                 )[:1]
-            )
+            ),
+            letters_left=Exists(VisaLetter.objects.filter(tournament=OuterRef("pk"))),
         )
         .values_list(
             "pk",
@@ -301,6 +313,8 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "people_source",
             "approval_mode",
             "accommodation_enabled",
+            "visa_letters_by",
+            "letters_left",
             "checkin_enabled",
             "vouchers_enabled",
             "asks_dietary",
@@ -309,7 +323,16 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     )
     if row is None:
         return {}, None, None
-    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = row
+    (
+        tournament_id,
+        membership_role,
+        people_source,
+        approval_mode,
+        accommodation,
+        letters_by,
+        letters_left,
+        *on_site,
+    ) = row
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -374,6 +397,12 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         if approval_mode == ApprovalMode.INTERNATIONAL
         else frozenset()
     )
+    letters_to_send = None
+    if Cap.TOURNAMENT_VOLUNTEERS_MANAGE in snapshot.caps():
+        if approval_mode == ApprovalMode.INTERNATIONAL and letters_by == VisaLettersBy.ORGANIZERS:
+            letters_to_send = to_send_count(slug)
+        elif letters_left:
+            letters_to_send = 0  # letters from when the organizers sent them, to remove
     ctx = {
         "nav_tournament_leagues": leagues,
         "nav_has_soccer": any(league.league_type == League.Type.SOCCER for league in leagues),
@@ -411,6 +440,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             and request.GET.get("sport") not in League.Type.values,
             registration=bool(seats),
             accommodation=bool(accommodation) and bool(seats or group_sides(user, tournament_id)),
+            visa_letters=letters_to_send,
         ),
         "nav_application_count": application_count,
         # Sport-wide: a committee member has the results desk before the first soccer league

@@ -17,8 +17,8 @@ Three rules decide whether an application may go, for the request and the deleti
   entered): the page hides the button and says why.
 * Django's deletion collector, run over the person and their referee record, must reach only the
   models of :data:`DELETED_WITH_APPLICATION` and nothing it would protect (``PROTECT`` /
-  ``RESTRICT``) or null out. ``core.OutboundEmail`` is listed only to have its ``person`` link
-  cleared (``SET_NULL``): the mail row stays. A model nobody classified refuses the deletion, so
+  ``RESTRICT``) or null out. ``core.OutboundEmail`` and ``core.VisaLetter`` are listed only to
+  have their ``person`` link cleared (``SET_NULL``): the rows stay. A model nobody classified refuses the deletion, so
   a new table that points at a person can never be deleted (or crash the delete) unnoticed:
   ``core/tests/test_application_delete.py`` makes every such table pick a side.
 """
@@ -30,13 +30,15 @@ from django.utils import timezone
 from django.utils.translation import gettext, gettext_noop
 
 from core.people.models import ApplicationMarker, Person
+from core.people.visa_models import detach_letter
 
 #: What the collector may reach when an application is deleted: their application (wishes, answers,
 #: days, qualification values, the roles given), the review numbers they offered, their referee
 #: record with its leagues and conflicts, the event seats of that record, their enquiries with
 #: the messages, their Cvent registration case, and their accommodation request with its proof of
-#: travel (the stored files go with the rows). Their volunteer mail stays in the outbox, only its
-#: link to them (``OutboundEmail.person``) is cleared, as their address stays on it.
+#: travel (the stored files go with the rows). Two stay and only lose their link to the person: their
+#: volunteer mail in the outbox (``OutboundEmail``) and their visa letter (``VisaLetter``), a record
+#: of the tournament that is kept under their name.
 DELETED_WITH_APPLICATION = frozenset(
     {
         "core.Person",
@@ -56,6 +58,7 @@ DELETED_WITH_APPLICATION = frozenset(
         "core.RegistrationCase",
         "core.AccommodationRequest",
         "core.ProofFile",
+        "core.VisaLetter",
         "core.OutboundEmail",
     }
 )
@@ -350,6 +353,7 @@ def delete_application(person, *, kind: str, reason: str, by) -> ApplicationMark
         _release_future_seats(person)
     except AssignmentError as exc:  # a match that refuses the change: say so, never a 500
         raise RetractRefused(str(exc)) from exc
+    detach_letter(person)
     referees = list(Referee.objects.filter(person=person))
     collector = Collector(using=person._state.db)
     try:
