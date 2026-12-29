@@ -153,6 +153,7 @@ def test_a_question_added_later_that_scores_nothing_changes_no_re_scored_run():
     log = {**PAYLOAD, "controls": {"seen": {"1,0,0": True}}, "submitted": {"by": {"id": 0}}}
     for name, value in score_run(run, log).items():
         setattr(run, name, value)
+    assert run.judge_log["controls"] == log["controls"]  # the answer is kept, not refused
     run.judge_log["submitted"] = {"by": {"id": 0}, "at": "2026-12-17T10:00:00+00:00"}
     run.status = RescueRun.Status.SCORED
     run.save()
