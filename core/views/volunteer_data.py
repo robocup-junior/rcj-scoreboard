@@ -5,7 +5,6 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.translation import gettext as _
-from django.utils.translation import pgettext
 from django.views.generic import View
 
 from core.archive import lock_tournament
@@ -68,8 +67,7 @@ class VolunteerDataView(OwnRecordVisibleMixin, View):
         if refused:
             messages.error(
                 request,
-                pgettext(
-                    "consent",
+                _(
                     "%(tournament)s is archived: you can withdraw a choice, but not make a new "
                     "one or confirm the notice.",
                 )

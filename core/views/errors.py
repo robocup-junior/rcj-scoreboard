@@ -51,7 +51,7 @@ def _choose_language(request):
     """For a page outside ``pages.VIEWS``, or an address that leads nowhere: the middleware chose
     no language there, but these pages are translated."""
     if not hasattr(request, "translated_page"):
-        choice.activate(request, follow_browser=True)
+        choice.activate(request)
 
 
 def not_found(request, exception):
@@ -61,5 +61,5 @@ def not_found(request, exception):
 
 def csrf_failure(request, reason=""):
     # Django checks the cookie before the middleware chooses a language.
-    choice.activate(request, follow_browser=True)
+    choice.activate(request)
     return csrf.csrf_failure(request, reason)
