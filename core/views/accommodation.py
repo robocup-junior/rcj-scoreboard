@@ -300,7 +300,7 @@ class AccommodationDeclineView(_OneBedView):
         shown = dict(settings.LANGUAGES)[language] if other_languages(self.tournament) else ""
         context = self.get_context_data(
             bed=bed,
-            nights=night_words(bed.nights),
+            nights=night_words(bed.nights, long=True),
             pill=STATE_PILLS[bed.state],
             token=token_for(bed),
             to=address(bed.person),
