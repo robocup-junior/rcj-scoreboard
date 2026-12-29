@@ -27,6 +27,7 @@ from rescue.rules.models import RescueStageRules
 from rescue.rules.service import compute_from_inputs
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
 from rescue.tests.line_map_helpers import line_doc
+from rescue.tests.maze_map_editor_helpers import maze_document
 from rescue.tests.rules_helpers import host_client, stage_url
 from rescue.tests.views_helpers import _run_stage
 from tests.helpers import emptied_filter_bar
@@ -742,6 +743,27 @@ def test_a_value_the_type_no_longer_takes_is_reset_and_named_until_the_organizer
 
     element["attrs"]["size"] = "medium"  # the organizer picks another value
     assert "reset" not in map_format.read(after)["elements"][0]
+
+
+def test_only_a_changed_value_of_a_placed_option_takes_ready_from_a_map():
+    stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
+    row = mine(stage, "maze").get(name="Smiley victim")  # a Maze stage gets the library's
+    doc = embed.embed(
+        maze_document(placed=[("smiley", 1, 0, 0, "north")]), [embed.embedded(row)]
+    )
+    map_ = RescueMapFactory(stage=stage, definition=map_format.read(doc), is_finished=True)
+    first, *rest = row.document["options"]
+    extra = {**first, "id": "extra", "name": "Extra"}
+
+    changed(row, options=[{**first, "name": "Renamed", "icon": None}, *rest, extra])
+    embed.update_stage_maps(stage, [row])
+    map_.refresh_from_db()
+    assert map_.is_finished
+
+    changed(row, options=[{**first, "values": {"state": "stable"}}, *rest])
+    embed.update_stage_maps(stage, [row])
+    map_.refresh_from_db()
+    assert not map_.is_finished
 
 
 def test_removing_renaming_and_moving_options_carries_the_placed_elements():
