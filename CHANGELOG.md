@@ -24,7 +24,7 @@
 
 ### Added
 - **Matches** Live scores and game time from the referee app on the public schedule, field displays and venue screens.
-- **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it.
+- **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it. A goal that the first phone sends late becomes a to-do, and the match page shows a timeline of the match.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.

@@ -1,6 +1,7 @@
 """``POST match/events/``: the referee app's signed live events and heartbeat."""
 
 import datetime as dt
+import html
 import json
 import uuid
 
@@ -15,7 +16,7 @@ from core.models import Tournament
 from soccer.api.views import MatchEventsAPIView
 from soccer.models import LiveEvent, LiveState, Match, MatchCapabilityToken
 from soccer.services import live_events
-from soccer.services.live_events import possible_double_goals, result_mismatches
+from soccer.services.live_events import late_goals, possible_double_goals, result_mismatches
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.tests.simulated_phone import SimulatedPhone
@@ -500,6 +501,68 @@ def test_a_second_phone_goes_on_with_the_match(send, live, phone, match):
     assert (live()["stage"], live()["robots_out"]) == ("full_time", [])
     report_match(match, 1, 0)
     assert live() is None
+
+
+def test_a_goal_that_a_replaced_phone_sends_late_is_a_todo_with_a_timeline(
+    send, live, phone, match, tournament, host_client
+):
+    send(phone.batch(phone.start(), phone.goal()))
+    phone.play(200)
+    late = phone.goal()
+    second, takeover = _take_over(live(), match.code)
+    send(second.batch(takeover, second.goal("away")))
+    assert late_goals(tournament) == []
+
+    send(phone.batch(late))
+    assert late_goals(tournament) == [match]  # the referee can still add it
+    send(second.batch(second.event("match_end", {"reason": "time"})))
+    report_match(match, 1, 1)
+    assert late_goals(tournament) == [match]
+    dashboard = reverse("tournament:dashboard", kwargs={"slug": tournament.slug})
+    title = f"A goal of match {match.code} arrived late"
+    text = html.unescape(host_client.get(dashboard).content.decode())
+    assert title in text
+    assert f"Goal for {match.home_team} at 3:20 game time" in text
+
+    page = host_client.get(reverse("soccer:match_edit", args=[tournament.slug, match.number]))
+    home, away = match.home_team, match.away_team
+    assert [
+        (moment.text, moment.home, moment.away, moment.phone, bool(moment.arrived))
+        for moment in page.context["timeline"]
+    ] == [
+        ("Start", 0, 0, 1, False),
+        (f"Goal for {home}", 1, 0, 1, False),
+        (f"Goal for {home}", 2, 0, 1, True),
+        ("Phone 2 takes over", 1, 0, 2, False),
+        (f"Goal for {away}", 1, 1, 2, False),
+        ("Full time", 1, 1, 2, False),
+        ("Result saved", 1, 1, None, False),
+    ]
+    assert "late from phone 1" in page.content.decode()
+
+    report_match(match, 2, 1)
+    assert late_goals(tournament) == []
+
+
+@pytest.mark.sweep
+def test_a_late_goal_that_was_removed_is_no_todo(send, live, phone, match, tournament):
+    send(phone.batch(phone.start(), phone.goal()))
+    late = phone.goal()
+    phone.state["home"] -= 1
+    removal = phone.event("goal_removed", {"side": "home", "goal_id": _goal_id(late)})
+    second, takeover = _take_over(live(), match.code)
+    send(second.batch(takeover))
+    send(phone.batch(late, removal))
+    assert late_goals(tournament) == []
+    # Of a goal that both phones know, the removal alone is news.
+    phone.state["home"] -= 1
+    send(phone.batch(phone.event("goal_removed", {"side": "home", "goal_id": None})))
+    [found] = late_goals(tournament)
+    assert [event.type for event in found.late_goals] == ["goal_removed"]
+    # A match that is played again from the start leaves all of it behind.
+    second.new_run()
+    send(second.batch(second.start()))
+    assert late_goals(tournament) == []
 
 
 def test_a_takeover_is_in_the_audit_log(send, live, phone, match):
