@@ -248,6 +248,7 @@ def test_a_line_maps_tiles_keep_taps_a_floor_and_open_their_lists(page, judged):
     expect(page.locator(".rj-sync")).to_have_class(
         re.compile("ok")
     )  # nothing left to send before the map changes
+    settled(page)  # the score is asked for after the save: on the new map it would be refused
     page.unroute_all()
     dead_end_map(judged)
     new_run(judged)
