@@ -9,11 +9,15 @@ from auditlog.models import LogEntry
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-from rescue.elements.schema import content_hash, validate_type
+from rescue.elements import embed
+from rescue.elements.schema import BUILTIN_TYPES, content_hash, validate_type
 from rescue.elements.seeds import seed_types
+from rescue.maps import format as map_format
+from rescue.maps import model as map_model
 from rescue.maps.rings import rings_state
 from rescue.models import RescueElementType, RescueMap
 from rescue.tests.factories import RescueMapFactory
+from rescue.tests.maze_map_editor_helpers import _maze_stage, maze_document
 from rescue.tests.views_helpers import _run_stage
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -99,6 +103,49 @@ def test_stored_types_and_placed_elements_move_to_options():
         assert not definition["types"][2]["effects"]["ends_stretch"]
         entry = LogEntry.objects.get(additional_data__migration=NAME)
         assert entry.changes["element types with options"][1] == "1 types, 1 maps"
+    finally:
+        migrate(leaves)
+
+
+def test_a_converted_map_is_what_an_unchanged_save_writes():
+    leaves = MigrationExecutor(connection).loader.graph.leaf_nodes("rescue")
+    stage = _maze_stage()
+    try:
+        migrate(BEFORE)
+        RescueElementType.objects.filter(stage=stage).delete()
+        types = []
+        for i in ("smiley", "cognitive"):
+            row = RescueElementType.objects.create(
+                stage=stage,
+                league="maze",
+                group=old_type(i)["group"],
+                name=old_type(i)["name"],
+                document=old_type(i),
+            )
+            types.append({**old_type(i), "source": f"stage:{row.pk}"})
+        # a copy the map had not changed, of a type saved since
+        types.append({**old_type("checkpoint"), "colour": "#123456", "source": "stage:999999"})
+        # as stored before: read() refuses the old checkpoint, so it is not built through it
+        doc = maze_document(start=None) | {
+            "types": [
+                BUILTIN_TYPES["floor_change"],  # read() lists the built-in types first
+                *({**t, "hash": content_hash_of(t)} for t in types),
+            ],
+            "elements": [
+                {"id": f"e{x}", "type": t, "tile": [x, 0, 0], "wall": "north", "attrs": a}
+                for x, t, a in ((1, "smiley", {"state": "stable"}), (2, "cognitive", {}))
+            ],
+        }
+        map_ = RescueMapFactory(stage=stage, definition=doc, is_finished=True)
+        before = RescueMap.objects.get(pk=map_.pk).updated_at
+        migrate(leaves)
+
+        map_ = RescueMap.objects.get(pk=map_.pk)
+        stored = map_format.read(map_.definition)
+        saved = map_model.for_stage(embed.up_to_date(stored, map_.stage, stored=stored), map_.stage)
+        assert saved == map_.definition
+        assert all(t["hash"] == content_hash(t) for t in stored["types"][1:])
+        assert map_.is_finished and map_.updated_at > before
     finally:
         migrate(leaves)
 

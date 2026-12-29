@@ -139,6 +139,15 @@ def convert_type(doc: dict, listed: set = frozenset()) -> dict:
     return out
 
 
+def _new_hash(old: dict, new: dict, hashes: dict[str, str]) -> str:
+    """The hash of a map's converted copy ``new``: its source's new one; a copy the map had not
+    changed stays unchanged, also when its source has moved on since."""
+    had = old.get("hash", "")
+    if had in hashes:
+        return hashes[had]
+    return content_hash(new) if had == content_hash(old) else had
+
+
 def _picked(old: dict, options: list[dict], attrs: dict) -> str:
     """The id of the option that gives what the placement gave before."""
     ids = [o["id"] for o in options]
@@ -191,7 +200,7 @@ def convert_map(definition, hashes: dict[str, str], listed: set = frozenset()):
         except KeyError, TypeError, AttributeError:  # not a readable type: the map never opened
             new = old
         if new != old:
-            new = {**new, "hash": hashes.get(old.get("hash"), old.get("hash", ""))}
+            new = {**new, "hash": _new_hash(old, new, hashes)}
             converted[old.get("id")] = (old, new)
         types.append(new)
     if not converted:
@@ -258,7 +267,8 @@ def to_options(apps, schema_editor):
         if definition is None:
             continue
         map_row.definition = definition
-        map_row.save(update_fields=["definition"])
+        # a new updated_at: a builder page opened before cannot save the old form over this
+        map_row.save(update_fields=["definition", "updated_at"])
         maps[tournament_id] = maps.get(tournament_id, 0) + 1
     for tournament_id in sorted({*changed, *maps}):
         text = f"{changed.get(tournament_id, 0)} types, {maps.get(tournament_id, 0)} maps"
@@ -356,7 +366,7 @@ def restore_map(definition, hashes: dict[str, str]):
         except KeyError, TypeError, AttributeError:
             old = new
         if old != new:
-            old = {**old, "hash": hashes.get(new.get("hash"), new.get("hash", ""))}
+            old = {**old, "hash": _new_hash(new, old, hashes)}
             restored[new.get("id")] = (new, old)
         types.append(old)
     if not restored:
@@ -402,7 +412,8 @@ def to_fields(apps, schema_editor):
         if definition is None:
             continue
         map_row.definition = definition
-        map_row.save(update_fields=["definition"])
+        # a new updated_at: a builder page opened before cannot save the old form over this
+        map_row.save(update_fields=["definition", "updated_at"])
         maps[tournament_id] = maps.get(tournament_id, 0) + 1
     for tournament_id in sorted({*changed, *maps}):
         text = f"{changed.get(tournament_id, 0)} types, {maps.get(tournament_id, 0)} maps"

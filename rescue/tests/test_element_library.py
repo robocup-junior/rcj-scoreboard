@@ -748,9 +748,7 @@ def test_a_value_the_type_no_longer_takes_is_reset_and_named_until_the_organizer
 def test_only_a_changed_value_of_a_placed_option_takes_ready_from_a_map():
     stage = _run_stage(stage_type=RESCUE_STAGE_TYPE_MAZE)
     row = mine(stage, "maze").get(name="Smiley victim")  # a Maze stage gets the library's
-    doc = embed.embed(
-        maze_document(placed=[("smiley", 1, 0, 0, "north")]), [embed.embedded(row)]
-    )
+    doc = embed.embed(maze_document(placed=[("smiley", 1, 0, 0, "north")]), [embed.embedded(row)])
     map_ = RescueMapFactory(stage=stage, definition=map_format.read(doc), is_finished=True)
     first, *rest = row.document["options"]
     extra = {**first, "id": "extra", "name": "Extra"}
