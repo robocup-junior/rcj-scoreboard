@@ -7,9 +7,15 @@
 # are safe to run while the web container runs them too ("Run now" on the Sending messages page).
 #
 # The web container migrates the database; until it has, the commands fail and are retried.
+#
+# The system checks (about a third of a command's CPU time) run once, here: the code and the
+# environment cannot change while the container runs. If they fail, the container stops with the
+# error in its log and Docker restarts it. They need no database.
 
 set -u
 cd /app
+
+python manage.py check || exit 1
 
 # every <seconds> <command>: run the command, then wait out the rest of the period; a round
 # that took longer starts the next one at once.
@@ -18,7 +24,7 @@ every() {
   name=$2
   while :; do
     started=$(date +%s)
-    python manage.py "$name" || echo "scheduler: $name failed" >&2
+    python manage.py "$name" --skip-checks || echo "scheduler: $name failed" >&2
     pause=$((started + period - $(date +%s)))
     if [ "$pause" -gt 0 ]; then
       sleep "$pause"

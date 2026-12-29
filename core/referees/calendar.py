@@ -23,8 +23,6 @@ import itertools
 import zoneinfo
 from decimal import Decimal
 
-from core.calendar.availability import AVAILABLE, UNAVAILABLE
-
 EXPERIENCE_CHOICES = [
     ("any", "Any"),
     ("experienced", "Experienced"),
@@ -138,13 +136,9 @@ def clip(row, day: datetime.date, tz) -> Window | None:
 
 
 def merge(windows) -> list[Window]:
-    out: list[Window] = []
-    for s, e in sorted(windows):
-        if out and s <= out[-1][1]:
-            out[-1] = (out[-1][0], max(out[-1][1], e))
-        else:
-            out.append((s, e))
-    return out
+    from core.calendar.availability import merge as _merge
+
+    return _merge(windows)
 
 
 def day_windows(rows, day, tz) -> list[Window]:
@@ -153,22 +147,9 @@ def day_windows(rows, day, tz) -> list[Window]:
 
 def paint_day(windows, start: int, end: int, mode: str) -> list[Window]:
     """``windows`` after painting ``[start, end)`` available (join) or not available (cut)."""
-    if mode not in (AVAILABLE, UNAVAILABLE):
-        raise ValueError(mode)
-    if end <= start:
-        raise ValueError("end must be after start")
-    if mode == AVAILABLE:
-        return merge([*windows, (start, end)])
-    out: list[Window] = []
-    for s, e in merge(windows):
-        if e <= start or s >= end:
-            out.append((s, e))
-            continue
-        if s < start:
-            out.append((s, start))
-        if e > end:
-            out.append((end, e))
-    return out
+    from core.calendar.availability import paint as _paint
+
+    return _paint(windows, start=start, end=end, mode=mode)
 
 
 def write_day(referee, day, new: list[Window], tz) -> None:

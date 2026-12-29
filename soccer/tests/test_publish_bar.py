@@ -3,7 +3,9 @@
 import datetime as dt
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.audience import empty
@@ -52,8 +54,11 @@ def facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears
     assert "data-publish-bar" not in _page(Client(), world, "dashboard")
     assert "data-publish-bar" not in _page(client_for("soccer.inspector"), world, "dashboard")
 
-    # It links the most urgent item and the review to the calendar.
-    html = _page(host_client, world, "dashboard")
+    # It links the most urgent item and the review to the calendar. The context processors run for
+    # the page only, not again for the bar: they look for pending toasts once per run.
+    with CaptureQueriesContext(connection) as queries:
+        html = _page(host_client, world, "dashboard")
+    assert sum("core_pendingtoast" in q["sql"] for q in queries) == 1
     calendar = reverse("tournament:calendar", kwargs={"slug": world.t.slug})
     review = f"{calendar}?review=1&amp;focus=match%3A{m.pk}"
     assert "data-publish-bar-newest" in html and "newest came in" in html

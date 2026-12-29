@@ -1,12 +1,14 @@
 {# One ranked table. `cut` (optional CutInfo) marks qualifiers and the first row below the cut; `cut.second_after` adds a dotted line below the last place the "left out" stages take. #}
+{% load i18n %}
 {% if rows %}
+  {% translate "every tiebreak criterion" as every_criterion %}
   <div class="table-wrap">
   <table class="table standings">
     <thead>
       <tr>
-        <th style="width:48px">#</th><th>Team</th>
-        <th class="num"><abbr title="Played">P</abbr></th><th class="num"><abbr title="Won">W</abbr></th><th class="num"><abbr title="Drawn">D</abbr></th><th class="num"><abbr title="Lost">L</abbr></th>
-        <th class="num"><abbr title="Goals for">GF</abbr></th><th class="num"><abbr title="Goals against">GA</abbr></th><th class="num"><abbr title="Goal difference">GD</abbr></th><th class="num"><abbr title="Points">Pts</abbr></th>
+        <th style="width:48px">#</th><th>{% translate "Team" %}</th>
+        <th class="num"><abbr title="{% translate "Played" %}">{% translate "P" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Won" %}">{% translate "W" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Drawn" %}">{% translate "D" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Lost" %}">{% translate "L" context "standings column" %}</abbr></th>
+        <th class="num"><abbr title="{% translate "Goals for" %}">{% translate "GF" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Goals against" %}">{% translate "GA" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Goal difference" %}">{% translate "GD" context "standings column" %}</abbr></th><th class="num"><abbr title="{% translate "Points" %}">{% translate "Pts" context "standings column" %}</abbr></th>
         <th class="st-meta"></th>
       </tr>
     </thead>
@@ -17,8 +19,8 @@
         {% elif row.rank == cut.capacity|add:"1" %}<tr data-qualifies="false" data-cut="true">
         {% elif cut.second_after and row.rank == cut.second_after|add:"1" %}<tr data-qualifies="false" data-cut2="true">
         {% else %}<tr data-qualifies="false">{% endif %}
-          <td class="mono st-rank">{{ row.place }}{% if row.shared %}<span title="Level with another team on {{ tie_phrase|default:'every tiebreak criterion' }}: they share this place" aria-label="shared place">=</span>{% endif %}{% if row.resolved_by_fallback %}
-            <span class="st-tie" title="Level on {{ tie_phrase|default:'every tiebreak criterion' }}, so the place is shared; this team is listed after the one above by start number / seed / id" data-tie-note>listed by start no.</span>
+          <td class="mono st-rank">{{ row.place }}{% if row.shared %}<span title="{% blocktranslate trimmed with criteria=tie_phrase|default:every_criterion %}Level with another team on {{ criteria }}: they share this place{% endblocktranslate %}" aria-label="{% translate "shared place" %}">=</span>{% endif %}{% if row.resolved_by_fallback %}
+            <span class="st-tie" title="{% blocktranslate trimmed with criteria=tie_phrase|default:every_criterion %}Level on {{ criteria }}, so the place is shared; this team is listed after the one above by start number / seed / id{% endblocktranslate %}" data-tie-note>{% translate "listed by start no." %}</span>
           {% endif %}
           {% include "soccer/standings/_place_override.html" %}</td>
           <td class="st-team">{{ row.team.name }}{% include "soccer/standings/_qualify_override.html" %}</td>
@@ -29,14 +31,14 @@
           <td class="num st-stat">{{ row.goals_for }}</td>
           <td class="num st-stat">{{ row.goals_against }}</td>
           <td class="num st-stat">{{ row.goal_diff }}</td>
-          <td class="num st-pts">{{ row.points }}</td>
-          <td class="st-meta" aria-hidden="true">P{{ row.played }} · {{ row.won }}-{{ row.drawn }}-{{ row.lost }} · GD {{ row.goal_diff|stringformat:"+d" }}{% if row.resolved_by_fallback %} · tie-break{% endif %}</td>
+          <td class="num st-pts" data-unit="{% translate "pts" context "after a number" %}">{{ row.points }}</td>
+          <td class="st-meta" aria-hidden="true">{% translate "P" context "standings column" %}{{ row.played }} · {{ row.won }}-{{ row.drawn }}-{{ row.lost }} · {% translate "GD" context "standings column" %} {{ row.goal_diff|stringformat:"+d" }}{% if row.resolved_by_fallback %} · {% translate "tie-break" %}{% endif %}</td>
         </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
-  {% if cut and cut.decided_by %}<p class="st-footnote text-muted small" id="st-cut-note">Qualification line decided by {{ cut.decided_by }}.</p>{% endif %}
+  {% if cut and cut.decided_by %}<p class="st-footnote text-muted small" id="st-cut-note">{% blocktranslate trimmed with criterion=cut.decided_by %}Qualification line decided by {{ criterion }}.{% endblocktranslate %}</p>{% endif %}
 {% else %}
-  <div class="panel-empty">No standings to show.</div>
+  <div class="panel-empty">{% translate "No standings to show." %}</div>
 {% endif %}

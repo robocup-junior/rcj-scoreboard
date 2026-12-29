@@ -13,7 +13,7 @@ from datetime import timedelta
 from django.db.models import Q
 from django.utils import timezone
 
-from core.mail.volunteer_texts import Purpose, address, queue, volunteer_mail
+from core.mail.volunteer_texts import Purpose, queue, volunteer_mail
 from core.models.hours import tournament_tz
 from core.people.applications import applications_closed
 from core.people.approval_models import ApplicationDraft
@@ -88,7 +88,7 @@ def _remind(tournament, drafts, now, *, by=None) -> int:
             volunteer_mail(
                 tournament,
                 Purpose.DRAFT_REMINDER,
-                to=address(draft.user),
+                reader=draft.user,
                 applicant=draft.user,
                 dedupe_key=f"draft-reminder:{draft.pk}:{day}",
             )

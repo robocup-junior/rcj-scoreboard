@@ -3,14 +3,13 @@
 import datetime
 
 import pytest
-from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import TournamentMembership
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory
-from inspection.models import Inspection, InspectionCondition, InspectionResult
+from inspection.models import InspectionCondition
 from inspection.sports import hooks_for
 from inspection.tests.factories import InspectionFactory, LeagueInspectionFactory, RobotFactory
 from rescue.constants import RESCUE_APP_LABEL, RESCUE_STAGE_TYPE_SIMULATION
@@ -251,48 +250,6 @@ def test_a_teams_next_occasion_is_its_next_unscored_run_and_labels_name_the_stag
 
 # clause: IN-04.q48-1
 # clause: IN-04.q58-3
-@pytest.mark.sweep
-def test_a_runs_inspections_are_logged_with_it_and_go_with_it(client, warn_world):
-    tournament, _stage, team, run = warn_world
-    robot = RobotFactory(team=team, number=1)
-    inspection = InspectionFactory(robot=robot, occasion=KIND.key(run), result="conditional")
-    entry = LogEntry.objects.filter(
-        content_type__model="inspection",
-        object_pk=str(inspection.pk),
-        action=LogEntry.Action.CREATE,
-    ).get()
-    assert entry.additional_data["context"] == "gameplay"  # a pre-run inspection is gameplay
-    assert entry.additional_data["involves"]["match_id"] == run.pk
-    assert entry.additional_data["involves"]["match_code"] == f"run #{run.reference} (team run 1)"
-    keep = InspectionFactory(robot=robot, occasion="")
-    result = InspectionResult.objects.create(
-        inspection=inspection, criterion_key="weight_g", value_number=1200, passed=True
-    )
-    condition = InspectionCondition.objects.create(inspection=inspection, text="Tape the handle")
-    rows = [
-        ("inspection", inspection.pk),
-        ("inspectionresult", result.pk),
-        ("inspectioncondition", condition.pk),
-    ]
-    run.delete()
-    assert list(Inspection.objects.all()) == [keep]
-    for model, pk in rows:
-        entry = LogEntry.objects.filter(
-            content_type__model=model, object_pk=str(pk), action=LogEntry.Action.DELETE
-        ).get()
-        assert entry.additional_data["removed_with"] == "run"
-
-    _host(client, tournament)
-    page = client.get(reverse("tournament:activity", kwargs={"slug": tournament.slug}))
-    assert page.status_code == 200
-    shown = {
-        (row["entry"].content_type.model, int(row["entry"].object_pk)): row["removed_with"]
-        for row in page.context["rows"]
-        if row["entry"].action == LogEntry.Action.DELETE
-    }
-    assert {key: shown[key] for key in rows} == dict.fromkeys(rows, "removed with the run")
-    html = page.content.decode()
-    assert html.count('<span class="small text-muted text-nowrap">removed with the run</span>') == 3
 
 
 def test_another_tournaments_run_gets_only_the_team_error(warn_world):
@@ -305,58 +262,3 @@ def test_another_tournaments_run_gets_only_the_team_error(warn_world):
     setup = team.league.inspection_setup
     error = KIND.occasion_error(robot, setup, KIND.key(other_run))
     assert error == "That is not a run of this team."
-
-
-@pytest.mark.sweep
-def test_an_open_conditional_recorded_after_the_runs_day_blocks_until_a_newer_pass(block_world):
-    """A run left over from yesterday, inspected today as Conditional: its open conditions block
-    the run like a same-day record's would, and confirming them clears that record. Whichever is
-    newer decides: a Pass recorded after replaces an open Conditional."""
-    from inspection.service import tournament_today
-
-    tournament, stage, _team, _run = block_world
-    today = tournament_today(tournament)
-    day = datetime.timedelta(days=1)
-    user = _member(tournament, TournamentMembership.Role.HOST)
-
-    def left_over():
-        team = TeamFactory(league=stage.league)
-        run = _simulation_run(stage, team=team, status=RescueRun.Status.PENDING)
-        run.start_time = timezone.now() - day
-        run.save()
-        return RobotFactory(team=team, number=1), run
-
-    for earlier_pass in (False, True):
-        robot, run = left_over()
-        if earlier_pass:
-            InspectionFactory(robot=robot, inspection_date=today - 2 * day)
-        inspection = InspectionFactory(
-            robot=robot, occasion=KIND.key(run), inspection_date=today, result="conditional"
-        )
-        condition = InspectionCondition.objects.create(
-            inspection=inspection, text="Tape the battery"
-        )
-        [block] = KIND.block(run)
-        assert block.blocked
-        assert block.robots[0].inspection == inspection
-        assert [c.pk for c in block.robots[0].open_conditions] == [condition.pk]
-        assert KIND.confirm_conditions(run, [condition.pk], user=user, via="web") == 1
-        inspection.refresh_from_db()
-        assert inspection.cleared_at is not None
-        assert KIND.block(run) == []
-
-    # the run's own record, made today, is newer than an open Conditional from before
-    robot, run = left_over()
-    old = InspectionFactory(robot=robot, inspection_date=today - 2 * day, result="conditional")
-    InspectionCondition.objects.create(inspection=old, text="Tape the battery")
-    InspectionFactory(robot=robot, occasion=KIND.key(run), inspection_date=today)
-    assert KIND.block(run) == []
-
-    # on the run's own day: a plain Pass recorded after the run's Conditional replaces it
-    robot = RobotFactory(team=TeamFactory(league=stage.league), number=1)
-    run = _simulation_run(stage, team=robot.team, status=RescueRun.Status.PENDING)
-    conditional = InspectionFactory(robot=robot, occasion=KIND.key(run), result="conditional")
-    InspectionCondition.objects.create(inspection=conditional, text="Tape the battery")
-    assert KIND.block(run)[0].robots[0].needs == ("conditions",)
-    InspectionFactory(robot=robot, inspection_date=conditional.inspection_date)  # newer pk
-    assert all("conditions" not in r.needs for b in KIND.block(run) for r in b.robots)

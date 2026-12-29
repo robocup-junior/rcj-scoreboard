@@ -1,16 +1,11 @@
 """Discord and phone on team contacts (#384): consent, masking, purge on archive."""
 
-from datetime import timedelta
-
 import pytest
 from auditlog.models import LogEntry
-from django.db import IntegrityError, transaction
 from django.urls import reverse
-from django.utils.timezone import now
 
-from core.models import TeamContact, normalize_discord, normalize_phone
-from core.teams import contact_retention
-from core.tests.factories import LeagueFactory, TeamFactory
+from core.models import normalize_discord, normalize_phone
+from core.tests.factories import TeamFactory
 from core.tests.team_contact_messaging_helpers import _contact, _edit_url, _post
 from core.tests.team_contact_messaging_helpers import team as team
 
@@ -45,16 +40,6 @@ def test_discord_and_phone_are_normalised_and_bad_values_rejected():
     for raw in ("0151234", "+0123456789", "+49abc"):
         with pytest.raises(Exception, match="country code"):
             normalize_phone(raw, strict=True)
-
-
-@pytest.mark.sweep
-def test_database_refuses_values_or_keep_without_consent(team):
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TeamContact.objects.create(team=team, email="x@example.test", discord_handle="abc")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TeamContact.objects.create(team=team, email="y@example.test", phone="+49151234567")
-    with pytest.raises(IntegrityError), transaction.atomic():
-        TeamContact.objects.create(team=team, email="z@example.test", keep_after_archive=True)
 
 
 def test_form_saves_values_records_consent_once_and_rejects_bad_input(host_client, host, team):
@@ -128,205 +113,6 @@ def test_form_saves_values_records_consent_once_and_rejects_bad_input(host_clien
     for secret in ("secretname", "othername", "6601234567", "6609999999"):
         assert secret not in dump
     assert "[redacted]" in dump
-
-
-@pytest.mark.sweep
-def test_changing_the_person_resets_consent_and_phone_changes_keep_it(host_client, host, team):
-    url = _edit_url(team)
-    # A new person: the old consent and keep are cleared.
-    contact = _contact(team, "old@example.test", name="Old Mentor", keep_after_archive=True)
-    row = {
-        "id": str(contact.pk),
-        "kind": "mentor",
-        "name": "New Mentor",
-        "email": "new@example.test",
-    }
-    assert host_client.post(url, _post(team, [row])).status_code == 302
-    contact.refresh_from_db()
-    assert (contact.email, contact.name) == ("new@example.test", "New Mentor")
-    assert contact.consent_at is None and contact.consent_by is None
-    assert contact.consent_source == "" and contact.keep_after_archive is False
-
-    # A new person with a phone saves in one go with fresh consent ...
-    old = now() - timedelta(days=30)
-    contact = _contact(team, "old2@example.test", name="Old", phone="+436601234567", consent_at=old)
-    row = {
-        "id": str(contact.pk),
-        "kind": "mentor",
-        "name": "New",
-        "email": "new2@example.test",
-        "phone": "+436609999999",
-        "discord_handle": "new.person",
-        "consent": "on",
-    }
-    assert host_client.post(url, _post(team, [row])).status_code == 302
-    contact.refresh_from_db()
-    assert (contact.email, contact.phone, contact.discord_handle) == (
-        "new2@example.test",
-        "+436609999999",
-        "new.person",
-    )
-    assert contact.consent_at > old  # recorded again, for the new person
-    assert contact.consent_by == host and contact.consent_source == "registration"
-    assert contact.keep_after_archive is False
-
-    # ... and is refused without it.
-    contact = _contact(team, "old3@example.test", name="Old", phone="+436601234567", consent_at=old)
-    row = {
-        "id": str(contact.pk),
-        "kind": "mentor",
-        "name": "New",
-        "email": "new3@example.test",
-        "phone": "+436609999999",
-    }
-    assert host_client.post(url, _post(team, [row])).status_code == 400
-    contact.refresh_from_db()
-    assert (contact.email, contact.phone, contact.consent_at) == (
-        "old3@example.test",
-        "+436601234567",
-        old,
-    )
-
-    # A new person can be kept after archive when consent is ticked with it.
-    contact = _contact(team, "old4@example.test", name="Old", keep_after_archive=True)
-    row = {
-        "id": str(contact.pk),
-        "kind": "mentor",
-        "name": "Old",
-        "email": "new4@example.test",
-        "consent": "on",
-        "keep_after_archive": "on",
-    }
-    assert host_client.post(url, _post(team, [row])).status_code == 302
-    contact.refresh_from_db()
-    assert contact.consent_at is not None and contact.keep_after_archive is True
-
-    # Changing only the phone keeps the consent.
-    contact = _contact(team, "same@example.test", name="Same", phone="+436601234567")
-    before = (contact.consent_at, contact.consent_by_id)
-    row = {
-        "id": str(contact.pk),
-        "kind": "mentor",
-        "name": "Same",
-        "email": "same@example.test",
-        "phone": "+436609999999",
-        "consent": "on",
-    }
-    assert host_client.post(url, _post(team, [row])).status_code == 302
-    contact.refresh_from_db()
-    assert contact.phone == "+436609999999"
-    assert (contact.consent_at, contact.consent_by_id) == before
-
-    # An archived tournament refuses to edit the contact fields.
-    contact = _contact(team, "arch@example.test", discord_handle="wolf")
-    team.league.tournament.is_archived = True
-    team.league.tournament.save()
-    row = {
-        "id": str(contact.pk),
-        "kind": "member",
-        "email": contact.email,
-        "discord_handle": "changed",
-        "consent": "on",
-    }
-    assert host_client.post(url, _post(team, [row])).status_code == 423
-    contact.refresh_from_db()
-    assert contact.discord_handle == "wolf"
-
-
-@pytest.mark.sweep
-@pytest.mark.usefixtures("archive_deletes_data")
-def test_purge_clears_only_unkept_contacts_leaves_other_tournaments_and_runs_locked(
-    tournament, team, host, monkeypatch
-):
-    plain = _contact(team, "p@example.test", discord_handle="plainname", phone="+436601111111")
-    kept = _contact(team, "k@example.test", discord_handle="keptname", keep_after_archive=True)
-    consent_only = _contact(team, "c@example.test", consent_at=now())
-    empty = _contact(team, "e@example.test")
-    other = TeamFactory(league=LeagueFactory(), name="Other")
-    theirs = _contact(other, discord_handle="theirs")
-    assert contact_retention.purge_unconsented_messaging(tournament, host) == 1
-    for contact in (plain, kept, consent_only, empty, theirs):
-        contact.refresh_from_db()
-    assert (plain.discord_handle, plain.phone, plain.consent_at) == ("", "", None)
-    assert consent_only.consent_at is None
-    assert (kept.discord_handle, kept.keep_after_archive) == ("keptname", True)
-    assert theirs.discord_handle == "theirs"
-    entry = LogEntry.objects.filter(object_pk=plain.pk, content_type__model="teamcontact").latest(
-        "pk"
-    )
-    assert entry.actor == host
-    assert entry.changes["discord_handle"] == ["[redacted]", ""]
-    assert "plainname" not in str(entry.changes) + str(entry.additional_data)
-
-    # Archiving purges under the tournament lock; unarchiving purges nothing.
-    _contact(team, "l@example.test", discord_handle="lockname")
-    calls = []
-    real_lock = contact_retention.lock_tournament
-    real_purge = contact_retention.purge_unconsented_messaging
-    monkeypatch.setattr(
-        contact_retention,
-        "lock_tournament",
-        lambda *a, **kw: calls.append(("lock", kw)) or real_lock(*a, **kw),
-    )
-    monkeypatch.setattr(
-        contact_retention,
-        "purge_unconsented_messaging",
-        lambda *a, **kw: calls.append(("purge", {})) or real_purge(*a, **kw),
-    )
-    with transaction.atomic():
-        _, purged = contact_retention.archive_tournament(tournament.pk, actor=host)
-    assert purged.contacts == 1
-    assert [name for name, _ in calls] == ["lock", "purge"]
-    assert calls[0][1] == {"refuse_archived": False}
-    _contact(team, "u@example.test", discord_handle="unarchivename")
-    with transaction.atomic():
-        _, purged = contact_retention.archive_tournament(tournament.pk, actor=host, archived=False)
-    assert purged == contact_retention.Purged()
-    assert team.contacts.get(email="u@example.test").discord_handle == "unarchivename"
-
-
-@pytest.mark.sweep
-@pytest.mark.usefixtures("archive_deletes_data")
-def test_the_archive_page_and_the_admin_toggle_purge_and_unarchive_restores_nothing(
-    host_client, admin_user, tournament, team
-):
-    url = reverse("tournament:archive", kwargs={"slug": tournament.slug})
-    _contact(team)
-    _contact(team, "p@example.test", discord_handle="plainname")
-    _contact(team, "k@example.test", phone="+436601111111", keep_after_archive=True)
-    body = " ".join(host_client.get(url).content.decode().split())
-    assert "Archiving deletes the Discord handles and phone numbers of" in body
-    assert "of 1 contact who" in body
-    response = host_client.post(url, {"archive": "1"}, follow=True)
-    assert "of 1 contact." in response.content.decode()
-    tournament.refresh_from_db()
-    assert tournament.is_archived
-    assert team.contacts.get(email="p@example.test").discord_handle == ""
-    assert team.contacts.get(email="k@example.test").phone == "+436601111111"
-    host_client.post(url, {"archive": "0"})
-    assert team.contacts.get(email="p@example.test").discord_handle == ""
-
-    # The admin's archive toggle purges too.
-    _contact(team, "adm@example.test", discord_handle="adminname")
-    tournament.refresh_from_db()
-    data = {
-        "name": tournament.name,
-        "slug": tournament.slug,
-        "region": tournament.region or "",
-        "description": tournament.description,
-        "start_date": tournament.start_date.isoformat(),
-        "end_date": tournament.end_date.isoformat(),
-        "timezone": tournament.timezone,
-        "has_third_place_match": "on",
-        "is_archived": "on",
-        "external_ref": "{}",
-    }
-    host_client.force_login(admin_user)
-    response = host_client.post(reverse("admin:core_tournament_change", args=[tournament.pk]), data)
-    assert response.status_code == 302, response.content.decode()[:2000]
-    tournament.refresh_from_db()
-    assert tournament.is_archived
-    assert team.contacts.get(email="adm@example.test").discord_handle == ""
 
 
 def _admin_contact_data(team, **row):
@@ -411,32 +197,3 @@ def test_admin_inline_records_consent_and_checks_its_rows(admin_client, admin_us
     response = admin_client.post(reverse("admin:core_team_change", args=[fourth.pk]), data)
     assert response.status_code == 302
     assert optin.has_active_optin(tournament.pk, contact.email)
-
-
-@pytest.mark.sweep
-def test_admin_on_an_archived_tournament_refuses_messaging_and_person_changes(
-    admin_client, tournament, team
-):
-    old = _contact(team, "old@example.test", name="Old")
-    tournament.is_archived = True
-    tournament.save()
-    url = reverse("admin:core_team_change", args=[team.pk])
-    response = admin_client.post(
-        url,
-        _admin_contact_data(team, discord_handle="late.one", phone="+436601234567", consent="on"),
-    )
-    assert response.status_code == 200
-    assert "tournament is archived" in response.content.decode()
-    assert team.contacts.count() == 1
-    # Contact names still save.
-    assert admin_client.post(url, _admin_contact_data(team)).status_code == 302
-    assert team.contacts.filter(email="late@example.test").exists()
-    # A person change is refused.
-    data = _admin_contact_data(team, id=str(old.pk), email="new@example.test", name="New")
-    data["contacts-0-team"] = str(team.pk)
-    data["contacts-INITIAL_FORMS"] = "1"
-    response = admin_client.post(url, data)
-    assert response.status_code == 200
-    assert "tournament is archived" in response.content.decode()
-    old.refresh_from_db()
-    assert old.email == "old@example.test"

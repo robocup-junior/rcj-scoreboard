@@ -9,7 +9,7 @@ from documents.graphs.rubric import scores_for_interview
 from documents.ranking_page import RankingPageMixin
 from documents.scoring import document_max_points
 from interviews.models import Interview, InterviewAssignment
-from interviews.scoring import counting_scores_qs
+from interviews.status import counting_scores_qs
 
 
 class InterviewsTabMixin(RankingPageMixin):
@@ -21,7 +21,11 @@ class InterviewsTabMixin(RankingPageMixin):
         leagues = self.filtered(ctx)
         cards = []
         for league in leagues:
-            interviews = list(Interview.objects.filter(league=league).order_by("pk"))
+            interviews = list(
+                Interview.objects.filter(league=league)
+                .order_by("pk")
+                .prefetch_related("review_blocks__questions")
+            )
             evaluation = overall.evaluate(league) if interviews else None
             cards += [self.card(league, interview, evaluation) for interview in interviews]
         ctx["cards"] = cards

@@ -132,6 +132,7 @@ class JudgeAdvanceView(JudgeJsonView):
     @locks_tournament
     def post(self, request, *args, **kwargs):
         run = self.locked_run()
+        flow.require_generation(run, self.body())  # an old page's start checks were another team's
         flow.require_map(run)
         stage = self.judge_stage
         drawn = screen.resolved(
@@ -150,6 +151,9 @@ class JudgeNoShowView(JudgeJsonView):
         run = self.locked_run()
         if run.status not in flow.OPEN:
             raise flow.JudgeError("locked", "This run has been scored, so it is not a no show.")
+        body = self.body()
+        flow.require_generation(run, body)
+        flow.require_latest(run, body)  # a No show wipes the log
         set_no_show(run)
         return self.ok(next=schedule_url(self.tournament))
 
@@ -163,19 +167,13 @@ class JudgeSignView(JudgeJsonView):
         run = self.locked_run()  # the URL's ids are refused before the body is read
         body = self.body()
         flow.require_generation(run, body)
+        flow.require_latest(run, body)  # another tablet's entries are not on the screen signed
         flow.require_started(run)
-        log = flow.current(run)
+        flow_inputs = bundle.flow_inputs(self.judge_stage)
         # a hand-typed score has its time on the run, not in the log
-        if not flow.hand_scored(run, log, bundle.flow_inputs(self.judge_stage)):
+        if not flow.hand_scored(run, log := flow.current(run), flow_inputs):
             flow.require_time(run, log)
-        elif body.get("role") == "captain" and any(
-            body.get(name, getattr(run, name)) != getattr(run, name)
-            for name in ("score", "time_seconds")
-        ):
-            raise flow.JudgeError(
-                "score_changed", "The score or time was changed. Check the new one, then sign."
-            )
-        signing.sign(run, body)
+        signing.sign(run, body, lambda: flow.seen_by_captain(run, body, flow_inputs))
         return self.ok(signatures=signing.dump_all(run))
 
 

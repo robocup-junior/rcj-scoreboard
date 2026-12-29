@@ -54,4 +54,5 @@ def mount(page, form):
         "window.submits = []; document.addEventListener('submit', (e) => { e.preventDefault();"
         " window.submits.push(new URLSearchParams(new FormData(e.target)).toString()); });"
     )
+    page.add_script_tag(path=STATIC / "js" / "i18n.js")
     page.add_script_tag(path=STATIC / "js" / "picklist.js")

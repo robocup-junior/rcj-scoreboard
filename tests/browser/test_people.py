@@ -7,8 +7,8 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import JoinLink, Role
-from core.people.applications import SENTENCES
 from core.people.join_links import ensure_default_join_links
+from core.people.join_summary import SENTENCES
 from core.people.models import Person
 from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import (
@@ -76,9 +76,9 @@ def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles
     page.get_by_label("English", exact=True).check()
     page.get_by_label("German", exact=True).check()
     page.keyboard.press("Escape")  # close the list: it covers the Send button
-    page.get_by_label("I have read this privacy notice", exact=True).check()
+    page.get_by_label("I have read and accept the privacy notice", exact=True).check()
     page.get_by_role("button", name="Send request", exact=True).click()
-    expect(page.get_by_text("pending", exact=True)).to_be_visible()
+    expect(page.locator("[data-waiting]")).to_be_visible()
 
     _sign_in(context, live_server, smoke.host)
     page.goto(_url("applications", tournament))
@@ -108,11 +108,11 @@ def test_ck_vol_52_apply_ranked_then_approve_drops_the_count_and_gives_the_roles
 
 
 @pytest.mark.console_errors_ok("each refused save answers 400, which the browser logs")
-def test_everyone_refuses_the_last_referee_role_in_both_layouts_and_saves_a_tick_in_the_grid(
-    host_page, smoke
-):
+def test_everyone_refuses_the_last_referee_role_and_saves_a_tick_in_both_layouts(host_page, smoke):
     """Everyone refuses to take the last referee role (the person's page asks first): the row
-    goes back to its saved state, in the table and in the grid; a ticked role saves inline."""
+    goes back to its saved state, in the table and in the grid; a ticked role saves inline. In
+    the table the box comes from the page's list of roles when the picker opens, and a row whose
+    picker stays closed keeps its roles when its league is changed."""
     tournament = smoke.tournament
     inspector = permission_role(tournament, "soccer.inspector")
     role = referee_role(tournament)
@@ -124,7 +124,9 @@ def test_everyone_refuses_the_last_referee_role_in_both_layouts_and_saves_a_tick
         person__status=Person.Status.APPROVED,
     )
     give_role(referee.person, role)
-    PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    judge = permission_role(tournament, "rescue.judge")
+    ada = PersonFactory(tournament=tournament, first_name="Ada", last_name="Lovelace")
+    give_role(ada, judge)
     page = host_page
     dialog = page.locator(".rcj-dialog")  # an error opens the info dialog, never a toast
 
@@ -142,6 +144,26 @@ def test_everyone_refuses_the_last_referee_role_in_both_layouts_and_saves_a_tick
     row.get_by_role("button", name="Roles of Rita Whistle").click()
     refused(row.get_by_role("checkbox", name=role.label))
     expect(row.locator("[data-role-summary]")).to_have_text(role.label)
+
+    def saves(act):
+        with page.expect_response(lambda r: "inline" in r.url and r.request.method == "POST") as r:
+            act()
+        assert r.value.ok
+        return set(ada.assignments.values_list("role_id", flat=True))
+
+    row = page.get_by_role("row").filter(has_text="Ada Lovelace")
+    open_picklist(row, "input[value='rescue']")
+    assert saves(row.locator("[data-row-type] input[value='rescue']").check) == {judge.pk}
+    reviewer = permission_role(tournament, "rescue.reviewer")
+    # From the keyboard: Enter opens the picker, Space ticks.
+    row.get_by_role("button", name="Roles of Ada Lovelace").press("Enter")
+    boxes = row.locator("[data-role-menu]")
+    expect(boxes.locator("input[value='soccer.inspector']")).to_have_count(1)
+    expect(boxes.locator("input[value='soccer.inspector']")).to_be_hidden()  # another sport's
+    tick = boxes.get_by_role("checkbox", name=reviewer.label)
+    assert saves(lambda: tick.press("Space")) == {judge.pk, reviewer.pk}
+    names = row.locator("[data-role-summary]").inner_text().split(", ")
+    assert set(names) == {judge.label, reviewer.label}
 
     page.get_by_role("link", name="Grid", exact=True).click()
     refused(page.get_by_label(f"{role.label} for Rita Whistle", exact=True))

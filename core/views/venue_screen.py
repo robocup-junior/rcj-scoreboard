@@ -4,7 +4,8 @@ The address holds everything a TV needs, so it reopens with no clicks: what it s
 (``Setting.from_query``: ``?leagues=SIR,SV&mode=combined&show=next,results…``) and its shape
 (``?size=27&orient=portrait``). A link with ``mode`` or ``leagues`` but no league is refused,
 never widened to all; a link with none of them shows every league. A room link (``?room=…``)
-stays on the interviews in that room across all leagues.
+stays on the interviews in that room across all leagues. ``&lang=de`` fixes the language of
+either, whatever the browser of the TV asks for.
 """
 
 from dataclasses import replace
@@ -14,18 +15,20 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import TemplateView
 
 from core.calendar.screen import interview_door, pages
 from core.calendar.screen_setting import PANELS, Setting, Shape
+from core.i18n import choice
 from core.mixins import PublicOrMemberMixin
 from core.models import Field, ShortLink, tournament_tz
 from core.roles import Cap
 from core.views.join import qr_svg
 
 
-def _share(request, title, path):
+def _share(request, path, qr_title):
     """Use an existing site-admin short link when available. Viewing never creates one."""
     url = request.build_absolute_uri(path)
     code = (
@@ -37,16 +40,22 @@ def _share(request, title, path):
     if code:
         url = request.build_absolute_uri(reverse("core:shortlink_redirect", args=[code]))
     return {
-        "title": title,
         "path": path,
         "url": url,
-        "qr": qr_svg(url, title=f"QR code for {title.lower()}"),
+        "qr": qr_svg(url, title=qr_title),
     }
 
 
 def share_links(request, tournament):
     return [
-        _share(request, title, reverse(name, kwargs={"slug": tournament.slug}))
+        {
+            "title": title,
+            **_share(
+                request,
+                reverse(name, kwargs={"slug": tournament.slug}),
+                f"QR code for {title.lower()}",
+            ),
+        }
         for title, name in (
             ("Public page", "tournament:dashboard"),
             ("Venue screen", "tournament:venue_screen"),
@@ -73,8 +82,10 @@ def screen_context(request, tournament, shape, page_list, index, *, refresh_seco
             query={**shown.query(), **extra},
         )
 
-    every = replace(setting, panels=tuple(key for key, _ in PANELS))
-    panel_links = [{"label": "All", "url": link(every), "current": setting.panels == every.panels}]
+    every = replace(setting, panels=tuple(key for key, _label in PANELS))
+    panel_links = [
+        {"label": _("All"), "url": link(every), "current": setting.panels == every.panels}
+    ]
     panel_links += [
         {"label": label, "url": link(setting.only(key)), "current": setting.panels == (key,)}
         for key, label in PANELS
@@ -86,7 +97,7 @@ def screen_context(request, tournament, shape, page_list, index, *, refresh_seco
             if single
             else reverse("tournament:dashboard", args=[tournament.slug])
         )
-        landing = _share(request, "Public schedule", path)
+        landing = _share(request, path, _("QR code for the public schedule"))
     return {
         "tournament": tournament,
         "setting": setting,
@@ -140,6 +151,7 @@ class VenueScreenView(ScreenVisibleMixin, TemplateView):
     def get_context_data(self, **kwargs):
         tournament = self.tournament
         params = self.request.GET
+        choice.fix(self.request, params.get("lang"))
         if "room" in params:
             rooms = tournament.fields.filter(group=Field.Group.ROOM)
             room = next((r for r in rooms if str(r.pk) == params["room"]), None)

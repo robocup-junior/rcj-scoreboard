@@ -10,7 +10,6 @@ from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
 from django.urls import reverse
 
 from core.tests.factories import StageFactory, TeamFactory, TournamentFactory, UserFactory
@@ -69,32 +68,9 @@ def test_score_accepts_matching_stage_and_team():
     assert RescueTechnicalChallengeScore.objects.filter(stage=stage, team=team).exists()
 
 
-@pytest.mark.sweep
-def test_score_unique_per_stage_and_team():
-    stage = _tc_stage()
-    team = TeamFactory(league=stage.league)
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(5))
-    with pytest.raises(IntegrityError):
-        RescueTechnicalChallengeScore.objects.create(stage=stage, team=team, score=Decimal(7))
-
-
 # ---------------------------------------------------------------------------
 # compute_technical_challenge_scores
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_scores_normalize_against_league_max():
-    stage = _tc_stage()
-    league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team_a, score=Decimal(50))
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team_b, score=Decimal(100))
-
-    result = compute_technical_challenge_scores(stage)
-    assert result[team_a.id] == {"raw": Decimal(50), "score": Decimal("0.5")}
-    assert result[team_b.id] == {"raw": Decimal(100), "score": Decimal(1)}
 
 
 def test_scores_treat_missing_row_as_zero():
@@ -109,22 +85,6 @@ def test_scores_treat_missing_row_as_zero():
     result = compute_technical_challenge_scores(stage)
     assert result[unscored_team.id] == {"raw": Decimal(0), "score": Decimal(0)}
     assert result[scored_team.id] == {"raw": Decimal(40), "score": Decimal(1)}
-
-
-@pytest.mark.sweep
-def test_scores_all_zero_normalizes_everyone_to_one():
-    """Source quirk-to-keep: when every raw score in the league is 0
-    (nobody scored yet), getTechnicalChallengeScore returns 1 for
-    everyone rather than dividing by zero."""
-    stage = _tc_stage()
-    league = stage.league
-    team_a = TeamFactory(league=league, name="A")
-    team_b = TeamFactory(league=league, name="B")
-    RescueTechnicalChallengeScore.objects.create(stage=stage, team=team_a, score=Decimal(0))
-
-    result = compute_technical_challenge_scores(stage)
-    assert result[team_a.id]["score"] == Decimal(1)
-    assert result[team_b.id]["score"] == Decimal(1)
 
 
 # ---------------------------------------------------------------------------

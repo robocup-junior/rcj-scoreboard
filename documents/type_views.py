@@ -13,8 +13,8 @@ from django.views.generic import TemplateView
 
 from core.archive import locks_tournament
 from core.ids import parse_pk
+from core.mixins import SiteAdminRequiredMixin
 from core.models import League
-from core.shorturl import SiteAdminRequiredMixin
 from core.web.library_copy import LibraryCopyView
 from core.web.nav import append_next, safe_next_url
 from core.web.picklists import league_filter_groups
@@ -430,13 +430,13 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         return qs
 
     def filter_context(self):
+        from core.web.library_copy import choose_audience
+
         offered = self.audience_choices()
-        values = [value for value, _ in offered]
-        chosen = self.sport if self.sport in values else (values[0] if values else "")
         return {
             "league_groups": league_filter_groups(self.league_choices()),
             "new_for_choices": offered,
-            "new_for": chosen,
+            "new_for": choose_audience(self.sport, offered),
         }
 
     def bar_context(self, spec, state, *, shown, total):
@@ -453,20 +453,19 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         return f"In use by {len(documents)} document{'s' if len(documents) != 1 else ''}{named}"
 
     def list_context(self, values):
-        copies = {t.source_id: t for t in self.types() if t.source_id}
+        from core.web.library_copy import library_entries
+
         library = self.narrow(self.library(), values)
         return {
-            "library": [
-                {
-                    "type": t,
-                    "copy": copies.get(t.pk),
-                    "copy_url": self.edit_link(copies[t.pk]) if t.pk in copies else "",
-                    "original_url": self.edit_link(
-                        t, reverse("documents:type_edit", kwargs={"pk": t.pk})
-                    ),
-                }
-                for t in library
-            ],
+            "library": library_entries(
+                library,
+                self.types(),
+                item_key="type",
+                original_url_fn=lambda t: self.edit_link(
+                    t, reverse("documents:type_edit", kwargs={"pk": t.pk})
+                ),
+                copy_url_fn=self.edit_link,
+            ),
             "library_total": self.library().count(),
             "archived": self.tournament.is_archived,
             "is_site_admin": self.request.user.is_superuser,
@@ -479,16 +478,15 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
             return self.delete_type(request)
         if action != "copy":
             return self.create(request)
-        pk = request.POST.get("type", "")
-        site = self.library().filter(pk=parse_pk(pk)).first() if parse_pk(pk) else None
-        if site is None:
-            messages.error(request, "That template is not in the library.")
-            return redirect(self.list_url())
-        (copy,) = copy_to_tournament([site], self.tournament) or (None,)
-        if copy is None:
-            messages.info(request, f"{site.name} is already copied to this tournament.")
-        else:
-            messages.success(request, f"Copied {site.name} to this tournament.")
+        from core.web.library_copy import copy_library_item
+
+        copy_library_item(
+            request,
+            library_qs=self.library(),
+            pk_param="type",
+            noun="template",
+            copy_fn=lambda site: copy_to_tournament([site], self.tournament),
+        )
         return redirect(self.list_url())
 
 

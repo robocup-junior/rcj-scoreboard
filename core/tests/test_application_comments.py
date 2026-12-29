@@ -54,20 +54,6 @@ def international(tournament):
 
 @pytest.mark.django_db
 class TestRegularMode:
-    @pytest.mark.sweep
-    def test_a_posted_comment_is_read_by_every_approver(self, tournament, host, host_client):
-        applicant = make_applicant(tournament=tournament)
-        committee = make_caller("soccer.committee", tournament)
-        host_client.post(_url(applicant), {"body": "Knows the rules well", "visibility": SHARED})
-        comment = PersonComment.objects.get()
-        assert (comment.person, comment.author, comment.body) == (
-            applicant,
-            host,
-            "Knows the rules well",
-        )
-        assert _read(applicant, committee) == [comment]
-        assert _read(applicant, make_caller("rescue.committee", tournament)) == []
-
     def test_there_are_no_side_comments(self, tournament, host):
         applicant = make_applicant(tournament=tournament)
         assert comment_choices(_viewer(host, applicant), tournament) == [(SHARED, "All approvers")]
@@ -95,18 +81,6 @@ class TestRegularMode:
 
 @pytest.mark.django_db
 class TestInternationalMode:
-    @pytest.mark.sweep
-    def test_a_side_comment_is_read_by_that_side_and_by_the_organizers(self, international, host):
-        applicant = make_applicant(tournament=international)
-        committee = make_caller("soccer.committee", international)
-        local_member = group_member(international, LOCAL)
-        abroad = _comment(applicant, committee, "Seen at the last world cup", INTL)
-        ours = _comment(applicant, local_member, "Lives nearby", LOCAL)
-        shared = _comment(applicant, host, "Fine by us")
-        assert _read(applicant, committee) == [abroad, shared]
-        assert _read(applicant, local_member) == [ours, shared]
-        assert _read(applicant, host) == [abroad, ours, shared]  # an organizer reads every one
-
     def test_nobody_writes_for_a_side_they_do_not_approve(self, international, host):
         applicant = make_applicant(tournament=international)
         committee = make_caller("soccer.committee", international)

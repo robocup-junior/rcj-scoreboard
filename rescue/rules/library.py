@@ -14,7 +14,7 @@ from django.db import IntegrityError, transaction
 from core.rule_graph import check as graph_check
 from core.rule_graph import dryrun
 from core.rule_graph import model as graph_model
-from core.web.library_copy import library_copy_name
+from core.web.library_copy import library_copy_name, unlink_and_delete
 from rescue.rules.models import RescueRuleSet
 
 BUNDLED = Path(__file__).with_name("library") / "rcj-rule-sets.json"
@@ -67,16 +67,9 @@ def load_bundled(only: str = "") -> int:
     return written
 
 
-@transaction.atomic
 def delete_row(row: RescueRuleSet) -> int:
-    """Delete a library rule set. Its tournament copies keep their rules and lose only their link
-    (no more "Update from library"). Returns how many copies were unlinked."""
-    copies = list(row.copies.all())
-    for copy in copies:
-        copy.source = None
-        copy.save(update_fields=["source", "updated_at"])
-    row.delete()
-    return len(copies)
+    """Delete a library rule set; tournament copies lose only their link."""
+    return unlink_and_delete(row)
 
 
 #: The library rule set a new stage starts with, by league type and variant: named, never "the first

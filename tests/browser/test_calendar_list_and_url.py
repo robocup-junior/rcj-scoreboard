@@ -1,11 +1,13 @@
 """The calendar's list view and its address: the day tabs, the list after the page re-reads its
-data, and the referee calendar's filters surviving a switch of view."""
+data (once for several items unplaced together), and the referee calendar's filters surviving a
+switch of view."""
 
 import datetime as dt
 import re
 import zoneinfo
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
@@ -73,12 +75,14 @@ def test_referee_calendar_keeps_repeated_filters_when_the_view_changes(host_page
     assert {key: query_of(page).get(key) for key in expected} == expected
 
 
+@pytest.mark.console_errors_ok("unplacing a match that someone else moved is a 409 answer")
 def test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_reload(
     host_page, smoke
 ):
     """The list's Day drop-down shows one day or all; then Unpublish on one row makes the page
     re-read its data: the list shows where and when another editor put two matches (one later,
-    one on another table), not the time and field it showed before."""
+    one on another table), not the time and field it showed before. Unplace on several rows
+    writes them one by one and re-reads the data once, also when one of them is refused."""
     page = host_page
     t = smoke.tournament
     table_a = FieldFactory(tournament=t, name="Table A")
@@ -156,3 +160,28 @@ def test_list_day_tabs_and_whole_tournament_then_another_editors_move_after_a_re
     expect(row_other.locator(".cal2-time")).to_have_text("08:00-08:30")
     expect(row_other.locator(".cal2-where")).to_have_text("Table B")
     expect(page.locator(f'[data-item="match:{mine.pk}"]')).to_be_visible()
+
+    # Stage: Unplace on the day's rows, while another editor has just moved the 10:00 one. The
+    # writes stop at the refused one; the data is read again once and the next try does the rest.
+    requests = []
+    page.on("request", lambda r: requests.append((r.method, urlsplit(r.url).path.split("/")[-2])))
+    toast = page.locator("[data-toast]")
+    for row in rows(0):
+        row.get_by_role("checkbox").check()
+    order = page.evaluate("window.RCJCalendar.selection().map((s) => s.item.id)")
+    moved = Match.objects.get(pk=order[1])
+    moved.scheduled_start = at(t, 0, 16)
+    moved.save()
+    page.locator("[data-unplace-btn]").click()
+    expect(toast).to_contain_text("1 of 3 items were unscheduled before this one.")
+    expect(page.locator(f'[data-item="match:{moved.pk}"] .cal2-time')).to_have_text("16:00-16:30")
+    assert requests == [("POST", "unplace"), ("POST", "unplace"), ("GET", "data")]
+    placed = Match.objects.filter(pk__in=order, scheduled_start__isnull=False)
+    assert {m.pk for m in placed} == set(order[1:])
+
+    requests.clear()
+    page.locator("[data-unplace-btn]").click()
+    expect(toast).to_contain_text("2 items are unscheduled.")
+    expect(section(0).locator("[data-item]")).to_have_count(0)
+    assert requests == [("POST", "unplace"), ("POST", "unplace"), ("GET", "data")]
+    assert not placed.all().exists()
