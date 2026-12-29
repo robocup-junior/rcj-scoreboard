@@ -10,9 +10,11 @@ a decision is made: it records the move and, when the move accepts, finishes the
 Regular mode: one approval accepts.
 International mode: an approval holds the application, with the roles its approver picked,
 until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
-out into that approval and its roles (:func:`expire_holds`). An application nobody approved
-never runs out. A veto rejects it until the side that vetoed lifts it; one that was on the
-waiting list then has its place there again (:func:`waitlist_steps`).
+out into that approval and its roles (:func:`expire_holds`). A hold is about the application as
+it was approved: once the volunteer changes it, it waits for a new decision
+(:func:`end_changed_hold`). An application nobody approved never runs out. A veto rejects it
+until the side that vetoed lifts it; one that was on the waiting list then has its place there
+again (:func:`waitlist_steps`).
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
@@ -347,6 +349,16 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
             roles=[role.pk for role in roles],
             notice_state=(ApplicationDecision.NoticeState.PENDING if move.action == A.VETO else ""),
         )
+
+
+def end_changed_hold(person) -> bool:
+    """``person`` changed their application: if it is Held, the approval was of what they had
+    sent before, so it is Waiting again and the next approval starts a new hold. Logged with no
+    actor. Returns whether a hold ended. The caller holds the tournament lock."""
+    if person.status != S.HELD:
+        return False
+    record(person, Move(S.APPLIED, "", "", None, "", A.CHANGED, _state(person)), actor=None)
+    return True
 
 
 @dataclass(frozen=True)
