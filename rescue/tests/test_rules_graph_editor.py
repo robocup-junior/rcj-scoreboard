@@ -115,8 +115,10 @@ def test_only_a_calculating_node_asks_to_display_its_score_and_saving_the_tick_i
     graph["nodes"] = [item if n["id"] == "add" else n for n in graph["nodes"]]
     version = rule_set.current_version()
     opened_with = client.get(url).context["base_hash"]
+    saved_at = rule_set.updated_at
     assert post(client, url, graph, "save", base_hash=opened_with).status_code == 302
     rule_set.refresh_from_db()
+    assert rule_set.updated_at == saved_at  # an open judge designer can still save
     assert model.shown_nodes(rule_set.definition) == {"add"}
     assert rule_set.current_version() == version
     # a page opened before the tick would undo it: refused

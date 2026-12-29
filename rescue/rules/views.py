@@ -204,9 +204,15 @@ class RuleSetListMixin:
                     f"yet: {reason}. It was left as it is.",
                 )
             else:
+                ticked = graph_model.shown_nodes(row.definition)
                 library.update_from_library(row)
+                note = (
+                    ""
+                    if graph_model.shown_nodes(row.definition) == ticked
+                    else " Its score ticks changed too."
+                )
                 messages.success(
-                    request, f"{row.name} now has the library's rules. Nothing was re-scored."
+                    request, f"{row.name} now has the library's rules. Nothing was re-scored.{note}"
                 )
         elif action == "delete":
             if library.used_by(row):

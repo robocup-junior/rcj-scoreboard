@@ -134,6 +134,11 @@ def ports_json(graph: dict, rows: list[str], allowed: tuple[str, ...]) -> dict:
     }
 
 
+def _unticked(graph: dict) -> dict:
+    nodes = [{k: v for k, v in n.items() if k != graph_model.SHOW} for n in graph["nodes"]]
+    return {**graph, "nodes": nodes}
+
+
 def _edit_token(definition) -> str:
     """What a Save compares: the rules and the display ticks, which the content hash leaves out, so
     two editors cannot undo each other's ticks."""
@@ -423,7 +428,9 @@ class EditorMixin:
         else:
             if stored != graph:  # only moved nodes or ticks: keep them, no new version
                 rule_set.definition = graph
-                rule_set.save(update_fields=["definition", "updated_at"])
+                # a tick alone leaves ``updated_at``: an open judge designer can still save
+                ticks_only = stored is not None and _unticked(stored) == _unticked(graph)
+                rule_set.save(update_fields=["definition", *([] if ticks_only else ["updated_at"])])
             if stored and graph_model.shown_nodes(stored) != graph_model.shown_nodes(graph):
                 messages.success(request, "Saved. No score changes.")
             else:

@@ -6,6 +6,7 @@
 - **Displays** Pick the language of a display, so a TV in the hall shows it whatever its browser is set to. For Next matches and room doors, copy the link in the language you need. The choice appears once the site has a second language.
 
 ### Changed
+- **Rescue** The score lists in the map builder and on the judge screen show only the scores you tick in the rule builder. Until you tick one, they show the final score alone.
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
 
 ## 2026-12-28
@@ -21,9 +22,6 @@
 - **Leagues** Reorder, edit, delete and add leagues on the Choose leagues page, linked in the sidebar.
 
 ## 2026-12-24
-
-### Changed
-- **Rescue** The score lists in the map builder and on the judge screen show only the scores you tick in the rule builder. Until you tick one, they show the final score alone.
 
 ### Added
 - **People** A person's page keeps showing which requirements of their roles they do not meet.

@@ -296,7 +296,8 @@ SHOW_FIELD = Field(
     model.SHOW,
     "Display this score",
     "tick",
-    help="Unticked, it is an intermediate score: it counts, and is listed nowhere.",
+    help="Unticked, it is an intermediate score: it counts, and the map builder and the judge "
+    "screen do not list it.",
 )
 
 
