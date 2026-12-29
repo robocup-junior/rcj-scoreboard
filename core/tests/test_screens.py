@@ -322,7 +322,7 @@ def test_a_display_opens_in_its_own_language_else_in_the_browsers(
     midnight = datetime.datetime.combine(
         t.start_date - datetime.timedelta(days=1), datetime.time(), tzinfo=tournament_tz(t)
     )
-    for seconds in (5, 20):  # "Fixed" shows first after midnight, "Free" from 0:15
+    for seconds in (5, 20):  # "Fixed" shows first after midnight, "Free" from 15 s past it
         now = midnight + datetime.timedelta(seconds=seconds)
         with monkeypatch.context() as clock:
             clock.setattr(timezone, "now", lambda now=now: now)
