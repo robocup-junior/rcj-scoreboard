@@ -9,10 +9,14 @@ from datetime import date, datetime, time, timedelta
 import pytest
 from auditlog.models import LogEntry
 from django.contrib.messages import get_messages
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from core.calendar.page import build_calendar_data
 from core.mixins import staff_snapshot
 from core.tests.factories import TeamFactory, TournamentFactory, UserFactory
+from rescue import schedule_plan
+from rescue.calendar_moves import evaluate_run_move
 from rescue.constants import RESCUE_STAGE_TYPE_LINE, RESCUE_STAGE_TYPE_SIMULATION
 from rescue.models import RescueRound, RescueRun, RunPerson
 from rescue.tests.factories import (
@@ -28,7 +32,7 @@ from rescue.tests.views_helpers import (
     _runs_url,
     _staff,
 )
-from tests.helpers import give_permission, pick_rows
+from tests.helpers import event, give_permission, pick_rows
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -198,7 +202,7 @@ def test_the_preview_writes_nothing_until_save_and_is_saved_once_as_dragged(clie
     run = RescueRun.objects.get(team_id=moved["team"], round_id=moved["round"])
     assert (run.start_time, run.field_id) == (w.at(15), moved["table"])  # where it was dropped
     runs = RescueRun.objects.filter(stage=w.stage).order_by("pk")
-    # Preview rolled back both reservations.
+    # Neither preview nor check took a number.
     assert list(runs.values_list("number", "code")) == [
         (i, f"{w.stage.league.abbrev}#{w.stage.order}:{i:02d}") for i in range(1, 9)
     ]
@@ -211,6 +215,98 @@ def test_the_preview_writes_nothing_until_save_and_is_saved_once_as_dragged(clie
     RescueRunFactory(stage=w.stage, field=w.fields[0])  # someone adds a run in another tab
     assert w.save(_items(stale), plan_state=stale.context["plan_state"]).status_code == 302
     assert runs.count() == 9, "a preview made before the runs changed is refused"
+
+
+def _planned(w, n, judge=None):
+    """``n`` proposed runs of 12 minutes, 5 minutes apart, so each clashes with the next ones."""
+    return [
+        schedule_plan.Planned(
+            round=w.rounds[i % 2],
+            team=w.teams[i % 4],
+            field=w.fields[i % 2],
+            map=w.maps[0],
+            start=w.at(9) + timedelta(minutes=5 * i),
+            judge=judge if i % 3 != 1 else None,
+        )
+        for i in range(n)
+    ]
+
+
+def test_the_check_before_saving_says_what_the_saved_runs_clash_with(world):
+    """Proposed runs on each other and on a saved run, an Avoid period and a calendar item, some
+    without a judge: the check reads only, asks as much for 24 runs as for one, and says what the
+    move check says of the runs once they are saved."""
+    w = world
+    jo = UserFactory(first_name="Jo", last_name="Judge")
+    final = _run_stage(w.t, league=w.stage.league, name="Final")
+    there = RescueRunFactory(stage=final, team=w.teams[0], field=w.fields[1], start_time=w.at(9))
+    RunPerson.objects.create(run=there, user=jo, role="rescue.judge")
+    event(
+        w.t,
+        name="Lunch",
+        leagues=[w.stage.league],
+        scheduling="avoid",
+        starts_at=w.at(9),
+        ends_at=w.at(9, 20),
+    )
+    photos = event(
+        w.t,
+        name="Photos",
+        teams=[w.teams[1]],
+        field=w.fields[0],
+        starts_at=w.at(9),
+        ends_at=w.at(9, 20),
+    )
+    photos.staff_users.add(jo)
+    sent = []
+    for n in (1, 24):
+        with CaptureQueriesContext(connection) as ctx:
+            schedule_plan.check(w.stage, _planned(w, n, jo))
+        assert not [q["sql"] for q in ctx if not q["sql"].startswith("SELECT")]
+        sent.append(len(ctx))
+    assert sent[0] == sent[1]
+
+    planned = _planned(w, 8, jo)
+    schedule_plan.check(w.stage, planned)
+    checked = [p.verdict for p in planned]
+    runs = schedule_plan.save(w.stage, planned, actor=w.user, imported=False)
+
+    def named(line):
+        """The line with each new run called by its label: before the save it has no number."""
+        for run, p in zip(runs, planned, strict=True):
+            line = line.replace(f"run {run.reference} ({run.team.name})", p.label)
+            line = line.replace(f"run {run.reference}", p.label)
+        return line
+
+    for run, verdict in zip(runs, checked, strict=True):
+        after = evaluate_run_move(run, run.start_time, run.field, resized=True)
+        soft = list(dict.fromkeys(named(t) for t in after.soft))
+        assert (verdict.soft, verdict.kinds) == (soft, after.kinds)
+    assert {kind for v in checked for kind in v.kinds} == {
+        "run_location_busy",
+        "run_team_busy",
+        "run_judge_busy",
+        "run_in_avoid_period",
+    }
+    assert any(f"already has run {there.reference} on F2" in t for v in checked for t in v.soft)
+
+
+def test_proposed_runs_either_side_of_a_clock_change_clash_as_the_saved_ones_do(world):
+    """02:00 becomes 03:00 in Berlin that night: a run of 12 minutes from 01:55 ends at 03:07, so
+    it is still on the field when the next one starts at 03:00."""
+    w = world
+    w.t.timezone = "Europe/Berlin"
+    w.t.start_date = w.t.end_date = date(2027, 3, 28)
+    w.t.save()
+    tz = zoneinfo.ZoneInfo(w.t.timezone)
+    planned = _planned(w, 2)
+    for p, moment in zip(planned, (time(1, 55), time(3)), strict=True):
+        p.start, p.field = datetime.combine(w.t.start_date, moment, tzinfo=tz), w.fields[0]
+
+    schedule_plan.check(w.stage, planned)
+
+    assert [row["end"][-5:] for row in schedule_plan.to_json(w.t, planned)] == ["03:07", "03:12"]
+    assert ["run_location_busy" in p.verdict.kinds for p in planned] == [True, True]
 
 
 def test_csv_import_is_previewed_then_saved_and_unknown_names_are_refused(client, world):

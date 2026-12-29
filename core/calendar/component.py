@@ -295,17 +295,28 @@ def mini_window(tables, day: str, start: int, end: int, held) -> dict:
 
 
 def mini_context(
-    tournament, staff, *, day=None, start=None, end=None, held=(), hide="", days=(), only=None
+    tournament,
+    staff,
+    *,
+    day=None,
+    start=None,
+    end=None,
+    held=(),
+    hide="",
+    days=(),
+    only=None,
+    without=frozenset(),
 ) -> dict:
     """The context of ``calendar/_mini.html``: the day's cut of the calendar data and the window
     around the item (``mini_window``). Without a ``day`` (nothing placed yet) it opens on the
     tournament's first day at its first hours. ``hide``: the key of the item the page draws
     itself as the movable one (``event:12``, ``match:7``). ``days``: several days side by side
     (``day`` is the first), cut in one go so the window needs no refresh. ``only``: location ids;
-    the other location columns are left out (the Calendar items lane stays)."""
+    the other location columns are left out (the Calendar items lane stays). ``without``: pks of
+    calendar items to show as already replaced (``FeedContext.without``)."""
     from core.calendar.page import window_only
 
-    full = build_calendar_data(tournament, staff)
+    full = build_calendar_data(tournament, staff, without=without)
     all_days = [d["date"] for d in full["days"]]
     day = day or (all_days[0] if all_days else tournament.start_date.isoformat())
     if start is None or end is None:
@@ -352,11 +363,11 @@ def plan_item(tournament, start, end, location, label, level, reasons) -> dict:
     }
 
 
-def plan_calendar(tournament, staff, spans, *, only=None) -> dict:
+def plan_calendar(tournament, staff, spans, *, only=None, without=frozenset()) -> dict:
     """The small calendar over every day of a plan, as ``plan_preview.js`` draws it: ``spans`` are
     ``(start, end, location)`` of the proposed items (aware). It opens on the first one's day and
-    hours, with its location held; ``only``: location ids to keep as columns (``mini_context``).
-    Empty when nothing is proposed."""
+    hours, with its location held; ``only``: location ids to keep as columns, ``without``: the
+    calendar items the plan replaces (``mini_context``). Empty when nothing is proposed."""
     if not spans:
         return {}
     tz = tournament_tz(tournament)
@@ -371,4 +382,5 @@ def plan_calendar(tournament, staff, spans, *, only=None) -> dict:
         end=minutes(end),
         held=[location.pk],
         only=only,
+        without=without,
     )
