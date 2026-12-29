@@ -62,8 +62,9 @@ def profile_of(user) -> VolunteerProfile | None:
 
 
 def profile_answers(user) -> dict:
-    """What ``user``'s profile answers, as form initial values; empty without a profile."""
-    profile = profile_of(user)
+    """What ``user``'s profile answers, as form initial values; empty without a profile or
+    when signed out."""
+    profile = profile_of(user) if user.is_authenticated else None
     return {name: getattr(profile, name) for name in ANSWERS} if profile else {}
 
 
@@ -83,7 +84,13 @@ def save_profile(user, answers) -> None:
 
 def keep_answers(user, answers) -> None:
     """After a new application: its answers become the profile's, if there is a profile or the
-    volunteer asked to keep their data."""
+    volunteer asked to keep their data. One filled in signed out did not show the profile: it
+    changes the profile only when they asked, and a question left blank keeps its answer there."""
     lock_account(user)
-    if answers.get("retain_data") or VolunteerProfile.objects.filter(user=user).exists():
+    keep = answers.get("retain_data")
+    if answers.get("filled_in_signed_out"):
+        answers = {name: value for name, value in answers.items() if value not in (None, "", [])}
+    else:
+        keep = keep or VolunteerProfile.objects.filter(user=user).exists()
+    if keep:
         save_profile(user, answers)

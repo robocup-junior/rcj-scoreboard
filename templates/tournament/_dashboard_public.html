@@ -108,7 +108,7 @@
     <div class="panel-body">
       <p class="mb-2">
         {% if league_names %}{% blocktranslate trimmed with name=tournament.name leagues=league_names %}{{ name }} needs referees and volunteers for {{ leagues }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with name=tournament.name %}{{ name }} needs referees.{% endblocktranslate %}{% endif %}
-        {% translate "Scan the QR code or open the link, sign in and tell the organizers how you can help." %}
+        {% translate "Scan the QR code or open the link and tell the organizers how you can help." %}
       </p>
       {% include "people/_volunteer_link.html" %}
     </div>

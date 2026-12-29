@@ -1,4 +1,5 @@
-"""The volunteer form: a signed-in visitor applies to volunteer at a public tournament.
+"""The volunteer form: a visitor applies to volunteer at a public tournament. A signed-out one's
+application is sent once they confirm their e-mail (``core.views.apply_confirm``).
 
 The application is the visitor's ``Person`` with status ``applied``; the form's page is
 the volunteer's page afterwards: the checklist, the sections they sent (each folds open, to change
@@ -8,14 +9,16 @@ Volunteer applications page (``core.views.applications``), through
 makes a referee with :func:`core.people.approval.make_referee`.
 """
 
-from functools import cached_property
+from functools import cached_property, partial
 
 from django.contrib import messages
+from django.contrib.auth.views import redirect_to_login
 from django.db import transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django.views.generic import View
 from django.views.generic.edit import FormView
 from django_ratelimit.core import is_ratelimited
 
@@ -30,7 +33,7 @@ from core.forms.referee_card import card_initial
 from core.forms.retract import RetractRequestForm
 from core.i18n import content
 from core.mail.volunteer_texts import Purpose, send_now, volunteer_mail
-from core.mixins import LoginRequiredVisibleMixin
+from core.mixins import LoginRequiredVisibleMixin, refusing_late_archive
 from core.models import PendingToast
 from core.people.accommodation import may_ask, night_words, record_bed_request, request_of
 from core.people.applications import (
@@ -61,6 +64,7 @@ from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
 from core.people.updates import application_parts, record_change
+from core.views.apply_confirm import hold_for_confirmation
 from core.views.join import notify_hosts, qr_svg, stored_answers, warn_kept_days
 from core.views.volunteer_page import bed_context, open_sections, section_facts
 from documents.review_offers import offer_counts
@@ -98,10 +102,11 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         self.ensure_visible(request)  # first: a missing slug must answer like a private one
         if self.tournament.uses_slot_manager and not request.user.is_authenticated:
             return self._slot_manager()
-        # Closed reads the same for everyone, so a stale printed QR code says so before
-        # the sign-in round trip through the visitor's inbox.
-        if not request.user.is_authenticated and not self.tournament.accepts_volunteer_requests:
-            return self._render(status=404, closed=True)
+        if not request.user.is_authenticated:
+            if not self.tournament.accepts_volunteer_requests:
+                return self._render(status=404, closed=True)
+            # Past the sign-in gate of the mixins: anybody may fill the form in.
+            return refusing_late_archive(request, partial(View.dispatch, self), *args, **kwargs)
         return super().dispatch(request, *args, **kwargs)
 
     @cached_property
@@ -204,6 +209,10 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         response = self._status_response()
         if response is not None:
             return response
+        if not request.user.is_authenticated:
+            if "save_draft" in request.POST:  # signed out since the page opened
+                return redirect_to_login(request.get_full_path())
+            return super().post(request, *args, **kwargs)
         if "save_draft" in request.POST:
             return self._save_draft(request)
         if is_ratelimited(
@@ -231,6 +240,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_initial(self):
         user, person = self.request.user, self.person
+        if not user.is_authenticated:
+            return {"token": VolunteerForm.application_token(self.tournament, None)}
         initial = self._sent_initial(user, person)
         if person is not None:
             return initial
@@ -271,15 +282,18 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
 
     def get_form_kwargs(self):
         kwargs = {**super().get_form_kwargs(), "tournament": self.tournament}
-        return {**kwargs, "person": self.applicant}
+        signed_out = not self.request.user.is_authenticated
+        return {**kwargs, "person": self.applicant, "signed_out": signed_out}
 
     def get_context_data(self, **kwargs):
         person = self.person
-        kwargs.setdefault("can_save_draft", person is None)
+        signed_in = self.request.user.is_authenticated
+        kwargs.setdefault("can_save_draft", signed_in and person is None)
         kwargs.setdefault("past_closing", applications_closed(self.tournament))
-        if person is None and self.request.user.is_authenticated:
+        if person is None and signed_in:
             kwargs.setdefault("draft", draft_for(self.tournament, self.request.user))
             kwargs.setdefault("from_profile", bool(self.profile))
+        if person is None:
             kwargs.setdefault("starts_profile", not self.profile)
         if person is not None and person.status == Person.Status.DECLINED:
             kwargs.setdefault("denied_request", person)
@@ -295,7 +309,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if shown is not None and shown.status not in UNDECIDED:
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
-        if self.request.user.is_authenticated:
+        if signed_in:
             kwargs.setdefault("questions", earlier_questions(self.request.user, self.tournament))
         if self.takes_part:
             if kwargs.get("closed") and self.tournament.is_archived:
@@ -376,6 +390,9 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
     def form_valid(self, form):
         user, tournament = self.request.user, self.tournament
         try:
+            if not user.is_authenticated:
+                held = hold_for_confirmation(self.request, form, tournament)
+                return held or self.form_invalid(form)
             with transaction.atomic():
                 lock_tournament(tournament.pk)
                 earlier = tournament.people.filter(user=user).first()

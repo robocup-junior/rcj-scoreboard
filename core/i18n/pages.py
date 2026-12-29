@@ -11,6 +11,8 @@ VIEWS = frozenset(
         "accounts:login_sent",
         "accounts:verify",
         "core:home",
+        "core:apply_confirm",
+        "core:apply_sent",
         "core:contact",
         "core:profile",
         "core:volunteer_list",
@@ -67,6 +69,9 @@ VIEWS = frozenset(
 # The coverage test looks for unmarked texts in these templates and in everything they extend
 # or include.
 TEMPLATES = (
+    "accounts/apply_confirm.html",
+    "accounts/apply_invalid.html",
+    "accounts/apply_sent.html",
     "403.html",
     "403_csrf.html",
     "404.html",
@@ -183,6 +188,7 @@ PYTHON = (
     "core/templatetags/ui.py::publish_words",
     "core/views/accommodation.py::STATE_PILLS,AccommodationFileView",
     "core/views/application_retract.py::VolunteerRetractView",
+    "core/views/apply_confirm.py",
     "core/templatetags/form_extras.py::saved_when",
     "core/web/nav_sections.py::_DASHBOARD,_LEAGUES,_TEAMS",
     "core/web/saved_filters.py::_TRANSLATED_COUNTS,count_label,filter_bar_context",

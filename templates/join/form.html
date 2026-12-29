@@ -22,7 +22,13 @@
 {% if link.approves_at_once %}{% if link.gives_referee %}{% translate "Join as referee" as submit_label %}{% else %}{% translate "Join" context "button" as submit_label %}{% endif %}{% else %}{% translate "Send request" as submit_label %}{% endif %}
 <div class="page" style="max-width:720px">
   <p>
-    {% if link.label %}
+    {% if not user.is_authenticated %}
+      {% if link.label %}
+        {% blocktranslate trimmed with link=link|shown:"label" %}
+        You are joining through the link <strong>{{ link }}</strong>.
+        {% endblocktranslate %}
+      {% endif %}
+    {% elif link.label %}
       {% blocktranslate trimmed with email=request.user.email link=link|shown:"label" %}
       You are joining as <strong>{{ email }}</strong> through the link <strong>{{ link }}</strong>.
       {% endblocktranslate %}
@@ -51,7 +57,8 @@
       {% if not link.approves_at_once %}{% translate "You can add wishes of your own below, best first." %}{% endif %}
     </p>
   {% endif %}
-  <form method="post" novalidate>
+  {# The action: a kept application is shown again under the mailed link's address (core.views.apply_confirm). #}
+  <form method="post" action="{% url 'core:join_code' code=link.code %}" novalidate>
     {% csrf_token %}
     {% include "people/_application_cards.html" with submit_label=submit_label cancel_url="/" %}
   </form>
