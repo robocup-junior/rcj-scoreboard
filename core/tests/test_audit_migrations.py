@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: Data migrations that write no summary entry, each with its reason.
 EXEMPT_DATA_MIGRATIONS = {
+    "rescue/migrations/0010_remove_rescuetiledesign_kind.py": (
+        "drops the ignored tile kind from the designs stored in maps, which read the same as before"
+    ),
     "rescue/migrations/0009_judge_screens.py": (
         "updates rows of the site library for the 2027 defaults (no tournament to log against)"
     ),
