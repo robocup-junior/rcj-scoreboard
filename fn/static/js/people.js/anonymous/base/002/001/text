@@ -1,0 +1,1 @@
+throw if response not ok or !data.ok

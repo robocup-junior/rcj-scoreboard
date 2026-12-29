@@ -1,0 +1,3 @@
+        ctx["layout"], ctx["layout_queries"] = self.layout, self.layout_queries()
+        ctx["onsite_offered"] = self.onsite_offered
+        ctx.update(assignment_stats(self.tournament, sport=self.sport))

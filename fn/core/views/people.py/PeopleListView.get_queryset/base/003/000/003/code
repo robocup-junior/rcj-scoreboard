@@ -1,0 +1,3 @@
+                held_pks |= set(
+                    holding(self.tournament.people.all(), token).values_list("pk", flat=True)
+                )

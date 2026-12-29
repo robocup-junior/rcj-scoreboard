@@ -1,0 +1,2 @@
+    var target = event.target;
+    var row = target.closest(TABLE + " tr[data-volunteer-row]");

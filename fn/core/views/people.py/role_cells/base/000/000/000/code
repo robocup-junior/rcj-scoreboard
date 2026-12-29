@@ -1,0 +1,1 @@
+    return [{"option": option, **_cell(person, option.token, warnings)} for option in options]

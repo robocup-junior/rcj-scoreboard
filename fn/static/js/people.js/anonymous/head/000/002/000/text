@@ -1,0 +1,1 @@
+syncRoles(row) = filter roles, summarise(row):

@@ -1,0 +1,3 @@
+                    wanted |= Q(
+                        pk__in=in_discipline(self.tournament.people.all(), kind).values("pk")
+                    )

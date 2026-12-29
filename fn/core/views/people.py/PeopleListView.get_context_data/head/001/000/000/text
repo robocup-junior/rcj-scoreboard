@@ -1,0 +1,1 @@
+people = get_page(listed_pks, PAGE_SIZE) end

@@ -1,0 +1,3 @@
+        window.rcjConfirm(
+          warning + ". Remove the role anyway?",
+          function () {

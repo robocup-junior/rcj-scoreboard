@@ -1,0 +1,9 @@
+  function init() {
+    document.querySelectorAll(TABLE + " tr[data-volunteer-row]").forEach(function (row) {
+      saved[row.dataset.volunteerRow] = rowState(row);
+      syncRoles(row);
+    });
+    // The manual button is the no-JS fallback; autosave makes it noise.
+    var fallback = document.querySelector("[data-table-save-fallback]");
+    if (fallback) fallback.hidden = true;
+  }

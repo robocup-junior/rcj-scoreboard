@@ -1,0 +1,13 @@
+        # Pre-sorted by league type so a host works through one family at a time; those
+        # with none set come last.
+        not_set = Case(
+            When(league_type="", then=Value(1)), default=Value(0), output_field=IntegerField()
+        )
+        by_type = Case(
+            *(
+                When(league_type=key, then=Value(position))
+                for position, (key, _label) in enumerate(League.Type.ordered_choices())
+            ),
+            default=Value(99),
+            output_field=IntegerField(),
+        )

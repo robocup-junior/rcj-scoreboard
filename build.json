@@ -1,0 +1,155 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "7f1e0d022a682ad885df697edd75d19af8da4ed0",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 903,
+  "title": "perf(people): show 50 people per page and fill role pickers on open",
+  "body": "## Why the change\n\nThe Everyone page (under People) listed all approved people at once with a checkbox for every role in each row, so with 300 people and 53 roles the Table layout was 7 MB of HTML with 15,900 checkboxes.\n\n## Special things to note\n\n- Grid still sends a checkbox for every role column in each of its 50 rows, because people tick roles directly in the grid. When Grid is filtered to one sport, it also shows the role columns of another sport's league if someone listed holds one of those roles. That check now looks only at the 50 people on the current page, so the columns can differ from page to page.\n- The browser's print command now prints only the 50 people on the current page, with a line such as \"Page 2 of 6\" under the table. Print badges still prints every matching person.\n- The Rescue, Soccer and OnStage People pages use the same view, so they are paged too.\n\n## Change outline\n\n**The list is paged after it is filtered.** The people count and Print badges cover the matching people on every page.\n\n```text\nPeopleListView\n  get_queryset()        search and filters over every approved person (unchanged)\n  get_context_data()\n    ?badges=1        →  badge preview of all matching people (unchanged)\n    otherwise        →  Paginator, PAGE_SIZE = 50\n                          Table: the roles each listed person holds\n                          Grid:  every role column, listed people only\n```\n\n**The Next link carries the id of the first person on the next page.** Roles save as they are ticked, so a person who gets a role no longer matches the Without roles filter, even while the page is still open. The people after them move up, and a link with only a page number would skip some who had not been shown yet.\n\n```text\nWithout roles, page 1: everyone on it gets a role, then Next\n  ?page=2\u0026from=\u003cfirst person of page 2\u003e\n  → that person is now on page 1\n  → redirect to ?page=1\n```\n\n**A Table row arrives with only the roles that the person holds.** The full list of roles is in the page once, in a `\u003ctemplate\u003e`. The first time a row's role picker opens, by mouse or keyboard, `static/js/people.js` copies in the roles that the person does not hold.\n\n```diff\n \u003ctr\u003e one person\n-  picker: 53 checkboxes\n+  picker: the roles held\n \u003c/tr\u003e\n+\u003ctemplate data-role-choices\u003e 53 blank checkboxes, once per page\n```\n\nSaving uses the same route as before. A row whose picker was never opened still posts the roles that the person holds, so changing only the league keeps them. There is no migration.\n\n**Measurements on `main` and on this branch**, with 300 approved people, 53 roles and two roles per person:\n\n| Request | HTML | gzip | Elements | Role checkboxes | SQL queries |\n|---|---|---|---|---|---|\n| Table | 7,056 → 267 kB | 159 → 17 kB | 60,072 → 3,335 | 15,900 → 100 | 52 → 53 |\n| Grid | 6,568 → 1,156 kB | 150 → 35 kB | 55,685 → 10,188 | 15,900 → 2,650 | 53 → 54 |\n| Search that finds one person (Table) | 89 → 80 kB | 10 → 10 kB | 1,174 → 1,181 | 53 → 2 | 53 → 54 |\n| Print badges | 113 → 113 kB | 12 → 12 kB | 1,284 → 1,284 | 0 → 0 | 37 → 37 |\n\nThe 53 blank checkboxes in the `\u003ctemplate\u003e` count as elements but not as role checkboxes. The extra query reads the ids of the matching people for the pager.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/903",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "anonymous",
+   "file": "static/js/people.js",
+   "status": "changed",
+   "changed": 25
+  },
+  {
+   "name": "PeopleListView.get_context_data",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 19
+  },
+  {
+   "name": "PeopleListView.get",
+   "file": "core/views/people.py",
+   "status": "new",
+   "changed": 12
+  },
+  {
+   "name": "held_cells",
+   "file": "core/views/people.py",
+   "status": "new",
+   "changed": 8
+  },
+  {
+   "name": "PeopleListView.listed_pks",
+   "file": "core/views/people.py",
+   "status": "new",
+   "changed": 3
+  },
+  {
+   "name": "role_cells",
+   "file": "core/views/people.py",
+   "status": "deleted",
+   "changed": 3
+  },
+  {
+   "name": "PeopleListView.get_queryset",
+   "file": "core/views/people.py",
+   "status": "changed",
+   "changed": 1
+  }
+ ],
+ "skipped": [
+  {
+   "name": "facet_paging_bounds_the_rows_but_not_the_filter_the_count_or_the_badges",
+   "file": "core/tests/test_people_views.py",
+   "status": "new",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "facet_next_skips_nobody_when_people_given_a_role_leave_the_filter",
+   "file": "core/tests/test_people_views.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_everyone_refuses_the_last_referee_role_and_saves_a_tick_in_both_layouts",
+   "file": "tests/browser/test_people.py",
+   "status": "new",
+   "changed": 25,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "facet_a_table_row_carries_the_roles_held_and_the_page_lists_the_others_once",
+   "file": "core/tests/test_people_grid_views.py",
+   "status": "new",
+   "changed": 16,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_everyone_refuses_the_last_referee_role_in_both_layouts_and_saves_a_tick_in_the_grid",
+   "file": "tests/browser/test_people.py",
+   "status": "deleted",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_everyone_page_filters_and_remembers_what_it_lists",
+   "file": "core/tests/test_people_views.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_people_grid_and_roles_page",
+   "file": "core/tests/test_people_grid_views.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/tests/test_people_grid_views.py",
+   "lines": 1
+  },
+  {
+   "file": "core/tests/test_people_views.py",
+   "lines": 2
+  },
+  {
+   "file": "core/views/people.py",
+   "lines": 8
+  },
+  {
+   "file": "static/js/people.js",
+   "lines": 3
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "CHANGELOG.md",
+   "lines": 5
+  },
+  {
+   "file": "docs/DESIGN.md",
+   "lines": 3
+  },
+  {
+   "file": "templates/people/_role_choice.html",
+   "lines": 9
+  },
+  {
+   "file": "templates/people/list.html",
+   "lines": 27
+  }
+ ],
+ "calls": 30,
+ "cached": 7,
+ "frozen": 0,
+ "cost": 0.6153796,
+ "created": "2026-12-29T05:40:47Z"
+}

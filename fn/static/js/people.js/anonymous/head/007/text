@@ -1,0 +1,1 @@
+on success: record staff, refresh stats.innerHTML

@@ -1,0 +1,1 @@
+      var label = own[choice.querySelector("input").value];

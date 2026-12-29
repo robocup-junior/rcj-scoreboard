@@ -1,0 +1,2 @@
+      input.setAttribute("data-shown-staff", "");
+      anchor.after(input);

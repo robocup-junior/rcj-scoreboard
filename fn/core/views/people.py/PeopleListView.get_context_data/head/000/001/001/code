@@ -1,0 +1,1 @@
+            attach_role_summaries(ctx["people"], self.options)

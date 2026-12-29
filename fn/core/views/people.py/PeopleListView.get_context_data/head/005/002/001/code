@@ -1,0 +1,1 @@
+            person.given_by = given_by.get(person.pk, {})

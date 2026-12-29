@@ -1,0 +1,1 @@
+      if (warning && !target.checked && window.rcjConfirm) {

@@ -1,0 +1,1 @@
+init() = record rows, hide fallback button

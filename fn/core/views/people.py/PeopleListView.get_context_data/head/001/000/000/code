@@ -1,0 +1,4 @@
+        pks = self.listed_pks(ctx["people"])
+        page = Paginator(pks, PAGE_SIZE).get_page(self.request.GET.get("page"))
+        end = page.number * PAGE_SIZE
+        people = list(ctx["people"][end - PAGE_SIZE : end])

@@ -1,0 +1,6 @@
+  // The row's league type ("" when not set: then every role is offered): the pick of its
+  // [data-row-type] pick list, or the hidden copy a committee's read-only row carries.
+  function rowType(row) {
+    var box = row.querySelector('[data-row-type] input[type="radio"]:checked, input[type="hidden"][name^="row_type_"]');
+    return box ? box.value : "";
+  }

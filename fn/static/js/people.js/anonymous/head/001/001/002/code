@@ -1,0 +1,2 @@
+        label = document.importNode(choice, true);
+        label.querySelector("input").name = "row_roles_" + row.dataset.volunteerRow;

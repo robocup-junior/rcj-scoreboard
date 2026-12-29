@@ -1,0 +1,4 @@
+        ctx["filters"] = self.filters
+        ctx["filter_league_types"] = League.Type.ordered_choices()
+        discipline_pick = [*League.Type.ordered_choices(), (NOT_SET, "Not set")]
+        role_flat = {o.token: o.label for o in self.options}

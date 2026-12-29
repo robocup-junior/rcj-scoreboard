@@ -1,0 +1,13 @@
+  // The picker button shows the ticked roles on one line; CSS truncates the overflow.
+  function summarise(row) {
+    var summary = row.querySelector("[data-role-summary]");
+    if (!summary) return;
+    var names = [];
+    row.querySelectorAll("[data-role-type]:checked").forEach(function (box) {
+      var label = box.closest("label");
+      names.push(label ? label.innerText.trim() : box.value);
+    });
+    summary.textContent = names.length ? names.join(", ") : "—";
+    var toggle = summary.closest("button");
+    if (toggle) toggle.title = names.join(", ");
+  }

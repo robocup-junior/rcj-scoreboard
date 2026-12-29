@@ -1,0 +1,1 @@
+apply filters, filter bar shown=page.paginator.count

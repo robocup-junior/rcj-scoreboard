@@ -1,0 +1,21 @@
+{
+ "path": "core/views/people.py",
+ "blob": "a325f5ab3739c88e6d3ad18d5ff7e4530eebcc65",
+ "s": 536,
+ "e": 543,
+ "sig": "def held_cells(person, options, warnings) -\u003e list[dict]",
+ "lines": {
+  "0": {
+   "s": 539,
+   "e": 543
+  },
+  "0.0": {
+   "s": 539,
+   "e": 543
+  },
+  "0.0.0": {
+   "s": 539,
+   "e": 543
+  }
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "path": "core/views/people.py",
+ "blob": "a325f5ab3739c88e6d3ad18d5ff7e4530eebcc65",
+ "s": 319,
+ "e": 321,
+ "sig": "@staticmethod def PeopleListView.listed_pks(people) -\u003e list[str]",
+ "lines": {
+  "0": {
+   "s": 321,
+   "e": 321
+  },
+  "0.0": {
+   "s": 321,
+   "e": 321
+  },
+  "0.0.0": {
+   "s": 321,
+   "e": 321
+  }
+ }
+}

@@ -1,0 +1,6 @@
+            ctx["grid_groups"] = grid_groups(
+                self.tournament.leagues.all(),
+                self.options,
+                league_type=self.filters["league_type"],
+                people=people,
+            )

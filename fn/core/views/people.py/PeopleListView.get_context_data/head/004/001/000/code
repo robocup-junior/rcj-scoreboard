@@ -1,0 +1,16 @@
+        ctx.update(
+            filter_bar_context(
+                self.filter_spec,
+                self.filter_state,
+                shown=page.paginator.count,
+                total=self.in_scope().count(),
+                noun="person",
+                plural="people",
+                q_label="Name or e-mail",
+                choices=(
+                    ("league_type", "Sport", dict(discipline_pick)),
+                    ("role", "Role", role_flat),
+                    ("unassigned", "Without roles", {"1": "yes"}),
+                ),
+            )
+        )

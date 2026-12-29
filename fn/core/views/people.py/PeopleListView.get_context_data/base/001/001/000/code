@@ -1,0 +1,4 @@
+        ctx["sport"] = self.sport
+        ctx["sport_label"] = League.Type(self.sport).label if self.sport else ""
+        ctx["list_url"] = self.list_url
+        ctx["on_tool_page"] = bool(self.fixed_sport)

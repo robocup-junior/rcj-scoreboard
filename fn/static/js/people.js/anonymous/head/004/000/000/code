@@ -1,0 +1,6 @@
+  function readJson(response) {
+    var type = response.headers.get("content-type") || "";
+    if (type.indexOf("application/json") === -1) {
+      throw new Error("Save failed (HTTP " + response.status + "). Reload the page.");
+    }
+    return response.json().then(function (data) {

@@ -1,0 +1,4 @@
+  function syncRoles(row) {
+    if (!row.closest("[data-volunteer-grid]")) {
+      var type = rowType(row);
+      row.querySelectorAll("[data-role-type]").forEach(function (box) {

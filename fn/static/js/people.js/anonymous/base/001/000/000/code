@@ -1,0 +1,5 @@
+  function setShownStaff(row, keys) {
+    var pk = row.dataset.volunteerRow;
+    var anchor = row.querySelector('input[type="hidden"][name="row"]');
+    row.querySelectorAll("input[data-shown-staff]").forEach(function (input) { input.remove(); });
+    keys.forEach(function (key) {

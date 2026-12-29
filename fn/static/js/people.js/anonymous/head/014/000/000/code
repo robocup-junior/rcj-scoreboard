@@ -1,0 +1,4 @@
+  document.addEventListener("show.bs.dropdown", function (event) {
+    var menu = event.target.parentElement.querySelector("[data-role-menu]");
+    if (menu) fillPicker(menu);
+  });

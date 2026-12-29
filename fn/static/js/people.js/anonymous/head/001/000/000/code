@@ -1,0 +1,12 @@
+  // Put a copy of every role the page offers ([data-role-choices]) into the row's picker, in the
+  // page's order; the boxes of the roles held, which the row came with, stay as they are.
+  function fillPicker(menu) {
+    var row = menu.closest("tr[data-volunteer-row]");
+    var choices = document.querySelector("template[data-role-choices]");
+    if (!row || !choices || menu.hasAttribute("data-filled")) return;
+    menu.setAttribute("data-filled", "");
+    var own = {};
+    menu.querySelectorAll("[data-role-type]").forEach(function (box) {
+      own[box.value] = box.closest("label");
+    });
+    choices.content.querySelectorAll("label").forEach(function (choice) {

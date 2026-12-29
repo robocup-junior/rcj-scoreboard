@@ -1,0 +1,28 @@
+  function save(row) {
+    var pk = row.dataset.volunteerRow;
+    if (inFlight[pk]) {
+      queued[pk] = true;
+      return;
+    }
+    inFlight[pk] = true;
+
+    var body = new FormData();
+    body.append("row", pk);
+    body.append("row_type_" + pk, rowType(row));
+    var sentStaff = [];
+    var sent = rowState(row);
+    row.querySelectorAll("[data-role-type]:checked").forEach(function (box) {
+      body.append("row_roles_" + pk, box.value);
+      if (isStaff(box)) sentStaff.push(box.value);
+    });
+    shownStaff(row).forEach(function (key) { body.append("shown_" + pk, key); });
+
+    row.classList.add("row-saving");
+    fetch(row.closest(TABLE).dataset.volunteerTable, {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      headers: { "X-CSRFToken": csrf ? csrf.content : "", "X-Requested-With": "fetch" },
+    })
+      .then(readJson)
+      .then(function (data) {

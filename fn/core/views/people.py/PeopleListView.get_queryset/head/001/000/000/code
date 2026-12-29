@@ -1,0 +1,4 @@
+        filters = self.filters
+        qs = self.tournament.people.filter(status=Person.Status.APPROVED).annotate(
+            experience_count=Count("experience", distinct=True)
+        )

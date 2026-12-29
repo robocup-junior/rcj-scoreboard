@@ -1,0 +1,19 @@
+        # The sport rides along: a member of two sports' committees adds to the one shown; from
+        # a sport's tool page, Add person returns to that page.
+        ctx["create_url"] = append_next(
+            self.url("tournament:person_create") + (f"?sport={self.sport}" if self.sport else ""),
+            self.list_url if self.fixed_sport else None,
+        )
+        ctx["assign_url"] = self.url("tournament:people_inline_assign") + (
+            f"?sport={self.sport}" if self.sport else ""
+        )
+        ctx["memberships"] = (
+            TournamentMembership.objects.filter(tournament=self.tournament)
+            .select_related("user")
+            .order_by("user__email")
+        )
+        ctx["inherited_admins"] = (
+            RegionAdmin.objects.filter(region=self.tournament.region)
+            .select_related("user")
+            .order_by("user__email")
+        )

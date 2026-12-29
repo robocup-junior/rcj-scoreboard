@@ -1,0 +1,2 @@
+        if self.layout == "onsite":
+            return ctx | onsite_context(self)

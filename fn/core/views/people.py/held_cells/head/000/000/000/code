@@ -1,0 +1,5 @@
+    return [
+        {"option": option, **_cell(person, option.token, warnings)}
+        for option in options
+        if option.token in person.assigned_tokens
+    ]

@@ -1,0 +1,1 @@
+            return {**ctx, **people_badge_context(self, ctx["people"])}

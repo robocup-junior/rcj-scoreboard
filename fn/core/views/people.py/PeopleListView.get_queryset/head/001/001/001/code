@@ -1,0 +1,8 @@
+            query = filters["q"]
+            qs = qs.filter(
+                Q(first_name__icontains=query)
+                | Q(last_name__icontains=query)
+                | Q(email__icontains=query)
+                | Q(preferences__icontains=query)
+                | Q(external_id__iexact=query)
+            )

@@ -1,0 +1,11 @@
+  function restore(row) {
+    var state = saved[row.dataset.volunteerRow];
+    if (!state) return;
+    row.querySelectorAll('[data-row-type] input[type="radio"]').forEach(function (radio) {
+      radio.checked = radio.value === state.type;
+    });
+    row.querySelectorAll("[data-role-type]").forEach(function (box) {
+      box.checked = state.roles.indexOf(box.value) !== -1;
+    });
+    syncRoles(row);
+  }

@@ -1,0 +1,6 @@
+            person.updated = (
+                wishes_changed(person) or note_unread(person) or person.pk in referee_updated
+            )
+            # The permission roles this row is rendered with: posted back so a save only
+            # changes what the page showed (see PeopleInlineAssignView).
+            person.shown_staff = sorted(person.assigned_tokens & self.guarded_tokens)

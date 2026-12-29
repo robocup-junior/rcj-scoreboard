@@ -1,0 +1,1 @@
+            ctx["role_options"] = self.options

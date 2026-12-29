@@ -1,0 +1,2 @@
+          delete queued[pk]; // the row goes back to what is saved: nothing is left to send
+          restore(row);

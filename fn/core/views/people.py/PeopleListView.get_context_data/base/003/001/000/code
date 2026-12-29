@@ -1,0 +1,2 @@
+        warnings = _reviewer_drop_warnings(people, self.tournament)
+        given_by = _given_by(people)

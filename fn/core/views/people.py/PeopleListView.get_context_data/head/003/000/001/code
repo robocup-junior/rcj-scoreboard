@@ -1,0 +1,1 @@
+        if ctx["may_manage_organizers"]:

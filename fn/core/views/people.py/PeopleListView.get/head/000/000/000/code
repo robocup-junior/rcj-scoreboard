@@ -1,0 +1,2 @@
+        if "from" not in request.GET:
+            return super().get(request, *args, **kwargs)

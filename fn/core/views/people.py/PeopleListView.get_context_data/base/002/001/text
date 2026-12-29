@@ -1,0 +1,1 @@
+add filter_bar_context(shown=len(people))

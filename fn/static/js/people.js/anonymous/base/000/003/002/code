@@ -1,0 +1,7 @@
+  // The staff roles the server last confirmed this row shows. A save only changes staff
+  // roles against these, so a page left open never revokes a role granted elsewhere.
+  function shownStaff(row) {
+    return Array.prototype.map.call(row.querySelectorAll("input[data-shown-staff]"), function (input) {
+      return input.value;
+    });
+  }

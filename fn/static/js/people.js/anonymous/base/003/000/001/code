@@ -1,0 +1,8 @@
+  function rowState(row) {
+    return {
+      type: rowType(row),
+      roles: Array.prototype.map.call(row.querySelectorAll("[data-role-type]:checked"), function (box) {
+        return box.value;
+      }),
+    };
+  }

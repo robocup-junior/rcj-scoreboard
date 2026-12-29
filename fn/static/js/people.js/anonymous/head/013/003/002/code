@@ -1,0 +1,4 @@
+            target.checked = false;
+            target.removeAttribute("data-drop-warning");
+            summarise(row);
+            save(row);

@@ -1,0 +1,9 @@
+        leagues = self.tournament.leagues.order_by("order", "abbrev")
+        # Grouped like the grid and the pickers: general roles, each sport's (Referee with
+        # Soccer's), then each league's.
+        role_pick = [
+            (group.label, [(o.token, o.label) for o in group.options])
+            for group in group_options(self.options, leagues)
+        ]
+        ctx["leagues"] = leagues.filter(league_type=self.sport) if self.sport else leagues
+        ctx["discipline_pick"] = discipline_pick

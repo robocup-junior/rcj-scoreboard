@@ -1,0 +1,1 @@
+if layout is not onsite: return Person.objects.none()

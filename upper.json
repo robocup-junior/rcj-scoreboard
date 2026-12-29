@@ -1,0 +1,591 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(people): show 50 people per page and fill role pickers on open"
+    }
+  ],
+  "intro": "The Everyone page now shows 50 people per page, and each Table role picker gets its other roles when first opened.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(people): show 50 people per page and fill role pickers on open"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nThe Everyone page (under People) listed all approved people at once with a checkbox for every role in each row, so with 300 people and 53 roles the Table layout was 7 MB of HTML with 15,900 checkboxes.\n\n## Special things to note\n\n- Grid still sends a checkbox for every role column in each of its 50 rows, because people tick roles directly in the grid. When Grid is filtered to one sport, it also shows the role columns of another sport's league if someone listed holds one of those roles. That check now looks only at the 50 people on the current page, so the columns can differ from page to page.\n- The browser's print command now prints only the 50 people on the current page, with a line such as \"Page 2 of 6\" under the table. Print badges still prints every matching person.\n- The Rescue, Soccer and OnStage People pages use the same view, so they are paged too.\n\n## Change outline\n\n**The list is paged after it is filtered.** The people count and Print badges cover the matching people on every page.\n\n```text\nPeopleListView\n  get_queryset()        search and filters over every approved person (unchanged)\n  get_context_data()\n    ?badges=1        →  badge preview of all matching people (unchanged)\n    otherwise        →  Paginator, PAGE_SIZE = 50\n                          Table: the roles each listed person holds\n                          Grid:  every role column, listed people only\n```\n\n**The Next link carries the id of the first person on the next page.** Roles save as they are ticked, so a person who gets a role no longer matches the Without roles filter, even while the page is still open. The people after them move up, and a link with only a page number would skip some who had not been shown yet.\n\n```text\nWithout roles, page 1: everyone on it gets a role, then Next\n  ?page=2\u0026from=\u003cfirst person of page 2\u003e\n  → that person is now on page 1\n  → redirect to ?page=1\n```\n\n**A Table row arrives with only the roles that the person holds.** The full list of roles is in the page once, in a `\u003ctemplate\u003e`. The first time a row's role picker opens, by mouse or keyboard, `static/js/people.js` copies in the roles that the person does not hold.\n\n```diff\n \u003ctr\u003e one person\n-  picker: 53 checkboxes\n+  picker: the roles held\n \u003c/tr\u003e\n+\u003ctemplate data-role-choices\u003e 53 blank checkboxes, once per page\n```\n\nSaving uses the same route as before. A row whose picker was never opened still posts the roles that the person holds, so changing only the league keeps them. There is no migration.\n\n**Measurements on `main` and on this branch**, with 300 approved people, 53 roles and two roles per person:\n\n| Request | HTML | gzip | Elements | Role checkboxes | SQL queries |\n|---|---|---|---|---|---|\n| Table | 7,056 → 267 kB | 159 → 17 kB | 60,072 → 3,335 | 15,900 → 100 | 52 → 53 |\n| Grid | 6,568 → 1,156 kB | 150 → 35 kB | 55,685 → 10,188 | 15,900 → 2,650 | 53 → 54 |\n| Search that finds one person (Table) | 89 → 80 kB | 10 → 10 kB | 1,174 → 1,181 | 53 → 2 | 53 → 54 |\n| Print badges | 113 → 113 kB | 12 → 12 kB | 1,284 → 1,284 | 0 → 0 | 37 → 37 |\n\nThe 53 blank checkboxes in the `\u003ctemplate\u003e` count as elements but not as role checkboxes. The extra query reads the ids of the matching people for the pager."
+    },
+    {
+      "id": "S3",
+      "name": "commit 7f1e0d0",
+      "text": "perf(people): show 50 people per page and fill role pickers on open\n\nPreviously the Everyone page rendered every approved person, with one\ncheckbox for every role, in both Table and Grid. With 300 people and 53\nroles that was 15,900 checkboxes and about 7 MB of HTML in Table. Both\nlayouts now show 50 people per page, and a Table row arrives with only\nthe roles that the person holds.\n\n- Page the filtered list in `PeopleListView` with `PAGE_SIZE = 50`;\n  search and filters still run over the whole list, and the count and\n  Print badges still include every match\n- Put the id of the first person on the next page in the Next link\n  (`from`). Roles save as they are ticked, so people can drop out of a\n  filter such as Without roles while the page is open, and a page\n  number alone would then skip others. The view redirects to the page\n  that lists the person now, without `from`\n- Render the full role list once per Table page, in a `\u003ctemplate\u003e`;\n  when a row's picker first opens, `static/js/people.js` copies in the\n  roles that the person does not hold\n- Share the checkbox markup in `templates/people/_role_choice.html`\n- Leave the save route as it was: a row whose picker was never opened\n  still posts the roles that the person holds\n- Test paging, the Next link, the smaller Table rows, and saving from\n  opened and unopened pickers; add the pager rule to `docs/DESIGN.md`"
+    },
+    {
+      "id": "S4",
+      "name": "comment added in anonymous",
+      "text": "Put a copy of every role the page offers ([data-role-choices]) into the row's picker, in the\npage's order; the boxes of the roles held, which the row came with, stay as they are.",
+      "fn": "static/js/people.js\u0000anonymous"
+    },
+    {
+      "id": "S5",
+      "name": "doc comment of anonymous, changed in this PR",
+      "text": "Everyone (table and grid): autosave a row as soon as its league type or roles change.\nThe table's role picker shows general roles, the roles of the row's league type, and\nanything already ticked (built-in roles carry their sport as their type); a row arrives with\nthe boxes of the roles held and gets the others when its picker first opens. The grid shows\nevery role to everyone. Unticking a reviewer role that drops submitted reviews asks first\n(data-drop-warning). A save the server refuses having changed nothing (data.revert) puts the\nrow back as it was last saved. Without JS both post through the \"Save\" fallback button. The filter\nbar swaps the table in place (tab_swap.js), so listeners hang on the document and the rows\nare set up again on `content:swapped`.",
+      "fn": "static/js/people.js\u0000anonymous"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "static/js/people.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F2",
+      "file": "core/views/people.py",
+      "fn": "PeopleListView.get_context_data"
+    },
+    {
+      "id": "F3",
+      "file": "core/views/people.py",
+      "fn": "PeopleListView.get",
+      "status": "new"
+    },
+    {
+      "id": "F4",
+      "file": "core/views/people.py",
+      "fn": "held_cells",
+      "status": "new"
+    },
+    {
+      "id": "F5",
+      "file": "core/views/people.py",
+      "fn": "PeopleListView.listed_pks",
+      "status": "new"
+    },
+    {
+      "id": "F6",
+      "file": "core/views/people.py",
+      "fn": "role_cells",
+      "status": "deleted"
+    },
+    {
+      "id": "F7",
+      "file": "core/views/people.py",
+      "fn": "PeopleListView.get_queryset"
+    }
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The Everyone page now shows 50 people per page, and each Table role picker gets its other roles when first opened.",
+      "cites": [
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The list is now split into pages of 50 people",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The description gives the reason: \"The Everyone page (under People) listed all approved people at once with a checkbox for every role in each row, so with 300 people and 53 roles the Table layout was 7 MB of HTML with 15,900 checkboxes.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The Table and Grid layouts showed every person who matched the search and filters.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "Both layouts show one page of `PAGE_SIZE` (50) matching people, and role summaries are attached only to the people on that page.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "path": "core/views/people.py",
+                "start": 190,
+                "end": 190
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`PeopleListView.listed_pks` returns the ids of all matching people as strings, and `get_context_data` pages over that list.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The count in the filter bar now comes from `page.paginator.count`, so it still covers every page.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The `?badges=1` preview returns before any paging, so Print badges still includes every match.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The template shows \"Previous\", \"Page n of m\" and \"Next\" only when there is more than one page.",
+            "cites": [
+              {
+                "path": "templates/people/list.html",
+                "start": 120,
+                "end": 126
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The browser's print command now prints only the current page, while Print badges still prints every matching person.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The description says that the Rescue, Soccer and OnStage People pages use the same view, so they are paged too.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The Next link does not skip people who have moved up",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Roles save as they are ticked, so a person can drop out of a filter while the page is still open.",
+            "cites": [
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Next link therefore carries `from`, which is the id of the first person on the next page.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "path": "templates/people/list.html",
+                "start": 124,
+                "end": 124
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When a request has no `from`, the new `PeopleListView.get` behaves as usual.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "When it has one, the view finds the page that lists that person now and redirects there without `from`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The redirect ends in `#people-list`, which is a new `id` on the swapped part of the page.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "path": "templates/people/list.html",
+                "start": 20,
+                "end": 20
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Previous link drops `from` and uses only the page number.",
+            "cites": [
+              {
+                "path": "templates/people/list.html",
+                "start": 122,
+                "end": 122
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A Table row arrives with only the roles that the person holds",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "Every row's picker contained a checkbox for every role that the page offered.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`held_cells` sends only the roles in `person.assigned_tokens`, and the full list appears once per page in a `\u003ctemplate data-role-choices\u003e`.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F2",
+                "entry": 7
+              },
+              {
+                "fn": "F2",
+                "entry": 8
+              },
+              {
+                "path": "templates/people/list.html",
+                "start": 111,
+                "end": 111
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new `fillPicker` function in `static/js/people.js` runs when a picker's `show.bs.dropdown` event fires.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 11
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "It fills each picker once, in the page's role order, and keeps the boxes that the row already had.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "path": "static/js/people.js",
+                "start": 40,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "It names each copied box `row_roles_` plus the person's id, and then calls `syncRoles` on the row.",
+            "cites": [
+              {
+                "path": "static/js/people.js",
+                "start": 40,
+                "end": 60
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new partial `templates/people/_role_choice.html` renders both the held boxes and the blank ones.",
+            "cites": [
+              {
+                "path": "templates/people/_role_choice.html",
+                "start": 1,
+                "end": 9
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The save route is unchanged, and a row whose picker was never opened still posts the roles that the person holds.",
+            "cites": [
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The description reports that the Table HTML for 300 people shrank from 7,056 kB to 267 kB.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Grid sends role boxes only for the people on the page",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "Grid built its rows for every matching person.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "Grid builds them for at most 50 people, and each row still has a checkbox for every role column.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 6
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The check for another sport's league columns now looks only at the people on the current page, so the columns can differ between pages.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check the case in `get` where the `from` person no longer matches the filter. The view then keeps the page number from the link, so people who moved up could be skipped.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the unchanged `restore` logic in `people.js` handles boxes that `fillPicker` adds after a row was first set up, for example when the server refuses a save.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F1",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the Table without JavaScript. The menu now holds only held roles, but the file's header comment still says that both layouts post through the \"Save\" fallback button.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "path": "static/js/people.js",
+                "start": 1,
+                "end": 12
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that changing a filter drops `page` from the address. `docs/DESIGN.md` says that a changed filter starts at page 1, but the diff shows no change that handles this.",
+            "cites": [
+              {
+                "path": "docs/DESIGN.md",
+                "start": 471,
+                "end": 473
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the `show.bs.dropdown` listener, which looks for `[data-role-menu]` under the parent of the event target. Confirm that this finds the menu for both mouse and keyboard opening and matches no other dropdown.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 11
+              },
+              {
+                "path": "static/js/people.js",
+                "start": 233,
+                "end": 236
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`CHANGELOG.md` gains an entry about paging on Everyone.",
+            "cites": [
+              {
+                "path": "CHANGELOG.md",
+                "start": 3,
+                "end": 6
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`docs/DESIGN.md` adds a rule for paging long lists on the server.",
+            "cites": [
+              {
+                "path": "docs/DESIGN.md",
+                "start": 471,
+                "end": 473
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`core/tests/test_people_views.py` adds tests for paging, the count, the badges and the Next link.",
+            "cites": [
+              {
+                "path": "core/tests/test_people_views.py",
+                "start": 335,
+                "end": 394
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`core/tests/test_people_grid_views.py` adds a test that a Table row carries only held roles and that the page lists the role choices once.",
+            "cites": [
+              {
+                "path": "core/tests/test_people_grid_views.py",
+                "start": 278,
+                "end": 295
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The browser test now covers saving from an opened picker by keyboard and changing the league while the picker is closed.",
+            "cites": [
+              {
+                "path": "tests/browser/test_people.py",
+                "start": 112,
+                "end": 168
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The description says that there is no migration.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 1,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.1033436
+  }
+}

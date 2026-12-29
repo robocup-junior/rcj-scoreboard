@@ -1,0 +1,3 @@
+        var roleType = box.dataset.roleType;
+        var usable = !roleType || !type || roleType === type || box.checked;
+        (box.closest("label") || box).hidden = !usable;

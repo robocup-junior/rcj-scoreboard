@@ -1,0 +1,2 @@
+        if self.layout == "onsite":  # it lists its own rows
+            return Person.objects.none()

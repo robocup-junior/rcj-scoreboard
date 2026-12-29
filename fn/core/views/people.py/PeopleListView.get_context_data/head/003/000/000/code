@@ -1,0 +1,2 @@
+        ctx["is_host"] = self.is_host
+        ctx["may_manage_organizers"] = Cap.TOURNAMENT_HOSTS_MANAGE in self.staff.caps()

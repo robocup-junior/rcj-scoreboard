@@ -1,0 +1,4 @@
+          },
+          "Remove the role",
+          { danger: true, anchor: target }
+        );

@@ -1,0 +1,4 @@
+        // A refusal that changed nothing puts the row back (data.revert): no reload needed.
+        var reload = data.revert ? "" : " Reload the page and try again.";
+        var error = new Error((data.message || "Save failed.") + reload);
+        error.revert = !!data.revert;

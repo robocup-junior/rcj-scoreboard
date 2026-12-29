@@ -1,0 +1,1 @@
+fillPicker(menu) = fill unless !choices:

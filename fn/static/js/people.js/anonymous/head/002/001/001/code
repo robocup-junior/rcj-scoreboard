@@ -1,0 +1,5 @@
+  // Staff roles are the tokens that are not a custom role's numeric pk, and the referee role
+  // (taking it away deletes the referee record, so it is guarded like a staff role).
+  function isStaff(box) {
+    return !/^\d+$/.test(box.value) || box.hasAttribute("data-shown-role");
+  }

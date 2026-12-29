@@ -1,0 +1,2 @@
+  var TABLE = "[data-volunteer-table]";
+  var csrf = document.querySelector('meta[name="csrf-token"]');

@@ -1,0 +1,1 @@
+        return redirect(f"{request.path}?{params.urlencode()}#people-list")

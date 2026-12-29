@@ -1,0 +1,2 @@
+  init();
+  document.addEventListener("content:swapped", init); // the filter bar swapped the table in

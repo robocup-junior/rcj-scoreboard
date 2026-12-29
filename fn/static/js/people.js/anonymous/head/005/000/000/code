@@ -1,0 +1,6 @@
+  // One save in flight per row. Changes made meanwhile collapse into one follow-up save of
+  // the row's latest state, so saves reach the server in order and none overwrites a newer one.
+  var inFlight = {};
+  var queued = {};
+  // Each row's league type and ticked roles as the server last saved them (or the page showed).
+  var saved = {};

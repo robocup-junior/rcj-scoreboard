@@ -1,0 +1,4 @@
+        ctx["other_raw"] = {"view": "grid"} if self.layout == "grid" else {}
+        # The "Updated" mark: an application changed since the last decision, or (for those who
+        # read the referee answers) answers with an open row.
+        referee_updated = referee_updated_ids(self.staff, people)

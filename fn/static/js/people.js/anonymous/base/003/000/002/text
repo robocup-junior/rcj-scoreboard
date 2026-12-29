@@ -1,0 +1,1 @@
+restore(row) = reapply saved state, syncRoles

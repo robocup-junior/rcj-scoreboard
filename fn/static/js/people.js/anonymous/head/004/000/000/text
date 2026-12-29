@@ -1,0 +1,1 @@
+readJson(response) = require JSON, parse data:

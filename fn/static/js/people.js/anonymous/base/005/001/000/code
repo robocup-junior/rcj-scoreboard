@@ -1,0 +1,5 @@
+        setShownStaff(row, sentStaff);
+        saved[pk] = sent;
+        note(data.message, "success");
+        // The counts belong to the whole tournament, so they move with every save.
+        var stats = document.querySelector("[data-volunteer-stats]");

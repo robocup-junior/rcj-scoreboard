@@ -1,0 +1,2 @@
+        // Taking a reviewer role drops the reviews they submitted: say so before saving.
+        target.checked = true;
