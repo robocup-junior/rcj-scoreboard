@@ -521,13 +521,13 @@ ROOT = {
     "core:backup_start": R_NONE,
     "core:home": R_NONE,
     "core:whats_new": R_NONE,
+    "accounts:login": R_NONE,
+    "accounts:login_sent": R_NONE,
+    "accounts:verify": R_NONE,
     "app_api:session": R_NONE,  # the RefMate app: a person's own phones, not tournament rows
     "app_api:devices": R_NONE,
     "app_api:device": R_NONE,
     "app_api:calendar": R_NONE,
-    "accounts:login": R_NONE,
-    "accounts:login_sent": R_NONE,
-    "accounts:verify": R_NONE,
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
     "core:mail_sending": R_NONE,
