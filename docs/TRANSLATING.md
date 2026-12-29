@@ -60,8 +60,8 @@ to have those reviewed again.
 
 Without the page, a person who reviewed a translation removes its `# agent-translated` line.
 A text with the context `consent` is shown in English until that line is gone. Give it only to
-texts that say what happens to personal data or what somebody agrees to, not to the labels and
-hints around them.
+the privacy notice and what somebody agrees to, to what personal data is kept, deleted or shared,
+and to the record of opened mails. Labels, and hints about who reads a field, are ordinary texts.
 
 ## When you translate another page
 
