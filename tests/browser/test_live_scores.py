@@ -14,7 +14,7 @@ from core.models import tournament_tz
 from core.tests.factories import FieldFactory, TeamFactory
 from soccer.services import live_socket
 from soccer.tests.factories import MatchFactory
-from soccer.tests.test_live_pages import live
+from soccer.tests.live_page import live
 from tests.browser.conftest import assert_no_console_errors
 
 
@@ -75,6 +75,7 @@ def _connected(page, feed, count=1):
 def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     page, feed, public_tournament, league, stage
 ):
+    """What the page's script does by itself. Slow: it reconnects, once after up to 3 s."""
     match = MatchFactory(
         stage=stage,
         field=FieldFactory(tournament=public_tournament),
@@ -129,10 +130,17 @@ def test_a_score_goes_live_runs_goes_quiet_and_becomes_final(
     _connected(page, feed, 2)
     feed.say(states=[], all=True)
     expect(place).to_be_hidden()
+
+    # The server ends it now and then: the page asks for a new pass and comes back.
+    feed.sockets[-1].close(code=live_socket.PASS_EXPIRED["code"])
+    _connected(page, feed, 3)
+    feed.say(states=[_state(feed, match)], all=True)
+    expect(place).to_be_visible()
     assert_no_console_errors(page)
 
 
 def test_without_a_websocket_the_page_asks(page, public_tournament, league, stage):
+    """Only the script fills in the score. Slow: it loads a page."""
     match = MatchFactory(
         stage=stage,
         field=FieldFactory(tournament=public_tournament),
@@ -147,6 +155,7 @@ def test_without_a_websocket_the_page_asks(page, public_tournament, league, stag
 def test_a_long_name_makes_room_for_the_score_on_a_venue_screen(
     page, feed, public_tournament, league, stage
 ):
+    """Whether a line fits is layout. Slow: it loads a page."""
     t = public_tournament
     long = "The Extraordinarily Long Named Robot Team From Far Away"
     match = MatchFactory(

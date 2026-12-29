@@ -13,9 +13,9 @@ from soccer.api import phone_socket
 from soccer.models import LiveEvent, LiveState
 from soccer.services import live_events, live_push, live_socket
 from soccer.tests.factories import MatchFactory
+from soccer.tests.live_page import Page
 from soccer.tests.referee_api_helpers import mint_scorer_token
 from soccer.tests.simulated_phone import SimulatedPhone
-from soccer.tests.test_live_pages import Page
 
 
 class PhoneSocket(Page):
@@ -163,6 +163,40 @@ class TestInDjango:
             await asyncio.gather(live_socket.hub._task, return_exceptions=True)
 
         asyncio.run(scenario())
+
+    def test_a_request_that_stalls_gives_its_thread_back(self, application, raw, monkeypatch):
+        monkeypatch.setattr("rcj_scoreboard.asgi.BODY_SILENCE", 0.2)
+        parts = [{"type": "http.request", "body": b'{"type": ', "more_body": True}]
+        scope = {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": phone_socket.EVENTS_PATH,
+            "query_string": b"",
+            "client": ("192.0.2.7", 50000),
+            "server": ("testserver", 80),
+            "headers": [
+                (b"host", b"testserver"),
+                (b"content-type", b"application/json"),
+                (b"content-length", b"1000"),
+                bearer(raw),
+            ],
+        }
+        sent = []
+
+        async def receive():
+            return parts.pop() if parts else await asyncio.Event().wait()
+
+        async def send(message):
+            sent.append(message)
+
+        async def scenario():
+            async with asyncio.timeout(10):
+                await application(scope, receive, send)
+
+        asyncio.run(scenario())
+        assert (parts, sent[0]["status"]) == ([], 500)
 
 
 def answers(status, body, seen=None, headers=()):

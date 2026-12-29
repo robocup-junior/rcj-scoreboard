@@ -318,6 +318,12 @@ def test_late_events_that_agree_and_early_ones_that_do_not_are_no_todo(
     report_match(match, 2, 0)
     send(phone.batch(phone.goal()))
     assert result_mismatches(tournament) == []
+    # An older event that comes last brings no newer score.
+    older, newest = phone.goal(), phone.goal()
+    send(phone.batch(newest))
+    report_match(match, 1, 0)
+    assert _statuses(send(phone.batch(older))) == [("accepted", None)]
+    assert result_mismatches(tournament) == []
 
 
 def test_a_goal_overtaken_by_a_heartbeat_keeps_the_newer_clock(send, phone, match):

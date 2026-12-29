@@ -477,24 +477,22 @@ def _continued_runs(tournament) -> Q:
 
 
 def result_mismatches(tournament) -> list[Match]:
-    """Completed matches whose events, some of them sent after the result, end on another score.
+    """Completed matches whose last event came after the result and has another score.
 
     Each match carries that score as ``live_home`` and ``live_away``. Correcting the result
     records it anew, so the events count as seen and the match leaves the list.
     """
-    run = LiveEvent.objects.filter(
+    last = LiveEvent.objects.filter(
         match=OuterRef("pk"), key=OuterRef("live_state__key"), run=OuterRef("live_state__run")
-    )
-    last = run.order_by("-seq")
+    ).order_by("-seq")
     return list(
-        Match.objects.filter(
-            Exists(run.filter(received_at__gt=OuterRef("reported_at"))),
-            stage__league__tournament=tournament,
-            status=Match.Status.COMPLETED,
-        )
+        Match.objects.filter(stage__league__tournament=tournament, status=Match.Status.COMPLETED)
         .annotate(
-            live_home=Subquery(last.values("home")[:1]), live_away=Subquery(last.values("away")[:1])
+            live_home=Subquery(last.values("home")[:1]),
+            live_away=Subquery(last.values("away")[:1]),
+            live_received=Subquery(last.values("received_at")[:1]),
         )
+        .filter(live_received__gt=F("reported_at"))
         .exclude(live_home=F("home_goals"), live_away=F("away_goals"))
         .select_related("stage")
         .order_by("number", "pk")

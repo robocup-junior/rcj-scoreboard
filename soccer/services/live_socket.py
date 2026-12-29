@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 import time
 
 import psycopg
@@ -33,7 +34,18 @@ QUIET_TICKS = 2
 _DRIFT_MS = 1000
 
 GONE = {"type": "websocket.close", "code": 1012}
+#: The page asks ``soccer.views.live`` for a new pass, which checks its access.
 PASS_EXPIRED = {"type": "websocket.close", "code": 4401}
+
+
+def pass_for(tournament) -> str:
+    """What a page sends first; empty where no WebSocket is served."""
+    return live_push.live_pass(tournament) if served else ""
+
+
+def _lifetime() -> float:
+    """Seconds until a page needs a new pass; spread, as a restart connects all pages at once."""
+    return live_push.PASS_MAX_AGE.total_seconds() * random.uniform(0.5, 1)
 
 
 def _now_ms():
@@ -227,12 +239,16 @@ async def _serve(receive, send):
     reader = asyncio.create_task(_until_closed(receive))
     writer = asyncio.create_task(_write(queue, send))
     try:
-        await asyncio.wait({reader, writer}, return_when=asyncio.FIRST_COMPLETED)
+        over, _ = await asyncio.wait(
+            {reader, writer}, timeout=_lifetime(), return_when=asyncio.FIRST_COMPLETED
+        )
     finally:
         hub.leave(tournament, queue)
         reader.cancel()
         writer.cancel()
         await asyncio.gather(reader, writer, return_exceptions=True)
+    if not over:
+        await send(PASS_EXPIRED)
 
 
 async def _until_closed(receive):
