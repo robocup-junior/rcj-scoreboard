@@ -4,14 +4,23 @@ To translate more pages: mark their texts, add them here, run
 ``manage.py translations update`` and fill in the new entries in ``locale/``.
 """
 
-# Views that open in the browser's language until the visitor picks one, and the requests their
-# scripts send.
-FOLLOW_BROWSER = frozenset(
+# Views in the visitor's language, and the requests their scripts send.
+VIEWS = frozenset(
     {
+        "accounts:login",
+        "accounts:login_sent",
+        "accounts:verify",
         "core:home",
+        "core:apply_confirm",
+        "core:apply_sent",
+        "core:contact",
+        "core:profile",
+        "core:volunteer_list",
+        "core:join_code",
         "core:notify_confirm",
         "core:notify_follow",
         "core:notify_manage",
+        "onstage:landing",
         "portal:answer",
         "portal:answer_file",
         "portal:answer_file_remove",
@@ -26,7 +35,6 @@ FOLLOW_BROWSER = frozenset(
         "portal:home",
         "portal:share",
         "portal:submit",
-        "onstage:landing",
         "rescue:landing",
         "rescue_public:cards",
         "rescue_public:check",
@@ -36,39 +44,25 @@ FOLLOW_BROWSER = frozenset(
         "rescue_public:png",
         "rescue_public:targets_pdf",
         "soccer:landing",
-        "soccer:league_standings",
         "soccer:league_next_matches",
+        "soccer:league_standings",
         "soccer:next_matches",
         "soccer:schedule",
         "soccer:stage_standings",
         "tournament:contact",
+        "tournament:dashboard",
         "tournament:league_detail",
+        "tournament:my_notifications",
         "tournament:public_calendar",
+        "tournament:team_follow",
         "tournament:team_list",
         "tournament:team_list_all",
-        "tournament:dashboard",
-        "tournament:team_follow",
         "tournament:team_schedule",
-    }
-)
-# All views whose pages follow the chosen language.
-VIEWS = FOLLOW_BROWSER | frozenset(
-    {
-        "accounts:login",
-        "accounts:login_sent",
-        "accounts:verify",
-        "core:apply_confirm",
-        "core:apply_sent",
-        "core:volunteer_list",
-        "core:contact",
-        "core:join_code",
-        "core:profile",
-        "tournament:my_notifications",
+        "tournament:volunteer_accommodation",
+        "tournament:volunteer_checklist",
+        "tournament:volunteer_data",
         "tournament:volunteer_form",
         "tournament:volunteer_retract",
-        "tournament:volunteer_checklist",
-        "tournament:volunteer_accommodation",
-        "tournament:volunteer_data",
     }
 )
 
@@ -203,7 +197,7 @@ PYTHON = (
     "core/views/profile.py",
     "core/views/errors.py",
     "core/views/join.py::join_link_context,JoinCodeForm,JoinView,warn_kept_days",
-    "core/views/team.py::TeamListView,TournamentTeamListView",
+    "core/views/team.py::INSPECTION_LABELS,TeamListView,TournamentTeamListView",
     "core/views/tournament.py::TournamentDashboardView.get_context_data,"
     "TournamentDashboardView._public_context,TournamentDashboardView._my_tasks",
     "core/views/volunteer_data.py",
