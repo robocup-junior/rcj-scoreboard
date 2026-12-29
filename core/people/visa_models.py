@@ -56,6 +56,5 @@ class VisaLetter(models.Model):
 
 @receiver(post_delete, sender=VisaLetter)
 def _delete_visa_letter(sender, instance, **kwargs):
-    """Remove the stored file with its row: on a replacement, a removal, a deleted application
-    or the archive."""
+    """Remove the stored file with its row: on a replacement, a removal or a deleted application."""
     delete_storage_file_on_commit(instance.file, "visa letter")

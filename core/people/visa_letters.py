@@ -8,8 +8,8 @@ their volunteer page. The e-mail carries no attachment, so the letter lies in on
 
 Only the account it was sent to and those who manage all volunteers open a letter
 (``core.views.visa_letters``). Once the volunteer has another account, or none, they cannot open
-it (:func:`own_letter`): the organizers upload it again. Archiving deletes every letter
-(:func:`delete_letters`).
+it (:func:`own_letter`): the organizers upload it again. A letter is a record of the tournament:
+archiving keeps it, whatever "Retain my data" says.
 """
 
 from collections.abc import Callable
@@ -193,15 +193,3 @@ def remove(person) -> bool:
         return False
     letter.delete()
     return True
-
-
-def letters_to_delete(tournament):
-    """The visa letters of ``tournament``: archiving deletes them for everyone, whatever "Retain
-    my data" says."""
-    return VisaLetter.objects.filter(person__tournament=tournament)
-
-
-def delete_letters(tournament) -> int:
-    """Delete every visa letter of ``tournament`` with its stored file; returns how many there
-    were. The caller holds the archiving audit context."""
-    return letters_to_delete(tournament).delete()[1].get(VisaLetter._meta.label, 0)

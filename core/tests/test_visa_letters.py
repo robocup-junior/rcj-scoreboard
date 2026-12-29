@@ -402,24 +402,22 @@ def test_a_letter_stays_with_the_account_it_was_sent_to(organizer, tour, host, p
     assert visa_letters.to_send_count(tour.slug) == 0
 
 
-def test_letters_go_with_the_application_and_at_the_archive(
+def test_the_archive_keeps_letters_and_a_deleted_application_takes_its_own(
     tour, django_capture_on_commit_callbacks
 ):
-    from django.utils import timezone
-
-    people = [_asking(tour), _asking(tour, retain_data_at=timezone.now())]
+    people = [_asking(tour), _asking(tour)]  # neither ticked "Retain my data"
     files = [
         Path(VisaLetter.objects.create(person=p, file=_pdf(), original_name="l.pdf").file.path)
         for p in people
     ]
 
     with django_capture_on_commit_callbacks(execute=True):
-        people[0].delete()
-    assert [path.exists() for path in files] == [False, True]
+        assert blank_unretained_people(tour).people == 2
+    assert VisaLetter.objects.count() == 2 and all(path.exists() for path in files)
 
     with django_capture_on_commit_callbacks(execute=True):
-        assert blank_unretained_people(tour).letters == 1
-    assert not VisaLetter.objects.exists() and not files[1].exists()
+        people[0].delete()
+    assert [path.exists() for path in files] == [False, True]
 
 
 @pytest.mark.sweep  # a migration test: it replays the schema before visa letters

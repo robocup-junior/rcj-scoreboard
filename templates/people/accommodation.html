@@ -95,7 +95,7 @@
               <input type="hidden" name="token" value="{{ row.token }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
               {% if row.can_confirm_change %}<button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm_change">Confirm now</button>{% endif %}
-              {% if row.can_decline %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
+              {% if row.can_decline %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}">Decline</a>{% endif %}
               {% if row.can_undo %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
             </form>
             {% endif %}
@@ -143,7 +143,7 @@
               <input type="hidden" name="request" value="{{ bed.pk }}">
               <input type="hidden" name="token" value="{{ row.token }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
-              {% if row.can_decline %}<button class="btn btn-sm btn-outline-danger" type="submit" name="action" value="decline">Decline</button>{% endif %}
+              {% if row.can_decline %}<a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:accommodation_decline' slug=tournament.slug pk=bed.person.pk %}">Decline</a>{% endif %}
               {% if row.can_undo %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="undo">Undo</button>{% endif %}
             </form>
             {% endif %}

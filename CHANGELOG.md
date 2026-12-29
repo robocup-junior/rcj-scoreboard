@@ -20,7 +20,7 @@
 - **People** Volunteers pick the languages they speak from a list.
 - **People** Volunteers can explain their days on the application, say which competing team they travel with and, at international tournaments, ask for a visa invitation letter.
 - **People** Volunteers can ask for a bed in their application and say when they arrive and leave, or that they do not know yet. Organizers decide about the bed once the volunteer is accepted, and can filter the applications for those who do not know their journey yet.
-- **People** Volunteers can change an application that still waits for a decision. Organizers see when it was last changed and which sections changed.
+- **People** Volunteers can change an application that still waits for a decision. Organizers see when it was last changed and which sections changed. A change during the hold ends the hold, and the application waits for a new decision.
 - **People** The volunteer page lists the questions a volunteer asked, each with "Answered" or "Waiting for an answer".
 - **People** "Volunteer at RoboCupJunior" on Home lists the tournaments that are not over, how long you can apply, and where to enter a join code.
 - **People** The card of a tournament you volunteer at says how many things you still have to do, and leads to your volunteer page. The tournament page shows whether you are accepted, and as what.
@@ -35,6 +35,7 @@
 - **Site admins** The list of past RoboCup tournaments is on Past tournaments.
 - **Site admins** General questions from the contact page are on Questions. Answer them there, or hand them to a tournament.
 - **People** Volunteer applications have a tab "Form". It shows the form as a new volunteer sees it, with its settings next to it. Choose the roles volunteers can pick, write an introduction above the form, and change the form's texts in each of the tournament's languages. The closing date, the days, T-shirts, dietary requirements and the privacy notice moved there from "Settings".
+- **People** Declining a bed opens the e-mail to the volunteer. Change it and send it, or decline without an e-mail.
 - **People** Volunteers can add their own dietary requirements to the ones in the list, and the Catering page counts them. A new box, "Other limitations", asks about mobility, hearing, vision and the like. Only the organizers and those who manage all volunteers see it.
 
 ### Changed

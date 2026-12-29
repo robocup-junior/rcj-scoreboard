@@ -22,6 +22,7 @@ CAPABILITIES = {
 EXCEPTIONS = {
     "tournament:accommodation": _CONFIRMERS,
     "tournament:accommodation_confirm": _CONFIRMERS,
+    "tournament:accommodation_decline": _CONFIRMERS,
     "tournament:volunteer_accommodation": Rule(
         lambda c, w: c.sees(w.tournament.is_public),
         "whoever can see the tournament: the caller's own request, if they may ask; opened, "

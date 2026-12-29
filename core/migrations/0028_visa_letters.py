@@ -36,12 +36,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',
-            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('waitlisted', 'Waiting list'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent'), ('accommodation_confirmed', 'Accommodation confirmed'), ('bed_waitlisted', 'Waiting list for a bed'), ('visa_letter', 'Visa letter')], default='', max_length=24),
-        ),
-        migrations.AlterField(
-            model_name='sitesettings',
-            name='archive_deletes_data',
-            field=models.BooleanField(db_default=False, default=False, help_text='On: archiving a tournament deletes for good the Discord handles and phone numbers of team contacts who did not agree to keep them, the personal details of volunteers who did not tick "Retain my data", unsent application drafts, proofs of travel, visa letters and the e-mail addresses of visitors who follow teams, and the Archive page offers to delete what an earlier archive kept. Off: archiving only makes the tournament read-only and drops its queued messages.', verbose_name='archiving deletes personal data'),
+            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('waitlisted', 'Waiting list'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent'), ('accommodation_confirmed', 'Accommodation confirmed'), ('bed_waitlisted', 'Waiting list for a bed'), ('bed_declined', 'Bed declined'), ('visa_letter', 'Visa letter')], default='', max_length=24),
         ),
         migrations.CreateModel(
             name='VisaLetter',

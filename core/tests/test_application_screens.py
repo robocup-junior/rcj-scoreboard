@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import acceptance_mails, rejection_text
+from core.mail.volunteer_texts import Purpose, acceptance_mails, editable_text
 from core.models import RoleAssignment, RoleRequirement
 from core.people.applications import record_application
 from core.people.approval_models import ApprovalMode, PersonComment
@@ -157,7 +157,7 @@ def _a_veto_leads_to_the_rejection_text_and_then_back_to_where_it_was_given(
     assert response["Location"].startswith(editor)
 
     page = host_client.get(response["Location"])
-    _language, subject, body = rejection_text(person)
+    _language, subject, body = editable_text(person, Purpose.REJECTED)
     assert (page.context["subject"], page.context["body"]) == (subject, body)
     done = host_client.post(editor, {**form_data(page.content.decode(), editor), "action": "skip"})
     assert done["Location"] == accepted

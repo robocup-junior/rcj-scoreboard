@@ -829,8 +829,13 @@ def bed_mail(request, purpose, **kwargs) -> OutboundEmail:
     )
 
 
+def bed_locked(request, side) -> bool:
+    """Whether the LOC confirmed ``request`` for good, so ``side`` cannot touch it."""
+    return side != Side.LOCAL and request.state == State.CONFIRMED
+
+
 def _guard(request, side):
-    if side != Side.LOCAL and request.state == State.CONFIRMED:
+    if bed_locked(request, side):
         raise Refused("The LOC confirmed this bed. Only the LOC can change it now.")
 
 
