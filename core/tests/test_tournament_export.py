@@ -4,7 +4,7 @@ import csv
 import json
 from datetime import datetime, time
 from io import BytesIO, StringIO
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 from django.apps import apps
@@ -23,6 +23,7 @@ from core.tests.factories import (
     UserFactory,
 )
 from core.tests.team_contact_messaging_helpers import _contact
+from documents.graphs import overall
 from documents.models import SubmissionImage
 from documents.tests.factories import ReviewFactory, SubmissionFactory, SubmissionFileFactory
 from interviews.models import InterviewAssignment
@@ -181,10 +182,14 @@ def test_standings_and_run_records_without_private_notes(tournament):
 def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, settings, tmp_path):
     """Each Submit's answers, its files and the inline images its text shows are in; the live
     draft and a hand-in never submitted are not. A file missing from storage is skipped and
-    listed. One export holds the whole world, which is why it is slow."""
+    listed. A PDF or an image is stored as it is, other files are deflated. One export holds the
+    whole world, which is why it is slow."""
     settings.MEDIA_ROOT = tmp_path
     submission = SubmissionFactory(team=TeamFactory(league=league))
     handed_in = SubmissionFileFactory(submission=submission, file__data=b"handed-in file")
+    notes = SubmissionFileFactory(
+        submission=submission, file__filename="notes.txt", file__data=b"plain notes"
+    )
     shown = SubmissionImage.objects.create(
         submission=submission, question_id="q1", file=ContentFile(b"shown image", name="a.png")
     )
@@ -230,7 +235,14 @@ def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, set
     )
     ReviewFactory(submission=reviewed, comments={"overall": "Half-written note"})
 
-    files = export(tournament)
+    data = BytesIO()
+    write_export(data, tournament)
+    files = unzip(data.getvalue())
+    with ZipFile(data) as archive:
+        packing = {entry.filename: entry.compress_type for entry in archive.infolist()}
+    assert packing[handed_in.file.name] == packing[shown.file.name] == ZIP_STORED
+    assert packing[notes.file.name] == packing["tournament.json"] == ZIP_DEFLATED
+    assert files[notes.file.name] == "plain notes"
     assert {r["pk"] for r in records(files, "documents.Submission")} >= {submission.pk, lost.pk}
     kept = {r["pk"]: r for r in records(files, "documents.SubmissionVersion")}
     assert version.pk in kept
@@ -255,7 +267,7 @@ def test_only_what_a_team_handed_in_is_in_with_its_files(tournament, league, set
     assert "Half-written note" not in full
 
 
-def test_only_submitted_interview_scores_are_in_with_the_result(tournament, league):
+def test_only_submitted_interview_scores_are_in_with_the_result(tournament, league, monkeypatch):
     interview = InterviewFactory(league=league)
     team = TeamFactory(league=league)
     submitted = score_by_title(
@@ -284,7 +296,10 @@ def test_only_submitted_interview_scores_are_in_with_the_result(tournament, leag
     )
     InterviewAssignment.objects.filter(interview=loose_interview).delete()
 
+    evaluated, evaluate = [], overall.evaluate
+    monkeypatch.setattr(overall, "evaluate", lambda lg: evaluated.append(lg.pk) or evaluate(lg))
     files = export(tournament)
+    assert evaluated == [league.pk], "the results and the standings share one evaluation"
     by_pk = {r["pk"]: r for r in records(files, "interviews.InterviewScore")}
     assert set(by_pk) == {submitted.pk, conflicted.pk, unassigned.pk}
     assert by_pk[submitted.pk]["fields"]["comments"] == {"overall": "Strong demo"}

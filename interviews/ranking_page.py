@@ -21,7 +21,11 @@ class InterviewsTabMixin(RankingPageMixin):
         leagues = self.filtered(ctx)
         cards = []
         for league in leagues:
-            interviews = list(Interview.objects.filter(league=league).order_by("pk"))
+            interviews = list(
+                Interview.objects.filter(league=league)
+                .order_by("pk")
+                .prefetch_related("review_blocks__questions")
+            )
             evaluation = overall.evaluate(league) if interviews else None
             cards += [self.card(league, interview, evaluation) for interview in interviews]
         ctx["cards"] = cards
