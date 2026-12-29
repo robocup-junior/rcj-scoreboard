@@ -1,0 +1,20 @@
+{# The bed request on the volunteer application: whether they stay with their team, the bed, and the nights between the days, which are the ones of "When you can help" (js/bed_request.js keeps them in step). Needs form (core.forms.join.VolunteerForm, asks_bed). #}
+{% load i18n static %}{% translate "D j" context "date format" as short_format %}
+<script src="{% static 'js/nights_picker.js' %}" defer></script>
+{% include "people/_bed_note.html" %}
+{% include "people/_team_ask.html" %}
+<fieldset data-bed-request>
+  {% include "people/_check.html" with field=form.wants_bed %}
+  <div data-bed-details>
+    <p class="form-text mt-0 mb-2">{% translate 'These are the days you ticked under "When you can help". The nights between them are ticked. You can tick the other nights too, but we may not be able to offer them.' %}</p>
+    <div class="nights-picker bed-nights" data-nights-picker data-no-gap>
+      <div class="nights-days">
+        {% for day in form.nights_days %}<div class="nights-day" data-bed-day="{{ day.date|date:'Y-m-d' }}" data-short="{{ day.date|date:short_format }}"><span class="wd">{{ day.date|date:"D" }}</span><span class="d">{{ day.date|date:"j" }}</span><span class="m">{{ day.date|date:"M" }}</span><span class="off-note">{% translate "not helping" %}</span></div>{% if day.choice %}<label class="nights-bar" for="{{ day.choice.id_for_label }}" data-mark="">{{ day.choice.tag }}<span class="nights-text">{% blocktranslate trimmed with night=day.choice.choice_label %}I need a bed for the night {{ night }}{% endblocktranslate %}</span><span class="nights-mark"></span></label>{% endif %}{% endfor %}
+      </div>
+      <p class="nights-said small mb-1" aria-live="polite"></p>
+      {% include "people/_field_errors.html" with field=form.nights %}
+    </div>
+    <p class="form-text">{% translate "You show your ticket later, on your volunteer page." %}</p>
+    {% include "tournament/_form_field.html" with field=form.bed_note %}
+  </div>
+</fieldset>

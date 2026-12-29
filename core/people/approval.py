@@ -10,8 +10,10 @@ a decision is made: it records the move and, when the move accepts, finishes the
 Regular mode: one approval accepts.
 International mode: an approval holds the application, with the roles its approver picked,
 until another volunteer of the other side confirms or vetoes it; if neither does, the hold runs
-out into that approval and its roles (:func:`expire_holds`). An application nobody approved
-never runs out. A veto rejects it until the side that vetoed lifts it.
+out into that approval and its roles (:func:`expire_holds`). A hold is about the application as
+it was approved: once the volunteer changes it, it waits for a new decision
+(:func:`end_changed_hold`). An application nobody approved never runs out. A veto rejects it
+until the side that vetoed lifts it.
 
 Who holds which side is :mod:`core.people.approvers`; this module does not import it.
 """
@@ -64,11 +66,13 @@ def _link(link) -> list:
 def _sent(person) -> dict:
     """What ``person`` sent, JSON-safe: every part a re-send rewrites
     (``core.people.applications.record_application``; a held one keeps when they applied), their
-    request to retract it, and the join link as an organizer may edit it (:func:`_link`). Reads
-    their days, custom qualification values, review offers and the link's roles, which the
-    lists prefetch."""
-    from core.people.applications import DETAILS  # it imports this module
+    request for a bed, their request to retract the application, and the join link as an organizer
+    may edit it (:func:`_link`). Reads their bed request, days, custom qualification values,
+    review offers and the link's roles, which the lists prefetch."""
+    from core.people.accommodation import request_of  # both import this module
+    from core.people.applications import DETAILS
 
+    bed = request_of(person)
     return {
         **snapshot(person),
         "name": [person.first_name, person.last_name],
@@ -76,6 +80,7 @@ def _sent(person) -> dict:
         "referee": person.referee_answers or {},
         "join_link": _link(person.join_link),
         "retraction": str(person.retraction_requested_at or ""),
+        "bed": [bed.nights, bed.note] if bed else None,
         "days": sorted(
             [row.starts_at.isoformat(), row.ends_at.isoformat()]
             for row in person.availability.all()
@@ -306,6 +311,16 @@ def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDe
             roles=[role.pk for role in roles],
             notice_state=(ApplicationDecision.NoticeState.PENDING if move.action == A.VETO else ""),
         )
+
+
+def end_changed_hold(person) -> bool:
+    """``person`` changed their application: if it is Held, the approval was of what they had
+    sent before, so it is Waiting again and the next approval starts a new hold. Logged with no
+    actor. Returns whether a hold ended. The caller holds the tournament lock."""
+    if person.status != S.HELD:
+        return False
+    record(person, Move(S.APPLIED, "", "", None, "", A.CHANGED, _state(person)), actor=None)
+    return True
 
 
 @dataclass(frozen=True)

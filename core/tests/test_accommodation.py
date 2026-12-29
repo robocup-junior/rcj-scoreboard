@@ -85,8 +85,6 @@ def _ask(person, **fields):
     values = {
         "nights": _keys(person.tournament)[:1],
         "note": "",
-        "arrival_at": None,
-        "departure_at": None,
         "proof_link": "",
         "proof_note": "",
         "uploads": [],
@@ -188,16 +186,16 @@ def test_the_loc_is_asked_before_going_over_the_beds_and_an_unconfirmed_post_sav
 def test_the_travel_times_name_the_tournament_s_zone(tour, host_client):
     tour.timezone = "Europe/Berlin"
     tour.save(update_fields=["timezone"])
-    person = _accepted(tour)
     arrival = datetime.datetime(2027, 4, 8, 14, 0, tzinfo=zoneinfo.ZoneInfo(tour.timezone))
-    bed = _bed(person, arrival_at=arrival)
+    person = _accepted(tour, arrival_at=arrival, departure_unknown=True)
+    bed = _bed(person)
 
     confirm_page = host_client.get(_url(tour, "accommodation_confirm", pk=bed.person.pk))
     overview = host_client.get(_url(tour, "accommodation"))
-    own_page = signed_in(person.user).get(_url(tour, "volunteer_accommodation"))
+    own_page = signed_in(person.user).get(_url(tour, "volunteer_form"))
 
     assert "Arrives Thu 8 Apr, 14:00 CEST." in confirm_page.content.decode()
-    assert "arrives Thu 8 Apr, 14:00 CEST" in overview.content.decode()
+    assert "Arrives Thu 8 Apr, 14:00 CEST. Departure not known yet." in overview.content.decode()
     assert own_page.content.decode().count("Time zone: Europe/Berlin.") == 2
 
 
@@ -270,7 +268,7 @@ def test_a_request_holds_at_most_ten_files_and_one_removal_frees_one_slot(tour, 
         },
     )
     assert set(bed.files.values_list("pk", flat=True)) == original
-    assert "files" in response.context["form"].errors
+    assert "files" in response.context["bed_section"]["form"].errors
 
     # A file over the size limit is refused.
     monkeypatch.setattr("core.forms.accommodation.MAX_FILE_BYTES", 4)
@@ -292,7 +290,7 @@ def test_proof_files_are_served_to_their_readers_and_go_with_the_request(
     client.post(url, data)
     response = client.post(url, data | {"files": [_upload("train.pdf")]})
     assert not bed.files.exists()
-    error = response.context["form"].errors["remove"][0]
+    error = response.context["bed_section"]["form"].errors["remove"][0]
     assert error in response.content.decode()
 
     # A proof file is served to its volunteer and the confirmers only.

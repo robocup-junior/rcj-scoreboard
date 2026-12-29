@@ -34,7 +34,7 @@ from core.mail.volunteer_texts import (
 )
 from core.mixins import CapabilityRequiredMixin, RoleRequiredMixin
 from core.models import League
-from core.people.accommodation import set_block
+from core.people.accommodation import night_words, request_of, set_block
 from core.people.applications import (
     APPLICATION_TABS,
     APPLICATIONS_LIST,
@@ -84,6 +84,7 @@ from core.people.retract import application_email, markers_by_email
 from core.people.role_tokens import GENERAL_GROUP_LABEL
 from core.people.slot_manager import SlotManagerNoticeMixin
 from core.people.todo import open_count
+from core.people.updates import change_line
 from core.roles import SPORTS_ORDERED, Cap, Sport
 from core.scopes import staff_snapshot
 from core.views.application_panels import mark_rows
@@ -117,6 +118,12 @@ TAB_STATUS = {
     "declined": (Person.Status.DECLINED,),
 }
 
+#: The Journey filter: the "I don't know yet" ticks (``Person.arrival_unknown``).
+TRAVEL_CHOICES = {
+    "arrival_unknown": "Arrival not known yet",
+    "departure_unknown": "Departure not known yet",
+}
+
 #: Who of the Accepted lists: people who applied, and people an organizer added who sent a
 #: change since.
 ACCEPTED_LISTED = (
@@ -128,7 +135,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
     """One tab of Volunteer applications (``tab``): the applications of its status that the
     caller may decide, the same rule as the sidebar badge. Accepted lists only people who
     applied, never those an organizer added. The filter bar (name, wished sport, wished role,
-    day) is one saved filter for all the list tabs."""
+    day, journey) is one saved filter for all the list tabs."""
 
     template_name = "people/applications.html"
     required_caps = Cap.STAFF_GRANT
@@ -180,8 +187,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 "sport": multi_cleaner(set(League.Type.values)),
                 "role": multi_cleaner(set(self.role_names)),
                 "day": multi_cleaner(set(self.days)),
+                "travel": multi_cleaner(set(TRAVEL_CHOICES)),
             },
-            multi=frozenset({"sport", "role", "day"}),
+            multi=frozenset({"sport", "role", "day", "travel"}),
         )
 
     def _people(self, tab):
@@ -217,6 +225,8 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             names = {name.casefold() for name in values["role"]}
             if not any(wish["role_name"].casefold() in names for wish in wishes):
                 return False
+        if "travel" in values and not any(getattr(person, name) for name in values["travel"]):
+            return False
         return "day" not in values or bool(
             set(values["day"]) & {day.isoformat() for day in person.day_picks}
         )
@@ -266,6 +276,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             answer_names(waiting_people) if self.sees_referee_answers and waiting_people else None
         )
         for person in people:
+            bed = request_of(person)
+            person.bed_nights = night_words(bed.nights, long=True) if bed else ""
+            person.change_line = change_line(person, referee_reader=self.sees_referee_answers)
             person.review_offers_shown = offers.get(person.pk, [])
             person.ranked_wishes = shown_wishes(person)
             person.availability_lines = availability_lines(person.day_picks)
@@ -298,6 +311,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                     ("sport", "Sport", sport_choices),
                     ("role", "Role", role_choices),
                     ("day", "Day", self.days),
+                    ("travel", "Journey", TRAVEL_CHOICES),
                 ),
             )
         )
@@ -319,6 +333,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             sport_choices=list(sport_choices.items()),
             role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
             day_choices=list(self.days.items()),
+            travel_choices=list(TRAVEL_CHOICES.items()),
         )
         return ctx
 

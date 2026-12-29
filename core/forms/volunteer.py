@@ -12,7 +12,13 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.forms.availability import DAYS_FIELD, AvailabilityFieldsMixin
-from core.forms.dietary import DIETARY_FIELDS, dietary_fields, dietary_section_present
+from core.forms.dietary import (
+    DIETARY_FIELDS,
+    clean_dietary,
+    dietary_fields,
+    dietary_section_present,
+    fill_dietary_text,
+)
 from core.forms.qualification_fields import QualificationFieldsMixin, initial_values
 from core.forms.roles import (
     RoleDescriptionForm,  # noqa: F401
@@ -135,6 +141,7 @@ class VolunteerForm(
             "languages",
             "dietary",
             "dietary_note",
+            "other_limitations",
             "notes",
             "preferences",
         ]
@@ -202,6 +209,7 @@ class VolunteerForm(
         # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
         if tournament.asks_dietary and dietary and dietary_section_present(self):
             self.fields.update(dietary_fields(own=False))
+            fill_dietary_text(self)
         else:
             for name in DIETARY_FIELDS:
                 del self.fields[name]
@@ -310,6 +318,7 @@ class VolunteerForm(
 
     def clean(self):
         cleaned = super().clean()
+        clean_dietary(self, cleaned)
 
         # Field-level twins of the partial unique constraints, which would otherwise
         # surface as non-field errors.

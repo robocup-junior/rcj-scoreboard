@@ -1,0 +1,15 @@
+{# What the volunteer asked the organizers, on their page: each question with whether it was answered. Needs questions (core.enquiries.questions.earlier_questions). #}
+{% load i18n ui tz %}
+{% url 'tournament:volunteer_ask' slug=tournament.slug as ask_url %}
+{% card title=_("Your questions") id="questions" heading=2 %}
+  {% if questions %}
+  {% timezone tournament.timezone %}
+  <ul class="list-unstyled mb-2">
+    {% for row in questions %}
+    <li class="mb-2" data-question="{{ row.enquiry.pk }}"><span class="pill {% if row.waits %}warn{% else %}ok{% endif %}">{{ row.status }}</span> <a href="{{ ask_url }}#question-{{ row.enquiry.pk }}">{{ row.question|truncatechars:80 }}</a> <span class="small text-muted">{{ row.enquiry.created_at|date:"SHORT_DATE_FORMAT" }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endtimezone %}
+  {% else %}<p>{% translate "You have not asked anything yet." %}</p>{% endif %}
+  <a class="btn btn-sm btn-outline-secondary" href="{{ ask_url }}">{% translate "Ask the organizers a question" %}</a>
+{% endcard %}

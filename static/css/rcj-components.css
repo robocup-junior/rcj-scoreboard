@@ -494,6 +494,9 @@ fieldset:disabled .score-reset { display: none; }
 .review-count input { width: 5.5rem; flex: none; }
 .review-count .invalid-feedback { flex-basis: 100%; }
 .review-counts.is-enhanced .review-counts-nojs { display: none; }
+/* What a tick asks for more, shown only while it is ticked. */
+.tick-more-group:not(:has(> .form-check input:checked)) > .tick-more { display: none; }
+
 /* The referee card (people/_referee_card.html) and the times of each day (people/_availability_times.html) on the volunteer form. */
 .card-block[hidden] { display: none; }
 .referee-card-nojs, .avail-nojs { display: none; }

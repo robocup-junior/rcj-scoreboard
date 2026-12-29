@@ -155,10 +155,14 @@ EXCEPTIONS: dict[str, Rule] = {
         "volunteers and the take-back rule are tested in test_volunteer_peers.py",
     ),
     "tournament:volunteer_form": Rule(
-        lambda c, w: (w.tournament.is_public and not w.tournament.is_archived) or c.referee_linked,
-        "the tournament is public and not archived, or the caller already is its referee; else a "
-        '404 "closed" page for all signed in, approved volunteers too (M01, #630; '
-        "test_volunteer_form.py)",
+        lambda c, w: (
+            c.referee_linked
+            or (not w.tournament.is_archived and (w.tournament.is_public or bool(c.roles)))
+        ),
+        "the tournament is public and not archived, or the caller already is its volunteer (who "
+        "holds a role is an approved one) or, archived too, its referee; else a "
+        '404 "closed" page for all signed in, approved volunteers of an archived one too (M01, '
+        "#630); an approved volunteer of a private one keeps their page (test_volunteer_page.py)",
         denied=Outcome.NOT_FOUND,
     ),
     "tournament:person_edit": Rule(
@@ -171,7 +175,8 @@ EXCEPTIONS: dict[str, Rule] = {
             lambda c, w: c.sees(w.tournament.is_public),
             "Only the caller's own data. A record also grants access to volunteer_data in a "
             "private tournament after rejection, and so does volunteer_ask "
-            "(test_consent_pages.py). Each route's own rules: "
+            "(test_consent_pages.py). volunteer_retract and volunteer_checklist only lead to "
+            "their section of the volunteer page. Each route's own rules: "
             "core/tests/test_retract.py, core/tests/test_volunteer_checklist.py, "
             "core/enquiries/tests/test_ask.py.",
             denied=Outcome.NOT_FOUND,

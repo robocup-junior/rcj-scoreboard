@@ -1,0 +1,2 @@
+{# When a volunteer arrives and leaves, for the organizers, in the tournament's time; nothing for someone never asked. Needs person and tournament. #}
+{% load tz %}{% timezone tournament.timezone %}{% if person.arrival_at %}Arrives {{ person.arrival_at|date:"D j M, H:i T" }}. {% elif person.arrival_unknown %}Arrival not known yet. {% endif %}{% if person.departure_at %}Leaves {{ person.departure_at|date:"D j M, H:i T" }}.{% elif person.departure_unknown %}Departure not known yet.{% endif %}{% endtimezone %}

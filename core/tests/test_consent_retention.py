@@ -49,7 +49,15 @@ DETAILS = {
     "application_decided": {"note": "I judged in 2023"},
     "dietary": ["vegan"],
     "dietary_note": "No nuts",
+    "other_limitations": "Hard of hearing",
     "symposium_attending": True,
+    "availability_note": "Leaving at noon on Friday",
+    "travelling_with_team": True,
+    "team_name": "RoboOtters",
+    "staying_with_team": True,
+    "arrival_at": datetime.datetime(2027, 4, 8, 12, tzinfo=datetime.UTC),
+    "departure_unknown": True,
+    "visa_letter": True,
 }
 
 
@@ -103,7 +111,13 @@ def _assert_details_blanked(person):
         "referee_answers_decided": {},
         "application_decided": {},
         "dietary": [],
+        "other_limitations": "",
         "symposium_attending": False,
+        "travelling_with_team": False,
+        "staying_with_team": None,
+        "arrival_at": None,
+        "departure_unknown": False,
+        "visa_letter": False,
     }
 
 
@@ -179,6 +193,33 @@ def _assert_log_has_no_values(plain):
         assert entry.object_repr == str(plain)
         times = {*entry.changes_dict["starts_at"], *entry.changes_dict["ends_at"]}
         assert times == {"None", "[redacted]"}
+
+
+@pytest.mark.sweep
+@pytest.mark.usefixtures("archive_deletes_data")
+def test_the_database_forgets_the_travel_answers_when_older_code_archives(
+    tournament, host_client, monkeypatch
+):
+    answers = {
+        "availability_note": "Leaving at noon on Friday",
+        "travelling_with_team": True,
+        "team_name": "RoboOtters",
+        "visa_letter": True,
+        "staying_with_team": True,
+        "arrival_at": timezone.now(),
+        "departure_unknown": True,
+    }
+    for name in answers:
+        monkeypatch.delitem(retention.BLANK, name)
+    plain = PersonFactory(tournament=tournament, **answers)
+    kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **answers)
+
+    host_client.post(_archive_url(tournament), {"archive": "1"})
+
+    plain.refresh_from_db()
+    kept.refresh_from_db()
+    assert not any(getattr(plain, name) for name in answers)
+    assert {name: getattr(kept, name) for name in answers} == answers
 
 
 @pytest.mark.sweep
