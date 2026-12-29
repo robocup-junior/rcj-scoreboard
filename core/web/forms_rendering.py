@@ -26,3 +26,8 @@ class RcjBoundField(forms.BoundField):
 class RcjFormRenderer(TemplatesSetting):
     form_template_name = "forms/rcj_form.html"
     bound_field_class = RcjBoundField
+
+
+def form_error_text(form, *, sep: str = "; ") -> str:
+    """Flatten every error message on ``form`` into one string."""
+    return sep.join(str(error) for errors in form.errors.values() for error in errors)

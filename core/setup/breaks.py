@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from django.db import transaction
 
 from core import audience
-from core.calendar.default_hours import DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_START
 from core.models import Field, League, TeamEvent
 from core.team_events.categories import default_scheduling
 from core.team_events.models import AVOID

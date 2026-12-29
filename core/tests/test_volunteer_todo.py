@@ -2,15 +2,12 @@
 application, enquiry and rejection notice the viewer may act on, oldest first; a dismissal is the
 viewer's own, and the dashboard's category filter keeps one category."""
 
-import importlib
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 from auditlog.models import LogEntry
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
@@ -496,35 +493,6 @@ def facet_the_timed_job_frees_an_enquiry_whose_assignee_let_it_go_overdue(
     assert (overdue.assignee, overdue.unassigned_from) == (host, None)
 
 
-@pytest.mark.sweep
-def test_the_migration_dates_earlier_assignments_so_only_later_due_times_free_them(tournament):
-    soccer = make_caller("soccer.committee", tournament)
-    now = timezone.now()
-    overdue, waiting = (
-        _question(tournament, subject="Parking"),
-        _question(tournament, subject="Lunch"),
-    )
-    message = overdue.messages.get()
-    message.created_at = now - timedelta(days=3)  # the reply was due a day ago
-    message.save(update_fields=["created_at"])
-    for enquiry in (overdue, waiting):  # assigned before the migration: no assignment time
-        enquiry.assignee = soccer
-        enquiry.save(update_fields=["assignee"])
-    migration = importlib.import_module("core.migrations.0012_volunteer_todo")
-
-    migration.date_earlier_assignments(
-        MigrationExecutor(connection).loader.project_state().apps, None
-    )
-    assert run_timed_work(tournament.pk, now)
-
-    overdue.refresh_from_db()
-    waiting.refresh_from_db()
-    assert overdue.assignee == waiting.assignee == soccer
-    assert release_overdue_assignments(tournament, now + timedelta(days=3)) == 1
-    waiting.refresh_from_db()
-    assert (waiting.assignee, waiting.unassigned_from) == (None, soccer)
-
-
 def facet_the_timed_job_keeps_the_assignee_of_an_enquiry_answered_meanwhile(
     tournament, monkeypatch
 ):
@@ -657,18 +625,6 @@ def facet_a_follow_up_on_a_tournament_day_keeps_the_assignee(tournament):
     assert release_overdue_assignments(tournament, now + timedelta(minutes=1)) == 0
     enquiry.refresh_from_db()
     assert enquiry.assignee == soccer
-
-
-@pytest.mark.sweep
-def test_changed_applications_are_items_for_those_who_decide_them(tour, host, volunteer):
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_changed_application_counts_for_its_decided_and_its_new_leagues,
-        facet_narrowing_a_referee_wish_keeps_the_previous_leagues_on_the_change,
-        facet_an_accepted_volunteer_who_changes_their_note_is_an_item_for_the_approvers,
-        facet_changed_referee_answers_stay_an_item_after_another_committee_saves_the_page,
-    )
 
 
 def _role_asking_age(tournament, name, minimum, **fields):

@@ -31,6 +31,14 @@ BINDS: dict[str, dict[str, str]] = {
 }
 
 
+def map_count(value) -> int:
+    """Any value as a count of at least 0; junk is 0."""
+    try:
+        return max(int(value or 0), 0)
+    except TypeError, ValueError, OverflowError:
+        return 0
+
+
 def inputs_by_binds(graph: dict, values: dict[str, object]) -> dict[str, object]:
     """Node id -> value for each input node whose bind is in ``values`` and fits its league."""
     league = BINDS.get(graph.get("league"), {})

@@ -85,6 +85,8 @@ def snap_marker(shapes: list[dict], point) -> dict | None:
     best = None
     for shape, geom in lines:
         for a, b in pairwise(geom):
+            if a == b:
+                continue
             near = connections._near(point, a, b)
             gap = math.dist(point, near) - shape["width"] / 2
             if best is None or gap < best[0]:

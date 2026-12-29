@@ -24,13 +24,13 @@ from django.views.generic.edit import CreateView
 
 from core.activity.audit import created_changes, log_bulk, not_yet_logged
 from core.archive import lock_tournament
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import app_page_context
 from core.forms.stage import StageEntryBulkFormSet, StageEntryForm, blank_if_none
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
     StageScopedMixin,
+    TournamentLockedPostMixin,
 )
 from core.models import Stage, StageEntry, StageRound, tournament_tz
 from core.roles import Cap
@@ -44,7 +44,11 @@ from soccer.services import (
     preview_auto_seed,
 )
 from soccer.services.advance import tie_rows
-from soccer.services.auto_seed import assert_source_has_results
+from soccer.services.auto_seed import (
+    _deserialize_cut_snapshot,
+    _serialize_cut_snapshot,
+    assert_source_has_results,
+)
 from soccer.services.stage_source import (
     default_source,
     league_reset_diff,
@@ -57,7 +61,6 @@ from soccer.templatetags.clash_notices import notices_html
 from soccer.views.fixture_preview import parse_edits
 from soccer.views.fixtures import build_plan
 from soccer.views.progress import rerunnable_count, stage_match_sections, unplaced_count
-from soccer.views.seeding import _deserialize_cut_snapshot, _serialize_cut_snapshot
 
 TIE_TEMPLATE = "stage_entry/populate_from_source_confirm.html"
 

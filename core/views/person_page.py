@@ -9,8 +9,7 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic.edit import UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
 from core.people.consent import consent_record
 from core.people.models import Person, Role

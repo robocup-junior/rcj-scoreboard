@@ -9,6 +9,7 @@ Teams that cannot be separated on sporting criteria share a place (#432);
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from itertools import groupby
 
@@ -192,17 +193,33 @@ def _bucket(code):
     return round_bucket(code.partition(":")[2])
 
 
+_ROUND_OF_RE = re.compile(r"^R(\d+)$")
+
+
 def _round_size(code):
     """Teams a round starts with (``F`` 2, ``SF`` 4, ``R16`` 16); the play-off counts as 3."""
     bucket = _bucket(code)
-    return {"F": 2, "3RD": 2, "PO": 3, "SF": 4, "QF": 8}.get(bucket) or int(bucket[1:])
+    if size := {"F": 2, "3RD": 2, "PO": 3, "SF": 4, "QF": 8}.get(bucket):
+        return size
+    if match := _ROUND_OF_RE.match(bucket):
+        return int(match.group(1))
+    return 10_000
 
 
 def _round_name(code):
     bucket = _bucket(code)
-    names = {"F": _("the final"), "3RD": _("the third-place match"), "PO": _("the play-off")}
-    names |= {"SF": _("the semi-finals"), "QF": _("the quarter-finals")}
-    return names.get(bucket) or _("the round of %(teams)s") % {"teams": bucket[1:]}
+    names = {
+        "F": _("the final"),
+        "3RD": _("the third-place match"),
+        "PO": _("the play-off"),
+        "SF": _("the semi-finals"),
+        "QF": _("the quarter-finals"),
+    }
+    if bucket in names:
+        return names[bucket]
+    if match := _ROUND_OF_RE.match(bucket):
+        return _("the round of %(teams)s") % {"teams": match.group(1)}
+    return bucket or _("knockout")
 
 
 def _block(match, outcome, one_round=False):
@@ -270,3 +287,21 @@ def _non_qualifiers(source, entry_ids, counter):
             )
         )
     return rows
+
+
+def gameplay_places(league) -> dict[int, int]:
+    """``{team_id: place}`` of the league's gameplay, from its last finished stage."""
+    from core.models import Stage
+    from core.stage_summary import fixture_summaries
+    from soccer.models import SOCCER_LEAGUE_APP
+
+    candidates = list(
+        Stage.objects.filter(league=league, league_app=SOCCER_LEAGUE_APP).order_by("-order")
+    )
+    summaries = fixture_summaries(candidates, with_changes=False)
+    stages = [
+        stage for stage in candidates if stage.pk in summaries and summaries[stage.pk].is_complete
+    ][:1]
+    if not stages:
+        return {}
+    return {row.team.pk: row.place for row in stage_ranking(stages[0]) if row.place is not None}

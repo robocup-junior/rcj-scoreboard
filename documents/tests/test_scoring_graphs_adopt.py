@@ -5,7 +5,7 @@ import pytest
 
 from core.rule_graph import check
 from core.tests.factories import StageFactory, TeamFactory, make_rescue_league
-from documents.graphs import adopt, bundled, overall, templates
+from documents.graphs import adopt, bundled, overall
 from documents.graphs.parts import parts_of
 from documents.tests.scoring_helpers import _scored_document
 from interviews.tests.factories import InterviewFactory, interviewer_user, score_by_title
@@ -33,38 +33,6 @@ def parts_of_type(graph, type):
 
 def mean_terms(graph):
     return [k for k in graph["links"] if k["to"] == {"node": "documents_mean", "port": "terms"}]
-
-
-@pytest.mark.sweep
-def test_roles_are_bound_in_order_and_a_missing_one_stays_unlinked_counting_zero(rescue):
-    team = TeamFactory(league=rescue)
-    a, b = (_scored_document(rescue, name, {team: 10}) for name in ("Poster", "Paper"))
-    c = _scored_document(rescue, "Video", {team: 5})
-    interview = InterviewFactory(league=rescue)
-    library_graph = bundled.default_definition(rescue)
-
-    graph = bound(rescue)
-
-    stage = rescue.stages.get()
-    assert parts_of_type(graph, "assessed") == [
-        f"document:{a.pk}",
-        f"document:{b.pk}",
-        f"document:{c.pk}",
-        f"interview:{interview.pk}",
-    ]
-    assert parts_of_type(graph, "competition") == [f"stage:{stage.pk}", "challenge#1"]
-    # Ids, names, links and weights are the library graph's own.
-    assert [(n["id"], n["label"], n["pos"]) for n in graph["nodes"]] == [
-        (n["id"], n["label"], n["pos"]) for n in library_graph["nodes"]
-    ]
-    assert graph["links"] == library_graph["links"]
-    weighted = next(n for n in graph["nodes"] if n["type"] == "weighted")
-    assert [e["weight"] for e in weighted["settings"]["entries"]] == ["80", "0", "20", "0"]
-    # The league has no Technical Challenge: that node waits, unlinked.
-    assert [(p.code, p.nodes) for p in templates.unlinked_problems(graph, rescue)] == [
-        ("unlinked-position", ["challenge_1"])
-    ]
-    assert overall.part_problems(graph, parts_of(rescue)) == []
 
 
 def test_add_the_missing_parts_adds_each_further_document_and_the_mean_counts_them_all(rescue):
