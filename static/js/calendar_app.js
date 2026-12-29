@@ -13,7 +13,7 @@
   const {
     root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, CSRF, S, REVIEW, bulk, hhmm, h, index, realMatches, realEvents,
     fieldName, mkey, hue, worst, chip, matchState, eventState, itemState, BY_KEYS, syncUrl, toast, ask, post,
-    ARCHIVED, write, reload, pickOf, pickSet, syncDaySelect, winDays, SLICE, sliceKey, sliceTables, applySlice,
+    ARCHIVED, submit, write, reload, pickOf, pickSet, syncDaySelect, winDays, SLICE, sliceKey, sliceTables, applySlice,
     teamsText, host, PROP, renderGrid, wireItem, openInfo, selection, REM, remBox, remSetRows, remRender, remPreview,
     remDo, remToggle, selectable, allSelected, refreshSel, startDrag, endDrag, setZoom, selectColumn, showFromList,
     showSummary, setPaint, setArea, openShift, pullColliding, endShiftPreview, applyShift,
@@ -21,9 +21,9 @@
 
   /* ---- the unplaced tray ---- */
   /* Dropping a placed match or run on the tray (or a match on the fixtures box of the stage page) takes it off the calendar. */
-  function unplace(m) {
-    if (m.kind === 'run') return write(C.D.urls.unplace, { kind: 'run', id: m.id, version: m.version });
-    return write(C.D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
+  function unplace(m, send = write) {
+    if (m.kind === 'run') return send(C.D.urls.unplace, { kind: 'run', id: m.id, version: m.version });
+    return send(C.D.urls.unplace, { match: m.id, version: m.version, stage: STAGE });
   }
   let playedKeys = ''; // the played section's matches at the last render
   function renderTray() {
@@ -130,6 +130,21 @@
       day.hidden = (S.day !== 'tour' && day.dataset.listDay !== S.day)
         || (rows.length > 0 && shown === 0 && S.teams.size + Object.keys(S.chips).length + S.pub.size + S.fieldTypes.size > 0);
     }
+  }
+  /* The list's rows come with the data only while the list is shown (C.LISTED): the switch to it
+     reads the data again. reload() calls this when it is done: ``failed`` when it asked for the
+     rows and they did not come. */
+  function loadList(failed = false) {
+    if (S.view !== 'list' || C.LISTED) return;
+    const say = (...what) => $('[data-list-host]').replaceChildren(h('p', { class: 'cal2-muted', role: 'status' }, ...what));
+    if (failed) {
+      const again = h('button', { type: 'button', class: 'btn btn-sm' }, gettext('Try again'));
+      again.addEventListener('click', () => { $('[data-view-btn="list"]').focus(); loadList(); });
+      say(gettext('The list could not be loaded.') + ' ', again);
+      return;
+    }
+    say(gettext('Loading the list\u2026'));
+    if (!C.LOADING) reload(null, false, true);
   }
   function counts() { // a copy in a person's or team's column counts once, as the item it shows
     const ms = realMatches().filter((m) => m.day && matchState(m) !== 'hide').length;
@@ -265,14 +280,35 @@
   }
   /* The placed matches and runs of the selection that may be taken off the calendar. */
   const unplaceable = () => selection().filter((s) => (s.kind === 'match' || s.kind === 'run') && s.item.edit && s.item.day);
+  /* One write per item, each checked against its own version, up to the first that is refused or
+     cancelled; the page's data is read again once, after the last. */
+  let unplacing = false;
   async function unplaceSelected() {
-    for (const s of unplaceable()) if (!(await unplace(s.item))) break;
+    const items = unplaceable(), of = ' of ' + items.length + ' items '; // not translated
+    if (unplacing) return;
+    unplacing = true;
+    let done = 0, last = { ok: true, reload: false };
+    try {
+      for (const s of items) {
+        last = await unplace(s.item, submit);
+        if (!last.ok) break;
+        done += 1;
+      }
+    } catch (err) { // the last write may have been saved: read the data again
+      last = { ok: false, reload: true };
+      toast('Could not reach the server, so it is not known whether the last item was unscheduled.', 'bad'); // not translated
+    }
+    if (last.ok && done > 1) toast(done + ' items are unscheduled.', 'ok'); // not translated
+    else if (done && last.cancelled) toast(done + of + 'are unscheduled. The others stay.', 'ok'); // not translated
+    else if (done && !last.ok) $('[data-toast]').append(h('div', {}, done + of + 'were unscheduled before this one.')); // not translated
+    if (done || last.reload) await reload();
+    unplacing = false; // only now: until the data is read again the selection still holds the items
   }
 
   function wire() {
     const showList = $('.cal2-shows [data-picklist]');
     if (showList) { showList.addEventListener('picklist:change', showFromList); showSummary(); }
-    $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { if (S.view === b.dataset.viewBtn) return; pushNav(); S.view = b.dataset.viewBtn; renderAll(); }));
+    $$('[data-view-btn]').forEach((b) => b.addEventListener('click', () => { if (S.view === b.dataset.viewBtn) return; pushNav(); S.view = b.dataset.viewBtn; renderAll(); loadList(); }));
     $$('[data-level-btn]').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.levelBtn)));
     const toolsBtn = $('[data-tools-btn]'); // phones: the tools row folds behind this button
     if (toolsBtn) toolsBtn.addEventListener('click', () => {
@@ -289,9 +325,9 @@
     if (!EMBED && !RO) addEventListener('popstate', () => { location.reload(); });
     if (RO) {
       const list = $('[data-list-host]');
-      const pick = (x) => { const li = x.target.closest('[data-item]'); if (li) openInfo(li.dataset.item, li); };
+      const pick = (x) => { const li = x.target.closest('[data-item]'); if (li) openInfo(li.dataset.item, li); return li; };
       list.addEventListener('click', pick);
-      list.addEventListener('keydown', (x) => { if (x.key === 'Enter' || x.key === ' ') { x.preventDefault(); pick(x); } });
+      list.addEventListener('keydown', (x) => { if ((x.key === 'Enter' || x.key === ' ') && pick(x)) x.preventDefault(); }); // not on "Try again"
       let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (S.view === 'calendar') renderGrid(); }, 150); });
       return;
     }
@@ -404,7 +440,7 @@
   // For the other files of the calendar. Here, not at the end: the start below already calls
   // into them, and they call back (C.renderAll, C.unplaceable).
   Object.assign(C, {
-    renderTray, setLevel, renderAll, clearFilters, unplaceable,
+    renderTray, setLevel, renderAll, clearFilters, unplaceable, loadList,
   });
 
   /* ---- the step 8 hook ---- */
@@ -700,13 +736,16 @@
   }
   if (RO) {
     if (matchMedia('(max-width: 600px)').matches) S.view = 'list'; // a phone: the day as a list
-    reload(new URLSearchParams()).then((ok) => {
-      $('[data-export-open]').disabled = !ok;
+    let loaded = false;
+    root.addEventListener('rcj-calendar-reload', (e) => {
+      loaded = loaded || e.detail.ok;
+      $('[data-export-open]').disabled = !loaded;
       const note = $('[data-ro-note]');
-      note.textContent = ok === false ? gettext('The calendar could not be loaded. Reload the page to try again.')
+      note.textContent = !loaded ? gettext('The calendar could not be loaded. Reload the page to try again.')
         : !C.D.matches.length && !C.D.events.length ? gettext('Nothing is published yet.') : '';
       note.hidden = !note.textContent;
     });
+    reload();
   } else if (!(REVIEW && review(REVIEW.focus))) {
     renderAll();
     const el = FOCUS && C.MATCH[FOCUS] && ($('[data-key="' + FOCUS + '"]') || $('[data-item="' + FOCUS + '"]'));

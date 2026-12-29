@@ -59,8 +59,9 @@ class PartValues:
     scores: dict = field(default_factory=dict)
     #: ``{part key: JudgedInput}`` of the documents and interviews.
     judged: dict = field(default_factory=dict)
-    #: The keys of the run stages (not the Technical Challenge): what "All run stages" averages.
-    runs: list = field(default_factory=list)
+    #: ``{part key: compute_ranking rows}`` of the run stages (not the Technical Challenge): what
+    #: "All run stages" averages, and what breaks ties in the Overall.
+    run_rows: dict = field(default_factory=dict)
     #: ``{team id: {typed-in key: Fraction}}`` (``AwardScore``).
     hand: dict = field(default_factory=dict)
     #: ``{team id: [part key, ...]}``: what the team has no value in, as the old rankings flagged it.
@@ -82,14 +83,17 @@ def values(league, parts, team_ids=None) -> PartValues:
     """Every part's input values per team and what each team lacks."""
     team_ids = list(league.teams.values_list("pk", flat=True)) if team_ids is None else team_ids
     out = PartValues()
-    from rescue.ranking_stages import stage_values
+    from rescue.ranking_stages import run_stage_ranking, stage_values
     from soccer.results.stage_ranking import gameplay_places
 
     for part in parts:
-        if part.kind == RUN:
-            out.runs.append(part.key)
         if part.kind in (RUN, CHALLENGE):
-            out.scores[part.key] = {t: stage_value(v) for t, v in stage_values(part.stage).items()}
+            ranking = None
+            if part.kind == RUN:
+                ranking = run_stage_ranking(part.stage)
+                out.run_rows[part.key] = ranking[0]
+            found = stage_values(part.stage, ranking)
+            out.scores[part.key] = {t: stage_value(v) for t, v in found.items()}
         elif part.kind == GAMEPLAY:
             out.scores[part.key] = {t: Fraction(p) for t, p in gameplay_places(league).items()}
         else:
@@ -115,7 +119,7 @@ def values(league, parts, team_ids=None) -> PartValues:
 def runs_of(graph, pv, team_ids) -> dict:
     """``{team id: {input node id: value}}`` for the input nodes of ``graph``."""
     runs = {t: {} for t in team_ids}
-    stage_keys = pv.runs
+    stage_keys = list(pv.run_rows)
     for node in graph["nodes"]:
         kind, settings = node["type"], node["settings"]
         key = settings.get("part")

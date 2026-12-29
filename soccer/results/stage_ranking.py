@@ -77,7 +77,8 @@ def final_ranking(stage: Stage, *, _seen: frozenset[int] = frozenset()) -> Final
         return FinalRanking()
     entries = list(stage.entries.select_related("team"))
     source = _source_stage(stage, _seen)
-    prior = _PriorRanking(entries, source, _seen | {stage.pk})
+    source_rows = stage_ranking(source, _seen=_seen | {stage.pk}) if source else []
+    prior = _PriorRanking(entries, source, source_rows)
 
     config = getattr(stage, "soccer_config", None)
     one_round = getattr(config, "knockout_format", None) == KNOCKOUT_SINGLE_ROUND
@@ -102,7 +103,7 @@ def final_ranking(stage: Stage, *, _seen: frozenset[int] = frozenset()) -> Final
     did_not_play = _("Did not play")
     unplayed = [(e.team, did_not_play, "decided") for e in entries if e.team_id not in terminal]
     counter = _number_block(rows, unplayed, counter, prior)
-    rows.extend(_non_qualifiers(source, {e.team_id for e in entries}, counter))
+    rows.extend(_non_qualifiers(source, source_rows, {e.team_id for e in entries}, counter))
     return FinalRanking(
         rows=rows,
         complete=not any(m.status == Match.Status.SCHEDULED for m in matches),
@@ -122,10 +123,8 @@ def _source_stage(stage, seen) -> Stage | None:
 class _PriorRanking:
     """Each entrant's rank before the knockout: the source's place, else the entry seed."""
 
-    def __init__(self, entries, source, seen):
-        source_places = (
-            {r.team.id: r.place for r in stage_ranking(source, _seen=seen)} if source else {}
-        )
+    def __init__(self, entries, source, source_rows):
+        source_places = {r.team.id: r.place for r in source_rows}
         self._key = {}
         for entry in entries:
             if entry.team_id in source_places:
@@ -263,14 +262,12 @@ def _number_block(rows, members, counter, prior):
     return counter
 
 
-def _non_qualifiers(source, entry_ids, counter):
+def _non_qualifiers(source, source_rows, entry_ids, counter):
     """Source-ranked teams that never entered the knockout, below it and in source order."""
-    if source is None:
-        return []
     rows: list[PlaceRow] = []
     previous = None
     place = counter
-    for row in stage_ranking(source):
+    for row in source_rows:
         if row.team.id in entry_ids:
             continue
         if row.place != previous:

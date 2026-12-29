@@ -34,6 +34,7 @@ from core.models import Field, User, tournament_tz
 from core.numbering import natural_name_key
 from core.people import seats as people
 from core.roles import Cap
+from core.team_events.service import BlockingEvents
 from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
@@ -518,7 +519,8 @@ class RescueRunsView(
             held = holds(
                 self.tournament, fresh.start_time, end, user_ids=[user.pk], exclude_runs={run.pk}
             )
-            for line in judge_lines(self.tournament, {user.pk: user}, fresh.start_time, end, held):
+            events = BlockingEvents(self.tournament, fresh.start_time, end)
+            for line in judge_lines(events, {user.pk: user}, fresh.start_time, end, held):
                 clashes.append(f"{plan.label_of(run)}: {line}")
         done = len(runs) - len(stale) - len(invalid)
         who = judges[user.pk] if user else "Nobody"

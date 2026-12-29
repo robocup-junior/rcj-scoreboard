@@ -4,24 +4,42 @@ import datetime
 import re
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.formats import date_format
 from django.utils.translation import pgettext
 
 from core.calendar.ready_displays import display_path
+from core.calendar.screen import pages
+from core.calendar.screen_setting import Setting
 from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
-from core.tests.factories import FieldFactory, LeagueFactory
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
 from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
+
+ONE_DAY = datetime.timedelta(days=1)
 
 
 def _config(t, name, league, seconds=15):
     config = ScreenConfig.objects.create(tournament=t, name=name, seconds=seconds)
     config.leagues.set([league])
     return config
+
+
+def _at(monkeypatch, t, hour, minute, second):
+    """Freeze the clock at that local time of the tournament's first day."""
+    moment = datetime.datetime.combine(
+        t.start_date, datetime.time(hour, minute, second), tzinfo=tournament_tz(t)
+    )
+    monkeypatch.setattr(timezone, "now", lambda: moment)
+
+
+def _language(response):
+    return re.search(r'<html lang="([^"]+)"', response.content.decode()).group(1)
 
 
 def _show(client, screen, **query):
@@ -214,6 +232,99 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
     assert _show(client_for("rescue.judge"), soccer_tv, preview="1").status_code == 404
 
 
+def test_a_tv_group_of_several_shapes_turns_together_and_reads_its_data_once(
+    monkeypatch, public_tournament, stage
+):
+    """Enough matches to fill a second page of the largest shape, and a request per TV and
+    second."""
+    t = public_tournament
+    small_league = LeagueFactory(tournament=t, order=stage.league.order + 1)
+    small_stage = StageFactory(league=small_league)
+    for n in range(24):
+        MatchFactory(
+            stage=stage if n else small_stage,
+            field=FieldFactory(tournament=t, name=f"Field {n:02d}"),
+            scheduled_start=datetime.datetime.combine(
+                t.start_date, datetime.time(14), tzinfo=tournament_tz(t)
+            ),
+        )
+    matches = _config(t, "Matches", stage.league, 10)
+    matches.leagues.add(small_league)
+    matches.panels, matches.per_location = ["next"], 1
+    matches.save()
+    group = ScreenGroup.objects.create(tournament=t, name="Halls")
+    standings = _config(t, "Standings", stage.league, 20)
+    standings.panels = ["standings"]
+    standings.save()
+    group.configs.set([matches, standings])
+    big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
+    _at(monkeypatch, t, 9, 0, 0)
+    with CaptureQueriesContext(connection) as one_shape:
+        _show(Client(), big)
+    small = Screen.objects.create(tournament=t, name="Small", group=group, size="15")
+    Screen.objects.create(tournament=t, name="Door", group=group, size="27", orientation="portrait")
+    with CaptureQueriesContext(connection) as three_shapes:
+        _show(Client(), big)
+    assert len(three_shapes) == len(one_shape)
+
+    # The 23 matches of the first league take two pages on the big screen, one on the small one,
+    # which shows it again while the big one is on its second.
+    setting = Setting.from_config(matches)
+    own = {s: pages(t, setting, s.shape(), timezone.now()) for s in (big, small)}
+    assert [len(found) for found in own.values()] == [3, 2]
+    for second, slot, left in ((0, 0, 10), (9, 0, 1), (10, 1, 10), (29, 2, 1), (30, None, 20)):
+        _at(monkeypatch, t, 9, 0, second)
+        for screen in (big, small):
+            shown = _show(Client(), screen).context
+            assert (shown["total"], shown["refresh_seconds"]) == (4, left), (screen, second)
+            if slot is None:
+                assert shown["setting"].seconds == 20, screen
+                continue
+            page = own[screen][slot % len(own[screen])]
+            assert (shown["league"], shown["sections"]) == (page.league, page.sections), second
+
+
+def test_the_tvs_of_a_group_share_the_schedule_but_never_a_language(
+    monkeypatch, public_tournament, stage
+):
+    """Two TVs of different shapes show a German display and one in the browser's language in
+    turn, opened by an English and a German browser in between each other."""
+    t = public_tournament
+    start = datetime.datetime.combine(t.start_date, datetime.time(14), tzinfo=tournament_tz(t))
+    MatchFactory(stage=stage, field=FieldFactory(tournament=t), scheduled_start=start)
+    german, free = _config(t, "A German", stage.league), _config(t, "Free", stage.league)
+    german.language = "de"
+    german.save()
+    group = ScreenGroup.objects.create(tournament=t, name="Halls")
+    group.configs.set([german, free])
+    big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
+    browsers = {code: Client(headers={"accept-language": code}) for code in ("en", "de")}
+    # The day before, so the panel names the day of the match.
+    monkeypatch.setattr(timezone, "now", lambda: start.replace(hour=0) - ONE_DAY)
+    with CaptureQueriesContext(connection) as one_shape:
+        _show(browsers["en"], big)
+    small = Screen.objects.create(tournament=t, name="Small", group=group, size="15")
+    with CaptureQueriesContext(connection) as two_shapes:
+        _show(browsers["en"], big)
+    assert len(two_shapes) == len(one_shape)
+
+    day = {}
+    for code in browsers:
+        with translation.override(code):
+            day[code] = date_format(t.start_date, pgettext("date format", "D j M"))
+    assert day["en"] != day["de"]
+    for second in (0, 15, 5, 20):  # "A German" is on for 15 seconds, then "Free"
+        moment = start.replace(hour=0, second=second) - ONE_DAY
+        monkeypatch.setattr(timezone, "now", lambda moment=moment: moment)
+        for code, browser in browsers.items():
+            expected = "de" if second < 15 else code
+            for screen in (big, small):
+                page = _show(browser, screen)
+                assert _language(page) == expected, (second, code, screen)
+                (section,) = page.context["sections"]
+                assert section["detail"] == day[expected], (second, code, screen)
+
+
 def _post_ready(client, t, shown, public):
     return client.post(
         reverse("tournament:screen_ready_public", args=[t.slug]),
@@ -284,12 +395,8 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
     assert _show(client, tv).status_code == 200
 
 
-def _language(response):
-    return re.search(r'<html lang="([^"]+)"', response.content.decode()).group(1)
-
-
 def test_a_display_opens_in_its_own_language_else_in_the_browsers(
-    host_client, public_tournament, league, monkeypatch
+    host_client, public_tournament, league
 ):
     t = public_tournament
     FieldFactory(tournament=t, group="room", name="Room 1")
@@ -309,29 +416,6 @@ def test_a_display_opens_in_its_own_language_else_in_the_browsers(
         assert _language(Client().get(display_path(t.slug, config))) == english_browser_gets
     german_browser = Client(headers={"accept-language": "de"})
     assert _language(_show(german_browser, tv)) == "de"
-    # A TV that shows both builds the panels of each in its own language.
-    MatchFactory(
-        stage__league=league,
-        field=FieldFactory(tournament=t),
-        scheduled_start=datetime.datetime.combine(
-            t.start_date, datetime.time(10), tzinfo=tournament_tz(t)
-        ),
-    )
-    tv.configs.set([fixed, free])
-    days = {}
-    midnight = datetime.datetime.combine(
-        t.start_date - datetime.timedelta(days=1), datetime.time(), tzinfo=tournament_tz(t)
-    )
-    for seconds in (5, 20):  # "Fixed" shows first after midnight, "Free" from 15 s past it
-        now = midnight + datetime.timedelta(seconds=seconds)
-        with monkeypatch.context() as clock:
-            clock.setattr(timezone, "now", lambda now=now: now)
-            page = _show(Client(), tv)
-        days[_language(page)] = page.context["sections"][0]["detail"]
-    for language in ("de", "en"):
-        with translation.override(language):
-            day = date_format(t.start_date, pgettext("date format", "D j M"))
-        assert days[language] == day
     # The next page of the link keeps the language, and so do its panel links.
     page = Client().get(display_path(t.slug, fixed)).context
     assert "lang=de" in page["next_url"]
