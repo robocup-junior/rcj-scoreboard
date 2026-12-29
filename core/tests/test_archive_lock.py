@@ -585,7 +585,8 @@ ROOT = {
     "core:notify_manage": R_PRIVACY,
     "core:notify_confirm": R_PRIVACY,
     "core:notify_follow": R_PRIVACY,
-    "core:join": R_NONE,  # the code entry form; writes nothing
+    "core:volunteer_list": R_NONE,  # the list and the code entry form; writes nothing
+    "core:join": R_NONE,  # redirects to it
     "core:join_code": R_JOIN,
     "core:organizer_request_create": R_NONE,  # a request, not a tournament row
     "core:organizer_request_list": R_NONE,

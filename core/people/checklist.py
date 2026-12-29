@@ -5,7 +5,8 @@ volunteer has to do it, and how to tell its state for one volunteer. A later fea
 step here (consent, accommodation, training); the page and the question form ("Ask a question
 about this") need no change for it.
 
-A step a volunteer may skip (a bed, when they need none) is not ``required``.
+A step a volunteer may skip (a bed, when they need none) is not ``required``. Once they asked for a
+bed it is: the organizers wait for the proof of travel or the changed request.
 
 A step that only warns when it is missing (nothing stops a volunteer without a T-shirt size) is
 still ``required``: the volunteer sees it as something to do, not as a choice.
@@ -32,6 +33,8 @@ DONE = "done"
 TODO = "todo"
 WAITING = "waiting"
 CLOSED = "closed"
+#: Not given, and the volunteer can no longer give it here.
+MISSING = "missing"
 
 #: The words and the pill of each state.
 STATE_LABELS = {
@@ -39,8 +42,9 @@ STATE_LABELS = {
     TODO: pgettext_lazy("checklist step", "to do"),
     WAITING: pgettext_lazy("checklist step", "waiting"),
     CLOSED: pgettext_lazy("checklist step", "not accepted"),
+    MISSING: pgettext_lazy("checklist step", "not given"),
 }
-STATE_TONES = {DONE: "ok", TODO: "warn", WAITING: "mute", CLOSED: "danger"}
+STATE_TONES = {DONE: "ok", TODO: "warn", WAITING: "mute", CLOSED: "danger", MISSING: "mute"}
 
 BedState = AccommodationRequest.State
 
@@ -63,7 +67,8 @@ class Step:
     unlocks: str
     #: ``(tournament, user, person)`` → the step's state. ``person`` is None before they applied.
     state: Callable
-    required: bool = True
+    #: ``person`` (None before they applied) → whether they have to do it.
+    required: Callable = lambda person: True
     #: ``tournament`` → whether the tournament has this step at all.
     applies: Callable = lambda tournament: True
     #: ``person`` (None before they applied) → whether this volunteer has the step.
@@ -169,6 +174,13 @@ def _tshirt(tournament, user, person) -> State:
         return State(TODO, _("You choose your size on the volunteer form."), form)
     if person.tshirt_size:
         return State(DONE, _("Size %(size)s.") % {"size": person.get_tshirt_size_display()})
+    # The form closes with the requests, except for referees; there is none beside the slot
+    # manager (VolunteerFormView).
+    if tournament.uses_slot_manager or not (
+        tournament.accepts_volunteer_requests
+        or (person.status == Person.Status.APPROVED and tournament.referees.filter(person=person))
+    ):
+        return State(MISSING, _("The form is closed. Tell the organizers your size."))
     return State(TODO, _("Choose your size on the volunteer form."), form)
 
 
@@ -200,7 +212,7 @@ STEPS: tuple[Step, ...] = (
         _("Accommodation"),
         _("A bed on the nights you need one."),
         _accommodation,
-        required=False,
+        required=lambda person: person is not None and request_of(person) is not None,
         applies=lambda tournament: tournament.accommodation_enabled,
     ),
     Step(
@@ -234,6 +246,7 @@ def checklist(tournament, user) -> list[dict]:
         rows.append(
             {
                 "step": step,
+                "required": step.required(person),
                 "state": state.state,
                 "state_label": STATE_LABELS[state.state],
                 "tone": STATE_TONES[state.state],
