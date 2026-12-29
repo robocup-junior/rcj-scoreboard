@@ -5,25 +5,21 @@
   "use strict";
 
   const feed = document.querySelector("[data-live-feed]");
-  const places = new Map(); // match id -> its elements on this page
-  for (const element of document.querySelectorAll("[data-live]")) {
-    const id = Number(element.dataset.live);
-    if (!places.has(id)) places.set(id, []);
-    places.get(id).push(element);
-  }
-  if (!feed || !places.size) return;
+  if (!feed) return;
 
   const QUIET = 5000; // without news for this long, say how old the last is
   const DEAD = 7000; // the server sends something every 2 s; a socket this silent is gone
   const POLL = 20000;
   const PASS_EXPIRED = 4401;
 
+  const places = new Map(); // match id -> its elements on this page
   const states = new Map(); // match id -> the newest state, as soccer/services/live_push.py sends it
   let offset = 0; // the server's clock minus performance.now()
   let heardFeed = 0; // performance.now() of the last message
   let failures = 0;
   let connected = false; // a socket has brought scores to this page
   let polling = 0;
+  let started = false;
 
   const random = (from, to) => from + Math.random() * (to - from);
 
@@ -84,7 +80,7 @@
   function draw(id) {
     const state = states.get(id);
     const now = performance.now() + offset;
-    for (const place of places.get(id)) {
+    for (const place of places.get(id) ?? []) {
       if (!place.firstChild) build(place);
       const [, score, clock, tag, note] = place.children;
       const final = Boolean(state && state.final);
@@ -107,7 +103,7 @@
   }
 
   function pulseMatch(id) {
-    for (const place of places.get(id)) pulse(place.firstChild);
+    for (const place of places.get(id) ?? []) pulse(place.firstChild);
   }
 
   // --- The page's own indicator
@@ -141,7 +137,6 @@
       for (const id of [...states.keys()]) if (!named.has(id)) forget(id);
     }
     for (const state of message.states || []) {
-      if (!places.has(state.id)) continue;
       const old = states.get(state.id);
       states.set(state.id, state);
       draw(state.id);
@@ -212,11 +207,29 @@
     polling = setTimeout(poll, random(0.9 * POLL, 1.1 * POLL));
   }
 
-  if (feed.dataset.pass) connect();
-  else polling = setTimeout(poll, 0); // this server has no WebSockets
-  setInterval(() => {
-    if (!heardFeed) return;
-    drawFeed();
+  function start() {
+    started = true;
+    if (feed.dataset.pass) connect();
+    else polling = setTimeout(poll, 0); // this server has no WebSockets
+    setInterval(() => {
+      if (!heardFeed) return;
+      drawFeed();
+      for (const id of states.keys()) draw(id);
+    }, 250);
+  }
+
+  // Finds the page's matches; a page that changes its own (static/js/overlay.js) asks again.
+  function scan() {
+    places.clear();
+    for (const element of document.querySelectorAll("[data-live]")) {
+      const id = Number(element.dataset.live);
+      if (!places.has(id)) places.set(id, []);
+      places.get(id).push(element);
+    }
     for (const id of states.keys()) draw(id);
-  }, 250);
+    if (places.size && !started) start();
+  }
+
+  document.addEventListener("live:scan", scan);
+  scan();
 })();

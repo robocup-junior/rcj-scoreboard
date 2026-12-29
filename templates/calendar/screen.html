@@ -94,7 +94,7 @@
         {% for link in panel_links %}<a href="{{ link.url }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>{% endfor %}
       </nav>
       {# One dot per page, the current one filled, and the count on the same element. #}
-      <a class="venue-dots"{% if next_url %} href="{{ next_url }}"{% endif %}>
+      <a class="venue-dots"{% if next_url %} href="{{ turn_url|default:next_url }}"{% endif %}>
         <span aria-hidden="true">{% for n in dots %}<span class="dot{% if n == number %} on{% endif %}"></span>{% endfor %}</span>
         Page {{ number }} of {{ total }} · Every {{ setting.seconds }}s{% if next_url and total > 1 %} →{% endif %}
       </a>

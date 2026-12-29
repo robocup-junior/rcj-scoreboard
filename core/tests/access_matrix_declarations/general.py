@@ -381,6 +381,7 @@ PUBLIC = frozenset(
         "tournament:public_calendar",
         "tournament:team_schedule",
         "tournament:team_follow",
+        "soccer:field_overlay",
         "soccer:next_matches",
         "soccer:league_next_matches",
         "soccer:schedule",
@@ -517,7 +518,7 @@ ANY_OF_CAPS = frozenset({"inspection:hub", "tournament:mail_compose", "tournamen
 
 # Saved-screen rows read by their id. The world's display shows a soccer and a rescue league, so
 # past the gate it is a 404 for a caller who sets up screens in only one of those sports
-# (core.views.screens.ScreenScope).
+# (core.scopes.ScreenScope).
 SCREEN_ROWS = frozenset(
     {
         "tournament:screen_edit",

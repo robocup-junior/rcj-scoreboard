@@ -23,6 +23,7 @@
 - **Matches** Live scores and game time from the referee app on the public schedule, field displays and venue screens.
 - **Matches** A second phone can go on with a match that another phone was scoring, and the page that opens the referee app has a QR code for it.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
+- **Displays** A to-do when a TV at the venue goes silent during the opening hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the game time.
 - **People** A person's page keeps showing which requirements of their roles they do not meet.
 - **Dashboard** A volunteer who does not meet a role's requirement is a to-do until it is solved or dismissed.
 - **People** A "!" next to a volunteer's name, on the lists, schedules and the calendar, says which requirement they do not meet.

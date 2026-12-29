@@ -136,6 +136,8 @@ class Screen(models.Model):
     configs = models.ManyToManyField(
         ScreenConfig, blank=True, related_name="screens", verbose_name="displays"
     )
+    #: When the TV last loaded its link, not to the second (``SavedScreenView``).
+    last_seen_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["name", "id"]
