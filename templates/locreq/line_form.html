@@ -1,0 +1,25 @@
+{% extends "crud/form.html" %}
+{% comment %}
+  The edit form of a line (core.locreq.views.LineUpdateView). Context beyond crud/form.html,
+  when the change leaves own numbers behind: lost (core.locreq.moves.Lost), lost_key, told (the
+  addresses that get the note), lost_note, note_length, note_missing.
+{% endcomment %}
+{% block form_fields %}
+  {{ block.super }}
+  {% if lost %}
+  <div class="alert alert-warning text-start" role="alert" id="lost-numbers" style="max-width:42rem">
+    <p class="mb-1"><strong>This change deletes {{ lost|length }} own number{{ lost|length|pluralize }}.</strong> The line would no longer count where {{ lost|length|pluralize:"it was,they were" }} given:</p>
+    <ul class="mb-2">{% for one in lost %}<li>{{ one.text }}</li>{% endfor %}</ul>
+    <p class="mb-2">Consider adding a separate line instead of changing this one. A new line leaves {{ lost|length|pluralize:"this number,these numbers" }} as {{ lost|length|pluralize:"it is,they are" }}.</p>
+    {% if told %}
+      <label class="form-label" for="lost-note">Note to {{ told|join:", " }}: why this is done</label>
+      <textarea class="form-control{% if note_missing %} is-invalid{% endif %}" id="lost-note" name="lost_note" rows="3" maxlength="{{ note_length }}"{% if note_missing %} aria-invalid="true" aria-describedby="lost-note-error"{% endif %}>{{ lost_note }}</textarea>
+      {% if note_missing %}<span id="lost-note-error" class="invalid-feedback d-block">Write the note. It is sent with the list of deleted numbers.</span>{% endif %}
+      <div class="form-text">They get an e-mail with the deleted numbers and this note.</div>
+    {% else %}
+      <p class="mb-0">Nobody else edits the lists {{ lost|length|pluralize:"this number is,these numbers are" }} from, so nobody is told.</p>
+    {% endif %}
+    <input type="hidden" name="lost" value="{{ lost_key }}">
+  </div>
+  {% endif %}
+{% endblock %}

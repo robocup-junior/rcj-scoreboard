@@ -2,11 +2,14 @@
 
 The copy is plain JSON a template prints without the live rows: items by name, numbers as
 text, totals as they were counted when it was taken, and with each line the single competition
-areas that differed and what the same areas built another way added.
+areas that differed and what the same areas built another way added. A level's or league's own
+lines sit under the headings this year's page has (``page.own_groups``), by how far each line
+reached when the copy was taken.
 """
 
 from core.locreq.models import ReqDifference, ReqLine, ReqNode, ReqSnapshot
-from core.locreq.text import amount, counting, plain
+from core.locreq.page import own_groups
+from core.locreq.text import amount, plain
 from core.locreq.totals import Received, Tree
 
 
@@ -51,14 +54,6 @@ def _line(tree: Tree, line: ReqLine) -> dict:
     }
 
 
-def _lines(tree: Tree, node: ReqNode, place: str) -> list[dict]:
-    return [
-        _line(tree, line)
-        for line in tree.lines_of(node)
-        if not line.parent_id and line.place == place
-    ]
-
-
 def _received(tree: Tree, node: ReqNode) -> list[dict]:
     """The lines of the levels and the league above, as ``node`` got them: with its own number
     where it differed."""
@@ -72,9 +67,7 @@ def _from_above(tree: Tree, row: Received) -> dict:
         "specification": line.specification,
         "from": row.owner.name,
         "part": bool(line.parent_id),
-        "counting": "Not needed"
-        if row.not_needed
-        else counting(row.quantity, line.basis, line.per_n, line.spare, line.unit),
+        "counting": "Not needed" if row.not_needed else line.counting_of(row.quantity),
         "provider": line.provider,
         "priority": line.get_priority_display(),
         "total": amount(row.total, line.unit),
@@ -95,7 +88,7 @@ def _area(tree: Tree, area: ReqNode) -> dict:
             else ""
         ),
         "divisions": [e.label for e in tree.tagged.get(area.pk, [])],
-        "lines": _lines(tree, area, ReqLine.Place.AREA),
+        "lines": [_line(tree, line) for line in tree.lines_of(area) if not line.parent_id],
         # An area built differently only adds to the area above: that total is in the lines there.
         "received": [] if tree.is_variant(area) else _received(tree, area),
         "areas": [_area(tree, variant) for variant in tree.variants(area)],
@@ -104,10 +97,10 @@ def _area(tree: Tree, area: ReqNode) -> dict:
 
 def content(tree: Tree, node: ReqNode) -> dict:
     """What a snapshot of ``node`` holds."""
+    # Under this year's kind of headings, as each line was set when the copy was taken.
     groups = [
-        {"title": label, "lines": lines}
-        for place, label in ReqLine.Place.choices
-        if (lines := _lines(tree, node, place))
+        {"title": group.title, "lines": [_line(tree, row.line) for row in group.rows]}
+        for group in own_groups(tree, node)
     ]
     return {
         "teams": [

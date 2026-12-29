@@ -309,6 +309,71 @@ def test_a_part_saved_while_its_line_moved_does_not_move_back(venue, line_editor
     assert (chair.place, chair.quantity) == (ReqLine.Place.OFFICE, 3)
 
 
+def _move(client, venue, line, **data):
+    """Post the edit form of ``line`` as its page shows it, with ``data`` changed."""
+    url = _url(venue.tournament, "locreq_line_edit", line.pk)
+    form = client.get(url).context["form"]
+    shown = {name: form[name].value() for name in form.fields if form[name].value() is not None}
+    return client.post(url, {**shown, **data})
+
+
+@pytest.fixture
+def moved_socket(venue, host, line_editor):
+    """The top level's socket line, which the league Line gave its own number for; ``host``
+    edits the top level."""
+    ReqEditor.objects.create(node=venue.node(ROOT), user=host)
+    socket = venue.line(ROOT, "Socket")
+    return socket, venue.differ("Line", socket, 9)
+
+
+def test_moving_a_line_asks_before_it_deletes_own_numbers(venue, organizer, user, moved_socket):
+    socket, own = moved_socket
+
+    asked = _move(organizer, venue, socket, reach="here", place="team_area")
+
+    page = asked.content.decode()
+    assert asked.status_code == 200
+    assert "Line: Socket 9" in page
+    assert user.email in page  # who is told
+    socket.refresh_from_db()
+    assert socket.reach == "leagues"
+    assert ReqDifference.objects.filter(pk=own.pk).exists()
+
+    note = "Sockets are now ordered once for the hall <b>."
+    done = _move(
+        organizer, venue, socket, reach="here", place="team_area", lost=str(own.pk), lost_note=note
+    )
+
+    assert done.status_code == 302
+    socket.refresh_from_db()
+    assert socket.reach == "here"
+    assert not ReqDifference.objects.filter(pk=own.pk).exists()
+    [mail] = OutboundEmail.objects.filter(subject__contains="deleted")  # not to who did it
+    assert mail.to_email == user.email
+    assert "Line: Socket 9" in mail.html_body
+    assert "ordered once for the hall &lt;b&gt;." in mail.html_body
+
+
+@pytest.mark.parametrize(
+    "confirm",
+    [
+        {"lost": "0", "lost_note": "why"},  # another list of numbers than the page showed
+        {"lost": "own", "lost_note": " "},  # nothing to tell the league
+    ],
+)
+def test_a_move_that_is_not_confirmed_changes_nothing(venue, organizer, moved_socket, confirm):
+    socket, own = moved_socket
+    confirm = {**confirm, "lost": str(own.pk) if confirm["lost"] == "own" else confirm["lost"]}
+
+    response = _move(organizer, venue, socket, reach="here", place="team_area", **confirm)
+
+    assert response.status_code == 200
+    socket.refresh_from_db()
+    assert socket.reach == "leagues"
+    assert ReqDifference.objects.filter(pk=own.pk).exists()
+    assert not OutboundEmail.objects.filter(subject__contains="deleted").exists()
+
+
 def test_a_number_someone_took_away_meanwhile_is_not_set_again(venue, line_editor):
     socket = venue.line(ROOT, "Socket")
     current = venue.differ("Line", socket, 4)
@@ -435,7 +500,7 @@ def test_an_editor_is_named_by_e_mail_once(venue, organizer, host):
     assert (editor.user.email.lower(), editor.added_by) == ("new.editor@example.test", host)
     # The new editor is told once, with what they edit and where.
     [mail] = OutboundEmail.objects.filter(to_email__iexact="new.editor@example.test")
-    assert "editor of the venue requirements of Line" in mail.html_body
+    assert "League Requirements Editor of Line" in mail.html_body
     assert _url(venue.tournament, "locreq") in mail.html_body
 
 

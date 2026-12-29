@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 from django.core.exceptions import ValidationError
 
-from core.locreq import order, page, snapshots
+from core.locreq import moves, order, page, snapshots
 from core.locreq.models import ReqLine, ReqNode, ReqOrderStatus, ReqSnapshot, ReqTeamEstimate
 from core.locreq.text import amount, counting, plain
 
@@ -182,7 +182,7 @@ def test_a_line_says_who_differs_from_it(venue):
     spread = venue.tree.spread(socket)
 
     assert spread.differing == [(venue.node("Soccer"), 2)]
-    assert (spread.applying, spread.not_needed) == (2, [])
+    assert (len(spread.reached), spread.not_needed) == (2, [])
 
 
 # --- the order list ------------------------------------------------------------------------
@@ -251,6 +251,53 @@ def test_a_league_specific_line_from_above_is_each_leagues_own_row(venue):
     assert (rows["LN lamp"], rows["SO lamp"]) == (11, 1)
 
 
+# --- own numbers a changed line leaves behind ----------------------------------------------
+
+
+def _changed(line, **change):
+    """``line`` as an edit form holds it before it is saved."""
+    changed = ReqLine.objects.get(pk=line.pk)
+    for name, value in change.items():
+        setattr(changed, name, value)
+    return changed
+
+
+def _lost(venue, changed):
+    return [one.text for one in moves.lost_numbers(venue.tree, changed)]
+
+
+@pytest.mark.parametrize(
+    "change, lost",
+    [
+        ({"reach": "here"}, ["Line: Socket 9"]),
+        ({"reach": "areas"}, []),  # the league's number then holds for its competition areas
+        ({"quantity": 2}, []),
+    ],
+)
+def test_a_moved_line_names_the_own_numbers_it_leaves_behind(venue, change, lost):
+    socket = venue.line(ROOT, "Socket")
+    venue.differ("Line", socket, 9)
+
+    assert _lost(venue, _changed(socket, **change)) == lost
+
+
+def test_a_line_no_longer_counted_per_area_leaves_its_single_areas_behind(venue):
+    lamp = venue.line("Arena", "Lamp")  # the file gave two single arenas their own number
+
+    assert _lost(venue, _changed(lamp, basis="team")) == [
+        "Arena, no. 2: Lamp not needed",
+        "Arena, no. 3: Lamp 5",
+    ]
+
+
+def test_the_own_number_of_a_part_goes_with_its_line(venue):
+    socket = venue.line(ROOT, "Socket")
+    lead = venue.line(ROOT, "Extension lead", part=True)
+    venue.differ("Line", lead, 3)
+
+    assert _lost(venue, _changed(socket, reach="here")) == ["Line: Extension lead 3"]
+
+
 # --- last year's list ----------------------------------------------------------------------
 
 
@@ -260,6 +307,12 @@ def test_loading_keeps_a_copy_of_every_list_with_its_totals(venue):
     assert set(copies) == {ROOT, "Line", "Soccer"}  # Junior has nothing of its own
     assert {s.kind for s in copies.values()} == {ReqSnapshot.Kind.LAST_YEAR}
     assert {s.label for s in copies.values()} == {"2026"}
+    # The headings say how far each line reached when the file was loaded, as this year's page.
+    assert [g["title"] for g in copies[ROOT].data["groups"]] == [
+        "For every competition area below",
+        "For every league below · Team area",
+        f"Needed once for {ROOT} · League office",
+    ]
     line = copies["Line"].data
     table = next(g for g in line["groups"] if g["title"] == "Team area")["lines"][0]
     assert (table["item"], table["total"], table["counting"]) == (
@@ -380,6 +433,12 @@ def test_a_number_is_written_without_trailing_zeros(number, text):
         ((1, "team", 4, 2, "pcs"), "1 per 4 teams, 2 spare"),
         ((Decimal("4.5"), "fixed", 1, 0, "m"), "4.5 m in total"),
         ((2, "parent", 1, 0, "pcs"), "2 per one"),
+        ((3, "parent", 1, 0, "pcs", "Table"), "3 per Table"),
+        ((1, "parent", 4, 0, "pcs", "Table"), "1 per 4 Tables"),
+        ((1, "parent", 2, 0, "pcs", "Battery"), "1 per 2 Batteries"),
+        ((1, "parent", 2, 0, "pcs", "Permanent markers"), "1 per 2 Permanent markers"),
+        # A name that does not end in a letter is not bent into a plural.
+        ((1, "parent", 2, 0, "pcs", "PA set (mixer)"), "1 per 2 of PA set (mixer)"),
     ],
 )
 def test_how_a_line_is_counted_in_words(args, text):

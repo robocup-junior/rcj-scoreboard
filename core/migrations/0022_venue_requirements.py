@@ -130,7 +130,7 @@ class Migration(migrations.Migration):
             name='ReqLine',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('reach', models.CharField(choices=[('here', 'Needed once, here'), ('leagues', 'For every league below'), ('areas', 'For every competition area below')], default='here', max_length=10)),
+                ('reach', models.CharField(choices=[('here', 'Needed once for the level or league'), ('leagues', 'For every league below'), ('areas', 'For every competition area below')], default='here', max_length=10)),
                 ('place', models.CharField(choices=[('office', 'League office'), ('inspection', 'Inspection'), ('rooms', 'Rooms'), ('team_area', 'Team area'), ('public', 'Public area'), ('general', 'General'), ('area', 'Competition area')], default='general', max_length=12)),
                 ('specification', models.CharField(blank=True, max_length=300)),
                 ('quantity', models.DecimalField(decimal_places=2, default=Decimal('1'), max_digits=10)),

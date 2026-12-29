@@ -122,9 +122,15 @@ class ReqLineForm(ModelForm):
         self.fields["item"].required = False
         self.fields["new_item_type"].queryset = ReqItemType.objects.filter(tournament=tournament)
         if line.parent_id:
-            for name in ("basis", "per_n", "reach", "place"):
+            for name in ("basis", "reach", "place"):
                 del self.fields[name]
-            self.fields["quantity"].label = f"How many per one {line.parent.item.name}"
+            of = line.parent.item.name
+            self.fields["per_n"].label = f"For every (number of {of})"
+            self.fields[
+                "per_n"
+            ].help_text = (
+                f"1 means so many with each {of}. 4 means so many with every 4, rounded up."
+            )
             return
         basis = ReqLine.Basis
         self.fields["basis"].choices = [c for c in basis.choices if c[0] != basis.PARENT]
@@ -132,7 +138,10 @@ class ReqLineForm(ModelForm):
         if len(reaches) == 1:
             del self.fields["reach"], self.fields["place"]
         else:
-            self.fields["reach"].choices = [c for c in ReqLine.Reach.choices if c[0] in reaches]
+            here = (ReqLine.Reach.HERE, f"Needed once for {self.node.name}")
+            self.fields["reach"].choices = [
+                here if c[0] == here[0] else c for c in ReqLine.Reach.choices if c[0] in reaches
+            ]
             place = ReqLine.Place
             self.fields["place"].choices = [c for c in place.choices if c[0] != place.AREA]
             self.fields["place"].required = False

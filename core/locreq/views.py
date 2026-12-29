@@ -21,7 +21,7 @@ from django.views.generic.edit import CreateView, UpdateView
 
 from core.concurrency import Stale, check_token
 from core.ids import parse_pk
-from core.locreq import access, order, page, totals
+from core.locreq import access, mail, moves, order, page, totals
 from core.locreq.forms import ReqLineForm, ReqNodeForm, ReqTeamEstimateForm
 from core.locreq.models import (
     ReqDifference,
@@ -46,7 +46,7 @@ class _WriteGate:
     the role check and the archive lock, and an archived tournament answers 423 first.
     """
 
-    write_denied = "Only the editors of this list change it."
+    write_denied = "Only the requirements editors of this list change it."
 
     def dispatch(self, request, *args, **kwargs):
         if not self.may_write():
@@ -57,7 +57,7 @@ class _WriteGate:
 class VenueMixin(RoleRequiredMixin, _WriteGate):
     """Opens for the organizers and for every editor of a node of the tournament."""
 
-    required_role = "organizers and editors of the venue requirements"
+    required_role = "organizers and requirements editors"
 
     @cached_property
     def organizer(self) -> bool:
@@ -143,6 +143,7 @@ class OverviewView(VenueMixin, TemplateView):
                 "areas": tree.fields(node),
                 "teams": tree.teams(node),
                 "editors": editors.get(node.pk, []),
+                "editor_kind": node.editor_kind,
                 "mine": self.can_change(node),
             }
             for node, depth in tree.walk()
@@ -374,7 +375,13 @@ class LineCreateView(FormPageMixin, TournamentLockedPostMixin, _LineMixin, Creat
 
 
 class LineUpdateView(FormPageMixin, TournamentLockedPostMixin, _LineMixin, UpdateView):
+    """The edit form of a line. A change that leaves own numbers behind (``moves``) is saved
+    only once the form has listed them and came back with a note for the people who edit the
+    lists they are from. The numbers are then deleted and those people get the note."""
+
     form_class = ReqLineForm
+    template_name = "locreq/line_form.html"
+    NOTE_LENGTH = 2000
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "node": self.node}
@@ -383,8 +390,38 @@ class LineUpdateView(FormPageMixin, TournamentLockedPostMixin, _LineMixin, Updat
         return f"Edit {self.line.item.name} ({self.node.name})"
 
     def form_valid(self, form):
+        request = self.request
+        self.reload()
+        lost = moves.lost_numbers(self.tree, form.instance)
+        told = moves.told(self.tree, lost, self.node, request.user) if lost else {}
+        # The numbers the page listed: another list than that one is asked about again.
+        key = ",".join(str(pk) for pk in sorted(one.difference.pk for one in lost))
+        note = request.POST.get("lost_note", "").strip()[: self.NOTE_LENGTH]
+        confirmed = request.POST.get("lost") == key
+        if lost and (not confirmed or (told and not note)):
+            self.submit_label = "Save and delete these numbers"
+            ctx = self.get_context_data(
+                form=form,
+                lost=lost,
+                lost_key=key,
+                lost_note=note,
+                told=[user.email for user in told],
+                note_length=self.NOTE_LENGTH,
+                note_missing=confirmed,
+            )
+            return self.render_to_response(ctx)
+        stored = self.tree.lines_by_pk[form.instance.pk]
+        was = f"{stored.reach_label}, {stored.counting}"
         response = super().form_valid(form)
-        messages.success(self.request, f"Saved {self.object.item.name}.")
+        said = f"Saved {self.object.item.name}."
+        if lost:
+            ReqDifference.objects.filter(pk__in=[one.difference.pk for one in lost]).delete()
+            mail.numbers_deleted(self.object, was, told, note, request.user)
+            people = ", ".join(user.email for user in told)
+            said += f" Deleted {len(lost)} own number{'s' if len(lost) > 1 else ''}: "
+            said += "; ".join(one.text for one in lost) + "."
+            said += f" {people} got your note." if told else " Nobody else edits those lists."
+        messages.success(request, said)
         return response
 
 
@@ -402,7 +439,8 @@ class LineDeleteView(_LineMixin, ConfirmDeleteView):
 class _NodeFormMixin(NodeMixin):
     model = ReqNode
     write_denied = (
-        "The organizers change levels and leagues. A league's editors change its competition areas."
+        "The organizers change levels and leagues. A league's requirements editors change its "
+        "competition areas."
     )
     integrity_error_field = "name"
     integrity_error_message = "There is already one with this name here."
@@ -513,7 +551,7 @@ class NodeDeleteView(_NodeFormMixin, ConfirmDeleteView):
         if any(node_pk == node.pk for _line, node_pk, _no in tree.differences):
             lost.append("the numbers it has of its own")
         if ReqEditor.objects.filter(node=node).exists():
-            lost.append("its editors")
+            lost.append("its requirements editors")
         if ReqSnapshot.objects.filter(node=node).exists():
             lost.append("its copy of last year's list")
         ticked = Q(acquired_at__isnull=False) | Q(set_up_at__isnull=False)

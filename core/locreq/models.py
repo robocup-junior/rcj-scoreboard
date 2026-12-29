@@ -100,6 +100,17 @@ class ReqNode(models.Model):
     def is_area(self) -> bool:
         return self.kind == self.Kind.AREA
 
+    @property
+    def editor_kind(self) -> str:
+        """Whose list this level or league holds: a level's is the local organizing committee's
+        (LOC), a league's its committee's."""
+        return "LOC" if self.kind == self.Kind.LEVEL else "League"
+
+    @property
+    def editor_title(self) -> str:
+        """What an editor of this level or league is called."""
+        return f"{self.editor_kind} Requirements Editor"
+
     def clean(self):
         if self.count is not None and self.count_min is not None and self.count_min > self.count:
             raise ValidationError(
@@ -218,7 +229,7 @@ class ReqLine(models.Model):
     """
 
     class Reach(models.TextChoices):
-        HERE = "here", "Needed once, here"
+        HERE = "here", "Needed once for the level or league"
         LEAGUES = "leagues", "For every league below"
         AREAS = "areas", "For every competition area below"
 
@@ -299,10 +310,22 @@ class ReqLine(models.Model):
     def __str__(self):
         return f"{self.item} ({self.specification})" if self.specification else str(self.item)
 
+    def counting_of(self, quantity) -> str:
+        """How ``quantity`` of it is counted, in words: ``2 per team, 1 spare``; a part names
+        its line's item, ``3 per Table``."""
+        of = self.parent.item.name if self.parent_id else ""
+        return counting(quantity, self.basis, self.per_n, self.spare, self.unit, of)
+
     @property
     def counting(self) -> str:
-        """How it is counted, in words: ``2 per team, 1 spare``."""
-        return counting(self.quantity, self.basis, self.per_n, self.spare, self.unit)
+        return self.counting_of(self.quantity)
+
+    @property
+    def reach_label(self) -> str:
+        """Where it is counted, with the name of its level or league: the headings' words."""
+        if self.reach == self.Reach.HERE:
+            return f"Needed once for {self.node.name}"
+        return self.get_reach_display()
 
     @classmethod
     def reaches_for(cls, kind: str) -> tuple[str, ...]:

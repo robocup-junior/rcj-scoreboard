@@ -29,16 +29,17 @@
 {% else %}
 
 <section id="editors">
-<h3 class="h5 mt-4">Editors</h3>
-<p class="text-muted">An editor is the person who fills in the list of a level or league, usually someone from that league's committee: its lines, its team numbers and its competition areas, and everything below it. A new editor gets an e-mail with the link. Everyone named here reads all lists and sees the other editors' addresses. Organizers read all lists too, and change lines only where they are editors.</p>
+<h3 class="h5 mt-4">Requirements editors</h3>
+<p class="text-muted">A League Requirements Editor fills in the list of a league, usually someone from that league's committee: its lines, its team numbers and its competition areas. A LOC Requirements Editor does the same for a level, such as the whole event; LOC is the local organizing committee. Both also change everything below their level or league. A new one gets an e-mail with the link. Everyone named here reads all lists and sees the others' addresses. Organizers read all lists too, and change lines only where they are requirements editors.</p>
 <div class="table-wrap">
-<table class="table table-sm align-middle locreq-tree" aria-label="Editors">
-  <thead><tr><th>Level or league</th><th>Editors</th></tr></thead>
+<table class="table table-sm align-middle locreq-tree" aria-label="Requirements editors">
+  <thead><tr><th>Level or league</th><th>Requirements editors</th></tr></thead>
   <tbody>
     {% for row in rows %}
       <tr>
         <td style="--depth: {{ row.depth }}"><a href="{% url 'tournament:locreq_node' slug=tournament.slug pk=row.node.pk %}">{{ row.node.name }}</a></td>
         <td>
+          <span class="pill mute">{{ row.node.editor_kind }}</span>
           {% for editor in row.editors %}
             <form method="post" class="d-inline-block me-2">
               {% csrf_token %}
@@ -62,7 +63,7 @@
     {% picklist "node" node_choices single=True label="Level or league" id="editor-node" %}</div>
   <div><label class="form-label" for="editor-email">E-mail address</label>
     <input class="form-control" type="email" id="editor-email" name="email" autocomplete="off"></div>
-  <button class="btn btn-primary" type="submit">Add editor</button>
+  <button class="btn btn-primary" type="submit">Add requirements editor</button>
 </form>
 {% endif %}
 </section>

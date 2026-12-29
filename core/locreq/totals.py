@@ -368,10 +368,6 @@ class Spread:
     differing: list[tuple[ReqNode, Decimal]]
     not_needed: list[ReqNode]
 
-    @property
-    def applying(self) -> int:
-        return len(self.reached) - len(self.not_needed)
-
 
 def load(tournament) -> Tree:
     tree = Tree(tournament=tournament)
@@ -389,6 +385,9 @@ def load(tournament) -> Tree:
         ReqLine.objects.filter(node__tournament=tournament).select_related("item__type")
     )
     tree.lines_by_pk = {line.pk: line for line in tree.lines}
+    for line in tree.lines:
+        if line.parent_id:
+            line.parent = tree.lines_by_pk[line.parent_id]  # its counting names the line's item
     stored = ReqDifference.objects.filter(node__tournament=tournament).order_by("field_no")
     for difference in stored:
         tree.differences[(difference.line_id, difference.node_id, difference.field_no)] = difference

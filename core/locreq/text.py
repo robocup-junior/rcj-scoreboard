@@ -28,10 +28,28 @@ def amount(number, unit: str) -> str:
     return f"{plain(number)} {suffix}" if suffix else plain(number)
 
 
-def counting(quantity, basis: str, per_n: int, spare, unit: str) -> str:
-    """``2 per team``, ``1 per 4 teams, 2 spare``, ``3 m in total``."""
+def _several(name: str) -> str:
+    """``Tables`` for ``Table``. A name that is plural already stays, and one that does not
+    end in a letter (``PA set (mixer)``) is not bent: it reads ``of PA set (mixer)``."""
+    low = name.lower()
+    if not low[-1:].isalpha():
+        return f"of {name}"
+    if low.endswith("s"):
+        return name
+    if low.endswith(("x", "z", "ch", "sh")):
+        return f"{name}es"
+    if low.endswith("y") and low[-2:-1] not in "aeiou":
+        return f"{name[:-1]}ies"
+    return f"{name}s"
+
+
+def counting(quantity, basis: str, per_n: int, spare, unit: str, of: str = "") -> str:
+    """``2 per team``, ``1 per 4 teams, 2 spare``, ``3 m in total``. ``of`` names what a part is
+    counted per one of: ``3 per Table``, ``1 per 4 Tables``."""
     text = amount(quantity, unit)
-    if basis in _PER:
+    if basis == "parent" and of:
+        text += f" per {of}" if per_n == 1 else f" per {per_n} {_several(of)}"
+    elif basis in _PER:
         one, many = _PER[basis]
         text += f" per {one}" if per_n == 1 else f" per {per_n} {many}".rstrip()
     else:

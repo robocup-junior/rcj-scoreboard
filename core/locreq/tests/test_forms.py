@@ -97,11 +97,22 @@ def test_a_part_follows_its_line(venue):
     table = venue.line("Line", "Table")
     form = _line_form(venue, part_of=table, item=_item(venue, "Socket").pk, quantity="2")
 
-    assert not {"basis", "per_n", "reach", "place"} & set(form.fields)
+    assert not {"basis", "reach", "place"} & set(form.fields)
     assert form.is_valid(), form.errors
     part = form.save()
 
     assert venue.reload().total(part) == 26  # 2 for each of 13 tables
+
+
+def test_a_part_can_be_one_for_every_few_of_its_line(venue):
+    table = venue.line("Line", "Table")
+    form = _line_form(venue, part_of=table, item=_item(venue, "Socket").pk, per_n="4")
+
+    assert form.is_valid(), form.errors
+    part = form.save()
+
+    assert part.counting == "1 per 4 Tables"
+    assert venue.reload().total(part) == 4  # 13 tables, one for every 4, rounded up
 
 
 def test_a_part_moves_with_its_line(venue):
