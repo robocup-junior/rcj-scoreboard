@@ -665,7 +665,7 @@ class RescueElementType(models.Model):
     otherwise the row belongs to one Line or Maze stage: its own copy of a site row (``source``,
     cleared when that row is deleted, as for rule sets) or a type made there, edited by whoever may
     configure the league. Another stage of the tournament keeps its own rows. A map embeds the types
-    it uses (R8-2): editing a row here never changes a map.
+    it uses (R8-2): a saved stage type is put into the stage's maps without judged runs.
 
     A copy remembers the library row it was last given (``source_hash``, the content hash of the
     row then; empty for a type made in the stage, or a copy known to be older than its row) and

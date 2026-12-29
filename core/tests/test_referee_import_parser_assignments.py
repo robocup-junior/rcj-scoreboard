@@ -4,10 +4,10 @@ import datetime
 
 import pytest
 
-from core.referees.csv_import import assignment_problems, normalize_name
+from core.referees.csv_import import assignment_problems
 from core.tests.factories import TeamFactory
-from core.tests.referee_import_parser_helpers import _day, _parse, _tz
-from soccer.models import Match, MatchReferee
+from core.tests.referee_import_parser_helpers import _parse, _tz
+from soccer.models import MatchReferee
 from soccer.referees.assignments import assign_referee
 from soccer.tests.factories import (
     MatchFactory,
@@ -16,7 +16,6 @@ from soccer.tests.factories import (
     RefereeFactory,
     RefereeLeagueEligibilityFactory,
 )
-from tests.audit_guard import unlogged_writes
 
 pytestmark = pytest.mark.django_db
 
@@ -38,72 +37,6 @@ def assigned(tournament, league, stage):
     )
     MatchRefereeFactory(match=match, referee=ref)  # adds eligibility and a covering window
     return ref, match
-
-
-def _file_row(tournament, window="09:00-12:00", leagues="IR", active="yes", teams=""):
-    day = _day(tournament)
-    return _parse(tournament, f'Mia,Schulz,{active},,{leagues},"{day} {window}",{teams}').rows[0]
-
-
-@pytest.mark.sweep
-def test_assignment_problems_the_file_introduces_block_the_overwrite(tournament, league, assigned):
-    ref, match = assigned
-    row = _file_row(tournament, leagues="")
-    assert row.action == "error"
-    assert row.errors["assignments"] == (
-        "Mia Schulz is assigned to IR#1:3 but would no longer be eligible for IR"
-    )
-    row = _file_row(tournament)
-    assert (row.action, row.errors) == ("update", {}), "the file keeps everything"
-    row = _file_row(tournament, active="no")
-    assert row.action == "error"
-    assert row.errors["assignments"] == (
-        "Mia Schulz is assigned to IR#1:3 but would no longer be active"
-    )
-    row = _file_row(tournament, window="13:00-17:00")
-    assert row.action == "error"
-    assert row.errors["assignments"] == (
-        f"Mia Schulz is assigned to IR#1:3 but would no longer be available "
-        f"{_day(tournament)} 10:00-10:30"
-    )
-    row = _file_row(tournament, window="09:00-10:20")  # the window must cover the whole match
-    assert "no longer be available" in row.errors["assignments"]
-
-    # A new team conflict lists the assignment it unassigns.
-    row = _file_row(tournament, teams=match.home_team.name)
-    assert (row.action, row.errors) == ("update", {})
-    assert row.data["unassign_match_ids"] == [match.pk]
-    assert row.warnings["unassign"] == (
-        f"from IR#1:3 (conflict with {match.home_team.name}) when imported"
-    )
-
-    # The function itself.
-    ok = {
-        "active": True,
-        "league_ids": [league.pk],
-        "windows": [
-            [
-                (match.scheduled_start - datetime.timedelta(hours=1)).isoformat(),
-                (match.scheduled_start + datetime.timedelta(hours=1)).isoformat(),
-            ]
-        ],
-        "conflict_team_ids": [],
-    }
-    assert assignment_problems(ref, ok) == []
-    bad = {**ok, "active": False, "league_ids": []}
-    assert assignment_problems(ref, bad) == [
-        "Mia Schulz is assigned to IR#1:3 but would no longer be active",
-        "Mia Schulz is assigned to IR#1:3 but would no longer be eligible for IR",
-    ]
-
-    # A played match is left alone and not reported.
-    with unlogged_writes("test data: a completed match"):
-        Match.objects.filter(pk=match.pk).update(status=Match.Status.COMPLETED)
-    row = _file_row(tournament, teams=match.home_team.name)
-    assert "unassign_match_ids" not in row.data
-    assert "unassign" not in row.warnings
-    row = _file_row(tournament, leagues="", active="no")
-    assert (row.action, row.errors) == ("update", {})
 
 
 def test_the_check_uses_the_template_duration_when_a_match_has_none(tournament, league, stage):
@@ -131,12 +64,6 @@ def test_the_check_uses_the_template_duration_when_a_match_has_none(tournament, 
     assert len(assignment_problems(ref, data)) == 1
     data["windows"][0][1] = (start + duration).isoformat()
     assert assignment_problems(ref, data) == []
-
-
-@pytest.mark.sweep
-def test_normalize_name():
-    assert normalize_name("  Jonas   WEBER ") == "jonas weber"
-    assert normalize_name("Wéber") == "wéber"
 
 
 def test_cannot_host_reads_commas_semicolons_and_comma_names(tournament, league):

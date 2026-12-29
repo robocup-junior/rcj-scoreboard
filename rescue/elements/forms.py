@@ -36,6 +36,7 @@ import re
 from django import forms
 from django.db import IntegrityError, transaction
 
+from core.concurrency import Stale, TokenFormMixin
 from core.web.widgets import PickList
 from rescue.elements import embed, icons, icons_upload, library
 from rescue.elements.schema import (
@@ -132,7 +133,7 @@ def _hand_fields(raw: str) -> list[dict]:
     return fields
 
 
-class ElementTypeForm(forms.Form):
+class ElementTypeForm(TokenFormMixin, forms.Form):
     """Create or edit ``row`` (a new :class:`RescueElementType` with ``league`` and, for a stage,
     ``stage`` set, or a stored one). ``save()`` writes it."""
 
@@ -185,7 +186,10 @@ class ElementTypeForm(forms.Form):
     cognitive_rings = forms.BooleanField(required=False, label="Cognitive target rings")
     fields_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
+    token_required = False  # only a page has one to send
+
     def __init__(self, row: RescueElementType, *args, **kwargs):
+        self.instance = row  # what TokenFormMixin checks
         super().__init__(*args, **kwargs)
         self.row = row
         doc = row.document or {}
@@ -428,6 +432,9 @@ class ElementTypeForm(forms.Form):
         value = self.cleaned_data["fields_json"]
         _hand_fields(value)  # a readable list; the rest is checked with the document
         return value
+
+    def version_conflict(self, current):
+        return str(Stale(current))
 
     def clean(self):
         data = super().clean()

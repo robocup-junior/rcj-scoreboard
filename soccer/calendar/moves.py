@@ -32,12 +32,13 @@ from soccer.schedule import problems as kinds
 from soccer.schedule import warnings as registry
 from soccer.schedule.changes import (
     CONFIRMABLE_KINDS,
-    ScheduleChange,
     ScheduleChangeError,
     _fresh_changes,
     _lock_schedule,
     change_schedule,
+    swap_changes,  # noqa: F401
     swap_match_slots,
+    swap_match_slots_check,  # noqa: F401
 )
 from soccer.schedule.occupancy import _build_preload, _day_blocks, _grid_for
 from soccer.schedule.report import PlannedPlacement
@@ -54,17 +55,7 @@ from soccer.schedule.slot_checks import (
 from soccer.schedule.timing import effective_match_duration
 
 #: Hard clashes the stronger confirmation accepts.
-STRONG_KINDS = frozenset(
-    {
-        kinds.TEAM_OVERLAP,
-        kinds.REFEREE_OVERLAP,
-        kinds.OUTSIDE_WINDOW,
-        registry.PLAYED_MATCH,
-        registry.WRONG_LEAGUE_TABLE,
-        registry.OUTSIDE_TOURNAMENT_DATES,
-        registry.REFEREE_CONFLICT,
-    }
-)
+STRONG_KINDS = registry.RED_CONFIRMABLE_KINDS
 #: The one thing still not confirmable: two matches on one table at one time is a swap.
 SWAP_HINT = " Drop the match on the other one to swap their places."
 
@@ -282,32 +273,6 @@ def _mark(match, start, pitch, assignments, state, occupants, duration, tz, mova
     if soft:
         return {"level": AMBER, "reasons": soft, "swap": None}
     return None
-
-
-def swap_changes(a, b) -> list[ScheduleChange]:
-    """The two changes ``swap_match_slots`` makes: each match takes the other's slot."""
-    return [
-        ScheduleChange(
-            a, a.version, b.scheduled_start, b.field, duration=effective_match_duration(b)
-        ),
-        ScheduleChange(
-            b, b.version, a.scheduled_start, a.field, duration=effective_match_duration(a)
-        ),
-    ]
-
-
-def swap_match_slots_check(a, b) -> None:
-    """The refusals of ``swap_match_slots`` that need no schedule check (same match, another
-    tournament, a match with no slot). Raises ``ScheduleChangeError``."""
-    if a.pk == b.pk:
-        raise ScheduleChangeError(["Pick two different matches to swap."])
-    if a.stage.league.tournament_id != b.stage.league.tournament_id:
-        raise ScheduleChangeError(["Both matches must be in the same tournament."])
-    for match in (a, b):
-        if match.scheduled_start is None or match.field_id is None:
-            raise ScheduleChangeError(
-                [f"{match.code} has no slot yet, so there is nothing to swap."]
-            )
 
 
 def referee_count(match) -> int:

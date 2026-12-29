@@ -74,13 +74,14 @@
     // what is on it along, so a floor with content asks first, naming what goes.
     const floors = page.querySelector("[data-floors]");
     let asking = false;
-    const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+    const floorText = (text, z) => interpolate(text, { floor: z + 1 }, true);
     function loss() {
       const l = P.floorLoss(ed.doc, ed.floor);
       const parts = [];
-      if (l.tiles) parts.push(plural(l.tiles, "tile with elements", "tiles with elements"));
-      if (l.walls) parts.push(plural(l.walls, "wall", "walls"));
-      if (l.placed) parts.push(plural(l.placed, "placed tile", "placed tiles"));
+      const count = (text, n) => parts.push(interpolate(text, { count: n }, true));
+      if (l.tiles) count(ngettext("%(count)s tile with elements", "%(count)s tiles with elements", l.tiles), l.tiles);
+      if (l.walls) count(ngettext("%(count)s wall", "%(count)s walls", l.walls), l.walls);
+      if (l.placed) count(ngettext("%(count)s placed tile", "%(count)s placed tiles", l.placed), l.placed);
       return parts;
     }
     function renderFloors() {
@@ -99,13 +100,14 @@
       row.className = "med-floor-tabs";
       floors.appendChild(row);
       for (let z = 0; z < ed.doc.size.floors; z += 1) {
-        make(row, String(z + 1), { "data-floor": String(z), "aria-label": "Floor " + (z + 1), title: "Floor " + (z + 1), "aria-pressed": String(z === ed.floor) }, () => ed.setFloor(z), "med-floor");
+        const label = floorText(gettext("Floor %(floor)s"), z);
+        make(row, String(z + 1), { "data-floor": String(z), "aria-label": label, title: label, "aria-pressed": String(z === ed.floor) }, () => ed.setFloor(z), "med-floor");
       }
-      make(row, "+ floor", { "data-floors-add": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.addFloor(m)), "med-floor-add");
+      make(row, gettext("+ floor"), { "data-floors-add": "", disabled: ed.locked ? "" : null }, () => ed.edit("floors", (m) => P.addFloor(m)), "med-floor-add");
       if (ed.doc.size.floors < 2) return;
       const remove = () => ed.edit("remove floor", (m) => P.removeFloor(m, ed.floor));
       if (!asking) {
-        make(floors, "Remove floor " + (ed.floor + 1), { "data-floors-remove": "", disabled: ed.locked ? "" : null }, () => {
+        make(floors, floorText(gettext("Remove floor %(floor)s"), ed.floor), { "data-floors-remove": "", disabled: ed.locked ? "" : null }, () => {
           if (!loss().length) { remove(); return; }
           asking = true;
           renderFloors();
@@ -118,10 +120,10 @@
       box.setAttribute("role", "alert");
       box.dataset.floorsAsk = "";
       const say = document.createElement("p");
-      say.textContent = "Floor " + (ed.floor + 1) + " goes with " + loss().join(", ") + ". Undo brings it back.";
+      say.textContent = interpolate(gettext("Removing floor %(floor)s also removes what is on it: %(contents)s. Undo brings it back."), { floor: ed.floor + 1, contents: loss().join(", ") }, true);
       box.appendChild(say);
-      make(box, "Remove floor " + (ed.floor + 1), { "data-floors-confirm": "" }, remove, "btn-danger");
-      make(box, "Keep it", { "data-floors-keep": "" }, () => { asking = false; renderFloors(); }, "");
+      make(box, floorText(gettext("Remove floor %(floor)s"), ed.floor), { "data-floors-confirm": "" }, remove, "btn-danger");
+      make(box, gettext("Keep it"), { "data-floors-keep": "" }, () => { asking = false; renderFloors(); }, "");
       box.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { asking = false; renderFloors(); } });
       floors.appendChild(box);
     }
@@ -148,7 +150,7 @@
     function renderRoute() {
       if (!end) return;
       const r = ed.derived("route", (d) => E.route.route(d));
-      end.textContent = !ed.doc.start ? "No start tile yet." : { goal: "The line reaches the end tile.", zone: "The line ends at the evacuation zone's entrance.", left: "The line is left before the end.", loop: "The route loops.", none: "The start tile has no line yet." }[r.end];
+      end.textContent = !ed.doc.start ? gettext("No start tile yet.") : { goal: gettext("The line reaches the end tile."), zone: gettext("The line ends at the evacuation zone's entrance."), left: gettext("The line is left before the end."), loop: gettext("The route loops."), none: gettext("The start tile has no line yet.") }[r.end];
     }
     ["change", "live"].forEach((n) => ed.on(n, renderRoute));
     renderRoute();
@@ -206,7 +208,7 @@
       if (!state) return; // locked and public pages have none
       const dirty = ed.dirty();
       save.disabled = !dirty;
-      state.textContent = dirty ? "Unsaved changes" : env.savedAt ? "Saved " + env.savedAt : "No changes";
+      state.textContent = dirty ? gettext("Unsaved changes") : env.savedAt ? interpolate(gettext("Saved %(time)s"), { time: env.savedAt }, true) : gettext("No changes");
       state.className = "pill " + (dirty ? "warn" : env.savedAt ? "ok" : "mute");
     }
     ed.on("change", syncSave);

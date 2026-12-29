@@ -335,10 +335,10 @@
           if (r.status === 409) {
             reload = document.createElement("a");
             reload.href = window.location.href;
+            reload.target = "_blank"; // this tab keeps the unsaved work
+            reload.rel = "noopener";
             reload.className = "alert-link ms-2";
-            reload.textContent = "Reload";
-            // the href carries the tab's #fragment: following it would not load the page again
-            reload.addEventListener("click", function (e) { e.preventDefault(); window.location.reload(); });
+            reload.textContent = "Open the newest version in a new tab";
           }
           notice(r.json.error || "The judge screen could not be saved.", "danger", reload);
           return;

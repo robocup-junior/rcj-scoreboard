@@ -369,4 +369,4 @@ class ReviewersView(AssignmentActions, DocumentsTabMixin, TemplateView):
             raise PermissionDenied
         save_rules(self.tournament, set(request.POST.getlist("rules")) & set(RULES))
         messages.success(request, "Reviewer conflict rules saved.")
-        return redirect("documents:reviewers", slug=self.tournament.slug)
+        return self._back()

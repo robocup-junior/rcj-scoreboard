@@ -1,4 +1,4 @@
-{# The Volunteer applications filters, inside templates/_saved_filter_bar.html. Needs state, sport_choices, role_choices and day_choices ((value, label) pairs). #}
+{# The Volunteer applications filters, inside templates/_saved_filter_bar.html. Needs state, sport_choices, role_choices, day_choices, travel_choices, region_choices and age_choices ((value, label) pairs). #}
 {% load picklist_tags %}
 <div>
   <label for="fbar-q">Name or e-mail</label>
@@ -16,4 +16,16 @@
 <div>
   <label>Day</label>
   {% picklist "day" day_choices selected=state.values.day popover="Days" id="fbar-day" %}
+</div>
+<div>
+  <label>Journey</label>
+  {% picklist "travel" travel_choices selected=state.values.travel popover="Journey" id="fbar-travel" %}
+</div>
+<div>
+  <label>Region</label>
+  {% picklist "region" region_choices selected=state.values.region popover="Regions" id="fbar-region" %}
+</div>
+<div>
+  <label>Age</label>
+  {% picklist "age" age_choices selected=state.values.age popover="Age groups" id="fbar-age" %}
 </div>

@@ -9,8 +9,7 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic.edit import UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
 from core.people.consent import consent_record
 from core.people.models import Person, Role
@@ -20,6 +19,7 @@ from core.people.role_rules import role_warnings
 from core.people.role_shortfalls import decides_on
 from core.people.updates import (
     application_rows,
+    change_line,
     note_unread,
     read_note,
     settle_application,
@@ -165,6 +165,7 @@ class PersonUpdateView(
             shown = shown_state(person)
         ctx.update(
             person=person,
+            change_line=change_line(person, referee_reader=may_see_answers(self.staff)),
             update_rows={row.key: row for row in rows},
             update_count=len(rows) + unread,
             first_update=rows[0] if rows else None,

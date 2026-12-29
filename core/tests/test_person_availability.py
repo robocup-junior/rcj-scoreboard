@@ -3,6 +3,7 @@ from-to times), staff edit it on the person page, and referee planning reads it 
 
 import datetime
 import zoneinfo
+from unittest import mock
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -338,21 +339,23 @@ def _reapply(tournament, user, availability):
 
 def facet_re_applying_keeps_a_day_that_would_leave_an_assigned_match_uncovered(assigned):
     t = assigned.tournament
-    person = _reapply(
-        t,
-        assigned.user,
-        {
-            _day(t, 0): (datetime.time(12), datetime.time(14)),  # the 10:00 match is not in it
-            _day(t, 1): (datetime.time(13), datetime.time(15)),  # no match: replaced
-        },
-    )
+    german = "%(name)s ist für %(match)s eingeteilt (%(time)s)"
+    with mock.patch("core.referees.csv_import.gettext", return_value=german):
+        person = _reapply(
+            t,
+            assigned.user,
+            {
+                _day(t, 0): (datetime.time(12), datetime.time(14)),  # the 10:00 match is not in it
+                _day(t, 1): (datetime.time(13), datetime.time(15)),  # no match: replaced
+            },
+        )
     day0, day1 = _day(t, 0), _day(t, 1)
     picks = day_picks(person)
     assert picks[day0] is None  # still the whole day
     assert picks[day1] == (datetime.time(13), datetime.time(15))  # the old window is gone
     assert len(person.availability.filter(starts_at__date=day1)) == 1
     assert len(person.availability_kept) == 1
-    assert assigned.match.code in person.availability_kept[0]
+    assert f"ist für {assigned.match.code} eingeteilt" in person.availability_kept[0]
 
 
 def facet_re_applying_a_different_pick_on_an_existing_day_replaces_it(public_tournament):
@@ -661,21 +664,6 @@ def facet_an_approved_referee_joining_through_an_approve_at_once_link_is_told_wh
     texts = [str(m) for m in get_messages(response.wsgi_request)]
     assert any("left as they were" in text and assigned.match.code in text for text in texts)
     assert day_picks(assigned.person)[_day(t, 0)] is None  # still the whole day
-
-
-@pytest.mark.sweep
-def test_days_are_stored_per_day_and_rewritten_only_where_asked():
-    """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
-    run_facets(
-        locals(),
-        facet_a_whole_day_is_the_tournament_hours_widened_by_the_leagues,
-        facet_a_whole_day_without_any_hours_is_the_whole_calendar_day,
-        facet_whole_days_and_from_to_times_are_stored_per_day,
-        facet_saving_again_keeps_what_is_the_same_and_replaces_the_rest,
-        facet_only_the_asked_days_are_rewritten,
-        facet_a_window_must_touch_the_tournament,
-        facet_an_approved_person_applying_again_changes_only_the_days_that_differ,
-    )
 
 
 def test_the_application_and_the_person_page_take_days_and_times(

@@ -13,9 +13,9 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.calendar.component import plan_calendar
 from core.calendar.hours import tournament_days
+from core.mixins import TournamentLockedPostMixin
 from core.models import Field
 from core.team_events.service import TeamEventError
 from core.web.widgets import PickList
@@ -130,13 +130,14 @@ class ScheduleView(TournamentLockedPostMixin, InterviewsTabMixin, TemplateView):
         interviews = Interview.objects.filter(league__in=self.leagues()).select_related("league")
         return ScheduleForm(data, interviews=list(interviews), tournament=self.tournament)
 
-    def calendar(self, slots) -> dict:
+    def calendar(self, slots, without) -> dict:
         """The small calendar over every day of ``slots`` (as ``preview`` reads it)."""
-        return plan_calendar(self.tournament, self.staff, [(s.start, s.end, s.room) for s in slots])
+        spans = [(s.start, s.end, s.room) for s in slots]
+        return plan_calendar(self.tournament, self.staff, spans, without=without)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        # Preview writes and rolls back under the tournament lock, which an archive refuses.
+        # An archived tournament takes no new calendar items, so there is nothing to plan.
         previewing = "preview" in self.request.GET and not self.tournament.is_archived
         form = self.form(self.request.GET if previewing else None)
         ctx.update(form=form, schedule_url=self.url("interviews:schedule"))

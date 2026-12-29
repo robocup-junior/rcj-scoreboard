@@ -9,6 +9,7 @@ import unicodedata
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext as _
 
 from core.regions import REGIONS, region_choices
 from core.web.widgets import PickList
@@ -16,7 +17,8 @@ from core.web.widgets import PickList
 MAX_ORGANIZATIONS = 10
 ORGANIZATION_MAX_LENGTH = 120
 ORGANIZATIONS_HELP = (
-    "Schools or clubs, separated by semicolons. Matching ignores case and extra spaces."
+    "Schools or clubs, separated by semicolons. "  # not translated
+    "Matching ignores case and extra spaces."
 )
 
 
@@ -57,15 +59,16 @@ def organization_keys(values) -> frozenset[str]:
 def validate_organizations(value) -> None:
     """Model validator: a list of at most ``MAX_ORGANIZATIONS`` non-blank short names."""
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise ValidationError("Enter a list of organization names.")
+        raise ValidationError(_("Enter a list of organization names."))
     if len(value) > MAX_ORGANIZATIONS:
-        raise ValidationError(f"At most {MAX_ORGANIZATIONS} organizations.")
+        raise ValidationError(_("At most %(max)s organizations.") % {"max": MAX_ORGANIZATIONS})
     for item in value:
         if not item.strip():
-            raise ValidationError("Organization names cannot be blank.")
+            raise ValidationError(_("Organization names cannot be blank."))
         if len(item) > ORGANIZATION_MAX_LENGTH:
             raise ValidationError(
-                f"{item[:30]!r}... is too long (max {ORGANIZATION_MAX_LENGTH} characters)."
+                _("%(name)s... is too long (max %(max)s characters).")
+                % {"name": repr(item[:30]), "max": ORGANIZATION_MAX_LENGTH}
             )
 
 
@@ -76,7 +79,7 @@ class OrganizationsField(forms.Field):
 
     def __init__(self, **kwargs):
         kwargs.setdefault("required", False)
-        kwargs.setdefault("label", "Organizations / schools")
+        kwargs.setdefault("label", "Organizations / schools")  # not translated
         kwargs.setdefault("help_text", ORGANIZATIONS_HELP)
         super().__init__(**kwargs)
 
@@ -119,14 +122,14 @@ def normalize_regions(values) -> list[str]:
 def validate_regions(value) -> None:
     """Model validator: a list of at most ``MAX_REGIONS`` distinct codes from ``core.regions``."""
     if not isinstance(value, list):
-        raise ValidationError("Regions must be a list.")
+        raise ValidationError(_("Regions must be a list."))
     if len(value) > MAX_REGIONS:
-        raise ValidationError(f"At most {MAX_REGIONS} regions.")
+        raise ValidationError(_("At most %(max)s regions.") % {"max": MAX_REGIONS})
     for code in value:
         if not isinstance(code, str) or code not in REGIONS:
-            raise ValidationError(f"Not an RCJ region: {code!r}.")
+            raise ValidationError(_("Not an RCJ region: %(code)s.") % {"code": repr(code)})
     if len(set(value)) != len(value):
-        raise ValidationError("Each region can be listed once.")
+        raise ValidationError(_("Each region can be listed once."))
 
 
 def home_region(regions) -> str:
@@ -159,19 +162,20 @@ def add_regions_fields(form, instance_regions) -> None:
     choices = [(slug, name) for slug, name in region_choices() if slug]
     form.fields["home_region"] = forms.ChoiceField(
         required=False,
-        label="Home region",
-        choices=[("", "No home region"), *choices],
-        widget=PickList(single=True, rows=6, label="Home region"),
+        label=_("Home region"),
+        choices=[("", _("No home region")), *choices],
+        widget=PickList(single=True, rows=6, label=_("Home region")),
         initial=home_region(instance_regions),
-        help_text="Used for grouping and counting. Staff only.",
+        help_text="Used for grouping and counting. Staff only.",  # not translated
     )
     form.fields["other_regions"] = forms.MultipleChoiceField(
         required=False,
-        label="Other regions",
+        label=_("Other regions"),
         choices=choices,
         initial=list(instance_regions[1:]),
         widget=PickList(rows=6),
-        help_text=(f"Optional. Tick any number; at most {MAX_REGIONS} regions in all."),
+        help_text="Optional. Tick any number; "  # not translated
+        f"at most {MAX_REGIONS} regions in all.",
     )
 
 
@@ -182,7 +186,7 @@ def clean_regions_fields(form) -> list[str]:
     others = list(data.get("other_regions") or [])
     # An invalid home region already has its own error; don't add a second one on top.
     if others and not home and "home_region" not in form.errors:
-        form.add_error("home_region", "Choose a home region first.")
+        form.add_error("home_region", _("Choose a home region first."))
     regions = normalize_regions([home, *others])
     try:
         validate_regions(regions)

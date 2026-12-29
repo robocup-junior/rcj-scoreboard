@@ -14,12 +14,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 from rescue.elements.schema import effect, role_tiles
 from rescue.maps import elements, line_placement
 from rescue.maps import format as map_format
 from rescue.maps import model as map_model
 from rescue.maps.maze_linear import analyse
-from rescue.maps.path_checks import line_path_problems
+from rescue.maps.path_checks import line_path_problems, tile_label
 from rescue.maps.rings import rings_state
 from rescue.maps.tile_library import sets
 from rescue.rules.layout import check as layout_check
@@ -94,12 +97,8 @@ def _rules_todo(layout: dict, graph: dict) -> list[MapProblem]:
 # --- Maze: the map document -----------------------------------------------------------------
 
 
-def _tile_label(x: int, y: int, z: int) -> str:
-    return f"({x + 1}, {y + 1}, floor {z})" if z else f"({x + 1}, {y + 1})"
-
-
 def _tile_name(key: str) -> str:
-    return _tile_label(*elements.parse_tile(key))
+    return tile_label(elements.parse_tile(key))
 
 
 def _walls(doc: dict) -> set[tuple[str, int, int, int]]:
@@ -118,15 +117,36 @@ def _has_wall(doc: dict, walls, x: int, y: int, z: int, side: str) -> bool:
     return ("north" if side == "south" else "west", nx, ny, z) in walls
 
 
+def _on_tile(element_type: dict, tile) -> dict:
+    """The words of a message that starts "<type> on <tile>"."""
+    return {"type": element_type["name"], "tile": tile_label(tile)}
+
+
 def _kind_of(changes: dict, types: dict, holds: dict, spot: tuple) -> str | None:
     """What at ``spot`` a victim may not hang on, as words, or None."""
     for type_id in holds.get(spot, ()):
         t = types.get(type_id) or {}
         if effect(t, "no_entry") or type_id in VICTIM_FORBIDDEN_ON:
-            return f"a {str(t.get('name') or type_id).lower()}"
+            return _("a %(type)s") % {"type": str(t.get("name") or type_id).lower()}
     if spot in changes:
-        return "a tile that changes floor"
+        return _("a tile that changes floor")
     return None
+
+
+def _forbidden(where: dict, own: str | None, beyond: str | None, across: tuple) -> str:
+    """Why the victim ``where`` names may not hang there: what it is on, what it hangs next to."""
+    words = {**where, "own": own, "beyond": beyond, "across": tile_label(across)}
+    if own is None:
+        message = _(
+            "%(type)s on %(tile)s hangs next to %(beyond)s on %(across)s: a victim may not (rule 4.4.6.1)."
+        )
+    elif beyond is None:
+        message = _("%(type)s on %(tile)s is on %(own)s: a victim may not (rule 4.4.6.1).")
+    else:
+        message = _(
+            "%(type)s on %(tile)s is on %(own)s and hangs next to %(beyond)s on %(across)s: a victim may not (rule 4.4.6.1)."
+        )
+    return message % words
 
 
 def _victims(doc: dict, types: dict) -> list[MapProblem]:
@@ -142,22 +162,20 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
             continue
         x, y, z = e["tile"]
         side = e["wall"]
-        name = f"{t['name']} on {_tile_label(x, y, z)}"
+        where = _on_tile(t, e["tile"])
         key = map_model.key(x, y, z)
-        reasons, tiles = [], [key]
-        if (own := _kind_of(changes, types, holds, (x, y, z))) is not None:
-            reasons.append(f"is on {own}")
+        tiles = [key]
+        own = _kind_of(changes, types, holds, (x, y, z))
         dx, dy = _ACROSS[side]
         across = (x + dx, y + dy, z)
         if (beyond := _kind_of(changes, types, holds, across)) is not None:
-            reasons.append(f"hangs next to {beyond} on {_tile_label(*across)}")
             tiles.append(map_model.key(*across))
-        if reasons:
+        if own is not None or beyond is not None:
             found.append(
                 MapProblem(
                     MUST,
                     "victim-forbidden",
-                    f"{name} {' and '.join(reasons)}: a victim may not (rule 4.4.6.1).",
+                    _forbidden(where, own, beyond, across),
                     tile=key,
                     element=e["id"],
                     tiles=tuple(tiles),
@@ -168,7 +186,7 @@ def _victims(doc: dict, types: dict) -> list[MapProblem]:
                 MapProblem(
                     MUST,
                     "victim-no-wall",
-                    f"{name} has no wall to hang on.",
+                    _("%(type)s on %(tile)s has no wall to hang on.") % where,
                     tile=key,
                     element=e["id"],
                     tiles=(key,),
@@ -192,19 +210,28 @@ def _cognitive(doc: dict, types: dict) -> list[MapProblem]:
         rule, key = field["rings"], map_model.tile_key(e["tile"])
         read = rings_state(e["attrs"].get(field["key"]), rule)
         stored = e["attrs"].get(field.get("decides") or "state")
-        where = f"{types[e['type']]['name']} on {_tile_label(*e['tile'])}"
+        words = {
+            **_on_tile(types[e["type"]], e["tile"]),
+            "count": rule["count"],
+            "stored": stored,
+            "read": read,
+        }
         if read is None:
-            message = f"{where} has no full pattern of {rule['count']} rings."
+            message = _("%(type)s on %(tile)s has no full pattern of %(count)s rings.")
         elif stored is not None and stored != read:
-            message = f"{where} says it is {stored}, but its rings make it {read}."
+            message = _(
+                "%(type)s on %(tile)s says it is %(stored)s, but its rings make it %(read)s."
+            )
         elif read == rule["other"] and stored != read:
-            message = (
-                f"{where} has rings that make no state: mark it {read} on purpose, or change them."
+            message = _(
+                "%(type)s on %(tile)s has rings that make no state: mark it %(read)s on purpose, or change them."
             )
         else:
             continue
         found.append(
-            MapProblem(MUST, "cognitive-rings", message, tile=key, element=e["id"], tiles=(key,))
+            MapProblem(
+                MUST, "cognitive-rings", message % words, tile=key, element=e["id"], tiles=(key,)
+            )
         )
     return found
 
@@ -221,8 +248,8 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
                 MapProblem(
                     MUST,
                     "entry-refused",
-                    f"{t['name']} on {_tile_label(*e['tile'])} is not allowed in "
-                    "Rescue Maze Entry.",
+                    _("%(type)s on %(tile)s is not allowed in Rescue Maze Entry.")
+                    % _on_tile(t, e["tile"]),
                     tile=key,
                     element=e["id"],
                     tiles=(key,),
@@ -233,10 +260,10 @@ def _entry(doc: dict, types: dict) -> list[MapProblem]:
 
 def _value_words(value) -> str:
     if isinstance(value, bool):
-        return "yes" if value else "no"
+        return _("yes") if value else _("no")
     if isinstance(value, list):
         return ", ".join(map(str, value))
-    return str(value) if value != "" else "empty"
+    return str(value) if value != "" else _("empty")
 
 
 def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
@@ -247,22 +274,28 @@ def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
     for e in map_model.ordered(doc["elements"]):
         t = types[e["type"]]
         key = map_model.tile_key(e["tile"])
-        where = f"{t['name']} on {_tile_label(*e['tile'])}"
+        where = _on_tile(t, e["tile"])
         spot = e.get("wall") or e.get("corner")
         # one element per edge or corner of a tile, one of each type elsewhere on it
         first = held.setdefault((key, spot or e["type"]), e)
         if first is not e:
-            place = (
-                "tile"
-                if not spot
-                else f"{spot} {t['placement'] if spot in map_format.CORNERS else 'edge'}"
-            )
+            if not spot:
+                message = _(
+                    "%(type)s on %(tile)s shares the tile with %(other)s: move or remove one."
+                )
+            elif spot in map_format.CORNERS:
+                message = _(
+                    "%(type)s on %(tile)s shares a corner with %(other)s: move or remove one."
+                )
+            else:
+                message = _(
+                    "%(type)s on %(tile)s shares an edge with %(other)s: move or remove one."
+                )
             found.append(
                 MapProblem(
                     MUST,
                     "stacked",
-                    f"{where} shares the {place} with {types[first['type']]['name']}: move or "
-                    "remove one.",
+                    message % {**where, "other": types[first["type"]]["name"]},
                     tile=key,
                     element=e["id"],
                     tiles=(key,),
@@ -271,13 +304,16 @@ def _type_updates(doc: dict, types: dict) -> list[MapProblem]:
         if reset := e.get("reset"):
             labels = {f["key"]: f["label"] for f in t["fields"]}
             values = "; ".join(
-                f"{labels.get(k, k)} is now {_value_words(v)}" for k, v in reset.items()
+                _("%(field)s is now %(value)s")
+                % {"field": labels.get(k, k), "value": _value_words(v)}
+                for k, v in reset.items()
             )
             found.append(
                 MapProblem(
                     NOTE,
                     "value-reset",
-                    f"{where}: the element type changed, so {values}.",
+                    _("%(type)s on %(tile)s: the element type changed, so %(values)s.")
+                    % {**where, "values": values},
                     tile=key,
                     element=e["id"],
                     tiles=(key,),
@@ -300,7 +336,12 @@ def _unreachable(doc: dict) -> list[MapProblem]:
         MapProblem(
             MUST,
             "unreachable",
-            f"{_plural(len(lost), 'tile')} can't be reached from the start: {names}.",
+            ngettext(
+                "%(count)s tile can't be reached from the start: %(names)s.",
+                "%(count)s tiles can't be reached from the start: %(names)s.",
+                len(lost),
+            )
+            % {"count": len(lost), "names": names},
             tile=lost[0],
             tiles=tuple(lost),
         )
@@ -317,7 +358,7 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
             MapProblem(
                 MUST,
                 "no-start",
-                "No start tile: linear and floating tiles can't be worked out yet.",
+                _("No start tile: linear and floating tiles can't be worked out yet."),
             )
         ]
     else:
@@ -327,7 +368,8 @@ def check_maze(doc: dict, layout: dict | None, graph: dict | None) -> list[MapPr
                 MapProblem(
                     MUST,
                     "many-starts",
-                    f"{len(starts)} start tiles ({', '.join(_tile_name(k) for k in starts)}): a map has one.",
+                    _("%(count)s start tiles (%(names)s): a map has one.")
+                    % {"count": len(starts), "names": ", ".join(_tile_name(k) for k in starts)},
                     tile=starts[1],
                     tiles=tuple(starts),
                 )
@@ -347,7 +389,9 @@ def _geometry(doc: dict) -> list[MapProblem]:
     starts = [(t["x"], t["y"], t["z"]) for t in line_placement.start_tiles(doc)]
     found = []
     if doc["start"] is None:
-        found.append(MapProblem(TODO, "no-start", "No start tile: the path can't be followed yet."))
+        found.append(
+            MapProblem(TODO, "no-start", _("No start tile: the path can't be followed yet."))
+        )
     elif not starts:  # a locked map, or one not saved since: the builder drops a start set by hand
         spot = tuple(doc["start"][k] for k in "xyz")
         key = map_model.key(*spot)
@@ -355,7 +399,8 @@ def _geometry(doc: dict) -> list[MapProblem]:
             MapProblem(
                 NOTE,
                 "start-by-hand",
-                f"No start tile on the map: the start was set by hand on {_tile_label(*spot)}.",
+                _("No start tile on the map: the start was set by hand on %(tile)s.")
+                % {"tile": tile_label(spot)},
                 tile=key,
                 tiles=(key,),
             )
@@ -366,7 +411,8 @@ def _geometry(doc: dict) -> list[MapProblem]:
             MapProblem(
                 MUST,
                 "many-starts",
-                f"{len(starts)} start tiles ({', '.join(_tile_name(k) for k in keys)}): a map has one.",
+                _("%(count)s start tiles (%(names)s): a map has one.")
+                % {"count": len(keys), "names": ", ".join(_tile_name(k) for k in keys)},
                 tile=keys[1],
                 tiles=keys,
             )

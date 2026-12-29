@@ -1,4 +1,126 @@
 /*
+ * "New type" on the public builder: the visitor makes an element type of their own (a name, where it
+ * goes, a colour, the effects the algorithms read, hand fields to fill in on each one). It is not
+ * linked to any rules, goes into the map's `types` (so into the export and the draft) and never to the
+ * server. The form is rendered by templates/rescue/public/_new_type.html.
+ *
+ * Browser: window.RCJEditor.newType.
+ */
+(function (root) {
+  "use strict";
+
+  const E = (root.RCJEditor = root.RCJEditor || {});
+  const P = E.place;
+  const GROUP = "My types"; // not translated: it is written into the map file
+
+  // `text` as an id nobody in `taken` has: "my cone" -> "my-cone", "my-cone-2", ...
+  function slug(text, taken) {
+    const base = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "type";
+    let id = base;
+    for (let n = 2; taken.has(id); n += 1) id = base + "-" + n;
+    return id;
+  }
+
+  function mount(ed, page) {
+    const box = page.querySelector("[data-new-type]");
+    const name = box.querySelector("[data-nt-name]");
+    const colour = box.querySelector("[data-nt-colour]");
+    const holder = box.querySelector("[data-nt-fields]");
+    const error = box.querySelector("[data-nt-error]");
+    const placements = Array.from(box.querySelectorAll("[data-nt-placement] button"));
+    const roles = Array.from(box.querySelectorAll("[data-nt-role] button"));
+    const effectBoxes = Array.from(box.querySelectorAll("[data-nt-effect]"));
+    let placement = "icon";
+    let role = "";
+    let fields = [];
+
+    function fail(text) {
+      error.textContent = text;
+      error.hidden = false;
+      return false;
+    }
+
+    // A role or effect with data-placements (rescue/elements/schema.py: the scope registries, drawn from
+    // the server) is on only for those placements; off, its reason shows beside it.
+    const allowed = (o) => !o.dataset.placements || o.dataset.placements.split(" ").includes(placement);
+
+    function showRole() {
+      if (roles.some((o) => o.dataset.value === role && !allowed(o))) role = "";
+      roles.forEach((o) => {
+        o.classList.toggle("active", o.dataset.value === role);
+        o.setAttribute("aria-pressed", String(o.dataset.value === role));
+        o.disabled = !!o.dataset.value && !allowed(o);
+      });
+      effectBoxes.forEach((c) => {
+        c.disabled = !allowed(c);
+        if (c.disabled) c.checked = false;
+        const reason = c.closest("div").querySelector("[data-nt-reason]");
+        if (reason) reason.hidden = !c.disabled;
+      });
+    }
+    roles.forEach((b) => b.addEventListener("click", () => { role = b.dataset.value; showRole(); }));
+
+    placements.forEach((b) => b.addEventListener("click", () => {
+      placement = b.dataset.value;
+      showRole();
+      placements.forEach((o) => {
+        o.classList.toggle("active", o === b);
+        o.setAttribute("aria-pressed", String(o === b));
+      });
+    }));
+
+    const fieldList = root.RCJRescueFields.mount({
+      holder,
+      addButton: box.querySelector("[data-nt-add-field]"),
+      fields,
+      rowAttr: "data-nt-field",
+      idPrefix: "nt-show-",
+      inputClass: "form-control form-control-sm",
+      removeClass: "btn btn-sm",
+      showKey: "show",
+      optionsAsArray: false,
+    });
+
+    box.querySelector("[data-nt-create]").addEventListener("click", () => {
+      error.hidden = true;
+      const title = name.value.trim();
+      if (!title) return fail(gettext("Give the type a name."));
+      if (ed.doc.types.some((t) => t.name.toLowerCase() === title.toLowerCase())) return fail(interpolate(gettext("This map already has a type called %(name)s."), { name: title }, true));
+      const keys = new Set();
+      const hand = [];
+      for (const f of fields) {
+        const label = f.label.trim();
+        if (!label) return fail(gettext("Give every field a name."));
+        const field = { key: slug(label, keys), label, kind: f.kind, show_on_map: f.show };
+        keys.add(field.key);
+        if (f.kind === "choice") {
+          field.options = f.options.split("\n").map((s) => s.trim()).filter(Boolean);
+          if (!field.options.length) return fail(interpolate(gettext("The field %(name)s needs at least one option, one per line."), { name: label }, true));
+        }
+        hand.push(field);
+      }
+      const taken = new Set(ed.doc.types.map((t) => t.id));
+      (ed.env.library || []).forEach((g) => g.types.forEach((t) => taken.add(t.id)));
+      const effects = {};
+      box.querySelectorAll("[data-nt-effect]").forEach((c) => { effects[c.dataset.ntEffect] = c.checked; });
+      const type = {
+        id: slug(title, taken), name: title, group: GROUP, league: ed.doc.league, icon: null, placement, role,
+        colour: colour.value, link: null, effects, fields: hand, source: "", hash: "",
+      };
+      ed.edit("new type", (d) => { P.addType(d, type); });
+      ed.arm(type.id);
+      name.value = "";
+      fieldList.reset();
+      box.open = false;
+      ed.say(interpolate(gettext("%(type)s is on this map's list now. Pick a tile, wall or corner to place it."), { type: title }, true));
+    });
+    showRole();
+  }
+
+  E.newType = { mount };
+})(this);
+
+/*
  * The public builder's own buttons (`environment.public`, /service/): the map lives in the browser,
  * nothing is saved on the server.
  *
@@ -51,7 +173,7 @@
       download(new Blob([JSON.stringify(d, null, 2) + "\n"], { type: "application/json" }), fileName(d.name) + ".json");
       ed.markSaved();
       ed.draftWrite();
-      ed.say("The map is exported. Import it here, or on a tournament's Maps page, to open it again.");
+      ed.say(gettext("The map is exported. Import it here, or on a tournament's Maps page, to open it again."));
     });
 
     // --- import -------------------------------------------------------------------------------------
@@ -62,7 +184,7 @@
       file.value = "";
       if (!picked) return;
       if (picked.size > MAX_BYTES) {
-        ed.say("This file is too large to be a map.", true);
+        ed.say(gettext("This file is too large to be a map."), true);
         return;
       }
       const body = new FormData();
@@ -73,25 +195,27 @@
         const res = await fetch(env.checkUrl, { method: "POST", body, credentials: "same-origin" });
         answer = await res.json();
       } catch (e) {
-        ed.say("The file could not be checked. Are you online?", true);
+        ed.say(gettext("The file could not be checked. Are you online?"), true);
         return;
       }
       if (!answer.ok) {
-        ed.say("This file can't be opened: " + answer.error, true);
+        ed.say(interpolate(gettext("This file can't be opened: %(reason)s"), { reason: answer.error }, true), true);
         return;
       }
       if (answer.document.league !== ed.doc.league) {
-        ed.say("This is a " + answer.document.league + " map. Open the " + answer.document.league + " builder for it.", true);
+        ed.say(answer.document.league === "line"
+          ? gettext("This is a line map. Open the line builder for it.")
+          : gettext("This is a maze map. Open the maze builder for it."), true);
         return;
       }
       const open = () => {
         ed.replace(answer.document, "import");
         ed.markSaved();
         ed.draftWrite();
-        ed.say("Opened " + (answer.document.name || picked.name) + ".");
+        ed.say(interpolate(gettext("Opened %(name)s."), { name: answer.document.name || picked.name }, true));
       };
       if (ed.dirty()) {
-        root.rcjConfirm("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo.", open, "Open the file", { danger: true });
+        root.rcjConfirm(gettext("The map on screen has changes you have not exported. Opening this file replaces it. You can undo that with Undo."), open, gettext("Open the file"), { danger: true });
       } else {
         open();
       }
@@ -103,10 +227,10 @@
         ed.draftDrop();
         ed.replace(D.clone(hooks.blank), "new map");
         ed.markSaved();
-        ed.say("A new map.");
+        ed.say(gettext("A new map."));
       };
       if (ed.dirty() || D.stable(ed.doc) !== D.stable(hooks.blank)) {
-        root.rcjConfirm("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost.", fresh, "Start a new map", { danger: true });
+        root.rcjConfirm(gettext("Start a new map? The map on screen is kept only in this browser; what you have not exported is lost."), fresh, gettext("Start a new map"), { danger: true });
       } else {
         fresh();
       }
@@ -126,7 +250,7 @@
         }
         download(await res.blob(), name);
       } catch (e) {
-        ed.say("That could not be made. Are you online?", true);
+        ed.say(gettext("That could not be made. Are you online?"), true);
       }
     }
     button("[data-public-png]").addEventListener("click", () => {

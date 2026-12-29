@@ -13,9 +13,8 @@ from django.utils import timezone
 
 from core.models import StageEntry, StageRound
 from core.numbering import natural_name_key
-from soccer.fixtures.common import actor_context, lock_stage
+from soccer.fixtures.common import FixtureGenerationError, actor_context, lock_stage
 from soccer.fixtures.edits import commit_review, review
-from soccer.fixtures.errors import FixtureGenerationError
 from soccer.fixtures.proposal import (
     FixtureProposal,
     PlannedRow,

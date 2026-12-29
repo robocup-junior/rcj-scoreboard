@@ -1,6 +1,6 @@
 {% extends "tournament/_base_tournament.html" %}
 {% load ui %}
-{# What the caterer needs (core.views.onsite.OnsiteCateringView): counts and notes of the accepted volunteers, never their names. Needs tabs, and counts, notes, stated and total while the tournament asks for dietary requirements. #}
+{# What the caterer needs (core.views.onsite.OnsiteCateringView): counts of the accepted volunteers, never their names. Needs tabs, and counts, own, stated and total while the tournament asks for dietary requirements. #}
 
 {% block tournament_content %}
 <h2 class="h4 mb-3">On site</h2>
@@ -25,9 +25,18 @@
   <p class="small text-muted mb-0">Nobody picked one.</p>
   {% endif %}
 {% endcard %}
-{% if notes %}
-{% card title="Other requirements" count=notes|length %}
-  <ul class="mb-0">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+{% if own %}
+{% card title="Own entries" subtitle="Typed by volunteers. The same words count together, in any case." %}
+  <div class="table-wrap">
+    <table class="table table-sm align-middle stack mb-0">
+      <thead><tr><th scope="col">Entry</th><th scope="col" class="text-end">People</th></tr></thead>
+      <tbody>
+        {% for entry, count in own %}
+        <tr><td class="stack-title">{{ entry }}</td><td class="text-end" data-label="People">{{ count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 {% endcard %}
 {% endif %}
 {% endif %}

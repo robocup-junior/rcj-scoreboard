@@ -10,7 +10,8 @@ from django.db import transaction
 from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 
-from core.mail.volunteer_texts import Purpose, address, compose, send_now
+from core.mail.language import reader_language
+from core.mail.volunteer_texts import Purpose, compose, send_now
 from core.people.approval_models import ApplicationDecision
 
 logger = logging.getLogger(__name__)
@@ -92,9 +93,10 @@ def send_rejection_notice(decision, subject: str, body: str, by) -> bool:
             compose(
                 person.tournament,
                 Purpose.REJECTED,
-                to=address(person),
+                reader=person,
                 subject=subject,
                 html=body,
+                language=reader_language(person.tournament, person),
                 applicant=person,
             )
         )

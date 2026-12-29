@@ -6,8 +6,11 @@ from itertools import groupby
 
 from django.db.models import Case, Prefetch, Value, When
 from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 from django.views.generic import TemplateView
 
+from core.i18n import choice
 from core.mixins import PublicOrMemberMixin
 from core.models import League, tournament_tz
 from core.numbering import natural_name_key
@@ -107,6 +110,8 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
     capability_sport = Sport.SOCCER
 
     def get_context_data(self, **kwargs):
+        if Cap.LEAGUE_CONFIGURE in self.staff.caps(sport=Sport.SOCCER):
+            choice.keep_english(self.request)  # the schedule settings are not translated yet
         tournament = self.tournament
         tz = tournament_tz(tournament)
         # The Soccer schedule: only soccer leagues are offered; another ?league= is ignored.
@@ -134,7 +139,7 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             self.staff,
             leagues,
         )
-        loaded = (
+        loaded = list(
             matches.select_related("home_team", "away_team", "field", "stage__league")
             # Names only: the referee's notes, availability and conflicts stay private.
             .prefetch_related(
@@ -172,18 +177,19 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
         active = {}  # field -> (label, text, raw GET value), for the chips
         if "league" in filters:
             active["league"] = (
-                "League",
+                _("League"),
                 [(a, a) for a in filters["league"]],
                 ",".join(filters["league"]),
             )
         if "field" in filters:
             active["field"] = (
-                "Field",
+                _("Field"),
                 [(str(f.pk), f.name) for f in fields if f.pk in filters["field"]],
                 ",".join(str(pk) for pk in filters["field"]),
             )
         if "date" in filters:
-            active["date"] = ("Day", date_format(filters["date"], "D j M"), str(filters["date"]))
+            day = date_format(filters["date"], pgettext("date format", "D j M"))
+            active["date"] = (_("Day"), day, str(filters["date"]))
         return super().get_context_data(
             day_groups=group_by_day(rows, tz),
             fields=fields,
@@ -193,8 +199,6 @@ class ScheduleView(PublicOrMemberMixin, TemplateView):
             filters=filters,
             state=state,
             chips=filter_chips(spec, active, carry=state.carry),
-            count_label=count_label(
-                len(rows), total, "match", filtered=bool(filters), plural="matches"
-            ),
+            count_label=count_label(len(rows), total, "match", filtered=bool(filters)),
             **kwargs,
         )

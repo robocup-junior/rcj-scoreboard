@@ -3,15 +3,17 @@
 import copy
 import datetime
 import json
+from contextlib import suppress
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext_lazy
 
 from core.concurrency import ModelForm, Stale, TokenFormMixin
+from core.csv_io import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.forms.datetime import localize_datetime_fields
 from core.models import Field, Stage, Team
 from core.numbering import order_choices_naturally
-from core.teams.csv_import import JSON_NUL_ERROR, ParsedImport, contains_nul, decode_upload
 from core.web.widgets import PickList
 from rescue.constants import (
     RESCUE_LEAGUE_TYPE_CHOICES,
@@ -22,7 +24,6 @@ from rescue.elements import embed
 from rescue.elements.schema import role_tiles
 from rescue.judge.models import RunSignature
 from rescue.maps import format as map_format
-from rescue.maps import line_route
 from rescue.maps import model as map_model
 from rescue.maps.format import MapFormatError
 from rescue.models import (
@@ -37,6 +38,7 @@ from rescue.models import (
 )
 from rescue.run_writes import (
     CLEARING_STATUSES,
+    change_team,
     clear_no_show,
     is_submitted,
     plan_status,
@@ -187,6 +189,14 @@ class _MapEditorForm(ModelForm):
 
     token_extra_fields = ("definition", "course_check", "is_finished")
 
+    def token_values(self, obj):
+        values = super().token_values(obj)
+        with suppress(MapFormatError):  # a stored definition that is no map is compared whole
+            values["definition"] = embed.without_untouched_types(
+                map_format.read(values["definition"]), obj.stage
+            )
+        return values
+
     def _document(self, cleaned) -> dict:
         """What the builder posted as a map document; a post with none keeps the stored map."""
         return cleaned["definition_json"] or map_model.load(self.instance)
@@ -198,7 +208,9 @@ class _MapEditorForm(ModelForm):
         choices=RESCUE_LEAGUE_TYPE_CHOICES,
         initial=RESCUE_LEAGUE_TYPE_STANDARD,
         widget=PickList(
-            single=True, label="League type", option_attrs={"data-map-league-type": "true"}
+            single=True,
+            label=gettext_lazy("League type"),
+            option_attrs={"data-map-league-type": "true"},
         ),
     )
 
@@ -230,6 +242,26 @@ class _MapEditorForm(ModelForm):
         self.instance.definition = self.cleaned_data.get("definition_json", {})
         return super().save(commit=commit)
 
+    def _clean_document(self, cleaned, league: str, required: tuple[str, ...], **extra):
+        if "definition_json" not in cleaned or any(f not in cleaned for f in required):
+            return None
+        try:
+            document = map_format.read(
+                {
+                    **self._document(cleaned),
+                    "league": league,
+                    "name": cleaned["name"],
+                    "finished": False,
+                    **extra,
+                }
+            )
+            document = embed.up_to_date(document, self.instance.stage)
+            document = map_model.for_stage(document, self.instance.stage)
+        except MapFormatError as exc:
+            self.add_error("definition_json", str(exc))
+            return None
+        return document
+
 
 class RescueMapEditorForm(_MapEditorForm):
     """Save the Line builder's map document. The form's own fields (name, live and dead
@@ -253,32 +285,18 @@ class RescueMapEditorForm(_MapEditorForm):
 
     def clean(self):
         cleaned = super().clean()
-        if (
-            "definition_json" not in cleaned
-            or "name" not in cleaned
-            or "live_victims" not in cleaned
-            or "dead_victims" not in cleaned
-        ):
-            return cleaned
-        try:
-            document = map_format.read(
-                {
-                    **self._document(cleaned),
-                    "league": "line",
-                    "name": cleaned["name"],
-                    "finished": False,
-                    "victims": {"live": cleaned["live_victims"], "dead": cleaned["dead_victims"]},
-                }
-            )
-            document = embed.up_to_date(document, self.instance.stage)
-            document = map_model.for_stage(document, self.instance.stage)
-            document["path"] = line_route.path_summary(document["route"]["passages"])
-            document = map_format.read(document)
-        except MapFormatError as exc:
-            self.add_error("definition_json", str(exc))
-            return cleaned
-        cleaned["definition_json"] = document
-        self._take_size(document)
+        document = self._clean_document(
+            cleaned,
+            "line",
+            ("name", "live_victims", "dead_victims"),
+            victims={
+                "live": cleaned.get("live_victims"),
+                "dead": cleaned.get("dead_victims"),
+            },
+        )
+        if document is not None:
+            cleaned["definition_json"] = document
+            self._take_size(document)
         return cleaned
 
 
@@ -342,21 +360,8 @@ class RescueMazeMapEditorForm(_MapEditorForm):
 
     def clean(self):
         cleaned = super().clean()
-        if "definition_json" not in cleaned or "name" not in cleaned:
-            return cleaned
-        try:
-            document = map_format.read(
-                {
-                    **self._document(cleaned),
-                    "league": "maze",
-                    "name": cleaned["name"],
-                    "finished": False,
-                }
-            )
-            document = embed.up_to_date(document, self.instance.stage)
-            document = map_model.for_stage(document, self.instance.stage)
-        except MapFormatError as exc:
-            self.add_error("definition_json", str(exc))
+        document = self._clean_document(cleaned, "maze", ("name",))
+        if document is None:
             return cleaned
         if not role_tiles(document, "start"):
             raise forms.ValidationError("Set a starting tile before saving.")
@@ -466,6 +471,8 @@ class RescueRunForm(TokenFormMixin, forms.ModelForm):
             set_no_show(self.instance, save=False)  # ``clean`` has already zeroed the score
         else:
             clear_no_show(self.instance)
+        if self.instance.pk and "team" in self.changed_data and not is_submitted(self.instance):
+            change_team(self.instance)
         # The captain signed for the score that stood then; a new one needs their answer again.
         if (
             self.instance.pk

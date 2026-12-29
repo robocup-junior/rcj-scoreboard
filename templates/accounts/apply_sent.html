@@ -1,0 +1,25 @@
+{% extends "accounts/_auth_page.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Check your email" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "Check your email" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "Check your email" %}{% endblock %}
+{% block auth_sub %}{% translate "Your application is not sent yet." %}{% endblock %}
+
+{% block auth_body %}
+<p class="mb-0" style="color:var(--ink-2)">
+  {% blocktranslate trimmed %}
+    We send a link to the address you gave. Open it to send your application to the organizers.
+    If you open it within 1 hour in this browser, it also signs you in. Otherwise you sign in first.
+  {% endblocktranslate %}
+  {% blocktranslate trimmed context "consent" %}
+    The link works for {{ days }} days; after that we delete what you filled in.
+  {% endblocktranslate %}
+</p>
+<p class="mb-0 mt-2" style="color:var(--ink-2)">
+  {% blocktranslate trimmed %}
+    Each hour we can send only a limited number of links to addresses that have no account yet.
+    If you do not receive one, try again later.
+  {% endblocktranslate %}
+</p>
+{% endblock %}
