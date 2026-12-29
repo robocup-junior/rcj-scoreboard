@@ -123,11 +123,12 @@
 
   // "18 linear · 9 floating · 1 black · 2 unreachable", or why there is nothing to count yet.
   function summary(a) {
-    if (!a.hasStart) return "No start tile: linear and floating tiles can't be worked out yet.";
+    if (!a.hasStart) return gettext("No start tile: linear and floating tiles can't be worked out yet.");
     const c = a.counts;
-    const parts = [c.linear + " linear", c.floating + " floating", c.black + " black"];
-    if (c.unreachable) parts.push(c.unreachable + " unreachable");
-    return parts.join(" · ");
+    const text = c.unreachable
+      ? gettext("%(linear)s linear · %(floating)s floating · %(black)s black · %(unreachable)s unreachable")
+      : gettext("%(linear)s linear · %(floating)s floating · %(black)s black");
+    return interpolate(text, c, true);
   }
 
   // The walls next to a tile that could make it linear, as lattice places.
@@ -145,21 +146,28 @@
   function why(a, doc, tile) {
     const [x, y, z] = tile;
     const own = at(x, y, z);
-    if (!a.hasStart) return { kind: "nostart", text: "There is no start tile yet, so linear and floating tiles can't be worked out.", walls: [] };
-    if (a.black.has(own)) return { kind: "black", text: "Robots may not enter this tile: it counts as walled on all four sides, so its walls are part of a chain.", walls: [] };
-    if (!a.reachable.has(own)) return { kind: "unreachable", text: "A robot cannot reach this tile from the start: walls close it off.", walls: [] };
-    if (a.linear.has(own)) return { kind: "linear", text: "Linear: a wall next to it is joined, wall to wall, to the outer wall.", walls: [] };
+    if (!a.hasStart) return { kind: "nostart", text: gettext("There is no start tile yet, so linear and floating tiles can't be worked out."), walls: [] };
+    if (a.black.has(own)) return { kind: "black", text: gettext("Robots may not enter this tile: it counts as walled on all four sides, so its walls are part of a chain."), walls: [] };
+    if (!a.reachable.has(own)) return { kind: "unreachable", text: gettext("A robot cannot reach this tile from the start: walls close it off."), walls: [] };
+    if (a.linear.has(own)) return { kind: "linear", text: gettext("Linear: a wall next to it is joined, wall to wall, to the outer wall."), walls: [] };
     const loose = nearWalls(x, y, z).filter((k) => a.cells[k] && a.cells[k].isWall && !a.cells[k].isLinear);
     if (!loose.length) {
-      return { kind: "floating", text: "Floating: no wall touches it or stands next to it, so nothing joins it to the outer wall.", walls: [] };
+      return { kind: "floating", text: gettext("Floating: no wall touches it or stands next to it, so nothing joins it to the outer wall."), walls: [] };
     }
     const found = new Set();
     loose.forEach((k) => chain(a.cells, k, (c) => !c.isLinear).forEach((c) => found.add(c)));
     const walls = Array.from(found).map(edgeOf);
     return {
       kind: "floating",
-      text: "Floating: " + (walls.length === 1 ? "the wall" : "the " + walls.length + " walls") + " next to it " + (walls.length === 1 ? "is" : "make a chain that is") +
-        " not joined to the outer wall. Close the gap, or join it to a wall that is, and the tile turns linear. The chain is marked on the map.",
+      text: interpolate(
+        ngettext(
+          "Floating: the wall next to it is not joined to the outer wall. Close the gap, or join it to a wall that is, and the tile turns linear. The chain is marked on the map.",
+          "Floating: the %(count)s walls next to it make a chain that is not joined to the outer wall. Close the gap, or join it to a wall that is, and the tile turns linear. The chain is marked on the map.",
+          walls.length
+        ),
+        { count: walls.length },
+        true
+      ),
       walls,
     };
   }

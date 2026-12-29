@@ -24,6 +24,7 @@ from core.people.models import Person
 from core.people.registration import mark_registered
 from core.people.registration_models import RegistrationCase
 from core.people.service import give_role
+from core.people.visa_models import VisaLettersBy
 from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
@@ -96,6 +97,30 @@ def _download_from_page(client, page):
     return re.search(r'name="download_id" value="([^"]+)"', html)[1]
 
 
+def test_a_file_is_out_of_date_once_someone_in_it_asks_for_a_letter(intl, tour):
+    tour.visa_letters_by = VisaLettersBy.CVENT
+    tour.save()
+    person = _accepted(tour, registration_support=True)
+    _download_from_page(intl, intl.get(_url(tour)))
+    assert intl.get(_url(tour)).context["downloads"][0]["file_changed"] is False
+    person.visa_letter = True
+    person.save()
+    assert intl.get(_url(tour)).context["downloads"][0]["file_changed"] is True
+
+
+def test_a_file_from_before_the_letters_column_leaves_what_cvent_knows(intl, tour):
+    person = _accepted(tour, registration_support=True, visa_letter=True)
+    old = _download_from_page(intl, intl.get(_url(tour)))
+    session = intl.session
+    del session[f"cvent_downloads:{tour.pk}"][old]["letters"]
+    session.save()
+    new = _download_from_page(intl, intl.get(_url(tour)))
+
+    for download_id in (new, old):
+        intl.post(_url(tour), {"action": "sent", "download_id": download_id})
+        assert RegistrationCase.objects.get(person=person).letter_passed_on
+
+
 def _rows(content):
     return list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
 
@@ -114,7 +139,11 @@ def test_the_file_lists_accepted_volunteers_in_the_slot_managers_columns(intl, t
     # Accepted volunteers who need it and are not registered.
     rows = _rows(_file(intl, tour))
     assert [row[0] for row in rows[1:]] == ["Added", "Asked", "Sent"]
-    assert [row[-1] for row in rows[1:]] == ["Pending", "Pending", "Processing"]
+    assert [row[HEADERS.index("CVENT_Status")] for row in rows[1:]] == [
+        "Pending",
+        "Pending",
+        "Processing",
+    ]
     # Downloading records nothing: no case was made for the one who only asked.
     assert not RegistrationCase.objects.filter(person=asked).exists()
 

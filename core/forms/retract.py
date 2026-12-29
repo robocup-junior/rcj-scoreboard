@@ -1,6 +1,7 @@
 """The forms of retracting and deleting an application (``core.people.retract``)."""
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from core.people.models import ApplicationMarker
 
@@ -20,7 +21,7 @@ def _reason_field(label: str, help_text: str) -> forms.CharField:
 class RetractRequestForm(forms.Form):
     """The volunteer's request: an optional reason for the organizers."""
 
-    reason = _reason_field("Reason (optional)", "The organizers see it with your request.")
+    reason = _reason_field(_("Reason (optional)"), _("The organizers see it with your request."))
 
 
 class ApplicationDeleteForm(forms.Form):

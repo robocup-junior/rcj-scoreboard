@@ -1,0 +1,41 @@
+{% load i18n %}{# The RoboCup tournaments somebody has been to (core.forms.past_tournaments). The search and the Add button need static/js/past_tournaments.js; without it the list and the row below it still work. #}
+{% with id=widget.attrs.id %}
+<div class="past-tournaments" data-past-tournaments data-past-off="{% translate "Off" context "past tournament" %}">
+  <label class="visually-hidden" for="{{ id }}_search">{% translate "Search the tournaments" %}</label>
+  <input type="search" class="form-control" id="{{ id }}_search" data-past-search data-past-js hidden autocomplete="off" placeholder="{% translate "Search, for example 2019 or German Open" %}">
+  <div class="past-list" data-past-list tabindex="0" role="group" aria-label="{% translate "Tournaments, newest first" %}">
+    {% for group in widget.years %}
+      <div data-past-year="{{ group.year }}">
+        <div class="past-year">{{ group.year }}</div>
+        {% for row in group.rows %}
+          <div class="past-row" data-past-row>
+            <span id="{{ id }}_{{ group.year }}_{{ forloop.counter }}" data-past-label>{{ row.label }}</span>
+            <select class="form-select form-select-sm" name="{{ widget.name }}" aria-labelledby="{{ id }}_{{ group.year }}_{{ forloop.counter }}">
+              <option value="">{% translate "Off" context "past tournament" %}</option>
+              {% for value, text in widget.roles %}<option value="{{ value }}|{{ group.year }}|{{ row.name }}"{% if value == row.role %} selected{% endif %}>{{ text }}</option>{% endfor %}
+            </select>
+          </div>
+        {% endfor %}
+      </div>
+    {% endfor %}
+  </div>
+  <p class="form-text" data-past-none role="status" hidden>{% translate "No tournament on the list matches. You can add it below." %}</p>
+  <div class="past-own" data-past-own>
+    <div class="past-own-name">
+      <label class="form-label" for="{{ id }}_name">{% translate "Not on the list? Its name" %}</label>
+      <input type="text" class="form-control" id="{{ id }}_name" name="{{ widget.name }}_name" value="{{ widget.own.name|default:"" }}" maxlength="{{ widget.name_length }}">
+    </div>
+    <div>
+      <label class="form-label" for="{{ id }}_year">{% translate "Year" %}</label>
+      <input type="number" class="form-control" id="{{ id }}_year" name="{{ widget.name }}_year" value="{{ widget.own.year|default:"" }}" min="{{ widget.first_year }}" max="{{ widget.this_year }}">
+    </div>
+    <div>
+      <label class="form-label" for="{{ id }}_role">{% translate "You were" %}</label>
+      <select class="form-select" id="{{ id }}_role" name="{{ widget.name }}_role">
+        {% for value, text in widget.roles %}<option value="{{ value }}"{% if value == widget.own.role %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </div>
+    <button type="button" class="btn btn-outline-secondary" data-past-add data-past-js hidden>{% translate "Add" context "past tournament" %}</button>
+  </div>
+</div>
+{% endwith %}

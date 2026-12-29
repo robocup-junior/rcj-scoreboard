@@ -31,6 +31,7 @@ VOLUNTEER_PURPOSES = {
     Purpose.APPLICATION_RECEIVED,
     Purpose.ACCEPTED,
     Purpose.REJECTED,
+    Purpose.WAITLISTED,
     Purpose.ROLE_ASSIGNED,
     Purpose.APPROVAL_WAITING,
     Purpose.PENDING_APPROVALS,
@@ -39,6 +40,9 @@ VOLUNTEER_PURPOSES = {
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,
     Purpose.ACCOMMODATION_CONFIRMED,
+    Purpose.BED_WAITLISTED,
+    Purpose.BED_DECLINED,
+    Purpose.VISA_LETTER,
 }
 
 
@@ -102,6 +106,6 @@ class TestAcceptanceMail:
 @pytest.mark.django_db
 class TestMailRecord:
     def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
-        row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, reader=UserFactory.build(email=""))
         assert queue(row) is False
         assert not OutboundEmail.objects.filter(tournament=tournament).exists()

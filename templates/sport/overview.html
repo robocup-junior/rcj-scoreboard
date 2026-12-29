@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 {# One page for every sport (core.views.sport); the sport's tools come from core.sports. #}
 
 {% block page_title %}{{ sport.label }} · {% endblock %}
@@ -6,14 +7,14 @@
 
 {% block tournament_content %}
 {% if tools %}
-  <div class="rescue-section-label">Shared by every {{ sport.label }} league</div>
+  <div class="rescue-section-label">{% blocktranslate trimmed with sport=sport.label %}Shared by every {{ sport }} league{% endblocktranslate %}</div>
   {% include "sport/_tools.html" %}
 {% endif %}
 
 <div class="rescue-section-label" style="justify-content:space-between">
-  <span>Leagues <span class="muted">· {{ leagues|length }}</span></span>
+  <span>{% translate "Leagues" %} <span class="muted">· {{ leagues|length }}</span></span>
   {% if "tournament.leagues.manage" in nav_caps %}
-    <a class="btn btn-primary btn-sm" href="{% url 'tournament:league_create' slug=tournament.slug %}?sport={{ sport.key }}">Add league</a>
+    <a class="btn btn-primary btn-sm" translate="no" href="{% url 'tournament:league_create' slug=tournament.slug %}?sport={{ sport.key }}">Add league</a>
   {% endif %}
 </div>
 {% for league in leagues %}
@@ -22,22 +23,22 @@
     <div class="sport-league-body">
       <a class="sport-league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
       <div class="sport-league-stages">
-        <span class="pill mute">Teams {{ league.team_count }}</span>
+        <span class="pill mute">{% translate "Teams" %} {{ league.team_count }}</span>
         {% for stage in league.nav_stages %}
           {% if stage.nav_url %}<a class="pill" href="{{ stage.nav_url }}">{{ stage.name }}</a>{% else %}<span class="pill">{{ stage.name }}</span>{% endif %}
         {% empty %}
-          <span class="muted">No stages yet.</span>
+          <span class="muted">{% translate "No stages yet." %}</span>
         {% endfor %}
       </div>
     </div>
     <span class="row-actions">
-      <a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{% if can_manage_leagues %}Manage{% else %}View{% endif %}</a>
+      <a class="btn btn-sm" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{% if can_manage_leagues %}<span translate="no">Manage</span>{% else %}{% translate "View" %}{% endif %}</a>
       {% if "tournament.leagues.manage" in nav_caps %}
-        <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Delete</a>
+        <a class="btn btn-sm btn-outline-danger" translate="no" href="{% url 'tournament:league_delete' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Delete</a>
       {% endif %}
     </span>
   </div>
 {% empty %}
-  <div class="panel"><div class="panel-empty">No {{ sport.label }} leagues yet.</div></div>
+  <div class="panel"><div class="panel-empty">{% blocktranslate trimmed with sport=sport.label %}No {{ sport }} leagues yet.{% endblocktranslate %}</div></div>
 {% endfor %}
 {% endblock %}

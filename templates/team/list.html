@@ -1,17 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras team_tags %}
+{% load i18n form_extras team_tags %}
 
 {% block tournament_actions %}
   {% if "league.configure" in caps %}
-    <a class="btn btn-outline-secondary btn-sm me-2"
+    <a class="btn btn-outline-secondary btn-sm me-2" translate="no"
        href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Import CSV</a>
-    <a class="btn btn-primary btn-sm"
+    <a class="btn btn-primary btn-sm" translate="no"
        href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">New team</a>
   {% endif %}
 {% endblock %}
 
 {% block tournament_content %}
-<h2 class="h4 mb-3">Teams — {{ league.name }} <span class="small text-muted">{{ league.abbrev }}</span></h2>
+<h2 class="h4 mb-3">{% translate "Teams" %} — {{ league.name }} <span class="small text-muted">{{ league.abbrev }}</span></h2>
 
 {% if teams %}
   {% if can_view_as or "league.configure" in caps %}
@@ -21,11 +21,13 @@
   {% endif %}
 {% else %}
   <p class="text-muted">
-    No teams yet.
+    {% translate "No teams yet." %}
     {% if "league.configure" in caps %}
-      <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Add one manually</a>
-      or
-      <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">import a CSV</a>.
+      <span translate="no">
+        <a href="{% url 'tournament:team_create' slug=tournament.slug abbrev=league.abbrev %}?next={{ request.get_full_path|urlencode }}">Add one manually</a>
+        or
+        <a href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">import a CSV</a>.
+      </span>
     {% endif %}
   </p>
 {% endif %}

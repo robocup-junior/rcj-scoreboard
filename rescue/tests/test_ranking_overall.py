@@ -10,6 +10,7 @@ from core.tests.factories import LeagueFactory, StageFactory, TeamFactory, Tourn
 from documents.graphs import overall
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.scoring_helpers import _scored_document, fit_graph
+from rescue import ranking_stages
 from rescue.league_provisioning import provision_rescue_league
 from rescue.models import RescueRankingConfig, RescueRun
 from rescue.ranking_overall import compute_overall
@@ -97,17 +98,26 @@ def test_a_weighted_challenge_without_a_score_is_incomplete(world):
 def test_the_overall_page_summarizes_each_part_with_its_weight_and_status(
     client, world, monkeypatch
 ):
-    tournament, league, main, challenge, _a, _b = world
+    tournament, league, main, challenge, a, _b = world
+    _run(main, a, 100)
     _scored_document(league, "TDP", {})
     _weigh(league, {f"stage:{main.pk}": 100, f"stage:{challenge.pk}": 0, "documents": 0})
     client.force_login(_staff(tournament, "rescue.committee"))
     calls = []
-    real = overall.evaluate
-    monkeypatch.setattr(
-        overall, "evaluate", lambda *args, **kw: calls.append(1) or real(*args, **kw)
-    )
+
+    def count(module, name):
+        real = getattr(module, name)
+        monkeypatch.setattr(
+            module, name, lambda *args, **kw: calls.append(name) or real(*args, **kw)
+        )
+
+    count(overall, "evaluate")
+    count(overall, "parts_of")
+    count(ranking_stages, "compute_ranking")
     graph = client.get(_url(tournament)).context["cards"][0]["summary"]
-    assert len(calls) == 1, "the overall page works the graph out once per league"
+    assert sorted(calls) == ["compute_ranking", "evaluate", "parts_of"], (
+        "the overall page works the graph and each run stage out once per league"
+    )
     assert graph["summary"].startswith("Main competition 100%")
     assert [(r["label"], r["status"], r["weight"]) for r in graph["rows"]] == [
         ("Main competition", "counts", "100%"),

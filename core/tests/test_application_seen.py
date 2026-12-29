@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink, RoleAssignment
+from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApprovalMode, Side
 from core.people.models import Person, PersonAvailability
 from core.people.qualifications import YES, PersonQualification, Qualification
@@ -37,7 +38,7 @@ def _join_link(tournament, person):
 
 
 def _details(tournament, person):
-    person.languages = "English, German"
+    person.languages = "de, en"
     person.save(update_fields=["languages"])
 
 
@@ -60,6 +61,10 @@ def _review_offers(tournament, person):
     ReviewOffer.objects.create(person=person, document=document, count=2)
 
 
+def _bed(tournament, person):
+    AccommodationRequest.objects.create(person=person, nights=["2027-04-08"])
+
+
 #: What a held re-send rewrites besides the wishes, the note and the referee answers
 #: (``core.people.applications.record_application``), one part at a time.
 RESENT = {
@@ -69,6 +74,7 @@ RESENT = {
     "days": _days,
     "qualifications": _qualifications,
     "review offers": _review_offers,
+    "bed": _bed,
 }
 
 

@@ -1,4 +1,4 @@
-"""The Roles page and its forms, and the past tournaments: adding, editing and deleting them."""
+"""The Roles page and its forms: adding, editing and deleting roles."""
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -6,18 +6,17 @@ from django.db import transaction
 from django.shortcuts import redirect
 from django.utils.functional import cached_property
 from django.views.generic import TemplateView
-from django.views.generic.edit import CreateView, FormView, UpdateView
+from django.views.generic.edit import FormView, UpdateView
 
 from core.forms.role_requirements import RequirementFormSet
 from core.forms.volunteer import (
     RoleDescriptionForm,
     RoleRulesForm,
-    VolunteerEventForm,
     VolunteerRoleCreateForm,
     VolunteerRoleForm,
 )
 from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
-from core.models import Person, Role, VolunteerEvent
+from core.models import Person, Role
 from core.people.applications import rename_role_wishes
 from core.people.role_edit import (
     editable_role_ids,
@@ -176,8 +175,8 @@ class RolePermissionsView(RolesPageGate, RolesTabsMixin, TemplateView):
 
 
 class RolesView(RolesPageGate, RolesTabsMixin, TemplateView):
-    """The Roles tab: the roles every form, import and the Everyone page resolve against. Past
-    tournaments are on Volunteer applications, Settings."""
+    """The Roles tab: the roles every form, import and the Everyone page resolve
+    against."""
 
     template_name = "people/setup.html"
     active_tab = "roles"
@@ -327,28 +326,3 @@ class RoleDeleteView(RoleEditGate, _SetupDeleteMixin, ConfirmDeleteView):
 
     def get_confirm_warning(self):
         return f"This also deletes {self.object.assignments.count()} assignment(s) of this role."
-
-
-class _PastEventMixin:
-    """Past tournaments live on the Settings tab of Volunteer applications."""
-
-    noun = "past tournament"
-    list_url_name = "tournament:applications_settings"
-
-
-class PastEventCreateView(_PastEventMixin, _SetupFormMixin, CreateView):
-    form_class = VolunteerEventForm
-    model = VolunteerEvent
-    submit_label = "Create"
-
-
-class PastEventUpdateView(_PastEventMixin, _SetupFormMixin, UpdateView):
-    form_class = VolunteerEventForm
-    model = VolunteerEvent
-
-
-class PastEventDeleteView(_PastEventMixin, _SetupDeleteMixin, ConfirmDeleteView):
-    model = VolunteerEvent
-
-    def get_confirm_warning(self):
-        return f"{self.object.volunteers.count()} volunteer(s) have this past tournament ticked."

@@ -104,15 +104,26 @@ SOCCER_LEAGUES = (
         ),
         also_called=("1vs1 Lightweight", "1vs1 Infrared"),
     ),
-    # SuperTeam (CONCEPT3-4 a, MISC-1 a): a soccer league like the others, except that a bye is a
-    # 3:0 win (still the win points). The code is a placeholder, like the others.
+    # SuperTeam (CONCEPT3-4 a, MISC-1 a): soccer leagues like the others, except that a bye is a
+    # 3:0 win (still the win points). Vision and Infrared run side by side, each with its own teams
+    # and table. The Vision row keeps the key of the former single SuperTeam row, which existing
+    # leagues store. The codes are placeholders, like the others.
     CatalogLeague(
         key="soccer_superteam",
-        name="Soccer SuperTeam",
-        abbrev="SST",
+        name="Soccer SuperTeam Vision",
+        abbrev="SSTV",
         league_type="soccer",
         bye_home_goals=3,
-        also_called=("SuperTeam",),
+        aliases=("Soccer SuperTeam",),
+        also_called=("SuperTeam Vision",),
+    ),
+    CatalogLeague(
+        key="soccer_superteam_infrared",
+        name="Soccer SuperTeam Infrared",
+        abbrev="SSTIR",
+        league_type="soccer",
+        bye_home_goals=3,
+        also_called=("SuperTeam Infrared",),
     ),
 )
 

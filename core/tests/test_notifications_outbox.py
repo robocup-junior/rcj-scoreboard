@@ -295,6 +295,61 @@ def test_failed_stale_and_unconfigured_rows_are_retried_marked_or_ended(tourney,
     assert delivery.status == "queued" and delivery.attempts == 0 and not mail.outbox
 
 
+def test_a_pass_opens_one_smtp_connection_and_only_to_deliver(tourney, monkeypatch, settings):
+    log, refused, down = [], {"b@example.test"}, False
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs):
+            log.append("open")
+            if down:
+                raise ConnectionRefusedError
+
+        def sendmail(self, sender, to, message):
+            if to[0] in refused:
+                raise smtplib.SMTPRecipientsRefused({to[0]: (550, b"no such user")})
+            log.append(to[0])
+
+        def quit(self):
+            log.append("close")
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+
+    assert outbox.drain().sent == 0 and log == [], "an empty queue"
+    queue(tourney)
+    with override_settings(MAIL_TEST_MODE=True):
+        assert outbox.drain().sent == 1 and log == [], "test mode"
+    reset()
+
+    rows = [queue(tourney, email=f"{name}@example.test") for name in "abcd"]
+    result = outbox.drain()
+    assert (result.sent, result.retried) == (3, 1)
+    # A refused recipient costs one reconnect, and the rest share the new connection.
+    assert log == [
+        "open",
+        "a@example.test",
+        "close",
+        "open",
+        "c@example.test",
+        "d@example.test",
+        "close",
+    ]
+    log.clear()
+    refused.clear()
+    rows[1].refresh_from_db()
+    assert outbox.drain(rows[1].send_after).sent == 1, "the retry goes out"
+    assert log == ["open", "b@example.test", "close"]
+    reset()
+
+    log.clear()
+    down = True
+    for name in "ab":
+        queue(tourney, email=f"{name}@example.test")
+    assert outbox.drain().retried == 2, "with the server down every row waits for its retry"
+    # One try per row, which may block for EMAIL_TIMEOUT: passes.manual_batch() counts on it.
+    assert log == ["open"] * 2
+
+
 def test_the_command_and_the_pass_record_the_heartbeat_and_survive_a_broken_planner(tourney):
     queue(tourney)
     call_command("send_due_notifications", "--dry-run")

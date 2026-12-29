@@ -1,4 +1,8 @@
-// Fixture preview (#375): tap a team, then tap another, to swap them between pairings.
+// Fixture preview (#375): tap a team, then tap another (or drag one onto the other), to
+// swap them between pairings. A row's ⇄ button turns its pair around.
+// A seat is submitted once per name. In a round robin a seat sits on every row its team plays,
+// so a swap sets all selects of both seats: the page then shows what Generate saves. Turning
+// one pair alone cannot be submitted there, so those rows get no ⇄ button.
 // The seat <select>s stay the source of truth (they are what the forms submit), so the
 // page works without this script; here each select is hidden behind a button. Changing the
 // bench or bring-in lists changes the structure, so those re-render the preview from the
@@ -11,6 +15,8 @@
   var status = document.getElementById("fixture-preview-status");
   var update = document.getElementById("update-preview");
   var selected = null;
+  var dragged = null;
+  var chips = [];
 
   function announce(text) {
     if (status) status.textContent = text;
@@ -22,7 +28,9 @@
   }
 
   function refresh(chip) {
-    chip.textContent = label(chip._select);
+    var select = chip._select;
+    chip.textContent = label(select);
+    chip.setAttribute("aria-label", select.getAttribute("aria-label") + ": " + label(select));
   }
 
   function clear() {
@@ -46,16 +54,85 @@
       announce(label(chip._select) + " selected. Choose the team to swap with.");
       return;
     }
-    var a = selected._select;
-    var b = chip._select;
+    swap(selected, chip);
+  }
+
+  function seat(name, value) {
+    chips.forEach(function (chip) {
+      if (chip._select.name !== name) return;
+      chip._select.value = value;
+      refresh(chip);
+    });
+  }
+
+  function swap(chipA, chipB) {
+    var a = chipA._select;
+    var b = chipB._select;
+    if (a.name === b.name) {
+      clear();
+      announce("That is the same team. Selection cleared.");
+      return;
+    }
     var first = a.value;
-    a.value = b.value;
-    b.value = first;
+    seat(a.name, b.value);
+    seat(b.name, first);
     var names = label(a) + " and " + label(b);
-    refresh(selected);
-    refresh(chip);
     clear();
     announce("Swapped " + names + ". Generate to confirm, or Update preview to re-check warnings.");
+  }
+
+  function addDrag(chip) {
+    chip.draggable = true;
+    chip.addEventListener("dragstart", function (event) {
+      dragged = chip;
+      event.dataTransfer.setData("text/plain", label(chip._select));
+    });
+    chip.addEventListener("dragover", function (event) {
+      if (!dragged || dragged === chip) return;
+      event.preventDefault();
+      chip.classList.add("is-drop-target");
+    });
+    chip.addEventListener("dragleave", function () {
+      chip.classList.remove("is-drop-target");
+    });
+    chip.addEventListener("drop", function (event) {
+      event.preventDefault();
+      chip.classList.remove("is-drop-target");
+      if (dragged && dragged !== chip) swap(dragged, chip);
+    });
+    chip.addEventListener("dragend", function () {
+      dragged = null;
+      root.querySelectorAll(".seat-chip.is-drop-target").forEach(function (target) {
+        target.classList.remove("is-drop-target");
+      });
+    });
+  }
+
+  function seatRows(chip) {
+    return chips.filter(function (other) {
+      return other._select.name === chip._select.name;
+    }).length;
+  }
+
+  function addTurnButton(row) {
+    var chips = row.querySelectorAll(".seat-chip");
+    if (chips.length !== 2 || seatRows(chips[0]) > 1 || seatRows(chips[1]) > 1) return false;
+    var code = row.cells[0].textContent.trim();
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-sm seat-turn";
+    button.textContent = "⇄";
+    button.title = "Swap home and away";
+    button.setAttribute("aria-label", "Swap home and away of " + code);
+    button.addEventListener("click", function () {
+      swap(chips[0], chips[1]);
+      announce(
+        "Swapped home and away of " + code + ": " + label(chips[0]._select) +
+          " is now home. Generate to confirm, or Update preview to re-check warnings."
+      );
+    });
+    chips[1].parentNode.appendChild(button);
+    return true;
   }
 
   root.querySelectorAll("select.seat-select").forEach(function (select) {
@@ -63,15 +140,19 @@
     chip.type = "button";
     chip.className = "btn btn-sm seat-chip";
     chip.setAttribute("aria-pressed", "false");
-    chip.setAttribute("aria-label", select.getAttribute("aria-label") + ": " + label(select));
     chip._select = select;
     refresh(chip);
     chip.addEventListener("click", function () {
       onTap(chip);
     });
+    addDrag(chip);
     select.hidden = true;
     select.parentNode.insertBefore(chip, select);
+    chips.push(chip);
   });
+  var turns = Array.prototype.filter.call(root.querySelectorAll("tbody tr"), addTurnButton);
+  var turnHelp = root.querySelector("[data-turn-help]");
+  if (turnHelp && !turns.length) turnHelp.hidden = true;
 
   // Changing the bench or the bring-in list reloads the preview from the server. Keep the
   // reader where they were: remember the scroll position and the control that had focus, and

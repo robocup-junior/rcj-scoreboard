@@ -7,8 +7,11 @@ import datetime
 import re
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.models import TodoDismissal
 from core.tests.factories import (
     LeagueFactory,
     StageEntryFactory,
@@ -237,6 +240,28 @@ _GENERATORS = {
 @pytest.fixture
 def fixture_league(public_tournament, league):
     return league
+
+
+# --- detail: who the to-dos are loaded for -------------------------------------
+
+
+def test_the_league_page_loads_to_dos_only_for_people_with_a_role(client_for, fixture_league):
+    """Slow: four viewers each open a league page, which renders the whole sidebar."""
+
+    rescue = LeagueFactory(tournament=fixture_league.tournament, abbrev="RL", league_type="rescue")
+    for role, league, loads in (
+        ("anon", fixture_league, False),
+        ("anon", rescue, False),
+        ("viewer", fixture_league, False),  # signed in, without a role
+        ("soccer.inspector", fixture_league, True),
+    ):
+        client = client_for(role)
+        with CaptureQueriesContext(connection) as queries:
+            response = client.get(_league_url("league_detail", league))
+        # Every load reads the dismissed to-dos.
+        read = any(TodoDismissal._meta.db_table in query["sql"] for query in queries)
+        shown = response.context["todo_panel"] is not None
+        assert (read, shown) == (loads, loads), (role, league.abbrev)
 
 
 # --- detail: multi-round Swiss (#372) ----------------------------------------

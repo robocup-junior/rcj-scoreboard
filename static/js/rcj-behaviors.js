@@ -416,7 +416,7 @@
         var name = bar.getAttribute("data-bulk-bar");
         var n = doc.querySelectorAll('input[type="checkbox"][name="' + name + '"]:checked').length;
         bar.hidden = n === 0;
-        bar.querySelectorAll("[data-bulk-count]").forEach(function (el) { el.textContent = n + " selected"; });
+        bar.querySelectorAll("[data-bulk-count]").forEach(function (el) { el.textContent = n + " selected"; }); // not translated
         doc.querySelectorAll('[data-bulk-hint="' + name + '"]').forEach(function (el) { el.hidden = n > 0; });
         bar.dispatchEvent(new CustomEvent("bulk:change", { bubbles: true, detail: { count: n } }));
       });
@@ -479,16 +479,16 @@
     doc.addEventListener("click", function (e) {
       var button = e.target.closest && e.target.closest("[data-copy-target], [data-copy-text]");
       if (!button) return;
-      if (!clipboard) { showFeedback(button, "Copy unavailable"); return; }
+      if (!clipboard) { showFeedback(button, gettext("Copy unavailable")); return; }
       var target = button.dataset.copyTarget;
       var field = target ? doc.getElementById(target) : null;
       var value = field ? field.value : button.dataset.copyText;
       if (value === undefined) return;
       clipboard.writeText(value).then(
-        function () { showFeedback(button, "Copied"); },
+        function () { showFeedback(button, gettext("Copied")); },
         function () {
           if (field) { field.focus(); field.select(); }
-          showFeedback(button, "Couldn't copy");
+          showFeedback(button, gettext("Couldn't copy"));
         }
       );
     });
@@ -523,9 +523,9 @@
       button.setAttribute("aria-expanded", String(open));
       var panel = button.closest("[data-inspection-comparison]");
       panel.querySelectorAll("[data-comparison-cell]").forEach(function (cell) { cell.hidden = !open; });
-      button.textContent = open ? "Hide the comparison" : button.dataset.compareLabel;
+      button.textContent = open ? "Hide the comparison" : button.dataset.compareLabel; // not translated
       panel.querySelector("[data-compare-state]").textContent = open
-        ? "The record columns did not change." : "Showing the record as recorded.";
+        ? "The record columns did not change." : "Showing the record as recorded."; // not translated
     });
   });
 
@@ -535,7 +535,7 @@
     if (!links.length) return;
     var due = function (l) { return Number(l.dataset.reviewDue || Infinity); };
     var first = links.sort(function (a, b) { return due(a) - due(b); })[0];
-    var message = links.length === 1 ? "Before kickoff" : links.length + " reviews before kickoff";
+    var message = links.length === 1 ? "Before kickoff" : links.length + " reviews before kickoff"; // not translated
     var toast = window.rcj.toast(message, { level: "warning", timeout: 10000 });
     var action = doc.createElement("a");
     action.href = first.href;
@@ -675,7 +675,7 @@
       if (!bar) return;
       var button = bar.querySelector("[data-apply]");
       var n = doc.querySelectorAll('input[type="checkbox"][form="deadline-bar"]:checked').length;
-      button.textContent = "Set deadline (" + n + ")";
+      button.textContent = "Set deadline (" + n + ")"; // not translated
       button.disabled = n === 0;
     }
     function wire() {
@@ -715,10 +715,10 @@
       paperControls.hidden = paperControls.disabled = single.checked;
       var chosen = picks.value ? picks.value.split(",").length : 0;
       open.disabled = !chosen || !form.checkValidity();
-      if (!chosen) { count.textContent = "Select at least one badge."; return; }
-      count.textContent = chosen + " of " + total + " selected";
+      if (!chosen) { count.textContent = "Select at least one badge."; return; } // not translated
+      count.textContent = chosen + " of " + total + " selected"; // not translated
       if (!form.checkValidity()) {
-        count.textContent += " · Check the badge and paper dimensions.";
+        count.textContent += " · Check the badge and paper dimensions."; // not translated
         return;
       }
       timer = setTimeout(function () { form.requestSubmit(); }, 400);

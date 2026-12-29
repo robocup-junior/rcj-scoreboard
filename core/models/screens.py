@@ -69,6 +69,7 @@ class ScreenConfig(models.Model):
         default=Setting.standings_top,
     )
     qr = models.BooleanField("Show the QR code", default=True)
+    language = models.CharField(max_length=20, blank=True, default="", db_default="")
     public = models.BooleanField(
         "Show on the public tournament page",
         default=True,

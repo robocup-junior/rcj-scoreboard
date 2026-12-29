@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import CreateView, TemplateView, UpdateView
@@ -23,9 +23,10 @@ from core.calendar.ready_displays import (
     public_displays,
     ready_displays,
 )
-from core.calendar.screen import pages
+from core.calendar.screen import league_turns, paginate
 from core.calendar.screen_setting import ALL_SHAPES, Setting, Shape
 from core.forms.screens import ScreenConfigForm, ScreenForm, ScreenGroupForm
+from core.i18n import choice
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.models import HiddenReadyDisplay, League, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.roles import Cap
@@ -73,9 +74,12 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
             # A configuration whose leagues were all deleted shows nothing, never every league.
             if not setting.leagues:
                 continue
-            own = pages(tournament, setting, shape, now)
-            others = (len(pages(tournament, setting, other, now)) for other in shapes - {shape})
-            slots = max(len(own), max(others, default=0))
+            # The texts are made here, in this display's language: the TVs of a group share them.
+            with translation.override(setting.language or translation.get_language()):
+                turns = league_turns(tournament, setting, now)
+                by_shape = {each: paginate(setting, turns, each) for each in shapes}
+            own = by_shape[shape]
+            slots = max(map(len, by_shape.values()))
             page_list.extend(own[slot % len(own)] for slot in range(slots))
         if not page_list:
             return render(
@@ -88,6 +92,7 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
                 },
             )
         index, seconds_left = clock_page(page_list, now)
+        choice.fix(request, page_list[index].setting.language)
         context = screen_context(
             request,
             tournament,
@@ -147,7 +152,9 @@ class ScreensView(_ScopedMixin, TemplateView):
         tournament = self.tournament
         preview = "" if tournament.is_public else "&preview=1"
         configs = list(scope.configs.prefetch_related("leagues"))
+        languages = dict(choice.options())
         for config in configs:
+            config.language_name = languages.get(config.language, "")
             config.open_url = display_path(tournament.slug, config) + preview
         screens = list(
             scope.screens.select_related("group").prefetch_related("configs", "group__configs")
@@ -157,7 +164,8 @@ class ScreensView(_ScopedMixin, TemplateView):
             screen.link = self.request.build_absolute_uri(screen.path)
             screen.open_url = screen.path + ("" if tournament.is_public else "?preview=1")
         managed = {lg.pk for lg in scope.leagues}
-        ready = ready_displays(tournament)
+        language = choice.supported(self.request.GET.get("lang"))
+        ready = ready_displays(tournament, language)
         for row in ready:
             row.link = self.request.build_absolute_uri(row.path)
             # Next matches has no preview; a room door is a venue screen.
@@ -184,6 +192,8 @@ class ScreensView(_ScopedMixin, TemplateView):
                     "A room door shows on the public tournament page only once its room has a public interview.",
                 ),
             ],
+            ready_languages=[("", "The browser's"), *choice.options()] if languages else [],
+            ready_language=language,
             open_groups=self.request.GET.get("open") == "groups",
             public_count=len(public_displays(tournament, ready)),
             ready_tickable=any(r.can_tick for r in ready),

@@ -72,14 +72,14 @@ def facet_personal_details_days_and_review_numbers_are_saved_with_no_marker(tour
 
     person = _apply(
         volunteer,
-        details={"gender": "male", "age": 31, "tshirt_size": "l", "languages": "English, German"},
+        details={"gender": "male", "age": 31, "tshirt_size": "l", "languages": "de, en"},
         review_counts={document: 2},
         availability={day: None},
     )
 
     person.refresh_from_db()
     assert (person.gender, person.age, person.tshirt_size) == ("male", 31, "l")
-    assert person.languages == "English, German"
+    assert person.languages == "de, en"
     assert ReviewOffer.objects.get(person=person).count == 2
     assert person.availability.filter(starts_at__date=day).exists()
     assert person.wishes_changed_at is None

@@ -18,11 +18,11 @@ THU, FRI, SAT = "2027-04-08", "2027-04-09", "2027-04-10"
 
 @pytest.fixture
 def tour(smoke):
-    """Beds offered from Thu 8 to Sat 10 Apr 2027: three nights, the last until Sun 11."""
+    """Beds offered from Thu 8 to Sun 11 Apr 2027: three nights."""
     tournament = smoke.tournament
     tournament.start_date, tournament.end_date = (
         datetime.date(2027, 4, 8),
-        datetime.date(2027, 4, 10),
+        datetime.date(2027, 4, 11),
     )
     tournament.accommodation_enabled = True
     tournament.accommodation_total_beds = 4
@@ -51,7 +51,7 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
     )
     AccommodationBlock.objects.create(tournament=tour, name="Soccer", beds=2)
     person = PersonFactory(tournament=tour, status=Person.Status.APPROVED, user=UserFactory())
-    _bed(person, nights=[THU])
+    bed = _bed(person, nights=[THU])
     page.goto(_url("accommodation_blocks", tour))
     said = page.locator("#accommodation-unblocked")
 
@@ -78,7 +78,7 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
 
     # Stage 2 (a volunteer): the nights picker says the ticked nights as stays.
     _sign_in(context, live_server, person.user)
-    page.goto(_url("volunteer_accommodation", tour))
+    page.goto(_url("volunteer_form", tour) + "#accommodation")
     picker = page.locator("[data-nights-picker]")
 
     def bar(night):
@@ -96,3 +96,12 @@ def test_the_blocks_tab_says_the_unblocked_beds_night_by_night_and_the_nights_pi
     bar(FRI).click()
 
     expect(picker.locator(".nights-said")).to_have_text("3 nights: Thu 8 \u2013 Sun 11.")
+
+    # A night saved before the days changed stands apart: it ends the next morning.
+    bed.nights = ["2027-04-05", THU]
+    bed.save()
+    page.reload()
+
+    expect(picker.locator(".nights-said")).to_have_text(
+        "2 nights: Mon 5 \u2013 Tue 6 and Thu 8 \u2013 Fri 9."
+    )
