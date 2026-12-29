@@ -1,0 +1,3 @@
+  // Bulk status confirmation when selected runs already have results
+  var bulkForm = document.getElementById("runs-bulk");
+  var button = bulkForm && bulkForm.querySelector("[data-bulk-status-button]");

@@ -1,0 +1,3 @@
+        document.querySelectorAll('input[type="checkbox"][name="run_id"]:checked').forEach(function (box) {
+          if ((box.getAttribute("data-wipes") || "").split(" ").indexOf(radio.value) >= 0) n += 1;
+        });

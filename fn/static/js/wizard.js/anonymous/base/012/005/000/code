@@ -1,0 +1,2 @@
+      // Skip asks too: once the page is saved the step is not skipped, it is done.
+      if (p && p.move.hasAttribute('data-wizard-skip')) {

@@ -1,0 +1,2 @@
+    genForm.addEventListener("picklist:change", updateGen);
+    genForm.addEventListener("change", updateGen);

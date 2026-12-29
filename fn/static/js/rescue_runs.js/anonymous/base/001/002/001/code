@@ -1,0 +1,6 @@
+      var fields = picked("fields_");
+      var maps = picked("maps");
+      var mode = genForm.querySelector('input[name="schedule_mode"]:checked');
+      var changes = mode && mode.value === "fixedMap"
+        ? maps > 1
+        : !(fields >= maps && fields % maps === 0);

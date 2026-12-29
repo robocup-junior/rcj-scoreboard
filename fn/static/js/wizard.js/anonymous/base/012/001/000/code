@@ -1,0 +1,2 @@
+    var save = dialog.querySelector('[data-wizard-save]');
+    var stay = dialog.querySelector('[data-wizard-stay]');

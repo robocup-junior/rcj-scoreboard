@@ -1,0 +1,12 @@
+  function saveThen(entry, move, next) {
+    if (entry.editor) {
+      entry.editor.save().then(function (saved) { if (saved) next(); }).catch(function () {});
+      return;
+    }
+    var form = entry.form;
+    fetch(form.getAttribute('action') || window.location.href, {
+      method: 'POST',
+      body: new FormData(form),
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'wizard' }
+    }).then(function (response) {

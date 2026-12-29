@@ -1,0 +1,3 @@
+  // Map-change duration field visibility in the schedule generator
+  var block = document.querySelector("[data-map-change]");
+  var genForm = block && block.closest("form");

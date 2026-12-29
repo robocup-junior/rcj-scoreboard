@@ -1,0 +1,1 @@
+block.hidden = !(fields, maps, changes)

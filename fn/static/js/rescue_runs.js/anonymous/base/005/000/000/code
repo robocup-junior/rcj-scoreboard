@@ -1,0 +1,2 @@
+    bulkForm.addEventListener("change", updateBulk);
+    bulkForm.addEventListener("bulk:change", updateBulk);

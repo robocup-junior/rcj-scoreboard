@@ -1,0 +1,1 @@
+    if (form.matches('form') && isEditable(form)) watched.push({ form: form, before: serialize(form) });

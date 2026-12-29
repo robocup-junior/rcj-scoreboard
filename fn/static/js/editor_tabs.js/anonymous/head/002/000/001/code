@@ -1,0 +1,1 @@
+  document.documentElement.dataset.editorTabsWired = "1";

@@ -1,0 +1,2 @@
+    }).catch(function () { /* offline: stay on the page, the edits are still in it */ });
+  }

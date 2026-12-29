@@ -1,0 +1,2 @@
+  // tab_swap.js runs this again after a filter change: add the listeners once per document.
+  if (document.documentElement.dataset.editorTabsWired) return;

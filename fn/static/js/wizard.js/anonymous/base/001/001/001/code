@@ -1,0 +1,3 @@
+  function serialize(form) {
+    return new URLSearchParams(new FormData(form)).toString();
+  }

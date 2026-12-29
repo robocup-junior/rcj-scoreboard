@@ -1,0 +1,1 @@
+    const link = event.target.closest('nav.page-tabs[data-tabs="panels"] a[data-tab]');

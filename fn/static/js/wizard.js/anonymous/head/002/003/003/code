@@ -1,0 +1,1 @@
+    window.addEventListener('load', function () { setTimeout(snapshot, 0); }, { signal: signal });

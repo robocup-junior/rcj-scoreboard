@@ -1,0 +1,5 @@
+    event.preventDefault();
+    pending = { entries: changed, move: move };
+    // The button names what will happen: Save and continue / go back / close (V5-21).
+    var label = move.getAttribute('data-wizard-label');
+    var saveButton = dialog.querySelector('[data-wizard-save]');

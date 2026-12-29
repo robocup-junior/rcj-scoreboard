@@ -1,0 +1,2 @@
+      url.searchParams.set("tab", shown.dataset.tab);
+      history.replaceState(history.state, "", url);

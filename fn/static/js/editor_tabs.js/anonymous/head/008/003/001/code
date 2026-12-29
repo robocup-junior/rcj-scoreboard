@@ -1,0 +1,2 @@
+      const key = keyOf(panel).slice(9);
+      show(nav, key);

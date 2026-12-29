@@ -1,0 +1,6 @@
+  // Save every changed form of the page in turn, then make the move (V5-20). A refused save
+  // stops the chain and shows why.
+  function saveAllThen(entries, move) {
+    if (!entries.length) { move.submit(); return; }
+    saveThen(entries[0], move, function () { saveAllThen(entries.slice(1), move); });
+  }

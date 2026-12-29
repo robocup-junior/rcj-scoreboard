@@ -1,0 +1,1 @@
+link = closest "a.jump-link", else return

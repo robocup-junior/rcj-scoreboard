@@ -1,0 +1,1 @@
+link = event.target.closest("a.jump-link")

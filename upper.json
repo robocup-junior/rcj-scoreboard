@@ -1,0 +1,414 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "fix(rescue): release replaced Runs forms after a filter change"
+    }
+  ],
+  "intro": "This PR stops old page content piling up in memory after filter changes on the Rescue Runs page.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "fix(rescue): release replaced Runs forms after a filter change"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nA filter change on the Rescue Runs page replaces most of the page without a reload, and the old content used to stay in memory after every change: 50 changes on a page with 24 runs raised the count to 151,221 DOM nodes, where it now stays at about 6,800.\n\n## Special things to note\n\n- One old form (the one with the actions for the ticked runs, `#runs-bulk`) still stays in memory. The scroll arrows in `rcj-behaviors.js` are set up when the page loads, and their resize listener refers to a table in that first content. They are not set up again after a filter change, so the number does not grow. I left that code alone.\n- Hosts who can change the tournament settings get `wizard.js` on every tournament page while the setup bar is open, so this change reaches further than Rescue Runs. The script also runs again when `tab_swap.js` replaces the content for another reason, such as a click on a page tab. Where the content is never replaced, it runs once and has no earlier listeners to remove.\n- `editor_tabs.js` also runs in the document and interview editors. After a refused save, `wizard.js` can replace the page with `document.write`, which removes the click listeners but keeps the properties of `window`. `editor_tabs.js` now marks the `\u003chtml\u003e` element when it adds its listeners, as `match_stepper.js` does, and skips adding them if the mark is there. `document.write` also replaces that element, so the listeners are added again.\n- `tab_swap.js`, which replaces the content, does not leak. It is loaded outside that content, so its listeners are added once.\n\n## Change outline\n\n`tab_swap.js` runs the scripts inside the replaced content again. Three of them added listeners to `document` or `window` on every run, and those from `rescue_runs.js` and `wizard.js` held the old form. `wizard.js` is on the page only while the setup bar is open:\n\n```diff\n filter change\n   tab_swap.js replaces the content and runs its scripts again\n     rescue_runs.js\n-      document listens for picklist:change   # keeps the old form in memory\n+      #runs-bulk listens for picklist:change # goes away with the form\n     editor_tabs.js\n       make ?tab= in the URL match the open tab\n-      add two click listeners to document\n+      add two click listeners to document, unless they are already there\n     wizard.js (setup bar open)\n+      remove the listeners of the previous run\n       listen for resize on window and rcj:form-saved on document\n```\n\nThe form still receives `picklist:change`, because the event bubbles up from the pick lists inside it.\n\nThe extra click listeners also repeated work: after 50 filter changes, one click on \"Import CSV\" called `history.replaceState` 51 times. Now it calls it once.\n\n## Measurements\n\nI measured a Rescue Line stage with 24 runs in headless Chromium, and forced garbage collection before each count. The filter was \"Without a judge only\", switched on and off. Each cell shows before → after this change.\n\nWith the setup bar closed:\n\n| Filter changes | DOM nodes | All listeners | Listeners on `document` | Old forms in memory |\n|---|---|---|---|---|\n| 0 | 3,846 → 3,846 | 263 → 263 | 80 → 79 | 0 → 0 |\n| 1 | 6,800 → 6,800 | 391 → 389 | 83 → 79 | 1 → 1 |\n| 10 | 33,321 → 6,786 | 1,309 → 389 | 110 → 79 | 10 → 1 |\n| 50 | 151,221 → 6,786 | 5,389 → 389 | 230 → 79 | 50 → 1 |\n\nWith the setup bar open:\n\n| Filter changes | DOM nodes | All listeners | Listeners on `document` | Old forms in memory |\n|---|---|---|---|---|\n| 0 | 4,103 → 4,103 | 283 → 283 | 81 → 80 | 0 → 0 |\n| 1 | 7,312 → 7,312 | 404 → 399 | 85 → 80 | 1 → 1 |\n| 10 | 36,128 → 7,298 | 1,376 → 399 | 121 → 80 | 10 → 1 |\n\nI also ran the same steps on the old and the new code after ten filter changes, and the results were the same:\n\n- Focus stays on the filter checkbox.\n- The confirmation text follows the ticked runs and the picked status.\n- \"Set status\" opens one dialog. Cancel closes it and changes no run.\n- The Import"
+    },
+    {
+      "id": "S3",
+      "name": "commit 3308189",
+      "text": "fix(setup): release replaced pages while the setup bar is open\n\nPreviously the fix for the Rescue Runs filter freed no memory while the\nsetup wizard bar was open: `wizard.js` runs again after every filter\nchange too, and its listeners on `window` and `document` kept each old\nbar and form in memory. Each run of `wizard.js` now removes the\nlisteners that the previous run added.\n\nThis also corrects how `editor_tabs.js` remembers that its click\nlisteners are there, which the previous commit added. The mark was\nstored on `window`, which survives when `wizard.js` writes the server's\nanswer into the page after a refused save, while the click listeners do\nnot. The next click on a tab then reloaded the page and lost unsaved\ninput.\n\n- Pass the signal of an `AbortController` to the three listeners that\n  `wizard.js` adds to `window` and `document`, and abort it when the\n  script runs again\n- Store the mark of `editor_tabs.js` on the `\u003chtml\u003e` element, as\n  `match_stepper.js` does, so that a rewritten page adds its listeners\n  again\n- Open the setup bar in the browser test of the bulk bar, so its ten\n  filter changes cover `wizard.js` as well, and wait until the scripts\n  of the new content have run before counting"
+    },
+    {
+      "id": "S4",
+      "name": "commit 855f150",
+      "text": "fix(rescue): release replaced Runs forms after a filter change\n\nPreviously every filter change on the Rescue Runs page left the old bulk\nform in memory. `tab_swap.js` replaces most of the page and runs its\nscripts again, and each run added listeners to `document`. The one from\n`rescue_runs.js` held the old form. This commit moves that listener to\nthe form, and `editor_tabs.js` now adds its click listeners once per\npage load.\n\nOn a page with 24 runs, 50 filter changes raised the DOM nodes in memory\nfrom 3,846 to 151,221. Now the count reaches about 6,800 after the first\nchange and stays there. One old form is still kept, because the resize\nlistener in `rcj-behaviors.js` holds a table from the first page load.\nThat does not grow, so it is left as it is.\n\n- Listen for `picklist:change` on `#runs-bulk` in `rescue_runs.js`; the\n  event bubbles up to the form from the pick lists inside it\n- Return early in `editor_tabs.js` when its click listeners are already\n  there; the code before them that corrects `?tab=` in the URL still\n  runs after every filter change\n- In the browser test of the bulk bar, check that nodes, listeners and\n  old forms do not pile up over ten filter changes, and that no dialog\n  is open after Cancel"
+    },
+    {
+      "id": "S5",
+      "name": "comment added in anonymous",
+      "text": "A filter change (tab_swap.js) brings a new bar and runs this again: end the last run's\nlisteners, or they keep the replaced part of the page in memory.",
+      "fn": "static/js/wizard.js\u0000anonymous"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in anonymous",
+      "text": "On the form, not on `document`: a filter swap (tab_swap.js) replaces the form and runs this\nscript again, and a listener on `document` would keep every replaced form in memory.",
+      "fn": "static/js/rescue_runs.js\u0000anonymous"
+    },
+    {
+      "id": "S7",
+      "name": "comment added in anonymous",
+      "text": "tab_swap.js runs this again after a filter change: add the listeners once per document.",
+      "fn": "static/js/editor_tabs.js\u0000anonymous"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "static/js/wizard.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F2",
+      "file": "static/js/rescue_runs.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F3",
+      "file": "static/js/editor_tabs.js",
+      "fn": "anonymous"
+    }
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "This PR stops old page content piling up in memory after filter changes on the Rescue Runs page.",
+      "cites": [
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "The bulk form is no longer held by a `document` listener",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A filter change makes `tab_swap.js` replace most of the page without a reload and run the scripts in the new content again. The script `rescue_runs.js` now listens for `picklist:change` on the bulk form `#runs-bulk`, and it still calls `updateBulk` once when it runs.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "fn": "F2",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "Each run added a `picklist:change` listener to `document`, and that listener held the form of that run.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The listener is on the form, so it goes away with the form.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 5
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors' code comment says that a listener on `document` \"would keep every replaced form in memory.\"",
+            "cites": [
+              {
+                "source": "S6"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The setup wizard removes its previous listeners",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The script `wizard.js` runs the setup bar, and each run now creates an `AbortController` that is stored in `window.rcjWizardRun`. A new run first aborts the previous controller, if there is one. The controller's signal is passed to the `resize` listener, the `rcj:form-saved` listener and the `load` listener.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "path": "static/js/wizard.js",
+                "start": 19,
+                "end": 69
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "Each run added listeners to `window` and `document` and never removed them, so they kept old content in memory.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "A run that finds a setup bar removes the signalled listeners of the previous run.",
+            "cites": [
+              {
+                "path": "static/js/wizard.js",
+                "start": 6,
+                "end": 13
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors' code comment explains that the old listeners must end, \"or they keep the replaced part of the page in memory.\"",
+            "cites": [
+              {
+                "source": "S5"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The tab click listeners are added only once",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The script `editor_tabs.js` now marks the `\u003chtml\u003e` element with `dataset.editorTabsWired`, and it returns early if the mark is already there. The code that marks the active tab and syncs the tab in the URL is above this check, so it still runs every time.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "path": "static/js/editor_tabs.js",
+                "start": 39,
+                "end": 45
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "Every run added two more click listeners to `document`, so one click repeated the same work several times.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "A document gets the two click listeners once.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description explains why the mark is on this element. After a refused save, `wizard.js` can rewrite the page with `document.write`, which removes the click listeners, and \"`document.write` also replaces that element, so the listeners are added again.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "One old form still stays in memory",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The authors report that on a page with 24 runs, 50 filter changes used to raise the count to 151,221 DOM nodes, and that it now stays at about 6,800.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "One old `#runs-bulk` form is still kept, because a resize listener in `rcj-behaviors.js` refers to a table in the content that was first loaded. The authors say that this number does not grow and that \"I left that code alone.\"",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "In `wizard.js`, the early return for a missing `[data-wizard-bar]` comes before the `abort()` call. Check whether a filter change can bring content that runs the script without a bar, because the old listeners would then stay.",
+            "cites": [
+              {
+                "path": "static/js/wizard.js",
+                "start": 6,
+                "end": 13
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The `picklist:change` event now reaches `updateBulk` only if it bubbles through `bulkForm`. Check that every pick list that matters is inside that form.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The click listeners in `editor_tabs.js` now come from the first run for as long as the document lives. Check that they and the functions they call hold no elements from content that is later replaced.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 5
+              },
+              {
+                "fn": "F3",
+                "entry": 6
+              },
+              {
+                "fn": "F3",
+                "entry": 7
+              },
+              {
+                "fn": "F3",
+                "entry": 8
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The diff passes the signal to three listeners. Check that the rest of `wizard.js` adds no other listener to `window` or `document`.",
+            "cites": [
+              {
+                "path": "static/js/wizard.js",
+                "start": 9,
+                "end": 69
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The browser test now turns the setup wizard on, so its filter changes also run `wizard.js`.",
+            "cites": [
+              {
+                "path": "tests/browser/test_rescue_runs_bulk.py",
+                "start": 81,
+                "end": 81
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A new helper, `_filter_ten_times`, toggles the filter ten times and counts DOM nodes, listeners and old bulk forms after the second and tenth changes.",
+            "cites": [
+              {
+                "path": "tests/browser/test_rescue_runs_bulk.py",
+                "start": 47,
+                "end": 73
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The test checks limits on the growth of these counts, and it now also checks that no dialog is open after \"Cancel\".",
+            "cites": [
+              {
+                "path": "tests/browser/test_rescue_runs_bulk.py",
+                "start": 123,
+                "end": 136
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The diff adds no test for the case where `document.write` rewrites the page after a refused save.",
+            "cites": [
+              {
+                "path": "tests/browser/test_rescue_runs_bulk.py",
+                "start": 47,
+                "end": 137
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 1,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.0631591
+  }
+}

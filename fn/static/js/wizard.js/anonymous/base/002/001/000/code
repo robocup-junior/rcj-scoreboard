@@ -1,0 +1,1 @@
+  document.addEventListener('rcj:form-saved', function (e) {

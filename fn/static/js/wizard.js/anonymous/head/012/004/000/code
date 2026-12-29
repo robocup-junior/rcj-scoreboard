@@ -1,0 +1,2 @@
+      var p = pending;
+      dialog.close();

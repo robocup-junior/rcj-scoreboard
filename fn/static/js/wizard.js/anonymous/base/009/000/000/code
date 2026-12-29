@@ -1,0 +1,1 @@
+  bar.addEventListener('submit', function (event) {

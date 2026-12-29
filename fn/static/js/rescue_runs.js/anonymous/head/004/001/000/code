@@ -1,0 +1,2 @@
+      var radio = bulkForm.querySelector('input[type="radio"][name="status"]:checked');
+      var n = 0;

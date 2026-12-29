@@ -1,0 +1,3 @@
+  var dialog = bar.querySelector('[data-wizard-dialog]');
+  var watched = [];
+  var pending = null;

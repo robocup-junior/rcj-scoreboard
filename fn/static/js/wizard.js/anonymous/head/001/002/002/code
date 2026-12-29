@@ -1,0 +1,8 @@
+  function isEditable(form) {
+    if (bar.contains(form) || form.hasAttribute('data-wizard-ignore')) return false;
+    if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return false;
+    return Array.prototype.some.call(form.elements, function (el) {
+      var type = (el.type || '').toLowerCase();
+      return el.name && ['hidden', 'submit', 'button', 'reset', 'image'].indexOf(type) < 0;
+    });
+  }

@@ -1,0 +1,5 @@
+  function snapshot() {
+    watched = Array.prototype.filter.call(document.querySelectorAll('form'), isEditable).map(
+      function (form) { return { form: form, before: serialize(form) }; }
+    );
+  }

@@ -1,0 +1,2 @@
+      const on = link.dataset.tab === key;
+      link.classList.toggle("active", on);

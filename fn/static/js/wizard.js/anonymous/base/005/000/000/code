@@ -1,0 +1,3 @@
+      // The server answers a background save with a verdict (core.setup.middleware): saved,
+      // or refused with the page to open to see why (an error, a login after a timeout).
+      var saved = response.headers.get('X-Wizard-Saved');

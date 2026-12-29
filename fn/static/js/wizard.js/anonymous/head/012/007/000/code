@@ -1,0 +1,1 @@
+    if (stay) stay.addEventListener('click', function () { pending = null; dialog.close(); });

@@ -1,0 +1,2 @@
+  window.rcjWizardRun = new AbortController();
+  var signal = window.rcjWizardRun.signal;

@@ -1,0 +1,3 @@
+        ["data-confirm-button", "data-confirm-label", "data-confirm-danger"].forEach(function (a) {
+          button.removeAttribute(a);
+        });

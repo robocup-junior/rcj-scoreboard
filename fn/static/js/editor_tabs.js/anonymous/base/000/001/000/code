@@ -1,0 +1,5 @@
+  function show(nav, key) {
+    const form = document.getElementById("document-config-form") || document;
+    const panel = form.querySelector("[data-tab-" + key + "]");
+    if (!panel) return false;
+    nav.querySelectorAll("a[data-tab]").forEach(function (link) {

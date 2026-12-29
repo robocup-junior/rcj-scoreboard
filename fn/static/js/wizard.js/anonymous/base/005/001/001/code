@@ -1,0 +1,1 @@
+        var moveUrl = response.headers.get('X-Wizard-Move');

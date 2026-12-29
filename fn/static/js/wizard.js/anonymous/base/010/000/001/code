@@ -1,0 +1,1 @@
+    if (!move.hasAttribute('data-wizard-guard')) return;

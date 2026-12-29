@@ -1,0 +1,1 @@
+    bulkForm.addEventListener("picklist:change", updateBulk);

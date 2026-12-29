@@ -1,0 +1,3 @@
+    var picked = function (name) {
+      return genForm.querySelectorAll('input[name="' + name + '"]:checked').length;
+    };

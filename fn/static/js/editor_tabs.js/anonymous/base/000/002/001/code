@@ -1,0 +1,1 @@
+      if (on) link.setAttribute("aria-current", "page");

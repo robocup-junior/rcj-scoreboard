@@ -1,0 +1,1 @@
+    if (show(link.closest("nav"), link.dataset.tab)) event.preventDefault();

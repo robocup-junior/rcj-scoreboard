@@ -1,0 +1,1 @@
+  var bar = document.querySelector('[data-wizard-bar]');

@@ -1,0 +1,2 @@
+    watched = watched.filter(function (w) { return w.form.isConnected; });
+    var form = e.detail.root;

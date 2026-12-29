@@ -1,0 +1,3 @@
+    const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+    const keyOf = function (el) { return el.getAttributeNames().find(function (n) { return n.indexOf("data-tab-") === 0; }); };
+    let panel = target && target.parentElement;

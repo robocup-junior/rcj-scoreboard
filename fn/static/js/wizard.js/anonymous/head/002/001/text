@@ -1,0 +1,1 @@
+on rcj:form-saved, refresh watched forms, signal

@@ -1,0 +1,3 @@
+  // A filter change (tab_swap.js) brings a new bar and runs this again: end the last run's
+  // listeners, or they keep the replaced part of the page in memory.
+  if (window.rcjWizardRun) window.rcjWizardRun.abort();

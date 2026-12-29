@@ -1,0 +1,1 @@
+run updateBulk on change, bulk:change, bulkForm picklist:change

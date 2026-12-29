@@ -1,0 +1,2 @@
+        var destination = response.headers.get('X-Wizard-Location');
+        var returnTo = move.querySelector('input[name="next"]');

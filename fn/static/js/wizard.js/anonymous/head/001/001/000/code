@@ -1,0 +1,7 @@
+  // The bar sticks right under the sticky page heading (its height varies with wrapping).
+  function stickUnderHeading() {
+    var head = document.querySelector('.main-head');
+    var top = head ? head.getBoundingClientRect().bottom - head.getBoundingClientRect().top : 0;
+    bar.style.setProperty('--wizard-top', (48 + top) + 'px');
+  }
+  stickUnderHeading();

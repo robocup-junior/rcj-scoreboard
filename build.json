@@ -1,0 +1,67 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "330818987579c3121983345c8667bb2c05effd0d",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 899,
+  "title": "fix(rescue): release replaced Runs forms after a filter change",
+  "body": "## Why the change\n\nA filter change on the Rescue Runs page replaces most of the page without a reload, and the old content used to stay in memory after every change: 50 changes on a page with 24 runs raised the count to 151,221 DOM nodes, where it now stays at about 6,800.\n\n## Special things to note\n\n- One old form (the one with the actions for the ticked runs, `#runs-bulk`) still stays in memory. The scroll arrows in `rcj-behaviors.js` are set up when the page loads, and their resize listener refers to a table in that first content. They are not set up again after a filter change, so the number does not grow. I left that code alone.\n- Hosts who can change the tournament settings get `wizard.js` on every tournament page while the setup bar is open, so this change reaches further than Rescue Runs. The script also runs again when `tab_swap.js` replaces the content for another reason, such as a click on a page tab. Where the content is never replaced, it runs once and has no earlier listeners to remove.\n- `editor_tabs.js` also runs in the document and interview editors. After a refused save, `wizard.js` can replace the page with `document.write`, which removes the click listeners but keeps the properties of `window`. `editor_tabs.js` now marks the `\u003chtml\u003e` element when it adds its listeners, as `match_stepper.js` does, and skips adding them if the mark is there. `document.write` also replaces that element, so the listeners are added again.\n- `tab_swap.js`, which replaces the content, does not leak. It is loaded outside that content, so its listeners are added once.\n\n## Change outline\n\n`tab_swap.js` runs the scripts inside the replaced content again. Three of them added listeners to `document` or `window` on every run, and those from `rescue_runs.js` and `wizard.js` held the old form. `wizard.js` is on the page only while the setup bar is open:\n\n```diff\n filter change\n   tab_swap.js replaces the content and runs its scripts again\n     rescue_runs.js\n-      document listens for picklist:change   # keeps the old form in memory\n+      #runs-bulk listens for picklist:change # goes away with the form\n     editor_tabs.js\n       make ?tab= in the URL match the open tab\n-      add two click listeners to document\n+      add two click listeners to document, unless they are already there\n     wizard.js (setup bar open)\n+      remove the listeners of the previous run\n       listen for resize on window and rcj:form-saved on document\n```\n\nThe form still receives `picklist:change`, because the event bubbles up from the pick lists inside it.\n\nThe extra click listeners also repeated work: after 50 filter changes, one click on \"Import CSV\" called `history.replaceState` 51 times. Now it calls it once.\n\n## Measurements\n\nI measured a Rescue Line stage with 24 runs in headless Chromium, and forced garbage collection before each count. The filter was \"Without a judge only\", switched on and off. Each cell shows before → after this change.\n\nWith the setup bar closed:\n\n| Filter changes | DOM nodes | All listeners | Listeners on `document` | Old forms in memory |\n|---|---|---|---|---|\n| 0 | 3,846 → 3,846 | 263 → 263 | 80 → 79 | 0 → 0 |\n| 1 | 6,800 → 6,800 | 391 → 389 | 83 → 79 | 1 → 1 |\n| 10 | 33,321 → 6,786 | 1,309 → 389 | 110 → 79 | 10 → 1 |\n| 50 | 151,221 → 6,786 | 5,389 → 389 | 230 → 79 | 50 → 1 |\n\nWith the setup bar open:\n\n| Filter changes | DOM nodes | All listeners | Listeners on `document` | Old forms in memory |\n|---|---|---|---|---|\n| 0 | 4,103 → 4,103 | 283 → 283 | 81 → 80 | 0 → 0 |\n| 1 | 7,312 → 7,312 | 404 → 399 | 85 → 80 | 1 → 1 |\n| 10 | 36,128 → 7,298 | 1,376 → 399 | 121 → 80 | 10 → 1 |\n\nI also ran the same steps on the old and the new code after ten filter changes, and the results were the same:\n\n- Focus stays on the filter checkbox.\n- The confirmation text follows the ticked runs and the picked status.\n- \"Set status\" opens one dialog. Cancel closes it and changes no run.\n- The Import CSV tab opens. After opening a run from the list, Back returns to the filtered page with the Import CSV tab still open.\n- With the setup bar open and a run ticked, a click on a setup step in the bar still asks about unsaved changes.\n\nIn a separate check without filter changes, I replaced the page with `document.write`, as `wizard.js` does. A click on the Import CSV tab still opened it without a page load, on the old and the new code.\n\nThe browser test of the bulk bar now opens the setup bar and changes the filter ten times. It checks that DOM nodes and listeners do not keep growing between the second and the tenth change, and that at most two old forms remain. It fails if the change to any one of the three scripts is reverted.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/899",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "anonymous",
+   "file": "static/js/wizard.js",
+   "status": "changed",
+   "changed": 11
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/rescue_runs.js",
+   "status": "changed",
+   "changed": 4
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/editor_tabs.js",
+   "status": "changed",
+   "changed": 3
+  }
+ ],
+ "skipped": [
+  {
+   "name": "_filter_ten_times",
+   "file": "tests/browser/test_rescue_runs_bulk.py",
+   "status": "new",
+   "changed": 27,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_bulk_bar_shows_for_ticked_runs_dims_its_buttons_and_asks_before_it_wipes",
+   "file": "tests/browser/test_rescue_runs_bulk.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "tests/browser/test_rescue_runs_bulk.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [],
+ "calls": 30,
+ "cached": 6,
+ "frozen": 0,
+ "cost": 0.5175458000000001,
+ "created": "2026-12-29T04:09:38Z"
+}

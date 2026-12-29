@@ -1,0 +1,2 @@
+  // A failed save reopens on the first tab with an error: make the URL say so.
+  const shown = document.querySelector('nav.page-tabs[data-tabs="panels"] a[data-tab][aria-current]');

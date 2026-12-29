@@ -1,0 +1,7 @@
+      var label = (radio.closest("[data-pl-row]") || radio.parentElement).textContent.trim();
+      button.setAttribute(
+        "data-confirm-button",
+        "Set to " + label + "? This clears the score, time and judge sheet of " + n + " run" + (n === 1 ? "" : "s") + ". It cannot be undone."
+      );
+      button.setAttribute("data-confirm-label", "Clear and set");
+      button.setAttribute("data-confirm-danger", "");
