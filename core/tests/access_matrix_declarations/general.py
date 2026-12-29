@@ -731,6 +731,8 @@ GLOBAL = {
     "accounts:login": G_PUBLIC,
     "accounts:login_sent": G_PUBLIC,
     "accounts:verify": G_PUBLIC,
+    "core:apply_sent": G_PUBLIC,
+    "core:apply_confirm": G_PUBLIC,  # the mailed token is the credential
     "accounts:logout": G_LOGOUT,
     "core:sport_order": G_SIGNED_IN,  # the user's own sidebar order, any tournament
     "core:whats_new": G_SIGNED_IN,  # the changelog; any signed-in reader
@@ -743,12 +745,20 @@ GLOBAL = {
     "core:catigoal_import_confirm": G_REGION_ADMIN,
     "core:backup_status": G_SITE_ADMIN,
     "core:backup_start": G_SITE_ADMIN,
+    "core:contact": G_PUBLIC,
+    "core:profile": G_SIGNED_IN,
+    "core:question_list": G_SITE_ADMIN,  # questions sent without a tournament
+    "core:question_detail": G_SITE_ADMIN,
     "core:mail_sending": G_SITE_ADMIN,  # the scheduler's last run and "Run now"
     "core:shortlink_list": G_SITE_ADMIN,
     "core:shortlink_create": G_SITE_ADMIN,
     "core:shortlink_edit": G_SITE_ADMIN,
     "core:shortlink_delete": G_SITE_ADMIN,
     "core:shortlink_qr": G_SITE_ADMIN,
+    "core:past_tournament_list": G_SITE_ADMIN,
+    "core:past_tournament_create": G_SITE_ADMIN,
+    "core:past_tournament_edit": G_SITE_ADMIN,
+    "core:past_tournament_delete": G_SITE_ADMIN,
     "documents:types": G_SITE_ADMIN,  # the site template library
     "documents:types_export": G_SITE_ADMIN,
     "documents:type_edit": G_SITE_ADMIN,

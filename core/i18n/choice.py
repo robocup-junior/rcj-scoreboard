@@ -46,6 +46,13 @@ def activate(request):
     translation.activate(chosen(request) or _preferred(request) or ENGLISH)
 
 
+def fix(request, code):
+    """Show the rest of this request in ``code``, for a page whose address names its language (a
+    TV in the hall). A language we do not have changes nothing."""
+    if supported(code):
+        translation.activate(code)
+
+
 def keep_english(request):
     """For a view that shows organizers tools that are not translated yet: the whole page in
     English, not half of it."""
