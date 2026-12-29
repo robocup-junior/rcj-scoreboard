@@ -1,0 +1,1 @@
+    slug = context.get("current_tournament_slug")

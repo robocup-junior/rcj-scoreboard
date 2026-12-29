@@ -1,0 +1,5 @@
+        # Of the context processors the row needs only the CSRF token of its forms; the others
+        # would load the whole page shell.
+        return HttpResponse(
+            render_to_string("soccer/_match_entry_popup.html", {**context, **csrf(request)})
+        )

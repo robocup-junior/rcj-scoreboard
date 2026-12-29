@@ -1,0 +1,1 @@
+        day_html = render_to_string("calendar/_day_select.html", context, request)

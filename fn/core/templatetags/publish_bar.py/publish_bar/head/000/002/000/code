@@ -1,0 +1,1 @@
+    tournament = Tournament.objects.filter(slug=slug).select_related("schedule_template").first()

@@ -1,0 +1,1 @@
+day_html = render _day_select.html with request

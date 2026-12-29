@@ -1,0 +1,4 @@
+        # No request: the context processors would load the whole page shell for each fragment.
+        by_html = render_to_string(
+            "calendar/_by_bar.html", {**context, **extra, "tournament": self.tournament}
+        )

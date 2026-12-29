@@ -1,0 +1,1 @@
+return "" unless user, match, supported tournament slug

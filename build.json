@@ -1,0 +1,99 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "1a3ec845d7b50dc59ac0d3fc3a9ba00ab10c50ca",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 893,
+  "title": "perf(calendar, soccer): skip context processors for page fragments",
+  "body": "## Why the change\n\nDjango ran all context processors, which load the sidebar's data, for each fragment of a calendar refresh, for the publish bar and for the results popup, although none of that HTML has a sidebar, and this cost a host's calendar refresh 35 of its 87 SQL statements.\n\n## Special things to note\n\n- The HTML and JSON did not change. I compared 14 URLs for 5 roles on the seeded demo tournament before and after, with the clock fixed and the generated widget ids reset. I masked the CSRF tokens and the deployed commit hash, which the sidebar and the footer show. All 70 responses were the same; 11 of them are 403 pages for the soccer inspector.\n- A calendar refresh and the popup no longer mark the user's pending toasts as delivered. Before, they moved a toast into Django's message storage, and the next full page showed it. Now the toast stays undelivered in the `PendingToast` table until the next full page loads, and that page shows it once.\n- The league page still renders its embedded calendar with the request (`_calendar_html` in `core/views/league.py`), so it still runs the context processors twice.\n\n## Change outline\n\nSQL statements per request on the demo tournament (Postgres, signed-in user, counted on a repeat request to the same URL):\n\n| Request | Host | Soccer committee |\n|---|---|---|\n| Calendar refresh | 87 → 52 | 103 → 62 |\n| Results popup | 24 → 11 | 28 → 13 |\n| Dashboard with the publish bar | 95 → 84 | 121 → 108 |\n| Schedule with the publish bar | 45 → 34 | 51 → 38 |\n\nI report SQL counts only. The machine was busy, so I did not compare timings. I measured these after merging main. The commit message has the counts from before the merge (88 → 53 and 25 → 12).\n\nA calendar refresh ran the context processors three times, once per fragment. The return URL still comes from the request, in `list_html`:\n\n```diff\n CalendarDataView.get\n   show_by, app_page_context        # the calendar data, unchanged\n-  _by_bar.html      + context processors\n-  _day_select.html  + context processors\n+  _by_bar.html\n+  _day_select.html\n   list_html(context, request)\n     safe_next_url(request)         # the return URL, unchanged\n-    _app_list.html  + context processors\n+    _app_list.html\n```\n\nThe publish bar is a tag inside a full page. The page has already run the context processors, and the bar's template reads only `bar`:\n\n```diff\n a tournament page that shows the bar\n   context processors\n   {% publish_bar %}\n-    _publish_bar.html  + context processors\n+    _publish_bar.html\n```\n\nThe popup has two forms that need a CSRF token, so the view adds the token to the template context:\n\n```diff\n MatchEntryRowView.get\n-  render(request, \"soccer/_match_entry_popup.html\", context)\n+  HttpResponse(render_to_string(\"soccer/_match_entry_popup.html\", {**context, **csrf(request)}))\n```\n\nThe tests check that a refresh and the popup do not query pending toasts, and that the dashboard with the bar queries them once. They also check that a toast is still undelivered after a refresh and shows once on the next page, and that a score saves with the popup's CSRF token and gets a 403 without it.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/893",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "MatchEntryRowView.get",
+   "file": "soccer/views/results_entry.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "list_html",
+   "file": "core/calendar/component.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "CalendarDataView.get",
+   "file": "core/views/calendar_api.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "publish_bar",
+   "file": "core/templatetags/publish_bar.py",
+   "status": "changed",
+   "changed": 3
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_a_refresh_skips_the_page_shell_and_leaves_a_toast_for_the_next_page",
+   "file": "core/tests/test_calendar_app.py",
+   "status": "new",
+   "changed": 28,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "facet_entry_row_fragment_skips_the_page_shell_and_its_token_saves",
+   "file": "soccer/tests/test_match_results_entry_jump.py",
+   "status": "new",
+   "changed": 22,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_scenarios",
+   "file": "soccer/tests/test_match_results_entry_jump.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "facet_the_bar_shows_for_people_who_may_publish_links_the_calendar_and_clears_on_publish",
+   "file": "soccer/tests/test_publish_bar.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/tests/test_calendar_app.py",
+   "lines": 3
+  },
+  {
+   "file": "soccer/tests/test_match_results_entry_jump.py",
+   "lines": 15
+  },
+  {
+   "file": "soccer/tests/test_publish_bar.py",
+   "lines": 2
+  },
+  {
+   "file": "soccer/views/results_entry.py",
+   "lines": 4
+  }
+ ],
+ "unsupported": [],
+ "calls": 30,
+ "cached": 0,
+ "frozen": 0,
+ "cost": 0.4083192,
+ "created": "2026-12-29T01:39:24Z"
+}

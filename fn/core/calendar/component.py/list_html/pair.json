@@ -1,0 +1,48 @@
+{
+ "file": "core/calendar/component.py",
+ "fn": "list_html",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  72,
+  73,
+  74,
+  79
+ ],
+ "deleted": [
+  72,
+  77
+ ],
+ "hunks": [
+  {
+   "os": 72,
+   "oc": 1,
+   "ns": 72,
+   "nc": 3
+  },
+  {
+   "os": 77,
+   "oc": 1,
+   "ns": 79,
+   "nc": 1
+  }
+ ],
+ "h2b": {
+  "71": 71,
+  "75": 73,
+  "76": 74,
+  "77": 75,
+  "78": 76
+ },
+ "p2b": {
+  "79": 77
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 5,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.040136
+ }
+}

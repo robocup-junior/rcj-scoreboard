@@ -1,0 +1,3 @@
+        match = self.get_match()
+        tz = tournament_tz(self.tournament)
+        annotate_entry_rows(self.tournament, [match], tz)

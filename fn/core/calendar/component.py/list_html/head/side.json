@@ -1,0 +1,46 @@
+{
+ "path": "core/calendar/component.py",
+ "blob": "5df9e3b242d537851a28b95af298e4ac7cb85379",
+ "s": 71,
+ "e": 79,
+ "sig": "def list_html(context, request) -\u003e str",
+ "lines": {
+  "0": {
+   "s": 75,
+   "e": 78,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 75,
+   "e": 78,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 75,
+   "e": 75
+  },
+  "0.0.1": {
+   "s": 76,
+   "e": 76
+  },
+  "0.0.2": {
+   "s": 78,
+   "e": 78
+  },
+  "1": {
+   "s": 79,
+   "e": 79,
+   "deltaCode": "return render_to_string(\"calendar/_app_…"
+  },
+  "1.0": {
+   "s": 79,
+   "e": 79,
+   "deltaCode": "return render_to_string(\"calendar/_app_…"
+  },
+  "1.0.0": {
+   "s": 79,
+   "e": 79,
+   "deltaCode": "return render_to_string(\"calendar/_app_…"
+  }
+ }
+}

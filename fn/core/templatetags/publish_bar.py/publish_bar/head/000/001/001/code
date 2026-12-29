@@ -1,0 +1,5 @@
+    editable = [
+        lg.pk
+        for lg in context.get("nav_tournament_leagues", [])
+        if Cap.SCHEDULE_EDIT in getattr(lg, "nav_caps", ())
+    ]

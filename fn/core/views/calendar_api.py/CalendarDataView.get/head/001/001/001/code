@@ -1,0 +1,1 @@
+            data = build_calendar_data(self.tournament, self.staff)

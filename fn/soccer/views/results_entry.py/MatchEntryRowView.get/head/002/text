@@ -1,0 +1,1 @@
+return HttpResponse(render_to_string popup, csrf)

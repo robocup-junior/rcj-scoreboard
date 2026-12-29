@@ -1,0 +1,7 @@
+    caps = context.get("nav_caps", ())
+    bar = bars.build(
+        tournament,
+        editable,
+        events_ok=Cap.SCHEDULE_EDIT in caps,
+        host=Cap.TOURNAMENT_SETTINGS in caps,
+    )

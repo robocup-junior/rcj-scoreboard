@@ -1,0 +1,60 @@
+{
+ "path": "soccer/views/results_entry.py",
+ "blob": "5f5e5bdf047b0463887c51dbfd8abef517414836",
+ "s": 374,
+ "e": 382,
+ "sig": "def MatchEntryRowView.get(self, request, *args, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 375,
+   "e": 380
+  },
+  "0.0": {
+   "s": 375,
+   "e": 377
+  },
+  "0.0.0": {
+   "s": 375,
+   "e": 377
+  },
+  "0.1": {
+   "s": 378,
+   "e": 380
+  },
+  "0.1.0": {
+   "s": 378,
+   "e": 378
+  },
+  "0.1.1": {
+   "s": 379,
+   "e": 380
+  },
+  "1": {
+   "s": 381,
+   "e": 381
+  },
+  "1.0": {
+   "s": 381,
+   "e": 381
+  },
+  "1.0.0": {
+   "s": 381,
+   "e": 381
+  },
+  "2": {
+   "s": 382,
+   "e": 382,
+   "deltaCode": "return render(request, \"soccer/_match_e…"
+  },
+  "2.0": {
+   "s": 382,
+   "e": 382,
+   "deltaCode": "return render(request, \"soccer/_match_e…"
+  },
+  "2.0.0": {
+   "s": 382,
+   "e": 382,
+   "deltaCode": "return render(request, \"soccer/_match_e…"
+  }
+ }
+}

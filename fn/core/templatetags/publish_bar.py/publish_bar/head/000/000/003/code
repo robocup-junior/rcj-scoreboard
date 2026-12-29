@@ -1,0 +1,8 @@
+    if not slug or match.namespace not in {
+        "tournament",
+        "soccer",
+        "rescue",
+        "documents",
+        "cabinet",
+    }:
+        return ""

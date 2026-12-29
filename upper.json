@@ -1,0 +1,416 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(calendar, soccer): skip context processors for page fragments"
+    }
+  ],
+  "intro": "The PR renders calendar fragments, the publish bar and the results popup without Django's context processors, which saves SQL statements.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(calendar, soccer): skip context processors for page fragments"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nDjango ran all context processors, which load the sidebar's data, for each fragment of a calendar refresh, for the publish bar and for the results popup, although none of that HTML has a sidebar, and this cost a host's calendar refresh 35 of its 87 SQL statements.\n\n## Special things to note\n\n- The HTML and JSON did not change. I compared 14 URLs for 5 roles on the seeded demo tournament before and after, with the clock fixed and the generated widget ids reset. I masked the CSRF tokens and the deployed commit hash, which the sidebar and the footer show. All 70 responses were the same; 11 of them are 403 pages for the soccer inspector.\n- A calendar refresh and the popup no longer mark the user's pending toasts as delivered. Before, they moved a toast into Django's message storage, and the next full page showed it. Now the toast stays undelivered in the `PendingToast` table until the next full page loads, and that page shows it once.\n- The league page still renders its embedded calendar with the request (`_calendar_html` in `core/views/league.py`), so it still runs the context processors twice.\n\n## Change outline\n\nSQL statements per request on the demo tournament (Postgres, signed-in user, counted on a repeat request to the same URL):\n\n| Request | Host | Soccer committee |\n|---|---|---|\n| Calendar refresh | 87 → 52 | 103 → 62 |\n| Results popup | 24 → 11 | 28 → 13 |\n| Dashboard with the publish bar | 95 → 84 | 121 → 108 |\n| Schedule with the publish bar | 45 → 34 | 51 → 38 |\n\nI report SQL counts only. The machine was busy, so I did not compare timings. I measured these after merging main. The commit message has the counts from before the merge (88 → 53 and 25 → 12).\n\nA calendar refresh ran the context processors three times, once per fragment. The return URL still comes from the request, in `list_html`:\n\n```diff\n CalendarDataView.get\n   show_by, app_page_context        # the calendar data, unchanged\n-  _by_bar.html      + context processors\n-  _day_select.html  + context processors\n+  _by_bar.html\n+  _day_select.html\n   list_html(context, request)\n     safe_next_url(request)         # the return URL, unchanged\n-    _app_list.html  + context processors\n+    _app_list.html\n```\n\nThe publish bar is a tag inside a full page. The page has already run the context processors, and the bar's template reads only `bar`:\n\n```diff\n a tournament page that shows the bar\n   context processors\n   {% publish_bar %}\n-    _publish_bar.html  + context processors\n+    _publish_bar.html\n```\n\nThe popup has two forms that need a CSRF token, so the view adds the token to the template context:\n\n```diff\n MatchEntryRowView.get\n-  render(request, \"soccer/_match_entry_popup.html\", context)\n+  HttpResponse(render_to_string(\"soccer/_match_entry_popup.html\", {**context, **csrf(request)}))\n```\n\nThe tests check that a refresh and the popup do not query pending toasts, and that the dashboard with the bar queries them once. They also check that a toast is still undelivered after a refresh and shows once on the next page, and that a score saves with the popup's CSRF token and gets a 403 without it."
+    },
+    {
+      "id": "S3",
+      "name": "commit 1480cae",
+      "text": "perf(calendar, soccer): skip context processors for page fragments\n\nPreviously a calendar refresh, the publish bar and the results popup\nrendered their fragments with the request. For each fragment Django ran\nall context processors, which load the sidebar's data, although no\nfragment has a sidebar. This commit renders them with the values that\ntheir templates use, which takes a host's calendar refresh on the demo\ntournament from 88 to 53 SQL statements and the popup from 25 to 12.\n\n- Render `_by_bar.html`, `_day_select.html` and `_app_list.html` without\n  the request; `list_html` still reads the return URL from it\n- Render `_publish_bar.html` without the request, so a page that shows\n  the bar runs the context processors one time fewer\n- Pass the CSRF token to `_match_entry_popup.html` explicitly, for its\n  score form and its referee app form\n- Leave pending toasts undelivered on a refresh or a popup request; the\n  next full page shows each toast once\n- Test that a refresh and the popup do not query pending toasts, that a\n  toast is still there after a refresh, and that a score saves with the\n  popup's CSRF token"
+    },
+    {
+      "id": "S4",
+      "name": "comment added in MatchEntryRowView.get",
+      "text": "Of the context processors the row needs only the CSRF token of its forms; the others\nwould load the whole page shell.",
+      "fn": "soccer/views/results_entry.py\u0000MatchEntryRowView.get"
+    },
+    {
+      "id": "S5",
+      "name": "comment added in CalendarDataView.get",
+      "text": "No request: the context processors would load the whole page shell for each fragment.",
+      "fn": "core/views/calendar_api.py\u0000CalendarDataView.get"
+    },
+    {
+      "id": "S6",
+      "name": "comment added in publish_bar",
+      "text": "No request: the page around the bar has already run the context processors.",
+      "fn": "core/templatetags/publish_bar.py\u0000publish_bar"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "soccer/views/results_entry.py",
+      "fn": "MatchEntryRowView.get"
+    },
+    {
+      "id": "F2",
+      "file": "core/calendar/component.py",
+      "fn": "list_html"
+    },
+    {
+      "id": "F3",
+      "file": "core/views/calendar_api.py",
+      "fn": "CalendarDataView.get"
+    },
+    {
+      "id": "F4",
+      "file": "core/templatetags/publish_bar.py",
+      "fn": "publish_bar"
+    }
+  ],
+  "misses": [
+    "`csrf_token` is not in the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The PR renders calendar fragments, the publish bar and the results popup without Django's context processors, which saves SQL statements.",
+      "cites": [
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "A calendar refresh no longer loads the page shell for its fragments",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Context processors are functions that Django runs to add shared values to a template that is rendered with a request, and here they load data such as the sidebar's. The authors give this reason: \"Django ran all context processors, which load the sidebar's data, for each fragment of a calendar refresh, for the publish bar and for the results popup, although none of that HTML has a sidebar\"",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`CalendarDataView.get` rendered `_by_bar.html` and `_day_select.html` with the request, and `list_html` did the same for `_app_list.html`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "All three templates are rendered from their context alone. `list_html` still uses the request, if it gets one, to set the `return_to` URL.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 0
+              },
+              {
+                "path": "core/calendar/component.py",
+                "start": 72,
+                "end": 80
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description reports that a host's calendar refresh on the demo tournament drops from 87 to 52 SQL statements.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The publish bar no longer runs the context processors a second time",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "The `publish_bar` tag rendered `_publish_bar.html` with the request, although the surrounding page had already run the context processors.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The tag passes only `bar` to the template and no request.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "path": "core/templatetags/publish_bar.py",
+                "start": 50,
+                "end": 52
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description reports that a host's dashboard with the bar drops from 95 to 84 SQL statements, and the schedule with the bar drops from 45 to 34.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The results popup gets only the CSRF token from the context processors",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`MatchEntryRowView.get` rendered `_match_entry_popup.html` with `render` and the request, so all context processors ran.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The view calls `render_to_string`, adds `csrf(request)` to the context, and wraps the result in an `HttpResponse`. The token is needed because the popup has a score form and a referee app form.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "source": "S3"
+              },
+              {
+                "path": "soccer/tests/test_match_results_entry_jump.py",
+                "start": 176,
+                "end": 177
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description reports that the host's popup drops from 24 to 11 SQL statements.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A refresh or a popup leaves pending toasts for the next full page",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A pending toast is a notification that is stored in the `PendingToast` table until it is shown to the user.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "path": "core/tests/test_calendar_app.py",
+                "start": 188,
+                "end": 204
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "A calendar refresh or a popup moved the user's pending toasts into Django's message storage and marked them as delivered, and the next full page showed them.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "These requests leave the toasts undelivered, and the next full page shows each one once.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that `_app_list.html`, `_by_bar.html` and `_day_select.html`, including anything they include and any tags they use, do not need `request`, `user`, the CSRF token or another value from a context processor.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`list_html` also renders the rows of the initial page, so check that this caller does not depend on context processor values either.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "path": "core/calendar/component.py",
+                "start": 72,
+                "end": 80
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the same for `_publish_bar.html`, which now receives only `bar`.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that both forms in `_match_entry_popup.html` work with the explicit token and that nothing else in the popup needs a context processor. The new test counts two tokens but saves a score with only the first one.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "path": "soccer/tests/test_match_results_entry_jump.py",
+                "start": 165,
+                "end": 190
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says that the league page still renders its embedded calendar with the request and therefore still runs the context processors twice. Check that leaving this for now is acceptable.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "A new test, marked `sweep`, checks that a refresh does not query pending toasts, keeps the toast for the next page, and still returns the expected fragments.",
+            "cites": [
+              {
+                "path": "core/tests/test_calendar_app.py",
+                "start": 173,
+                "end": 204
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A new facet checks that the popup does not query pending toasts, and that saving a score gets a 403 without the token and succeeds with it.",
+            "cites": [
+              {
+                "path": "soccer/tests/test_match_results_entry_jump.py",
+                "start": 165,
+                "end": 190
+              },
+              {
+                "path": "soccer/tests/test_match_results_entry_jump.py",
+                "start": 292,
+                "end": 297
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The publish bar test now checks that the dashboard queries pending toasts exactly once.",
+            "cites": [
+              {
+                "path": "soccer/tests/test_publish_bar.py",
+                "start": 58,
+                "end": 63
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The authors report that 70 responses, covering 14 URLs for 5 roles, were the same before and after, with CSRF tokens and the commit hash masked.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The authors report only SQL counts and did not compare timings, because the machine was busy.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.11933500000000001
+  }
+}

@@ -1,0 +1,2 @@
+            match.row_state = "readonly"
+            match.status_display = "Archived \u00b7 read-only"

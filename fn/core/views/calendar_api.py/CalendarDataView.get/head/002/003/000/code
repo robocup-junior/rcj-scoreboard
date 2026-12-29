@@ -1,0 +1,8 @@
+        context = app_page_context(
+            self.tournament,
+            self.staff,
+            request.GET,
+            self.url("tournament:calendar"),
+            data=data,
+            list_data=list_data,
+        )

@@ -1,0 +1,6 @@
+        reply = {
+            **data,
+            "list_html": list_html(context, request),
+            "by_html": by_html,
+            "day_html": day_html,
+        }

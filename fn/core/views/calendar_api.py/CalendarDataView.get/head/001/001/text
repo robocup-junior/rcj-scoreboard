@@ -1,0 +1,1 @@
+data = build_calendar_data(tournament, staff)

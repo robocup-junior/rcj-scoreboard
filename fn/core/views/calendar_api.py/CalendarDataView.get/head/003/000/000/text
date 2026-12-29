@@ -1,0 +1,1 @@
+by_html = render _by_bar.html with tournament
