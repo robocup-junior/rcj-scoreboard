@@ -1,0 +1,1 @@
+    interviews = Interview.objects.filter(league__in=leagues).order_by("pk")

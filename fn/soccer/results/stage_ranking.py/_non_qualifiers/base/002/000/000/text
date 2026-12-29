@@ -1,0 +1,1 @@
+for row in stage_ranking(source):

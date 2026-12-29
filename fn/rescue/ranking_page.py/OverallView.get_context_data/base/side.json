@@ -1,0 +1,79 @@
+{
+ "path": "rescue/ranking_page.py",
+ "blob": "533b5e9e43a035243d400bed257a69c85073bb0d",
+ "s": 60,
+ "e": 76,
+ "sig": "def OverallView.get_context_data(self, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 61,
+   "e": 62
+  },
+  "0.0": {
+   "s": 61,
+   "e": 62
+  },
+  "0.0.0": {
+   "s": 61,
+   "e": 62
+  },
+  "1": {
+   "s": 63,
+   "e": 74,
+   "aligned": true,
+   "deltaCode": "ranking = compute_overall(league)…"
+  },
+  "1.0": {
+   "s": 63,
+   "e": 63
+  },
+  "1.0.0": {
+   "s": 63,
+   "e": 63
+  },
+  "1.1": {
+   "s": 64,
+   "e": 66,
+   "deltaCode": "ranking = compute_overall(league)"
+  },
+  "1.1.0": {
+   "s": 64,
+   "e": 64,
+   "deltaCode": "ranking = compute_overall(league)"
+  },
+  "1.1.1": {
+   "s": 65,
+   "e": 66
+  },
+  "1.2": {
+   "s": 67,
+   "e": 74,
+   "deltaCode": "\"summary\": self.overall_summary(league,…"
+  },
+  "1.2.0": {
+   "s": 67,
+   "e": 74,
+   "deltaCode": "\"summary\": self.overall_summary(league,…"
+  },
+  "2": {
+   "s": 75,
+   "e": 76
+  },
+  "2.0": {
+   "s": 75,
+   "e": 75
+  },
+  "2.0.0": {
+   "s": 75,
+   "e": 75
+  },
+  "2.1": {
+   "s": 76,
+   "e": 76
+  },
+  "2.1.0": {
+   "s": 76,
+   "e": 76
+  }
+ }
+}

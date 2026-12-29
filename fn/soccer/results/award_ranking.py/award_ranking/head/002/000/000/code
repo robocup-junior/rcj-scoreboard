@@ -1,0 +1,4 @@
+    maxima = maxima_of(graph)
+    documents = _node_source(graph, "weighted", "in.documents")
+    interview = _computed_interview(graph)
+    interviewed = set().union(*(pv.judged[p.key].scored for p in ev.parts if p.kind == INTERVIEW))

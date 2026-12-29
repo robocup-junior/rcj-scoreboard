@@ -1,0 +1,1 @@
+finals = compute_ranking(config=RescueRankingConfig) by team

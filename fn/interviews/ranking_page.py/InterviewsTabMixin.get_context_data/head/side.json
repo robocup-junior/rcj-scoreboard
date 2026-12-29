@@ -1,0 +1,70 @@
+{
+ "path": "interviews/ranking_page.py",
+ "blob": "7ba14f7dd99efbde155a275a26975f18ad1017d9",
+ "s": 19,
+ "e": 33,
+ "sig": "def InterviewsTabMixin.get_context_data(self, **kwargs)",
+ "lines": {
+  "0": {
+   "s": 20,
+   "e": 30,
+   "deltaCode": "interviews = list(…"
+  },
+  "0.0": {
+   "s": 20,
+   "e": 22,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 20,
+   "e": 22
+  },
+  "0.1": {
+   "s": 23,
+   "e": 30,
+   "deltaCode": "interviews = list(…"
+  },
+  "0.1.0": {
+   "s": 23,
+   "e": 23
+  },
+  "0.1.1": {
+   "s": 24,
+   "e": 28,
+   "plain": true,
+   "deltaCode": "interviews = list(…"
+  },
+  "0.1.2": {
+   "s": 29,
+   "e": 30
+  },
+  "1": {
+   "s": 31,
+   "e": 32,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 31,
+   "e": 32,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 31,
+   "e": 32
+  },
+  "2": {
+   "s": 33,
+   "e": 33,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 33,
+   "e": 33,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 33,
+   "e": 33
+  }
+ }
+}

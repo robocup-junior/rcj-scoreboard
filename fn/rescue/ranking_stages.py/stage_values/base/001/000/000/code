@@ -1,0 +1,2 @@
+    config = RescueRankingConfig.objects.filter(stage=stage).first()
+    rows, count_mode, _best_n = compute_ranking(stage, config=config)

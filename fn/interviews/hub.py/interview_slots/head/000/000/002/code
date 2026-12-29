@@ -1,0 +1,1 @@
+    for interview in interviews.prefetch_related(*prefetch):

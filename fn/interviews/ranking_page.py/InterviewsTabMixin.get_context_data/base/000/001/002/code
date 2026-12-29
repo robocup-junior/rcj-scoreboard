@@ -1,0 +1,2 @@
+            evaluation = overall.evaluate(league) if interviews else None
+            cards += [self.card(league, interview, evaluation) for interview in interviews]

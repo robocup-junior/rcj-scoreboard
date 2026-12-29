@@ -1,0 +1,1 @@
+    with ZipFile(file, "w", compression=ZIP_DEFLATED) as archive:

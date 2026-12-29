@@ -1,0 +1,1 @@
+entry[2] += row.total_time_seconds

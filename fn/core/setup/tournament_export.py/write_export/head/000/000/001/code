@@ -1,0 +1,8 @@
+    teams = Team.objects.filter(league__tournament=tournament).order_by("league__order", "name")
+    only, handed_in_files, image_paths = _handed_in(tournament)
+    reviews = Review.objects.filter(
+        only["documents.Review"], submission__team__league__tournament=tournament
+    )
+    scores = InterviewScore.objects.filter(
+        only["interviews.InterviewScore"], interview__league__tournament=tournament
+    )

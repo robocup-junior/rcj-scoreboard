@@ -1,0 +1,78 @@
+{
+ "path": "core/setup/tournament_export.py",
+ "blob": "abd42420ffb46944c25b1a3db480211327a770fd",
+ "s": 419,
+ "e": 440,
+ "sig": "def _interview_results(tournament)",
+ "lines": {
+  "0": {
+   "s": 420,
+   "e": 423,
+   "deltaCode": "interviews = Interview.objects.filter(l…"
+  },
+  "0.0": {
+   "s": 420,
+   "e": 423,
+   "deltaCode": "interviews = Interview.objects.filter(l…"
+  },
+  "0.0.0": {
+   "s": 420,
+   "e": 423,
+   "named": true,
+   "delta": [
+    "league"
+   ]
+  },
+  "1": {
+   "s": 424,
+   "e": 424
+  },
+  "1.0": {
+   "s": 424,
+   "e": 424
+  },
+  "1.0.0": {
+   "s": 424,
+   "e": 424
+  },
+  "2": {
+   "s": 425,
+   "e": 426,
+   "deltaCode": "if interview.league != league:…"
+  },
+  "2.0": {
+   "s": 425,
+   "e": 426,
+   "deltaCode": "if interview.league != league:…"
+  },
+  "2.0.0": {
+   "s": 425,
+   "e": 425,
+   "deltaCode": "if interview.league != league:"
+  },
+  "2.0.1": {
+   "s": 426,
+   "e": 426,
+   "deltaCode": "league, evaluation = interview.league, …"
+  },
+  "3": {
+   "s": 427,
+   "e": 440,
+   "deltaCode": "for row in InterviewsTabMixin.card(leag…"
+  },
+  "3.0": {
+   "s": 427,
+   "e": 440,
+   "deltaCode": "for row in InterviewsTabMixin.card(leag…"
+  },
+  "3.0.0": {
+   "s": 427,
+   "e": 427,
+   "deltaCode": "for row in InterviewsTabMixin.card(leag…"
+  },
+  "3.0.1": {
+   "s": 428,
+   "e": 440
+  }
+ }
+}

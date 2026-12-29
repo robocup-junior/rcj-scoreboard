@@ -1,0 +1,5 @@
+            interviews = list(
+                Interview.objects.filter(league=league)
+                .order_by("pk")
+                .prefetch_related("review_blocks__questions")
+            )

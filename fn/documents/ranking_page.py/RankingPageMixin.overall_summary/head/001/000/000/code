@@ -1,0 +1,8 @@
+        weights = overall.part_weights(graph, parts)
+        status = overall.part_status(league, graph, parts)  # the parts in order, then removed ones
+        rows = [
+            {"label": label, "status": text, **vars(weights[parts[i].key])}
+            if i < len(parts)
+            else {"label": label, "status": text, "weight": "", "normalize": ""}
+            for i, (label, text, _node) in enumerate(status)
+        ]

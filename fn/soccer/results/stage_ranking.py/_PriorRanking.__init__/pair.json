@@ -1,0 +1,90 @@
+{
+ "file": "soccer/results/stage_ranking.py",
+ "fn": "_PriorRanking.__init__",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s0: hides what changed inside a line: show stage_ranking and _seen (the old value, in place, e.g. as the argument it is); the code under it removed stage_ranking, _seen, seen; name at least 2 of them"
+ ],
+ "added": [
+  78,
+  79,
+  103,
+  123,
+  124,
+  259,
+  264
+ ],
+ "deleted": [
+  78,
+  102,
+  122,
+  123,
+  124,
+  125,
+  260,
+  262,
+  263,
+  267
+ ],
+ "hunks": [
+  {
+   "os": 78,
+   "oc": 1,
+   "ns": 78,
+   "nc": 2
+  },
+  {
+   "os": 102,
+   "oc": 1,
+   "ns": 103,
+   "nc": 1
+  },
+  {
+   "os": 122,
+   "oc": 4,
+   "ns": 123,
+   "nc": 2
+  },
+  {
+   "os": 260,
+   "oc": 1,
+   "ns": 259,
+   "nc": 1
+  },
+  {
+   "os": 262,
+   "oc": 2,
+   "ns": 260,
+   "nc": 0
+  },
+  {
+   "os": 267,
+   "oc": 1,
+   "ns": 264,
+   "nc": 1
+  }
+ ],
+ "h2b": {
+  "125": 126,
+  "126": 127,
+  "127": 128,
+  "128": 129,
+  "129": 130,
+  "130": 131,
+  "131": 132,
+  "132": 133,
+  "133": 134
+ },
+ "p2b": {
+  "123": 122,
+  "124": 123
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 8,
+  "cached": 1,
+  "frozen": 0,
+  "cost": 0.0796942
+ }
+}

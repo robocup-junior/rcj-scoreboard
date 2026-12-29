@@ -1,0 +1,2 @@
+        ctx = super().get_context_data(**kwargs)
+        cards = []

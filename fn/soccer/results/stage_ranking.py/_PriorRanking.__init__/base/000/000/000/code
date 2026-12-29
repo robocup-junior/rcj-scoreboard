@@ -1,0 +1,3 @@
+        source_places = (
+            {r.team.id: r.place for r in stage_ranking(source, _seen=seen)} if source else {}
+        )

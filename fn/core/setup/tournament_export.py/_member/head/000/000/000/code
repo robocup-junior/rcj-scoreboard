@@ -1,0 +1,3 @@
+    entry = ZipInfo(name)
+    packed = PurePosixPath(name).suffix.lower() in _COMPRESSED
+    entry.compress_type = ZIP_STORED if packed else ZIP_DEFLATED

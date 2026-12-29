@@ -1,0 +1,57 @@
+{
+ "path": "documents/ranking_page.py",
+ "blob": "942ebdf4f134a2c906d8817fdd691fa44d114258",
+ "s": 110,
+ "e": 131,
+ "sig": "def RankingPageMixin.overall_summary(self, league, evaluation) -\u003e dict",
+ "lines": {
+  "0": {
+   "s": 115,
+   "e": 115,
+   "delta": [
+    "evaluation.parts"
+   ]
+  },
+  "0.0": {
+   "s": 115,
+   "e": 115,
+   "delta": [
+    "evaluation.parts"
+   ]
+  },
+  "0.0.0": {
+   "s": 115,
+   "e": 115,
+   "delta": [
+    "evaluation.parts"
+   ]
+  },
+  "1": {
+   "s": 116,
+   "e": 123
+  },
+  "1.0": {
+   "s": 116,
+   "e": 123
+  },
+  "1.0.0": {
+   "s": 116,
+   "e": 123
+  },
+  "2": {
+   "s": 124,
+   "e": 131,
+   "deltaCode": "\"score_error\": evaluation.error,"
+  },
+  "2.0": {
+   "s": 124,
+   "e": 131,
+   "deltaCode": "\"score_error\": evaluation.error,"
+  },
+  "2.0.0": {
+   "s": 124,
+   "e": 131,
+   "deltaCode": "\"score_error\": evaluation.error,"
+  }
+ }
+}

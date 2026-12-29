@@ -1,0 +1,2 @@
+        row.total = row.computed_total = ev.totals[team.pk]  # None: undefined
+        override = total_over.get(team.pk)

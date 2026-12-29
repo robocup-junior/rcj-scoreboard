@@ -1,0 +1,8 @@
+            cards.append(
+                {
+                    "league": league,
+                    "overall": ranking,
+                    "summary": self.overall_summary(league, evaluation),
+                    "published": overall_published(league),
+                }
+            )

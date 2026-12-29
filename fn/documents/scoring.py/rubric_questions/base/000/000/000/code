@@ -1,0 +1,2 @@
+    blocks = list(document.review_blocks.all())
+    prefetch_related_objects(blocks, "questions")

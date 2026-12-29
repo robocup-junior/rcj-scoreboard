@@ -1,0 +1,4 @@
+        with (
+            archive.open("tournament.json", "w") as member,
+            TextIOWrapper(member, encoding="utf-8") as stream,
+        ):

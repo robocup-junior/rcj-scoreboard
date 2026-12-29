@@ -1,0 +1,1 @@
+            row.document_points = overall.decimal_of(out.get(documents[0], {}).get(documents[1]))

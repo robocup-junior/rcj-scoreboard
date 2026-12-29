@@ -1,0 +1,1 @@
+ranking = compute_overall(league, evaluation = overall.evaluate)

@@ -1,0 +1,1 @@
+            elif team_id not in out.scores[part.key]:

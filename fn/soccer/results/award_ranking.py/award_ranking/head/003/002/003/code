@@ -1,0 +1,1 @@
+            row.computed_interview = overall.decimal_of(out.get(interview[0], {}).get(interview[1]))

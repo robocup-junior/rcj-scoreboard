@@ -1,0 +1,1 @@
+for each name, headers, rows in csv_files(tournament):

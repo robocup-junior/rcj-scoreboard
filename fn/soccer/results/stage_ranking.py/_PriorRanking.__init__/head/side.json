@@ -1,0 +1,90 @@
+{
+ "path": "soccer/results/stage_ranking.py",
+ "blob": "9f4b83b6b7162478750efce4e41ff697c8ea9128",
+ "s": 123,
+ "e": 133,
+ "sig": "def _PriorRanking.__init__(self, entries, source, source_rows)",
+ "lines": {
+  "0": {
+   "s": 124,
+   "e": 124,
+   "deltaCode": "source_places = {r.team.id: r.place for…"
+  },
+  "0.0": {
+   "s": 124,
+   "e": 124,
+   "deltaCode": "source_places = {r.team.id: r.place for…"
+  },
+  "0.0.0": {
+   "s": 124,
+   "e": 124,
+   "deltaCode": "source_places = {r.team.id: r.place for…"
+  },
+  "1": {
+   "s": 125,
+   "e": 132,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 125,
+   "e": 125,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 125,
+   "e": 125
+  },
+  "1.1": {
+   "s": 126,
+   "e": 126,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 126,
+   "e": 126
+  },
+  "1.2": {
+   "s": 127,
+   "e": 132,
+   "fixed": true
+  },
+  "1.2.0": {
+   "s": 127,
+   "e": 127
+  },
+  "1.2.1": {
+   "s": 128,
+   "e": 128
+  },
+  "1.2.2": {
+   "s": 129,
+   "e": 129
+  },
+  "1.2.3": {
+   "s": 130,
+   "e": 130
+  },
+  "1.2.4": {
+   "s": 131,
+   "e": 131
+  },
+  "1.2.5": {
+   "s": 132,
+   "e": 132
+  },
+  "2": {
+   "s": 133,
+   "e": 133,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 133,
+   "e": 133,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 133,
+   "e": 133
+  }
+ }
+}

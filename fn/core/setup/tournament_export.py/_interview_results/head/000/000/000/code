@@ -1,0 +1,7 @@
+    # The Interviews tab of the Ranking page, row for row: each league's scoring graph is
+    # evaluated once for all of its interviews, and kept in ``evaluations`` for its standings.
+    interviews = (
+        Interview.objects.filter(league__tournament=tournament)
+        .select_related("league")
+        .prefetch_related("review_blocks__questions")
+    )

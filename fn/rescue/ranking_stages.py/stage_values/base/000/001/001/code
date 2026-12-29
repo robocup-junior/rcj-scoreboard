@@ -1,0 +1,1 @@
+        return _share_of_best({team_id: Decimal(score) for team_id, score in raw.items()})

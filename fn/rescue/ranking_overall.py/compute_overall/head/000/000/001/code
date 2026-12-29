@@ -1,0 +1,15 @@
+    values = {
+        part.key: result.points(part.key) if part.judged else result.values.scores[part.key]
+        for part in result.parts
+    }
+    rows = [
+        OverallRow(
+            team=team,
+            values={
+                key: overall.decimal_of((found or {}).get(team.pk)) for key, found in values.items()
+            },
+            total=result.totals[team.pk],
+            incomplete=result.incomplete[team.pk],
+        )
+        for team in league.teams.order_by("name")
+    ]

@@ -1,0 +1,1 @@
+        return row.total is not None and not row.incomplete and row.total > 0

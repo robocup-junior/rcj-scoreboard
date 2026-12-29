@@ -1,0 +1,80 @@
+{
+ "path": "rescue/ranking_overall.py",
+ "blob": "5f9329f72f630f22da6c132b8782ddad23bf74f7",
+ "s": 74,
+ "e": 89,
+ "sig": "def run_tiebreaks(stage_rows) -\u003e dict[int, tuple[Decimal, int]]",
+ "lines": {
+  "0": {
+   "s": 78,
+   "e": 78,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 78,
+   "e": 78,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 78,
+   "e": 78
+  },
+  "1": {
+   "s": 79,
+   "e": 79,
+   "deltaCode": "for rows in stage_rows:"
+  },
+  "1.0": {
+   "s": 79,
+   "e": 79,
+   "deltaCode": "for rows in stage_rows:"
+  },
+  "1.0.0": {
+   "s": 79,
+   "e": 79,
+   "deltaCode": "for rows in stage_rows:"
+  },
+  "2": {
+   "s": 80,
+   "e": 85,
+   "deltaCode": "for row in rows:"
+  },
+  "2.0": {
+   "s": 80,
+   "e": 80,
+   "deltaCode": "for row in rows:"
+  },
+  "2.0.0": {
+   "s": 80,
+   "e": 80,
+   "deltaCode": "for row in rows:"
+  },
+  "2.1": {
+   "s": 81,
+   "e": 85,
+   "fixed": true
+  },
+  "2.1.0": {
+   "s": 81,
+   "e": 84
+  },
+  "2.1.1": {
+   "s": 85,
+   "e": 85
+  },
+  "3": {
+   "s": 86,
+   "e": 89,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 86,
+   "e": 89,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 86,
+   "e": 89
+  }
+ }
+}

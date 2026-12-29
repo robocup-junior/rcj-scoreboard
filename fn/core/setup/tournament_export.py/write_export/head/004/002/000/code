@@ -1,0 +1,1 @@
+            for index, record in enumerate(_records(tournament, only, image_paths)):

@@ -1,0 +1,1 @@
+teams = list(league.teams.order_by("name"))

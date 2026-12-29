@@ -1,0 +1,76 @@
+{
+ "file": "documents/ranking_page.py",
+ "fn": "RankingPageMixin.overall_summary",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s0: hides what changed inside a line: show parts and parts_of; overall and graph_of (the old value, in place, e.g. as the argument it is)"
+ ],
+ "added": [
+  110,
+  113,
+  114,
+  115,
+  129
+ ],
+ "deleted": [
+  110,
+  113,
+  114,
+  115,
+  129
+ ],
+ "hunks": [
+  {
+   "os": 110,
+   "oc": 1,
+   "ns": 110,
+   "nc": 1
+  },
+  {
+   "os": 113,
+   "oc": 3,
+   "ns": 113,
+   "nc": 3
+  },
+  {
+   "os": 129,
+   "oc": 1,
+   "ns": 129,
+   "nc": 1
+  }
+ ],
+ "h2b": {
+  "111": 111,
+  "112": 112,
+  "116": 116,
+  "117": 117,
+  "118": 118,
+  "119": 119,
+  "120": 120,
+  "121": 121,
+  "122": 122,
+  "123": 123,
+  "124": 124,
+  "125": 125,
+  "126": 126,
+  "127": 127,
+  "128": 128,
+  "130": 130,
+  "131": 131
+ },
+ "p2b": {
+  "110": 110,
+  "113": 113,
+  "114": 114,
+  "115": 115,
+  "129": 129
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 5,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.0476187
+ }
+}

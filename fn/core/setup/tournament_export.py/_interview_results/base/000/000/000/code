@@ -1,0 +1,4 @@
+    # The Interviews tab of the Ranking page, row for row: each league's scoring graph is
+    # evaluated once for all of its interviews.
+    interviews = Interview.objects.filter(league__tournament=tournament).select_related("league")
+    league, evaluation = None, None

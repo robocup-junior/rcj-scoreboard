@@ -1,0 +1,1 @@
+            out.scores[part.key] = {t: stage_value(v) for t, v in stage_values(part.stage).items()}

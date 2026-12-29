@@ -1,0 +1,83 @@
+{
+ "path": "rescue/ranking_stages.py",
+ "blob": "db7944212cbdae9866ad4a87c1b49b823bf51648",
+ "s": 40,
+ "e": 59,
+ "sig": "def stage_values(stage, ranking) -\u003e dict[int, Decimal]",
+ "lines": {
+  "0": {
+   "s": 48,
+   "e": 54,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 48,
+   "e": 48,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 48,
+   "e": 48
+  },
+  "0.1": {
+   "s": 49,
+   "e": 54,
+   "fixed": true
+  },
+  "0.1.0": {
+   "s": 49,
+   "e": 53
+  },
+  "0.1.1": {
+   "s": 54,
+   "e": 54
+  },
+  "1": {
+   "s": 55,
+   "e": 56,
+   "deltaCode": "rows, count_mode, _best_n = ranking or …"
+  },
+  "1.0": {
+   "s": 55,
+   "e": 56,
+   "deltaCode": "rows, count_mode, _best_n = ranking or …"
+  },
+  "1.0.0": {
+   "s": 55,
+   "e": 55,
+   "deltaCode": "rows, count_mode, _best_n = ranking or …"
+  },
+  "1.0.1": {
+   "s": 56,
+   "e": 56
+  },
+  "2": {
+   "s": 57,
+   "e": 58,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 57,
+   "e": 58,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 57,
+   "e": 58
+  },
+  "3": {
+   "s": 59,
+   "e": 59,
+   "fixed": true
+  },
+  "3.0": {
+   "s": 59,
+   "e": 59,
+   "fixed": true
+  },
+  "3.0.0": {
+   "s": 59,
+   "e": 59
+  }
+ }
+}

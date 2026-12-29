@@ -1,0 +1,1 @@
+assign row.rank, shared on ties, None if unranked

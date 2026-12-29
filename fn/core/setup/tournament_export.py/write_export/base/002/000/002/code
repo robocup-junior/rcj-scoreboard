@@ -1,0 +1,6 @@
+        _csv(
+            archive,
+            "audit.csv",
+            "when actor_id action model object_id source operation changed_fields",
+            _audit_rows(tournament, tz),
+        )

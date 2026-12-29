@@ -1,0 +1,1 @@
+        computed = {t: free[t][places_node]["points"] for t in gameplay_over if t in free}

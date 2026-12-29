@@ -1,0 +1,1 @@
+        if interview and team.pk in interviewed:

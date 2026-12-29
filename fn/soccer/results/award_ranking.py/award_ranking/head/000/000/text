@@ -1,0 +1,1 @@
+load teams, ev = evaluation or overall.evaluate(league)

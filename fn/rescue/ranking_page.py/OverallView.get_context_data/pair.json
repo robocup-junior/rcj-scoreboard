@@ -1,0 +1,69 @@
+{
+ "file": "rescue/ranking_page.py",
+ "fn": "OverallView.get_context_data",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "head s2: over 45 characters"
+ ],
+ "added": [
+  16,
+  65,
+  66,
+  73
+ ],
+ "deleted": [
+  64,
+  71
+ ],
+ "hunks": [
+  {
+   "os": 15,
+   "oc": 0,
+   "ns": 16,
+   "nc": 1
+  },
+  {
+   "os": 64,
+   "oc": 1,
+   "ns": 65,
+   "nc": 2
+  },
+  {
+   "os": 71,
+   "oc": 1,
+   "ns": 73,
+   "nc": 1
+  }
+ ],
+ "h2b": {
+  "61": 60,
+  "62": 61,
+  "63": 62,
+  "64": 63,
+  "67": 65,
+  "68": 66,
+  "69": 67,
+  "70": 68,
+  "71": 69,
+  "72": 70,
+  "74": 72,
+  "75": 73,
+  "76": 74,
+  "77": 75,
+  "78": 76
+ },
+ "p2b": {
+  "66": 64,
+  "73": 71
+ },
+ "aligned": [
+  "base L1: self.filtered"
+ ],
+ "stats": {
+  "calls": 10,
+  "cached": 3,
+  "frozen": 0,
+  "cost": 0.1072986
+ }
+}

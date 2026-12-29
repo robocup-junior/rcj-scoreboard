@@ -1,0 +1,1 @@
+        for row in InterviewsTabMixin.card(league, interview, evaluation)["rows"]:

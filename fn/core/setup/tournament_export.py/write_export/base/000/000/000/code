@@ -1,0 +1,4 @@
+    tz = tournament_tz(tournament)
+    stamp = "%-d %b %Y %H:%M:%S %Z"
+    generated = timezone.now().astimezone(tz).strftime(stamp)
+    archived = tournament.archived_at

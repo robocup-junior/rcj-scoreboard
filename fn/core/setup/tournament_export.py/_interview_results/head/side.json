@@ -1,0 +1,85 @@
+{
+ "path": "core/setup/tournament_export.py",
+ "blob": "992e4e4e73feb8b7655ce572be73e36939fe8c79",
+ "s": 457,
+ "e": 482,
+ "sig": "def _interview_results(tournament, evaluations)",
+ "lines": {
+  "0": {
+   "s": 458,
+   "e": 464,
+   "deltaCode": "interviews = (…"
+  },
+  "0.0": {
+   "s": 458,
+   "e": 464,
+   "deltaCode": "interviews = (…"
+  },
+  "0.0.0": {
+   "s": 458,
+   "e": 464,
+   "named": true,
+   "delta": [
+    "prefetch_related"
+   ]
+  },
+  "1": {
+   "s": 465,
+   "e": 465,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 465,
+   "e": 465,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 465,
+   "e": 465
+  },
+  "2": {
+   "s": 466,
+   "e": 468,
+   "deltaCode": "league = interview.league…"
+  },
+  "2.0": {
+   "s": 466,
+   "e": 468,
+   "deltaCode": "league = interview.league…"
+  },
+  "2.0.0": {
+   "s": 466,
+   "e": 466,
+   "deltaCode": "league = interview.league"
+  },
+  "2.0.1": {
+   "s": 467,
+   "e": 467,
+   "deltaCode": "if league.pk not in evaluations:"
+  },
+  "2.0.2": {
+   "s": 468,
+   "e": 468,
+   "deltaCode": "evaluations[league.pk] = overall.evalua…"
+  },
+  "3": {
+   "s": 469,
+   "e": 482,
+   "deltaCode": "for row in InterviewsTabMixin.card(leag…"
+  },
+  "3.0": {
+   "s": 469,
+   "e": 482,
+   "deltaCode": "for row in InterviewsTabMixin.card(leag…"
+  },
+  "3.0.0": {
+   "s": 469,
+   "e": 469,
+   "deltaCode": "for row in InterviewsTabMixin.card(leag…"
+  },
+  "3.0.1": {
+   "s": 470,
+   "e": 482
+  }
+ }
+}

@@ -1,0 +1,87 @@
+{
+ "path": "soccer/results/stage_ranking.py",
+ "blob": "b7a0b9fd311784855970b9345b27fbe3d2621188",
+ "s": 260,
+ "e": 282,
+ "sig": "def _non_qualifiers(source, entry_ids, counter)",
+ "lines": {
+  "0": {
+   "s": 262,
+   "e": 263,
+   "deltaCode": "if source is None:…"
+  },
+  "0.0": {
+   "s": 262,
+   "e": 263,
+   "deltaCode": "if source is None:…"
+  },
+  "0.0.0": {
+   "s": 262,
+   "e": 263,
+   "deltaCode": "if source is None:…"
+  },
+  "1": {
+   "s": 264,
+   "e": 266
+  },
+  "1.0": {
+   "s": 264,
+   "e": 266
+  },
+  "1.0.0": {
+   "s": 264,
+   "e": 266
+  },
+  "2": {
+   "s": 267,
+   "e": 281,
+   "deltaCode": "for row in stage_ranking(source):"
+  },
+  "2.0": {
+   "s": 267,
+   "e": 267,
+   "deltaCode": "for row in stage_ranking(source):"
+  },
+  "2.0.0": {
+   "s": 267,
+   "e": 267,
+   "deltaCode": "for row in stage_ranking(source):"
+  },
+  "2.1": {
+   "s": 268,
+   "e": 269
+  },
+  "2.1.0": {
+   "s": 268,
+   "e": 269
+  },
+  "2.2": {
+   "s": 270,
+   "e": 281
+  },
+  "2.2.0": {
+   "s": 270,
+   "e": 270
+  },
+  "2.2.1": {
+   "s": 271,
+   "e": 271
+  },
+  "2.2.2": {
+   "s": 272,
+   "e": 281
+  },
+  "3": {
+   "s": 282,
+   "e": 282
+  },
+  "3.0": {
+   "s": 282,
+   "e": 282
+  },
+  "3.0.0": {
+   "s": 282,
+   "e": 282
+  }
+ }
+}

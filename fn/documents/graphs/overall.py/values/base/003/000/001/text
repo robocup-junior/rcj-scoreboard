@@ -1,0 +1,1 @@
+out.scores[part.key] = gameplay_places(league)

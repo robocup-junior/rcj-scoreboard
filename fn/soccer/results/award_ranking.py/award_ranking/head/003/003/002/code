@@ -1,0 +1,1 @@
+            row.total, row.override_reason = override["total"], override["reason"]

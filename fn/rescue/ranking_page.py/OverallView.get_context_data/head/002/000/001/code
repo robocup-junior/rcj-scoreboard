@@ -1,0 +1,2 @@
+            overrides = place_overrides.overall_overrides(league)
+            place_overrides.with_tokens(place_overrides.apply(ranking.rows, overrides), overrides)

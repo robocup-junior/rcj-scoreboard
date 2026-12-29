@@ -1,0 +1,1 @@
+    from soccer.results.stage_ranking import gameplay_places

@@ -1,0 +1,9 @@
+    rows.sort(
+        key=lambda r: (
+            not ranked(r),
+            -(r.total or 0),
+            (r.place if r.place is not None else float("inf")) if ranked(r) else 0,
+            r.team.name,
+        )
+    )
+    rank, previous = 0, None

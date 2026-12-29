@@ -1,0 +1,1 @@
+graph = graph_of(league, parts_of(league))  # parts

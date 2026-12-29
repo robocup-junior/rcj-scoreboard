@@ -1,0 +1,785 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(scoring, export): evaluate each league once, store media as it is"
+    }
+  ],
+  "intro": "This PR reduces repeated reads of league data and stops the tournament export from compressing files that are already compressed.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(scoring, export): evaluate each league once, store media as it is"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nThe Ranking page, the interview Status page and the tournament export (the ZIP that hosts download) read the same league data several times in one request, and the export spent time compressing photos, videos, PDFs and office files that are already compressed.\n\n## Special things to note\n\n- Scores, places and the contents of the export do not change.\n- One page can look different: if the scoring graph of a Rescue league cannot be read and the league has no teams, the Overall ranking now shows the error, as it already does for Soccer. Before, it showed no message.\n- The export decides by file extension which handed-in files to store without compressing them (`_COMPRESSED` in `core/setup/tournament_export.py` lists the extensions). A PDF whose contents are not compressed takes more space in the ZIP than before.\n\n## Change outline\n\n`overall.evaluate(league)` works out a league's scoring graph: its parts (gameplay, run stages, documents, interviews), their values and the totals. The Overall tab of the Ranking page and the export now call it once per league and pass the result on. For each Rescue league, the Overall tab makes these calls:\n\n```diff\n OverallView, for each league\n+  evaluation = overall.evaluate(league)\n+    compute_ranking(run stage)       # rank each run stage once\n-  compute_overall(league)\n-    overall.evaluate(league)\n-      compute_ranking(run stage)     # rank each run stage\n-    run_tiebreaks()\n-      compute_ranking(run stage)     # and rank it again for the tie-breakers\n-  overall_summary(league)            # the summary above the table: reads the league again\n+  compute_overall(league, evaluation)\n+    run_tiebreaks(evaluation.values.run_rows)\n+  overall_summary(league, evaluation)\n```\n\nSoccer has the same change, with `award_ranking` in place of `compute_overall` and no run stages.\n\nAnd in the export:\n\n```diff\n write_export\n   interview-results.csv\n     overall.evaluate(league)         # one per league that has an interview\n   standings/\n-    overall.evaluate(league)         # and again for every league\n+    overall.evaluate(league)         # only for a league that has no interview\n   handed-in files\n-    deflate every file\n+    store files in a compressed format as they are, deflate the rest\n```\n\nTwo smaller cases of repeated work are gone as well. A rubric is the list of questions that reviewers give points for.\n\n- Working out a knockout's places ranked the stage that seeds it (a Swiss stage, or the semi-finals for a final) twice: once for the order before the knockout and once for the teams that did not qualify. `final_ranking`, which does this, now ranks that stage once.\n- The interview Status page, the Interviews tab of the Ranking page and the export read the rubric of each interview separately. They now read the rubrics of all interviews together. Evaluating a league still reads the rubrics of that league.\n\nThe export still ranks each Rescue run stage a second time for the stage's own sheet. I left that for another change.\n\n## Evidence\n\nI compared `main` at e702af939 with this branch on one database: 4 Soccer leagues of 24 teams, two of them with a finished Swiss stage and a played knockout, and 2 Rescue leagues, with documents, interviews, submitted reviews and 37 MB of handed-in files. Each figure is from the second request in a process, so that work done only once at startup is not counted.\n\n| Page or download | SQL queries | Rows read | Of the queries, for rubric questions |\n|---|---|---|---|\n| Soccer Overall ranking | 195 → 153 | 1652 → 1460 | 16 → 8 |\n| Rescue Overall ranking | 87 → 69 | 902 → 778 | 4 → 2 |\n| Interview Status | 167 → 155 | 1575 → 1503 | 12 → 9 |\n| Tournament export | 450 → 316 | 3811 → 2499 | 24 → 13 |\n\nThe Matches, Documents and Interviews tabs of the Soccer Ranking page and the Status page for documents each run 6 fewer queries. They evaluate the leagues too, and in the two leagues with a knockout the Swiss stage that seeds it is now"
+    },
+    {
+      "id": "S3",
+      "name": "commit 246594a",
+      "text": "perf(scoring, export): evaluate each league once, store media as it is\n\nPreviously the Overall ranking worked out a league's scoring graph and\nthen read the same league again for the summary above the table. The\ntournament export did the whole evaluation twice for each league that\nhas interviews, and it deflated handed-in files that were already\ncompressed, such as photos, videos and PDFs. This commit passes the\nfirst evaluation on to the code that needs it and stores those files as\nthey are. Scores, places and the contents of the export do not change.\n\n- Pass the `overall.evaluate` result to `award_ranking`,\n  `compute_overall`, `overall_summary` and the export's `tables()`; all\n  but the summary still evaluate the league when no result is passed\n- Keep the rows that `compute_ranking` returns for each run stage in\n  `PartValues.run_rows`, so that the Rescue tie-breakers do not rank the\n  stage again\n- In `final_ranking`, rank the stage that seeds a knockout once, for the\n  order before the knockout and for the teams that did not qualify\n- Prefetch the interview rubrics on the Status page, the Interviews tab\n  of the Ranking page and in the export\n- Read a rubric's blocks with one function, `rubric_blocks` in\n  `documents/scoring.py`, for documents and interviews\n- Store handed-in files that are already compressed without deflating\n  them again (`ZIP_STORED`), going by their file extension; all other\n  files in the export stay deflated"
+    },
+    {
+      "id": "S4",
+      "name": "comment added in _interview_results",
+      "text": "evaluated once for all of its interviews, and kept in ``evaluations`` for its standings.",
+      "fn": "core/setup/tournament_export.py\u0000_interview_results"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "core/setup/tournament_export.py",
+      "fn": "_interview_results"
+    },
+    {
+      "id": "F2",
+      "file": "rescue/ranking_overall.py",
+      "fn": "run_tiebreaks"
+    },
+    {
+      "id": "F3",
+      "file": "documents/graphs/overall.py",
+      "fn": "values"
+    },
+    {
+      "id": "F4",
+      "file": "documents/ranking_page.py",
+      "fn": "RankingPageMixin.overall_summary"
+    },
+    {
+      "id": "F5",
+      "file": "rescue/ranking_overall.py",
+      "fn": "compute_overall"
+    },
+    {
+      "id": "F6",
+      "file": "rescue/ranking_stages.py",
+      "fn": "stage_values"
+    },
+    {
+      "id": "F7",
+      "file": "core/setup/tournament_export.py",
+      "fn": "_member",
+      "status": "new"
+    },
+    {
+      "id": "F8",
+      "file": "documents/scoring.py",
+      "fn": "rubric_questions"
+    },
+    {
+      "id": "F9",
+      "file": "interviews/hub.py",
+      "fn": "interview_slots"
+    },
+    {
+      "id": "F10",
+      "file": "soccer/results/award_ranking.py",
+      "fn": "award_ranking"
+    },
+    {
+      "id": "F11",
+      "file": "interviews/ranking_page.py",
+      "fn": "InterviewsTabMixin.get_context_data"
+    },
+    {
+      "id": "F12",
+      "file": "soccer/results/stage_ranking.py",
+      "fn": "_PriorRanking.__init__"
+    },
+    {
+      "id": "F13",
+      "file": "soccer/results/stage_ranking.py",
+      "fn": "_non_qualifiers"
+    },
+    {
+      "id": "F14",
+      "file": "core/setup/tournament_export.py",
+      "fn": "write_export"
+    },
+    {
+      "id": "F15",
+      "file": "rescue/ranking_page.py",
+      "fn": "OverallView.get_context_data"
+    }
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "This PR reduces repeated reads of league data and stops the tournament export from compressing files that are already compressed.",
+      "cites": [
+        {
+          "source": "S1"
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The PR description gives this reason: \"The Ranking page, the interview Status page and the tournament export (the ZIP that hosts download) read the same league data several times in one request, and the export spent time compressing photos, videos, PDFs and office files that are already compressed.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The Overall tab evaluates each league once",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "An evaluation is the result of `overall.evaluate`, which works out a league's scoring graph: its parts, their values and the totals.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the Rescue and Soccer Overall tabs ranked the league, and `overall_summary` then read the parts and the graph again.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "path": "soccer/results/ranking_page.py",
+                "start": 90,
+                "end": 127
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "each tab calls `overall.evaluate` once per league and passes the result to `compute_overall` or `award_ranking`, and to `overall_summary`.",
+            "cites": [
+              {
+                "fn": "F15",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "path": "soccer/results/ranking_page.py",
+                "start": 90,
+                "end": 127
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`overall_summary` now takes the parts, the graph and the error from that evaluation, not an error string from the ranking.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 0
+              },
+              {
+                "fn": "F4",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`compute_overall` and `award_ranking` still evaluate the league themselves when the caller passes nothing.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description names one visible difference.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "a Rescue league with no teams and an unreadable scoring graph showed no message on the Overall ranking.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the Overall ranking shows the error, as it already does for Soccer.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Each Rescue run stage is ranked once for the Overall ranking",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A new function, `run_stage_ranking`, reads a stage's `RescueRankingConfig` and calls `compute_ranking`.",
+            "cites": [
+              {
+                "path": "rescue/ranking_stages.py",
+                "start": 35,
+                "end": 38
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`compute_ranking` ran once to get each run stage's values and again for the tie-breakers.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`values` ranks each run stage once, passes that ranking to `stage_values`, and keeps its rows in `PartValues.run_rows`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F6",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`run_tiebreaks` now receives those rows instead of the league's parts.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`run_rows` replaces the old `runs` list, and `runs_of` takes the stage keys from the new dictionary.",
+            "cites": [
+              {
+                "path": "documents/graphs/overall.py",
+                "start": 63,
+                "end": 65
+              },
+              {
+                "path": "documents/graphs/overall.py",
+                "start": 119,
+                "end": 123
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "A knockout ranks its source stage once",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The source stage is the stage that seeds a knockout, such as a Swiss stage or the semi-finals for a final.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the source stage was ranked once for the order before the knockout and again for the teams that did not qualify.",
+            "cites": [
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`final_ranking` computes `source_rows` once and hands them to both `_PriorRanking` and `_non_qualifiers`.",
+            "cites": [
+              {
+                "path": "soccer/results/stage_ranking.py",
+                "start": 76,
+                "end": 105
+              },
+              {
+                "fn": "F12",
+                "entry": 0
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_non_qualifiers` no longer checks for a missing source, because `source_rows` is then an empty list.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              },
+              {
+                "path": "soccer/results/stage_ranking.py",
+                "start": 79,
+                "end": 80
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Interview rubrics are read together",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "A rubric is the list of questions that reviewers give points for.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the Status page, the Interviews tab of the Ranking page and the export read each interview's rubric separately.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "all three prefetch `review_blocks__questions` along with the interviews.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "path": "interviews/hub.py",
+                "start": 251,
+                "end": 251
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`interview_slots` accepts the prefetch names as extra arguments.",
+            "cites": [
+              {
+                "fn": "F9",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A new function, `rubric_blocks`, reads the blocks of a document or an interview, and it uses prefetched data when the caller has it.",
+            "cites": [
+              {
+                "path": "documents/scoring.py",
+                "start": 101,
+                "end": 106
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`rubric_blocks` replaces `blocks_of` in `team_rows` and `TeamView`, and `rubric_questions` is now built on it.",
+            "cites": [
+              {
+                "path": "interviews/status.py",
+                "start": 96,
+                "end": 96
+              },
+              {
+                "path": "interviews/team_views.py",
+                "start": 38,
+                "end": 38
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The export reuses evaluations and stores compressed files as they are",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "the export evaluated a league with interviews once for `interview-results.csv` and again for its standings.",
+            "cites": [
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`write_export` creates an `evaluations` dictionary keyed by league.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 1
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`_interview_results` fills the dictionary, and `_standings` takes each entry out and passes it to the `tables` function of the league's sport.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 5
+              },
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 520,
+                "end": 531
+              },
+              {
+                "path": "soccer/results/tournament_export.py",
+                "start": 147,
+                "end": 148
+              },
+              {
+                "path": "rescue/views/tournament_export.py",
+                "start": 104,
+                "end": 106
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "the export deflated every handed-in file.",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 499,
+                "end": 505
+              },
+              {
+                "source": "S3"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "the new function `_member` marks a file as `ZIP_STORED` (not compressed) when its lowercased extension is in `_COMPRESSED`, and as `ZIP_DEFLATED` otherwise.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 306,
+                "end": 341
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description warns that \"A PDF whose contents are not compressed takes more space in the ZIP than before.\"",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The authors measured the tournament export going from 450 to 316 SQL queries on their test database.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "Check that every entry in `_providers` has a `tables` function that accepts the second argument, because `_standings` now always passes it. The diff changes the Soccer and Rescue ones.",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 531,
+                "end": 531
+              },
+              {
+                "path": "soccer/results/tournament_export.py",
+                "start": 147,
+                "end": 147
+              },
+              {
+                "path": "rescue/views/tournament_export.py",
+                "start": 104,
+                "end": 104
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check whether data can change while the export runs. The standings of a league with interviews now use an evaluation made while `interview-results.csv` was written, but `award_ranking` still reads the teams afresh.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F14",
+                "entry": 3
+              },
+              {
+                "fn": "F14",
+                "entry": 5
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the non-qualifier rows for unusual seeding chains, such as cycles. They were ranked without `_seen` (the set of stages already visited) before, and they now come from a call that passes it.",
+            "cites": [
+              {
+                "path": "soccer/results/stage_ranking.py",
+                "start": 79,
+                "end": 80
+              },
+              {
+                "fn": "F13",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check that the Soccer Overall summary shows the same error as before, because it now reads `evaluation.error` instead of the ranking's error.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "path": "soccer/results/ranking_page.py",
+                "start": 128,
+                "end": 128
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Check the extension list in `_COMPRESSED` against the file types that teams hand in, since the file contents are not inspected.",
+            "cites": [
+              {
+                "path": "core/setup/tournament_export.py",
+                "start": 306,
+                "end": 341
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "The export test checks that a handed-in file and an image are stored, and that a text file and `tournament.json` are deflated.",
+            "cites": [
+              {
+                "path": "core/tests/test_tournament_export.py",
+                "start": 236,
+                "end": 244
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Another export test checks that the interview results and the standings share one evaluation.",
+            "cites": [
+              {
+                "path": "core/tests/test_tournament_export.py",
+                "start": 300,
+                "end": 302
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "An interview test checks that one more interview adds no rubric queries on the Status page or the Interviews tab.",
+            "cites": [
+              {
+                "path": "interviews/tests/test_organizer_pages.py",
+                "start": 162,
+                "end": 174
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A Rescue test checks that the Overall page calls `evaluate`, `parts_of` and `compute_ranking` once each in its setup.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_ranking_overall.py",
+                "start": 105,
+                "end": 119
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A Soccer test checks that `final_ranking` runs once for the final and once for the semi-finals.",
+            "cites": [
+              {
+                "path": "soccer/tests/test_award_ranking.py",
+                "start": 128,
+                "end": 130
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says that the export still ranks each Rescue run stage a second time for the stage's own sheet, and that this is left for another change.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 1,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.1316445
+  }
+}

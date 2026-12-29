@@ -1,0 +1,1 @@
+place = counter + len(rows) + 1

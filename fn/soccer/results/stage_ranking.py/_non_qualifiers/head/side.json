@@ -1,0 +1,78 @@
+{
+ "path": "soccer/results/stage_ranking.py",
+ "blob": "9f4b83b6b7162478750efce4e41ff697c8ea9128",
+ "s": 259,
+ "e": 279,
+ "sig": "def _non_qualifiers(source, source_rows, entry_ids, counter)",
+ "lines": {
+  "0": {
+   "s": 261,
+   "e": 263,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 261,
+   "e": 263,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 261,
+   "e": 263
+  },
+  "1": {
+   "s": 264,
+   "e": 278,
+   "deltaCode": "for row in source_rows:"
+  },
+  "1.0": {
+   "s": 264,
+   "e": 264,
+   "deltaCode": "for row in source_rows:"
+  },
+  "1.0.0": {
+   "s": 264,
+   "e": 264,
+   "deltaCode": "for row in source_rows:"
+  },
+  "1.1": {
+   "s": 265,
+   "e": 266,
+   "fixed": true
+  },
+  "1.1.0": {
+   "s": 265,
+   "e": 266
+  },
+  "1.2": {
+   "s": 267,
+   "e": 278,
+   "fixed": true
+  },
+  "1.2.0": {
+   "s": 267,
+   "e": 267
+  },
+  "1.2.1": {
+   "s": 268,
+   "e": 268
+  },
+  "1.2.2": {
+   "s": 269,
+   "e": 278
+  },
+  "2": {
+   "s": 279,
+   "e": 279,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 279,
+   "e": 279,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 279,
+   "e": 279
+  }
+ }
+}

@@ -1,0 +1,1 @@
+                if not any(team_id in out.judged[p.key].scored for p in same):

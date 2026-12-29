@@ -1,0 +1,1 @@
+        source_places = {r.team.id: r.place for r in source_rows}

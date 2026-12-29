@@ -1,0 +1,14 @@
+        missing = _files(archive, handed_in_files)
+        # Last, so it can list the files missing from storage.
+        archive.writestr(
+            "README.md",
+            render_to_string(
+                "tournament/export_readme.txt",
+                {
+                    "tournament": tournament,
+                    "generated": generated,
+                    "archived": archived.astimezone(tz).strftime(stamp) if archived else None,
+                    "missing": missing,
+                },
+            ),
+        )

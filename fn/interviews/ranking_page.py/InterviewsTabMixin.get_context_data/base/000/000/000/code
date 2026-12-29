@@ -1,0 +1,3 @@
+        ctx = super().get_context_data(**kwargs)
+        leagues = self.filtered(ctx)
+        cards = []

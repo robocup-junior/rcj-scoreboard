@@ -1,0 +1,1 @@
+    return [q for block in blocks for q in block.questions.all()]

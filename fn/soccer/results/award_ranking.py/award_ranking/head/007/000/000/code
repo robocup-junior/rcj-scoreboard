@@ -1,0 +1,3 @@
+    return AwardRanking(
+        rows, maxima, bool(pv.scores.get("gameplay")), interview is not None, ev.defined, ev.error
+    )

@@ -1,0 +1,4 @@
+    return {
+        pk: (total / count if count else Decimal(0), seconds)
+        for pk, (total, count, seconds) in sums.items()
+    }

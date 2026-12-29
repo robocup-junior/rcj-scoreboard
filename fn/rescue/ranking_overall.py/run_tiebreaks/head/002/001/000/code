@@ -1,0 +1,4 @@
+            counted = [g.normalized_score for g in row.games if g.used]
+            entry = sums.setdefault(row.team.pk, [Decimal(0), 0, 0])
+            entry[0] += sum(counted, Decimal(0))
+            entry[1] += len(counted)

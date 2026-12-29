@@ -1,0 +1,1 @@
+            out.judged[part.key] = judged_input(part, team_ids)

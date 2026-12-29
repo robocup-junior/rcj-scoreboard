@@ -1,0 +1,2 @@
+                ranking = run_stage_ranking(part.stage)
+                out.run_rows[part.key] = ranking[0]

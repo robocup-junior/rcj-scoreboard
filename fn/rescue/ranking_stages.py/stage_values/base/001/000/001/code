@@ -1,0 +1,1 @@
+    finals = {row.team.pk: row.final_score for row in rows}

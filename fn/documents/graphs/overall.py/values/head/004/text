@@ -1,0 +1,1 @@
+if RUN: ranking = run_rows[0] from run_stage_ranking

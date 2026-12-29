@@ -1,0 +1,173 @@
+{
+ "path": "core/setup/tournament_export.py",
+ "blob": "992e4e4e73feb8b7655ce572be73e36939fe8c79",
+ "s": 539,
+ "e": 607,
+ "sig": "def write_export(file, tournament)",
+ "lines": {
+  "0": {
+   "s": 540,
+   "e": 551,
+   "fixed": true
+  },
+  "0.0": {
+   "s": 540,
+   "e": 551,
+   "fixed": true
+  },
+  "0.0.0": {
+   "s": 540,
+   "e": 543
+  },
+  "0.0.1": {
+   "s": 544,
+   "e": 551
+  },
+  "1": {
+   "s": 552,
+   "e": 552,
+   "deltaCode": "evaluations = {} # league pk -\u003e its ove…"
+  },
+  "1.0": {
+   "s": 552,
+   "e": 552,
+   "deltaCode": "evaluations = {} # league pk -\u003e its ove…"
+  },
+  "1.0.0": {
+   "s": 552,
+   "e": 552,
+   "deltaCode": "evaluations = {} # league pk -\u003e its ove…"
+  },
+  "2": {
+   "s": 553,
+   "e": 553,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 553,
+   "e": 553,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 553,
+   "e": 553
+  },
+  "3": {
+   "s": 554,
+   "e": 581,
+   "deltaCode": "_interview_results(tournament, evaluati…"
+  },
+  "3.0": {
+   "s": 554,
+   "e": 578,
+   "deltaCode": "_interview_results(tournament, evaluati…"
+  },
+  "3.0.0": {
+   "s": 554,
+   "e": 566
+  },
+  "3.0.1": {
+   "s": 567,
+   "e": 572,
+   "deltaCode": "_interview_results(tournament, evaluati…"
+  },
+  "3.0.2": {
+   "s": 573,
+   "e": 578
+  },
+  "3.1": {
+   "s": 579,
+   "e": 581,
+   "fixed": true
+  },
+  "3.1.0": {
+   "s": 579,
+   "e": 579
+  },
+  "3.1.1": {
+   "s": 580,
+   "e": 580
+  },
+  "3.1.2": {
+   "s": 581,
+   "e": 581
+  },
+  "4": {
+   "s": 582,
+   "e": 592,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 582,
+   "e": 585,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 582,
+   "e": 585
+  },
+  "4.1": {
+   "s": 586,
+   "e": 586,
+   "fixed": true
+  },
+  "4.1.0": {
+   "s": 586,
+   "e": 586
+  },
+  "4.2": {
+   "s": 587,
+   "e": 591,
+   "fixed": true
+  },
+  "4.2.0": {
+   "s": 587,
+   "e": 587
+  },
+  "4.2.1": {
+   "s": 588,
+   "e": 588
+  },
+  "4.2.2": {
+   "s": 589,
+   "e": 589
+  },
+  "4.2.3": {
+   "s": 590,
+   "e": 591
+  },
+  "4.3": {
+   "s": 592,
+   "e": 592,
+   "fixed": true
+  },
+  "4.3.0": {
+   "s": 592,
+   "e": 592
+  },
+  "5": {
+   "s": 593,
+   "e": 607,
+   "deltaCode": "_standings(archive, tournament, generat…"
+  },
+  "5.0": {
+   "s": 593,
+   "e": 593,
+   "deltaCode": "_standings(archive, tournament, generat…"
+  },
+  "5.0.0": {
+   "s": 593,
+   "e": 593,
+   "deltaCode": "_standings(archive, tournament, generat…"
+  },
+  "5.1": {
+   "s": 594,
+   "e": 607,
+   "fixed": true
+  },
+  "5.1.0": {
+   "s": 594,
+   "e": 607
+  }
+ }
+}

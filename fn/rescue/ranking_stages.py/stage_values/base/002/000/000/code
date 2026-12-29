@@ -1,0 +1,2 @@
+    if count_mode == RescueRankingConfig.Counting.MEAN:
+        return {team_id: score * HUNDRED for team_id, score in finals.items()}

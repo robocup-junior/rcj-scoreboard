@@ -1,0 +1,283 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "246594a5b1e51eac5b9d186282568d36ba64a39e",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 898,
+  "title": "perf(scoring, export): evaluate each league once, store media as it is",
+  "body": "## Why the change\n\nThe Ranking page, the interview Status page and the tournament export (the ZIP that hosts download) read the same league data several times in one request, and the export spent time compressing photos, videos, PDFs and office files that are already compressed.\n\n## Special things to note\n\n- Scores, places and the contents of the export do not change.\n- One page can look different: if the scoring graph of a Rescue league cannot be read and the league has no teams, the Overall ranking now shows the error, as it already does for Soccer. Before, it showed no message.\n- The export decides by file extension which handed-in files to store without compressing them (`_COMPRESSED` in `core/setup/tournament_export.py` lists the extensions). A PDF whose contents are not compressed takes more space in the ZIP than before.\n\n## Change outline\n\n`overall.evaluate(league)` works out a league's scoring graph: its parts (gameplay, run stages, documents, interviews), their values and the totals. The Overall tab of the Ranking page and the export now call it once per league and pass the result on. For each Rescue league, the Overall tab makes these calls:\n\n```diff\n OverallView, for each league\n+  evaluation = overall.evaluate(league)\n+    compute_ranking(run stage)       # rank each run stage once\n-  compute_overall(league)\n-    overall.evaluate(league)\n-      compute_ranking(run stage)     # rank each run stage\n-    run_tiebreaks()\n-      compute_ranking(run stage)     # and rank it again for the tie-breakers\n-  overall_summary(league)            # the summary above the table: reads the league again\n+  compute_overall(league, evaluation)\n+    run_tiebreaks(evaluation.values.run_rows)\n+  overall_summary(league, evaluation)\n```\n\nSoccer has the same change, with `award_ranking` in place of `compute_overall` and no run stages.\n\nAnd in the export:\n\n```diff\n write_export\n   interview-results.csv\n     overall.evaluate(league)         # one per league that has an interview\n   standings/\n-    overall.evaluate(league)         # and again for every league\n+    overall.evaluate(league)         # only for a league that has no interview\n   handed-in files\n-    deflate every file\n+    store files in a compressed format as they are, deflate the rest\n```\n\nTwo smaller cases of repeated work are gone as well. A rubric is the list of questions that reviewers give points for.\n\n- Working out a knockout's places ranked the stage that seeds it (a Swiss stage, or the semi-finals for a final) twice: once for the order before the knockout and once for the teams that did not qualify. `final_ranking`, which does this, now ranks that stage once.\n- The interview Status page, the Interviews tab of the Ranking page and the export read the rubric of each interview separately. They now read the rubrics of all interviews together. Evaluating a league still reads the rubrics of that league.\n\nThe export still ranks each Rescue run stage a second time for the stage's own sheet. I left that for another change.\n\n## Evidence\n\nI compared `main` at e702af939 with this branch on one database: 4 Soccer leagues of 24 teams, two of them with a finished Swiss stage and a played knockout, and 2 Rescue leagues, with documents, interviews, submitted reviews and 37 MB of handed-in files. Each figure is from the second request in a process, so that work done only once at startup is not counted.\n\n| Page or download | SQL queries | Rows read | Of the queries, for rubric questions |\n|---|---|---|---|\n| Soccer Overall ranking | 195 → 153 | 1652 → 1460 | 16 → 8 |\n| Rescue Overall ranking | 87 → 69 | 902 → 778 | 4 → 2 |\n| Interview Status | 167 → 155 | 1575 → 1503 | 12 → 9 |\n| Tournament export | 450 → 316 | 3811 → 2499 | 24 → 13 |\n\nThe Matches, Documents and Interviews tabs of the Soccer Ranking page and the Status page for documents each run 6 fewer queries. They evaluate the leagues too, and in the two leagues with a knockout the Swiss stage that seeds it is now ranked once.\n\n- **Same output:** the HTML of every page named above is the same before and after, apart from the security tokens that differ on every request. The two exports hold the same file names with the same contents after unpacking.\n- **Compression:** writing 32 MiB of random bytes, which stand in for a video, into a ZIP takes 0.537 s of CPU time when they are deflated and 0.004 s when they are stored (median of 5).\n- **Export time:** with both changes together, the export of the test database went from 2759 to 1237 ms of CPU time on a busy machine. An earlier run on a less busy machine, before some last small edits, went from 1764 to 838 ms. Read these times as a rough size of the gain. The size of the export stayed the same (37.9 MB), as expected: the videos and PDFs in the test database are random bytes too.\n- **Before:** the five changed tests fail on `main`. On `main` the export evaluates a league twice, the ranking of a final works out the semi-finals twice, the Rescue page reads a league's parts twice, one more interview adds four rubric queries to the interview Status page, and the export deflates a PDF.\n  **After:** they pass. They are in `test_tournament_export.py`, `test_award_ranking.py`, `test_ranking_overall.py` and `test_organizer_pages.py`.\n\n## Merge Danger\n\n**Door:** two-way. There is no migration, and a revert brings the old code back.\n\n**Blast Radius:** rankings, the interview Status page and the export\n\nEvery Overall ranking, knockout ranking and export goes through the changed code. A mistake here would show up as a wrong place or total, a wrong file in the export, or the wrong teams in a stage seeded from a knockout.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/898",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "_interview_results",
+   "file": "core/setup/tournament_export.py",
+   "status": "changed",
+   "changed": 18
+  },
+  {
+   "name": "run_tiebreaks",
+   "file": "rescue/ranking_overall.py",
+   "status": "changed",
+   "changed": 12
+  },
+  {
+   "name": "values",
+   "file": "documents/graphs/overall.py",
+   "status": "changed",
+   "changed": 11
+  },
+  {
+   "name": "RankingPageMixin.overall_summary",
+   "file": "documents/ranking_page.py",
+   "status": "changed",
+   "changed": 10
+  },
+  {
+   "name": "compute_overall",
+   "file": "rescue/ranking_overall.py",
+   "status": "changed",
+   "changed": 9
+  },
+  {
+   "name": "stage_values",
+   "file": "rescue/ranking_stages.py",
+   "status": "changed",
+   "changed": 8
+  },
+  {
+   "name": "_member",
+   "file": "core/setup/tournament_export.py",
+   "status": "new",
+   "changed": 7
+  },
+  {
+   "name": "rubric_questions",
+   "file": "documents/scoring.py",
+   "status": "changed",
+   "changed": 7
+  },
+  {
+   "name": "interview_slots",
+   "file": "interviews/hub.py",
+   "status": "changed",
+   "changed": 7
+  },
+  {
+   "name": "award_ranking",
+   "file": "soccer/results/award_ranking.py",
+   "status": "changed",
+   "changed": 7
+  },
+  {
+   "name": "InterviewsTabMixin.get_context_data",
+   "file": "interviews/ranking_page.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "_PriorRanking.__init__",
+   "file": "soccer/results/stage_ranking.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "_non_qualifiers",
+   "file": "soccer/results/stage_ranking.py",
+   "status": "changed",
+   "changed": 6
+  },
+  {
+   "name": "write_export",
+   "file": "core/setup/tournament_export.py",
+   "status": "changed",
+   "changed": 5
+  },
+  {
+   "name": "OverallView.get_context_data",
+   "file": "rescue/ranking_page.py",
+   "status": "changed",
+   "changed": 5
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_only_what_a_team_handed_in_is_in_with_its_files",
+   "file": "core/tests/test_tournament_export.py",
+   "status": "changed",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_overall_page_summarizes_each_part_with_its_weight_and_status",
+   "file": "rescue/tests/test_ranking_overall.py",
+   "status": "changed",
+   "changed": 15,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_interview_filters_keep_choices_comments_are_private_and_hosts_see_every_sport",
+   "file": "interviews/tests/test_organizer_pages.py",
+   "status": "changed",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "facet_a_final_without_the_tick_after_semis_gives_places_one_to_four",
+   "file": "soccer/tests/test_award_ranking.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_only_submitted_interview_scores_are_in_with_the_result",
+   "file": "core/tests/test_tournament_export.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "OverallView.get_context_data",
+   "file": "soccer/results/ranking_page.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "final_ranking",
+   "file": "soccer/results/stage_ranking.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_standings",
+   "file": "core/setup/tournament_export.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "rubric_blocks",
+   "file": "documents/scoring.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "run_stage_ranking",
+   "file": "rescue/ranking_stages.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "tables",
+   "file": "rescue/views/tournament_export.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "tables",
+   "file": "soccer/results/tournament_export.py",
+   "status": "changed",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "blocks_of",
+   "file": "interviews/status.py",
+   "status": "deleted",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_files",
+   "file": "core/setup/tournament_export.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "runs_of",
+   "file": "documents/graphs/overall.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "StatusView.get_context_data",
+   "file": "interviews/hub.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "team_rows",
+   "file": "interviews/status.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamView.get_context_data",
+   "file": "interviews/team_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/setup/tournament_export.py",
+   "lines": 39
+  },
+  {
+   "file": "core/tests/test_tournament_export.py",
+   "lines": 3
+  },
+  {
+   "file": "documents/graphs/overall.py",
+   "lines": 5
+  },
+  {
+   "file": "interviews/status.py",
+   "lines": 2
+  },
+  {
+   "file": "interviews/team_views.py",
+   "lines": 4
+  },
+  {
+   "file": "interviews/tests/test_organizer_pages.py",
+   "lines": 9
+  },
+  {
+   "file": "rescue/ranking_overall.py",
+   "lines": 2
+  },
+  {
+   "file": "rescue/ranking_page.py",
+   "lines": 1
+  },
+  {
+   "file": "rescue/tests/test_ranking_overall.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [],
+ "calls": 110,
+ "cached": 12,
+ "frozen": 0,
+ "cost": 1.3361186999999999,
+ "created": "2026-12-29T03:21:48Z"
+}

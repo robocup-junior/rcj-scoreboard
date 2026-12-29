@@ -1,0 +1,1 @@
+                self._key[entry.team_id] = (_FROM_SEED, entry.seed)

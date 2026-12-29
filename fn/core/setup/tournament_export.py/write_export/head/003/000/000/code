@@ -1,0 +1,13 @@
+        _csv(
+            archive,
+            "teams.csv",
+            "id league name start_number seed",
+            teams.values_list("pk", "league__abbrev", "name", "start_number", "seed").iterator(),
+        )
+        _csv(
+            archive,
+            "reviewers.csv",
+            "id name",
+            _people(reviews.values("reviewer")),
+        )
+        _csv(archive, "interviewers.csv", "id name", _people(scores.values("interviewer")))

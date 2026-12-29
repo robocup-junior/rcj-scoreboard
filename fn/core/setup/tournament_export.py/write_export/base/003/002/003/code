@@ -1,0 +1,2 @@
+                stream.write("\n")
+                json.dump(record, stream, cls=DjangoJSONEncoder, ensure_ascii=False)

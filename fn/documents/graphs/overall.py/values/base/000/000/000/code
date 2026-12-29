@@ -1,0 +1,2 @@
+    team_ids = list(league.teams.values_list("pk", flat=True)) if team_ids is None else team_ids
+    out = PartValues()

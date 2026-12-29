@@ -1,0 +1,10 @@
+        previous = row.place
+        rows.append(
+            PlaceRow(
+                place,
+                row.team,
+                f"Did not qualify · {source.name} position {row.place}",
+                row.place,
+                shared=row.shared,
+            )
+        )

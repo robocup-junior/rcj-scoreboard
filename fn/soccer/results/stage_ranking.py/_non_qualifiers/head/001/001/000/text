@@ -1,0 +1,1 @@
+if row.team.id in entry_ids: continue

@@ -1,0 +1,2 @@
+    total_over = overrides_for(league.tournament)
+    rows = []

@@ -1,0 +1,3 @@
+    for team_id, criterion, points in AwardScore.objects.filter(team__league=league).values_list(
+        "team_id", "criterion", "points"
+    ):

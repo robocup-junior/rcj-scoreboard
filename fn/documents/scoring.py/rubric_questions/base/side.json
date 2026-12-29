@@ -1,0 +1,36 @@
+{
+ "path": "documents/scoring.py",
+ "blob": "2b68b8b6662e255d60ad619e7379984df93c1eb7",
+ "s": 100,
+ "e": 105,
+ "sig": "def rubric_questions(document) -\u003e list",
+ "lines": {
+  "0": {
+   "s": 103,
+   "e": 104
+  },
+  "0.0": {
+   "s": 103,
+   "e": 104
+  },
+  "0.0.0": {
+   "s": 103,
+   "e": 104
+  },
+  "1": {
+   "s": 105,
+   "e": 105,
+   "deltaCode": "return [q for block in blocks for q in …"
+  },
+  "1.0": {
+   "s": 105,
+   "e": 105,
+   "deltaCode": "return [q for block in blocks for q in …"
+  },
+  "1.0.0": {
+   "s": 105,
+   "e": 105,
+   "deltaCode": "return [q for block in blocks for q in …"
+  }
+ }
+}

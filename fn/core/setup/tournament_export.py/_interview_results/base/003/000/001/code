@@ -1,0 +1,13 @@
+            value = row["value"]
+            yield (
+                interview.league.abbrev,
+                interview.pk,
+                interview.name,
+                row["team"].pk,
+                row["team"].name,
+                row["scored"],
+                row["expected"],
+                row["score"],
+                row["max_points"],
+                None if value is None else value.quantize(Decimal("0.01")),
+            )

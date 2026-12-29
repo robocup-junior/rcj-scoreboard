@@ -1,0 +1,1 @@
+    evaluations = {}  # league pk -> its overall.evaluate, until its standings are written

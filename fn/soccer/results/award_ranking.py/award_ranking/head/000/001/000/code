@@ -1,0 +1,4 @@
+    graph, pv = ev.graph, ev.values
+    places_node = next((n["id"] for n in graph["nodes"] if n["type"] == "places"), None)
+    gameplay_over = gameplay_overrides_for(league.tournament) if places_node else {}
+    computed = {}

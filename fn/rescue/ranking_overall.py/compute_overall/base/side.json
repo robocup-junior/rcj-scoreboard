@@ -1,0 +1,75 @@
+{
+ "path": "rescue/ranking_overall.py",
+ "blob": "763fa830af8b805d2d6182c449198ce47f83a48d",
+ "s": 49,
+ "e": 72,
+ "sig": "def compute_overall(league) -\u003e Overall",
+ "lines": {
+  "0": {
+   "s": 52,
+   "e": 67,
+   "deltaCode": "result = overall.evaluate(league)"
+  },
+  "0.0": {
+   "s": 52,
+   "e": 67,
+   "deltaCode": "result = overall.evaluate(league)"
+  },
+  "0.0.0": {
+   "s": 52,
+   "e": 52,
+   "deltaCode": "result = overall.evaluate(league)"
+  },
+  "0.0.1": {
+   "s": 53,
+   "e": 67
+  },
+  "1": {
+   "s": 68,
+   "e": 70
+  },
+  "1.0": {
+   "s": 68,
+   "e": 70
+  },
+  "1.0.0": {
+   "s": 68,
+   "e": 68
+  },
+  "1.0.1": {
+   "s": 69,
+   "e": 69
+  },
+  "1.0.2": {
+   "s": 70,
+   "e": 70
+  },
+  "2": {
+   "s": 71,
+   "e": 71,
+   "deltaCode": "_rank(rows, run_tiebreaks(result.parts))"
+  },
+  "2.0": {
+   "s": 71,
+   "e": 71,
+   "deltaCode": "_rank(rows, run_tiebreaks(result.parts))"
+  },
+  "2.0.0": {
+   "s": 71,
+   "e": 71,
+   "deltaCode": "_rank(rows, run_tiebreaks(result.parts))"
+  },
+  "3": {
+   "s": 72,
+   "e": 72
+  },
+  "3.0": {
+   "s": 72,
+   "e": 72
+  },
+  "3.0.0": {
+   "s": 72,
+   "e": 72
+  }
+ }
+}

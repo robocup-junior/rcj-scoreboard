@@ -1,0 +1,1 @@
+rows, count_mode = ranking or run_stage_ranking(stage)

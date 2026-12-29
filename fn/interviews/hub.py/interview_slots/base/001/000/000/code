@@ -1,0 +1,1 @@
+    return [(lg, i) for lg in leagues for i in by_league.get(lg.pk) or [None]]

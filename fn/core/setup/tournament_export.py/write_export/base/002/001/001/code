@@ -1,0 +1,1 @@
+            for name, headers, rows in provider.csv_files(tournament, tz):

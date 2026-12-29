@@ -1,0 +1,55 @@
+{
+ "path": "interviews/hub.py",
+ "blob": "bd526fe81238f0b2a099305d430b511add876bfc",
+ "s": 155,
+ "e": 162,
+ "sig": "def interview_slots(leagues, *prefetch) -\u003e list[tuple]",
+ "lines": {
+  "0": {
+   "s": 158,
+   "e": 161,
+   "deltaCode": "interviews = Interview.objects.filter(l…"
+  },
+  "0.0": {
+   "s": 158,
+   "e": 161,
+   "deltaCode": "interviews = Interview.objects.filter(l…"
+  },
+  "0.0.0": {
+   "s": 158,
+   "e": 158
+  },
+  "0.0.1": {
+   "s": 159,
+   "e": 159,
+   "deltaCode": "interviews = Interview.objects.filter(l…"
+  },
+  "0.0.2": {
+   "s": 160,
+   "e": 160,
+   "named": true,
+   "delta": [
+    "interviews",
+    "prefetch_related"
+   ]
+  },
+  "0.0.3": {
+   "s": 161,
+   "e": 161
+  },
+  "1": {
+   "s": 162,
+   "e": 162,
+   "fixed": true
+  },
+  "1.0": {
+   "s": 162,
+   "e": 162,
+   "fixed": true
+  },
+  "1.0.0": {
+   "s": 162,
+   "e": 162
+  }
+ }
+}

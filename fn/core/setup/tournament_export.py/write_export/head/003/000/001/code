@@ -1,0 +1,6 @@
+        _csv(
+            archive,
+            "interview-results.csv",
+            "league interview_id interview team_id team scored expected points max_points result",
+            _interview_results(tournament, evaluations),
+        )

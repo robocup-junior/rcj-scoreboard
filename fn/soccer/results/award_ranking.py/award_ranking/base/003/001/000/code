@@ -1,0 +1,15 @@
+        out = ev.outputs[team.pk]
+        place = pv.scores.get("gameplay", {}).get(team.pk)
+        row = AwardRow(
+            team=team,
+            place=None if place is None else int(place),
+            gameplay=(
+                overall.decimal_of(out[places_node]["points"]) if places_node in out else None
+            ),
+            hand_saved={
+                c: overall.decimal_of(pv.hand[team.pk][c]) if c in pv.hand[team.pk] else None
+                for c in maxima
+            },
+            incomplete=ev.incomplete[team.pk],
+        )
+        hand_gameplay = gameplay_over.get(team.pk)

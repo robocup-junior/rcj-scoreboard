@@ -1,0 +1,44 @@
+{
+ "path": "interviews/hub.py",
+ "blob": "8d9c0e108fd28e1232a8074da14a041b64fea467",
+ "s": 155,
+ "e": 161,
+ "sig": "def interview_slots(leagues) -\u003e list[tuple]",
+ "lines": {
+  "0": {
+   "s": 158,
+   "e": 160,
+   "deltaCode": "for interview in Interview.objects.filt…"
+  },
+  "0.0": {
+   "s": 158,
+   "e": 160,
+   "deltaCode": "for interview in Interview.objects.filt…"
+  },
+  "0.0.0": {
+   "s": 158,
+   "e": 158
+  },
+  "0.0.1": {
+   "s": 159,
+   "e": 159,
+   "deltaCode": "for interview in Interview.objects.filt…"
+  },
+  "0.0.2": {
+   "s": 160,
+   "e": 160
+  },
+  "1": {
+   "s": 161,
+   "e": 161
+  },
+  "1.0": {
+   "s": 161,
+   "e": 161
+  },
+  "1.0.0": {
+   "s": 161,
+   "e": 161
+  }
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "file": "documents/scoring.py",
+ "fn": "rubric_questions",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [
+  100,
+  101,
+  102,
+  105,
+  106,
+  107,
+  108,
+  109,
+  110
+ ],
+ "deleted": [
+  100,
+  101,
+  102,
+  105
+ ],
+ "hunks": [
+  {
+   "os": 100,
+   "oc": 3,
+   "ns": 100,
+   "nc": 3
+  },
+  {
+   "os": 105,
+   "oc": 1,
+   "ns": 105,
+   "nc": 6
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 5,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.0369017
+ }
+}

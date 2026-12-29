@@ -1,0 +1,2 @@
+        parts = overall.parts_of(league)
+        graph = overall.graph_of(league, parts)

@@ -1,0 +1,1 @@
+        rows.sort(key=lambda r: r.team.name.lower())

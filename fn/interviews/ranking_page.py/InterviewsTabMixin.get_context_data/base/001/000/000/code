@@ -1,0 +1,2 @@
+        ctx["cards"] = cards
+        ctx["without"] = [lg for lg in leagues if not any(c["league"] == lg for c in cards)]

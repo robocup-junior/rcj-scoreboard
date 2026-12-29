@@ -1,0 +1,5 @@
+        raw = dict(
+            RescueTechnicalChallengeScore.objects.filter(stage=stage).values_list(
+                "team_id", "score"
+            )
+        )

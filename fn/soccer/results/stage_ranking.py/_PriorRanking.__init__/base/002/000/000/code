@@ -1,0 +1,1 @@
+        self.source_name = source.name if source else None

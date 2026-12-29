@@ -1,0 +1,2 @@
+            row.computed_gameplay = overall.decimal_of(computed[team.pk])
+            row.gameplay_reason = hand_gameplay["reason"]

@@ -1,0 +1,4 @@
+        # What Places gives the overridden teams without the override, for "Computed N". A graph
+        # that cannot be worked out has none: the ranking is undefined, as the Overall shows.
+        ids = [t.pk for t in teams]
+        free = {}
