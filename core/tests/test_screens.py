@@ -397,8 +397,9 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
 
 
 def test_a_display_opens_in_its_own_language_else_in_the_browsers(
-    host_client, public_tournament, league
+    host_client, public_tournament, league, monkeypatch
 ):
+    monkeypatch.setattr(catalogs, "script_version", lambda language: "new")
     t = public_tournament
     FieldFactory(tournament=t, group="room", name="Room 1")
     fixed, free = _config(t, "Fixed", league), _config(t, "Free", league)
@@ -423,7 +424,7 @@ def test_a_display_opens_in_its_own_language_else_in_the_browsers(
     assert "lang=de" in page["next_url"]
     assert all("lang=de" in link["url"] for link in page["panel_links"])
     # The live scores make their texts in the browser, so the page loads that language's texts.
-    texts = reverse("core:script_catalog", args=["de", catalogs.script_version("de")])
+    texts = reverse("core:script_catalog", args=["de", "new"])
     assert texts in shown.content.decode()
 
     # The Displays page hands out links of the ready-made displays in one language.
