@@ -64,6 +64,7 @@ from core.people.service import (
 )
 from core.people.updates import note_unread, referee_updated_ids
 from core.people.visa_letters import letter_of
+from core.people.visa_models import detach_letter
 from core.roles import REVIEWER_ROLES, Cap, Sport
 from core.views.auth import _get_or_create_user
 from core.views.badges import people_badge_context
@@ -804,6 +805,7 @@ class PersonDeleteView(_PersonScopedMixin, ConfirmDeleteView):
         from soccer.models import Referee
 
         Referee.objects.filter(person=self.object).delete()
+        detach_letter(self.object)
         return super().form_valid(form)
 
     def get_confirm_warning(self):
