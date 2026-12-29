@@ -74,7 +74,8 @@ class SavedScreenView(ScreenVisibleMixin, TemplateView):
         screen = get_object_or_404(Screen, tournament=tournament, code=self.kwargs["code"])
         now = timezone.localtime(timezone.now(), tournament_tz(tournament))
         # Only a page that reloads itself is a TV: not a link someone tries once (no ``tv`` yet),
-        # nor the Displays page's Open (``tv=0``).
+        # nor the Displays page's Open (``tv=0``). Anyone with the link can keep a dark TV off the
+        # to-dos that way; nothing else depends on this time.
         query = request.GET.copy()
         query.setdefault("tv", "1")
         next_url = f"{request.path}?{query.urlencode()}"

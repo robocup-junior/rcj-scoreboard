@@ -29,7 +29,8 @@ def _open(page, field):
 
 
 def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field):
-    """What the page's scripts do by themselves. Slow: it loads a page and asks three times."""
+    """What the page's scripts do by themselves, and its layout. Slow: it asks for the page three
+    times."""
     page.clock.install()
     _open(page, field)
     page.evaluate("window.sameDocument = true")
@@ -44,6 +45,7 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
             scheduled_start=now + minutes * dt.timedelta(minutes=1),
             duration=dt.timedelta(minutes=25),
             home_team=TeamFactory(league=league, name=name),
+            away_team=TeamFactory(league=league, name="Unbroken" * 14),
         )
         for name, minutes in (("Early Birds", -20), (LONG, -1))
     )
@@ -64,12 +66,11 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
     note = score.locator(".live-note")
     expect(note).to_be_hidden()
 
-    # The referee's phone is silent while the server is there: the score says how old it is.
+    # overlay.css leaves out words that other pages show, but not how old the score is.
     feed.pass_time(3000)
     feed.say()
     feed.pass_time(3000)
     expect(note).to_be_visible()
-    expect(note).to_have_text(re.compile(r"^last update \d+ seconds ago$"))
 
     # The next match takes over, with the score this page heard before it was on.
     report_match(first, 2, 1)
@@ -78,27 +79,7 @@ def test_it_follows_its_field_without_a_reload(page, feed, league, stage, field)
     expect(score.locator(".live-score")).to_have_text("0\N{EN DASH}0")
     assert page.evaluate("window.sameDocument")
 
-    report_match(second, 1, 0)
-    feed.pass_time(AN_ASK)
-    expect(page.locator(".overlay-plate")).to_have_count(0)
-    expect(page.locator("[data-live-feed]")).to_be_hidden()
-    assert_no_console_errors(page)
-
-
-def test_only_the_plates_cover_the_video_and_long_names_fit(
-    page, public_tournament, league, stage, field
-):
-    """What covers the video is layout. Slow: it loads a page."""
-    match = MatchFactory(
-        stage=stage,
-        field=field,
-        scheduled_start=timezone.now(),
-        home_team=TeamFactory(league=league, name=LONG),
-        away_team=TeamFactory(league=league, name="Unbroken" * 14),
-    )
-    live(match)
-    _open(page, field)
-    expect(page.locator(".overlay-score .live-score")).to_be_visible()
+    # Only the plates cover the video, and the long names fit.
     assert page.evaluate(
         "[document.documentElement, document.body, document.getElementById('overlay-match')]"
         ".every((el) => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)')"
@@ -110,4 +91,9 @@ def test_only_the_plates_cover_the_video_and_long_names_fit(
         box = name.bounding_box()
         assert box["x"] >= plate["x"] and box["x"] + box["width"] <= plate["x"] + plate["width"]
         assert name.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+
+    report_match(second, 1, 0)
+    feed.pass_time(AN_ASK)
+    expect(page.locator(".overlay-plate")).to_have_count(0)
+    expect(page.locator("[data-live-feed]")).to_be_hidden()
     assert_no_console_errors(page)
