@@ -105,7 +105,10 @@ def test_the_leagues_picked_through_a_join_link_survive_a_save(
     assert names == [(1, "Runner", None), *kept]
 
 
-def test_a_change_during_the_hold_waits_for_a_new_decision(client, volunteer, tour, runner, host):
+@pytest.mark.parametrize("changed", [{"tshirt_size": "l"}, {"arrival_unknown": "on"}])
+def test_a_change_during_the_hold_waits_for_a_new_decision(
+    client, volunteer, tour, runner, host, changed
+):
     tour.approval_mode = ApprovalMode.INTERNATIONAL
     tour.save(update_fields=["approval_mode"])
     _change(client, tour, runner)
@@ -126,7 +129,7 @@ def test_a_change_during_the_hold_waits_for_a_new_decision(client, volunteer, to
     person.refresh_from_db()
     assert (person.status, person.hold_until) == (Person.Status.HELD, ran_out)
 
-    _change(client, tour, runner, tshirt_size="l")
+    _change(client, tour, runner, **changed)
     person.refresh_from_db()
     assert (person.status, person.held_side, person.hold_until) == (
         Person.Status.APPLIED,
