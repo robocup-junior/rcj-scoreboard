@@ -23,7 +23,8 @@ CHANNEL = "soccer_live"
 FOLLOWED_FOR = datetime.timedelta(hours=12)
 #: A match heard from this recently is still being played, whatever the schedule says.
 PLAYING_FOR = datetime.timedelta(minutes=10)
-PASS_MAX_AGE = datetime.timedelta(days=1)
+#: How long a page follows the scores before the server checks again that it may see them.
+PASS_MAX_AGE = datetime.timedelta(hours=1)
 _PASS_SALT = "soccer.live"
 
 
@@ -117,7 +118,7 @@ def push(match_pk):
 
 
 def live_pass(tournament) -> str:
-    """Lets a page that the server showed follow the tournament's public scores for a day."""
+    """Lets a page that the server showed follow the tournament's scores for ``PASS_MAX_AGE``."""
     return signing.dumps(tournament.pk, salt=_PASS_SALT)
 
 

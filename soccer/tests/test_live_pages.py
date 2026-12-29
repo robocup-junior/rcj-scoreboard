@@ -20,36 +20,17 @@ from core.tests.factories import (
     TeamFactory,
     UserFactory,
 )
-from soccer.models import LiveState, Match
+from soccer.models import Match
 from soccer.publish.matches import PUBLISH, UNPUBLISH, set_visibility
 from soccer.services import live_push, live_socket
 from soccer.services.match_reopen import reopen_match
 from soccer.services.match_teams import change_teams
 from soccer.services.match_writes import commit_match_result_cas, completion_payload
 from soccer.tests.factories import MatchFactory, report_match
+from soccer.tests.live_page import Page, live
 
 pytestmark = pytest.mark.django_db
 MIN = dt.timedelta(minutes=1)
-
-
-def live(match, *, silent=dt.timedelta(), **over):
-    heard = timezone.now() - silent
-    values = {
-        "key": "k",
-        "seq": 1,
-        "sent_at": heard,
-        "run": "00000000-0000-4000-8000-000000000001",
-        "game_stage": "first_half",
-        "game_ms": 60_000,
-        "remaining_ms": 540_000,
-        "running": True,
-        "home": 2,
-        "away": 1,
-        "as_of": heard,
-        "last_seen": heard,
-        **over,
-    }
-    return LiveState.objects.update_or_create(match=match, defaults=values)[0]
 
 
 def live_json(client, tournament):
@@ -59,7 +40,7 @@ def live_json(client, tournament):
     return {state["id"]: state for state in resp.json()["states"]}
 
 
-def test_only_what_the_public_may_see_is_sent(client, public_tournament, stage):
+def test_only_what_the_public_may_see_is_sent(client, public_tournament, stage, monkeypatch):
     shown = MatchFactory(stage=stage)
     internal = MatchFactory(stage=stage, visibility="internal")
     cancelled = MatchFactory(stage=stage, status=Match.Status.CANCELLED)
@@ -86,6 +67,12 @@ def test_only_what_the_public_may_see_is_sent(client, public_tournament, stage):
         status=Match.Status.COMPLETED, published_snapshot={"cancelled": True}
     )
     assert live_json(client, public_tournament) == {}
+
+    # The answer brings a new pass for the WebSocket, where the server has one.
+    url = reverse("soccer:live_scores", args=[public_tournament.slug])
+    monkeypatch.setattr(live_socket, "served", True)
+    new_pass = client.get(url).json()["pass"]
+    assert live_push.tournament_of_pass(new_pass) == public_tournament.pk
 
     # The public still sees the old teams in it: the score belongs to others.
     shown.published_snapshot = {
@@ -195,35 +182,6 @@ def test_pages_offer_a_place_for_the_score_until_there_is_a_result(
         assert place in html and html.count("data-live-feed") == 1
     report_match(match, 1, 0)
     assert place not in client.get(schedule).content.decode()
-
-
-class Page:
-    """A page on the WebSocket of ``rcj_scoreboard.asgi``."""
-
-    def __init__(self, application):
-        self.inbox, self.sent = asyncio.Queue(), asyncio.Queue()
-        scope = {"type": "websocket", "path": live_socket.PATH}
-        self.inbox.put_nowait({"type": "websocket.connect"})
-        self.task = asyncio.create_task(application(scope, self.inbox.get, self.sent.put))
-
-    async def message(self):
-        async with asyncio.timeout(10):
-            return await self.sent.get()
-
-    async def news(self):
-        """The next message that says something about a match."""
-        while True:
-            message = json.loads((await self.message())["text"])
-            if len(message) > 1:
-                return message
-
-    async def say(self, text):
-        assert (await self.message())["type"] == "websocket.accept"
-        await self.inbox.put({"type": "websocket.receive", "text": text})
-
-    async def leave(self):
-        await self.inbox.put({"type": "websocket.disconnect"})
-        await self.task
 
 
 def in_thread(call):
@@ -336,6 +294,15 @@ def test_the_websocket_passes_on_each_change_once(public_tournament, stage, monk
         stranger = Page(application)
         await stranger.say("no pass")
         assert (await stranger.message()) == live_socket.PASS_EXPIRED
+
+        # A page that stays open has to show again that it may see the scores.
+        monkeypatch.setattr(live_socket, "_lifetime", lambda: 0.2)
+        stays = Page(application)
+        await stays.say(good_pass)
+        while (last := await stays.message())["type"] != "websocket.close":
+            pass
+        assert last == live_socket.PASS_EXPIRED
+        await stays.task
         assert live_socket.hub.pages == {} and live_socket.hub.count == 0
         live_socket.hub._task.cancel()
         await asyncio.gather(live_socket.hub._task, return_exceptions=True)

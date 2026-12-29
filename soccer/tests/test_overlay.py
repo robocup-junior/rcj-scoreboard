@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core.tests.factories import FieldFactory
 from soccer.tests.factories import MatchFactory, report_match
-from soccer.tests.test_live_pages import live
+from soccer.tests.live_page import live
 
 pytestmark = pytest.mark.django_db
 MIN = dt.timedelta(minutes=1)

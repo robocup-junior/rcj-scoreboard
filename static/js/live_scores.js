@@ -20,6 +20,7 @@
   let connected = false; // a socket has brought scores to this page
   let polling = 0;
   let started = false;
+  let expired = false; // the pass: the next answer to poll() has a new one
 
   const random = (from, to) => from + Math.random() * (to - from);
 
@@ -173,9 +174,10 @@
       over = true;
       clearTimeout(silence);
       mine.close();
+      expired = code === PASS_EXPIRED;
       // Every page of a restarted server comes back at once: spread them out.
-      if (!polling) polling = setTimeout(poll, connected ? random(4000, POLL) : 0);
-      if (code === PASS_EXPIRED) return; // open for more than a day: asking needs no pass
+      if (!polling) polling = setTimeout(poll, connected && !expired ? random(4000, POLL) : 0);
+      if (expired) return;
       failures += 1;
       setTimeout(connect, random(0, Math.min(3000 * 2 ** (failures - 1), 60000)));
     };
@@ -205,6 +207,11 @@
     if (polling !== mine) return; // the WebSocket was back meanwhile: this answer is old
     if (message) take(message);
     polling = setTimeout(poll, random(0.9 * POLL, 1.1 * POLL));
+    if (expired && message?.pass) {
+      expired = false;
+      feed.dataset.pass = message.pass;
+      connect();
+    }
   }
 
   function start() {

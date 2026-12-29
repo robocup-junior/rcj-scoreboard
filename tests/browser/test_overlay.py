@@ -10,7 +10,7 @@ from playwright.sync_api import expect
 
 from core.tests.factories import FieldFactory, TeamFactory
 from soccer.tests.factories import MatchFactory, report_match
-from soccer.tests.test_live_pages import live
+from soccer.tests.live_page import live
 from tests.browser.conftest import assert_no_console_errors
 from tests.browser.live_feed import connected, state
 
