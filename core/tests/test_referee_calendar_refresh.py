@@ -73,10 +73,12 @@ def embedded(response):
     return json.loads(match.group(1))
 
 
-def refresh(world, data, mode):
+def refresh(world, data, mode, **params):
     """What the page fetches after a write: its data URL with the page's query."""
     response = world.client.get(
-        data["urls"]["data"], {**world.params, "mode": mode}, HTTP_ACCEPT="application/json"
+        data["urls"]["data"],
+        {**world.params, "mode": mode, **params},
+        HTTP_ACCEPT="application/json",
     )
     assert response.status_code == 200
     return response.json()
@@ -105,7 +107,10 @@ def test_a_referee_refresh_keeps_the_data_the_undo_target_the_mode_and_the_filte
     assert fresh["mode"] == "per" and fresh["urls"]["paint"] == world.paint
     assert [column["name"] for column in fresh["tables"]] == ["Anna Berg"]
     assert fresh["tables"][0]["windows"][day] == [[480, 600], [660, 780]]
-    assert "list_html" in fresh
+    # The list's rows come only while the list is shown.
+    assert "list_html" not in fresh
+    listed = refresh(world, data, "per", view="list")
+    assert "data-list-day" in listed.pop("list_html") and listed.keys() == fresh.keys()
     undo = painted.json()["undo"]
     restored = world.client.post(
         fresh["urls"]["paint"],

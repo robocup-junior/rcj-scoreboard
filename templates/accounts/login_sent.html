@@ -1,30 +1,33 @@
 {% extends "accounts/_auth_page.html" %}
+{% load i18n %}
 
-{% block title %}Check Your Email · RCJ Scoreboard{% endblock %}
-{% block topbar_crumbs %}<span class="cur">Check your email</span>{% endblock %}
-{% block auth_heading %}Check your email{% endblock %}
+{% block title %}{% translate "Check your email" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "Check your email" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "Check your email" %}{% endblock %}
 {% block auth_sub %}{{ message }}{% endblock %}
 
 {% block auth_body %}
 <p class="mb-0" style="color:var(--ink-2)">
-  The link expires in 1 hour and works only in this browser.
+  {% translate "The link expires in 1 hour and works only in this browser." %}
 </p>
 <form method="post" action="{% url 'accounts:login_sent' %}" class="mt-3">
   {% csrf_token %}
-  <label for="id_code" class="form-label">Or type the code from the email</label>
+  <label for="id_code" class="form-label">{% translate "Or type the code from the email" %}</label>
   <input type="text" name="code" id="id_code" class="form-control mono{% if code_error %} is-invalid{% endif %}"
          required maxlength="20" inputmode="text" autocomplete="one-time-code"
          autocapitalize="characters" autocorrect="off" spellcheck="false"
          {% if code_error %}aria-invalid="true" {% endif %}aria-describedby="{% if code_error %}id_code_error {% endif %}id_code_help">
   {% if code_error %}<div class="invalid-feedback" id="id_code_error" role="alert">{{ code_error }}</div>{% endif %}
-  <div class="form-text" id="id_code_help">8 letters and digits. The code expires in 15 minutes.</div>
-  <button type="submit" class="btn btn-primary w-100 mt-3">Sign in</button>
+  <div class="form-text" id="id_code_help">{% translate "8 letters and digits. The code expires in 15 minutes." %}</div>
+  <button type="submit" class="btn btn-primary w-100 mt-3">{% translate "Sign in" %}</button>
 </form>
-<p class="mb-0 mt-3"><a href="{% url 'accounts:login' %}">Request a new link and code</a></p>
+<p class="mb-0 mt-3"><a href="{% url 'accounts:login' %}">{% translate "Request a new link and code" %}</a></p>
 {% if new_accounts_busy %}
 <p class="mb-0 mt-2" style="color:var(--ink-2)">
-  Too many sign-in requests right now, so no link can be sent to an address that has no
-  account yet. If you do not receive one, try again later.
+  {% blocktranslate trimmed %}
+    Too many sign-in requests right now, so no link can be sent to an address that has no
+    account yet. If you do not receive one, try again later.
+  {% endblocktranslate %}
 </p>
 {% endif %}
 {% endblock %}

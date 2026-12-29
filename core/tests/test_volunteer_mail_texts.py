@@ -102,6 +102,6 @@ class TestAcceptanceMail:
 @pytest.mark.django_db
 class TestMailRecord:
     def test_a_mail_with_nobody_to_go_to_is_not_queued(self, tournament):
-        row = volunteer_mail(tournament, Purpose.ACCEPTED, to="")
+        row = volunteer_mail(tournament, Purpose.ACCEPTED, reader=UserFactory.build(email=""))
         assert queue(row) is False
         assert not OutboundEmail.objects.filter(tournament=tournament).exists()

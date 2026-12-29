@@ -107,12 +107,12 @@ class RankingPageMixin(SportTabMixin):
             return reverse(name, kwargs={"slug": slug})
         return reverse(f"{name}_edit", kwargs={"slug": slug, "league": league.pk})
 
-    def overall_summary(self, league, score_error: str) -> dict:
+    def overall_summary(self, league, evaluation) -> dict:
         """What ``ranking/_overall_summary.html`` shows of how the league's overall score is made:
         a one-line summary, then the parts with their status, weight and normalization, the problems
-        of the graph and the link to the Scoring graph tab."""
-        parts = overall.parts_of(league)
-        graph = overall.graph_of(league, parts)
+        of the graph and the link to the Scoring graph tab. ``evaluation`` is the
+        ``overall.evaluate`` of the league that its ranking was made from."""
+        parts, graph = evaluation.parts, evaluation.graph
         weights = overall.part_weights(graph, parts)
         status = overall.part_status(league, graph, parts)  # the parts in order, then removed ones
         rows = [
@@ -126,7 +126,7 @@ class RankingPageMixin(SportTabMixin):
             "summary": _summary_line(parts, rows),
             "rows": rows,
             "problems": [p.message for p in overall.part_problems(graph, parts)],
-            "score_error": score_error,
+            "score_error": evaluation.error,
             "graph_url": self.graph_tab_url(league),
         }
 

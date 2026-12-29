@@ -42,7 +42,7 @@ COPY --chown=app:app . .
 # AppConfig.ready() must never hit the DB.
 RUN DEBUG=0 DJANGO_SECRET_KEY=build-placeholder ALLOWED_HOSTS=build.invalid \
     ALLOW_PER_PROCESS_CACHE=1 \
-    python manage.py collectstatic --noinput \
+    sh -c "python manage.py translations compile && python manage.py collectstatic --noinput" \
     && chown -R app:app /app/staticfiles
 
 USER app

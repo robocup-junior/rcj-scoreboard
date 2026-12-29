@@ -14,6 +14,7 @@ from typing import IO
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.utils.translation import gettext
 
 from core.affiliation import name_key, region_name
 from core.csv_io import (
@@ -35,6 +36,7 @@ from core.csv_io import (
 )
 from core.csv_safe import csv_unsafe
 from core.models import League, PersonAvailability, Team
+from core.notifications.wording import fmt_when
 from core.people.availability import check_window_in_tournament, format_window
 from core.people.service import new_referee_joins, referee_email_holder
 from core.referees.windows import (
@@ -825,7 +827,12 @@ def _all_problems(referee: Referee, assignments: list[MatchReferee], data: dict)
             end = start + effective_match_duration(match)
             if not any(w_start <= start and w_end >= end for w_start, w_end in windows):
                 tz = zoneinfo.ZoneInfo(match.stage.league.tournament.timezone)
-                problems.append(f"{prefix} available {format_window(start, end, tz)}")
+                # Volunteers read this one too, when they send their form again.
+                text = gettext(
+                    "%(name)s is assigned to %(match)s but would no longer be available %(time)s"
+                )
+                when = fmt_when(start, tz)
+                problems.append(text % {"name": name, "match": match.code, "time": when})
         league = match.stage.league
         if league.pk not in league_ids:
             problems.append(f"{prefix} eligible for {league.abbrev}")

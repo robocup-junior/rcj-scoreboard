@@ -1,13 +1,20 @@
 """Saved displays: the Displays pages, the screen a TV opens by its code and a visitor's Show."""
 
+import datetime
 import re
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
-from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
-from core.tests.factories import FieldFactory, LeagueFactory
+from core.calendar.screen import pages
+from core.calendar.screen_setting import Setting
+from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
+from core.tests.factories import FieldFactory, LeagueFactory, StageFactory
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -16,6 +23,14 @@ def _config(t, name, league, seconds=15):
     config = ScreenConfig.objects.create(tournament=t, name=name, seconds=seconds)
     config.leagues.set([league])
     return config
+
+
+def _at(monkeypatch, t, hour, minute, second):
+    """Freeze the clock at that local time of the tournament's first day."""
+    moment = datetime.datetime.combine(
+        t.start_date, datetime.time(hour, minute, second), tzinfo=tournament_tz(t)
+    )
+    monkeypatch.setattr(timezone, "now", lambda: moment)
 
 
 def _show(client, screen, **query):
@@ -206,6 +221,58 @@ def test_screens_are_managed_by_committees_of_their_own_leagues_only(
     assert not t.is_public
     assert _show(committee, soccer_tv, preview="1").status_code == 200
     assert _show(client_for("rescue.judge"), soccer_tv, preview="1").status_code == 404
+
+
+def test_a_tv_group_of_several_shapes_turns_together_and_reads_its_data_once(
+    monkeypatch, public_tournament, stage
+):
+    """Enough matches to fill a second page of the largest shape, and a request per TV and
+    second."""
+    t = public_tournament
+    small_league = LeagueFactory(tournament=t, order=stage.league.order + 1)
+    small_stage = StageFactory(league=small_league)
+    for n in range(24):
+        MatchFactory(
+            stage=stage if n else small_stage,
+            field=FieldFactory(tournament=t, name=f"Field {n:02d}"),
+            scheduled_start=datetime.datetime.combine(
+                t.start_date, datetime.time(14), tzinfo=tournament_tz(t)
+            ),
+        )
+    matches = _config(t, "Matches", stage.league, 10)
+    matches.leagues.add(small_league)
+    matches.panels, matches.per_location = ["next"], 1
+    matches.save()
+    group = ScreenGroup.objects.create(tournament=t, name="Halls")
+    standings = _config(t, "Standings", stage.league, 20)
+    standings.panels = ["standings"]
+    standings.save()
+    group.configs.set([matches, standings])
+    big = Screen.objects.create(tournament=t, name="Big", group=group, size="42")
+    _at(monkeypatch, t, 9, 0, 0)
+    with CaptureQueriesContext(connection) as one_shape:
+        _show(Client(), big)
+    small = Screen.objects.create(tournament=t, name="Small", group=group, size="15")
+    Screen.objects.create(tournament=t, name="Door", group=group, size="27", orientation="portrait")
+    with CaptureQueriesContext(connection) as three_shapes:
+        _show(Client(), big)
+    assert len(three_shapes) == len(one_shape)
+
+    # The 23 matches of the first league take two pages on the big screen, one on the small one,
+    # which shows it again while the big one is on its second.
+    setting = Setting.from_config(matches)
+    own = {s: pages(t, setting, s.shape(), timezone.now()) for s in (big, small)}
+    assert [len(found) for found in own.values()] == [3, 2]
+    for second, slot, left in ((0, 0, 10), (9, 0, 1), (10, 1, 10), (29, 2, 1), (30, None, 20)):
+        _at(monkeypatch, t, 9, 0, second)
+        for screen in (big, small):
+            shown = _show(Client(), screen).context
+            assert (shown["total"], shown["refresh_seconds"]) == (4, left), (screen, second)
+            if slot is None:
+                assert shown["setting"].seconds == 20, screen
+                continue
+            page = own[screen][slot % len(own[screen])]
+            assert (shown["league"], shown["sections"]) == (page.league, page.sections), second
 
 
 def _post_ready(client, t, shown, public):

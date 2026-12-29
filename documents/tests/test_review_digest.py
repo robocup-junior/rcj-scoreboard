@@ -90,6 +90,19 @@ class World:
 world = module_world(World)
 
 
+@pytest.mark.sweep
+def test_digest_is_in_the_reviewers_language(world):
+    world.tournament.other_languages = ["de"]
+    world.tournament.save(update_fields=["other_languages"])
+    reviewer = world.reviewer()
+    reviewer.language = "de"
+    reviewer.save(update_fields=["language"])
+    world.changed(reviewer, "Alpha", "TDP", at(DAY, 14, 5))
+    assert plan_review_digest(NOW) == 1
+    row = world.digests().get()
+    assert row.payload["language"] == "de"
+
+
 def test_digest_is_in_the_tournament_zone_not_utc(world):
     user = world.reviewer()
     # 20:00 UTC on the 13th is 01:30 on the 14th in Kolkata: a change of the 14th, not the 13th.

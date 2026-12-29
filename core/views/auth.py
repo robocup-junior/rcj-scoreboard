@@ -26,7 +26,9 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils import translation
 from django.utils.crypto import salted_hmac
+from django.utils.translation import gettext, gettext_noop
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 from django_ratelimit.core import is_ratelimited
@@ -34,6 +36,7 @@ from django_ratelimit.decorators import ratelimit
 from sesame.utils import get_query_string, get_user
 
 from core import login_code
+from core.i18n.choice import keep_on_account, supported
 from core.people.service import link_people
 from core.ratelimit import client_ip
 from core.web.landing import post_login_url
@@ -50,15 +53,15 @@ SESSION_ADDRESS_KEY = "login_address"
 _CHALLENGE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 # Same text on every POST outcome so responses cannot enumerate registered emails.
-_GENERIC_SENT_MESSAGE = "If that email is registered, a sign-in link has been sent."
+_GENERIC_SENT_MESSAGE = gettext_noop("If that email is registered, a sign-in link has been sent.")
 
 # One text for every reason (wrong, expired, used, no tries left, no mail sent), so it does not
 # tell whether a code exists for the address.
-_BAD_CODE_MESSAGE = (
+_BAD_CODE_MESSAGE = gettext_noop(
     "That code did not work. Check it and try again. A code works once, for 15 minutes and up "
     "to 5 tries, and only in the browser where you requested it."
 )
-_TOO_MANY_CODES_MESSAGE = "Too many codes tried. Please try again later."
+_TOO_MANY_CODES_MESSAGE = gettext_noop("Too many codes tried. Please try again later.")
 
 
 def _normalise_email(raw):
@@ -143,17 +146,20 @@ def _send_login_link(request, user, email) -> bool:
         reverse("accounts:verify") + get_query_string(user) + f"&challenge={challenge}"
     )
     code = login_code.new_code()
+    # An account without a language: the one chosen in this browser.
+    with translation.override(supported(user.language) or translation.get_language()):
+        subject = gettext("Your RCJ Scoreboard sign-in link")
+        text = gettext(
+            "Click the link below to sign in. The link works only in the browser where you "
+            "requested it, and expires in 1 hour."
+        )
+        code_text = gettext(
+            "Or type this code on the page where you requested the link. It expires in 15 minutes."
+        )
     try:
         send_mail(
-            subject="Your RCJ Scoreboard sign-in link",
-            message=(
-                "Click the link below to sign in. The link works only in the "
-                "browser where you requested it, and expires in 1 hour.\n\n"
-                f"{verify_url}\n\n"
-                "Or type this code on the page where you requested the link. "
-                "It expires in 15 minutes.\n\n"
-                f"{code}\n"
-            ),
+            subject=subject,
+            message=f"{text}\n\n{verify_url}\n\n{code_text}\n\n{code}\n",
             from_email=None,
             recipient_list=[email],
             fail_silently=False,
@@ -181,7 +187,7 @@ def login_view(request):
         )
     if getattr(request, "limited", False):
         return HttpResponse(
-            "Too many sign-in requests. Please try again later.",
+            gettext("Too many sign-in requests. Please try again later."),
             status=429,
             content_type="text/plain",
         )
@@ -239,7 +245,11 @@ def login_sent(request):
     return render(
         request,
         "accounts/login_sent.html",
-        {"message": _GENERIC_SENT_MESSAGE, "new_accounts_busy": busy, "code_error": error},
+        {
+            "message": gettext(_GENERIC_SENT_MESSAGE),
+            "new_accounts_busy": busy,
+            "code_error": error and gettext(error),
+        },
         status=status,
     )
 
@@ -253,6 +263,7 @@ def _sign_in(request, user):
     next_url = request.session.pop(SESSION_NEXT_KEY, None)
     login(request, user, backend="sesame.backends.ModelBackend")
     link_people(user)
+    keep_on_account(request, user)
     return HttpResponseRedirect(next_url or post_login_url(user))
 
 

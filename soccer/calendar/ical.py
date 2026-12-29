@@ -5,9 +5,10 @@ from __future__ import annotations
 import datetime as dt
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.utils.translation import gettext, pgettext
 
 from core.ical.export import ExportItem, ExportRequest
-from soccer.models import Match
+from soccer.models import Match, MatchReferee
 from soccer.publish.snapshot import published_view
 from soccer.schedule.timing import effective_match_duration
 
@@ -45,6 +46,22 @@ def public_side_name(match, side: str) -> str:
     return match.side_label_for_teams(side)
 
 
+def _sides(match) -> dict[str, str]:
+    return {
+        "home": public_side_name(match, "home"),
+        "away": public_side_name(match, "away"),
+        "league": match.stage.league.abbrev,
+    }
+
+
+def _role_name(role: str) -> str:
+    return {
+        MatchReferee.Role.MAIN: pgettext("referee role", "Main"),
+        MatchReferee.Role.ASSISTANT: pgettext("referee role", "Assistant"),
+        MatchReferee.Role.RESERVE: pgettext("referee role", "Reserve"),
+    }[role]
+
+
 def _referee_items(referee) -> list[ExportItem]:
     """A referee's own assignments: role, field and the two sides. No co-referee names.
 
@@ -74,15 +91,12 @@ def _referee_items(referee) -> list[ExportItem]:
         items.append(
             ExportItem(
                 key=f"match-{match.pk}",
-                summary=(
-                    f"Referee ({assignment.get_role_display()}): "
-                    f"{public_side_name(match, 'home')} v {public_side_name(match, 'away')} "
-                    f"({league.abbrev})"
-                ),
+                summary=gettext("Referee (%(role)s): %(home)s v %(away)s (%(league)s)")
+                % {"role": _role_name(assignment.role), **_sides(match)},
                 starts_at=match.scheduled_start,
                 ends_at=match.scheduled_start + duration_of(match),
                 location=match.field.name if match.field else "",
-                categories=(league.abbrev, "Referee"),
+                categories=(league.abbrev, gettext("Referee")),
             )
         )
     return items
@@ -99,14 +113,11 @@ def export_items(request: ExportRequest) -> list[ExportItem]:
         items.append(
             ExportItem(
                 key=f"match-{match.pk}",
-                summary=(
-                    f"Soccer: {public_side_name(match, 'home')} v "
-                    f"{public_side_name(match, 'away')} ({league.abbrev})"
-                ),
+                summary=gettext("Soccer: %(home)s v %(away)s (%(league)s)") % _sides(match),
                 starts_at=match.scheduled_start,
                 ends_at=match.scheduled_start + duration_of(match),
                 location=match.field.name if match.field else "",
-                categories=(league.abbrev, "Match"),
+                categories=(league.abbrev, gettext("Match")),
             )
         )
     return items

@@ -202,7 +202,9 @@ def test_link_sent_before_deactivation_no_longer_signs_in(client, requested):
 @pytest.mark.sweep
 def test_login_form_carries_a_safe_next(client):
     assert b'name="next" value="/t/x/"' in client.get(f"{LOGIN_URL}?next=/t/x/").content
-    assert b'name="next"' not in client.get(f"{LOGIN_URL}?next=https://evil.test/").content
+    page = client.get(f"{LOGIN_URL}?next=https://evil.test/").content
+    assert page.count(b'name="next"') == 1  # the language menu's: back to this page
+    assert b'value="https://evil.test/"' not in page
 
 
 def test_verify_returns_to_next_once(client):
@@ -269,6 +271,7 @@ def _page(response):
 )
 def test_code_signs_in_and_goes_to_next(client, spell):
     user = UserFactory()
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "de"
     client.post(LOGIN_URL, {"email": user.email, "next": "/join/ABCD2345/"})
     code = _mailed_code()
     assert code not in str(dict(client.session))
@@ -276,6 +279,8 @@ def test_code_signs_in_and_goes_to_next(client, spell):
     assert response["Location"] == "/join/ABCD2345/"
     assert int(client.session["_auth_user_id"]) == user.pk
     assert not {"login_challenge", "login_code", "login_next"} & set(client.session.keys())
+    user.refresh_from_db()
+    assert user.language == "de"  # kept on the account, as with the link
 
 
 def test_five_wrong_codes_void_the_code_even_with_the_old_session_put_back(client, requested):

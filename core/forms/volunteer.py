@@ -22,6 +22,7 @@ from core.forms.roles import (
     VolunteerRoleForm,  # noqa: F401
     _TournamentPinnedForm,
 )
+from core.forms.spoken import SpokenLanguagesField
 from core.models import League, Person, VolunteerEvent
 from core.people.accommodation import astray_pks, astray_warnings
 from core.people.applications import HOST_OR_COMMITTEE, offered_roles
@@ -73,6 +74,9 @@ class VolunteerForm(
         required=False,
         label="RoboCup experience",
         help_text="Tick every past tournament this volunteer worked at.",
+    )
+    languages = SpokenLanguagesField(
+        required=False, widget=PickList(noun="languages selected", rows=8)
     )
     assigned_roles = forms.MultipleChoiceField(
         widget=PickList(noun="roles selected"),
@@ -201,6 +205,7 @@ class VolunteerForm(
         else:
             for name in DIETARY_FIELDS:
                 del self.fields[name]
+        self.fields["languages"].offer_stored(self.instance.languages)
         self.fields["experience"].queryset = tournament.volunteer_events.all()
         self.add_availability_fields(tournament, self.instance)
         self.add_qualification_fields(tournament, self.instance)
