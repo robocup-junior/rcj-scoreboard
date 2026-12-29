@@ -9,45 +9,11 @@
   "use strict";
 
   const E = (root.RCJEditor = root.RCJEditor || {});
-  const NS = "http://www.w3.org/2000/svg";
   const TILE_MM = 300;
   const MARKER_MM = 25;
 
-  function svg(name, attrs, parent, text) {
-    const node = document.createElementNS(NS, name);
-    Object.keys(attrs || {}).forEach((k) => node.setAttribute(k, attrs[k]));
-    if (text !== undefined) node.textContent = text;
-    if (parent) parent.appendChild(node);
-    return node;
-  }
-
-  // The circle arc a -> b -> c: centre, radius, how it turns.
-  function arcGeom(a, b, c) {
-    const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
-    if (Math.abs(d) < 1e-9) return null;
-    const sa = a[0] * a[0] + a[1] * a[1];
-    const sb = b[0] * b[0] + b[1] * b[1];
-    const sc = c[0] * c[0] + c[1] * c[1];
-    const cx = (sa * (b[1] - c[1]) + sb * (c[1] - a[1]) + sc * (a[1] - b[1])) / d;
-    const cy = (sa * (c[0] - b[0]) + sb * (a[0] - c[0]) + sc * (b[0] - a[0])) / d;
-    const clockwise = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 0;
-    const start = Math.atan2(a[1] - cy, a[0] - cx);
-    const turn = Math.atan2(c[1] - cy, c[0] - cx) - start;
-    const tau = 2 * Math.PI;
-    const mag = ((((clockwise ? turn : -turn) % tau) + tau) % tau);
-    return { r: Math.hypot(a[0] - cx, a[1] - cy), clockwise, large: mag > Math.PI };
-  }
-
-  function shapeD(s) {
-    const p = s.points;
-    let d = "M" + p[0][0] + " " + p[0][1];
-    if (s.kind === "arc") {
-      const g = arcGeom(p[0], p[1], p[2]);
-      if (g) return d + "A" + g.r + " " + g.r + " 0 " + (g.large ? 1 : 0) + " " + (g.clockwise ? 1 : 0) + " " + p[2][0] + " " + p[2][1];
-    }
-    d += p.slice(1).map((q) => "L" + q[0] + " " + q[1]).join("");
-    return s.kind === "area" ? d + "Z" : d;
-  }
+  const svg = (...a) => root.rcj.svg(...a);
+  const shapeD = (s) => root.RCJTileGeom.shapeD(s);
 
   // A design in tile millimetres (300 x 300): its shapes (areas first, so a line is never hidden
   // under a fill); a design with none is a blank tile.

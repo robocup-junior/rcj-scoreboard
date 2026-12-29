@@ -1,23 +1,22 @@
-"""Calendar -> Event categories (P-C2, AUD-2 a): the table of every category and deleting
-one."""
+"""Calendar -> Event categories (P-C2, AUD-2 a): table of categories and reassign-on-delete."""
 
 import json
-from functools import cached_property
 
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.html import format_html
 from django.views.generic import TemplateView
 
-from core.mixins import archived_response
+from core.ids import parse_pk
+from core.mixins import TournamentLockedPostMixin
 from core.roles import Cap
 from core.team_events import categories as cats
 from core.views.team_event import _EventAccessMixin
+from core.web.crud import ReassignDeleteView
 
 
 def _posted_needs(post, label_name, count_name):
-    """The ``(label, count)`` rows of one category's People needed cell; ``None`` when the
-    cell was not on the page (a built-in category without one keeps its needs)."""
     if label_name not in post:
         return None
     return list(zip(post.getlist(label_name), post.getlist(count_name), strict=False))
@@ -35,10 +34,7 @@ def _reminder_text(rule) -> str:
     return text + " before" if befores else text
 
 
-class EventCategoriesView(_EventAccessMixin, TemplateView):
-    """Calendar -> Event categories: one table of every category with its defaults. Everyone who
-    sees the calendar reads it; hosts edit it (a category is tournament-local)."""
-
+class EventCategoriesView(TournamentLockedPostMixin, _EventAccessMixin, TemplateView):
     template_name = "team_events/categories.html"
     required_caps = {"GET": Cap.SCHEDULE_VIEW, "POST": Cap.TOURNAMENT_SETTINGS}
 
@@ -59,14 +55,12 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
             {
                 "c": c,
                 "count": counts.get(c.key, 0),
-                # Where the items of this category can go: the Delete dialog's "Move them to".
                 "others_json": json.dumps([[o.pk, o.label] for o in movable if o.pk != c.pk]),
                 "reminders": _reminder_text(rules.get(c.key)),
                 "scheduling": dict(cats.SCHEDULING_CHOICES).get(c.default_scheduling, ""),
                 "has_rule": c.key in rules,
                 "deletable": not c.built_in and c.pk is not None,
             }
-            # Built-in categories first, then the tournament's own (the add row sits above both).
             for c in sorted(cats.categories_of(self.tournament), key=lambda c: not c.built_in)
         ]
 
@@ -82,11 +76,9 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
         )
         return ctx
 
-    def post(self, request, *args, **kwargs):
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
+    def locked_post(self, request, *args, **kwargs):
         post = request.POST
-        cats.ensure(self.tournament)  # a write: only this POST stores a missing seed
+        cats.ensure(self.tournament)
         try:
             with transaction.atomic():
                 for row in cats.categories_of(self.tournament):
@@ -115,7 +107,7 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
                     )
         except cats.CategoryError as exc:
             rows = self.rows()
-            for row in rows:  # the People needed cells as typed, not as stored
+            for row in rows:
                 typed = _posted_needs(
                     post, f"need_label_{row['c'].pk}", f"need_count_{row['c'].pk}"
                 )
@@ -132,51 +124,57 @@ class EventCategoriesView(_EventAccessMixin, TemplateView):
         return redirect(self.url("tournament:event_categories"))
 
 
-class EventCategoryDeleteView(_EventAccessMixin, TemplateView):
-    """The red confirmation: an unused category goes at once; with items it asks where they go."""
-
-    template_name = "team_events/category_delete.html"
+class EventCategoryDeleteView(_EventAccessMixin, ReassignDeleteView):
     required_caps = {"GET": Cap.TOURNAMENT_SETTINGS, "POST": Cap.TOURNAMENT_SETTINGS}
+    page_title = "Calendar Item Categories"
+    tournament_heading = "Calendar item categories"
+    list_url_name = "tournament:event_categories"
+    error_cls = cats.CategoryError
 
-    @cached_property
-    def category(self):
+    def get_item(self):
         return get_object_or_404(
             self.tournament.event_categories.all(), pk=self.kwargs["pk"], built_in=False
         )
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        events = cats.events_in(self.tournament, self.category.key)
-        ctx.update(
-            category=self.category,
-            events=events,
-            others=[
-                c
-                for c in cats.categories_of(self.tournament, for_events=True)
-                if c.pk != self.category.pk
-            ],
-            error=kwargs.get("error", ""),
-            cancel_url=self.url("tournament:event_categories"),
+    def confirm_context(self, item):
+        events = cats.events_in(self.tournament, item.key)
+        count = len(events)
+        others = [
+            c for c in cats.categories_of(self.tournament, for_events=True) if c.pk != item.pk
+        ]
+        lead = (
+            format_html(
+                "<strong>{} calendar item{}</strong> {} in this category. Move {} to another category first.",
+                count,
+                "" if count == 1 else "s",
+                "is" if count == 1 else "are",
+                "it" if count == 1 else "them",
+            )
+            if count
+            else "No calendar item is in this category."
         )
-        return ctx
+        warning = "The category goes for good. Reminder rules set for it go with it" + (
+            "; the moved calendar items follow the rules of the category they move to."
+            if count
+            else "."
+        )
+        return {
+            "confirm_heading": f"Delete the category {item.label}",
+            "lead_html": lead,
+            "warning_text": warning,
+            "in_use": bool(count),
+            "move_choices": [(c.pk, c.label) for c in others],
+        }
 
-    def post(self, request, *args, **kwargs):
-        if self.tournament.is_archived:
-            return archived_response(request, self.tournament)
-        move_to = None
-        if request.POST.get("move_to"):
-            move_to = self.tournament.event_categories.filter(pk=request.POST["move_to"]).first()
-        try:
-            moved = cats.delete_category(self.category, move_to=move_to)
-        except cats.CategoryError as exc:
-            return self.render_to_response(self.get_context_data(error=str(exc)), status=400)
-        messages.success(
-            request,
-            f"Deleted {self.category.label}"
-            + (
-                f"; moved {moved} calendar item{'s' if moved != 1 else ''} to {move_to.label}."
-                if moved
-                else "."
-            ),
+    def resolve_target(self, raw_value: str):
+        pk = parse_pk(raw_value)
+        return self.tournament.event_categories.filter(pk=pk).first() if pk is not None else None
+
+    def perform_delete(self, item, move_to):
+        moved = cats.delete_category(item, move_to=move_to)
+        suffix = (
+            f"; moved {moved} calendar item{'s' if moved != 1 else ''} to {move_to.label}."
+            if moved
+            else "."
         )
-        return redirect(self.url("tournament:event_categories"))
+        return moved, f"Deleted {item.label}{suffix}"

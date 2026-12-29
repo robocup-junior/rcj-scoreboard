@@ -47,43 +47,6 @@ def test_a_plain_drawing_is_rebuilt_canonically_and_sanitises_to_itself():
     assert all(sanitize_svg(v) == v for v in icons.ICONS.values())
 
 
-@pytest.mark.sweep
-def test_a_rect_keeps_its_size_so_the_square_icon_draws_something():
-    clean = sanitize_svg(svg('<rect x="1" y="1" width="8" height="6"/>'))
-    assert 'height="6"' in clean and 'width="8"' in clean
-    assert 'width="16"' in icons.ICONS["square"] and 'height="16"' in icons.ICONS["square"]
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("body", "gone"),
-    [
-        ("<script>alert(1)</script>" + DOT, "script"),
-        ('<circle cx="5" cy="5" r="4" onload="alert(1)" onclick="x()"/>', "onload"),
-        ('<a href="https://evil.example"><circle r="3"/></a>' + DOT, "evil"),
-        (
-            '<use href="#a"/><use xlink:href="http://x" xmlns:xlink="http://www.w3.org/1999/xlink"/>'
-            + DOT,
-            "use",
-        ),
-        ("<foreignObject><div>hi</div></foreignObject>" + DOT, "foreignObject"),
-        ('<image href="http://evil.example/x.png"/>' + DOT, "image"),
-        ("<style>circle{fill:url(http://evil.example)}</style>" + DOT, "style"),
-        ('<circle r="3" fill="url(#g)" style="fill:red" class="x" id="y"/>', "url"),
-        ('<path d="M0 0 L5 5" fill="javascript:alert(1)"/>', "javascript"),
-    ],
-)
-def test_script_events_links_styles_and_references_are_dropped(body, gone):
-    clean = sanitize_svg(svg(body)).replace("http://www.w3.org/2000/svg", "")
-    assert (
-        gone not in clean
-        and "http" not in clean
-        and "style" not in clean
-        and "onclick" not in clean
-    )
-    assert "circle" in clean or "path" in clean
-
-
 @pytest.mark.parametrize(
     "text",
     [

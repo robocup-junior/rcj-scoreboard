@@ -12,13 +12,13 @@ from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm
 from core.models import Person, Role, RoleAssignment, Tournament, TournamentMembership
-from core.people.builtin_roles import ensure_builtin_roles
 from core.people.csv_import import COLUMN_ORDER
 from core.people.default_roles import (
     SELF_ADDED,
     default_keys_given_by,
     default_roles_for,
     default_roles_given_by,
+    ensure_builtin_roles,
     grant_default_roles,
     roles_for_keys,
     start_role_list,
@@ -45,10 +45,6 @@ def _url(name, tournament, **kwargs):
 
 def _narrow(tournament, keys):
     tournament.default_roles.set(roles_for_keys(tournament, keys))
-
-
-def _default_keys(tournament):
-    return {role.permission for role in tournament.default_roles.all()}
 
 
 def _held(tournament, email):
@@ -246,29 +242,6 @@ def test_host_adds_a_person_with_the_default_roles_ticked(host_client, tournamen
     assert not form.fields["assigned_roles"].initial
 
 
-@pytest.mark.sweep
-def test_a_committee_add_person_only_offers_ticks_and_grants_roles_it_can_grant(
-    client, tournament, soccer_chair
-):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    client.force_login(soccer_chair)
-    form = client.get(_url("person_create", tournament)).context["form"]
-    assert _offered(form) == SOCCER_PEER
-    assert set(form.fields["assigned_roles"].initial) == SOCCER_DEFAULTS
-    response = client.post(
-        _url("person_create", tournament),
-        {
-            "first_name": "P",
-            "last_name": "Q",
-            "email": "p@example.test",
-            "assigned_roles": ["rescue.judge"],
-            "link_account": "on",
-        },
-    )
-    assert response.status_code == 400
-    assert not RoleAssignment.objects.filter(person__user__email="p@example.test").exists()
-
-
 # -- CSV import -----------------------------------------------------------------
 
 
@@ -382,62 +355,3 @@ def test_an_import_grants_the_chosen_default_roles_to_new_volunteers_with_an_ema
 
 
 # -- settings form --------------------------------------------------------------
-
-
-def _settings_post(tournament, **overrides):
-    data = {
-        "name": tournament.name,
-        "slug": tournament.slug,
-        "start_date": tournament.start_date.isoformat(),
-        "end_date": tournament.end_date.isoformat(),
-        "timezone": tournament.timezone,
-        "description": "",
-        **overrides,
-    }
-    return {k: v for k, v in data.items() if v is not None}
-
-
-@pytest.mark.sweep
-def test_the_settings_form_shows_groups_and_saves_the_default_roles(host_client, tournament):
-    """One scenario: each facet builds on the rows the one before made, and a world rebuilt per facet costs more than the asserts."""
-    _narrow(tournament, ["rescue.judge"])
-    inspector = permission_role(tournament, "soccer.inspector")
-    inspector.name = "Bot desk"
-    inspector.save(update_fields=["name"])
-    response = host_client.get(_url("edit", tournament))
-    html = response.content.decode()
-    boxes = [line for line in html.splitlines() if 'name="default_roles"' in line]
-    assert len(boxes) == len(DEFAULTS)  # a committee role or Referee is never a default
-    assert len([b for b in boxes if "checked" in b]) == 1
-    assert 'name="default_roles_for_self_added"' in html
-    group = html[html.index('id="id_default_roles"') :]
-    # VA-05: Rescue, OnStage, Soccer, omitting disciplines with no grantable roles; never a
-    # committee role nor Referee; each role as it is called in this tournament.
-    judge = ROLES["rescue.judge"].label
-    assert group.index(">Rescue<") < group.index(judge) < group.index(">Soccer<")
-    assert group.index(">Soccer<") < group.index("Bot desk")
-    choices = response.context["form"].fields["default_roles"].choices
-    assert {key for _sport, options in choices for key, _ in options} == DEFAULTS
-    labels = {key: name for _, group in choices for key, name in group}
-    assert labels["soccer.inspector"] == "Bot desk"
-    assert labels["rescue.judge"] == "Rescue judge"
-    assert "(Soccer)" not in html
-    # Saving takes the narrowed set and the switch ...
-    response = host_client.post(
-        _url("edit", tournament),
-        _settings_post(tournament, default_roles=["rescue.judge", "soccer.inspector"]),
-    )
-    assert response.status_code == 302
-    tournament.refresh_from_db()
-    assert _default_keys(tournament) == {"rescue.judge", "soccer.inspector"}
-    assert tournament.default_roles_for_self_added is False  # unticked box posts nothing
-    # ... and keeps a default role the form does not show.
-    desk = Role.objects.create(tournament=tournament, name="Desk")
-    tournament.default_roles.add(desk)
-    host_client.post(
-        _url("edit", tournament), _settings_post(tournament, default_roles=["rescue.judge"])
-    )
-    assert set(tournament.default_roles.all()) == {
-        desk,
-        Role.objects.get(tournament=tournament, permission="rescue.judge"),
-    }

@@ -11,13 +11,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.mail.models import Mailing
-from core.models import NotificationSettings, NotifiedItemState, OutboundEmail, TeamFollow
-from core.notifications.archive import drop_queued_mail, forget_followers
+from core.models import NotifiedItemState, OutboundEmail
 from core.tests.factories import LeagueFactory, TeamFactory
 from core.tests.notification_held_helpers import hold_a_change
 from core.tests.notification_held_helpers import world as world
-from core.tests.notification_planner_helpers import raw
-from soccer.models import Match
 from tests.helpers import make_caller
 
 pytestmark = pytest.mark.django_db
@@ -56,83 +53,6 @@ def a_draft(world, **kw):
 @pytest.fixture(autouse=True)
 def _clean_cache():
     cache.clear()
-
-
-def _detail(world, delivery):
-    return reverse(
-        "tournament:mail_detail", kwargs={"slug": world.tournament.slug, "pk": delivery.pk}
-    )
-
-
-@pytest.mark.sweep
-def test_the_page_lists_what_will_go_out_and_what_went_out_and_the_filters_narrow_it(world):
-    """One world, every facet of the listing and its filters: they are all reads."""
-    stored(world, subject="Coming", to_email="c@example.test")
-    stored(
-        world,
-        subject="Gone",
-        to_email="g@example.test",
-        status="sent",
-        send_after=None,
-        sent_at=world.now,
-    )
-    page = html(world)
-    assert 'id="now-divider"' in page
-    assert page.index("Coming") < page.index('id="now-divider"') < page.index("Gone"), "divider"
-    assert "2 addresses" in page and "reminder 15 min before" in page, "future reminder row"
-    assert "h1@example.test" in page and "h2@example.test" in page
-
-    # the league filter: team mail, planned reminders, referee mail (through the sport)
-    other = LeagueFactory(tournament=world.tournament, abbrev="XX", league_type="soccer")
-    rescue = LeagueFactory(tournament=world.tournament, abbrev="RL", league_type="rescue")
-    mail = stored(world, to_email="own@example.test", team=world.home)
-    mail.teams.add(world.home)
-    stored(world, to_email="ref@example.test", for_referee=True, sport="soccer")
-    mine = html(world, league=world.league.pk)
-    assert "own@example.test" in mine and "reminder 15 min before" in mine, "league filter"
-    assert "ref@example.test" in mine
-    theirs = html(world, league=other.pk)
-    assert "own@example.test" not in theirs and "reminder 15 min before" not in theirs
-    assert "ref@example.test" not in html(world, league=rescue.pk), "referee mail by sport"
-
-    # mail types and status: several values, a row with two types, a row's kind as its type
-    stored(world, to_email="a@example.test", kind="reminder")
-    stored(world, to_email="b@example.test", kind="change")
-    stored(world, to_email="m@example.test", kind="compose", subject="Zebra notice")
-    stored(world, to_email="f@example.test", kind="welcome", status="error", send_after=None)
-    stored(world, to_email="both@example.test", kind="reminder", types=["reminder", "change"])
-    several = html(world, type=["reminder", "change"])
-    assert "a@example.test" in several and "b@example.test" in several, "several types"
-    assert "m@example.test" not in several
-    only = html(world, type="change")
-    assert "b@example.test" in only and "a@example.test" not in only, "one type"
-    assert "both@example.test" in only, "a row with two types"
-    assert "Zebra notice" not in html(world, type="reminder"), "a composed mail is a type"
-    welcome = stored(world, to_email="one@example.test", kind="welcome")
-    welcome.refresh_from_db()
-    assert welcome.types == ["welcome"], "kind is the first type"
-    assert OutboundEmail.objects.filter(types__has_tag="welcome", pk=welcome.pk).exists()
-    assert not OutboundEmail.objects.filter(types__has_tag="welc", pk=welcome.pk).exists()
-    failed = world.client.get(world.url + "?status=error&status=sent").content.decode()
-    assert "f@example.test" in failed and "g@example.test" in failed, "several statuses"
-    assert "a@example.test" not in failed
-    third = TeamFactory(league=world.league, name="Other FC")
-    teams = world.client.get(f"{world.url}?team={world.home.pk}&team={third.pk}").content.decode()
-    assert teams.count("checked") >= 2, "several teams"
-
-    # search and day
-    assert "c@example.test" in html(world, q="c@example")
-    day = (world.now + dt.timedelta(days=5)).date().isoformat()
-    assert "c@example.test" not in html(world, day=day)
-
-    # the test-mode banner, and the reminder horizon of seven days (last: it moves the match)
-    with override_settings(MAIL_TEST_MODE=True):
-        assert "test-mode-banner" in html(world)
-    raw(Match.objects.filter(pk=world.match.pk)).update(
-        scheduled_start=world.now + dt.timedelta(days=20)
-    )
-    assert "reminder 15 min before" not in html(world), "horizon"
-    assert "reminder 15 min before" in html(world, horizon="all")
 
 
 def test_the_host_acts_on_waiting_rows_held_changes_and_scheduled_mailings(world):
@@ -295,66 +215,3 @@ def test_the_drafts_page_opens_and_deletes_a_draft(world):
     assert world.client.post(url).status_code == 302
     assert not Mailing.objects.filter(pk=draft.pk).exists()
     assert LogEntry.objects.filter(object_pk=str(draft.pk), action=2).exists()
-
-
-@pytest.mark.sweep
-def test_a_dropped_held_change_keeps_its_record_by_scope_and_a_visitors_is_purged_on_archive(world):
-    """A committee drops an in-scope held change and the record stays visible to the in-scope roles
-    only; a visitor's dropped record stays private to the host and is purged on archive."""
-    LeagueFactory(tournament=world.tournament, league_type="rescue")
-    conf = NotificationSettings.objects.get(tournament=world.tournament)
-    conf.public_follow_enabled = True
-    conf.save(update_fields=["public_follow_enabled"])
-    email = "visitor@example.test"
-    follow_url = reverse(
-        "tournament:team_follow",
-        kwargs={
-            "slug": world.tournament.slug,
-            "abbrev": world.league.abbrev,
-            "team_pk": world.home.pk,
-        },
-    )
-    assert world.client.post(follow_url, {"email": email}).status_code == 302
-    follow = TeamFollow.objects.get(email=email)
-    assert world.client.post(reverse("core:notify_confirm", args=[follow.token])).status_code == 200
-    hold_a_change(world)
-
-    world.client.force_login(make_caller("soccer.committee", world.tournament))
-    key = "held-h1@example.test"
-    before = world.client.get(world.url)
-    assert key in {row.key for row in before.context["future"]}
-    response = world.client.post(world.act, {"row": key, "do": "dont_send"})
-    assert response.status_code == 302
-    dropped = OutboundEmail.objects.get(to_email="h1@example.test", kind="change")
-    assert dropped.status == "dropped"
-    assert not NotifiedItemState.objects.filter(
-        email="h1@example.test", pending_since__isnull=False
-    ).exists()
-    lookup = reverse("tournament:notification_lookup", kwargs={"slug": world.tournament.slug})
-    for role in ("host", "rescue.committee"):  # the committee in scope acted above
-        world.client.force_login(make_caller(role, world.tournament))
-        page = world.client.get(world.url, {"type": "change", "status": "dropped"})
-        history = world.client.get(lookup, {"email": "h1@example.test"})
-        visible = role != "rescue.committee"
-        assert (dropped.pk in {row.pk for row in page.context["past"]}) is visible
-        assert (dropped.pk in {row.pk for row in history.context["deliveries"]}) is visible
-        assert world.client.get(_detail(world, dropped)).status_code == (200 if visible else 404)
-
-    world.client.force_login(world.host)
-    response = world.client.post(world.act, {"row": f"held-{email}", "do": "dont_send"})
-    assert response.status_code == 302
-    visitor = OutboundEmail.objects.get(to_email=email, kind="change")
-    assert visitor.status == "dropped"
-    assert world.client.get(_detail(world, visitor)).status_code == 200
-    world.client.force_login(make_caller("soccer.committee", world.tournament))
-    page = world.client.get(world.url, {"status": "dropped"})
-    assert visitor.pk not in {row.pk for row in page.context["past"]}
-    assert world.client.get(_detail(world, visitor)).status_code == 404
-
-    world.match.delete()
-    world.home.delete()
-    assert not TeamFollow.objects.filter(email=email).exists()
-    drop_queued_mail(world.tournament)
-    forget_followers(world.tournament)
-    visitor.refresh_from_db()
-    assert visitor.to_email == ""

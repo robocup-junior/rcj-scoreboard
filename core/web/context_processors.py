@@ -286,7 +286,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     by the breadcrumb trail)."""
     # One query for the caller's membership, how volunteers apply and how they are approved, and
     # whether anything is on site.
-    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = (
+    row = (
         Tournament.objects.filter(slug=slug)
         .annotate(
             membership_role=Subquery(
@@ -306,7 +306,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "asks_dietary",
         )
         .first()
-    ) or (None, None, None, None, None)
+    )
+    if row is None:
+        return {}, None, None
+    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = row
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -333,6 +336,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         slug=slug,
         is_admin=user.is_superuser or is_tournament_region_admin,
         membership_role=membership_role,
+        request=request,
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)

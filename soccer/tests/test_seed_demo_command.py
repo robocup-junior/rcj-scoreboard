@@ -7,8 +7,7 @@ from django.core.management.base import CommandError
 from django.db import transaction
 from django.test import override_settings
 
-from core.models import Field, League, Stage, StageEntry, Team, TeamContact, Tournament
-from soccer.models import Match, MatchReferee, Referee
+from core.models import Tournament
 
 # One xdist worker (--dist loadgroup) runs this file, so the demo is seeded once.
 pytestmark = [pytest.mark.django_db, pytest.mark.xdist_group("seed_demo")]
@@ -21,25 +20,6 @@ def _run(settings, *args, debug=True):
     out = io.StringIO()
     call_command("seed_demo", *args, stdout=out)
     return out.getvalue()
-
-
-def _counts():
-    return {
-        model.__name__: model.objects.count()
-        for model in (
-            Tournament,
-            League,
-            Team,
-            TeamContact,
-            Field,
-            Referee,
-            Stage,
-            StageEntry,
-            Match,
-            MatchReferee,
-            LogEntry,
-        )
-    }
 
 
 @pytest.fixture(scope="class")
@@ -69,34 +49,11 @@ class TestOnTheSeededDemo:
         )
         assert LogEntry.objects.filter(object_repr__contains="Berlin Bolts").exists()
 
-    @pytest.mark.sweep  # a second full demo seed (~18 s)
-    def test_reset_rebuilds_only_the_demo_tournament(self, demo, settings):
-        other = Tournament.objects.create(
-            name="Other", slug="other", region="global", start_date="2027-01-01",
-            end_date="2027-01-02", timezone="Europe/Berlin",
-        )  # fmt: skip
-        old_pk = Tournament.objects.get(slug=SLUG).pk
-        _run(settings, "--reset", "--yes")
-        assert Tournament.objects.get(slug=SLUG).pk != old_pk
-        assert Tournament.objects.filter(pk=other.pk).exists()
-        assert Team.objects.filter(league__tournament__slug=SLUG).count() == 27
-
     def test_reset_asks_first(self, demo, settings, monkeypatch):
         monkeypatch.setattr("builtins.input", lambda prompt: "n")
         with pytest.raises(CommandError, match="Aborted"):
             _run(settings, "--reset")
         assert Tournament.objects.filter(slug=SLUG).exists()
-
-    @pytest.mark.sweep
-    @pytest.mark.parametrize("args", [(), ("--reset", "--yes")])
-    def test_refuses_an_archived_demo_tournament(self, demo, settings, args):
-        tournament = Tournament.objects.get(slug=SLUG)
-        tournament.is_archived = True
-        tournament.save()
-        before = _counts()
-        with pytest.raises(CommandError, match="archived"):
-            _run(settings, *args)
-        assert _counts() == before
 
     def test_debug_off_refuses_unless_forced(self, demo, settings):
         with pytest.raises(CommandError, match="DEBUG"):

@@ -18,10 +18,9 @@ from django.utils.formats import date_format
 from django.utils.timezone import localtime
 from django.views.generic import TemplateView
 
-from core import sending_switch
-from core.models import NotifierStatus, OutboundEmail
+from core.mixins import SiteAdminRequiredMixin
+from core.models import NotifierStatus, OutboundEmail, SiteSettings
 from core.notifications.passes import manual_batch
-from core.shorturl import SiteAdminRequiredMixin
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +42,7 @@ class MailSendingView(SiteAdminRequiredMixin, TemplateView):
             notifier=status,
             late=status is None or status.is_stale(),
             late_minutes=stale_minutes(),
-            sending_on=sending_switch.sends_mail(),
+            sending_on=SiteSettings.sends_mail(),
             test_mode=settings.MAIL_TEST_MODE,
             queued=OutboundEmail.objects.filter(status=OutboundEmail.Status.QUEUED).count(),
             **kwargs,

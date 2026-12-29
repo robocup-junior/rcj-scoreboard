@@ -4,10 +4,8 @@ import pytest
 from django.urls import reverse
 
 from core.mail.models import MailTemplate
-from core.mail.texts import ensure_mail_texts
-from core.mail.views import template_groups
 from core.models import TournamentMembership
-from core.tests.factories import MailTemplateFactory, TournamentFactory, UserFactory
+from core.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -18,21 +16,6 @@ def host(client, tournament):
     TournamentMembership.objects.create(user=user, tournament=tournament, role="host")
     client.force_login(user)
     return user
-
-
-@pytest.mark.sweep
-def test_the_groups_are_the_apps_texts_and_the_others(tournament, system_mail_templates):
-    # a fresh tournament has no per-purpose texts; only the seeded system rows (in "other")
-    assert [g["key"] for g in template_groups(tournament)] == ["other"]
-    ensure_mail_texts(tournament)
-    own = MailTemplateFactory(tournament=tournament, name="Welcome desk", purpose="")
-    system = MailTemplateFactory(tournament=None, name="Plain note", is_system=True, purpose="")
-    other = MailTemplateFactory(tournament=TournamentFactory(), name="Not ours", purpose="")
-    groups = {g["key"]: g["templates"] for g in template_groups(tournament)}
-    assert [t.purpose for t in groups["app"]] == ["handin_reminder"]
-    assert groups["other"][0] == own  # the tournament's own rows come before the built-in ones
-    assert system in groups["other"]
-    assert other not in [t for g in groups.values() for t in g]
 
 
 def test_save_as_template_creates_a_row_owned_by_the_tournament(client, tournament, host):

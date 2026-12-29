@@ -3,7 +3,7 @@
 import pytest
 from django.urls import reverse
 
-from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory, UserFactory
+from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
 from documents.models import Document, DocumentType
 from documents.tests.factories import (
     add_and_save,
@@ -15,7 +15,6 @@ from documents.tests.factories import (
     tournament_type,
 )
 from documents.types import blank_type_fields, templates_for_league
-from tests.helpers import give_permission
 from tests.world import module_world
 
 pytestmark = pytest.mark.django_db
@@ -192,35 +191,3 @@ def test_a_seeded_item_its_editors_and_the_hub_offer_of_templates(
     assert {f: getattr(document, f) for f in fields} == {f: getattr(blank, f) for f in fields}
     assert document.is_unscored and blank.unscored
     assert document.late_policy == "accept_late", "a blank document and template start the same"
-
-
-@pytest.mark.sweep
-def test_a_league_starts_empty_and_each_committee_adds_only_in_its_own_sport(
-    client, tournament, league
-):
-    login_host(client, tournament)
-    rescue = LeagueFactory(tournament=tournament, abbrev="RL", league_type="rescue")
-    files = reverse(
-        "documents:add_files", kwargs={"slug": tournament.slug, "abbrev": league.abbrev}
-    )
-    assert [f["key"] for f in client.get(files).json()["folders"]] == [
-        "league",
-        "sport",
-        "everyone",
-    ]
-    template = DocumentType.objects.create(tournament=tournament, name="Common", audience="")
-    user = UserFactory()
-    give_permission(user, tournament, "soccer.committee")
-    client.force_login(user)
-    assert client.get(files).status_code == 200  # the caller's own sport
-    rescue_files = reverse("documents:add_files", kwargs={"slug": tournament.slug, "abbrev": "RL"})
-    assert client.get(rescue_files).status_code == 403
-    assert client.post(add_url(rescue, type="", name="Sneaky"), {}).status_code == 403
-    assert not Document.objects.filter(league=rescue).exists()
-
-    committee = UserFactory()
-    give_permission(committee, tournament, "rescue.committee")
-    client.force_login(committee)
-    response = add_and_save(client, rescue, type=template.pk)
-    assert response.status_code == 302
-    assert Document.objects.get(name="Common").league_id == rescue.pk

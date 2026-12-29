@@ -242,8 +242,6 @@ class Replay:
         minutes = _mode((m.get("minutes") for m in all_matches), 40)
         template = self.tournament.schedule_template
         template.default_match_duration = datetime.timedelta(minutes=minutes)
-        # CatiGoal slots are back to back: its duration is the whole slot.
-        template.break_between_matches = datetime.timedelta(0)
         template.autoplace_enabled = True
         template.save()
 
