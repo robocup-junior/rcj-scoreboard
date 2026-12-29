@@ -525,16 +525,16 @@ def result_mismatches(tournament) -> list[Match]:
 def late_goals(tournament) -> list[Match]:
     """Matches with a goal that a phone sent after another one had gone on without it.
 
-    Each match carries these goals, and removed goals, as ``late_goals``. The server cannot know
-    whether the referee added them on the other phone. A result that differs from that phone's
-    score was decided by somebody, so the match leaves the list.
+    Each match carries these goals, and removed goals, as ``late_goals``, the newest arrival last.
+    The server cannot know whether the referee added them on the other phone. A result that
+    differs from that phone's score was decided by somebody, so the match leaves the list.
     """
     known = continued_runs(match__stage__league__tournament=tournament)
     if not known:
         return []
     late = defaultdict(list)
     events = LiveEvent.objects.filter(of_runs(known), type__in=("goal", "goal_removed"))
-    for event in events.defer("payload", "signature").order_by("seq"):
+    for event in events.defer("payload", "signature").order_by("pk"):
         if event.seq > known[event.match_id, event.key, event.run]:
             late[event.match_id].append(event)
     matches = (
