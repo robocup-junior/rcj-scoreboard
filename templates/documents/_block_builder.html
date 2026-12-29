@@ -1,21 +1,21 @@
 {# The visual block/question builder of the hand-in form. #}
 {# Inputs: builder_auto_id, json_name, builder_blocks (as the "blocks-data" json_script by the includer), raw_blocks_json. #}
-{% load static picklist_tags document_tags %}
+{% load i18n static picklist_tags document_tags %}
 <div class="panel mt-3" id="{{ builder_auto_id }}" data-block-builder{% if import_teams_url %} data-import-teams-url="{{ import_teams_url }}"{% endif %}{% if raw_blocks_json is not None %} data-start-json{% endif %}>
   <div class="panel-head">
-    <div class="panel-title">Blocks &amp; questions</div>
+    <div class="panel-title">{% translate "Blocks &amp; questions" %}</div>
     <div class="d-flex gap-2">
-      <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle-json>Edit as JSON</button>
-      <button type="button" class="btn btn-sm btn-primary" data-add-block>+ Add block</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle-json>{% translate "Edit as JSON" %}</button>
+      <button type="button" class="btn btn-sm btn-primary" data-add-block>{% translate "+ Add block" %}</button>
     </div>
   </div>
   <div class="panel-body">
     <div data-blocks-list></div>
     <div data-json-fallback style="display:none;">
-      <label class="form-label">Blocks (raw JSON)</label>
+      <label class="form-label">{% translate "Blocks (raw JSON)" %}</label>
       <textarea name="{{ json_name }}" class="form-control font-monospace" rows="20" spellcheck="false" data-json-textarea>
 {% if raw_blocks_json is not None %}{{ raw_blocks_json }}{% endif %}</textarea>
-      <div class="form-text">A JSON array of blocks: [{"block_id": "...", "title": "...", "questions": [{"question_id": "...", "type": "input|choice|scale|file|url|explanationOnly", "title": "...", "required": true, ...}]}].</div>
+      <div class="form-text">{% translate "A JSON array of blocks:" %} <span translate="no">[{"block_id": "...", "title": "...", "questions": [{"question_id": "...", "type": "input|choice|scale|file|url|explanationOnly", "title": "...", "required": true, ...}]}]</span>.</div>
     </div>
   </div>
 </div>
@@ -26,50 +26,50 @@
     {# One wrapping row: nothing is a fixed-width column, so at any card width the items stack instead of covering each other. #}
     <div class="d-flex flex-wrap gap-2 align-items-end builder-question-row">
       <div class="builder-question-type">
-        <div class="form-label">Type</div>
+        <div class="form-label">{% translate "Type" %}</div>
         {# A single pick list rendered as a block form field (no popover= : that makes the inline filter-bar button, which grows past its column and covers the title). document_builder.js gives each card's radios their own name and ids (QCARD). #}
-        <div data-question-type>{% question_type_choices as question_types %}{% picklist "qtype-QCARD" question_types selected="input" single=True submit=False label="Question type" id="qtype-QCARD" %}</div>
+        <div data-question-type>{% question_type_choices as question_types %}{% picklist "qtype-QCARD" question_types selected="input" single=True submit=False label=_("Question type") id="qtype-QCARD" %}</div>
       </div>
       <div class="builder-question-title">
-        <label class="form-label">Question title / text</label>
+        <label class="form-label">{% translate "Question title / text" %}</label>
         <input type="text" class="form-control form-control-sm" data-question-title>
       </div>
       <div class="form-check mb-1 text-nowrap" data-question-required-wrap>
         <input class="form-check-input" type="checkbox" data-question-required>
-        <label class="form-check-label">Required</label>
+        <label class="form-check-label">{% translate "Required" %}</label>
       </div>
       <div class="d-flex flex-nowrap gap-1 ms-auto">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="-1" title="Move up">&uarr;</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="1" title="Move down">&darr;</button>
-        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-question title="Remove">&times;</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="-1" title="{% translate "Move up" %}">&uarr;</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-move-question="1" title="{% translate "Move down" %}">&darr;</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-question title="{% translate "Remove" context "button" %}">&times;</button>
       </div>
     </div>
 
     <div class="mt-2" data-question-hint-wrap style="display:none;">
-      <label class="form-label">Hint</label>
+      <label class="form-label">{% translate "Hint" %}</label>
       <textarea class="form-control form-control-sm" rows="2" data-question-hint></textarea>
-      <div class="form-text">Shown grey in the empty answer field; disappears when the team types.</div>
+      <div class="form-text">{% translate "Shown grey in the empty answer field; disappears when the team types." %}</div>
     </div>
 
     <div class="mt-2" data-type-fields-input style="display:none;">
-      <label class="form-label">Max length (characters, optional)</label>
+      <label class="form-label">{% translate "Max length (characters, optional)" %}</label>
       <input type="number" min="1" class="form-control form-control-sm builder-max-length" data-question-max-length>
     </div>
 
     <div class="mt-2" data-type-fields-file style="display:none;">
       <div class="row g-2">
         <div class="col-12 col-md-6">
-          <label class="form-label">Allowed file formats</label>
-          <input type="text" class="form-control form-control-sm" data-file-formats placeholder="pdf, png, jpg" autocapitalize="none" spellcheck="false">
-          <div class="form-text">File extensions separated by commas or spaces, e.g. pdf, png. At least one is required.</div>
+          <label class="form-label">{% translate "Allowed file formats" %}</label>
+          <input type="text" class="form-control form-control-sm" data-file-formats placeholder="pdf, png, jpg" autocapitalize="none" spellcheck="false" translate="no">
+          <div class="form-text">{% translate "File extensions separated by commas or spaces, e.g. pdf, png. At least one is required." %}</div>
         </div>
         <div class="col-6 col-md-3">
-          <label class="form-label">Maximum size (MB)</label>
-          <input type="number" min="1" class="form-control form-control-sm" data-file-max-mb placeholder="default">
-          <div class="form-text">Blank = the default.</div>
+          <label class="form-label">{% translate "Maximum size (MB)" %}</label>
+          <input type="number" min="1" class="form-control form-control-sm" data-file-max-mb placeholder="{% translate "default" %}">
+          <div class="form-text">{% translate "Blank = the default." %}</div>
         </div>
         <div class="col-6 col-md-3">
-          <label class="form-label">Maximum number of files</label>
+          <label class="form-label">{% translate "Maximum number of files" %}</label>
           <input type="number" min="1" class="form-control form-control-sm" data-file-max-files>
         </div>
       </div>
@@ -78,11 +78,11 @@
     <div class="mt-2" data-type-fields-scale style="display:none;">
       <div class="row g-2">
         <div class="col-md-3">
-          <label class="form-label">Least (min)</label>
+          <label class="form-label">{% translate "Least (min)" %}</label>
           <input type="number" class="form-control form-control-sm" data-scale-least>
         </div>
         <div class="col-md-3">
-          <label class="form-label">Most (max)</label>
+          <label class="form-label">{% translate "Most (max)" %}</label>
           <input type="number" class="form-control form-control-sm" data-scale-most>
         </div>
       </div>
@@ -90,37 +90,37 @@
 
     <div class="mt-2" data-type-fields-choice style="display:none;">
       <div class="mb-2">
-        <span class="form-label d-block">Teams may pick</span>
-        <label class="me-3"><input type="radio" data-choice-n="one"> one</label>
+        <span class="form-label d-block">{% translate "Teams may pick" %}</span>
+        <label class="me-3"><input type="radio" data-choice-n="one"> {% translate "one" context "teams may pick" %}</label>
         <label>
-          <input type="radio" data-choice-n="many"> several, at most
-          <input type="number" min="2" class="form-control form-control-sm d-inline-block builder-choice-max" data-choice-max aria-label="Most options a team may pick">
+          <input type="radio" data-choice-n="many"> {% translate "several, at most" context "teams may pick" %}
+          <input type="number" min="2" class="form-control form-control-sm d-inline-block builder-choice-max" data-choice-max aria-label="{% translate "Most options a team may pick" %}">
         </label>
       </div>
       <label class="form-check mb-2" data-template-only>
         <input class="form-check-input" type="checkbox" data-choice-teams>
-        <span class="form-check-label">Teams as options (filled in with the teams of the document's league when a document is made from this template)</span>
+        <span class="form-check-label">{% translate "Teams as options (filled in with the teams of the document's league when a document is made from this template)" %}</span>
       </label>
       <div data-choice-options-part>
       <div class="mb-2">
-        <span class="form-label d-block">Options</span>
+        <span class="form-label d-block">{% translate "Options" %}</span>
         <div class="d-flex flex-wrap gap-2">
-          <button type="button" class="btn btn-sm btn-primary" data-choice-import data-document-only>Import teams&hellip;</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-choice-add>+ Add one option by hand</button>
-          <button type="button" class="btn btn-sm btn-outline-danger" data-choice-clear>Remove all options</button>
+          <button type="button" class="btn btn-sm btn-primary" data-choice-import data-document-only>{% translate "Import teams&hellip;" %}</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-choice-add>{% translate "+ Add one option by hand" %}</button>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-choice-clear>{% translate "Remove all options" %}</button>
         </div>
       </div>
       <p class="muted mb-1" data-choice-info></p>
-      <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-choice-reimport style="display:none;">Re-import</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-choice-reimport style="display:none;">{% translate "Re-import" %}</button>
       <div class="d-flex flex-wrap gap-1 mb-2" data-choice-options></div>
       </div>
       <label class="form-check">
         <input class="form-check-input" type="checkbox" data-choice-own>
-        <span class="form-check-label">A team cannot choose its own team (applies to options that are teams)</span>
+        <span class="form-check-label">{% translate "A team cannot choose its own team (applies to options that are teams)" %}</span>
       </label>
     </div>
   </div>
 </template>
 
-{% include "documents/_builder_block.html" with template_attr="data-block-template" add_label="+ Add question" %}
+{% include "documents/_builder_block.html" with template_attr="data-block-template" add_label=_("+ Add question") %}
 

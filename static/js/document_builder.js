@@ -86,11 +86,11 @@
   // ---- The choice question and its "Import teams..." dialog (P-M12) -------------------------
   let teamsPromise = null;
   function loadTeams() {
-    if (!importUrl) return Promise.reject(new Error("no import url"));
+    if (!importUrl) return Promise.reject(new Error("no import url")); // not translated
     if (!teamsPromise) {
       teamsPromise = fetch(importUrl, { headers: { Accept: "application/json" } })
         .then((r) => {
-          if (!r.ok) throw new Error("The team list could not be loaded.");
+          if (!r.ok) throw new Error(gettext("The team list could not be loaded."));
           return r.json();
         })
         .catch((e) => {
@@ -135,10 +135,13 @@
       mode: "replace",
       data: null,
     };
-    const ui = openDialog('Import teams into "' + (question.title || "this question") + '"', [
-      { label: "Cancel" },
+    const title = question.title
+      ? interpolate(gettext('Import teams into "%(question)s"'), { question: question.title }, true)
+      : gettext('Import teams into "this question"');
+    const ui = openDialog(title, [
+      { label: pgettext("button", "Cancel") },
       {
-        label: "Import teams",
+        label: gettext("Import teams"),
         cls: "btn-primary",
         onClick: () => {
           if (!state.data) return false;
@@ -161,10 +164,10 @@
       const focused = document.activeElement && document.activeElement.getAttribute("data-im");
       const pos = document.activeElement && document.activeElement.selectionStart;
       body.innerHTML = "";
-      body.appendChild(el("div", { class: "muted" }, "Filter the tournament's teams, untick any you do not want, then import."));
+      body.appendChild(el("div", { class: "muted" }, gettext("Filter the tournament's teams, untick any you do not want, then import.")));
 
       const leagueRow = el("div", { class: "my-2" });
-      leagueRow.appendChild(el("b", {}, "League "));
+      leagueRow.appendChild(el("b", {}, gettext("League") + " "));
       data.leagues.forEach((league) => {
         const on = state.filter.leagues.indexOf(league.abbrev) >= 0;
         const chip = el("button", { type: "button", class: "pill " + (on ? "accent" : "mute"), "aria-pressed": String(on), "data-im": "league" }, league.abbrev);
@@ -183,9 +186,9 @@
 
       const filters = el("div", { class: "d-flex flex-wrap gap-2 align-items-end my-2" });
       // Region: a single pick list (its blank row is "Any region"); a pick redraws the dialog.
-      const region = el("div", { class: "picklist", "data-picklist": "", role: "radiogroup", "aria-label": "Region", style: "--pl-rows:6" });
+      const region = el("div", { class: "picklist", "data-picklist": "", role: "radiogroup", "aria-label": gettext("Region"), style: "--pl-rows:6" });
       const regionRows = el("div", { class: "pl-scroll", "data-pl-scroll": "" });
-      [["", "Any region"]].concat(T.regionList(data.teams).map((r) => [r, r])).forEach(([value, label], i) => {
+      [["", gettext("Any region")]].concat(T.regionList(data.teams).map((r) => [r, r])).forEach(([value, label], i) => {
         const id = "im-region-" + i;
         const box = el("input", { type: "radio", class: "form-check-input", name: "im-region", value: value, id: id, "data-im": "region" });
         box.checked = value === (state.filter.region || "");
@@ -210,14 +213,14 @@
         wrap.appendChild(input);
         return wrap;
       };
-      const regionWrap = el("div", { class: "small" }, "Region ");
+      const regionWrap = el("div", { class: "small" }, gettext("Region") + " ");
       regionWrap.appendChild(region);
-      filters.append(regionWrap, text("organization", "Organization contains", "9rem"), text("name", "Team name", "8rem"));
+      filters.append(regionWrap, text("organization", gettext("Organization contains"), "9rem"), text("name", gettext("Team name"), "8rem"));
       body.appendChild(filters);
       if (window.RCJPickList) window.RCJPickList.init(region);
 
       const list = el("div", { class: "border rounded p-2", style: "max-height:16rem;overflow:auto" });
-      if (!matched.length) list.appendChild(el("div", { class: "muted" }, "No team matches these filters."));
+      if (!matched.length) list.appendChild(el("div", { class: "muted" }, gettext("No team matches these filters.")));
       matched.forEach((t) => {
         const row = el("label", { class: "d-block" });
         const box = el("input", { type: "checkbox", "data-im": "team" });
@@ -233,14 +236,18 @@
       body.appendChild(list);
 
       const count = el("div", { class: "muted my-2" });
-      count.appendChild(el("b", {}, String(on.length)));
-      count.appendChild(document.createTextNode(" of " + matched.length + " matching teams will be imported."));
+      // The number is bold wherever the sentence has it.
+      const [before, after] = interpolate(
+        gettext("%(count)s of %(total)s matching teams will be imported."), { count: "\n", total: matched.length }, true).split("\n");
+      count.append(before, el("b", {}, String(on.length)), after);
       body.appendChild(count);
 
       const current = (question.options || []).length;
       [
-        ["replace", "Replace the current " + current + " option" + (current === 1 ? "" : "s") + " with these teams"],
-        ["add", "Add these teams to the current list (teams already in it are skipped)"],
+        ["replace", interpolate(ngettext(
+          "Replace the current %(count)s option with these teams",
+          "Replace the current %(count)s options with these teams", current), { count: current }, true)],
+        ["add", gettext("Add these teams to the current list (teams already in it are skipped)")],
       ].forEach(([value, label]) => {
         const row = el("label", { class: "d-block" });
         const radio = el("input", { type: "radio", name: "import-mode", "data-im": "mode" });
@@ -265,7 +272,7 @@
       }
     }
 
-    ui.body.appendChild(el("div", { class: "muted" }, "Loading the team list…"));
+    ui.body.appendChild(el("div", { class: "muted" }, gettext("Loading the team list…")));
     loadTeams().then(
       (data) => {
         state.data = data;
@@ -339,15 +346,15 @@
           chip.appendChild(document.createTextNode(option.label + " "));
           if (option.league) chip.appendChild(el("span", { class: "muted" }, option.league));
         } else {
-          const input = el("input", { type: "text", class: "form-control form-control-sm", style: "width:10rem", "aria-label": "Option text" });
+          const input = el("input", { type: "text", class: "form-control form-control-sm", style: "width:10rem", "aria-label": gettext("Option text") });
           input.value = option.label || "";
           input.addEventListener("input", () => {
             option.label = input.value;
           });
           chip.appendChild(input);
-          chip.appendChild(el("span", { class: "muted" }, "by hand"));
+          chip.appendChild(el("span", { class: "muted" }, gettext("by hand")));
         }
-        const remove = el("button", { type: "button", class: "btn btn-sm p-0 px-1", "aria-label": "Remove " + option.label }, "✕");
+        const remove = el("button", { type: "button", class: "btn btn-sm p-0 px-1", "aria-label": interpolate(gettext("Remove %(name)s"), { name: option.label }, true) }, "✕");
         remove.addEventListener("click", () => {
           question.options.splice(i, 1);
           refresh();
@@ -358,7 +365,7 @@
       const meta = question.import;
       info.textContent =
         !importUrl && !question.options.length
-          ? "No options yet. Add them by hand."
+          ? gettext("No options yet. Add them by hand.")
           : T.infoLine(question.options.length, question.import, since || 0);
       reimport.style.display = meta && since ? "" : "none";
     }
@@ -377,18 +384,20 @@
     if (importBtn) importBtn.addEventListener("click", () => openImport(question, refresh));
     reimport.addEventListener("click", () => openImport(question, refresh, T.filterOfMeta(question.import)));
     node.querySelector("[data-choice-add]").addEventListener("click", () => {
-      question.options.push({ key: "o" + uid().slice(0, 12), label: "New option " + (question.options.length + 1) });
+      // The label is stored with the document and read by every team.
+      const label = "New option " + (question.options.length + 1); // not translated
+      question.options.push({ key: "o" + uid().slice(0, 12), label: label });
       refresh();
     });
     node.querySelector("[data-choice-clear]").addEventListener("click", () => {
       const n = question.options.length;
       if (!n) return;
       const ui = openDialog(
-        "Remove all " + n + " options?",
+        interpolate(gettext("Remove all %(count)s options?"), { count: n }, true),
         [
-          { label: "Cancel" },
+          { label: pgettext("button", "Cancel") },
           {
-            label: "Remove all " + n + " options",
+            label: interpolate(gettext("Remove all %(count)s options"), { count: n }, true),
             cls: "btn-danger",
             onClick: () => {
               question.options = [];
@@ -399,7 +408,7 @@
         ],
         true
       );
-      ui.body.appendChild(el("p", {}, "The list becomes empty. The team list itself is not touched; you can import again."));
+      ui.body.appendChild(el("p", {}, gettext("The list becomes empty. The team list itself is not touched; you can import again.")));
     });
     refresh();
   }
@@ -509,12 +518,12 @@
   function renderBlock(block, bi) {
     window.BuilderCommon.renderBlockCard({
       blockTemplate, blocksListEl, blocks, render, renderQuestion, newQuestion,
-      removeBody: "Remove this block and all its questions?",
+      removeBody: gettext("Remove this block and all its questions?"),
     }, block, bi);
   }
 
   function render() {
-    window.BuilderCommon.renderBlocks(blocksListEl, blocks, 'No blocks yet -- click "+ Add block" to start.', renderBlock);
+    window.BuilderCommon.renderBlocks(blocksListEl, blocks, gettext('No blocks yet -- click "+ Add block" to start.'), renderBlock);
   }
 
   addBlockBtn.addEventListener("click", () => {

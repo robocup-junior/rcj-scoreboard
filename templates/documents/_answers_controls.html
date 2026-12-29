@@ -1,15 +1,15 @@
 {# The filters of Documents -> Answers, inside templates/_saved_filter_bar.html. #}
-{% load picklist_tags form_extras %}
+{% load i18n picklist_tags form_extras %}
 <div>{% include "_league_filter.html" with filter_id="ans-league" %}</div>
 <div>
-  <label>Document</label>
-  {% picklist "document" document_names|with_none:"All documents" selected=document single=True popover="Document" label="Document" id="ans-document" %}
+  <label>{% translate "Document" %}</label>
+  {% picklist "document" document_names|with_none:_("All documents") selected=document single=True popover=_("Document") label=_("Document") id="ans-document" %}
 </div>
 <div>
-  <label>Block</label>
-  {% picklist "block" block_names|with_none:"All blocks" selected=block single=True popover="Block" label="Block" id="ans-block" %}
+  <label>{% translate "Block" %}</label>
+  {% picklist "block" block_names|with_none:_("All blocks") selected=block single=True popover=_("Block") label=_("Block") id="ans-block" %}
 </div>
 <div>
-  <label for="ans-q">Question</label>
-  <input class="form-control form-control-sm{% if q %} set{% endif %}" id="ans-q" type="search" name="q" value="{{ q }}" placeholder="Search the question text" autocomplete="off">
+  <label for="ans-q">{% translate "Question" %}</label>
+  <input class="form-control form-control-sm{% if q %} set{% endif %}" id="ans-q" type="search" name="q" value="{{ q }}" placeholder="{% translate "Search the question text" %}" autocomplete="off">
 </div>

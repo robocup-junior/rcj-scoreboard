@@ -125,7 +125,7 @@ def register(provider: Provider) -> None:
         if owner is not None and owner.key != provider.key:
             raise ImproperlyConfigured(
                 f"The {owner.key!r} calendar provider keeps the grid of {league_type} leagues; "
-                f"{provider.key!r} cannot keep it too."
+                f"{provider.key!r} cannot keep it too."  # not translated
             )
     for league_type in [t for t, p in _grids.items() if p.key == provider.key]:
         del _grids[league_type]
@@ -198,7 +198,9 @@ def league_grid(league, opens: dict[str, list[datetime.time]]) -> dict:
     keeps its league type's grid; ``opens`` are the starts of its locations' hours per ISO day."""
     owner = _grids.get(league.league_type)
     if owner is None:
-        raise LookupError(f"No calendar provider keeps the grid of {league.league_type} leagues.")
+        raise LookupError(
+            f"No calendar provider keeps the grid of {league.league_type} leagues."  # not translated
+        )
     return owner.grid(league, opens)
 
 

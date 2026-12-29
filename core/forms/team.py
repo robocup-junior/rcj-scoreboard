@@ -1,9 +1,10 @@
 from django import forms
 from django.db.models import Exists, OuterRef
+from django.utils.text import format_lazy
 from django.utils.timezone import now
+from django.utils.translation import gettext_lazy as _
 
 from core.affiliation import (
-    ORGANIZATIONS_HELP,
     OrganizationsField,
     add_regions_fields,
     clean_regions_fields,
@@ -48,7 +49,10 @@ class PinnedParentUniqueMixin:
 class TeamForm(PinnedParentUniqueMixin, ModelForm):
     pinned_field = "league"
     organizations = OrganizationsField(
-        help_text=ORGANIZATIONS_HELP + " Staff only: organizers, committees and referees see it."
+        help_text=_(
+            "Schools or clubs, separated by semicolons. Matching ignores case and extra spaces. "
+            "Staff only: organizers, committees and referees see it."
+        )
     )
 
     class Meta:
@@ -59,6 +63,7 @@ class TeamForm(PinnedParentUniqueMixin, ModelForm):
             "seed",
             "organizations",
         ]
+        labels = {"name": _("Name"), "start_number": _("Start number"), "seed": _("Seed")}
 
     def __init__(self, *args, league=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -101,22 +106,24 @@ class TeamContactForm(forms.ModelForm):
 
     consent = forms.BooleanField(
         required=False,
-        label="Consent to store",
-        help_text="The contact agreed that staff may store this Discord handle and phone.",
+        label=_("Consent to store"),
+        help_text=_("The contact agreed that staff may store this Discord handle and phone."),
     )
-    notify = forms.BooleanField(required=False, label="Schedule emails")
+    notify = forms.BooleanField(required=False, label=_("Schedule emails"))
     notify_consent = forms.BooleanField(
         required=False,
-        label="The contact (or their guardian, for a minor) agreed to receive schedule emails",
+        label=_("The contact (or their guardian, for a minor) agreed to receive schedule emails"),
     )
 
     class Meta:
         model = TeamContact
         fields = ["kind", "name", "email", "discord_handle", "phone", "keep_after_archive"]
         labels = {
-            "discord_handle": "Discord handle (optional)",
-            "phone": "Phone / WhatsApp (optional)",
-            "keep_after_archive": "Keep after the tournament is archived",
+            "name": _("Name"),
+            "email": _("Email"),
+            "discord_handle": _("Discord handle (optional)"),
+            "phone": _("Phone / WhatsApp (optional)"),
+            "keep_after_archive": _("Keep after the tournament is archived"),
         }
         widgets = {
             "phone": forms.TextInput(
@@ -129,10 +136,10 @@ class TeamContactForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.user = user
         self.fields["kind"] = forms.ChoiceField(
-            label="Role",
+            label=_("Role"),
             choices=self._kind_choices(tournament),
             initial=TeamContact.Kind.MEMBER,
-            widget=PickList(single=True, label="Role", submit=False),
+            widget=PickList(single=True, label=_("Role"), submit=False),
         )
         self.needs_clear_confirmation = False
         self.fields["consent"].initial = bool(self.instance.consent_at)
@@ -187,7 +194,7 @@ class TeamContactForm(forms.ModelForm):
             contact.email,
             notify=bool(self.cleaned_data.get("notify")),
             recorded_by=self.recorded_by,
-            note="Agreed to receive schedule emails (ticked on the team form)",
+            note="Agreed to receive schedule emails (ticked on the team form)",  # not translated
         )
 
     def clean_email(self):
@@ -236,8 +243,10 @@ class TeamContactForm(forms.ModelForm):
                 self.needs_clear_confirmation = True
                 self.add_error(
                     "consent",
-                    "This row has a new person. Saving clears the consent given for the old "
-                    "person, and their Discord handle and phone with it.",
+                    _(
+                        "This row has a new person. Saving clears the consent given for the old "
+                        "person, and their Discord handle and phone with it."
+                    ),
                 )
         if consent and not instance.consent_at:
             instance.consent_at = now()
@@ -247,18 +256,18 @@ class TeamContactForm(forms.ModelForm):
             if has_values:
                 self.add_error(
                     "consent",
-                    "Remove the Discord handle and phone before withdrawing consent.",
+                    _("Remove the Discord handle and phone before withdrawing consent."),
                 )
             else:
                 instance.consent_at = None
                 instance.consent_by = None
                 instance.consent_source = ""
         if cleaned.get("keep_after_archive") and not consent:
-            self.add_error("keep_after_archive", "Keeping needs the contact's consent to store.")
+            self.add_error("keep_after_archive", _("Keeping needs the contact's consent to store."))
         if cleaned.get("notify") and not self._had_optin and not cleaned.get("notify_consent"):
             self.add_error(
                 "notify_consent",
-                "Tick that the contact agreed before switching schedule emails on.",
+                _("Tick that the contact agreed before switching schedule emails on."),
             )
         return cleaned
 
@@ -301,7 +310,7 @@ def check_unique_contact_emails(formset) -> None:
             continue
         email = form.cleaned_data.get("email", "")
         if email in seen:
-            raise forms.ValidationError("Each contact email may appear only once per team.")
+            raise forms.ValidationError(_("Each contact email may appear only once per team."))
         seen.add(email)
 
 
@@ -381,10 +390,13 @@ class CsvUploadForm(forms.Form):
     """Validates the upload only; the row cap is enforced by ``core.csv_io.read_csv``."""
 
     csv_file = forms.FileField(
-        label="CSV file",
-        help_text=(
-            f"UTF-8 CSV with a header row. Max 1 MB, {MAX_ROWS} lines "
-            "(a team with several contacts takes one line per contact)."
+        label=_("CSV file"),
+        help_text=format_lazy(
+            _(
+                "UTF-8 CSV with a header row. Max 1 MB, {lines} lines "
+                "(a team with several contacts takes one line per contact)."
+            ),
+            lines=MAX_ROWS,
         ),
     )
 
@@ -398,7 +410,7 @@ class TeamWithdrawForm(forms.Form):
     Teams have no code of their own yet, so the code is the team's name (unique in its league).
     """
 
-    team_code = forms.CharField(label="Team code")
+    team_code = forms.CharField(label=_("Team code"))
 
     def __init__(self, *args, team, **kwargs):
         super().__init__(*args, **kwargs)
@@ -407,5 +419,7 @@ class TeamWithdrawForm(forms.Form):
     def clean_team_code(self):
         typed = self.cleaned_data["team_code"]
         if typed != self.team.name:
-            raise forms.ValidationError(f"Type '{self.team.name}' exactly to confirm.")
+            raise forms.ValidationError(
+                _("Type '%(value)s' exactly to confirm.") % {"value": self.team.name}
+            )
         return typed

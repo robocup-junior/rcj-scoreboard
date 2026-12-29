@@ -15,6 +15,8 @@ Lives beside ``core.models`` (which imports it) like ``core.people.models``.
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.people.models import EnglishLevel
 
@@ -28,13 +30,13 @@ MAX_NUMBER = 1_000_000
 
 class Qualification(models.Model):
     class Kind(models.TextChoices):
-        YES_NO = "yes_no", "Yes or no"
-        NUMBER = "number", "Number"
-        LEVELS = "levels", "Levels"
+        YES_NO = "yes_no", _("Yes or no")
+        NUMBER = "number", _("Number")
+        LEVELS = "levels", _("Levels")
 
     class PersonField(models.TextChoices):
-        AGE = "age", "Age"
-        ENGLISH = "english_proficiency", "English"
+        AGE = "age", pgettext_lazy("a person's age", "Age")
+        ENGLISH = "english_proficiency", pgettext_lazy("the language", "English")
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="qualifications"
@@ -44,16 +46,16 @@ class Qualification(models.Model):
     levels = models.JSONField(
         default=list,
         blank=True,
-        help_text="For levels only: the level names, lowest first.",
+        help_text="For levels only: the level names, lowest first.",  # not translated
     )
     person_field = models.CharField(
         max_length=24,
         choices=PersonField.choices,
         blank=True,
         default="",
-        help_text="Built in: the value is the person's own field of that name.",
+        help_text="Built in: the value is the person's own field of that name.",  # not translated
     )
-    position = models.PositiveIntegerField(default=0, help_text="Display order (low first).")
+    position = models.PositiveIntegerField(default=0, help_text=_("Display order (low first)."))
     #: The texts in the tournament's other languages (core.i18n.content).
     translations = models.JSONField(default=dict, db_default={}, blank=True)
 
@@ -63,7 +65,7 @@ class Qualification(models.Model):
             models.UniqueConstraint(
                 fields=["tournament", "name"],
                 name="core_qualification_name_uniq",
-                violation_error_message="There is already a qualification with that name.",
+                violation_error_message=_("There is already a qualification with that name."),
             ),
             models.UniqueConstraint(
                 fields=["tournament", "person_field"],
@@ -82,9 +84,9 @@ class Qualification(models.Model):
     def clean(self):
         # Not tied to the levels field: the Qualifications form edits them as rows.
         if self.kind == self.Kind.LEVELS and not self.levels:
-            raise ValidationError("Give at least one level.")
+            raise ValidationError(_("Give at least one level."))
         if self.kind != self.Kind.LEVELS and self.levels:
-            raise ValidationError("Only a qualification with levels has levels.")
+            raise ValidationError(_("Only a qualification with levels has levels."))
 
 
 class PersonQualification(models.Model):
@@ -142,14 +144,14 @@ class RoleRequirement(models.Model):
 BUILTINS = (
     {
         "person_field": Qualification.PersonField.AGE,
-        "name": "Age",
+        "name": "Age",  # not translated
         "kind": Qualification.Kind.NUMBER,
         "levels": [],
         "position": 0,
     },
     {
         "person_field": Qualification.PersonField.ENGLISH,
-        "name": "English",
+        "name": "English",  # not translated
         "kind": Qualification.Kind.LEVELS,
         "levels": [level.stored_name for level in EnglishLevel],
         "position": 1,

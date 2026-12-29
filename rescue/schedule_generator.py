@@ -42,6 +42,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from django.utils.translation import gettext as _
+
 SCHEDULE_MODE_SCRAMBLED = "scrambled"
 SCHEDULE_MODE_FIXED_MAP = "fixedMap"
 
@@ -238,11 +240,11 @@ def validate_schedule_inputs(
     """Raise :class:`ValueError` for inputs the generator cannot place (most messages are the CMS's
     own client-side checks, ``games_bulk.js:117-164``)."""
     if not teams or not rounds or not fields:
-        raise ValueError("Please select at least one team, one round and one field.")
+        raise ValueError(_("Please select at least one team, one round and one field."))
     if require_maps:
         if not maps:
-            raise ValueError("Please select at least one map.")
+            raise ValueError(_("Please select at least one map."))
         if len(rounds) != len(maps):
-            raise ValueError("Number of selected rounds must match number of selected maps.")
+            raise ValueError(_("Number of selected rounds must match number of selected maps."))
     if slot_minutes is not None and len(slot_minutes) != len(rounds):
-        raise ValueError("Give one run length per round.")
+        raise ValueError(_("Give one run length per round."))

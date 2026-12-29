@@ -6,6 +6,8 @@ from datetime import timedelta
 from functools import cache, partial
 
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.people.applications import add_role_picks, decider_kind
 from core.people.approval import A, hold_steps
@@ -16,18 +18,24 @@ from core.people.models import Person
 from core.people.rejection_notice import OPEN_NOTICES, NoticeState, open_rejection_notices
 
 # Keyed by the stored value: a TextChoices member does not hash as its value.
-SIDE_NAMES = {Side.LOCAL.value: "LOC", Side.INTERNATIONAL.value: "International committees"}
+SIDE_NAMES = {
+    Side.LOCAL.value: "LOC",
+    Side.INTERNATIONAL.value: gettext_lazy("International committees"),
+}
 _CONFIRMS = {
-    Side.LOCAL.value: "the international committees",
-    Side.INTERNATIONAL.value: "the LOC",
+    Side.LOCAL.value: gettext_lazy("the international committees"),
+    Side.INTERNATIONAL.value: gettext_lazy("the LOC"),
 }
 _NOTICE_NOTES = {
-    NoticeState.PENDING: "Rejection e-mail not sent yet.",
-    NoticeState.SKIPPED: "Rejection e-mail skipped, kept as a to-do.",
-    NoticeState.SENT: "Rejection e-mail sent.",
-    NoticeState.CANCELLED: "Rejection e-mail not sent: the veto was lifted.",
+    NoticeState.PENDING: gettext_lazy("Rejection e-mail not sent yet."),
+    NoticeState.SKIPPED: gettext_lazy("Rejection e-mail skipped, kept as a to-do."),
+    NoticeState.SENT: gettext_lazy("Rejection e-mail sent."),
+    NoticeState.CANCELLED: gettext_lazy("Rejection e-mail not sent: the veto was lifted."),
 }
-_STEP_NOTES = {A.APPROVE: "Hold started.", A.HOLD_EXPIRED: "Accepted."}
+_STEP_NOTES = {
+    A.APPROVE: gettext_lazy("Hold started."),
+    A.HOLD_EXPIRED: gettext_lazy("Accepted."),
+}
 
 
 def hold_facts(person, step, now) -> dict:
@@ -40,7 +48,7 @@ def hold_facts(person, step, now) -> dict:
         "step": step,
         "until": until,
         "soon": until is not None and until - now < timedelta(minutes=1),
-        "waits_for": _CONFIRMS.get(person.held_side, "the other side"),
+        "waits_for": _CONFIRMS.get(person.held_side, _("the other side")),
     }
 
 
@@ -128,7 +136,7 @@ def _describe(decision) -> str:
         notes.append(_STEP_NOTES[decision.action])
     if decision.notice_state:
         notes.append(_NOTICE_NOTES[decision.notice_state])
-    return " ".join(notes)
+    return " ".join(str(note) for note in notes)
 
 
 def person_panels(view, person) -> dict:

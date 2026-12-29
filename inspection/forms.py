@@ -1,5 +1,6 @@
 from django import forms
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils.translation import gettext as _
 from PIL import Image
 
 from core.concurrency import ModelForm
@@ -42,9 +43,9 @@ class PhotoForm(ModelForm):
             )
             self.thumbnail = make_thumbnail(image)
         except Image.DecompressionBombError as exc:
-            raise forms.ValidationError("Photo has too many pixels.") from exc
+            raise forms.ValidationError(_("Photo has too many pixels.")) from exc
         except (OSError, ValueError, SyntaxError) as exc:
-            raise forms.ValidationError("Upload a valid image file.") from exc
+            raise forms.ValidationError(_("Upload a valid image file.")) from exc
         return image
 
 
@@ -57,33 +58,34 @@ def _battery_fields(crit):
     key = f"crit_{crit.key}"
     return {
         f"{key}_cell_type": forms.ChoiceField(
-            label="Battery: cell type (chemistry)",
+            label=_("Battery: cell type (chemistry)"),
             required=False,
             choices=[("", "---------"), *((k, label) for k, (label, _n, _f) in CELL_TYPES.items())],
-            widget=PickList(single=True, label="Battery: cell type (chemistry)"),
-            help_text=(
-                f"Enter the battery one way only. {crit.rule}. By cells the nominal voltage "
+            widget=PickList(single=True, label=_("Battery: cell type (chemistry)")),
+            help_text=_(
+                "Enter the battery one way only. %(rule)s. By cells the nominal voltage "
                 "is computed from the cell type and count. A measured voltage may reach the "
                 "full-charge voltage of the allowed pack of that cell type."
-            ),
+            )
+            % {"rule": crit.rule},
         ),
         f"{key}_cells": forms.IntegerField(
-            label="Battery: number of cells",
+            label=_("Battery: number of cells"),
             required=False,
             min_value=1,
             max_value=MAX_BATTERY_CELLS,
         ),
         key: forms.DecimalField(
-            label=f"Battery: nominal voltage ({crit.unit})",
+            label=_("Battery: nominal voltage (%(unit)s)") % {"unit": crit.unit},
             required=False,
             min_value=0,
             max_digits=7,
             decimal_places=2,
             widget=forms.NumberInput(attrs=_DECIMAL),
-            help_text="Typed from the pack's label, not a meter reading.",
+            help_text=_("Typed from the pack's label, not a meter reading."),
         ),
         f"{key}_measured": forms.DecimalField(
-            label=f"Battery: measured voltage ({crit.unit})",
+            label=_("Battery: measured voltage (%(unit)s)") % {"unit": crit.unit},
             required=False,
             min_value=0,
             max_digits=7,
@@ -91,14 +93,14 @@ def _battery_fields(crit):
             widget=forms.NumberInput(attrs=_DECIMAL),
         ),
         f"{key}_tolerance": forms.DecimalField(
-            label="Battery: tolerance of the measurement (%), instead of the cell type",
+            label=_("Battery: tolerance of the measurement (%), instead of the cell type"),
             required=False,
             min_value=0,
             max_value=50,
             max_digits=5,
             decimal_places=2,
             widget=forms.NumberInput(attrs=_DECIMAL),
-            help_text=(
+            help_text=_(
                 "Optional alternative to the cell type: the measured voltage may exceed the "
                 "limit by this percentage."
             ),
@@ -131,9 +133,9 @@ class _Notice:
 
 def _tri_state(raw):
     """A posted yes/no answer as True, False or None (unanswered)."""
-    if raw in (True, "True", "true", "1"):
+    if raw in (True, "True", "true", "1"):  # not translated
         return True
-    if raw in (False, "False", "false", "0"):
+    if raw in (False, "False", "false", "0"):  # not translated
         return False
     return None
 
@@ -198,22 +200,22 @@ def build_inspection_form_class(category: str, checklist=None):
         choices=Inspection.Result.choices,
         widget=PickList(
             single=True,
-            label="Result",
+            label=_("Result"),
             start_empty=True,
             attrs={"form": "insp-form", "data-result": ""},
         ),
     )
     fields["conditions"] = forms.CharField(
-        label="Conditions",
+        label=_("Conditions"),
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text=(
+        help_text=_(
             "One per line. Required for Conditional: what the team must fix or show before "
             "this robot plays. The match's referee ticks each one off before kick-off."
         ),
     )
     fields["notes"] = forms.CharField(
-        label="Notes (optional)", required=False, widget=forms.Textarea(attrs={"rows": 3})
+        label=_("Notes (optional)"), required=False, widget=forms.Textarea(attrs={"rows": 3})
     )
 
     def resolve_batteries(self):
@@ -267,12 +269,13 @@ def build_inspection_form_class(category: str, checklist=None):
             if not self.condition_lines():
                 self.add_error(
                     "conditions",
-                    "A Conditional result needs at least one condition (one per line).",
+                    _("A Conditional result needs at least one condition (one per line)."),
                 )
             too_long = [c for c in self.condition_lines() if len(c) > CONDITION_MAX_LENGTH]
             if too_long:
                 self.add_error(
-                    "conditions", f"A condition is at most {CONDITION_MAX_LENGTH} characters."
+                    "conditions",
+                    _("A condition is at most %(max)s characters.") % {"max": CONDITION_MAX_LENGTH},
                 )
         if self.errors or cleaned.get("result") != Inspection.Result.PASS:
             return cleaned
@@ -280,18 +283,27 @@ def build_inspection_form_class(category: str, checklist=None):
         for crit, _values, passed, _inputs in measured:
             if passed is False:
                 raise forms.ValidationError(
-                    f"Result 'Pass' contradicts the failing measurement '{crit.label}'. "
-                    "Record Fail, or Conditional for an explicit override."
+                    _(
+                        "Result 'Pass' contradicts the failing measurement '%(item)s'. "
+                        "Record Fail, or Conditional for an explicit override."
+                    )
+                    % {"item": crit.label}
                 )
         # PASS certifies every item, so none may be left without an answer.
         unanswered = [crit.label for crit, _values, passed, _inputs in measured if passed is None]
         if unanswered:
             listed = ", ".join(unanswered[:UNANSWERED_LISTED])
             if len(unanswered) > UNANSWERED_LISTED:
-                listed += f" and {len(unanswered) - UNANSWERED_LISTED} more"
+                listed = _("%(items)s and %(count)s more") % {
+                    "items": listed,
+                    "count": len(unanswered) - UNANSWERED_LISTED,
+                }
             raise forms.ValidationError(
-                f"Result 'Pass' needs every item answered. Not answered: {listed}. "
-                "Record Fail, or Conditional for an explicit override."
+                _(
+                    "Result 'Pass' needs every item answered. Not answered: %(items)s. "
+                    "Record Fail, or Conditional for an explicit override."
+                )
+                % {"items": listed}
             )
         return cleaned
 
@@ -336,4 +348,4 @@ def build_inspection_form_class(category: str, checklist=None):
     fields["measurement_rows"] = measurement_rows
     fields["rows"] = rows
     fields["clean"] = clean
-    return type("InspectionRecordForm", (forms.Form,), fields)
+    return type("InspectionRecordForm", (forms.Form,), fields)  # not translated

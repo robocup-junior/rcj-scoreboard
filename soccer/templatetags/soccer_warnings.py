@@ -18,11 +18,6 @@ def warning_button_suffix(level, kinds=()):
 
 
 @register.simple_tag
-def warning_logged_note():
-    return registry.LOGGED_NOTE
-
-
-@register.simple_tag
 def warning_legend():
     return registry.legend()
 

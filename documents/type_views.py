@@ -8,6 +8,8 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import urlencode
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -177,10 +179,14 @@ class _ListPage(_TypePages):
             raise Http404
         used = self.in_use(chosen)
         if used:
-            messages.error(request, f"{chosen.name} cannot be deleted: {used}.")
+            messages.error(
+                request,
+                _("%(name)s cannot be deleted: %(reason)s.")
+                % {"name": chosen.name, "reason": used},
+            )
         else:
             chosen.delete()
-            messages.success(request, f"Deleted {chosen.name}.")
+            messages.success(request, _("Deleted %(name)s.") % {"name": chosen.name})
         return redirect(self.list_url())
 
     def audience_choices(self):
@@ -191,9 +197,9 @@ class _ListPage(_TypePages):
     def create(self, request):
         name = (request.POST.get("name") or "").strip()
         if not name:
-            messages.error(request, "Give the new template a name.")
+            messages.error(request, _("Give the new template a name."))
             return redirect(self.list_url())
-        offered = [value for value, _ in self.audience_choices()]
+        offered = [value for value, _label in self.audience_choices()]
         posted = request.POST.get("audience")
         # A committee files its new template under its own sport (it edits only those).
         audience = posted if posted in offered else (offered[0] if offered else "")
@@ -202,7 +208,7 @@ class _ListPage(_TypePages):
             audience=audience,
             **blank_type_fields(name),
         )
-        messages.success(request, f"Created the template {created.name}.")
+        messages.success(request, _("Created the template %(name)s.") % {"name": created.name})
         return redirect(append_next(self.edit_url(created), self.list_url()))
 
     def list_url(self):
@@ -221,7 +227,7 @@ class _EditPage(_TypePages):
             name=chosen.name,
             heading=chosen.name,
             tabs_url=self.edit_url(chosen),
-            tabs_label="Template editor",
+            tabs_label=_("Template editor"),
             cancel_url=self.return_url(request),
             is_document=False,
             doc_type=chosen,
@@ -260,7 +266,7 @@ class _EditPage(_TypePages):
         form = DocumentTypeForm(request.POST, instance=chosen, sports=self.form_sports())
         rubric = PostedRubric(request.POST)
         if save_editor(form, rubric, self._store_rubric):
-            messages.success(request, "Template saved.")
+            messages.success(request, _("Template saved."))
             return redirect(self.return_url(request))
         return self.edit_page(request, chosen, form, status=form.invalid_status, rubric=rubric)
 
@@ -277,7 +283,7 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
     EVERYONE = "everyone"
 
     def for_choices(self):
-        return {self.EVERYONE: "Everyone", **dict(League.Type.ordered_choices())}
+        return {self.EVERYONE: _("Everyone"), **dict(League.Type.ordered_choices())}
 
     def filter_spec(self):
         choices = self.for_choices()
@@ -300,7 +306,7 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
             shown=shown,
             total=total,
             noun="template",
-            choices=(("audience", "For", self.for_choices()),),
+            choices=(("audience", _("For"), self.for_choices()),),
         )
 
     def filter_context(self):
@@ -318,15 +324,23 @@ class SiteTypesView(SiteAdminRequiredMixin, _ListPage, TemplateView):
             else:
                 upload = request.FILES.get("file")
                 if upload is None:
-                    raise LibraryFileError(["Choose a template file to import."])
+                    raise LibraryFileError([_("Choose a template file to import.")])
                 added, updated = import_library(upload.read(MAX_BYTES + 1))
         except LibraryFileError as error:
             shown = error.errors[: self.MAX_SHOWN]
             if len(error.errors) > len(shown):
-                shown.append(f"... and {len(error.errors) - len(shown)} more.")
-            messages.error(request, "Nothing was imported. " + " ".join(shown))
+                more = len(error.errors) - len(shown)
+                shown.append(_("... and %(count)s more.") % {"count": more})
+            messages.error(
+                request,
+                _("Nothing was imported. %(problems)s") % {"problems": " ".join(shown)},
+            )
         else:
-            messages.success(request, f"Imported the templates: {added} added, {updated} updated.")
+            messages.success(
+                request,
+                _("Imported the templates: %(added)s added, %(updated)s updated.")
+                % {"added": added, "updated": updated},
+            )
         return redirect(self.list_url())
 
 
@@ -449,8 +463,10 @@ class TournamentTypesView(_TournamentPage, _ListPage, TemplateView):
         if not documents:
             return ""
         leagues = sorted({d.league.abbrev for d in documents})
-        named = f" ({', '.join(leagues)})" if len(leagues) <= self.MAX_LEAGUES_NAMED else ""
-        return f"In use by {len(documents)} document{'s' if len(documents) != 1 else ''}{named}"
+        used = ngettext(
+            "In use by %(count)s document", "In use by %(count)s documents", len(documents)
+        ) % {"count": len(documents)}
+        return f"{used} ({', '.join(leagues)})" if len(leagues) <= self.MAX_LEAGUES_NAMED else used
 
     def list_context(self, values):
         from core.web.library_copy import library_entries
@@ -529,5 +545,7 @@ class TournamentTypeUpdateView(_TournamentPage, _TypePages, TemplateView):
     def post(self, request, *args, **kwargs):
         copy = self._copy()
         update_from_library(copy)
-        messages.success(request, f"{copy.name} now matches the library version.")
+        messages.success(
+            request, _("%(name)s now matches the library version.") % {"name": copy.name}
+        )
         return redirect(append_next(self.edit_url(copy), safe_next_url(request)))

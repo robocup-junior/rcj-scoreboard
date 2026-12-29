@@ -7,6 +7,7 @@ import secrets
 import string
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 from core.calendar.screen_setting import (
     DEFAULT_PANELS,
@@ -49,30 +50,30 @@ class ScreenConfig(models.Model):
     leagues = models.ManyToManyField(League, related_name="screen_configs")
     mode = models.CharField(max_length=10, choices=MODES, default=ROTATE)
     panels = models.JSONField(default=default_panels)
-    now_mark = models.BooleanField("Mark what is playing now", default=True)
+    now_mark = models.BooleanField(_("Mark what is playing now"), default=True)
     seconds = models.PositiveSmallIntegerField(
-        "Seconds per page", choices=[(s, f"{s} s") for s in SECONDS], default=Setting.seconds
+        _("Seconds per page"), choices=[(s, f"{s} s") for s in SECONDS], default=Setting.seconds
     )
     per_location = models.PositiveSmallIntegerField(
-        "Up next per location",
+        _("Up next per location"),
         choices=[(n, str(n)) for n in PER_LOCATION],
         default=Setting.per_location,
     )
     results_per_location = models.PositiveSmallIntegerField(
-        "Results per location",
+        _("Results per location"),
         choices=[(n, str(n)) for n in RESULTS_PER_LOCATION],
         default=Setting.results_per_location,
     )
     standings_top = models.PositiveSmallIntegerField(
-        "Standings rows per league",
+        _("Standings rows per league"),
         choices=[(n, str(n)) for n in STANDINGS_TOP],
         default=Setting.standings_top,
     )
-    qr = models.BooleanField("Show the QR code", default=True)
+    qr = models.BooleanField(_("Show the QR code"), default=True)
     public = models.BooleanField(
-        "Show on the public tournament page",
+        _("Show on the public tournament page"),
         default=True,
-        help_text=(
+        help_text=_(
             "Visitors can pick it on the tournament page. "
             "Off: it leaves their list; TVs that show it keep working."
         ),
@@ -102,7 +103,7 @@ class ScreenGroup(models.Model):
     )
     name = models.CharField(max_length=60)
     configs = models.ManyToManyField(
-        ScreenConfig, blank=True, related_name="groups", verbose_name="displays"
+        ScreenConfig, blank=True, related_name="groups", verbose_name=_("displays")
     )
 
     class Meta:
@@ -131,10 +132,10 @@ class Screen(models.Model):
         null=True,
         blank=True,
         related_name="screens",
-        help_text="A TV that follows a TV group shows the group's displays, not its own.",
+        help_text=_("A TV that follows a TV group shows the group's displays, not its own."),
     )
     configs = models.ManyToManyField(
-        ScreenConfig, blank=True, related_name="screens", verbose_name="displays"
+        ScreenConfig, blank=True, related_name="screens", verbose_name=_("displays")
     )
 
     class Meta:

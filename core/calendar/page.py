@@ -388,7 +388,7 @@ def type_line(table: dict) -> str:
     """The small type line under a column header on the Fields & rooms page: the field type
     without its sport ("1v1", "Line"), "room" for a room."""
     if table["group"] == Field.Group.ROOM:
-        return "room"
+        return gettext("room")
     words = table["badge"].split(" ", 1)
     if len(words) == 2 and words[0].casefold() in (Field.Group.SOCCER, Field.Group.RESCUE):
         return words[1]
@@ -598,10 +598,10 @@ def team_view(data: dict, state) -> dict:
     if state.teams:
         teams = [t for t in teams if t["id"] in state.teams]
     elif len(teams) > TEAM_COLUMNS:
-        note = (
-            f"Showing the first {TEAM_COLUMNS} of {len(teams)} teams. "
+        note = gettext(
+            "Showing the first %(shown)s of %(total)s teams. "
             "Pick teams or hide leagues to see the others."
-        )
+        ) % {"shown": TEAM_COLUMNS, "total": len(teams)}
         teams = teams[:TEAM_COLUMNS]
     columns = [
         column(

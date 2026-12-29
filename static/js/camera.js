@@ -18,8 +18,8 @@
   }
 
   function reason() {
-    if (!window.isSecureContext) return "The camera needs a secure (HTTPS) page.";
-    if (!hasApi()) return "This browser cannot open the camera.";
+    if (!window.isSecureContext) return gettext("The camera needs a secure (HTTPS) page.");
+    if (!hasApi()) return gettext("This browser cannot open the camera.");
     return "";
   }
 
@@ -56,20 +56,20 @@
     var self = this;
     var overlay = el("div", "mac-scan-overlay camera-overlay");
     overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-label", this.opts.mode === "scan" ? "Scan a QR code" : "Take a photo");
+    overlay.setAttribute("aria-label", this.opts.mode === "scan" ? gettext("Scan a QR code") : gettext("Take a photo"));
     var body = el("div", "mac-scan-body");
     this.video = el("video", "mac-scan-video");
     this.video.setAttribute("playsinline", "");
     this.video.muted = true;
     this.hint = el("p", "mac-scan-hint", this.opts.hint || (this.opts.mode === "scan"
-      ? "Point the camera at the QR code." : "Frame the robot, then press Take photo."));
+      ? gettext("Point the camera at the QR code.") : gettext("Frame the robot, then press Take photo.")));
     this.actions = el("div", "d-flex gap-2 justify-content-center flex-wrap");
     if (this.opts.mode === "photo") {
-      this.actions.append(button("Take photo", this.capture.bind(this), "btn btn-primary"));
+      this.actions.append(button(gettext("Take photo"), this.capture.bind(this), "btn btn-primary"));
     }
-    this.switchBtn = button("Switch camera", this.switchCamera.bind(this));
+    this.switchBtn = button(gettext("Switch camera"), this.switchCamera.bind(this));
     this.switchBtn.hidden = true;
-    this.actions.append(this.switchBtn, button("Cancel", this.close.bind(this)));
+    this.actions.append(this.switchBtn, button(pgettext("button", "Cancel"), this.close.bind(this)));
     body.append(this.video, this.hint, this.actions);
     overlay.appendChild(body);
     overlay.addEventListener("click", function (e) { if (e.target === overlay) self.close(); });
@@ -163,9 +163,11 @@
     if (this.stream) { stopTracks(this.stream); this.stream = null; }
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
-    var msg = el("p", "mac-scan-error", "Camera unavailable. Check the permission for this page" +
-      (this.opts.fallback ? ", or " + this.opts.fallback : "") + ".");
-    this.body.replaceChildren(msg, button("Close", this.close.bind(this)));
+    var msg = el("p", "mac-scan-error", this.opts.fallback
+      ? interpolate(gettext("Camera unavailable. Check the permission for this page, or %(fallback)s."),
+        { fallback: this.opts.fallback }, true)
+      : gettext("Camera unavailable. Check the permission for this page."));
+    this.body.replaceChildren(msg, button(gettext("Close"), this.close.bind(this)));
     if (this.opts.onFail) this.opts.onFail();
   };
 

@@ -8,6 +8,8 @@ from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.text import slugify
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views import View
 
 from core.archive import lock_tournament
@@ -22,8 +24,13 @@ from core.standings_pdf.tables import standings_tables
 from core.web.nav import NextUrlMixin, append_next
 
 DEFAULT_BOX = (8, 18, 84, 74)
-COORDINATES = ("Left", "Top", "Width", "Height")
-STALE = "The tournament template changed since you opened this page."
+#: The placement fields, by the name they post.
+COORDINATES = {
+    "left": gettext_lazy("Left"),
+    "top": gettext_lazy("Top"),
+    "width": gettext_lazy("Width"),
+    "height": gettext_lazy("Height"),
+}
 
 
 def _fractions(box):
@@ -32,7 +39,11 @@ def _fractions(box):
 
 def _coordinates(saved):
     """The placement fields, filled from the saved template or the default box."""
-    return zip(COORDINATES, saved.box if saved else DEFAULT_BOX, strict=True)
+    values = saved.box if saved else DEFAULT_BOX
+    return [
+        (name, label, value)
+        for (name, label), value in zip(COORDINATES.items(), values, strict=True)
+    ]
 
 
 def _saved(tournament):
@@ -47,8 +58,10 @@ def _token(tournament, saved, *, placement=True):
     return snapshot_token(tournament, [saved.digest, saved.box] if placement else saved.digest)
 
 
-def _stale_reply(outcome="Nothing was saved."):
-    return JsonResponse({"error": f"{STALE} {outcome}", "stale": True}, status=409)
+def _stale_reply(outcome=None):
+    changed = _("The tournament template changed since you opened this page.")
+    outcome = outcome or _("Nothing was saved.")
+    return JsonResponse({"error": f"{changed} {outcome}", "stale": True}, status=409)
 
 
 def _artwork_response(saved):
@@ -56,7 +69,13 @@ def _artwork_response(saved):
     try:
         return FileResponse(saved.background.open("rb"), content_type="image/png")
     except FileNotFoundError:
-        raise Http404("The artwork file is missing.") from None
+        raise Http404("The artwork file is missing.") from None  # not translated
+
+
+def _pdf_response(document, name):
+    response = HttpResponse(document, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{name}.pdf"'
+    return response
 
 
 def _template_data(request, saved):
@@ -65,22 +84,22 @@ def _template_data(request, saved):
     upload = request.FILES.get("artwork")
     if upload:
         if upload.size > 10 * 1024 * 1024:
-            raise ValueError("Choose a PDF up to 10 MB.")
+            raise ValueError(_("Choose a PDF up to 10 MB."))
         pdf = upload.read()
         image = template_png(pdf)
         return upload.name, image, sha256(image).hexdigest(), pdf
     if not saved:
-        raise ValueError("Choose a single-page PDF first.")
+        raise ValueError(_("Choose a single-page PDF first."))
     return saved.filename, read(saved.background), saved.digest, None
 
 
 def _read_box(request, image):
     try:
-        box = [float(request.POST.get(key.lower(), "")) for key in COORDINATES]
+        box = [float(request.POST.get(key, "")) for key in COORDINATES]
     except ValueError:
-        raise ValueError("Enter all four percentages.") from None
+        raise ValueError(_("Enter all four percentages.")) from None
     if not all(0 <= n <= 100 for n in box):
-        raise ValueError("Use percentages between 0 and 100.")
+        raise ValueError(_("Use percentages between 0 and 100."))
     validate_box(image, _fractions(box))
     return box
 
@@ -101,7 +120,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
         )
         if tables and mode in ("plain", "branded"):
             if mode == "branded" and not saved:
-                messages.error(request, "The tournament has no saved template.")
+                messages.error(request, _("The tournament has no saved template."))
                 return redirect(append_next(request.path, ctx["next_url"]))
             try:
                 options = {}
@@ -114,11 +133,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
                 return redirect(append_next(request.path, ctx["next_url"]))
             label = self.stage.name if self.stage else ("overall" if self.overall else "standings")
             name = slugify(f"{self.league.abbrev}-{label}") or "standings"
-            return HttpResponse(
-                document,
-                content_type="application/pdf",
-                headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'},
-            )
+            return _pdf_response(document, name)
         ctx.update(
             saved=saved,
             tables=tables,
@@ -137,10 +152,10 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
             with transaction.atomic():
                 lock_tournament(self.tournament.pk)
                 templates.delete()
-            messages.success(request, "Removed the tournament's standings template.")
+            messages.success(request, _("Removed the tournament's standings template."))
             return redirect(request.get_full_path())
         if action not in ("preview", "save"):
-            return JsonResponse({"error": "Choose a template action."}, status=400)
+            return JsonResponse({"error": _("Choose a template action.")}, status=400)
         if action == "save" and not self._current(request):
             return _stale_reply()
         try:
@@ -161,7 +176,7 @@ class StandingsPDFView(NextUrlMixin, CapabilityRequiredMixin, LeagueScopedMixin,
                 saved.original.save("original.pdf", ContentFile(pdf), save=False)
             saved.filename, saved.digest, saved.box = name, digest, box
             saved.save()
-        messages.success(request, "Saved the standings template for all leagues and stages.")
+        messages.success(request, _("Saved the standings template for all leagues and stages."))
         return JsonResponse({"ok": True})
 
     def _current(self, request):
@@ -173,21 +188,23 @@ class StageStandingsPDFView(StageScopedMixin, StandingsPDFView):
 
 
 def _sign_groups(tournament):
-    """The same ordered catalogue drives both the picker and the printed names."""
+    """``[(heading, {key: sign})]``: the same ordered catalogue drives both the picker and the
+    printed names. The kind is printed on the sign, so it stays English."""
     kinds = {
-        Field.Group.SOCCER: "Soccer field",
-        Field.Group.RESCUE: "Rescue field",
-        Field.Group.ROOM: "Room",
-        Field.Group.OTHER: "Location",
+        Field.Group.SOCCER: "Soccer field",  # not translated
+        Field.Group.RESCUE: "Rescue field",  # not translated
+        Field.Group.ROOM: "Room",  # not translated
+        Field.Group.OTHER: "Location",  # not translated
     }
-    groups = {label: {} for label in Field.Group.labels}
+    fields = {group: {} for group in Field.Group}
     for field in tournament.fields.all():
-        group = groups[field.get_group_display()]
-        group[f"field-{field.pk}"] = Sign(kinds[field.group], field.name)
-    groups["Leagues"] = {
-        f"league-{league.pk}": Sign("League", league.name) for league in tournament.leagues.all()
+        fields[field.group][f"field-{field.pk}"] = Sign(kinds[field.group], field.name)
+    leagues = {
+        f"league-{league.pk}": Sign("League", league.name)  # not translated
+        for league in tournament.leagues.all()
     }
-    return {label: signs for label, signs in groups.items() if signs}
+    groups = [*((group.label, signs) for group, signs in fields.items()), (_("Leagues"), leagues)]
+    return [(label, signs) for label, signs in groups if signs]
 
 
 class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
@@ -207,18 +224,18 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
             coordinates=_coordinates(saved),
             choices=[
                 (label, [(key, sign.name) for key, sign in signs.items()])
-                for label, signs in groups.items()
+                for label, signs in groups
             ],
             fonts=SIGN_FONTS,
             token=_token(self.tournament, saved, placement=False),
-            sign_kinds={key: sign.kind for signs in groups.values() for key, sign in signs.items()},
+            sign_kinds={key: sign.kind for _label, signs in groups for key, sign in signs.items()},
         )
         return render(request, "standings_pdf/signs.html", ctx)
 
     def post(self, request, **kwargs):
         action = request.POST.get("action")
         if action not in ("preview", "plain", "branded"):
-            return JsonResponse({"error": "Choose a sign format."}, status=400)
+            return JsonResponse({"error": _("Choose a sign format.")}, status=400)
         try:
             options = {}
             if action != "plain":
@@ -227,16 +244,16 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
                 if "artwork" not in request.FILES and not posted_token_matches(
                     current, request.POST
                 ):
-                    return _stale_reply("Nothing was printed.")
-                _, image, _, _ = _template_data(request, saved)
+                    return _stale_reply(_("Nothing was printed."))
+                image = _template_data(request, saved)[1]
                 if action == "preview":
                     return HttpResponse(image, content_type="image/png")
                 options = {"background": image, "box": _fractions(_read_box(request, image))}
             selected = set(request.POST.getlist("sign"))
             catalogue = _sign_groups(self.tournament)
-            signs = {key: sign for group in catalogue.values() for key, sign in group.items()}
+            signs = {key: sign for _label, group in catalogue for key, sign in group.items()}
             if selected - signs.keys():
-                raise ValueError("A sign is no longer available. Reload the page and try again.")
+                raise ValueError(_("A sign is no longer available. Reload the page and try again."))
             batch = [sign for key, sign in signs.items() if key in selected]
             for key in ("font", "name_color", "accent_color"):
                 if key in request.POST:
@@ -244,8 +261,4 @@ class VenueSignsView(NextUrlMixin, CapabilityRequiredMixin, View):
             document = render_signs(self.tournament.name, batch, **options)
         except ValueError as exc:
             return JsonResponse({"error": str(exc)}, status=400)
-        return HttpResponse(
-            document,
-            content_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="venue-signs.pdf"'},
-        )
+        return _pdf_response(document, "venue-signs")

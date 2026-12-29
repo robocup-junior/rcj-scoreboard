@@ -12,6 +12,8 @@ from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.activity.audit import audit_register
 from core.models import League, Team, Tournament, tournament_tz
@@ -29,13 +31,13 @@ class LeagueInspection(models.Model):
     """
 
     class Category(models.TextChoices):
-        VISION = "vision", "Soccer Vision"
-        INFRARED = "infrared", "Soccer Infrared"
-        ENTRY_STANDARD_KIT = "entry_sk", "Soccer Entry Standard Kit"
-        ENTRY_INFRARED = "entry_ir", "Soccer Entry Infrared"
-        RESCUE_LINE = "rescue_line", "Rescue Line"
-        RESCUE_MAZE = "rescue_maze", "Rescue Maze"
-        RESCUE_SIMULATION = "rescue_simulation", "Rescue Simulation"
+        VISION = "vision", "Soccer Vision"  # not translated
+        INFRARED = "infrared", "Soccer Infrared"  # not translated
+        ENTRY_STANDARD_KIT = "entry_sk", "Soccer Entry Standard Kit"  # not translated
+        ENTRY_INFRARED = "entry_ir", "Soccer Entry Infrared"  # not translated
+        RESCUE_LINE = "rescue_line", "Rescue Line"  # not translated
+        RESCUE_MAZE = "rescue_maze", "Rescue Maze"  # not translated
+        RESCUE_SIMULATION = "rescue_simulation", "Rescue Simulation"  # not translated
 
     CATEGORY_CHOICES_BY_LEAGUE_TYPE = {
         League.Type.SOCCER: (
@@ -54,16 +56,16 @@ class LeagueInspection(models.Model):
     class Mode(models.TextChoices):
         """What the league's points add up to for the rules; derived, never stored."""
 
-        ONCE = "once", "Once per tournament"
-        DAILY = "daily", "Once a day"
-        EVERY_GAME = "every_game", "Before every match"
+        ONCE = "once", "Once per tournament"  # not translated
+        DAILY = "daily", "Once a day"  # not translated
+        EVERY_GAME = "every_game", "Before every match"  # not translated
 
     class OnMissing(models.TextChoices):
         """What a robot without its inspection means at an occasion."""
 
-        BLOCK = "block", "Block"
-        WARN = "warn", "Warn"
-        IGNORE = "ignore", "Ignore"
+        BLOCK = "block", pgettext_lazy("inspection", "Block")
+        WARN = "warn", pgettext_lazy("inspection", "Warn")
+        IGNORE = "ignore", pgettext_lazy("inspection", "Ignore")
 
     league = models.OneToOneField(League, on_delete=models.CASCADE, related_name="inspection_setup")
     # mint_robots() inserts rows per team from a GET, so a typo here must not mass-insert.
@@ -72,7 +74,7 @@ class LeagueInspection(models.Model):
     robots_per_team = models.PositiveSmallIntegerField(
         default=2,
         validators=[MinValueValidator(1), MaxValueValidator(MAX_ROBOTS_PER_TEAM)],
-        help_text="Robots auto-created per team. Lowering never deletes.",
+        help_text="Robots auto-created per team. Lowering never deletes.",  # not translated
     )
     on_missing = models.CharField(max_length=8, choices=OnMissing.choices, default=OnMissing.BLOCK)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -90,7 +92,7 @@ class LeagueInspection(models.Model):
         ]
 
     def __str__(self):
-        return f"Inspection setup for {self.league.name}"
+        return f"Inspection setup for {self.league.name}"  # not translated
 
     @cached_property
     def mode(self):
@@ -262,11 +264,11 @@ class ChecklistItem(models.Model):
     existing records still match."""
 
     class Kind(models.TextChoices):
-        NUMBER = "number", "Number"
-        BOOL = "bool", "Yes / no"
-        CHOICE = "choice", "Choice"
-        BATTERY = "battery", "Battery voltage"
-        NOTICE = "notice", "Notice for the team"
+        NUMBER = "number", _("Number")
+        BOOL = "bool", _("Yes / no")
+        CHOICE = "choice", _("Choice")
+        BATTERY = "battery", _("Battery voltage")
+        NOTICE = "notice", _("Notice for the team")
 
     checklist = models.ForeignKey(ChecklistTemplate, on_delete=models.CASCADE, related_name="items")
     key = models.SlugField(max_length=64, allow_unicode=False)
@@ -363,9 +365,9 @@ class InspectionPoint(models.Model):
     keep their point."""
 
     class Moment(models.TextChoices):
-        ONCE = "once", "once"
-        DAILY = "daily", "every tournament day"
-        BEFORE_EACH = "before_each", "before each match"
+        ONCE = "once", _("once")
+        DAILY = "daily", _("every tournament day")
+        BEFORE_EACH = "before_each", _("before each match")
 
     league = models.ForeignKey(League, on_delete=models.CASCADE, related_name="inspection_points")
     name = models.CharField(max_length=100)
@@ -403,7 +405,7 @@ class InspectionPoint(models.Model):
             and self.league_id
             and self.checklist.tournament_id != self.league.tournament_id
         ):
-            raise ValidationError({"checklist": "The checklist belongs to another tournament."})
+            raise ValidationError({"checklist": _("The checklist belongs to another tournament.")})
 
 
 class Robot(models.Model):
@@ -433,15 +435,15 @@ class Inspection(models.Model):
     """One recorded inspection of a robot at one inspection point (latest edit of a day wins)."""
 
     class Result(models.TextChoices):
-        PASS = "pass", "Pass"
-        FAIL = "fail", "Fail"
-        CONDITIONAL = "conditional", "Conditional"
+        PASS = "pass", pgettext_lazy("inspection", "Pass")
+        FAIL = "fail", pgettext_lazy("inspection", "Fail")
+        CONDITIONAL = "conditional", pgettext_lazy("inspection", "Conditional")
 
     OK_RESULTS = frozenset({Result.PASS, Result.CONDITIONAL})
 
     class ClearedHow(models.TextChoices):
-        CONDITIONS_MET = "conditions_met", "All conditions met"
-        COMMITTEE = "committee", "Cleared by the committee"
+        CONDITIONS_MET = "conditions_met", "All conditions met"  # not translated
+        COMMITTEE = "committee", "Cleared by the committee"  # not translated
 
     robot = models.ForeignKey(Robot, on_delete=models.CASCADE, related_name="inspections")
     inspection_date = models.DateField()
@@ -514,7 +516,7 @@ class Inspection(models.Model):
         error = (
             occasion_error(self.robot, setup, self.occasion)
             if setup is not None
-            else "This league has no inspection setup."
+            else _("This league has no inspection setup.")
         )
         if error:
             raise ValidationError({"occasion": error})
@@ -544,8 +546,8 @@ class InspectionCondition(models.Model):
     """One thing a Conditional robot must still fix, confirmed at the next occasion."""
 
     class Via(models.TextChoices):
-        WEB = "web", "Match page"
-        APP = "app", "Referee app"
+        WEB = "web", "Match page"  # not translated
+        APP = "app", "Referee app"  # not translated
 
     inspection = models.ForeignKey(Inspection, on_delete=models.CASCADE, related_name="conditions")
     text = models.CharField(max_length=200)
@@ -572,18 +574,22 @@ class InspectionCondition(models.Model):
     @property
     def met_text(self) -> str:
         """ "met by <name> via <web|app> at <occasion label>" (parts left out when not stored)."""
-        text = "met"
+        text = gettext("met")
         if self.met_by_id:
-            text += f" by {self.met_by.get_full_name() or self.met_by.email}"
+            person = self.met_by.get_full_name() or self.met_by.email
+            text = gettext("met by %(person)s") % {"person": person}
         if self.met_via:
-            text += f" via {self.met_via}"
+            text = {
+                self.Via.WEB: gettext("%(met)s via web"),
+                self.Via.APP: gettext("%(met)s via app"),
+            }[self.met_via] % {"met": text}
         if self.met_occasion:
             from inspection.sports import occasion_label
 
             league = self.inspection.robot.team.league
             label = occasion_label(league.league_type, self.met_occasion)
             if label:
-                text += f" at {label}"
+                text = gettext("%(met)s at %(occasion)s") % {"met": text, "occasion": label}
         return text
 
     @property
@@ -684,7 +690,7 @@ class Photo(models.Model):
         ]
 
     def __str__(self):
-        return f"Photo of {self.robot or self.team}"
+        return f"Photo of {self.robot or self.team}"  # not translated
 
     def save(self, *args, **kwargs):
         self.check_owner()
@@ -698,20 +704,24 @@ class Photo(models.Model):
     def check_owner(self):
         """Exactly one of robot / team. Not in ``clean()``: a form fills the owner after it."""
         if (self.robot_id is None) == (self.team_id is None):
-            raise ValidationError("A photo is of a robot or of a team, not both or neither.")
+            message = "A photo is of a robot or of a team, not both or neither."  # not translated
+            raise ValidationError(message)
 
     def clean(self):
         if self.inspection is not None and self.inspection.robot_id != self.robot_id:
             raise ValidationError(
-                {"inspection": "Inspection must belong to the same robot as the photo."}
+                {"inspection": _("Inspection must belong to the same robot as the photo.")}
             )
 
 
 @receiver(post_delete, sender=Photo)
 def _delete_photo_file(sender, instance, **kwargs):
     """Delete the storage object after the row delete commits (Django never does this itself)."""
-    delete_storage_file_on_commit(instance.image, "inspection photo file")
-    delete_storage_file_on_commit(instance.thumbnail, "inspection photo thumbnail")
+    delete_storage_file_on_commit(instance.image, "inspection photo file")  # not translated
+    delete_storage_file_on_commit(
+        instance.thumbnail,
+        "inspection photo thumbnail",  # not translated
+    )
 
 
 for _model, _path, _unscoped in (

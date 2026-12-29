@@ -9,19 +9,22 @@ from __future__ import annotations
 import json
 from collections import Counter
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
+
 from core.rule_graph import model
-from core.rule_graph.catalogue import NODE_TYPES, port_of, ports_of
+from core.rule_graph.catalogue import LINK_TYPES, NODE_TYPES, port_of, ports_of
 from core.rule_graph.check import Problem
 from core.rule_graph.fields import Field, current_values, fields_for, link_fields
 
-TYPE_WORDS = {"number": "number", "yesno": "yes / no"}
-SHAPE_WORDS = {"row": "per row"}
+TYPE_WORDS = {"number": LINK_TYPES["number"].word, "yesno": LINK_TYPES["yesno"].word}
+SHAPE_WORDS = {"row": gettext_lazy("per row")}
 
 
 def label_of(node: dict | None) -> str:
     """The name users see for a node: its label, else its type's name."""
     if not node:
-        return "a node"
+        return _("a node")
     spec = NODE_TYPES.get(node.get("type"))
     return str(node.get("label") or (spec.label if spec else node.get("type")))
 
@@ -275,10 +278,21 @@ def _targets(node: dict, graph: dict) -> Targets:
 def _state(port, count: int) -> str:
     """How full a port is, for its Connect pick list: "terms, 1 linked, no limit"."""
     if port.dir == "out":
-        return f"{port.label}, output, {count} link{'' if count == 1 else 's'}"
+        text = ngettext(
+            "%(port)s, output, %(count)s link", "%(port)s, output, %(count)s links", count
+        )
+        return text % {"port": port.label, "count": count}
     if port.max is None:
-        return f"{port.label}, {count} linked, no limit"
-    return f"{port.label}, {count} of {port.max}, can take {port.max - count} more"
+        text = ngettext(
+            "%(port)s, %(count)s linked, no limit", "%(port)s, %(count)s linked, no limit", count
+        )
+        return text % {"port": port.label, "count": count}
+    return _("%(port)s, %(count)s of %(limit)s, can take %(more)s more") % {
+        "port": port.label,
+        "count": count,
+        "limit": port.max,
+        "more": port.max - count,
+    }
 
 
 def connect_popup(node: dict, graph: dict) -> dict:

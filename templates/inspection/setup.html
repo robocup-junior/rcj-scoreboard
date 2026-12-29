@@ -1,33 +1,33 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags %}
+{% load i18n ui picklist_tags %}
 {% comment %}
   The Setup tab (inspection.setup_views.InspectionSetupView), the wizard's Inspection step and the
   same page outside the wizard: one block per league, its robots per team, what a missing
   inspection means and its inspection points. Point changes are their own POSTs back to the
   league's block; robots per team and Missing inspection save themselves on change.
 {% endcomment %}
-{% block page_title %}Setup · Inspection · {% endblock %}
-{% block tournament_heading %}Inspection{% endblock %}
+{% block page_title %}{% translate "Setup" %} · {% translate "Inspection" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Inspection" %}{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Inspection" %}
-<p class="text-muted">Default values pending review.</p>
+{% page_tabs tabs label=_("Inspection") %}
+<p class="text-muted">{% translate "Default values pending review." %}</p>
 
 {% if assign %}
-<div class="alert alert-info" role="dialog" aria-label="Assign this checklist" data-assign>
+<div class="alert alert-info" role="dialog" aria-label="{% translate "Assign this checklist" %}" data-assign>
   <form method="post">
     {% csrf_token %}
     <input type="hidden" name="action" value="assign">
     <input type="hidden" name="assign_checklist" value="{{ assign.checklist.pk }}">
-    <strong>Use <em>{{ assign.checklist.name }}</em> for:</strong>
-    <div class="my-2"><label><input type="radio" name="target" value="existing" checked> an existing point</label>
-      {% picklist "existing" assign.points selected=assign.points.0.0 single=True submit=False label="Existing point" id="assign-existing" %}</div>
-    <div class="my-2"><label><input type="radio" name="target" value="new"> a new point</label>
-      {% picklist "new_league" assign.leagues selected=assign.league_selected single=True label="League of the new point" id="assign-new-league" %}
-      <input type="text" name="new_name" class="form-control form-control-sm d-inline-block w-auto" placeholder="Name, e.g. After repairs">
-      {% picklist "new_moment" moments selected=moments.0.0 single=True submit=False label="When" id="assign-new-moment" %}</div>
-    <button type="submit" class="btn btn-primary btn-sm">Assign</button>
-    <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
+    <strong>{% blocktranslate with name=assign.checklist.name %}Use <em>{{ name }}</em> for:{% endblocktranslate %}</strong>
+    <div class="my-2"><label><input type="radio" name="target" value="existing" checked> {% translate "an existing point" %}</label>
+      {% picklist "existing" assign.points selected=assign.points.0.0 single=True submit=False label=_("Existing point") id="assign-existing" %}</div>
+    <div class="my-2"><label><input type="radio" name="target" value="new"> {% translate "a new point" %}</label>
+      {% picklist "new_league" assign.leagues selected=assign.league_selected single=True label=_("League of the new point") id="assign-new-league" %}
+      <input type="text" name="new_name" class="form-control form-control-sm d-inline-block w-auto" placeholder="{% translate "Name, e.g. After repairs" %}">
+      {% picklist "new_moment" moments selected=moments.0.0 single=True submit=False label=_("When") id="assign-new-moment" %}</div>
+    <button type="submit" class="btn btn-primary btn-sm">{% translate "Assign" %}</button>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">{% translate "Cancel" context "button" %}</a>
   </form>
 </div>
 {% endif %}
@@ -39,30 +39,40 @@
       <form method="post" class="d-flex flex-wrap gap-3 align-items-center mb-3" data-auto-submit data-robots-form="{{ league.abbrev }}" novalidate>
         {% csrf_token %}
         <input type="hidden" name="action" value="save_robots">
-        <label class="mb-0">Robots per team
-          <input class="form-control form-control-sm d-inline-block" style="width:4.5rem" type="number" min="1" max="10" name="robots__{{ league.abbrev }}" value="{{ block.profile.robots_per_team }}" aria-label="Robots per team in {{ league.name }}"{% if block.robots_fixed %} readonly{% else %} data-submit-on-change{% endif %}>
+        <label class="mb-0">{% translate "Robots per team" %}
+          <input class="form-control form-control-sm d-inline-block" style="width:4.5rem" type="number" min="1" max="10" name="robots__{{ league.abbrev }}" value="{{ block.profile.robots_per_team }}" aria-label="{% blocktranslate with league=league.name %}Robots per team in {{ league }}{% endblocktranslate %}"{% if block.robots_fixed %} readonly{% else %} data-submit-on-change{% endif %}>
         </label>
-        <span>Missing inspection
-          <span role="radiogroup" aria-label="When a robot is not inspected in {{ league.name }}">
+        <span>{% translate "Missing inspection" %}
+          <span role="radiogroup" aria-label="{% blocktranslate with league=league.name %}When a robot is not inspected in {{ league }}{% endblocktranslate %}">
             {% for value, label in on_missing_choices %}<label class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="on_missing__{{ league.abbrev }}" value="{{ value }}"{% if value == block.profile.on_missing %} checked{% endif %}> <span class="form-check-label">{{ label }}</span></label>{% endfor %}
           </span>
         </span>
-        <span class="text-muted small">Lowering robots per team never deletes robots.</span>
-        <noscript><button type="submit" class="btn btn-outline-secondary btn-sm">Save</button></noscript>
-        {% if block.surplus_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ block.surplus_url }}">Surplus robots</a>{% endif %}
+        <span class="text-muted small">{% translate "Lowering robots per team never deletes robots." %}</span>
+        <noscript><button type="submit" class="btn btn-outline-secondary btn-sm">{% translate "Save" context "button" %}</button></noscript>
+        {% if block.surplus_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ block.surplus_url }}">{% translate "Surplus robots" %}</a>{% endif %}
       </form>
       {% endif %}
       {% if not block.inspectable %}
-        <p class="mb-0 text-muted">This kind of league has no inspection.</p>
+        <p class="mb-0 text-muted">{% translate "This kind of league has no inspection." %}</p>
       {% else %}
         {% with confirm=block.confirm %}
         {% if confirm %}
           <div class="alert alert-danger" role="alert" data-confirm="{{ confirm.kind }}">
             {% if confirm.kind == "change" %}
               {% if confirm.warning %}<p class="mb-1" data-sport-warning>{{ confirm.warning }}</p>{% endif %}
-              {% if confirm.records %}<strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> has {{ confirm.records }} inspection{{ confirm.records|pluralize }} recorded against <em>{{ confirm.old }}</em>. They stay as recorded. New inspections use <em>{{ confirm.new }}</em>.{% else %}<strong>{{ league.abbrev }} &middot; {{ confirm.point.name }}</strong> would use <em>{{ confirm.new }}</em>.{% endif %}
+              {% if confirm.records %}{% blocktranslate trimmed with league=league.abbrev point=confirm.point.name old=confirm.old new=confirm.new count n=confirm.records %}
+                <strong>{{ league }} &middot; {{ point }}</strong> has {{ n }} inspection recorded against <em>{{ old }}</em>. It stays as recorded. New inspections use <em>{{ new }}</em>.
+                {% plural %}
+                <strong>{{ league }} &middot; {{ point }}</strong> has {{ n }} inspections recorded against <em>{{ old }}</em>. They stay as recorded. New inspections use <em>{{ new }}</em>.
+              {% endblocktranslate %}{% else %}{% blocktranslate trimmed with league=league.abbrev point=confirm.point.name new=confirm.new %}
+                <strong>{{ league }} &middot; {{ point }}</strong> would use <em>{{ new }}</em>.
+              {% endblocktranslate %}{% endif %}
             {% else %}
-              This will disable {{ confirm.point.name }} ({{ league.abbrev }}). Are you sure? Its {{ confirm.records }} recorded inspection{{ confirm.records|pluralize }} stay{{ confirm.records|pluralize:"s," }} as recorded, visible on the teams' pages.
+              {% blocktranslate trimmed with league=league.abbrev point=confirm.point.name count n=confirm.records %}
+                This will disable {{ point }} ({{ league }}). Are you sure? Its {{ n }} recorded inspection stays as recorded, visible on the teams' pages.
+                {% plural %}
+                This will disable {{ point }} ({{ league }}). Are you sure? Its {{ n }} recorded inspections stay as recorded, visible on the teams' pages.
+              {% endblocktranslate %}
             {% endif %}
             <form method="post" class="mt-2 d-flex gap-2">
               {% csrf_token %}
@@ -72,12 +82,12 @@
               {% if confirm.kind == "change" %}
                 <input type="hidden" name="action" value="set_checklist">
                 <input type="hidden" name="checklist" value="{{ confirm.checklist }}">
-                <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Change checklist</button>
+                <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>{% translate "Change checklist" %}</button>
               {% else %}
                 <input type="hidden" name="action" value="remove_point">
-                <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>Remove inspection point</button>
+                <button type="submit" class="btn btn-danger btn-sm" data-confirm-ok>{% translate "Remove inspection point" %}</button>
               {% endif %}
-              <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}" data-confirm-cancel>Cancel</a>
+              <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}" data-confirm-cancel>{% translate "Cancel" context "button" %}</a>
             </form>
           </div>
         {% endif %}
@@ -85,7 +95,7 @@
 
         {% if block.points %}
           <table class="table table-sm align-middle mb-2">
-            <thead><tr><th scope="col">Point</th><th scope="col">When</th><th scope="col">Checklist</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">{% translate "Point" context "inspection" %}</th><th scope="col">{% translate "When" %}</th><th scope="col">{% translate "Checklist" %}</th><th scope="col"><span class="visually-hidden">{% translate "Actions" %}</span></th></tr></thead>
             <tbody>
             {% for row in block.points %}
               <tr data-point="{{ row.point.pk }}">
@@ -97,21 +107,22 @@
                     <input type="hidden" name="action" value="set_checklist">
                     <input type="hidden" name="league" value="{{ league.abbrev }}">
                     <input type="hidden" name="point" value="{{ row.point.pk }}">
-                    {% with pk=row.point.pk|stringformat:"s" %}{% picklist "checklist" block.options selected=row.point.checklist_id single=True label="Checklist of "|add:row.point.name id="point-checklist-"|add:pk %}{% endwith %}
-                    <button type="submit" class="btn btn-outline-secondary btn-sm" data-auto-submit-fallback>Change</button>
+                    {% blocktranslate asvar checklist_of with point=row.point.name %}Checklist of {{ point }}{% endblocktranslate %}
+                    {% with pk=row.point.pk|stringformat:"s" %}{% picklist "checklist" block.options selected=row.point.checklist_id single=True label=checklist_of id="point-checklist-"|add:pk %}{% endwith %}
+                    <button type="submit" class="btn btn-outline-secondary btn-sm" data-auto-submit-fallback>{% translate "Change" %}</button>
                   </form>
-                  {% if row.shared_with %}<span class="text-muted small">used by {{ row.shared_with|join:", " }}</span>{% endif %}
+                  {% if row.shared_with %}<span class="text-muted small">{% blocktranslate with leagues=row.shared_with|join:", " %}used by {{ leagues }}{% endblocktranslate %}</span>{% endif %}
                 </td>
                 <td class="text-nowrap">
-                  {% if row.records %}<span class="pill mute" data-records>{{ row.records }} inspection{{ row.records|pluralize }} recorded</span>{% endif %}
-                  {% if row.edit_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">Edit checklist</a>{% endif %}
-                  <form method="post" class="d-inline" data-confirm="This will disable {{ row.point.name }} ({{ league.abbrev }}). Are you sure?" data-confirm-label="Remove inspection point" data-confirm-danger>
+                  {% if row.records %}<span class="pill mute" data-records>{% blocktranslate count n=row.records %}{{ n }} inspection recorded{% plural %}{{ n }} inspections recorded{% endblocktranslate %}</span>{% endif %}
+                  {% if row.edit_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">{% translate "Edit checklist" %}</a>{% endif %}
+                  <form method="post" class="d-inline" data-confirm="{% blocktranslate with point=row.point.name league=league.abbrev %}This will disable {{ point }} ({{ league }}). Are you sure?{% endblocktranslate %}" data-confirm-label="{% translate "Remove inspection point" %}" data-confirm-danger>
                     {% csrf_token %}
                     <input type="hidden" name="action" value="remove_point">
                     <input type="hidden" name="league" value="{{ league.abbrev }}">
                     <input type="hidden" name="point" value="{{ row.point.pk }}">
                     <input type="hidden" name="confirm" value="1">
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                    <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Remove" context "button" %}</button>
                   </form>
                 </td>
               </tr>
@@ -119,26 +130,26 @@
             </tbody>
           </table>
         {% else %}
-          <p class="text-muted">No inspection points.</p>
+          <p class="text-muted">{% translate "No inspection points." %}</p>
         {% endif %}
 
         {% with add=block.add %}
         <details class="mt-2"{% if add %} open{% endif %}>
-          <summary class="btn btn-outline-secondary btn-sm">+ Add inspection point</summary>
+          <summary class="btn btn-outline-secondary btn-sm">+ {% translate "Add inspection point" %}</summary>
           <form method="post" class="d-flex flex-wrap gap-2 align-items-start mt-2" data-add-point>
             {% csrf_token %}
             <input type="hidden" name="action" value="add_point">
             <input type="hidden" name="league" value="{{ league.abbrev }}">
-            <input type="text" name="name" class="form-control form-control-sm w-auto" placeholder="Name, e.g. After repairs" value="{{ add.name }}" aria-label="Name of the new point" maxlength="100">
+            <input type="text" name="name" class="form-control form-control-sm w-auto" placeholder="{% translate "Name, e.g. After repairs" %}" value="{{ add.name }}" aria-label="{% translate "Name of the new point" %}" maxlength="100">
             {% with abbrev=league.abbrev %}
-            {% picklist "moment" moments selected=add.moment|default:moments.0.0 single=True submit=False label="When" id="add-moment-"|add:abbrev %}
-            {% if add %}{% picklist "checklist" block.options selected=add.checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% else %}{% picklist "checklist" block.options selected=block.default_checklist single=True submit=False label="Checklist of the new point" id="add-checklist-"|add:abbrev %}{% endif %}
+            {% picklist "moment" moments selected=add.moment|default:moments.0.0 single=True submit=False label=_("When") id="add-moment-"|add:abbrev %}
+            {% if add %}{% picklist "checklist" block.options selected=add.checklist single=True submit=False label=_("Checklist of the new point") id="add-checklist-"|add:abbrev %}{% else %}{% picklist "checklist" block.options selected=block.default_checklist single=True submit=False label=_("Checklist of the new point") id="add-checklist-"|add:abbrev %}{% endif %}
             {% endwith %}
             {% if add.warned %}<input type="hidden" name="confirm" value="{{ add.warned }}">{% endif %}
-            <button type="submit" class="btn btn-primary btn-sm">Add</button>
-            <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">Cancel</a>
+            <button type="submit" class="btn btn-primary btn-sm">{% translate "Add" context "button" %}</button>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ page_url }}">{% translate "Cancel" context "button" %}</a>
             {% if add.error %}<span class="text-danger small align-self-center" role="alert" data-add-error>{{ add.error }}</span>{% endif %}
-            {% if add.warning %}<span class="text-warning-emphasis small align-self-center" role="alert" data-sport-warning>{{ add.warning }} Add it anyway?</span>{% endif %}
+            {% if add.warning %}<span class="text-warning-emphasis small align-self-center" role="alert" data-sport-warning>{{ add.warning }} {% translate "Add it anyway?" %}</span>{% endif %}
           </form>
         </details>
         {% endwith %}
@@ -147,6 +158,6 @@
   {% endwith %}
 {% endfor %}
 {% else %}
-  <p class="text-muted">No league is ticked yet, so there is nothing to inspect.{% if "tournament.leagues.manage" in nav_caps %} <a href="{% url 'tournament:league_select' slug=tournament.slug %}">Choose leagues</a>{% endif %}</p>
+  <p class="text-muted">{% translate "No league is ticked yet, so there is nothing to inspect." %}{% if "tournament.leagues.manage" in nav_caps %} <a href="{% url 'tournament:league_select' slug=tournament.slug %}">{% translate "Choose leagues" %}</a>{% endif %}</p>
 {% endif %}
 {% endblock %}

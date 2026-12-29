@@ -9,6 +9,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext, pgettext_lazy
 from django.views.generic import TemplateView, View
 
 from core.ids import parse_pk
@@ -38,7 +40,7 @@ from soccer.models import Module
 from soccer.modules import MAC_PATTERN, MODULES_LIST, normalize_mac
 
 # The Assigned choices of the registry's filter bar.
-ASSIGNED = {"yes": "To a robot", "no": "Not assigned"}
+ASSIGNED = {"yes": gettext_lazy("To a robot"), "no": gettext_lazy("Not assigned")}
 
 
 class InspectionSurplusRobotsView(
@@ -52,7 +54,7 @@ class InspectionSurplusRobotsView(
     def surplus(self):
         profile = getattr(self.league, "inspection_setup", None)
         if profile is None:
-            raise Http404("League is not inspectable.")
+            raise Http404("League is not inspectable.")  # not translated
         return Robot.objects.filter(
             team__league=self.league, number__gt=robots_per_team(profile)
         ).select_related("team")
@@ -77,10 +79,15 @@ class InspectionSurplusRobotsView(
             robot.delete()  # per row: the cascade is logged
             deleted += 1
         if deleted:
-            noun = "robot" if deleted == 1 else "robots"
-            messages.success(request, f"Deleted {deleted} surplus {noun}.")
+            messages.success(
+                request,
+                ngettext(
+                    "Deleted %(count)s surplus robot.", "Deleted %(count)s surplus robots.", deleted
+                )
+                % {"count": deleted},
+            )
         else:
-            messages.info(request, "No robots were ticked.")
+            messages.info(request, _("No robots were ticked."))
         return redirect(self.url("soccer:inspection_surplus_robots"))
 
 
@@ -88,22 +95,24 @@ def scanned_robot(tournament, raw):
     """The robot a module MAC (scanned or typed) belongs to, or the user-facing error string."""
     mac = normalize_mac(raw)
     if not re.fullmatch(MAC_PATTERN, mac):
-        return "That is not a valid module MAC address."
+        return _("That is not a valid module MAC address.")
     module = (
         Module.objects.select_related("robot__team__league__inspection_setup")
         .filter(tournament=tournament, mac_address__iexact=mac)
         .first()
     )
     if module is None:
-        return f"No registered module with MAC {mac}."
+        return _("No registered module with MAC %(mac)s.") % {"mac": mac}
     robot = module.robot
     if robot is None:
-        return f"Module {mac} is registered but not assigned to a robot."
+        return _("Module %(mac)s is registered but not assigned to a robot.") % {"mac": mac}
     profile = getattr(robot.team.league, "inspection_setup", None)
     if profile is None:
-        return f"Module {mac} belongs to a league without inspection."
+        return _("Module %(mac)s belongs to a league without inspection.") % {"mac": mac}
     if robot.number > robots_per_team(profile):
-        return f"Module {mac} belongs to a robot outside this league's inspection profile."
+        return _("Module %(mac)s belongs to a robot outside this league's inspection profile.") % {
+            "mac": mac
+        }
     return robot
 
 
@@ -115,14 +124,14 @@ class _RobotScopedMixin(CapabilityRequiredMixin, LeagueScopedMixin):
 
     def post(self, request, *args, **kwargs):
         if self.league.league_type != League.Type.SOCCER:
-            raise Http404("Modules are for soccer leagues.")
+            raise Http404("Modules are for soccer leagues.")  # not translated
         return self.write(request, *args, **kwargs)
 
     @cached_property
     def profile(self):
         profile = getattr(self.league, "inspection_setup", None)
         if profile is None:
-            raise Http404("League is not inspectable.")
+            raise Http404("League is not inspectable.")  # not translated
         return profile
 
     @cached_property
@@ -154,13 +163,16 @@ class RobotModuleRegisterView(_RobotScopedMixin, View):
     def write(self, request, *args, **kwargs):
         form = ModuleForm(request.POST, tournament=self.tournament)
         if not form.is_valid():
-            messages.error(request, f"Could not register module: {form_error_text(form)}")
+            messages.error(
+                request,
+                _("Could not register module: %(reason)s") % {"reason": form_error_text(form)},
+            )
             return self.redirect_to_robot()
         module = form.save(commit=False)
         module.tournament = self.tournament
         module.robot = self.robot
         if _save_module(module):
-            messages.success(request, f"Module {module.mac_address} registered.")
+            messages.success(request, _("Module %(mac)s registered.") % {"mac": module.mac_address})
         else:
             messages.error(request, ModuleForm.DUPLICATE_MAC_ERROR)
         return self.redirect_to_robot()
@@ -170,14 +182,14 @@ class RobotModuleAttachView(_RobotScopedMixin, View):
     def write(self, request, *args, **kwargs):
         module_pk = parse_pk(request.POST.get("module_pk"))
         if module_pk is None:
-            messages.error(request, "Pick a module to assign.")
+            messages.error(request, _("Pick a module to assign."))
             return self.redirect_to_robot()
         module = get_object_or_404(
             Module, pk=module_pk, tournament=self.tournament, robot__isnull=True
         )
         module.robot = self.robot
         module.save()
-        messages.success(request, f"Module {module.mac_address} assigned.")
+        messages.success(request, _("Module %(mac)s assigned.") % {"mac": module.mac_address})
         return self.redirect_to_robot()
 
 
@@ -186,7 +198,7 @@ class RobotModuleDetachView(_RobotScopedMixin, View):
         module = get_object_or_404(Module, pk=self.kwargs["module_pk"], robot=self.robot)
         module.robot = None
         module.save()
-        messages.success(request, f"Module {module.mac_address} detached.")
+        messages.success(request, _("Module %(mac)s detached.") % {"mac": module.mac_address})
         return self.redirect_to_robot()
 
 
@@ -205,7 +217,7 @@ class _ModuleFormView(CapabilityRequiredMixin, View):
         return self.url("soccer:modules")
 
     def success_message(self, module):
-        return "Module saved."
+        return _("Module saved.")
 
     def render_form(self, data=None):
         form = ModuleForm(data=data, instance=self.module, tournament=self.tournament)
@@ -278,8 +290,8 @@ class ModuleRegistryView(_ModuleFormView):
                 shown=len(modules),
                 total=everything.count(),
                 noun="module",
-                q_label="Search",
-                choices=(("assigned", "Assigned", ASSIGNED),),
+                q_label=pgettext("search field", "Search"),
+                choices=(("assigned", _("Assigned"), ASSIGNED),),
             ),
             **kwargs,
         )
@@ -289,20 +301,20 @@ class ModuleEditView(FormPageMixin, _ModuleFormView):
     """Edit a module's MAC / type / label; ``?next=`` (validated) returns to the opener."""
 
     template_name = "soccer/inspection/module_edit.html"
-    submit_label = "Save"
+    submit_label = pgettext_lazy("button", "Save")
 
     @cached_property
     def module(self):
         return get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament)
 
     def get_form_title(self):
-        return f"Edit module {self.module.mac_address}"
+        return _("Edit module %(mac)s") % {"mac": self.module.mac_address}
 
     def get_success_url(self):
         return safe_next_url(self.request) or self.url("soccer:modules")
 
     def success_message(self, module):
-        return f"Module {module.mac_address} updated."
+        return _("Module %(mac)s updated.") % {"mac": module.mac_address}
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(next_url=safe_next_url(self.request), **kwargs)
@@ -314,5 +326,5 @@ class ModuleDeleteView(CapabilityRequiredMixin, View):
 
     def post(self, request, *args, **kwargs):
         get_object_or_404(Module, pk=self.kwargs["pk"], tournament=self.tournament).delete()
-        messages.success(request, "Module deleted.")
+        messages.success(request, _("Module deleted."))
         return redirect(self.url("soccer:modules"))

@@ -12,6 +12,9 @@ from __future__ import annotations
 from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
+from django.utils import translation
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.activity.audit import audit_context, created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
@@ -37,11 +40,14 @@ def assignment_warnings(match, referee) -> list[str]:
     """Non-blocking soft issues for a manual assignment (may be empty)."""
     warnings: list[str] = []
     if match.scheduled_start is None:
-        warnings.append("Match is not scheduled yet — availability can't be checked.")
+        warnings.append(_("Match is not scheduled yet — availability can't be checked."))
     elif not has_covering_availability(referee, match):
-        warnings.append("No availability window covering this match slot.")
+        warnings.append(_("No availability window covering this match slot."))
     if not referee.league_eligibilities.filter(league_id=match.stage.league_id).exists():
-        warnings.append(f"Referee is not marked eligible for {match.stage.league.name}.")
+        warnings.append(
+            _("Referee is not marked eligible for %(league)s.")
+            % {"league": match.stage.league.name}
+        )
     if conflict := conflict_label(referee, match):
         warnings.append(f"{conflict[:1].upper()}{conflict[1:]}.")
     return warnings
@@ -64,7 +70,10 @@ class ConflictNeedsConfirmation(AssignmentError):
 
     def __init__(self, referee, match, label: str):
         self.referee, self.match, self.label = referee, match, label
-        super().__init__(f"{referee} has a {label} in {match.code}. Confirm to assign anyway.")
+        super().__init__(
+            _("%(referee)s has a %(conflict)s in %(match)s. Confirm to assign anyway.")
+            % {"referee": referee, "conflict": label, "match": match.code}
+        )
 
 
 class PlayedNeedsConfirmation(AssignmentError):
@@ -83,7 +92,7 @@ def _check_assignable(current, confirm_played: bool) -> None:
     only with the red confirmation."""
     if not current.is_assignable:
         raise AssignmentError(
-            "Referees can only be changed on matches that are scheduled or played."
+            _("Referees can only be changed on matches that are scheduled or played.")
         )
     if current.is_played and not confirm_played:
         raise PlayedNeedsConfirmation(current)
@@ -99,11 +108,18 @@ class UnassignNeedsConfirmation(AssignmentError):
     def __init__(self, referee, matches: list[Match], *, affiliation: bool = False):
         self.referee, self.matches, self.affiliation = referee, matches, affiliation
         codes = ", ".join(match.code for match in matches)
-        super().__init__(
-            f"{referee.person.full_name} is assigned to {codes} with a "
-            f"{'conflicting' if affiliation else 'selected'} team. "
-            "Confirm to unassign them from those matches."
+        text = (
+            _(
+                "%(name)s is assigned to %(matches)s with a conflicting team. "
+                "Confirm to unassign them from those matches."
+            )
+            if affiliation
+            else _(
+                "%(name)s is assigned to %(matches)s with a selected team. "
+                "Confirm to unassign them from those matches."
+            )
         )
+        super().__init__(text % {"name": referee.person.full_name, "matches": codes})
 
 
 class AffiliationNeedsConfirmation(AssignmentError):
@@ -115,8 +131,14 @@ class AffiliationNeedsConfirmation(AssignmentError):
     def __init__(self, team, rows):
         self.team, self.rows = team, rows
         super().__init__(
-            f"{team.name}'s new organization or region conflicts with {len(rows)} assigned "
-            "referee(s). Confirm to unassign them."
+            ngettext(
+                "%(team)s's new organization or region conflicts with %(n)s assigned "
+                "referee(s). Confirm to unassign them.",
+                "%(team)s's new organization or region conflicts with %(n)s assigned "
+                "referee(s). Confirm to unassign them.",
+                len(rows),
+            )
+            % {"team": team.name, "n": len(rows)}
         )
 
 
@@ -140,13 +162,13 @@ def assign_referee(
     (D-W-3): the conflict is recorded but *not* confirmed by a host, so it stays flagged.
     """
     if role not in MatchReferee.Role.values:
-        raise AssignmentError(f"Unknown referee role {role!r}.")
+        raise AssignmentError(_("Unknown referee role %(role)s.") % {"role": repr(role)})
     if not referee.active:
-        raise AssignmentError("Referee is not active and cannot be assigned.")
+        raise AssignmentError(_("Referee is not active and cannot be assigned."))
     if referee.tournament_id != match.stage.league.tournament_id:
-        raise AssignmentError("Referee belongs to a different tournament.")
+        raise AssignmentError(_("Referee belongs to a different tournament."))
     if match.is_bye:
-        raise AssignmentError("Cannot assign a referee to a bye match.")
+        raise AssignmentError(_("Cannot assign a referee to a bye match."))
     try:
         with transaction.atomic():
             _lock_tournament(match)
@@ -158,6 +180,9 @@ def assign_referee(
             rows = MatchReferee.objects.bulk_create(
                 [MatchReferee(match=match, referee=referee, role=role, pinned=True)]
             )
+            if conflict:
+                with translation.override("en"):  # the activity log has one language
+                    conflict = conflict_label(referee, current)
             override = {"event": CONFLICT_OVERRIDE_EVENT, "conflict": conflict}
             if opened_in_app:
                 override["opened_in_app"] = True
@@ -170,7 +195,10 @@ def assign_referee(
             )
             Match.objects.filter(pk=match.pk).update(version=F("version") + 1)
     except IntegrityError as exc:
-        raise AssignmentError(f"{referee} is already assigned to {match.code}.") from exc
+        raise AssignmentError(
+            _("%(referee)s is already assigned to %(match)s.")
+            % {"referee": referee, "match": match.code}
+        ) from exc
     return rows[0]
 
 
@@ -357,8 +385,12 @@ class ImportNeedsConfirmation(AssignmentError):
     def __init__(self, conflicts: list[dict]):
         self.conflicts = conflicts
         super().__init__(
-            f"{len(conflicts)} assigned referee{'s' if len(conflicts) != 1 else ''} would "
-            "conflict with a team after this import."
+            ngettext(
+                "%(n)s assigned referee would conflict with a team after this import.",
+                "%(n)s assigned referees would conflict with a team after this import.",
+                len(conflicts),
+            )
+            % {"n": len(conflicts)}
         )
 
 
@@ -407,10 +439,9 @@ def _unassign(rows, match, conflicts_of) -> None:
     ``conflicts_of`` maps a referee id to the conflicted teams (ids, or ``{id: kinds}``).
     """
     for row in rows:
-        marker = {
-            "event": CONFLICT_UNASSIGN_EVENT,
-            "conflict": conflict_of_interest_label(match, conflicts_of[row.referee_id]),
-        }
+        with translation.override("en"):  # the activity log has one language
+            conflict = conflict_of_interest_label(match, conflicts_of[row.referee_id])
+        marker = {"event": CONFLICT_UNASSIGN_EVENT, "conflict": conflict}
         with audit_context(additional_data=marker):
             row.delete()
 

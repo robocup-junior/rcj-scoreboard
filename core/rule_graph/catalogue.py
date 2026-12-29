@@ -7,18 +7,22 @@ is worked out by the check and the evaluator, not by the wire type (see the 2026
 from dataclasses import asdict, dataclass, field, replace
 from functools import cache
 
+from django.utils import translation
+from django.utils.translation import gettext, ngettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
+
 from core.rule_graph import model
 from core.rule_graph.units import decimal_text, parse_decimal
 
-GROUPS = [
-    "Input",
-    "Numbers",
-    "Combine judges",
-    "Overall",
-    "Compare and choose",
-    "Rows",
-    "Final",
-]
+GROUPS = {  # the headings of the palette, in order
+    "input": pgettext_lazy("rule graph", "Input"),
+    "numbers": pgettext_lazy("rule graph", "Numbers"),
+    "judges": _("Combine judges"),
+    "overall": pgettext_lazy("rule graph", "Overall"),
+    "choose": _("Compare and choose"),
+    "rows": pgettext_lazy("rule graph", "Rows"),
+    "final": pgettext_lazy("rule graph", "Final"),
+}
 JUDGING_SCOPES = ("line", "maze", "simulation")
 COMPARE_OPS = ("gt", "gte", "lt", "lte", "eq")
 FIELD_KINDS = ("tick", "count", "capped", "number", "choice")
@@ -27,6 +31,7 @@ FIELD_KINDS = ("tick", "count", "capped", "number", "choice")
 @dataclass(frozen=True)
 class LinkType:
     label: str
+    word: str  # the same inside a sentence or a list
     color: str
 
 
@@ -48,22 +53,33 @@ class NodeType:
     type: str
     kind: str  # input | calc | final
     label: str
-    group: str
+    group: str  # a key of ``GROUPS``
     blurb: str
     color: str
     defaults: dict = field(default_factory=dict)
     ports: object = None  # callable(node) -> list[Port]
     scopes: tuple = JUDGING_SCOPES  # the graph kinds (``graph["league"]``) that may hold this type
 
+    @property
+    def name(self) -> str:
+        """The English label: the name a new node is stored with, whoever makes it."""
+        with translation.override(None):
+            return str(self.label)
+
 
 LINK_TYPES = {  # the order of the legend
-    "number": LinkType("Number", "#f26223"),
-    "yesno": LinkType("Yes / no", "#15803d"),
+    "number": LinkType(
+        pgettext_lazy("rule graph", "Number"), pgettext_lazy("rule graph", "number"), "#f26223"
+    ),
+    "yesno": LinkType(_("Yes / no"), _("yes / no"), "#15803d"),
     # Not port types: a link out of a column carries one value per row.
-    "number_rows": LinkType("Numbers per row", "#7c3aed"),
-    "yesno_rows": LinkType("Yes / no per row", "#db2777"),
-    "scores": LinkType("Judges' scores", "#a8740a"),
+    "number_rows": LinkType(_("Numbers per row"), _("numbers per row"), "#7c3aed"),
+    "yesno_rows": LinkType(_("Yes / no per row"), _("yes / no per row"), "#db2777"),
+    "scores": LinkType(_("Judges' scores"), _("judges' scores"), "#a8740a"),
 }
+
+
+_NUMBER, _YESNO = LINK_TYPES["number"].word, LINK_TYPES["yesno"].word
 
 
 def _in(id, type, label, min=1, max=1):
@@ -129,22 +145,22 @@ def _calc(type, label, group, blurb, color, ports, defaults=None, scopes=JUDGING
 
 
 # Inputs: output only. A run maps the node id to the judge's value.
-_def("tick", "input", "Tick", "Input", "A yes/no the judge ticks once per run.", INPUT_COLOR, {},
-     lambda n: [_out("value", "yesno", "yes / no")])  # fmt: skip
-_def("ticks", "input", "Ticks", "Input",
-     "A list of done / not done ticks; gives how many were ticked.",
+_def("tick", "input", _("Tick"), "input", _("A yes/no the judge ticks once per run."), INPUT_COLOR, {},
+     lambda n: [_out("value", "yesno", _("yes / no"))])  # fmt: skip
+_def("ticks", "input", _("Ticks"), "input",
+     _("A list of done / not done ticks; gives how many were ticked."),
      INPUT_COLOR, {},
-     lambda n: [_out("ticked", "number", "ticked")])  # fmt: skip
-_def("count", "input", "Count", "Input", "A whole number, open-ended or with limits.", INPUT_COLOR,
-     {"min": 0, "max": None}, lambda n: [_out("count", "number", "count")])  # fmt: skip
-_def("capped", "input", "Capped count", "Input", 'A 0..N picker, e.g. "attempts, up to 3".',
-     INPUT_COLOR, {"max": 3}, lambda n: [_out("count", "number", "count")])  # fmt: skip
-_def("list", "input", "List", "Input",
-     "Rows with fields (stretches, victims, rescue order…); gives one column per field.",
+     lambda n: [_out("ticked", "number", _("ticked"))])  # fmt: skip
+_def("count", "input", pgettext_lazy("rule graph", "Count"), "input", _("A whole number, open-ended or with limits."), INPUT_COLOR,
+     {"min": 0, "max": None}, lambda n: [_out("count", "number", pgettext_lazy("rule graph", "count"))])  # fmt: skip
+_def("capped", "input", _("Capped count"), "input", _('A 0..N picker, e.g. "attempts, up to 3".'),
+     INPUT_COLOR, {"max": 3}, lambda n: [_out("count", "number", pgettext_lazy("rule graph", "count"))])  # fmt: skip
+_def("list", "input", pgettext_lazy("rule graph", "List"), "input",
+     _("Rows with fields (stretches, victims, rescue order…); gives one column per field."),
      INPUT_COLOR, {"fields": []}, _list_ports)  # fmt: skip
-_def("time", "input", "Time", "Input",
-     "The run time in seconds (tie-break), with an optional limit.", INPUT_COLOR, {"limit": None},
-     lambda n: [_out("time", "number", "seconds")])  # fmt: skip
+_def("time", "input", pgettext_lazy("rule graph", "Time"), "input",
+     _("The run time in seconds (tie-break), with an optional limit."), INPUT_COLOR, {"limit": None},
+     lambda n: [_out("time", "number", _("seconds"))])  # fmt: skip
 
 
 def _one(
@@ -154,107 +170,130 @@ def _one(
     _calc(type, label, group, blurb, color, lambda n: list(ports), defaults)
 
 
-def _num(id, label="number", min=1, max=1):
+def _num(id, label=_NUMBER, min=1, max=1):
     return _in(id, "number", label, min, max)
 
 
-def _yes(id, label="yes / no", min=1, max=1):
+def _yes(id, label=_YESNO, min=1, max=1):
     return _in(id, "yesno", label, min, max)
 
 
 # Numbers
 _one(
     "number",
-    "Number",
-    "Numbers",
-    "A fixed number, e.g. 1.4 (up to 6 decimals).",
+    pgettext_lazy("rule graph", "Number"),
+    "numbers",
+    _("A fixed number, e.g. 1.4 (up to 6 decimals)."),
     [],
     "value",
     value="0",
 )
-_one("add", "Add", "Numbers", "Adds everything wired in.", [_num("terms", "terms", 1, None)])
-_one("subtract", "Subtract", "Numbers", "a minus b.", [_num("a", "a"), _num("b", "b")])
+_one(
+    "add",
+    pgettext_lazy("rule graph", "Add"),
+    "numbers",
+    _("Adds everything wired in."),
+    [_num("terms", _("terms"), 1, None)],
+)
+_one("subtract", _("Subtract"), "numbers", _("a minus b."), [_num("a", "a"), _num("b", "b")])
 _one(
     "multiply",
-    "Multiply",
-    "Numbers",
-    "Multiplies everything wired in.",
-    [_num("factors", "factors", 1, None)],
+    _("Multiply"),
+    "numbers",
+    _("Multiplies everything wired in."),
+    [_num("factors", _("factors"), 1, None)],
 )
 _one(
     "divide",
-    "Divide",
-    "Numbers",
-    "a divided by b; dividing by 0 gives 0.",
+    _("Divide"),
+    "numbers",
+    _("a divided by b; dividing by 0 gives 0."),
     [_num("a", "a"), _num("b", "b")],
 )
-_one("power", "Power", "Numbers",
-     "base to the power of a whole exponent (rounded down, 0 to 1000).",
-     [_num("base", "base"), _num("exponent", "exponent")])  # fmt: skip
-_one("min", "Lowest", "Numbers", "The lowest of the values.", [_num("values", "values", 2, None)])
-_one("max", "Highest", "Numbers", "The highest of the values.", [_num("values", "values", 2, None)])
+_one("power", _("Power"), "numbers",
+     _("base to the power of a whole exponent (rounded down, 0 to 1000)."),
+     [_num("base", pgettext_lazy("rule graph", "base")), _num("exponent", _("exponent"))])  # fmt: skip
+_one(
+    "min",
+    _("Lowest"),
+    "numbers",
+    _("The lowest of the values."),
+    [_num("values", _("values"), 2, None)],
+)
+_one(
+    "max",
+    _("Highest"),
+    "numbers",
+    _("The highest of the values."),
+    [_num("values", _("values"), 2, None)],
+)
 _one(
     "round",
-    "Round",
-    "Numbers",
-    "Rounds half up, toward the higher whole number.",
-    [_num("in", "number")],
+    pgettext_lazy("rule graph", "Round"),
+    "numbers",
+    _("Rounds half up, toward the higher whole number."),
+    [_num("in", pgettext_lazy("rule graph", "number"))],
 )
 
 # Compare and choose
-_one("compare", "Compare", "Compare and choose", "Is a greater than, at least, less than, at most or equal to b?",
+_one("compare", pgettext_lazy("rule graph", "Compare"), "choose", _("Is a greater than, at least, less than, at most or equal to b?"),
      [_num("a", "a"), _num("b", "b")], "result", "yesno", YESNO_COLOR, op="gt")  # fmt: skip
-_one("if", "If", "Compare and choose", "The first number when the condition is yes, else the second.",
-     [_yes("condition", "condition"), _num("then", "then"), _num("else", "else")])  # fmt: skip
-_one("and", "And", "Compare and choose", "Yes when all are yes.",
-     [_yes("inputs", "yes / no", 1, None)], "result", "yesno", YESNO_COLOR)  # fmt: skip
-_one("or", "Or", "Compare and choose", "Yes when any is yes.",
-     [_yes("inputs", "yes / no", 1, None)], "result", "yesno", YESNO_COLOR)  # fmt: skip
-_one("not", "Not", "Compare and choose", "Turns yes into no and no into yes.",
+_one("if", pgettext_lazy("rule graph", "If"), "choose", _("The first number when the condition is yes, else the second."),
+     [_yes("condition", _("condition")), _num("then", pgettext_lazy("rule graph", "then")), _num("else", pgettext_lazy("rule graph", "else"))])  # fmt: skip
+_one("and", pgettext_lazy("rule graph", "And"), "choose", _("Yes when all are yes."),
+     [_yes("inputs", _("yes / no"), 1, None)], "result", "yesno", YESNO_COLOR)  # fmt: skip
+_one("or", pgettext_lazy("rule graph", "Or"), "choose", _("Yes when any is yes."),
+     [_yes("inputs", _("yes / no"), 1, None)], "result", "yesno", YESNO_COLOR)  # fmt: skip
+_one("not", pgettext_lazy("rule graph", "Not"), "choose", _("Turns yes into no and no into yes."),
      [_yes("in")], "result", "yesno", YESNO_COLOR)  # fmt: skip
 
 # Rows
 _one(
-    "sum", "Sum", "Rows", "Adds the numbers of all rows.", [_num("in", "column")], color=ROWS_COLOR
+    "sum",
+    pgettext_lazy("rule graph", "Sum"),
+    "rows",
+    _("Adds the numbers of all rows."),
+    [_num("in", _("column"))],
+    color=ROWS_COLOR,
 )
 _one(
     "product",
-    "Product",
-    "Rows",
-    "Multiplies the numbers of all rows.",
-    [_num("in", "column")],
+    _("Product"),
+    "rows",
+    _("Multiplies the numbers of all rows."),
+    [_num("in", _("column"))],
     color=ROWS_COLOR,
 )
 _one(
     "count_yes",
-    "Count yes",
-    "Rows",
-    "How many rows say yes.",
-    [_yes("in", "column")],
+    _("Count yes"),
+    "rows",
+    _("How many rows say yes."),
+    [_yes("in", _("column"))],
     color=ROWS_COLOR,
 )
-_one("running_count", "Running count", "Rows",
-     "For each row: how many earlier rows say yes.", [_yes("in", "column")], color=ROWS_COLOR)  # fmt: skip
-_one("running_sum", "Running sum", "Rows",
-     "For each row: the sum of the earlier rows.", [_num("in", "column")], color=ROWS_COLOR)  # fmt: skip
-_one("lookup", "Look up", "Rows",
-     "Picks the n-th number of a list (the first is 0); too low or too high takes the first or last.",
-     [_num("index", "index")], color=ROWS_COLOR, values=["0"])  # fmt: skip
+_one("running_count", _("Running count"), "rows",
+     _("For each row: how many earlier rows say yes."), [_yes("in", _("column"))], color=ROWS_COLOR)  # fmt: skip
+_one("running_sum", _("Running sum"), "rows",
+     _("For each row: the sum of the earlier rows."), [_num("in", _("column"))], color=ROWS_COLOR)  # fmt: skip
+_one("lookup", _("Look up"), "rows",
+     _("Picks the n-th number of a list (the first is 0); too low or too high takes the first or last."),
+     [_num("index", pgettext_lazy("rule graph", "index"))], color=ROWS_COLOR, values=["0"])  # fmt: skip
 
 # The final score
-_def("final", "final", "Final score", "Final", "The number the run gets. Exactly one per graph.",
+_def("final", "final", pgettext_lazy("rule graph", "Final score"), "final", _("The number the run gets. Exactly one per graph."),
      "#2c1a10", {},
      lambda n: [
-         _num("score", "score"),
-         _num("raw", "raw score shown", 0, 1),
-         _num("time", "time (tie-break)", 0, 1),
+         _num("score", pgettext_lazy("rule graph", "score")),
+         _num("raw", _("raw score shown"), 0, 1),
+         _num("time", _("time (tie-break)"), 0, 1),
      ])  # fmt: skip
 
 
 # Scoring graphs: one per league, scope ``ranking`` ------------------------------------------------
 RANKING = "ranking"
 SCORING = (RANKING,)
-ROW_PER_QUESTION = Port("value", "out", "number", "per question", 0, None, "row")
+ROW_PER_QUESTION = Port("value", "out", "number", _("per question"), 0, None, "row")
 
 for _t in ("number", "add", "subtract", "multiply", "divide", "min", "max", "round", "sum", "if"):
     NODE_TYPES[_t] = replace(NODE_TYPES[_t], scopes=(*JUDGING_SCOPES, *SCORING))
@@ -286,17 +325,19 @@ def _row_label(row) -> str:
 
 
 def _scoring_input(type, label, blurb, ports, defaults=None):
-    _def(type, "input", label, "Input", blurb, INPUT_COLOR, defaults or {}, ports, SCORING)
+    _def(type, "input", label, "input", blurb, INPUT_COLOR, defaults or {}, ports, SCORING)
 
 
-FACTOR_HINT = "1 when handed in on time, else (100 minus the late penalty %) / 100. The percent is the team's late penalty on this document, set on the document or by the host on the hand-in."
+FACTOR_HINT = _(
+    "1 when handed in on time, else (100 minus the late penalty %) / 100. The percent is the team's late penalty on this document, set on the document or by the host on the hand-in."
+)
 
 
 def _assessed_ports(node):
     return [
-        _out("scores", "scores", "all questions"),
-        _out("max", "number", "maximum"),
-        Port("factor", "out", "number", "on-time factor", 0, None, hint=FACTOR_HINT),
+        _out("scores", "scores", _("all questions")),
+        _out("max", "number", pgettext_lazy("rule graph", "maximum")),
+        Port("factor", "out", "number", _("on-time factor"), 0, None, hint=FACTOR_HINT),
         *(
             Port(f"q.{q['key']}", "out", "scores", _row_label(q), 0, None, fold="questions")
             for q in form_questions(node)
@@ -304,54 +345,54 @@ def _assessed_ports(node):
     ]
 
 
-_scoring_input("assessed", "Document or interview",
-               "A document or an interview and what its judges scored, picked by name.",
+_scoring_input("assessed", _("Document or interview"),
+               _("A document or an interview and what its judges scored, picked by name."),
                _assessed_ports, {"part": "", "questions": []})  # fmt: skip
-_scoring_input("competition", "Competition",
-               "A run stage, the Technical Challenge or the gameplay place, picked by name.",
-               lambda n: [_out("score", "number", "score"), _out("max", "number", "maximum")],
+_scoring_input("competition", _("Competition"),
+               _("A run stage, the Technical Challenge or the gameplay place, picked by name."),
+               lambda n: [_out("score", "number", pgettext_lazy("rule graph", "score")), _out("max", "number", pgettext_lazy("rule graph", "maximum"))],
                {"part": ""})  # fmt: skip
-_scoring_input("hand", "Typed-in score",
-               "A score the organizer types in per team (0 when none is typed).",
-               lambda n: [_out("value", "number", "score"), _out("typed", "yesno", "typed in")],
+_scoring_input("hand", _("Typed-in score"),
+               _("A score the organizer types in per team (0 when none is typed)."),
+               lambda n: [_out("value", "number", pgettext_lazy("rule graph", "score")), _out("typed", "yesno", _("typed in"))],
                {"key": "", "max": "5"})  # fmt: skip
-_scoring_input("allstages", "All run stages", "The average or sum of the score of every run stage.",
-               lambda n: [_out("score", "number", "score")], {"combine": "average"})  # fmt: skip
+_scoring_input("allstages", _("All run stages"), _("The average or sum of the score of every run stage."),
+               lambda n: [_out("score", "number", pgettext_lazy("rule graph", "score"))], {"combine": "average"})  # fmt: skip
 
 
 def _judge_ports(node):
-    return [_in("scores", "scores", "judges' scores"), ROW_PER_QUESTION]
+    return [_in("scores", "scores", _("judges' scores")), ROW_PER_QUESTION]
 
 
-_calc("avg", "Average", "Combine judges",
-      "Per question the plain average of the judges' scores, at most the question's top.",
+_calc("avg", _("Average"), "judges",
+      _("Per question the plain average of the judges' scores, at most the question's top."),
       ROWS_COLOR, _judge_ports, scopes=SCORING)  # fmt: skip
-_calc("trim", "Trimmed average", "Combine judges",
-      "Per question the average without the highest and lowest scores, when enough judges scored.",
+_calc("trim", _("Trimmed average"), "judges",
+      _("Per question the average without the highest and lowest scores, when enough judges scored."),
       ROWS_COLOR, _judge_ports, {"drop": 1, "from": 5}, SCORING)  # fmt: skip
-_calc("median", "Median", "Combine judges", "Per question the middle score of the judges.",
+_calc("median", _("Median"), "judges", _("Per question the middle score of the judges."),
       ROWS_COLOR, _judge_ports, scopes=SCORING)  # fmt: skip
 COMBINE_TYPES = ("avg", "trim", "median")
 
-_one("mean", "Mean", "Numbers", "The average of the numbers wired in; 0 for none.",
-     [_num("terms", "terms", 1, None)])  # fmt: skip
+_one("mean", _("Mean"), "numbers", _("The average of the numbers wired in; 0 for none."),
+     [_num("terms", _("terms"), 1, None)])  # fmt: skip
 NODE_TYPES["mean"] = replace(NODE_TYPES["mean"], scopes=SCORING)
-_one("part_score", "Score on its pages", "Numbers",
-     "Marks a number as the score of the document or interview it follows, as its pages show it.",
-     [_num("value", "score")], "score")  # fmt: skip
+_one("part_score", _("Score on its pages"), "numbers",
+     _("Marks a number as the score of the document or interview it follows, as its pages show it."),
+     [_num("value", pgettext_lazy("rule graph", "score"))], "score")  # fmt: skip
 NODE_TYPES["part_score"] = replace(NODE_TYPES["part_score"], scopes=SCORING)
-_calc("normalize", "Normalize", "Overall",
-      "Scales a value to the maximum or to the best team's value; 0 when that is 0.",
+_calc("normalize", _("Normalize"), "overall",
+      _("Scales a value to the maximum or to the best team's value; 0 when that is 0."),
       NUMBER_COLOR,
       lambda n: [
-          _num("value", "value"),
-          _num("maximum", "maximum", 0, 1),
-          _out("normalized", "number", "normalized"),
+          _num("value", pgettext_lazy("rule graph", "value")),
+          _num("maximum", pgettext_lazy("rule graph", "maximum"), 0, 1),
+          _out("normalized", "number", _("normalized")),
       ],
       {"mode": "max", "maximum": "100", "to": "100"}, SCORING)  # fmt: skip
-_calc("places", "Places to points", "Overall",
-      "Points for the first places, then the base minus the place; no place gives 0.", NUMBER_COLOR,
-      lambda n: [_num("place", "place"), _out("points", "number", "points")],
+_calc("places", _("Places to points"), "overall",
+      _("Points for the first places, then the base minus the place; no place gives 0."), NUMBER_COLOR,
+      lambda n: [_num("place", pgettext_lazy("rule graph", "place")), _out("points", "number", pgettext_lazy("rule graph", "points"))],
       {"top": "30, 27, 25", "base": "28"}, SCORING)  # fmt: skip
 
 
@@ -376,13 +417,13 @@ def _weighted_ports(node):
         )
         for e in weighted_entries(node)
     ]
-    return [*ports, _out("total", "number", "total")]
+    return [*ports, _out("total", "number", pgettext_lazy("rule graph", "total"))]
 
 
-_calc("weighted", "Weighted", "Overall", "The weighted sum of the parts wired in.", NUMBER_COLOR,
+_calc("weighted", _("Weighted"), "overall", _("The weighted sum of the parts wired in."), NUMBER_COLOR,
       _weighted_ports, {"mode": "percent", "entries": []}, SCORING)  # fmt: skip
-_def("result", "final", "Score", "Final", "The number the team gets. Exactly one per graph.",
-     "#2c1a10", {}, lambda n: [_num("score", "score")], SCORING)  # fmt: skip
+_def("result", "final", pgettext_lazy("rule graph", "Score"), "final", _("The number the team gets. Exactly one per graph."),
+     "#2c1a10", {}, lambda n: [_num("score", pgettext_lazy("rule graph", "score"))], SCORING)  # fmt: skip
 
 
 def ports_of(node: dict) -> list[Port]:
@@ -436,28 +477,31 @@ def can_connect(graph, from_node, from_port, to_node, to_port) -> tuple[bool, st
     a = port_of(a_node, from_port) if a_node else None
     b = port_of(b_node, to_port) if b_node else None
     if not a or not b:
-        return False, "That port does not exist."
+        return False, gettext("That port does not exist.")
     if a.dir != "out" or b.dir != "in":
-        return False, "Wire from an output (right) to an input (left)."
+        return False, gettext("Wire from an output (right) to an input (left).")
     if from_node == to_node:
-        return False, "A node cannot feed itself."
+        return False, gettext("A node cannot feed itself.")
     if a.type != b.type:
-        return False, (
-            f"{LINK_TYPES[a.type].label} cannot go into a {LINK_TYPES[b.type].label.lower()} input. "
-            "Links connect only matching types."
-        )
+        return False, gettext(
+            "%(given)s cannot go into a %(wanted)s input. Links connect only matching types."
+        ) % {"given": LINK_TYPES[a.type].label, "wanted": LINK_TYPES[b.type].word}
     others = graph["links"]
     if any(
         (link.get("from") or {}) == {"node": from_node, "port": from_port}
         and (link.get("to") or {}) == {"node": to_node, "port": to_port}
         for link in others
     ):
-        return False, "Already wired."
+        return False, gettext("Already wired.")
     used = sum(1 for link in others if (link.get("to") or {}) == {"node": to_node, "port": to_port})
     if b.max is not None and used >= b.max:
-        return False, f"“{b.label}” takes at most {b.max} link{'' if b.max == 1 else 's'}."
+        return False, ngettext(
+            "“%(port)s” takes at most %(count)s link.",
+            "“%(port)s” takes at most %(count)s links.",
+            b.max,
+        ) % {"port": b.label, "count": b.max}
     if _reaches(graph, to_node, from_node):
-        return False, "That would make a loop: a node cannot depend on its own result."
+        return False, gettext("That would make a loop: a node cannot depend on its own result.")
     return True, ""
 
 
@@ -490,31 +534,46 @@ def link_kinds(scope=None) -> tuple[str, ...]:
     return tuple(k for k in LINK_TYPES if scope is None or k in wires)
 
 
+def port_json(port: Port) -> dict:
+    """``port`` for the page's script, its lazy texts as plain text."""
+    return {**asdict(port), "label": str(port.label), "hint": str(port.hint)}
+
+
 def describe(scope=None) -> dict:
-    """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``)."""
+    """JSON for the palette: the types, groups and link types of ``scope`` (everything when ``None``),
+    in the language of the request. ``name`` is the English name a new node is stored with."""
     from core.rule_graph.node_help import (
         help_json,  # it reads the node functions, which read this module
     )
 
     types = {
         t.type: {
-            "label": t.label,
+            "label": str(t.label),
+            "name": t.name,
             "kind": t.kind,
             "group": t.group,
-            "blurb": t.blurb,
+            "blurb": str(t.blurb),
             "help": help_json(t.type),
             "color": t.color,
             "defaults": t.defaults,
-            "ports": [asdict(p) for p in t.ports({"settings": t.defaults})],
+            "ports": [port_json(p) for p in t.ports({"settings": t.defaults})],
         }
         for t in NODE_TYPES.values()
         if scope is None or scope in t.scopes
     }
     return {
         "types": types,
-        "groups": [g for g in GROUPS if any(t["group"] == g for t in types.values())],
+        "groups": [
+            {"key": key, "label": str(label)}
+            for key, label in GROUPS.items()
+            if any(t["group"] == key for t in types.values())
+        ],
         "linkTypes": {
-            k: {"label": LINK_TYPES[k].label, "color": LINK_TYPES[k].color}
+            k: {
+                "label": str(LINK_TYPES[k].label),
+                "word": str(LINK_TYPES[k].word),
+                "color": LINK_TYPES[k].color,
+            }
             for k in link_kinds(scope)
         },
     }

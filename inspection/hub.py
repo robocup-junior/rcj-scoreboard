@@ -5,6 +5,7 @@ are in the hub."""
 import datetime
 
 from django.core.exceptions import PermissionDenied
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 
 from core.models import League
@@ -69,7 +70,9 @@ def occasion_choices(leagues, day, selected="") -> tuple[str, list[tuple[str, st
     if selected and selected not in dict(out):
         hooks = hooks_of_key(selected)
         out.insert(0, (selected, hooks.occasion_label(selected) or selected))
-    return " or ".join(sorted(nouns)).capitalize() or "Match", out
+    if nouns == {"match", "run"}:
+        return _("Match or run"), out
+    return _("Run") if nouns == {"run"} else _("Match"), out
 
 
 def hub_leagues(tournament, sport=""):
@@ -154,12 +157,12 @@ class HubView(InspectionTabMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         if self.sport and self.sport not in self.permitted_sports():
-            raise PermissionDenied("You do not inspect robots of that sport.")
+            raise PermissionDenied(_("You do not inspect robots of that sport."))
         return super().get(request, *args, **kwargs)
 
     def scanned_team(self, raw):
         """``(team pk, "")`` of the robot a module MAC belongs to, or ``(None, why not)``."""
-        error = "Nothing here reads module QR codes."
+        error = _("Nothing here reads module QR codes.")
         for sport in self.scan_sports():
             robot, error = scan(sport, self.tournament, raw, self.staff)
             if robot:
@@ -206,7 +209,7 @@ class HubView(InspectionTabMixin, TemplateView):
         )
         texts = {
             "status": dict(STATUSES),
-            "due": {"1": "Due today"},
+            "due": {"1": _("Due today")},
             "day": {values["day"]: values["day"]} if "day" in values else {},
             "mac": {values["mac"]: values["mac"]} if "mac" in values else {},
             "occasion": dict(occasions),
@@ -228,13 +231,13 @@ class HubView(InspectionTabMixin, TemplateView):
                 shown=len(shown),
                 total=row_count(leagues),
                 noun="row",
-                q_label="Team",
+                q_label=_("Team"),
                 choices=(
-                    ("status", "Status", texts["status"]),
+                    ("status", _("Status"), texts["status"]),
                     ("occasion", occasion_label, texts["occasion"]),
-                    ("day", "Day", texts["day"]),
-                    ("due", "Show", texts["due"]),
-                    ("mac", "Module QR", texts["mac"]),
+                    ("day", _("Day"), texts["day"]),
+                    ("due", _("Show"), texts["due"]),
+                    ("mac", _("Module QR"), texts["mac"]),
                 ),
             ),
         )

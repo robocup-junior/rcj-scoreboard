@@ -14,8 +14,11 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.management import call_command
 from django.shortcuts import redirect
+from django.utils import translation
 from django.utils.formats import date_format
 from django.utils.timezone import localtime
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
 from django.views.generic import TemplateView
 
 from core.mixins import SiteAdminRequiredMixin
@@ -52,12 +55,15 @@ class MailSendingView(SiteAdminRequiredMixin, TemplateView):
         for name in COMMANDS:
             output, problems = StringIO(), StringIO()
             try:
-                call_command(name, "--manual", stdout=output, stderr=problems)
+                # As the scheduler runs it: what it writes and keeps is not in this reader's language.
+                with translation.override("en"):
+                    call_command(name, "--manual", stdout=output, stderr=problems)
             except Exception:
                 logger.exception("Run now: %s failed", name)
-                messages.error(request, f"{name} failed; the server log has the error.")
+                failed = _("%(name)s failed; the server log has the error.")
+                messages.error(request, failed % {"name": name})
                 continue
-            done = output.getvalue().strip() or "done"
+            done = output.getvalue().strip() or _("done")
             # A planner that failed, or a pass that stopped early, is reported on stderr.
             if problem := problems.getvalue().strip():
                 messages.warning(request, f"{name}: {done}. {problem}")
@@ -72,13 +78,26 @@ def manual_run_notice(status: NotifierStatus | None) -> str:
     scheduler is late for the next few minutes, even if it has stopped."""
     minutes = stale_minutes()
     at = status.scheduler_pass_at if status else None
-    since = (
-        f"the scheduler itself last ran at {date_format(localtime(at), 'j M Y, H:i T')}"
-        if at
-        else "the scheduler itself has not run yet"
-    )
-    return (
-        f"This manual run sends at most {manual_batch()} messages; the scheduler sends the rest. "
-        f"It hides the \u201cscheduler has not run\u201d warning for {minutes} "
-        f"minute{'s' if minutes != 1 else ''}; {since}."
-    )
+    values = {"batch": manual_batch(), "minutes": minutes}
+    if at:
+        values["when"] = date_format(localtime(at), pgettext("date format", "j M Y, H:i T"))
+        text = ngettext(
+            "This manual run sends at most %(batch)s messages; the scheduler sends the rest. "
+            "It hides the “scheduler has not run” warning for %(minutes)s minute; "
+            "the scheduler itself last ran at %(when)s.",
+            "This manual run sends at most %(batch)s messages; the scheduler sends the rest. "
+            "It hides the “scheduler has not run” warning for %(minutes)s minutes; "
+            "the scheduler itself last ran at %(when)s.",
+            minutes,
+        )
+    else:
+        text = ngettext(
+            "This manual run sends at most %(batch)s messages; the scheduler sends the rest. "
+            "It hides the “scheduler has not run” warning for %(minutes)s minute; "
+            "the scheduler itself has not run yet.",
+            "This manual run sends at most %(batch)s messages; the scheduler sends the rest. "
+            "It hides the “scheduler has not run” warning for %(minutes)s minutes; "
+            "the scheduler itself has not run yet.",
+            minutes,
+        )
+    return text % values

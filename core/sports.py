@@ -34,9 +34,9 @@ RANKING_LIST = "ranking"
 
 @dataclass(frozen=True)
 class Tool:
-    label: str
+    label: str  # English: the key of its sidebar pin; pages show ``gettext(label)``
     icon: str
-    description: str  # one line on the overview card
+    description: str  # one line on the overview card (English); ``%(sport)s``: the sport's name
     url_name: str  # reversible from the tournament slug alone
     prefixes: tuple[str, ...]  # view names of the pages under the tool (highlights it)
     cap: Cap | None = None  # None: everyone
@@ -125,9 +125,9 @@ def _in_sport(sport: str) -> Callable[[list[League]], str]:
 def _teams() -> Tool:
     """The tournament's Teams page, filtered to the sport's leagues (it has no ``?sport=``)."""
     return Tool(
-        "Teams",
+        gettext_noop("Teams"),
         "👥",
-        "Teams and their contacts; add teams or import them from a CSV.",
+        gettext_noop("Teams and their contacts; add teams or import them from a CSV."),
         "tournament:team_list_all",
         (),
         Cap.SCHEDULE_VIEW,  # the Teams page is for staff, as the sidebar's Teams entry (VA-01)
@@ -136,7 +136,6 @@ def _teams() -> Tool:
     )
 
 
-# The open tools: a visitor reads them in their language, the others are for organizers.
 def _soccer_schedule() -> Tool:
     return Tool(
         gettext_noop("Schedule"),
@@ -153,9 +152,9 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
     """Documents and the Cabinet: one page each for every sport, opened for this sport."""
     return (
         Tool(
-            "Documents",
+            gettext_noop("Documents"),
             "📄",
-            "Documents, templates and their settings per league.",
+            gettext_noop("Documents, templates and their settings per league."),
             "documents:hub",
             ("documents:",),
             Cap.DOCS_CONFIGURE,
@@ -165,9 +164,9 @@ def _document_tools(sport: str) -> tuple[Tool, ...]:
             available=lambda league: league.documents.exists(),
         ),
         Tool(
-            "Cabinet",
+            gettext_noop("Cabinet"),
             "📁",
-            "Files shared with leagues and teams.",
+            gettext_noop("Files shared with leagues and teams."),
             "cabinet:browse",
             ("cabinet:",),
             Cap.TEAM_RESOURCES,
@@ -183,9 +182,11 @@ def _inspection(sport: str) -> Tool:
     own pages (its hooks, read when asked: the sports register after this table is built).
     Inspectors (``inspection.record``) have "My inspections" in the sidebar instead."""
     return Tool(
-        "Inspection",
+        gettext_noop("Inspection"),
         "🔍",
-        "How each league's robots are inspected: its checklists, points and settings.",
+        gettext_noop(
+            "How each league's robots are inspected: its checklists, points and settings."
+        ),
         "inspection:hub",
         ("inspection:",),
         Cap.LEAGUE_CONFIGURE,
@@ -202,9 +203,11 @@ def _interviews(sport: str) -> Tool:
     """The Interviews page opened for this sport: each league's interview, its interviewers,
     the scoring status and the templates. Interviewers have "My interviews" in the sidebar."""
     return Tool(
-        "Interviews",
+        gettext_noop("Interviews"),
         "🎤",
-        "Team interviews: each league's rubric and settings, interviewers and scores.",
+        gettext_noop(
+            "Team interviews: each league's rubric and settings, interviewers and scores."
+        ),
         "interviews:hub",
         ORGANIZER_PREFIXES,
         Cap.INTERVIEWS_CONFIGURE,
@@ -214,9 +217,9 @@ def _interviews(sport: str) -> Tool:
 
 def _people(sport: str) -> Tool:
     return Tool(
-        "People",
+        gettext_noop("People"),
         "🙋",
-        f"People whose league is {League.Type(sport).label}, and their roles.",
+        gettext_noop("People whose league is %(sport)s, and their roles."),
         f"{sport}:people",
         (f"{sport}:people",),
         Cap.VOLUNTEERS_MANAGE,
@@ -226,9 +229,9 @@ def _people(sport: str) -> Tool:
 def _ranking(sport: str) -> Tool:
     """The sport's Ranking page (Overall, runs or matches, documents), per league."""
     return Tool(
-        "Ranking",
+        gettext_noop("Ranking"),
         "🏆",
-        "Each league's Overall ranking and how it is made up.",
+        gettext_noop("Each league's Overall ranking and how it is made up."),
         f"{sport}:ranking_overall",
         (f"{sport}:ranking_",),
         Cap.LEAGUE_CONFIGURE,
@@ -241,9 +244,9 @@ def _ranking(sport: str) -> Tool:
 def _locations(sport: str) -> Tool:
     """The Fields & rooms page opened on the sport's fields (``?sport=``)."""
     return Tool(
-        "Fields & rooms",
+        gettext_noop("Fields & rooms"),
         "📍",
-        f"The {League.Type(sport).label} fields and the rooms, on the calendar.",
+        gettext_noop("The %(sport)s fields and the rooms, on the calendar."),
         "tournament:locations",
         ("tournament:locations",),
         Cap.LEAGUE_CONFIGURE,
@@ -280,9 +283,9 @@ SPORTS: tuple[Sport, ...] = (
         (
             _teams(),
             Tool(
-                "Schedule",
+                gettext_noop("Schedule"),
                 "▤",
-                "Every OnStage item on the calendar.",
+                gettext_noop("Every OnStage item on the calendar."),
                 "tournament:calendar",
                 (),
                 Cap.SCHEDULE_VIEW,
@@ -291,9 +294,9 @@ SPORTS: tuple[Sport, ...] = (
                 league_query=lambda leagues: _query(league=_pks(leagues)),
             ),
             Tool(
-                "Fields & rooms",
+                gettext_noop("Fields & rooms"),
                 "📍",
-                "The rooms and other locations OnStage uses, on the calendar.",
+                gettext_noop("The rooms and other locations OnStage uses, on the calendar."),
                 "tournament:locations",
                 ("tournament:locations",),
                 Cap.LEAGUE_CONFIGURE,
@@ -311,18 +314,18 @@ SPORTS: tuple[Sport, ...] = (
         (
             _teams(),
             Tool(
-                "Enter results",
+                gettext_noop("Enter results"),
                 "📝",
-                "The results desk for every soccer match.",
+                gettext_noop("The results desk for every soccer match."),
                 "soccer:results_entry",
                 ("soccer:results_entry", "soccer:dashboard_jump_to_match", "soccer:match_"),
                 Cap.RESULTS_ENTER,
             ),
             _soccer_schedule(),
             Tool(
-                "Standings",
+                gettext_noop("Standings"),
                 "▦",
-                "The league's standings, stage by stage.",
+                gettext_noop("The league's standings, stage by stage."),
                 "soccer:league_standings",
                 (),
                 league_query=lambda leagues: "",
@@ -330,17 +333,19 @@ SPORTS: tuple[Sport, ...] = (
             ),
             _locations(League.Type.SOCCER),
             Tool(
-                "Referees",
+                gettext_noop("Referees"),
                 "🚩",
-                "Roster, league eligibility and availability.",
+                gettext_noop("Roster, league eligibility and availability."),
                 "tournament:referee_list",
                 ("tournament:referee_",),
                 filter_key="referees",
             ),
             Tool(
-                "Modules",
+                gettext_noop("Modules"),
                 "📡",
-                "The communication modules (MAC address, team, robot) of the soccer robots.",
+                gettext_noop(
+                    "The communication modules (MAC address, team, robot) of the soccer robots."
+                ),
                 "soccer:modules",
                 ("soccer:module",),
                 Cap.INSPECTION_RECORD,
@@ -377,12 +382,20 @@ def reorder_sports(preferred, moved) -> list[str]:
 
 @dataclass(frozen=True)
 class ToolLink:
+    key: str  # the tool's English label: what a sidebar pin is stored under
     label: str
     icon: str
     description: str
     url: str
     active: bool
     filter_key: str | None = None
+
+
+def _link(sport: Sport, tool: Tool, url: str, active=False, filter_key=None) -> ToolLink:
+    description = gettext(tool.description) % {"sport": sport.label}
+    return ToolLink(
+        tool.label, gettext(tool.label), tool.icon, description, url, active, filter_key
+    )
 
 
 def tool_links(
@@ -398,14 +411,7 @@ def tool_links(
     sport's, for a tool filtered by league)."""
     owner = owning_tool(sport, view_name, page_sport)
     return [
-        ToolLink(
-            gettext(tool.label),
-            tool.icon,
-            gettext(tool.description),
-            tool.url(slug, leagues),
-            tool is owner,
-            tool.filter_key,
-        )
+        _link(sport, tool, tool.url(slug, leagues), tool is owner, tool.filter_key)
         for tool in sport.tools
         if not tool.league_only
         and (leagues or not tool.by_league)  # no leagues: no filter, so no Teams square
@@ -418,7 +424,7 @@ def league_tool_links(sport: Sport, caps, *, slug: str, league, open_tools=True)
     may open (``caps``: theirs in the league; ``open_tools`` False drops the tools of everyone)
     and that are set up for the league, each linked to its page filtered to the league."""
     return [
-        ToolLink(tool.label, tool.icon, tool.description, tool.league_url(slug, league), False)
+        _link(sport, tool, tool.league_url(slug, league))
         for tool in sport.tools
         if tool.league_query is not None
         and (tool.cap in caps or tool.league_cap in caps if tool.cap else open_tools)

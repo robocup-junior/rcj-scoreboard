@@ -4,6 +4,8 @@ import re
 from decimal import Decimal
 from fractions import Fraction
 
+from django.utils.translation import gettext
+
 MAX_DECIMALS = 6
 MAX_DIGITS = 40  # digits of any number in a rule graph (numerator and denominator each)
 MAX_ROWS = 1000
@@ -22,19 +24,27 @@ def parse_decimal(text) -> Fraction:
     At most 6 decimals and ``MAX_DIGITS`` digits; anything else raises ``ValueError`` with a plain
     sentence. No float."""
     if isinstance(text, bool) or not isinstance(text, int | str):
-        raise ValueError("That is not a number.")
+        raise ValueError(gettext("That is not a number."))
     if isinstance(text, int):
         if abs(text) >= 10**MAX_DIGITS:
-            raise ValueError(f"A number has at most {MAX_DIGITS} digits.")
+            raise ValueError(
+                gettext("A number has at most %(count)s digits.") % {"count": MAX_DIGITS}
+            )
         return Fraction(text)
     shown = text.strip().replace(",", ".")
     match = _DECIMAL.fullmatch(shown)
     if not match:
-        raise ValueError(f"'{text}' is not a number.")
+        raise ValueError(gettext("'%(text)s' is not a number.") % {"text": text})
     if len(match.group(3) or match.group(4) or "") > MAX_DECIMALS:
-        raise ValueError(f"'{text}' has more than {MAX_DECIMALS} decimals.")
+        raise ValueError(
+            gettext("'%(text)s' has more than %(count)s decimals.")
+            % {"text": text, "count": MAX_DECIMALS}
+        )
     if sum(c.isdigit() for c in shown) > MAX_DIGITS:
-        raise ValueError(f"'{text[:12]}…' has more than {MAX_DIGITS} digits.")
+        raise ValueError(
+            gettext("'%(text)s' has more than %(count)s digits.")
+            % {"text": f"{text[:12]}…", "count": MAX_DIGITS}
+        )
     return Fraction(Decimal(shown))
 
 

@@ -11,8 +11,10 @@ person's own field, a custom one its :class:`~core.people.qualifications.PersonQ
 """
 
 from django.db.models import Prefetch, prefetch_related_objects
+from django.utils.translation import gettext as _
 
 from core.people.models import EnglishLevel
+from core.people.names import shown_role_label
 from core.people.qualifications import YES, Qualification, RoleRequirement
 
 
@@ -59,22 +61,51 @@ def shortfall(requirement: RoleRequirement, person, *, given_only=False) -> str 
     yes/no qualification stores only a yes, so its missing one never counts then."""
     q, role, minimum = requirement.qualification, requirement.role, requirement.minimum
     have = value_of(q, person)
+    names = {
+        "role": shown_role_label(role, person.tournament),
+        "qualification": q.name,
+        "minimum": minimum,
+        "value": have,
+    }
     if q.kind == Qualification.Kind.YES_NO:
         if have == YES or given_only:
             return None
-        return f"{role.label} asks for {q.name}; this person has not said they have it."
-    if q.kind == Qualification.Kind.NUMBER:
-        asked, held, wording = _number(minimum), _number(have), f"{minimum} or more"
+        return (
+            _("%(role)s asks for %(qualification)s; this person has not said they have it.") % names
+        )
+    number = q.kind == Qualification.Kind.NUMBER
+    if number:
+        asked, held = _number(minimum), _number(have)
     else:
-        asked, held, wording = _level(q, minimum), _level(q, have), f"{minimum} or better"
+        asked, held = _level(q, minimum), _level(q, have)
     if asked is None:  # a minimum no longer valid asks for nothing
         return None
     if held is None:
         if given_only:
             return None
-        return f"{role.label} asks for {q.name} {wording}; {q.name} is not given."
+        if number:
+            text = _(
+                "%(role)s asks for %(qualification)s %(minimum)s or more; "
+                "%(qualification)s is not given."
+            )
+        else:
+            text = _(
+                "%(role)s asks for %(qualification)s %(minimum)s or better; "
+                "%(qualification)s is not given."
+            )
+        return text % names
     if held < asked:
-        return f"{role.label} asks for {q.name} {wording}; this person has {have}."
+        if number:
+            text = _(
+                "%(role)s asks for %(qualification)s %(minimum)s or more; "
+                "this person has %(value)s."
+            )
+        else:
+            text = _(
+                "%(role)s asks for %(qualification)s %(minimum)s or better; "
+                "this person has %(value)s."
+            )
+        return text % names
     return None
 
 

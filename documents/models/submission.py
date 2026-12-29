@@ -187,7 +187,8 @@ def _delete_version_files(sender, instance, **kwargs):
     for entry in instance.files:
         if entry["name"] not in still_used:
             delete_storage_file_on_commit(
-                SubmissionFile(file=entry["name"]).file, "submission version file"
+                SubmissionFile(file=entry["name"]).file,
+                "submission version file",  # not translated
             )
 
 

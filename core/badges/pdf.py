@@ -14,6 +14,7 @@ from io import BytesIO
 from math import floor
 
 import pypdfium2 as pdfium
+from django.utils.translation import gettext as _
 from PIL import Image, UnidentifiedImageError
 from reportlab.lib.colors import HexColor
 from reportlab.lib.utils import ImageReader
@@ -79,7 +80,7 @@ class Sheet:
         """The grid's left edge and top edge, from the page's left and top."""
         if self.one_per_page:
             return 0, 0
-        cols, _ = self.grid
+        cols = self.grid[0]
         return (self.paper_width - cols * self.badge_width) / 2, self.margin
 
 
@@ -91,22 +92,22 @@ def artwork_png(data: bytes) -> bytes:
         try:
             with pdfium.PdfDocument(data) as doc:
                 if len(doc) != 1:
-                    raise ValueError("Choose a PDF with just one page.")
+                    raise ValueError(_("Choose a PDF with just one page."))
                 page = doc[0]
                 scale = ARTWORK_MAX_PX / max(page.get_size())
                 image = page.render(scale=scale, optimize_mode="print").to_pil()
         except pdfium.PdfiumError as exc:
-            raise ValueError("Choose a readable PDF without a password.") from exc
+            raise ValueError(_("Choose a readable PDF without a password.")) from exc
     else:
         try:
             image = Image.open(BytesIO(data))
             if image.format not in ("PNG", "JPEG"):
-                raise ValueError("Choose a PNG, JPEG or PDF file.")
+                raise ValueError(_("Choose a PNG, JPEG or PDF file."))
             if image.width * image.height > 40_000_000:
-                raise ValueError("Choose a smaller image, at most 40 megapixels.")
+                raise ValueError(_("Choose a smaller image, at most 40 megapixels."))
             image.load()
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-            raise ValueError("Choose a PNG, JPEG or PDF file.") from exc
+            raise ValueError(_("Choose a PNG, JPEG or PDF file.")) from exc
     image.thumbnail((ARTWORK_MAX_PX, ARTWORK_MAX_PX))
     if image.mode not in ("RGB", "RGBA"):
         image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
@@ -231,13 +232,13 @@ def render(badges, kinds: dict, sheet: Sheet, event: str) -> bytes:
     """The PDF of ``badges`` (``core.views.badges.Badge``), with ``kinds`` by key."""
     per_page = sheet.per_page
     if per_page < 1:
-        raise ValueError("The badge does not fit on the paper.")
+        raise ValueError(_("The badge does not fit on the paper."))
     out = BytesIO()
     pw, ph = sheet.page
     c = Canvas(out, pagesize=(pw * MM, ph * MM), pageCompression=1)
-    c.setTitle(f"Badges · {event}")
+    c.setTitle(f"Badges · {event}")  # not translated
     faces: dict[str, _Face] = {}
-    cols, _ = sheet.grid
+    cols = sheet.grid[0]
     left, top = sheet.origin
     w, h = sheet.badge_width * MM, sheet.badge_height * MM
     badges = list(badges)

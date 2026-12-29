@@ -29,8 +29,12 @@
     const note = document.createElement("div");
     note.className = "jump-miss";
     note.setAttribute("role", "alert");
-    const kind = form.dataset.jumpTarget || "match";
-    note.textContent = "No " + kind + " with code \u201c" + code + "\u201d in this tournament.";
+    const texts = {
+      match: gettext("No match with code “%(code)s” in this tournament."),
+      run: gettext("No run with code “%(code)s” in this tournament."),
+      "match or run": gettext("No match or run with code “%(code)s” in this tournament."), // not translated: the key
+    };
+    note.textContent = interpolate(texts[form.dataset.jumpTarget || "match"], { code: code }, true);
     const rect = form.getBoundingClientRect();
     const fixed = !!form.closest(".topbar");
     note.style.position = fixed ? "fixed" : "absolute";
@@ -45,7 +49,8 @@
     template.innerHTML = html;
     popupBody.replaceChildren(template.content);
     const row = popupBody.querySelector(".mre-row");
-    popupTitle.textContent = "Match " + ((row && row.dataset.code) || input.value.trim());
+    popupTitle.textContent = interpolate(
+      gettext("Match %(code)s"), { code: (row && row.dataset.code) || input.value.trim() }, true);
     opener = input;
     input.value = "";
     if (!dialog.open) dialog.showModal();
@@ -109,10 +114,10 @@
 
   const hint = document.querySelector("[data-kbar-hint]");
   if (hint) {
-    hint.textContent = isMac ? "⌘K" : "Ctrl K";
+    hint.textContent = isMac ? "⌘K" : gettext("Ctrl K");
     hint.hidden = false;
   }
-  input.setAttribute("aria-keyshortcuts", isMac ? "Meta+K" : "Control+K");
+  input.setAttribute("aria-keyshortcuts", isMac ? "Meta+K" : "Control+K"); // not translated
 
   function isTyping(target) {
     if (!target || !target.tagName) return false;

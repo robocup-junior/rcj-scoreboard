@@ -1,11 +1,14 @@
 from django import forms
 from django.conf import settings
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import gettext_noop, pgettext_lazy
 
 from core.calendar.hours import DEFAULT_DAY_END, DEFAULT_DAY_START
 from core.concurrency import ModelForm
 from core.forms import RegionPickerMixin, TimezoneField, suggested_region_timezones
 from core.i18n import choice
 from core.models import OrganizerRequest, Tournament
+from core.people.names import shown_role_name
 from core.people.role_tokens import role_names
 from core.people.service import permission_role
 from core.regions import timezone_aliases
@@ -19,11 +22,11 @@ _DAY_WINDOW_WIDGETS = {
     "day_ends_at": forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
 }
 _DAY_WINDOW_LABELS = {
-    "day_starts_at": "Hours: from",
-    "day_ends_at": "Hours: to",
+    "day_starts_at": _("Hours: from"),
+    "day_ends_at": _("Hours: to"),
 }
 _DAY_WINDOW_HELP = {
-    "day_starts_at": (
+    "day_starts_at": _(
         "The same hours every day; set both or neither. To block time on one day, add an "
         "Avoid item to the calendar."
     ),
@@ -37,15 +40,22 @@ _DATE_RANGE_END = forms.DateInput(attrs={"type": "date", "data-date-range": "end
 
 # The settings every tournament has, in the order they are shown (P-S3). Create and edit show
 # the same ones: edit leaves out "Start from" and the region, which only make sense at creation.
+# The English title is also the section's key: the page translates it where it shows it.
 _SETTINGS_SECTIONS = (
-    ("Basics", ("name", "slug", "region", "description", "main_language", "other_languages")),
     (
-        "Dates and hours",
+        gettext_noop("Basics"),
+        ("name", "slug", "region", "description", "main_language", "other_languages"),
+    ),
+    (
+        gettext_noop("Dates and hours"),
         ("start_date", "end_date", "day_starts_at", "day_ends_at", "timezone", "goes_live_on"),
     ),
-    ("Start from", ("start_from", "copy_from")),
-    ("Setup options", ("is_public", "default_roles", "default_roles_for_self_added")),
-    ("People", ("people_source", "slot_manager_season")),
+    (gettext_noop("Start from"), ("start_from", "copy_from")),
+    (
+        gettext_noop("Setup options"),
+        ("is_public", "default_roles", "default_roles_for_self_added"),
+    ),
+    (gettext_noop("People"), ("people_source", "slot_manager_season")),
 )
 _SETTINGS_FIELDS = [
     "name",
@@ -85,6 +95,11 @@ def _default_role_choices(names: dict[str, str]) -> list:
     ]
 
 
+def _new_tournament_roles() -> list:
+    """The same list for a new tournament, whose roles are named after their sets."""
+    return _default_role_choices({k: shown_role_name(r.display_label) for k, r in ROLES.items()})
+
+
 class TournamentSettingsForm(ModelForm):
     """The one set of tournament settings, shared by create and edit: the sections Basics (with
     the date-range calendar), Start from (create only) and Setup options, each with its default
@@ -101,31 +116,37 @@ class TournamentSettingsForm(ModelForm):
             "goes_live_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             **_DAY_WINDOW_WIDGETS,
             "description": forms.Textarea(attrs={"rows": 3}),
-            "people_source": PickList(single=True, label="People come from"),
+            "people_source": PickList(single=True, label=_("People come from")),
         }
         labels = {
             **_DAY_WINDOW_LABELS,
-            "goes_live_on": "Go-live date for five-minute backups",
-            "is_public": "Public tournament",
-            "default_roles_for_self_added": (
+            "name": _("Name"),
+            "slug": _("Slug"),
+            "start_date": _("Start date"),
+            "end_date": _("End date"),
+            "description": _("Description"),
+            "people_source": _("People come from"),
+            "goes_live_on": _("Go-live date for five-minute backups"),
+            "is_public": _("Public tournament"),
+            "default_roles_for_self_added": _(
                 "Also for people who signed up or were invited by a volunteer"
             ),
         }
         help_texts = {
             **_DAY_WINDOW_HELP,
-            "goes_live_on": (
+            "goes_live_on": _(
                 "Optional. Choose a tournament day to request database backups every five minutes "
                 "from the day before it through the day after the tournament. "
                 "The server operator must enable the backup schedule."
             ),
-            "slug": (
+            "slug": _(
                 "Part of the tournament's web address. Changing it breaks links you already shared."
             ),
-            "default_roles_for_self_added": (
+            "default_roles_for_self_added": _(
                 "Open sign-up and invites from other volunteers. "
                 "People you add yourself always get the default roles."
             ),
-            "is_public": (
+            "is_public": _(
                 "Public: anyone can see the schedule, standings and results without signing in. "
                 "Private: only the people linked to the tournament."
             ),
@@ -133,21 +154,25 @@ class TournamentSettingsForm(ModelForm):
 
     timezone = TimezoneField()
     main_language = forms.ChoiceField(
-        label="Main language",
+        label=_("Main language"),
         required=False,
         choices=choice.options,
-        widget=PickList(single=True, label="Main language"),
-        help_text=(
+        widget=PickList(single=True, label=_("Main language")),
+        help_text=_(
             "The language you write role names, descriptions and the other texts for volunteers "
             "in. Changing it changes no text: what is written now counts as the new language."
         ),
     )
     other_languages = forms.MultipleChoiceField(
-        label="Other languages",
+        label=_("Other languages"),
         required=False,
         choices=choice.options,
-        widget=PickList(noun="languages selected", empty="No other language", codes=False),
-        help_text=(
+        widget=PickList(
+            noun=pgettext_lazy("after a number", "languages selected"),
+            empty=_("No other language"),
+            codes=False,
+        ),
+        help_text=_(
             "Each of those texts can be translated into these. Texts in a language you remove "
             "are kept, and come back when you add it again."
         ),
@@ -155,25 +180,26 @@ class TournamentSettingsForm(ModelForm):
     # Only read when people come from the slot manager (``clean``); the settings page shows it
     # only then (static/js/reveal_when.js).
     slot_manager_season = forms.IntegerField(
-        label="Slot manager season",
+        label=_("Slot manager season"),
         required=False,
         min_value=2000,
         max_value=2100,
-        help_text="The season year in the slot manager, e.g. 2027. Optional.",
+        help_text=_("The season year in the slot manager, e.g. 2027. Optional."),
         widget=forms.NumberInput(attrs={"min": 2000, "max": 2100, "inputmode": "numeric"}),
     )
     default_roles = forms.MultipleChoiceField(
-        label="Default roles for people added to this tournament",
+        label=_("Default roles for people added to this tournament"),
         required=False,
         # Every role offered starts ticked; ``data-opt-default`` lets js/setup_options.js mark
         # each role "default" or "changed".
         widget=PickList(
-            noun="roles selected", empty="No roles", option_attrs={"data-opt-default": "1"}
+            noun=pgettext_lazy("after a number", "roles selected"),
+            empty=_("No roles"),
+            option_attrs={"data-opt-default": "1"},
         ),
-        # A new tournament's roles are named after their sets; an existing one's by their stored
-        # names (__init__).
-        choices=_default_role_choices({k: r.display_label for k, r in ROLES.items()}),
-        help_text=(
+        # An existing tournament's roles go by their stored names (__init__).
+        choices=_new_tournament_roles,
+        help_text=_(
             "Applies to every person added to this tournament. They come pre-ticked; whoever "
             "adds a person can untick any, and can only give roles they may grant. Organizer, "
             "the committee roles and Referee are never a default: they are given by hand."
@@ -216,7 +242,7 @@ class TournamentSettingsForm(ModelForm):
         live = cleaned.get("goes_live_on")
         start, end = cleaned.get("start_date"), cleaned.get("end_date")
         if live and start and end and not start <= live <= end:
-            self.add_error("goes_live_on", "Choose a date during the tournament.")
+            self.add_error("goes_live_on", _("Choose a date during the tournament."))
         if "slot_manager_season" in self.fields and (
             cleaned.get("people_source") != Tournament.PeopleSource.SLOT_MANAGER
         ):
@@ -264,7 +290,8 @@ class TournamentSettingsForm(ModelForm):
 
     @property
     def sections(self):
-        """``[(title, [bound fields])]`` of the settings this form has, in display order."""
+        """``[(title, [bound fields])]`` of the settings this form has, in display order; the
+        title is in English (``_SETTINGS_SECTIONS``)."""
         out = []
         for title, names in _SETTINGS_SECTIONS:
             fields = [self[name] for name in names if name in self.fields]
@@ -278,44 +305,46 @@ class TournamentCreateForm(RegionPickerMixin, TournamentSettingsForm):
 
     class Meta(TournamentSettingsForm.Meta):
         fields = ["region", *_SETTINGS_FIELDS]
+        labels = {**TournamentSettingsForm.Meta.labels, "region": _("Region")}
         widgets = {
             **TournamentSettingsForm.Meta.widgets,
-            "region": PickList(single=True, label="Region"),
+            "region": PickList(single=True, label=_("Region")),
         }
 
     start_from = forms.ChoiceField(
-        label="Start from",
+        label=_("Start from"),
         required=False,
-        help_text=(
+        help_text=_(
             "A template fills in the hours, the slot length and the other defaults you "
             "would otherwise set by hand; you can change everything afterwards."
         ),
-        widget=PickList(single=True, label="Start from"),
+        widget=PickList(single=True, label=_("Start from")),
     )
 
     copy_from = forms.ChoiceField(
-        label="Copy the setup of",
+        label=_("Copy the setup of"),
         required=False,
-        help_text=(
+        help_text=_(
             "Leagues, fields, Avoid calendar items, stage plans and checklists of an earlier tournament "
             "you run, shifted onto the new dates. Teams, referees, people and results are never "
             "copied. This replaces the template above."
         ),
-        widget=PickList(single=True, label="Copy the setup of"),
+        widget=PickList(single=True, label=_("Copy the setup of")),
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         sources = tournaments_editable_by(self._user).order_by("-start_date", "name")
         self.fields["copy_from"].choices = [
-            ("", "No, start fresh"),
+            ("", _("No, start fresh")),
             *[(t.slug, f"{t.name} ({t.start_date:%Y-%m-%d})") for t in sources],
         ]
         if choice.options():
-            self.fields["copy_from"].help_text += " The languages come from that tournament too."
+            languages = _("The languages come from that tournament too.")
+            self.fields["copy_from"].help_text = f"{self.fields['copy_from'].help_text} {languages}"
         templates = setup_templates.available()
         self.fields["start_from"].choices = [
-            ("", "Nothing (an empty tournament)"),
+            ("", _("Nothing (an empty tournament)")),
             *[(t.key, t.label) for t in templates],
         ]
         if not self.is_bound:
@@ -355,10 +384,18 @@ class OrganizerRequestForm(ModelForm):
             "description",
             "message",
         ]
-        labels = {"name": "Tournament name", "message": "Message to the region admins"}
-        help_texts = {"slug": "Short web address for the tournament, e.g. german-open-2026."}
+        labels = {
+            "region": _("Region"),
+            "name": _("Tournament name"),
+            "slug": _("Slug"),
+            "start_date": _("Start date"),
+            "end_date": _("End date"),
+            "description": _("Description"),
+            "message": _("Message to the region admins"),
+        }
+        help_texts = {"slug": _("Short web address for the tournament, e.g. german-open-2026.")}
         widgets = {
-            "region": PickList(single=True, label="Region"),
+            "region": PickList(single=True, label=_("Region")),
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
             "description": forms.Textarea(attrs={"rows": 3}),
@@ -381,7 +418,7 @@ class OrganizerRequestForm(ModelForm):
         # Re-checked on approval; this catches the common clash early.
         slug = self.cleaned_data["slug"]
         if Tournament.objects.filter(slug=slug).exists():
-            raise forms.ValidationError("A tournament with this slug already exists.")
+            raise forms.ValidationError(_("A tournament with this slug already exists."))
         return slug
 
 

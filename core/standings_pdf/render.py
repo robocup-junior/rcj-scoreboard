@@ -5,6 +5,7 @@ from io import BytesIO
 from math import ceil
 
 import pypdfium2 as pdfium
+from django.utils.translation import gettext as _
 from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
@@ -30,15 +31,15 @@ def template_png(pdf: bytes) -> bytes:
     try:
         with pdfium.PdfDocument(pdf) as doc:
             if len(doc) != 1:
-                raise ValueError("Choose a PDF with just one page.")
+                raise ValueError(_("Choose a PDF with just one page."))
             page = doc[0]
             short, long = sorted(page.get_size())
             if short > 1224 or long > 1728 or page.get_width() < 200 or page.get_height() < 140:
-                raise ValueError("Choose a page large enough for a table and no larger than A2.")
+                raise ValueError(_("Choose a page large enough for a table and no larger than A2."))
             bitmap = page.render(scale=_SCALE, optimize_mode="print")
             bitmap.to_pil().save(out, format="PNG")
     except pdfium.PdfiumError as exc:
-        raise ValueError("Choose a readable PDF without a password.") from exc
+        raise ValueError(_("Choose a readable PDF without a password.")) from exc
     return out.getvalue()
 
 
@@ -52,9 +53,9 @@ def validate_box(background, box):
     width, height = _page_size(background)
     x, y, w, h = box
     if not (0 <= x < x + w <= 1.000001 and 0 <= y < y + h <= 1.000001):
-        raise ValueError("Draw the whole box inside the page.")
+        raise ValueError(_("Draw the whole box inside the page."))
     if w * width < 200 or h * height < 140:
-        raise ValueError("Draw a larger box, at least 71 mm wide and 50 mm high.")
+        raise ValueError(_("Draw a larger box, at least 71 mm wide and 50 mm high."))
     return width, height
 
 
@@ -85,7 +86,7 @@ class PageLayout:
 def _columns(table, width):
     """Repeat the rank and team alongside each band of a wide table, e.g. many rounds."""
     n = len(table.headers)
-    team = table.headers.index("Team")
+    team = table.headers.index("Team")  # not translated
     fixed = list(range(team + 1))
     natural = []
     for i, header in enumerate(table.headers):
@@ -140,7 +141,7 @@ def _stack(page, lines, x, top, font, size):
 
 def _heading(page, tournament, title, left, top, width):
     page.setFillGray(0.3)
-    number = f"Page {page.getPageNumber()}"
+    number = f"Page {page.getPageNumber()}"  # not translated
     draw(page, number, left + width - 5 - measure(number, REGULAR, 9), top - 4 - 9, REGULAR, 9)
     top = _stack(page, wrap(tournament, width - 65, REGULAR, 9), left + 5, top - 4, REGULAR, 9)
     page.setFillGray(0.06)
@@ -154,7 +155,7 @@ def _heading(page, tournament, title, left, top, width):
 def _draw_row(page, cells, columns, left, top, height, *, header=False):
     font, size = (BOLD, 9) if header else (REGULAR, 10)
     x = left
-    for lines, (_, width) in zip(cells, columns, strict=True):
+    for lines, (_column, width) in zip(cells, columns, strict=True):
         y = top - (height - len(lines) * (size + 3)) / 2 + 1
         _stack(page, lines, x + 5, y, font, size)
         x += width
@@ -163,12 +164,12 @@ def _draw_row(page, cells, columns, left, top, height, *, header=False):
 def render_pdf(tournament: str, tables: list[Table], *, background=None, box=None) -> bytes:
     """Start each table on a fresh page. Never split one team between pages."""
     if not any(table.rows for table in tables):
-        raise ValueError("There are no standings to print.")
+        raise ValueError(_("There are no standings to print."))
     layout = PageLayout(background, box, plain_size=A4, margin=36)
     left, bottom, width, height = layout.box
     output = BytesIO()
     page = Canvas(output, pagesize=layout.size)
-    page.setTitle(f"{tournament} - Standings")
+    page.setTitle(f"{tournament} - Standings")  # not translated
 
     for table in tables:
         for columns in _columns(table, width):
@@ -195,7 +196,7 @@ def render_pdf(tournament: str, tables: list[Table], *, background=None, box=Non
                     row += 1
                 if row == first:
                     raise ValueError(
-                        "This table needs more room. Draw a larger box or use plain paper."
+                        _("This table needs more room. Draw a larger box or use plain paper.")
                     )
                 page.showPage()
     page.save()

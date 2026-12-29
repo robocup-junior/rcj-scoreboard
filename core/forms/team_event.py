@@ -6,6 +6,8 @@ import zoneinfo
 
 from django import forms
 from django.urls import reverse
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core import audience_readers
 from core.concurrency import Stale, TokenFormMixin
@@ -17,7 +19,7 @@ from core.numbering import natural_name_key
 from core.people import audience as people_audience
 from core.people import seats as people
 from core.team_events.categories import categories_of, default_scheduling
-from core.team_events.models import AVOID, VENUE_KINDS, TeamEvent
+from core.team_events.models import AVOID, SCHEDULING_CHOICES, VENUE_KINDS, TeamEvent
 from core.web.widgets import PickList, team_league_group
 
 
@@ -44,7 +46,9 @@ class _EventFormBase(forms.Form):
         for name in ("starts_at", "ends_at", "start", "custom_start"):
             if name in self.fields:
                 self.fields[name].tournament_timezone = self.tz
-                self.fields[name].help_text = f"Local time in {tournament.timezone}."
+                self.fields[name].help_text = gettext("Local time in %(timezone)s.") % {
+                    "timezone": tournament.timezone
+                }
         table_field = self.fields["tables"] if "tables" in self.fields else self.fields["field"]
         table_field.queryset = Field.objects.filter(tournament=tournament)
         if "tables" in self.fields:
@@ -52,14 +56,14 @@ class _EventFormBase(forms.Form):
             table_field.label_from_instance = lambda f: f.name
         else:
             table_field.choices = [
-                ("", "No location"),
+                ("", gettext("No location")),
                 *((f.pk, f.name) for f in sorted(tournament.fields.all(), key=natural_name_key)),
             ]
         if "audience" in self.fields:
             self.fields["audience"].bind(
                 tournament, reverse("tournament:audience_preview", kwargs={"slug": tournament.slug})
             )
-            self.fields["audience"].widget.live_label = "This will tell:"
+            self.fields["audience"].widget.live_label = gettext("This will tell:")
 
 
 def _accept_legacy_kind(form):
@@ -98,8 +102,10 @@ def _check_scope_for(form, cleaned):
     if named is None or not (named or any(sec.get("teams") for sec in a.get("sections", ()))):
         form.add_error(
             "audience",
-            "Choose Soccer, Rescue or OnStage, a league or teams: only organizers can add a calendar item for the "
-            "whole tournament.",
+            gettext(
+                "Choose Soccer, Rescue or OnStage, a league or teams: only organizers can add a "
+                "calendar item for the whole tournament."
+            ),
         )
 
 
@@ -107,7 +113,7 @@ def _category_choices(tournament, *, venue=True, keep=None):
     """The tournament's event categories (P-C2); ``keep`` stays offered when an edited event
     carries a key that is no longer a category."""
     rows = categories_of(tournament, for_events=True)
-    choices = [(c.key, c.label) for c in rows if venue or c.key not in VENUE_KINDS]
+    choices = [(c.key, c.shown) for c in rows if venue or c.key not in VENUE_KINDS]
     if keep and keep not in {k for k, _ in choices}:
         choices.append((keep, keep.replace("_", " ").capitalize()))
     return choices
@@ -179,16 +185,17 @@ class _PeopleRows:
         for role, key in self._posted_people():
             if not key:
                 continue
-            name = everyone[key].name if key in everyone else "That person"
+            name = everyone[key].name if key in everyone else gettext("That person")
             if role not in self.people_offers:
-                self.add_error(None, f"Choose the role of {name}.")
+                self.add_error(None, gettext("Choose the role of %(name)s.") % {"name": name})
                 continue
             offered = {p.key: p for p in self.people_offers[role]}
             if key not in offered:
-                self.add_error(None, f"{name} does not hold the role {labels[role]}.")
+                text = gettext("%(name)s does not hold the role %(role)s.")
+                self.add_error(None, text % {"name": name, "role": labels[role]})
                 continue
             if key in seen:
-                self.add_error(None, f"{name} is picked twice.")
+                self.add_error(None, gettext("%(name)s is picked twice.") % {"name": name})
                 continue
             seen.add(key)
             picked.append((role, offered[key]))
@@ -259,66 +266,69 @@ class _EventFields(_PeopleRows, _EventFormBase):
     """The fields of one event, shared by the Add events screen and the edit screen (the same
     screen with one item)."""
 
-    name = forms.CharField(max_length=120)
+    name = forms.CharField(label=_("Name"), max_length=120)
     # MV-1 / MV-2: an event may have several Event categories. The first one in the list decides
     # colour and defaults (``kind``); ``categories`` holds all of them.
     categories = forms.MultipleChoiceField(
-        label="Calendar item category",
+        label=_("Calendar item category"),
         choices=(),
-        widget=PickList(noun="categories selected", rows=8),
-        error_messages={"required": "Tick at least one calendar item category."},
-        help_text="Tick every category that fits. The first one in the list gives the color and "
-        "the defaults.",
+        widget=PickList(noun=pgettext_lazy("after a number", "categories selected"), rows=8),
+        error_messages={"required": _("Tick at least one calendar item category.")},
+        help_text=_(
+            "Tick every category that fits. The first one in the list gives the color and "
+            "the defaults."
+        ),
     )
     scheduling = forms.ChoiceField(
-        label="Scheduling",
-        choices=[
-            ("info", "Info only"),
-            ("", "Normal"),
-            ("try", "Try to avoid"),
-            ("avoid", "Avoid"),
-        ],
+        label=_("Scheduling"),
+        choices=SCHEDULING_CHOICES,
         required=False,
-        widget=PickList(single=True, label="Scheduling"),
-        help_text="Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
-        "only with a warning. Avoid: nothing is scheduled here.",
+        widget=PickList(single=True, label=_("Scheduling")),
+        help_text=_(
+            "Info only: nobody is busy, nothing warns. Try to avoid: matches are scheduled here "
+            "only with a warning. Avoid: nothing is scheduled here."
+        ),
     )
     tables = forms.ModelMultipleChoiceField(
         queryset=Field.objects.none(),
         required=False,
-        label="Location",
+        label=_("Location"),
         widget=PickList(
-            noun="locations selected",
-            noun_one="location selected",
+            noun=pgettext_lazy("after a number", "locations selected"),
+            noun_one=pgettext_lazy("after a number", "location selected"),
             group_by=locations.item_heading,
             first_group=locations.SHARED_HEADING,
-            search_label="Find a location",
+            search_label=_("Find a location"),
             always_search=True,
         ),
-        help_text="Locations the calendar item holds: each is busy for its time. Calendar items "
-        "rarely use more than one location.",
+        help_text=_(
+            "Locations the calendar item holds: each is busy for its time. Calendar items "
+            "rarely use more than one location."
+        ),
     )
     audience = AudienceField()
     grid_after = forms.ChoiceField(
         choices=TeamEvent.GridAfter.choices,
         required=False,
         initial=TeamEvent.GridAfter.RESTART,
-        label="After an Avoid",
-        widget=PickList(single=True, label="After an Avoid"),
-        help_text="Avoid only: where the slot grid continues once it ends.",
+        label=_("After an Avoid"),
+        widget=PickList(single=True, label=_("After an Avoid")),
+        help_text=_("Avoid only: where the slot grid continues once it ends."),
     )
-    custom_start = TournamentDateTimeField(required=False, label="Grid restarts at")
+    custom_start = TournamentDateTimeField(required=False, label=_("Grid restarts at"))
     staff = forms.CharField(
         max_length=200,
         required=False,
-        label="Staff note",
-        help_text="An extra label for staff only. Never shown to teams or the public.",
+        label=_("Staff note"),
+        help_text=_("An extra label for staff only. Never shown to teams or the public."),
     )
     public = forms.BooleanField(
         required=False,
-        label="Also show on the public calendar",
-        help_text="And on the tournament page. The calendar item category gives the default; "
-        "who it is told is set by publishing.",
+        label=_("Also show on the public calendar"),
+        help_text=_(
+            "And on the tournament page. The calendar item category gives the default; "
+            "who it is told is set by publishing."
+        ),
     )
 
 
@@ -343,7 +353,6 @@ class EditEventForm(TokenFormMixin, _EventFields):
         self.event = event
         self._setup_common(tournament, leagues)
         self.fields["custom_start"].tournament_timezone = self.tz
-        self.fields["custom_start"].help_text = f"Local time in {tournament.timezone}."
         self.fields["categories"].choices = _category_choices(
             tournament, keep=event.kind if event else None
         )
@@ -376,7 +385,7 @@ class EditEventForm(TokenFormMixin, _EventFields):
             self.add_error(None, str(exc))
         if len(items) != 1 and not self.errors:
             self.add_error(
-                None, "The calendar item is not scheduled: drag it on the calendar first."
+                None, _("The calendar item is not scheduled: drag it on the calendar first.")
             )
         self.item = items[0] if len(items) == 1 else None
         ends = self.item["end"] if self.item else None
@@ -391,13 +400,13 @@ class EditEventForm(TokenFormMixin, _EventFields):
         if scheduling != AVOID:
             cleaned["grid_after"] = ""
         elif not cleaned.get("grid_after"):
-            self.add_error("grid_after", "Choose where the grid continues after this block.")
+            self.add_error("grid_after", _("Choose where the grid continues after this block."))
         if cleaned.get("grid_after") != TeamEvent.GridAfter.CUSTOM:
             cleaned["custom_start"] = None
         elif not cleaned.get("custom_start"):
-            self.add_error("custom_start", "Enter the time the grid restarts.")
+            self.add_error("custom_start", _("Enter the time the grid restarts."))
         elif ends and cleaned["custom_start"] < ends:
-            self.add_error("custom_start", "The grid cannot restart before the block ends.")
+            self.add_error("custom_start", _("The grid cannot restart before the block ends."))
         return cleaned
 
     def _read_reminders(self):
@@ -427,38 +436,40 @@ class AddEventsForm(_EventFields):
     and they are dragged in the small calendar (``items_json`` carries them back)."""
 
     WHEN = [
-        ("once", "Once"),
-        ("multiple", "Multiple times"),
-        ("per_team", "One slot per team"),
+        ("once", _("Once")),
+        ("multiple", _("Multiple times")),
+        ("per_team", _("One slot per team")),
     ]
 
     custom_start = None
     grid_after = forms.ChoiceField(
         choices=[
-            ("restart", "Restart the grid at the end of the Avoid calendar item"),
-            ("keep", "Keep the day's rhythm"),
+            ("restart", _("Restart the grid at the end of the Avoid calendar item")),
+            ("keep", _("Keep the day's rhythm")),
         ],
         required=False,
         initial="restart",
-        label="After an Avoid",
-        widget=PickList(single=True, label="After an Avoid"),
-        help_text="Avoid only: where the slot grid continues once it ends.",
+        label=_("After an Avoid"),
+        widget=PickList(single=True, label=_("After an Avoid")),
+        help_text=_("Avoid only: where the slot grid continues once it ends."),
     )
-    when = forms.ChoiceField(label="When", choices=WHEN, initial="once", widget=forms.RadioSelect)
+    when = forms.ChoiceField(
+        label=_("When"), choices=WHEN, initial="once", widget=forms.RadioSelect
+    )
     length = forms.IntegerField(
-        label="Length", min_value=1, max_value=480, initial=60, help_text="Minutes."
+        label=_("Length"), min_value=1, max_value=480, initial=60, help_text=_("Minutes.")
     )
     instances = forms.IntegerField(
-        label="Instances", min_value=1, max_value=60, initial=2, required=False
+        label=_("Instances"), min_value=1, max_value=60, initial=2, required=False
     )
     slot_teams = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        label="Teams",
+        label=_("Teams"),
         widget=PickList(
-            group_by=team_league_group, noun="teams picked", noun_one="team picked", rows=9
+            group_by=team_league_group, noun=_("teams picked"), noun_one=_("team picked"), rows=9
         ),
-        help_text="Each team you pick gets its own slot.",
+        help_text=_("Each team you pick gets its own slot."),
     )
     items_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
@@ -490,9 +501,9 @@ class AddEventsForm(_EventFields):
         _check_scope_for(self, cleaned)
         self._clean_people()
         if cleaned.get("when") == "multiple" and not cleaned.get("instances"):
-            self.add_error("instances", "How many instances?")
+            self.add_error("instances", _("How many instances?"))
         if cleaned.get("when") == "per_team" and not cleaned.get("slot_teams"):
-            self.add_error("slot_teams", "Pick the teams that each get a slot.")
+            self.add_error("slot_teams", _("Pick the teams that each get a slot."))
         raw = cleaned.get("items_json") or ""
         try:
             parsed = json.loads(raw) if raw else []
@@ -507,7 +518,10 @@ class AddEventsForm(_EventFields):
         if not self.items and not self.errors:
             self.add_error(
                 None,
-                "Nothing is scheduled yet: use Schedule the calendar items, then adjust them on the calendar.",
+                _(
+                    "Nothing is scheduled yet: use Schedule the calendar items, then adjust them "
+                    "on the calendar."
+                ),
             )
         picked = cleaned.get("slot_teams")
         if cleaned.get("when") == "per_team" and picked and self.items:
@@ -516,7 +530,9 @@ class AddEventsForm(_EventFields):
             if slotted != sorted(t.pk for t in picked):
                 self.add_error(
                     "slot_teams",
-                    "The slots do not match the teams picked: schedule the calendar items again.",
+                    _(
+                        "The slots do not match the teams picked: schedule the calendar items again."
+                    ),
                 )
         return cleaned
 

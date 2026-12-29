@@ -22,6 +22,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import override, pgettext_lazy
 
 from core.storage import delete_storage_file_on_commit
 
@@ -36,14 +38,14 @@ class AccommodationBlock(models.Model):
         "core.Tournament", on_delete=models.CASCADE, related_name="accommodation_blocks"
     )
     name = models.CharField(max_length=60)
-    beds = models.PositiveIntegerField("Beds per night", null=True, blank=True)
+    beds = models.PositiveIntegerField(_("Beds per night"), null=True, blank=True)
     #: The nights whose beds differ from ``beds``: the ISO date a night starts on → its beds.
     night_beds = models.JSONField(default=dict, blank=True)
     parent = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="children"
     )
     #: Where volunteers sleep whose roles name no block. Exactly one block has it.
-    is_default = models.BooleanField("Default", default=False)
+    is_default = models.BooleanField(_("Default"), default=False)
     #: The texts in the tournament's other languages (core.i18n.content).
     translations = models.JSONField(default=dict, db_default={}, blank=True)
 
@@ -53,7 +55,7 @@ class AccommodationBlock(models.Model):
             models.UniqueConstraint(
                 fields=["tournament", "name"],
                 name="core_accommodationblock_name_uniq",
-                violation_error_message="There is already a block with that name.",
+                violation_error_message=_("There is already a block with that name."),
             ),
         ]
 
@@ -76,12 +78,12 @@ class AccommodationRequest(models.Model):
     side confirms it or the tournament's hold hours pass (``core.people.accommodation_change``)."""
 
     class State(models.TextChoices):
-        ASKED = "asked", "Asked"
-        CONFIRMED_INTERNATIONAL = "international", "Confirmed by the international side"
-        CONFIRMED_LOCAL = "loc", "Confirmed by the LOC"
-        CONFIRMED = "confirmed", "Confirmed"
-        REWORK = "rework", "Sent back"
-        DECLINED = "declined", "Declined"
+        ASKED = "asked", pgettext_lazy("bed request", "Asked")
+        CONFIRMED_INTERNATIONAL = "international", _("Confirmed by the international side")
+        CONFIRMED_LOCAL = "loc", _("Confirmed by the LOC")
+        CONFIRMED = "confirmed", pgettext_lazy("bed request", "Confirmed")
+        REWORK = "rework", pgettext_lazy("bed request", "Sent back")
+        DECLINED = "declined", pgettext_lazy("bed request", "Declined")
 
     person = models.OneToOneField(
         "core.Person", on_delete=models.CASCADE, related_name="accommodation"
@@ -98,7 +100,7 @@ class AccommodationRequest(models.Model):
         max_length=200,
         blank=True,
         default="",
-        help_text="For example the password of the link.",
+        help_text=_("For example the password of the link."),
     )
     state = models.CharField(max_length=13, choices=State.choices, default=State.ASKED)
     #: What the confirmer told the volunteer with the last decision.
@@ -120,7 +122,7 @@ class AccommodationRequest(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        help_text="Who confirmed for the LOC, declined or sent the request back.",
+        help_text="Who confirmed for the LOC, declined or sent the request back.",  # not translated
     )
     decided_at = models.DateTimeField(null=True, blank=True)
     change_nights = models.JSONField(default=list, blank=True)
@@ -144,7 +146,8 @@ class AccommodationRequest(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:
-        return f"{self.person}: accommodation {self.get_state_display().lower()}"
+        with override("en"):  # the activity log stores it
+            return f"{self.person}: accommodation {self.get_state_display().lower()}"
 
 
 def proof_file_path(instance, filename):
@@ -170,11 +173,11 @@ class ProofFile(models.Model):
 
     def __str__(self) -> str:
         # The audit entry's name: never the file's, which may name the volunteer or the ticket.
-        return "Proof of travel"
+        return "Proof of travel"  # not translated
 
 
 @receiver(post_delete, sender=ProofFile)
 def _delete_proof_file(sender, instance, **kwargs):
     """Remove the stored file with its row: on withdrawal, a retracted application, the
     archive, or the volunteer deleting it."""
-    delete_storage_file_on_commit(instance.file, "proof of travel")
+    delete_storage_file_on_commit(instance.file, "proof of travel")  # not translated

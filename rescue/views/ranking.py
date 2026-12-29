@@ -2,7 +2,7 @@
 
 from django.shortcuts import render
 from django.template.defaultfilters import floatformat
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin
@@ -124,8 +124,14 @@ def _internal_overall(league):
     )
 
 
-def pdf_tables(league, stage, caps, *, overall):
-    """Staff-only rankings are separate exports from All standings."""
+def pdf_tables(league, stage, caps, *, overall) -> list[Table]:
+    """Staff-only rankings are separate exports from All standings. A printed PDF is in English,
+    whatever language the page is in."""
+    with translation.override("en"):
+        return list(_pdf_tables(league, stage, overall=overall))
+
+
+def _pdf_tables(league, stage, *, overall):
     if overall:
         yield _internal_overall(league)
     elif stage is None:

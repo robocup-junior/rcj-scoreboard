@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.db import models
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from core.mixins import CapabilityRequiredMixin
@@ -33,7 +34,7 @@ class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
         submission = Submission.objects.filter(document=self.config, team=team).first()
         newest = submission.submitted_version() if submission else None
         if newest is None:
-            raise Http404("This team has not submitted this document.")
+            raise Http404(_("This team has not submitted this document."))
         blocks = list(
             ReviewBlock.objects.filter(document=self.config).prefetch_related("questions")
         )
@@ -89,17 +90,19 @@ class ReviewOverviewView(CapabilityRequiredMixin, _LeagueDocumentMixin, View):
             review = reviews.get(user.pk)
             reason, unassigned = "", False
             if review and review.conflict_declared_at:
-                reason = "Declared a conflict" + (
-                    f": {review.conflict_reason}" if review.conflict_reason else ""
+                reason = (
+                    _("Declared a conflict: %(reason)s") % {"reason": review.conflict_reason}
+                    if review.conflict_reason
+                    else _("Declared a conflict")
                 )
             elif review and (
                 review.unassigned_at or user.pk not in assigned or user.pk not in holders
             ):
                 unassigned = True
                 reason = (
-                    "No longer assigned to this team"
+                    _("No longer assigned to this team")
                     if user.pk in holders
-                    else "No longer a reviewer"
+                    else _("No longer a reviewer")
                 )
             scores = (review.scores if review else None) or {}
             answered = sum(1 for q in all_questions if is_scored(scores.get(q)))

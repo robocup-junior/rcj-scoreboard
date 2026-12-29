@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+
 
 @dataclass(frozen=True)
 class PastEventCounts:
@@ -24,10 +26,12 @@ class PastEventCounts:
 
     @property
     def hover(self) -> str:
-        def part(label, n):
-            return f"{label}: {'unknown' if n is None else n}"
+        def shown(n):
+            return _("unknown") if n is None else n
 
-        return f"{part('Worked in our system (played matches)', self.system)} · {part('Volunteer ticked', self.volunteer)}"
+        worked = _("Worked in our system (played matches): %(n)s") % {"n": shown(self.system)}
+        ticked = _("Volunteer ticked: %(n)s") % {"n": shown(self.volunteer)}
+        return f"{worked} · {ticked}"
 
 
 def counts_for(referee) -> PastEventCounts:

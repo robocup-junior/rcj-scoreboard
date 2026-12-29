@@ -1,28 +1,32 @@
 {% extends "soccer/advance/_base.html" %}
-{% block advance_crumb %}Advance · report{% endblock %}
+{% load i18n %}
+{% block advance_crumb %}{% translate "Advance · report" %}{% endblock %}
 
 {% block tournament_content %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Advance report · {{ stage.name }}</div>
+      <div class="panel-title">{% translate "Advance report" %} · {{ stage.name }}</div>
     </div>
 
     {% if not report %}
       <div class="panel-empty">
-        No report yet. <a href="{% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open the advance preview</a> to start the flow.
+        {% url 'soccer:advance_preview' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as preview_url %}
+        {% blocktranslate trimmed %}
+        No report yet. <a href="{{ preview_url }}">Open the advance preview</a> to start the flow.
+        {% endblocktranslate %}
       </div>
     {% else %}
       {% if report.failed_step %}
         <div class="alert alert-error" role="alert">
-          Advance stopped at the <strong>{{ report.failed_step }}</strong> step.
+          {% if report.failed_step == "seed" %}{% blocktranslate %}Advance stopped at the <strong>seed</strong> step.{% endblocktranslate %}{% else %}{% blocktranslate %}Advance stopped at the <strong>generate</strong> step.{% endblocktranslate %}{% endif %}
           <div class="mono">{{ report.failure_message }}</div>
         </div>
       {% endif %}
 
-      <div class="panel-subhead">Step 1 · Seed entries</div>
-      <div>{{ report.seeded_count }} entr{{ report.seeded_count|pluralize:"y,ies" }} seeded.
+      <div class="panel-subhead">{% translate "Step 1 · Seed entries" %}</div>
+      <div>{% blocktranslate count n=report.seeded_count %}{{ n }} entry seeded.{% plural %}{{ n }} entries seeded.{% endblocktranslate %}
         {% if report.tied_at_cut_names %}
-          Tied at cut: {{ report.tied_at_cut_names|join:", " }}.
+          {% blocktranslate with teams=report.tied_at_cut_names|join:", " %}Tied at cut: {{ teams }}.{% endblocktranslate %}
         {% endif %}
       </div>
       {% if report.seeded %}
@@ -33,14 +37,14 @@
         </ol>
       {% endif %}
 
-      <div class="panel-subhead">Step 2 · Generate fixtures</div>
-      <div>{{ report.generated_count }} match{{ report.generated_count|pluralize:"es" }} generated.</div>
+      <div class="panel-subhead">{% translate "Step 2 · Generate fixtures" %}</div>
+      <div>{% blocktranslate count n=report.generated_count %}{{ n }} match generated.{% plural %}{{ n }} matches generated.{% endblocktranslate %}</div>
       {% if report.matches %}
         <ul class="progress-list" id="advance-matches">
           {% for m in report.matches %}
             <li class="progress-row">
               <span class="mono">{{ m.code }}</span>
-              {{ m.home }} vs {{ m.away }}
+              {% blocktranslate with home=m.home away=m.away %}{{ home }} vs {{ away }}{% endblocktranslate %}
             </li>
           {% endfor %}
         </ul>
@@ -49,10 +53,10 @@
       <div class="inline-actions" style="margin-top:14px">
         {% if not report.failed_step and report.generated_count and "schedule.edit" in caps %}
           <a class="btn btn-primary"
-             href="{% url 'soccer:advance_placement' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Schedule these matches</a>
+             href="{% url 'soccer:advance_placement' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Schedule these matches" %}</a>
         {% endif %}
         <a class="btn"
-           href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open fixtures</a>
+           href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Open fixtures" %}</a>
       </div>
     {% endif %}
   </div>

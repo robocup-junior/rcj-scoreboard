@@ -1,26 +1,32 @@
 {% extends "crud/import_preview_base.html" %}
+{% load i18n %}
 
-{% block preview_heading %}Preview referee import{% endblock %}
+{% block preview_heading %}{% translate "Preview referee import" %}{% endblock %}
 
 {% block summary_badges %}
-  <span class="badge bg-success me-1">{{ summary.create }} new</span>
-  <span class="badge bg-warning text-dark me-1">{{ summary.update }} will be overwritten</span>
-  {% if summary.unchanged %}<span class="badge bg-secondary me-1">{{ summary.unchanged }} unchanged</span>{% endif %}
-  <span class="badge {% if summary.error %}bg-danger{% else %}bg-secondary{% endif %}">{{ summary.error }} error{{ summary.error|pluralize }}</span>
-  {% if inactive_count %}<span class="badge bg-secondary ms-1">{{ inactive_count }} will be inactive</span>{% endif %}
-  {% if warned_count %}<span class="badge bg-warning text-dark ms-1">{{ warned_count }} warning{{ warned_count|pluralize }}</span>{% endif %}
+  <span class="badge bg-success me-1">{% blocktranslate trimmed with n=summary.create %}{{ n }} new{% endblocktranslate %}</span>
+  <span class="badge bg-warning text-dark me-1">{% blocktranslate trimmed count n=summary.update %}{{ n }} will be overwritten{% plural %}{{ n }} will be overwritten{% endblocktranslate %}</span>
+  {% if summary.unchanged %}<span class="badge bg-secondary me-1">{% blocktranslate trimmed with n=summary.unchanged %}{{ n }} unchanged{% endblocktranslate %}</span>{% endif %}
+  <span class="badge {% if summary.error %}bg-danger{% else %}bg-secondary{% endif %}">{% blocktranslate trimmed count n=summary.error %}{{ n }} error{% plural %}{{ n }} errors{% endblocktranslate %}</span>
+  {% if inactive_count %}<span class="badge bg-secondary ms-1">{% blocktranslate trimmed count n=inactive_count %}{{ n }} will be inactive{% plural %}{{ n }} will be inactive{% endblocktranslate %}</span>{% endif %}
+  {% if warned_count %}<span class="badge bg-warning text-dark ms-1">{% blocktranslate trimmed count n=warned_count %}{{ n }} warning{% plural %}{{ n }} warnings{% endblocktranslate %}</span>{% endif %}
 {% endblock %}
 
-{% block error_banner_text %}Fix the errors in your file and re-upload. You cannot confirm an import with errors.{% endblock %}
+{% block error_banner_text %}{% translate "Fix the errors in your file and re-upload. You cannot confirm an import with errors." %}{% endblock %}
 
 {% block extra_alerts %}
   {% if not has_errors and not importable %}
-    <div class="alert alert-info" role="status">Nothing to import: everyone in the file is already up to date.</div>
+    <div class="alert alert-info" role="status">{% translate "Nothing to import: everyone in the file is already up to date." %}</div>
   {% endif %}
   {% if warned_count and not has_errors %}
     <div class="alert alert-warning" role="status">
-      {{ warned_count }} referee{{ warned_count|pluralize }} {{ warned_count|pluralize:"has,have" }} a warning (marked &#9888; below), such as availability windows that overlap or meet, or availability that replaces what the person gave.
+      {% blocktranslate trimmed count n=warned_count %}
+      {{ n }} referee has a warning (marked &#9888; below), such as availability windows that overlap or meet, or availability that replaces what the person gave.
       This does not stop the import; check that each is what you meant.
+      {% plural %}
+      {{ n }} referees have a warning (marked &#9888; below), such as availability windows that overlap or meet, or availability that replaces what the person gave.
+      This does not stop the import; check that each is what you meant.
+      {% endblocktranslate %}
     </div>
   {% endif %}
 {% endblock %}
@@ -33,90 +39,95 @@
 
 {% block preview_before_table %}
   {% if not has_errors and importable %}
-    {% include "_role_ticks.html" with ticks=role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="import-role" legend="Roles for referees with a sign-in e-mail" intro="Given to each referee whose sign-in e-mail is new in this file. They take effect once the referee signs in with it. The default is every role except host. Untick any to leave it out." %}
+    {% include "_role_ticks.html" with ticks=role_ticks name="grant_roles" shown_name="grant_roles_shown" idp="import-role" legend=_("Roles for referees with a sign-in e-mail") intro=_("Given to each referee whose sign-in e-mail is new in this file. They take effect once the referee signs in with it. The default is every role except host. Untick any to leave it out.") %}
   {% endif %}
   {% if overwrites %}
     <div class="confirm-box">
-      <h3>&#9888; {{ overwrites|length }} referee{{ overwrites|length|pluralize }} already exist{{ overwrites|length|pluralize:"s," }} and will be overwritten</h3>
+      <h3>&#9888; {% blocktranslate trimmed count n=overwrites|length %}{{ n }} referee already exists and will be overwritten{% plural %}{{ n }} referees already exist and will be overwritten{% endblocktranslate %}</h3>
       <ul>
         {% for row in overwrites %}
           <li><strong>{{ row.name }}</strong>:
-            {% for label, text in row.changes %}{{ label }} {{ text }}{% if not forloop.last %}; {% endif %}{% empty %}no changes{% endfor %}
+            {% for label, text in row.changes %}{{ label }} {{ text }}{% if not forloop.last %}; {% endif %}{% empty %}{% translate "no changes" %}{% endfor %}
             {% if row.past_events_ask %}
               <fieldset class="small mt-1" data-past-events-choice>
-                <legend class="small mb-0">Past tournaments: which number do you want?</legend>
-                <label class="me-3"><input type="radio" name="past_events_choice_{{ row.row_number }}" value="keep" checked> Keep the stored number</label>
-                <label><input type="radio" name="past_events_choice_{{ row.row_number }}" value="file"> Take the file's number ({{ row.past_events_change }})</label>
+                <legend class="small mb-0">{% translate "Past tournaments: which number do you want?" %}</legend>
+                <label class="me-3"><input type="radio" name="past_events_choice_{{ row.row_number }}" value="keep" checked> {% translate "Keep the stored number" %}</label>
+                <label><input type="radio" name="past_events_choice_{{ row.row_number }}" value="file"> {% blocktranslate trimmed with change=row.past_events_change %}Take the file's number ({{ change }}){% endblocktranslate %}</label>
               </fieldset>
             {% endif %}
           </li>
         {% endfor %}
       </ul>
       <div class="lost mb-2">
-        Anything added to {% if overwrites|length == 1 %}this referee{% else %}these referees{% endif %} by hand in the app and
+        {% blocktranslate trimmed count n=overwrites|length %}
+        Anything added to this referee by hand in the app and
         missing from the file will be removed. Columns not in the file are left unchanged.
+        {% plural %}
+        Anything added to these referees by hand in the app and
+        missing from the file will be removed. Columns not in the file are left unchanged.
+        {% endblocktranslate %}
       </div>
       {% if not has_errors %}
         <label class="d-flex gap-2 align-items-center small">
-          <input type="checkbox" name="confirm_overwrite" id="confirm-overwrite" data-enables="#import-go"> Yes, overwrite {% if overwrites|length == 1 %}this referee{% else %}these {{ overwrites|length }} referees{% endif %}
+          <input type="checkbox" name="confirm_overwrite" id="confirm-overwrite" data-enables="#import-go"> {% blocktranslate trimmed count n=overwrites|length %}Yes, overwrite this referee{% plural %}Yes, overwrite these {{ n }} referees{% endblocktranslate %}
         </label>
       {% endif %}
     </div>
   {% endif %}
   {% if unlinks %}
     <div class="confirm-box" role="alert">
-      <h3>&#9888; {{ unlinks|length }} linked account{{ unlinks|length|pluralize }} would be unlinked</h3>
-      <p class="small mb-1">The sign-in email cell is blank for {% for name in unlinks %}<strong>{{ name }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}. Their account would lose its link to this referee. Without the tick below, the account stays linked and the rest of the row still imports.</p>
+      <h3>&#9888; {% blocktranslate trimmed count n=unlinks|length %}{{ n }} linked account would be unlinked{% plural %}{{ n }} linked accounts would be unlinked{% endblocktranslate %}</h3>
+      <p class="small mb-1">{% blocktranslate trimmed with names=unlinks|join:"</strong>, <strong>" %}The sign-in email cell is blank for <strong>{{ names }}</strong>. Their account would lose its link to this referee. Without the tick below, the account stays linked and the rest of the row still imports.{% endblocktranslate %}</p>
       {% if not has_errors %}
         <label class="d-flex gap-2 align-items-center small">
-          <input type="checkbox" name="confirm_unlink" id="confirm-unlink"> Yes, unlink {% if unlinks|length == 1 %}this account{% else %}these {{ unlinks|length }} accounts{% endif %}
+          <input type="checkbox" name="confirm_unlink" id="confirm-unlink"> {% blocktranslate trimmed count n=unlinks|length %}Yes, unlink this account{% plural %}Yes, unlink these {{ n }} accounts{% endblocktranslate %}
         </label>
       {% endif %}
     </div>
   {% endif %}
   {% if unassign_count %}
     <div class="confirm-box" role="alert">
-      <h3>&#9888; {{ unassign_count }} assigned referee{{ unassign_count|pluralize }} would conflict with a team</h3>
+      <h3>&#9888; {% blocktranslate trimmed count n=unassign_count %}{{ n }} assigned referee would conflict with a team{% plural %}{{ n }} assigned referees would conflict with a team{% endblocktranslate %}</h3>
       {% if team_conflicts %}
-        <p class="small mb-1">The file adds these teams to the ones they can't referee. They will be unassigned from these upcoming matches.</p>
+        <p class="small mb-1">{% translate "The file adds these teams to the ones they can't referee. They will be unassigned from these upcoming matches." %}</p>
         <ul>
           {% for c in team_conflicts %}
-            <li><strong>{{ c.referee }}</strong> in {{ c.match }}: can't referee {{ c.teams }}</li>
+            <li>{% blocktranslate trimmed with referee=c.referee match=c.match teams=c.teams %}<strong>{{ referee }}</strong> in {{ match }}: can't referee {{ teams }}{% endblocktranslate %}</li>
           {% endfor %}
         </ul>
       {% endif %}
       {% if affiliation_conflicts %}
-        <p class="small mb-1">After this import the organizations or regions below match. They will be unassigned from these upcoming matches.</p>
+        <p class="small mb-1">{% translate "After this import the organizations or regions below match. They will be unassigned from these upcoming matches." %}</p>
         <ul>
           {% for c in affiliation_conflicts %}
-            <li><strong>{{ c.referee }}</strong> in {{ c.match }}: {{ c.reason }}</li>
+            <li>{% blocktranslate trimmed with referee=c.referee match=c.match reason=c.reason %}<strong>{{ referee }}</strong> in {{ match }}: {{ reason }}{% endblocktranslate %}</li>
           {% endfor %}
         </ul>
       {% endif %}
       {% if not has_errors %}
         <label class="d-flex gap-2 align-items-center small">
-          <input type="checkbox" name="confirm_unassign" id="confirm-unassign"> Yes, unassign {% if unassign_count == 1 %}this referee{% else %}these {{ unassign_count }} referees{% endif %}
+          <input type="checkbox" name="confirm_unassign" id="confirm-unassign"> {% blocktranslate trimmed count n=unassign_count %}Yes, unassign this referee{% plural %}Yes, unassign these {{ n }} referees{% endblocktranslate %}
         </label>
       {% endif %}
     </div>
   {% endif %}
 {% endblock %}
 
-{% block table_extra_class %} referee-import-table{% endblock %}
+{% block table_extra_class %}{{ " referee-import-table" }}{% endblock %}
 
 {% block table_head %}
   <tr>
-    <th scope="col">Row</th>
-    <th scope="col">Action</th>
-    <th scope="col">Name</th>
-    <th scope="col">Active</th>
-    <th scope="col">Experience</th>
-    <th scope="col">Past tournaments</th>
-    <th scope="col">Organizations</th>
-    <th scope="col">Regions</th>
-    <th scope="col">Leagues</th>
-    <th scope="col">Available</th>
-    <th scope="col">Can't referee</th>
+    <th scope="col">{% translate "Row" %}</th>
+    <th scope="col">{% translate "Action" %}</th>
+    <th scope="col">{% translate "Name" %}</th>
+    <th scope="col">{% translate "Active" %}</th>
+    <th scope="col">{% translate "Experience" %}</th>
+    <th scope="col">{% translate "Past tournaments" %}</th>
+    <th scope="col">{% translate "Organizations" %}</th>
+    <th scope="col">{% translate "Regions" %}</th>
+    <th scope="col">{% translate "Leagues" %}</th>
+    <th scope="col">{% translate "Available" %}</th>
+    <th scope="col">{% translate "Can't referee" %}</th>
   </tr>
 {% endblock %}
 
@@ -125,16 +136,16 @@
     <tr class="{% if row.action == 'error' %}table-danger{% elif row.action == 'update' %}table-warning{% elif row.action == 'unchanged' %}{% else %}table-success{% endif %}">
       <td>{{ row.row_number }}</td>
       <td>
-        {% if row.action == 'create' %}<span class="badge bg-success">New</span>
-        {% elif row.action == 'update' %}<span class="badge bg-warning text-dark">Overwrite</span>
-        {% elif row.action == 'unchanged' %}<span class="badge bg-secondary">Unchanged</span>
-        {% else %}<span class="badge bg-danger">Error</span>{% endif %}
+        {% if row.action == 'create' %}<span class="badge bg-success">{% translate "New" %}</span>
+        {% elif row.action == 'update' %}<span class="badge bg-warning text-dark">{% translate "Overwrite" %}</span>
+        {% elif row.action == 'unchanged' %}<span class="badge bg-secondary">{% translate "Unchanged" %}</span>
+        {% else %}<span class="badge bg-danger">{% translate "Error" %}</span>{% endif %}
       </td>
       <td><span class="ri-wrap" title="{{ row.name }}">{{ row.name|default:"—" }}</span></td>
       <td class="ri-active">
-        {% if row.active_change %}{{ row.active_change }}{% if row.active is False %} <span class="badge bg-secondary">Inactive</span>{% endif %}
-        {% elif row.active is False %}<span class="badge bg-secondary">Inactive</span>
-        {% elif row.active %}yes
+        {% if row.active_change %}{{ row.active_change }}{% if row.active is False %} <span class="badge bg-secondary">{% translate "Inactive" %}</span>{% endif %}
+        {% elif row.active is False %}<span class="badge bg-secondary">{% translate "Inactive" %}</span>
+        {% elif row.active %}{% translate "yes" %}
         {% else %}<span class="text-muted">—</span>{% endif %}
       </td>
       <td>{% if row.experience_change %}{{ row.experience_change }}{% elif row.experience %}{{ row.experience }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
@@ -151,7 +162,7 @@
 {% endblock %}
 
 {% block preview_after_table %}
-  <p style="margin:12px 0 0"><a class="btn" href="{% url 'tournament:referee_import' slug=tournament.slug %}">Upload a different file</a></p>
+  <p style="margin:12px 0 0"><a class="btn" href="{% url 'tournament:referee_import' slug=tournament.slug %}">{% translate "Upload a different file" %}</a></p>
 {% endblock %}
 
 {% block preview_form_close %}</form>{% endblock %}
@@ -159,9 +170,9 @@
 {% block page_actions %}
   {% url 'tournament:referee_list' slug=tournament.slug as cancel %}
   {% if not has_errors and importable %}
-    <div class="page-actions" role="group" aria-label="Page actions">
-      <a class="btn btn-outline-secondary page-actions-back" href="{{ cancel }}">Cancel</a>
-      <button type="submit" form="import-form" class="btn btn-primary page-actions-primary" id="import-go"{% if overwrites %} disabled{% endif %}>Import {{ importable }} referee{{ importable|pluralize }}</button>
+    <div class="page-actions" role="group" aria-label="{% translate "Page actions" %}">
+      <a class="btn btn-outline-secondary page-actions-back" href="{{ cancel }}">{% translate "Cancel" context "button" %}</a>
+      <button type="submit" form="import-form" class="btn btn-primary page-actions-primary" id="import-go"{% if overwrites %} disabled{% endif %}>{% blocktranslate trimmed count n=importable %}Import {{ n }} referee{% plural %}Import {{ n }} referees{% endblocktranslate %}</button>
     </div>
   {% else %}
     {% include "_page_actions.html" with back_url=cancel %}

@@ -14,7 +14,7 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
   const markReady = root.querySelector("[data-mark-ready]");
   const total = state.tiles.length;
   if (!total) {
-    count.textContent = "This map has no tiles to check.";
+    count.textContent = gettext("This map has no tiles to check.");
     return;
   }
   root.querySelector("[data-check-controls]").hidden = false;
@@ -25,14 +25,15 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
 
   function tileLabel(key) {
     const [x, y, z] = key.split(",").map(Number);
-    return "F" + z + " · Row " + (y + 1) + ", column " + (x + 1);
+    return interpolate(gettext("F%(floor)s · Row %(row)s, column %(column)s"), { floor: z, row: y + 1, column: x + 1 }, true);
   }
 
   function tickText(key) {
     const tick = ticks[key];
-    return tileLabel(key) + (tick
-      ? ", ticked by " + tick.by.name + ", " + window.RCJLocalTime.whenText(tick.at)
-      : ", not ticked");
+    return tick
+      ? interpolate(gettext("%(tile)s, ticked by %(name)s, %(when)s"),
+        { tile: tileLabel(key), name: tick.by.name, when: window.RCJLocalTime.whenText(tick.at) }, true)
+      : interpolate(gettext("%(tile)s, not ticked"), { tile: tileLabel(key) }, true);
   }
 
   function paint(tile) {
@@ -53,7 +54,9 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
   function summarize() {
     const done = Object.keys(ticks).length;
     progress.value = done;
-    count.textContent = done === total ? "All " + total + " tiles ticked" : done + " of " + total + " ticked";
+    count.textContent = interpolate(
+      done === total ? gettext("All %(total)s tiles ticked") : gettext("%(done)s of %(total)s ticked"),
+      { done, total }, true);
     reset.disabled = !done;
     if (markReady) markReady.hidden = done !== total || state.mustFix > 0;
   }
@@ -86,7 +89,7 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
 
   let queue = Promise.resolve(); // one save at a time, so the server sees the taps in order
   function save(tiles, ticked) {
-    tiles.forEach(key => { if (ticked) ticks[key] = ticks[key] || { by: { name: "you" }, at: new Date().toISOString() }; else delete ticks[key]; });
+    tiles.forEach(key => { if (ticked) ticks[key] = ticks[key] || { by: { name: pgettext("ticked by", "you") }, at: new Date().toISOString() }; else delete ticks[key]; });
     show();
     pending += 1;
     queue = queue.then(() => ask("POST", { tiles, ticked })).then(answer => {
@@ -94,7 +97,7 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
       if (!pending) take(answer);
     }, () => {
       pending -= 1;
-      info.textContent = "Could not save the tick. Showing what is saved.";
+      info.textContent = gettext("Could not save the tick. Showing what is saved.");
       refresh();
     });
   }
@@ -114,7 +117,7 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "btn btn-sm";
-      button.textContent = "Floor " + z;
+      button.textContent = interpolate(gettext("Floor %(floor)s"), { floor: z }, true);
       button.addEventListener("click", () => showFloor(z));
       floors.append(button);
     }
@@ -131,8 +134,8 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
     if (tile) info.textContent = tickText(tile.dataset.checkTile);
   });
   reset.addEventListener("click", () => {
-    window.rcjConfirm("Remove every tick on every floor of this course?", () => save(Object.keys(ticks), false),
-      "Reset", { danger: true, anchor: reset });
+    window.rcjConfirm(gettext("Remove every tick on every floor of this course?"), () => save(Object.keys(ticks), false),
+      pgettext("button", "Reset"), { danger: true, anchor: reset });
   });
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -182,7 +185,7 @@ window.rcjCourseCheck = function (root, state, renderFloor) {
       node.dataset.x = x;
       node.dataset.y = y;
       node.dataset.z = z;
-      node.title = "Tile " + (x + 1) + ", " + (y + 1);
+      node.title = interpolate(gettext("Tile %(x)s, %(y)s"), { x: x + 1, y: y + 1 }, true);
       if (line) {
         const tile = placed.get(key);
         if (!tile) return node;

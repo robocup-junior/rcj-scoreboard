@@ -15,6 +15,7 @@ Lives beside ``core.models`` (which imports it, so Django registers the models u
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 POINT_NAME_MAX = 60
 
@@ -29,7 +30,7 @@ class CheckinPoint(models.Model):
         null=True,
         blank=True,
         related_name="checkin_points",
-        help_text="Empty: one of the site's default points, copied to a tournament.",
+        help_text="Empty: one of the site's default points, copied to a tournament.",  # not translated
     )
     source = models.ForeignKey(
         "self",
@@ -37,18 +38,19 @@ class CheckinPoint(models.Model):
         null=True,
         blank=True,
         related_name="copies",
-        help_text="The site's default point this one was copied from.",
+        help_text="The site's default point this one was copied from.",  # not translated
     )
     name = models.CharField(max_length=POINT_NAME_MAX)
     daily = models.BooleanField(
-        "Each day",
+        _("Each day"),
         default=False,
-        help_text="On: a volunteer is checked in here on every tournament day. Off: once.",
+        help_text=_("On: a volunteer is checked in here on every tournament day. Off: once."),
     )
     day = models.DateField(
         null=True,
         blank=True,
-        help_text="A point checked in once may be on one day (a referee training). Empty: any day.",
+        help_text="A point checked in once may be on one day "  # not translated
+        "(a referee training). Empty: any day.",
     )
     position = models.PositiveSmallIntegerField(default=0)
 

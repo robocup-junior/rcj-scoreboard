@@ -19,6 +19,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext, pgettext_lazy
 from django.views.generic import TemplateView, View
 
 from core.ids import parse_pk
@@ -68,15 +70,15 @@ from inspection.sports import (
 from inspection.status import point_status
 
 STATUS_WORDS = {
-    "ok": "Passed",
-    "conditional": "Conditional",
-    "failed": "Failed",
-    "missing": "Not inspected",
-    "pregame": "Inspect before the next match",
+    "ok": pgettext_lazy("inspection", "Passed"),
+    "conditional": pgettext_lazy("inspection", "Conditional"),
+    "failed": pgettext_lazy("inspection", "Failed"),
+    "missing": pgettext_lazy("inspection", "Not inspected"),
+    "pregame": gettext_lazy("Inspect before the next match"),
 }
 
 # An inspection at a "before each" point made for no match or run: it counts for none.
-EXTRA_INSPECTION = "Extra inspection"
+EXTRA_INSPECTION = gettext_lazy("Extra inspection")
 
 
 def scoped_robot(tournament, team, profile, raw) -> Robot:
@@ -84,10 +86,10 @@ def scoped_robot(tournament, team, profile, raw) -> Robot:
     An archived tournament is read-only: a GET must not insert rows either."""
     number = parse_pk(raw)
     if number is None or not 1 <= number <= robots_per_team(profile):
-        raise Http404("No such robot in this league's inspection setup.")
+        raise Http404("No such robot in this league's inspection setup.")  # not translated
     if tournament.is_archived:
         return get_object_or_404(Robot, team=team, number=number)
-    robot, _ = Robot.objects.get_or_create(team=team, number=number)
+    robot, _created = Robot.objects.get_or_create(team=team, number=number)
     return robot
 
 
@@ -105,7 +107,7 @@ class TeamInspectionMixin(CapabilityRequiredMixin):
             league__tournament=self.tournament,
         )
         if team.league.league_type not in HUB_SPORTS:
-            raise Http404("This sport has no robot inspection.")
+            raise Http404("This sport has no robot inspection.")  # not translated
         return team
 
     @cached_property
@@ -128,7 +130,7 @@ class TeamInspectionMixin(CapabilityRequiredMixin):
         inspection setup: with none left the team page and its photos stay viewable,
         read-only (``records_only``), and a write 404s."""
         if getattr(self.league, "inspection_setup", None) is None:
-            raise Http404("League is not inspectable.")
+            raise Http404("League is not inspectable.")  # not translated
 
     @cached_property
     def records_only(self) -> bool:
@@ -199,8 +201,9 @@ class TeamInspectionMixin(CapabilityRequiredMixin):
         clearance = self.clearance.robots[robot.number - 1]
         return clearance if Need.CONDITIONS in clearance.needs else None
 
-    def robot_words(self, robot) -> str:
-        return "the robot" if self.single else f"robot {robot.number}"
+    def of_robot(self, robot, single: str, numbered: str) -> str:
+        """``single`` in a league with one robot per team, else ``numbered`` with the number."""
+        return single if self.single else numbered % {"number": robot.number}
 
     def redirect_to_team(self, robot=None, **query):
         return redirect(
@@ -260,10 +263,12 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
                 if full
                 else occasion_label(sport, key)
             )
-            return f"Before {words}" if words else "Before an earlier occasion"
+            if not words:
+                return _("Before an earlier occasion")
+            return _("Before %(occasion)s") % {"occasion": words}
         if inspection.is_extra:
             return EXTRA_INSPECTION
-        return inspection.point.name if inspection.point_id else "Inspection"
+        return inspection.point.name if inspection.point_id else _("Inspection")
 
     @cached_property
     def noun(self) -> str:
@@ -308,14 +313,14 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         goes to the next occasion, else the inspector is asked to choose."""
         if not self.standing_points:
             return self.occasion_redirect(robot)
-        messages.error(self.request, "Choose the inspection point first.")
+        messages.error(self.request, _("Choose the inspection point first."))
         return self.redirect_to_team(robot)
 
     def occasion_redirect(self, robot):
         """A league that inspects only before each match or run has no inspection without an
         occasion: go to the next one, or say there is none."""
         if self.next_occasion is None:
-            messages.error(self.request, "There is no upcoming match or run to inspect for.")
+            messages.error(self.request, _("There is no upcoming match or run to inspect for."))
             return self.redirect_to_team(robot)
         return self.redirect_to_team(robot, new=1, occasion=self.next_occasion.key)
 
@@ -328,7 +333,9 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         named = len(self.standing_points) > 1 or self.before_each_point is not None
         links = [
             {
-                "text": f"New inspection: {p.name}" if named else "New inspection",
+                "text": _("New inspection: %(point)s") % {"point": p.name}
+                if named
+                else _("New inspection"),
                 "url": team_url(slug, self.team, robot.number, new=1, point=p.pk),
                 "primary": True,
             }
@@ -338,6 +345,16 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
             url = team_url(slug, self.team, robot.number, new=1, point=self.before_each_point.pk)
             links.append({"text": EXTRA_INSPECTION, "url": url, "primary": False})
         return links
+
+    def by_noun(self, match: str, run: str) -> str:
+        """The sentence for what the team's sport calls an occasion."""
+        return run if self.noun == "run" else match
+
+    def heading(self, robot) -> str:
+        if self.single:
+            return _("The robot")
+        text = _("Robot %(number)s") % {"number": robot.number}
+        return f"{text} · {robot.name}" if robot.name else text
 
     def section(self, request, robot, clearance, today):
         """One robot's card. ``clearance`` is ``None`` for ``records_only``: then the card
@@ -358,7 +375,7 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         # The worst of its points, as the hub shows it: "Inspect before the next match" is the
         # gate's word for a robot whose next occasion is not inspected yet, not a status.
         if clearance is None:
-            status, status_text = "missing", "No inspections"
+            status, status_text = "missing", _("No inspections")
         else:
             status = (
                 worst_status(p["status"] for p in points)
@@ -379,10 +396,7 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         return {
             "robot": robot,
             "anchor": f"robot-{robot.number}",
-            "words": self.robot_words(robot),
-            "heading": "The robot"
-            if self.single
-            else f"Robot {robot.number}" + (f" · {robot.name}" if robot.name else ""),
+            "heading": self.heading(robot),
             "status": status,
             "status_text": status_text,
             "points": points,
@@ -395,15 +409,21 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
             "slot_blocks": blocks,
             "other_photos": other,
             "team_photo": plan.team_photo,
-            "other_label": "Other photos"
+            "other_label": _("Other photos")
             if plan.slots
-            else ("Photo of the robot" if self.single else f"Photo of robot {robot.number}"),
+            else self.of_robot(robot, _("Photo of the robot"), _("Photo of robot %(number)s")),
             "occasions": self.occasions(robot, today) if live else [],
             "extras": robot_extras(request, robot) if live else "",
             "new_links": self.new_links(robot) if live else [],
             "occasion_url": team_url(self.tournament.slug, self.team, robot.number, new=1),
-            "occasion_title": f"Inspection before a {self.noun}",
-            "occasion_action": f"Inspect for this {self.noun}",
+            "occasion_title": self.by_noun(
+                _("Inspection before a match"),
+                _("Inspection before a run"),
+            ),
+            "occasion_action": self.by_noun(
+                _("Inspect for this match"),
+                _("Inspect for this run"),
+            ),
         }
 
     def team_photos(self):
@@ -454,10 +474,10 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         )
         entry, choices = record_entry(inspection, self.tournament, self.request.GET)
         entry["label"] = self.entry_label(inspection, full=True)
-        entry["title"] = f"{entry['label']} · {date_format(inspection.inspection_date, 'j M Y')}"
+        day = date_format(inspection.inspection_date, pgettext("date format", "j M Y"))
+        entry["title"] = f"{entry['label']} · {day}"
         context = self.common_context(
             robot=robot,
-            words=self.robot_words(robot),
             entry=entry,
             photos=numbered(list(inspection.photos.all()), robot),
             compare_choices=choices,
@@ -476,18 +496,22 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         context = self.common_context(
             form=form,
             robot=robot,
-            words=self.robot_words(robot),
             occasion=key,
             point=point,
             occasion_words=occasion_heading(self.league.league_type, key, self.tournament)
             if key
             else "",
-            extra_note=f"Extra inspection: it does not count for a {self.noun}."
+            extra_note=self.by_noun(
+                _("Extra inspection: it does not count for a match."),
+                _("Extra inspection: it does not count for a run."),
+            )
             if not key and point is not None and point == self.before_each_point
             else "",
             slot_blocks=blocks,
             other_photos=other,
-            other_label="Other photos" if slots else f"Photos of {self.robot_words(robot)}",
+            other_label=_("Other photos")
+            if slots
+            else self.of_robot(robot, _("Photos of the robot"), _("Photos of robot %(number)s")),
             team_photos=self.team_photos() if checklist and checklist.team_photo else None,
             back_url=team_url(self.tournament.slug, self.team, robot.number),
         )
@@ -502,7 +526,7 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         except ValueError:
             day = today
         if day != today:
-            raise PermissionDenied("An inspection of an earlier day cannot be changed.")
+            raise PermissionDenied(_("An inspection of an earlier day cannot be changed."))
         return day
 
     def locked_post(self, request, *args, **kwargs):
@@ -520,7 +544,10 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         # No error means a point: an occasion needs a "before each" point (occasion_error).
         missing = missing_required(robot, point.checklist, day) if valid and not error else []
         if missing:
-            form.add_error(None, f"Add the required photos first: {', '.join(missing)}.")
+            form.add_error(
+                None,
+                _("Add the required photos first: %(photos)s.") % {"photos": ", ".join(missing)},
+            )
         if error or form.errors:
             return self.form_page(form, robot, key, point, status=400)
         result = form.cleaned_data["result"]
@@ -553,13 +580,13 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
             # new inspection with the same values as the old one would leave no entry.
             defaults["updated_at"] = timezone.now()
             if key:  # one full inspection per robot and occasion
-                inspection, _ = Inspection.objects.update_or_create(
+                inspection, _created = Inspection.objects.update_or_create(
                     robot=robot,
                     occasion=key,
                     defaults={**defaults, "inspection_date": day},
                 )
             else:  # one per robot, point and day
-                inspection, _ = Inspection.objects.update_or_create(
+                inspection, _created = Inspection.objects.update_or_create(
                     robot=robot, point=point, inspection_date=day, occasion="", defaults=defaults
                 )
             for crit, values, passed, inputs in form.measurement_rows():
@@ -582,16 +609,23 @@ class TeamView(TournamentLockedPostMixin, TeamInspectionMixin, TemplateView):
         return self.redirect_to_team(robot, inspection=inspection.pk)
 
     def saved_message(self, robot, inspection):
-        message = (
-            f"Checklist saved for {self.robot_words(robot)} ({inspection.get_result_display()}"
-        )
+        outcome = inspection.get_result_display()
         if inspection.result == Inspection.Result.CONDITIONAL:
             open_count = sum(1 for c in inspection.current_conditions() if not c.is_met)
             if inspection.cleared_at is not None:
-                message += ", cleared"
+                outcome = _("Conditional, cleared")
             else:
-                message += f", {open_count} condition{'s' if open_count != 1 else ''} open"
-        return message + ")."
+                outcome = ngettext(
+                    "Conditional, %(count)s condition open",
+                    "Conditional, %(count)s conditions open",
+                    open_count,
+                ) % {"count": open_count}
+        text = (
+            _("Checklist saved for the robot (%(result)s).")
+            if self.single
+            else _("Checklist saved for robot %(number)s (%(result)s).")
+        )
+        return text % {"number": robot.number, "result": outcome}
 
 
 class RobotClearView(TournamentLockedPostMixin, TeamInspectionMixin, View):
@@ -606,22 +640,31 @@ class RobotClearView(TournamentLockedPostMixin, TeamInspectionMixin, View):
         if raw:
             pk = parse_pk(raw)
             if pk is None:
-                raise Http404("Inspection not found.")
+                raise Http404("Inspection not found.")  # not translated
             inspection = get_object_or_404(robot.inspections, pk=pk)
         else:
             # Untargeted callers still ask to clear the robot's current conditions.
             block = self.open_conditional(robot)
             inspection = block.inspection if block is not None else None
-        words = self.robot_words(robot)
         if inspection is None:
-            messages.info(request, f"{words.capitalize()} has no open conditions.")
+            text = self.of_robot(
+                robot,
+                _("The robot has no open conditions."),
+                _("Robot %(number)s has no open conditions."),
+            )
+            messages.info(request, text)
         elif not inspection.is_open_conditional:
-            messages.info(request, "This inspection has no open conditions.")
+            messages.info(request, _("This inspection has no open conditions."))
         elif not note:
-            messages.error(request, "Write a note saying why the conditions are cleared.")
+            messages.error(request, _("Write a note saying why the conditions are cleared."))
         else:
             clear_open_conditional(inspection, user=request.user, note=note)
-            messages.success(request, f"Cleared the open conditions of {words}.")
+            text = self.of_robot(
+                robot,
+                _("Cleared the open conditions of the robot."),
+                _("Cleared the open conditions of robot %(number)s."),
+            )
+            messages.success(request, text)
         next_url = safe_next_url(request)
         return redirect(next_url) if next_url else self.redirect_to_team(robot)
 
@@ -633,13 +676,17 @@ class RobotRenameView(TournamentLockedPostMixin, TeamInspectionMixin, View):
         robot = self.posted_robot()
         name = " ".join((request.POST.get("name") or "").split())
         if len(name) > Robot._meta.get_field("name").max_length:
-            messages.error(request, "That name is too long.")
+            messages.error(request, _("That name is too long."))
         else:
             robot.name = name
             robot.save(update_fields=["name"])
-            words = self.robot_words(robot).capitalize()
+            text = (
+                _("The robot is now called %(name)s.")
+                if self.single
+                else _("Robot %(number)s is now called %(name)s.")
+            )
             messages.success(
                 request,
-                f"{words} is now called {name}." if name else "Robot name removed.",
+                text % {"number": robot.number, "name": name} if name else _("Robot name removed."),
             )
         return self.redirect_to_team(robot)

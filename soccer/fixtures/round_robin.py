@@ -3,6 +3,7 @@
 import logging
 
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from soccer.fixtures.common import (
     FixtureGenerationError,
@@ -37,18 +38,25 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
         groups[row.group].append(row)
     if not groups:
         raise FixtureGenerationError(
-            f"Stage {stage.name!r} has no StageEntry rows; "
-            f"add participants before generating fixtures."
+            _(
+                "Stage %(stage)s has no StageEntry rows; "
+                "add participants before generating fixtures."
+            )
+            % {"stage": repr(stage.name)}
         )
     for group, rows in groups.items():
         if not rows:
             raise FixtureGenerationError(
-                f"Stage {stage.name!r} group {group} has no active StageEntry."
+                _("Stage %(stage)s group %(group)s has no active StageEntry.")
+                % {"stage": repr(stage.name), "group": group}
             )
     if all(len(rows) < 2 for rows in groups.values()):
         raise FixtureGenerationError(
-            f"Stage {stage.name!r}: round-robin needs at least 2 active teams "
-            f"in one group; no matches would be generated."
+            _(
+                "Stage %(stage)s: round-robin needs at least 2 active teams "
+                "in one group; no matches would be generated."
+            )
+            % {"stage": repr(stage.name)}
         )
     seats = {
         group: [
@@ -67,7 +75,7 @@ def plan_round_robin(stage, config, roster=None) -> FixtureProposal:
         ProposedMatch(
             sequence=sequence,
             code=match_code(abbrev, order, sequence),
-            section=f"Round {rnd + 1}",
+            section=_("Round %(number)s") % {"number": rnd + 1},
             group=group,
             home_seat=home.key,
             away_seat=away.key,
@@ -109,7 +117,7 @@ def _ordered_pairings(stage, groups, rr_legs):
         ):
             keyed.append(((rnd, group_sort_key(group), ordinal), (group, rnd, home, away)))
     keyed.sort(key=lambda item: item[0])
-    return [pairing for _, pairing in keyed]
+    return [pairing for _order, pairing in keyed]
 
 
 _PHANTOM = object()  # padding seat for odd group sizes; never becomes a Match

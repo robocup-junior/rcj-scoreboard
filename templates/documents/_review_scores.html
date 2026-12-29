@@ -1,11 +1,11 @@
-{% load document_tags %}
+{% load i18n document_tags %}
 {# The scores pane of a review form (``review_form.js``): a score bar per rubric question, a comment per block and an overall comment. #}
 {# Needs save_url, submit_url, questions, review, tournament and (optional) version_id; optional wording: empty_text (no questions), submit_title (the Submit pop-up) and no_longer_text (a save refused as not assigned any more). #}
 <div class="panel">
   <div class="panel-body">
     <label class="form-check form-switch d-flex justify-content-end gap-2 small muted mb-2">
       <input class="form-check-input" type="checkbox" role="switch" data-show-ranges checked>
-      <span class="form-check-label">Show all range descriptions</span>
+      <span class="form-check-label">{% translate "Show all range descriptions" %}</span>
     </label>
     {{ review_revisions|json_script:"review-revisions" }}
     <div hidden class="alert alert-warning" role="alert" data-review-stale>
@@ -15,7 +15,7 @@
       <fieldset class="border-0 p-0 m-0"{% if review.submitted_at or tournament.is_archived %} disabled{% endif %}>
       {% if not questions %}
         <div class="panel-empty">
-          {{ empty_text|default:"This league has no review blocks configured yet." }}
+          {{ empty_text|default:_("This league has no review blocks configured yet.") }}
         </div>
       {% endif %}
       {% regroup questions by block as block_groups %}
@@ -45,21 +45,21 @@
                     </label>
                   {% endfor %}{% endfor %}
                 </div>
-                <button type="button" class="score-reset" data-score-reset title="Remove the score" aria-label="Remove the score for {{ row.question.title }}">&#x21BA;</button>
+                <button type="button" class="score-reset" data-score-reset title="{% translate "Remove the score" %}" aria-label="{% blocktranslate with question=row.question.title %}Remove the score for {{ question }}{% endblocktranslate %}">&#x21BA;</button>
               </fieldset>
               <div class="score-range muted small" aria-live="polite" data-score-range></div>
               {% endwith %}
             </div>
           {% endfor %}
           <div class="review-question">
-            <label class="muted small" for="review-comment-{{ block.grouper.id }}">Comment (only organizers see it)</label>
+            <label class="muted small" for="review-comment-{{ block.grouper.id }}">{% translate "Comment (only organizers see it)" %}</label>
             <textarea class="form-control" id="review-comment-{{ block.grouper.id }}" rows="2" maxlength="5000" data-review-comment="{{ block.grouper.id }}">{{ review.comments|comment_of:block.grouper.id }}</textarea>
           </div>
         </div>
       {% endfor %}
       {% if questions %}
       <div class="mb-3">
-        <label class="fw-bold mb-1" for="review-comment-overall">Overall comment</label>
+        <label class="fw-bold mb-1" for="review-comment-overall">{% translate "Overall comment" %}</label>
         <textarea class="form-control" id="review-comment-overall" rows="3" maxlength="5000" data-review-comment="overall">{{ review.comments|comment_of:"overall" }}</textarea>
       </div>
       {% endif %}

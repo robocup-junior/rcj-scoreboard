@@ -15,6 +15,8 @@ import datetime
 
 from django.db.models import F, Q
 from django.db.models.signals import pre_delete
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.ids import parse_pk
 from core.models import tournament_tz
@@ -36,8 +38,6 @@ class OccasionKind:
     cancelled_status: str | None = None  # a status that takes the row off the schedule, if any
     order_tail: tuple = ("pk",)  # tie-breakers after the start time
     select: tuple = ("stage__league__tournament",)
-    noun_plural: str  # "matches" / "runs"
-    pregame_word: str = "pre-game"  # "pre-game inspection" / "pre-run inspection"
     panel_id: str  # the gate panel's DOM id
     panel_title: str
 
@@ -148,7 +148,7 @@ class OccasionKind:
 
     def scan(self, tournament, raw: str, staff):
         """``(robot, "")`` for a module code (scanned or typed), or ``(None, why not)``."""
-        return None, "This sport does not read module codes."
+        return None, _("This sport does not read module codes.")
 
     def is_next(self, obj, now: datetime.datetime) -> bool:
         """Whether ``obj`` can be the team's next occasion."""
@@ -322,9 +322,7 @@ class OccasionKind:
         }
 
     def warning_text(self, count: int) -> str:
-        noun = self.noun if count == 1 else self.noun_plural
-        verb = "needs" if count == 1 else "will need"
-        return f"{count} {noun} today {verb} a {self.pregame_word} inspection."
+        raise NotImplementedError
 
     # --- the occasions of a team -----------------------------------------------------------
 
@@ -347,7 +345,10 @@ class OccasionKind:
             start = self.start(obj)
             if start is not None:
                 tz = tournament_tz(obj.stage.league.tournament)
-                label += f" at {start.astimezone(tz):%H:%M %Z}"
+                label = _("%(occasion)s at %(time)s") % {
+                    "occasion": label,
+                    "time": f"{start.astimezone(tz):%H:%M %Z}",
+                }
             out[obj.pk] = Occasion(self.key(obj), label, start)
         return out
 
@@ -440,7 +441,11 @@ class OccasionKind:
         """Why an inspection cannot be recorded for the occasion ``key`` (None when it can)."""
         obj = self.get(key)
         if obj is None:
-            return f"That {self.noun} does not exist."
+            return (
+                _("That run does not exist.")
+                if self.noun == "run"
+                else _("That match does not exist.")
+            )
         return self.error(robot, setup, obj, correcting=correcting)
 
     def occasion_starts(self, keys) -> dict[str, datetime.datetime | None]:
@@ -487,11 +492,17 @@ def confirm_conditions_post(request, kind, obj) -> None:
     ids = [pk for raw in request.POST.getlist("condition") if (pk := parse_pk(raw)) is not None]
     if not kind.is_open(obj):
         messages.error(
-            request, f"Conditions can only be confirmed before the {kind.noun} is played."
+            request,
+            _("Conditions can only be confirmed before the run is played.")
+            if kind.noun == "run"
+            else _("Conditions can only be confirmed before the match is played."),
         )
     elif not ids:
-        messages.error(request, "Tick the conditions that have been met.")
+        messages.error(request, _("Tick the conditions that have been met."))
     else:
         confirmed = kind.confirm_conditions(obj, ids, user=request.user, via="web")
-        noun = "condition" if confirmed == 1 else "conditions"
-        messages.success(request, f"Confirmed {confirmed} {noun}.")
+        messages.success(
+            request,
+            ngettext("Confirmed %(count)s condition.", "Confirmed %(count)s conditions.", confirmed)
+            % {"count": confirmed},
+        )

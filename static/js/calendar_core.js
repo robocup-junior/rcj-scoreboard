@@ -84,6 +84,7 @@
   const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const h = window.rcj.el;
+  const fill = (text, values) => interpolate(text, values, true);
 
   /* ---- data indexes ---- */
   // C.LG, C.TEAM, C.TBL, C.MATCH, C.EVENT: set by index(), again after every reload
@@ -206,7 +207,7 @@
     (root.querySelector('dialog[open]') || root).append(t); // inside an open modal, or it sits under the backdrop
     t.textContent = msg; t.className = 'cal2-toast ' + (type || 'ok'); t.hidden = false;
     if (undo) {
-      const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, 'Undo'); // not translated
+      const b = h('button', { type: 'button', class: 'btn btn-sm cal2-undo' }, pgettext('button', 'Undo'));
       b.addEventListener('click', () => { t.hidden = true; undo(); });
       t.append(' \u00b7 ', b);
     }
@@ -215,14 +216,14 @@
   }
   function showLatest() {
     const t = $('[data-toast]');
-    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, 'Open latest version in a new tab')); // not translated
+    t.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener', class: 'alert-link' }, gettext('Open latest version in a new tab')));
   }
   /* Every question goes through the one dialog (rcj.dialog, static/js/rcj.js). This keeps the
      calendar's call shape: ask(lines, {title, button, cancel, strong, neutral, silence, published,
      tick, select}) -> {ok, silence, published, value, tick}. */
   function ask(lines, o) {
     const ticks = [];
-    if (o.published) ticks.push({ key: 'published', required: true, label: 'Yes, ' + (o.published === 1 ? 'this one is' : 'these ' + o.published + ' are') + " published; " + (o.published === 1 ? 'it becomes' : 'they become') + ` '${PUB_WORDS.changed}' and the teams are told at Publish` }); // not translated
+    if (o.published) ticks.push({ key: 'published', required: true, label: fill(ngettext("Yes, this one is published; it becomes '%(state)s' and the teams are told at Publish", "Yes, these %(n)s are published; they become '%(state)s' and the teams are told at Publish", o.published), { n: o.published, state: PUB_WORDS.changed }) });
     if (o.tick) ticks.push({ key: 'tick', label: o.tick.label });
     const opts = {
       title: o.title, action: o.button, cancel: o.cancel, danger: !!o.strong, frame: root, ticks,
@@ -245,16 +246,16 @@
       body: JSON.stringify(body),
     });
     let json = {};
-    try { json = await r.json(); } catch (e) { json = { error: 'The server answered ' + r.status + '.' }; } // not translated
+    try { json = await r.json(); } catch (e) { json = { error: fill(gettext('The server answered %(status)s.'), { status: r.status }) }; }
     return { status: r.status, json };
   }
-  const ARCHIVED = 'This tournament has been archived, so the calendar is read-only now. Nothing was changed.'; // not translated
+  const ARCHIVED = gettext('This tournament has been archived, so the calendar is read-only now. Nothing was changed.');
   /* Send a write; answer 409 "needs_confirm" with the dialog, then send it again confirmed. */
   async function write(url, payload) {
     let confirm = {};
     for (let round = 0; round < 6; round++) {
       const r = await post(url, Object.assign({}, payload, { confirm }));
-      if (r.status === 200 && r.json.ok) { toast(r.json.message || 'Saved', 'ok'); await reload(); return true; } // not translated
+      if (r.status === 200 && r.json.ok) { toast(r.json.message || gettext('Saved'), 'ok'); await reload(); return true; }
       const j = r.json;
       if (r.status === 409 && j.needs_confirm) {
         const quiet = j.swap && !j.strong && !j.faded && j.warnings.length === 1 && rcj.dialog.isSuppressed('swap');
@@ -263,8 +264,10 @@
           const neutral = j.swap && !j.strong && !j.faded && j.warnings.length === 1;
           const res = await ask(j.warnings, {
             strong: j.strong, neutral, silence: neutral ? 'swap' : null,
-            title: j.strong ? 'Needs confirmation' : j.swap ? 'Swap these matches?' : j.referees ? 'Remove the referees?' : 'Schedule it anyway?', // not translated
-            button: j.swap && neutral ? 'Swap' : j.swap && !j.strong ? 'Swap anyway' : j.strong ? (j.referees != null ? 'Unschedule anyway' : 'Schedule it anyway') : j.referees ? 'Unschedule and remove referees' : 'Schedule it anyway', // not translated
+            title: j.strong ? gettext('Needs confirmation') : j.swap ? gettext('Swap these matches?') : j.referees ? gettext('Remove the referees?') : gettext('Schedule it anyway?'),
+            button: j.swap && neutral ? gettext('Swap') : j.swap && !j.strong ? gettext('Swap anyway')
+              : j.strong && j.referees != null ? gettext('Unschedule anyway')
+                : !j.strong && j.referees ? gettext('Unschedule and remove referees') : gettext('Schedule it anyway'),
           });
           ok = res.ok;
         }
@@ -280,7 +283,7 @@
         await reload();
         return false;
       }
-      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || 'That did not work.', 'bad'); // not translated
+      toast(j.message || (j.errors && j.errors.join(' ')) || j.error || gettext('That did not work.'), 'bad');
       if (j.stale) { showLatest(); await reload(); }
       return false;
     }
@@ -393,7 +396,7 @@
   function applySlice() {
     root.classList.toggle('sliced', sliced());
     const b = $('[data-slice-btn]');
-    if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? 'Back to the slice' : 'Full calendar'; } // not translated
+    if (b) { b.setAttribute('aria-pressed', S.full ? 'true' : 'false'); b.textContent = S.full ? gettext('Back to the slice') : gettext('Full calendar'); }
   }
   /* A calendar item sits in the column of a location it holds, or is a band across the columns
      of its scope; one with neither among the shown columns waits in the Calendar items lane. The
@@ -532,7 +535,7 @@
       if (label) out.push(label + ': ');
       // The mark before the name: a narrow card cuts off the end of the line.
       p.names.forEach((n, i) => { out.push(i ? ', ' : '', roleMark((p.marks || {})[i]), n); });
-      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: p.label + ': nobody yet' }, '?')); // not translated
+      for (let i = 0; i < p.missing; i++) out.push(p.names.length || i ? ', ' : '', h('b', { class: 'cal2-q', title: fill(gettext('%(role)s: nobody yet'), { role: p.label }) }, '?'));
     }
     return out.length ? out : null;
   }
@@ -554,7 +557,7 @@
 
   // For the other files of the calendar.
   Object.assign(C, {
-    root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, PXM_BASE, CSRF, PUB_WORDS, S, REVIEW, bulk, hhmm, clamp, h, index,
+    root, $, $$, STAGE, EMBED, VENUE, WINDOW, RO, PXM_BASE, CSRF, PUB_WORDS, S, REVIEW, bulk, hhmm, clamp, h, fill, index,
     realMatches, realEvents, fieldName, mkey, plusDays, realKey, hue, worst, chip, matchState, eventState, itemState,
     selLeague, gridFor, snap, moveGrid, BY_KEYS, syncUrl, toast, showLatest, ask, post, ARCHIVED, write, reload,
     pickOf, pickSet, syncDaySelect, winDays, shownDays, Y, SLICE, sliceKey, sliceTables, applySlice, inLane, columns,

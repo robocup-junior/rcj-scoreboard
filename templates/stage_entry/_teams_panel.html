@@ -1,3 +1,4 @@
+{% load i18n %}
 <div class="panel">
   {% if bulk_formset %}
     {% include "_error_summary.html" with summary_errors=bulk_errors stale=bulk_stale %}
@@ -11,17 +12,17 @@
   {% if entries %}
     {% regroup entries by group as group_list %}
     {% if "league.configure" in caps %}
-      <p class="teams-help" id="withdraw-help">Withdraw takes a team out of this stage; Re-activate undoes it.</p>
+      <p class="teams-help" id="withdraw-help">{% translate "Withdraw takes a team out of this stage; Re-activate undoes it." %}</p>
     {% endif %}
     <div class="table-wrap">
-    <table class="table table-sm table-borderless" aria-label="Stage teams">
+    <table class="table table-sm table-borderless" aria-label="{% translate "Stage teams" %}">
       <thead>
         <tr>
-          <th>Team</th>
-          <th style="text-align:right;width:84px">Group</th>
-          <th style="text-align:right;width:84px">Seed</th>
-          <th style="width:110px">Status</th>
-          {% if "league.configure" in caps %}<th style="text-align:right">Actions</th>{% endif %}
+          <th>{% translate "Team" %}</th>
+          <th style="text-align:right;width:84px">{% translate "Group" context "soccer" %}</th>
+          <th style="text-align:right;width:84px">{% translate "Seed" %}</th>
+          <th style="width:110px">{% translate "Status" %}</th>
+          {% if "league.configure" in caps %}<th style="text-align:right">{% translate "Actions" %}</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -30,11 +31,11 @@
             <tr class="group-head">
               <td colspan="{% if "league.configure" in caps %}5{% else %}4{% endif %}">
                 {% if grp.grouper %}
-                  Group {{ grp.grouper }}
+                  {% blocktranslate with number=grp.grouper %}Group {{ number }}{% endblocktranslate %}
                 {% else %}
-                  Ungrouped
+                  {% translate "Ungrouped" %}
                 {% endif %}
-                <span class="muted">· {{ grp.list|length }} team{{ grp.list|length|pluralize }}</span>
+                <span class="muted">· {% blocktranslate count total=grp.list|length %}{{ total }} team{% plural %}{{ total }} teams{% endblocktranslate %}</span>
               </td>
             </tr>
           {% endif %}
@@ -59,13 +60,13 @@
               {% endif %}
               <td>
                 {% if entry.status == "active" %}
-                  <span class="pill ok">active</span>
+                  <span class="pill ok">{% translate "active" context "team in a stage" %}</span>
                 {% elif entry.status == "withdrawn" %}
-                  <span class="pill danger">withdrawn</span>
+                  <span class="pill danger">{% translate "withdrawn" context "team in a stage" %}</span>
                 {% elif entry.status == "advanced" %}
-                  <span class="pill accent">advanced</span>
+                  <span class="pill accent">{% translate "advanced" context "team in a stage" %}</span>
                 {% elif entry.status == "eliminated" %}
-                  <span class="pill mute">eliminated</span>
+                  <span class="pill mute">{% translate "eliminated" context "team in a stage" %}</span>
                 {% else %}
                   <span class="pill mute">{{ entry.get_status_display }}</span>
                 {% endif %}
@@ -74,22 +75,22 @@
                 <td style="text-align:right;white-space:nowrap">
                   {% if entry.status in pipeline_statuses %}
                     <span class="mono" style="color:var(--mute);font-size:11.5px"
-                          title="This status was set by fixture standings; change it through the Django admin if you need to override.">managed by fixtures</span>
+                          title="{% translate "This status was set by fixture standings; change it through the Django admin if you need to override." %}">{% translate "managed by fixtures" %}</span>
                   {% else %}
                     {% if entry.status == "active" %}
                       <a class="btn btn-sm btn-outline-warning"
-                         href="{% url 'tournament:entry_withdraw' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}"{% if fx_page %} data-withdraw-popup{% endif %}>Withdraw&hellip;</a>
+                         href="{% url 'tournament:entry_withdraw' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}"{% if fx_page %} data-withdraw-popup{% endif %}>{% translate "Withdraw&hellip;" context "team from a stage" %}</a>
                     {% elif entry.status == "withdrawn" %}
                       <form method="post"
                             action="{% url 'tournament:entry_activate' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}"
                             style="display:inline;margin:0">
                         {% csrf_token %}
-                        <button type="submit" class="btn btn-sm btn-outline-success">Re-activate</button>
+                        <button type="submit" class="btn btn-sm btn-outline-success">{% translate "Re-activate" %}</button>
                       </form>
                     {% endif %}
                     {% if not is_frozen %}
                       <a class="btn btn-sm btn-outline-danger"
-                         href="{% url 'tournament:entry_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}">Remove</a>
+                         href="{% url 'tournament:entry_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk eid=entry.pk %}">{% translate "Remove" context "button" %}</a>
                     {% endif %}
                   {% endif %}
                 </td>
@@ -102,16 +103,16 @@
     </div>
   {% else %}
     <div class="panel-empty">
-      No teams yet.
+      {% translate "No teams yet." %}
       {% if "league.configure" in caps and not is_frozen %}
-        <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Add one manually</a>.
+        <a href="{% url 'tournament:entry_create' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Add one manually" context "team" %}</a>.
       {% endif %}
     </div>
   {% endif %}
   {% if bulk_formset and entries %}
     <div class="teams-save-row">
-      <button type="submit" form="bulk-form" class="btn">Save</button>
-      <span class="teams-save-help">Edit the Group and Seed boxes, then save once.</span>
+      <button type="submit" form="bulk-form" class="btn">{% translate "Save" context "button" %}</button>
+      <span class="teams-save-help">{% translate "Edit the Group and Seed boxes, then save once." %}</span>
     </div>
   {% endif %}
 </div>

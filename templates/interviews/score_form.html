@@ -1,22 +1,22 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz %}
+{% load i18n static tz %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{{ back_url }}">My interviews</a>
+  <a href="{{ back_url }}">{% translate "My interviews" %}</a>
   <span class="sep">/</span>
   <span class="cur">{{ team.name }}</span>
 {% endblock %}
 
-{% block tournament_heading %}Interview &middot; {{ team.name }}{% endblock %}
+{% block tournament_heading %}{% translate "Interview" %} &middot; {{ team.name }}{% endblock %}
 
-{% block tournament_actions %}{% if can_write %}<button type="button" class="btn btn-sm btn-outline-danger" data-open-dialog="conflict-dialog">I have a conflict with this team</button>{% endif %}{% endblock %}
+{% block tournament_actions %}{% if can_write %}<button type="button" class="btn btn-sm btn-outline-danger" data-open-dialog="conflict-dialog">{% translate "I have a conflict with this team" %}</button>{% endif %}{% endblock %}
 
 {% block tournament_content %}
-<p class="muted">{{ interview.name }} &middot; {{ league.name }}. Only organizers see your scores and comments.</p>
+<p class="muted">{{ interview.name }} &middot; {{ league.name }}. {% translate "Only organizers see your scores and comments." %}</p>
 {% if can_write %}{% include "documents/_conflict_dialog.html" %}{% endif %}
 {% if review.submitted_at %}{% include "documents/_review_submitted_alert.html" with noun="score" can_reopen=can_write data_submitted=True %}{% endif %}
-{% include "documents/_review_scores.html" with save_url=save_url submit_url=submit_url version_id="" empty_text="This interview has no rubric yet." submit_title="Submit this interview score?" no_longer_text="Not saved: you can no longer interview this team (reload)" %}
+{% include "documents/_review_scores.html" with save_url=save_url submit_url=submit_url version_id="" empty_text=_("This interview has no rubric yet.") submit_title=_("Submit this interview score?") no_longer_text=_("Not saved: you can no longer interview this team (reload)") %}
 {% include "documents/_review_bar.html" with can_submit=can_write %}
 <script src="{% static 'js/autosave.js' %}"></script>
 <script src="{% static 'js/review_form.js' %}"></script>

@@ -21,6 +21,8 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView, View
 
 from core.archive import lock_tournament
@@ -73,6 +75,7 @@ from core.people.availability import availability_lines, day_picks, whole_day_ho
 from core.people.comments import add_comment
 from core.people.drafts import unsent_drafts
 from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
+from core.people.names import shown_role_label, shown_role_name
 from core.people.referee_answers import answer_names, describe, may_see_answers
 from core.people.rejection_notice import (
     NoticeNotSent,
@@ -163,7 +166,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
 
     @cached_property
     def role_names(self) -> list[str]:
-        return [name for _, names in self.role_groups for name in names]
+        return [name for _label, names in self.role_groups for name in names]
 
     @cached_property
     def sees_referee_answers(self) -> bool:
@@ -275,7 +278,9 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 else []
             )
             if person.updated and person.join_link_id:
-                person.requested_roles = [role.label for role in person.join_link.roles.all()]
+                person.requested_roles = [
+                    shown_role_label(role, self.tournament) for role in person.join_link.roles.all()
+                ]
         # Earlier applications the organizers deleted, matched on the e-mail: theirs alone.
         organizer = Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps()
         emails = {person.pk: application_email(person) for person in people} if organizer else {}
@@ -285,7 +290,7 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
         for person in people:
             person.application_markers = markers.get(emails.get(person.pk), [])
         sport_choices = dict(League.Type.ordered_choices())
-        role_choices = {name: name for name in self.role_names}
+        role_choices = {name: shown_role_name(name) for name in self.role_names}
         ctx.update(
             filter_bar_context(
                 self.filter_spec,
@@ -293,11 +298,11 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
                 shown=len(people),
                 total=len(rows),
                 noun="application",
-                q_label="Name or e-mail",
+                q_label=_("Name or e-mail"),
                 choices=(
-                    ("sport", "Sport", sport_choices),
-                    ("role", "Role", role_choices),
-                    ("day", "Day", self.days),
+                    ("sport", _("Sport"), sport_choices),
+                    ("role", _("Role"), role_choices),
+                    ("day", _("Day"), self.days),
                 ),
             )
         )
@@ -317,7 +322,10 @@ class ApplicationListView(CapabilityRequiredMixin, SlotManagerNoticeMixin, Templ
             # One group per league of the first wish; the sport filter folds the others.
             groups=wish_groups(people, state.values.get("sport") or ()),
             sport_choices=list(sport_choices.items()),
-            role_choices=[(label, [(n, n) for n in names]) for label, names in self.role_groups],
+            role_choices=[
+                (label, [(name, role_choices[name]) for name in names])
+                for label, names in self.role_groups
+            ],
             day_choices=list(self.days.items()),
         )
         return ctx
@@ -350,7 +358,9 @@ def application_tabs(view, active, *, updated=0) -> list[dict]:
     for item in tabs:
         notes = [str(counts[item["key"]])] if counts.get(item["key"]) else []
         if item["key"] == "approved" and updated:
-            notes.append(f"{updated} updated")
+            notes.append(
+                ngettext("%(count)s updated", "%(count)s updated", updated) % {"count": updated}
+            )
         if notes:
             item["label"] = f"{item['label']} ({', '.join(notes)})"
     return tabs
@@ -387,7 +397,7 @@ class _ApplicationDeciderMixin(RoleRequiredMixin):
         return self.decider is not None
 
     def permission_denied_message(self) -> str:
-        return (
+        return _(
             "Only the tournament's organizers, the committee of the wished league's sport and "
             "(if the organizers allow it) its other volunteers can decide a volunteer application."
         )
@@ -411,7 +421,7 @@ class _ApplicationApproverMixin(_ApplicationDeciderMixin):
         return self.decider in (HOST_OR_COMMITTEE, GROUP)
 
     def permission_denied_message(self) -> str:
-        return (
+        return _(
             "Only the approvers of a volunteer application can comment on it or handle its "
             "rejection notice."
         )
@@ -460,7 +470,8 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
                 )
                 if person is None:
                     raise Refused(
-                        f"The application from {self.target.full_name} was already decided."
+                        _("The application from %(name)s was already decided.")
+                        % {"name": self.target.full_name}
                     )
                 if request.POST.get("seen") != seen_state(person, tournament.approval_mode):
                     raise Refused(changed_message(person))
@@ -500,17 +511,25 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
             return self._back()
         decided = outcome.decision
         if decided.action == A.VETO:
-            messages.info(request, f"Vetoed the application from {person.full_name}.")
+            messages.info(
+                request, _("Vetoed the application from %(name)s.") % {"name": person.full_name}
+            )
             if decider in (HOST_OR_COMMITTEE, GROUP):
                 return self._to_rejection(person)
         elif decided.action == A.LIFT_VETO:
-            messages.info(request, f"Lifted the veto on the application from {person.full_name}.")
+            messages.info(
+                request,
+                _("Lifted the veto on the application from %(name)s.") % {"name": person.full_name},
+            )
         elif not outcome.accepted:
             messages.info(
                 request,
-                f"Approved {person.full_name} for now. A volunteer of the other side has "
-                f"{tournament.approval_hold_hours} hours to confirm it; otherwise it is "
-                "accepted with the roles you ticked when the hold runs out.",
+                _(
+                    "Approved %(name)s for now. A volunteer of the other side has %(hours)s hours "
+                    "to confirm it; otherwise it is accepted with the roles you ticked when the "
+                    "hold runs out."
+                )
+                % {"name": person.full_name, "hours": tournament.approval_hold_hours},
             )
             for text in outcome.warnings:
                 messages.warning(request, text)
@@ -568,11 +587,11 @@ class ApplicationDecideView(_ApplicationDeciderMixin, SlotManagerNoticeMixin, Vi
         person = outcome.person
         for mail in acceptance_mails(person, outcome.newly):
             send_now(mail)
-        messages.success(
-            self.request,
-            f"Approved {person.full_name}: now a volunteer"
-            + (" and a referee." if outcome.referee else "."),
-        )
+        if outcome.referee:
+            text = _("Approved %(name)s: now a volunteer and a referee.")
+        else:
+            text = _("Approved %(name)s: now a volunteer.")
+        messages.success(self.request, text % {"name": person.full_name})
         for text in outcome.warnings:
             messages.warning(self.request, text)
 
@@ -588,7 +607,9 @@ class ApplicationCommentView(_ApplicationApproverMixin, View):
         body = (request.POST.get("body") or "").strip()
         visibility = request.POST.get("visibility") or PersonComment.Visibility.SHARED
         if not 0 < len(body) <= self.MAX_LENGTH or visibility not in PersonComment.Visibility:
-            messages.error(request, "A comment needs 1 to 2000 characters and a valid visibility.")
+            messages.error(
+                request, _("A comment needs 1 to 2000 characters and a valid visibility.")
+            )
             return self._back()
         try:
             with transaction.atomic():
@@ -598,7 +619,8 @@ class ApplicationCommentView(_ApplicationApproverMixin, View):
                 person = tournament.people.filter(pk=self.target.pk).first()
                 if person is None:
                     raise PermissionDenied(
-                        f"The application from {self.target.full_name} was deleted."
+                        _("The application from %(name)s was deleted.")
+                        % {"name": self.target.full_name}
                     )
                 staff = staff_snapshot(request.user, tournament)
                 add_comment(person, request.user, staff, body, visibility)
@@ -652,7 +674,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         notice = self._notice()
         if notice is None:
-            messages.info(request, "No rejection notice is waiting for this applicant.")
+            messages.info(request, _("No rejection notice is waiting for this applicant."))
             return self._back()
         asked = str(notice.skip_asked_id or "")
         return self._editor(notice, note=notice.skip_note, asked=asked)
@@ -666,7 +688,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         if action == "skip" and picked:
             asked = next((u for u in self._handlers() if str(u.pk) == picked), None)
             if asked is None:
-                messages.error(request, "Choose someone who handles this rejection notice.")
+                messages.error(request, _("Choose someone who handles this rejection notice."))
                 return self._editor(self._notice(), typed, note=note, asked="")
         skipped = False
         with transaction.atomic():
@@ -682,16 +704,19 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             if shown and action == "skip":
                 skipped = skip_rejection_notice(decision, by=request.user, note=note, asked=asked)
         if decision is None:
-            messages.error(request, "No rejection notice is waiting for this applicant.")
+            messages.error(request, _("No rejection notice is waiting for this applicant."))
         elif not shown:
             messages.error(
                 request,
-                f"The rejection notice for {self.target.full_name} changed while your page was "
-                "open, so nothing was done. Look at it again.",
+                _(
+                    "The rejection notice for %(name)s changed while your page was open, so "
+                    "nothing was done. Look at it again."
+                )
+                % {"name": self.target.full_name},
             )
         elif action == "skip":
             if skipped:
-                messages.success(request, "Skipped the rejection notice.")
+                messages.success(request, _("Skipped the rejection notice."))
         elif action == "send":
             # Sent once the tournament lock is let go, so a slow mail server holds up only a
             # lift of this veto or an archive, which wait for the notice's row lock. It lets
@@ -699,7 +724,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
             if not self._send(request, decision):  # keep what was typed
                 return self._editor(decision, typed, note=note, asked=picked)
         else:
-            messages.error(request, "Choose send or skip.")
+            messages.error(request, _("Choose send or skip."))
         return self._back()
 
     def _send(self, request, decision) -> bool:
@@ -708,22 +733,27 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
         subject = " ".join((request.POST.get("subject") or "").split())
         body = (request.POST.get("body") or "").strip()
         if not subject or not body:
-            messages.error(request, "A rejection notice needs a subject and a body.")
+            messages.error(request, _("A rejection notice needs a subject and a body."))
             return False
         try:
             if send_rejection_notice(decision, subject, body, by=request.user):
-                messages.success(request, "Sent the rejection notice.")
+                messages.success(request, _("Sent the rejection notice."))
             else:
                 messages.warning(
                     request,
-                    f"The rejection e-mail for {self.target.full_name} was not sent: it went "
-                    "out already, or the veto was lifted, or the tournament was archived.",
+                    _(
+                        "The rejection e-mail for %(name)s was not sent: it went out already, or "
+                        "the veto was lifted, or the tournament was archived."
+                    )
+                    % {"name": self.target.full_name},
                 )
         except NoticeNotSent:
             messages.error(
                 request,
-                "The rejection e-mail could not be sent. The notice stays open: try again, or "
-                "skip it for now.",
+                _(
+                    "The rejection e-mail could not be sent. The notice stays open: try again, "
+                    "or skip it for now."
+                ),
             )
             return False
         return True

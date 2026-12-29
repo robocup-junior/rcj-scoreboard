@@ -1,10 +1,10 @@
 {% extends "crud/form.html" %}
-{% load static team_tags %}
+{% load i18n static team_tags %}
 {% block content %}
 <link rel="stylesheet" href="{% static 'css/team-workspace.css' %}">
 <div class="team-ui team-workspace team-editor">
   {% include "_back_link.html" %}
-  <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>Keep the team details and contact list up to date.{% if object %} <a href="{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk %}">See the team's public page</a>.{% endif %}</p></div>{% if object %}<div class="team-editor-primary-actions">{% team_portal_actions object %}</div>{% endif %}</header>
+  <header class="team-section-heading"><div><h1>{{ form_title }}</h1><p>{% translate "Keep the team details and contact list up to date." %}{% if object %}{% url 'tournament:team_schedule' slug=object.league.tournament.slug abbrev=object.league.abbrev team_pk=object.pk as public_url %} {% blocktranslate trimmed %}<a href="{{ public_url }}">See the team's public page</a>.{% endblocktranslate %}{% endif %}</p></div>{% if object %}<div class="team-editor-primary-actions">{% team_portal_actions object %}</div>{% endif %}</header>
   {% if object %}{% team_publication_note object %}{% endif %}
   <form method="post" novalidate id="team-edit-form">
     {% csrf_token %}{% include "_next_field.html" %}{{ form.token }}
@@ -12,49 +12,55 @@
     {% if form.stale %}<fieldset disabled>{% endif %}
     {% if not form.stale and contact_formset.total_error_count %}
       <div class="team-error-summary" role="alert" tabindex="-1" data-error-summary>
-        <h3>Contacts were not saved</h3><p>Fix the contact details below and save again.</p>
+        <h3>{% translate "Contacts were not saved" %}</h3><p>{% translate "Fix the contact details below and save again." %}</p>
         {{ contact_formset.non_form_errors }}
         {% for contact in contact_formset %}{% if not contact.DELETE.value %}{% for field in contact %}{% for error in field.errors %}<p><a href="#{{ field.id_for_label }}">{{ field.label }}</a>: {{ error }}</p>{% endfor %}{% endfor %}{% endif %}{% endfor %}
       </div>
     {% endif %}
     <section class="team-edit-section" aria-labelledby="team-details-title">
-      <div class="team-edit-section-head"><h2 id="team-details-title">Team details</h2></div>
+      <div class="team-edit-section-head"><h2 id="team-details-title">{% translate "Team details" %}</h2></div>
       <div class="team-details-grid">{% for field in form.visible_fields %}{% include "tournament/_form_field.html" with field=field %}{% endfor %}</div>
     </section>
     <section class="team-edit-section" aria-labelledby="team-contacts-title">
-      <div class="team-edit-section-head"><div><h2 id="team-contacts-title">Team contacts</h2><p>Each address receives team messages and can sign in to this team's portal.</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
-      <p class="team-contact-privacy">Discord handles and phone numbers are optional, need the contact's consent, and are visible only to organizers, committees, admins and referees. They are deleted when the tournament is archived unless you tick "Also keep them after the tournament is archived".</p>
+      <div class="team-edit-section-head"><div><h2 id="team-contacts-title">{% translate "Team contacts" %}</h2><p>{% translate "Each address receives team messages and can sign in to this team's portal." %}</p></div><span class="team-contact-count" id="contact-count" aria-live="polite"></span></div>
+      <p class="team-contact-privacy">{% blocktranslate trimmed %}
+        Discord handles and phone numbers are optional, need the contact's consent, and are visible only to organizers, committees, admins and referees. They are deleted when the tournament is archived unless you tick "Also keep them after the tournament is archived".
+      {% endblocktranslate %}</p>
       {{ contact_formset.management_form }}
       <div id="team-contacts">{% for contact in contact_formset %}{% include "team/_contact_row.html" %}{% endfor %}</div>
       <template id="empty-contact">{% include "team/_contact_row.html" with contact=contact_formset.empty_form %}</template>
-      <div class="team-contact-toolbar"><button type="button" class="btn btn-outline-secondary" id="add-contact" hidden>Add contact</button><p id="contact-feedback" role="status" aria-live="polite">Contact changes apply when you save.</p></div>
-      <p class="team-contact-fallback" id="contact-fallback">Use the empty row to add a contact, then save to add another. Tick Remove to delete a contact.</p>
+      <div class="team-contact-toolbar"><button type="button" class="btn btn-outline-secondary" id="add-contact" hidden>{% translate "Add contact" %}</button><p id="contact-feedback" role="status" aria-live="polite">{% translate "Contact changes apply when you save." %}</p></div>
+      <p class="team-contact-fallback" id="contact-fallback">{% translate "Use the empty row to add a contact, then save to add another. Tick Remove to delete a contact." %}</p>
     </section>
     {% if form.affiliation_rows %}
       <div class="alert alert-warning" id="unassign-confirm" role="alert" data-affiliation-confirm>
-        <p class="mb-2"><strong>The new organization or region makes {{ form.affiliation_rows|length }} assigned referee{{ form.affiliation_rows|length|pluralize }} conflict with {{ object.name }}.</strong>
-          Saving unassigns them, and each match then needs a referee. Played and cancelled matches keep theirs.</p>
+        <p class="mb-2"><strong>{% blocktranslate trimmed count count=form.affiliation_rows|length with team=object.name %}
+          The new organization or region makes {{ count }} assigned referee conflict with {{ team }}.
+          {% plural %}
+          The new organization or region makes {{ count }} assigned referees conflict with {{ team }}.
+          {% endblocktranslate %}</strong>
+          {% translate "Saving unassigns them, and each match then needs a referee. Played and cancelled matches keep theirs." %}</p>
         <ul class="mb-2">{% for match, referee in form.affiliation_rows %}<li>{{ match.code }}: {{ referee.person.full_name }}</li>{% endfor %}</ul>
         <input type="hidden" name="unassign_step" value="1">
         <div class="form-check">
           <input class="form-check-input{% if form.affiliation_retry %} is-invalid{% endif %}" type="checkbox" name="unassign_matches" id="id_unassign_matches" value="{{ form.affiliation_ids }}">
-          <label class="form-check-label" for="id_unassign_matches">Unassign them and save</label>
+          <label class="form-check-label" for="id_unassign_matches">{% translate "Unassign them and save" %}</label>
         </div>
-        {% if form.affiliation_retry %}<p class="invalid-feedback d-block mb-0">Tick the box to unassign them, or change the organization or region back.</p>{% endif %}
+        {% if form.affiliation_retry %}<p class="invalid-feedback d-block mb-0">{% translate "Tick the box to unassign them, or change the organization or region back." %}</p>{% endif %}
       </div>
     {% endif %}
-    <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}Save{% else %}Create team{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>{% if object %}{% url 'tournament:team_list_all' slug=tournament.slug as teams_url %}<a class="btn btn-outline-warning ms-auto" id="team-withdraw" href="{% url 'tournament:team_withdraw' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}">Withdraw from tournament</a><a class="btn btn-outline-danger" href="{% url 'tournament:team_delete' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}?next={{ next_url|default:teams_url|urlencode }}">Delete</a>{% endif %}</div>
+    <div class="team-edit-footer"><button type="submit" class="btn btn-primary">{% if object %}{% translate "Save" context "button" %}{% else %}{% translate "Create team" %}{% endif %}</button><a class="btn btn-outline-secondary" href="{{ cancel_url }}">{% translate "Cancel" context "button" %}</a>{% if object %}{% url 'tournament:team_list_all' slug=tournament.slug as teams_url %}<a class="btn btn-outline-warning ms-auto" id="team-withdraw" href="{% url 'tournament:team_withdraw' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}">{% translate "Withdraw from tournament" %}</a><a class="btn btn-outline-danger" href="{% url 'tournament:team_delete' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk %}?next={{ next_url|default:teams_url|urlencode }}">{% translate "Delete" context "button" %}</a>{% endif %}</div>
     {% if form.stale %}</fieldset>{% endif %}
   </form>
   {% if object %}
     <section class="team-edit-section" aria-labelledby="team-reminders-title">
-      <div class="team-edit-section-head"><div><h2 id="team-reminders-title">Match reminders</h2><p>When the team's contacts are reminded before each match, if they opted in to schedule emails.</p></div></div>
+      <div class="team-edit-section-head"><div><h2 id="team-reminders-title">{% translate "Match reminders" %}</h2><p>{% translate "When the team's contacts are reminded before each match, if they opted in to schedule emails." %}</p></div></div>
       {% url 'tournament:team_reminders' slug=object.league.tournament.slug abbrev=object.league.abbrev pk=object.pk as reminders_url %}
       {% include "notifications/_team_reminders.html" with team=object action=reminders_url %}
     </section>
   {% endif %}
-  <details class="team-access-note"><summary>How contact permissions work</summary><p>Removing an address ends its account permissions when you save.</p></details>
-  {% if object.mentor_name or object.mentor_email or object.members %}<details class="team-access-note"><summary>Previous contact details (read only)</summary><p>These details are kept for reference. Use Team contacts above to manage message and sign-in access.</p><p>{{ object.mentor_name }} {{ object.mentor_email }}</p><div>{{ object.members|linebreaksbr }}</div></details>{% endif %}
+  <details class="team-access-note"><summary>{% translate "How contact permissions work" %}</summary><p>{% translate "Removing an address ends its account permissions when you save." %}</p></details>
+  {% if object.mentor_name or object.mentor_email or object.members %}<details class="team-access-note"><summary>{% translate "Previous contact details (read only)" %}</summary><p>{% translate "These details are kept for reference. Use Team contacts above to manage message and sign-in access." %}</p><p>{{ object.mentor_name }} {{ object.mentor_email }}</p><div>{{ object.members|linebreaksbr }}</div></details>{% endif %}
 </div>
 <script src="{% static 'js/team_contacts.js' %}" defer></script>
 {% endblock %}

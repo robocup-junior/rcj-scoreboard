@@ -14,6 +14,7 @@ from operator import attrgetter
 
 from django.db import transaction
 from django.db.models import Max
+from django.utils.translation import gettext as _
 
 from core.league_catalog import catalog_entry_for
 from core.models import League
@@ -57,9 +58,9 @@ def clean_robots(raw) -> int:
     try:
         number = int(str(raw).strip())
     except TypeError, ValueError:
-        raise PointError("1 to 10 robots.") from None
+        raise PointError(_("1 to 10 robots.")) from None
     if not 1 <= number <= LeagueInspection.MAX_ROBOTS_PER_TEAM:
-        raise PointError("1 to 10 robots.")
+        raise PointError(_("1 to 10 robots."))
     return number
 
 
@@ -141,10 +142,12 @@ def sport_warning(league, checklist: ChecklistTemplate | None) -> str:
     e.g. "Line rules is a Rescue checklist. SIR is a Soccer league."; "" for its own sport."""
     if checklist is None or checklist.sport == league.league_type:
         return ""
-    return (
-        f"{checklist.name} is a {checklist.get_sport_display()} checklist. "
-        f"{league.abbrev} is a {league.get_league_type_display()} league."
-    )
+    return _("%(checklist)s is a %(sport)s checklist. %(league)s is a %(league_sport)s league.") % {
+        "checklist": checklist.name,
+        "sport": checklist.get_sport_display(),
+        "league": league.abbrev,
+        "league_sport": league.get_league_type_display(),
+    }
 
 
 def checklist_label(checklist: ChecklistTemplate) -> str:
@@ -170,8 +173,11 @@ def users_of(checklist_ids, tournament) -> dict[int, list[str]]:
 def compare_choice_label(checklist: ChecklistTemplate, uses: dict[int, str]) -> str:
     """A checklist as the comparison's dropdown names it, with where and when it is used."""
     if checklist.pk in uses:
-        return f"{checklist.name} · used in {uses[checklist.pk]}"
-    return f"{checklist.name} · not used"
+        return _("%(checklist)s · used in %(uses)s") % {
+            "checklist": checklist.name,
+            "uses": uses[checklist.pk],
+        }
+    return _("%(checklist)s · not used") % {"checklist": checklist.name}
 
 
 def checklist_uses(tournament) -> dict[int, str]:
@@ -185,7 +191,7 @@ def checklist_uses(tournament) -> dict[int, str]:
         .select_related("league")
         .order_by("league__order", "league__name", "order", "pk")
     ):
-        _, whens = uses.setdefault(point.checklist_id, {}).setdefault(
+        _name, whens = uses.setdefault(point.checklist_id, {}).setdefault(
             point.league_id, (point.league.name, [])
         )
         if point.get_moment_display() not in whens:
@@ -199,14 +205,17 @@ def checklist_uses(tournament) -> dict[int, str]:
 def _clean_name(league, name: str, *, exclude=None) -> str:
     name = " ".join((name or "").split())
     if not name:
-        raise PointError("Give the point a name.")
+        raise PointError(_("Give the point a name."))
     if len(name) > NAME_MAX:
-        raise PointError(f"A point name is at most {NAME_MAX} characters.")
+        raise PointError(_("A point name is at most %(max)s characters.") % {"max": NAME_MAX})
     taken = InspectionPoint.objects.filter(league=league, active=True, name__iexact=name)
     if exclude is not None:
         taken = taken.exclude(pk=exclude.pk)
     if taken.exists():
-        raise PointError(f"{league.abbrev} already has a point called {name}.")
+        raise PointError(
+            _("%(league)s already has a point called %(name)s.")
+            % {"league": league.abbrev, "name": name}
+        )
     return name
 
 
@@ -218,15 +227,15 @@ def _checklist(league, checklist_id) -> ChecklistTemplate:
             pk=int(checklist_id), tournament_id=league.tournament_id, archived=False
         )
     except TypeError, ValueError, ChecklistTemplate.DoesNotExist:
-        raise PointError("Pick a checklist.") from None
+        raise PointError(_("Pick a checklist.")) from None
 
 
 @transaction.atomic
 def add_point(league, *, name, moment, checklist_id) -> InspectionPoint:
     if not is_inspectable(league):
-        raise PointError("This kind of league has no inspection.")
+        raise PointError(_("This kind of league has no inspection."))
     if moment not in InspectionPoint.Moment.values:
-        raise PointError("Pick when the point is asked.")
+        raise PointError(_("Pick when the point is asked."))
     name = _clean_name(league, name)
     checklist = _checklist(league, checklist_id)
     if not LeagueInspection.objects.filter(league=league).exists():

@@ -13,7 +13,7 @@
 //                              neither the focus nor the view
 //   RuleGraph.open(kind, id, field, mode)  select it, then emit "open" (the pop-up opens on that event)
 //   RuleGraph.post(action, data)  POST to the editor URL; resolves with the JSON or the HTML text
-//   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.plural(n, word)  "3 nodes";  RuleGraph.DRAG_AFTER
+//   RuleGraph.findNode(graph, id)  the node with that id, or null;  RuleGraph.problems(n)  "3 problems";  RuleGraph.DRAG_AFTER
 //   RuleGraph.newId(prefix)    a fresh id, never one the draft or an earlier call has used
 // DOM it finds: #rule-editor-form[data-rg-editor], #rg-graph, #rg-data, [data-rg-problems],
 // #rg-problem-count, [data-rg-changes], and canvas elements #rg-node-<id> / #rg-link-<id>.
@@ -56,8 +56,8 @@
       for (var i = 0; i < graph.nodes.length; i += 1) if (graph.nodes[i].id === id) return graph.nodes[i];
       return null;
     },
-    plural: function (n, word) {
-      return n + " " + word + (n === 1 ? "" : "s");
+    problems: function (n) {
+      return interpolate(ngettext("%(count)s problem", "%(count)s problems", n), { count: n }, true);
     },
   };
   window.RuleGraph = RG;
@@ -75,7 +75,7 @@
   }
 
   RG.on = function (name, fn) {
-    if (!listeners[name]) throw new Error("Unknown RuleGraph listener key: " + name);
+    if (!listeners[name]) throw new Error("Unknown RuleGraph listener key: " + name); // not translated
     listeners[name].push(fn);
   };
 
@@ -128,7 +128,7 @@
       var json = (response.headers.get("Content-Type") || "").indexOf("json") !== -1;
       return (json ? response.json() : response.text()).then(function (payload) {
         if (response.ok) return payload;
-        var error = new Error((payload && payload.error) || "The editor could not do that. Try again.");
+        var error = new Error((payload && payload.error) || gettext("The editor could not do that. Try again."));
         error.payload = payload;
         throw error;
       });
@@ -200,13 +200,13 @@
           remove.type = "button";
           remove.className = "btn btn-sm btn-outline-danger ms-2";
           remove.dataset.rgRemoveLink = problem.links[0];
-          remove.textContent = "Remove link";
+          remove.textContent = gettext("Remove link");
           item.appendChild(remove);
         }
         list.appendChild(item);
       });
     }
-    announce(problems.length ? problems.length + " problem" + (problems.length === 1 ? "" : "s") : "No problems");
+    announce(problems.length ? RG.problems(problems.length) : gettext("No problems"));
     if (jump) jump.disabled = !problems.length;
     if (arrow) arrow.hidden = !problems.length;
   }
@@ -221,7 +221,8 @@
     });
     if (changes.length > CHANGE_LINES) {
       var more = document.createElement("li");
-      more.textContent = "and " + (changes.length - CHANGE_LINES) + " more.";
+      var left = changes.length - CHANGE_LINES;
+      more.textContent = interpolate(ngettext("and %(count)s more.", "and %(count)s more.", left), { count: left }, true);
       bannerList.appendChild(more);
     }
     banner.hidden = !changes.length;

@@ -1,14 +1,14 @@
-{% comment %}
+{% load i18n %}{% comment %}
   Staffing counts: headline numbers, then assignments per role, one table per league.
   Rendered inside the list page and again by the inline-assign endpoint, which posts
   this markup back so an autosave refreshes the numbers without a reload.
   Context: stats_totals, stats_groups (core.views.people.assignment_stats).
 {% endcomment %}
 <div class="d-flex flex-wrap gap-2 mb-3">
-  <span class="pill mute">People <strong>{{ stats_totals.volunteers }}</strong></span>
-  <span class="pill mute">Assignments <strong>{{ stats_totals.assignments }}</strong></span>
-  <span class="pill {% if stats_totals.without_role %}warn{% else %}ok{% endif %}">No role <strong>{{ stats_totals.without_role }}</strong></span>
-  <span class="pill {% if stats_totals.several_roles %}warn{% else %}mute{% endif %}">2+ roles <strong>{{ stats_totals.several_roles }}</strong></span>
+  <span class="pill mute">{% translate "People" %} <strong>{{ stats_totals.volunteers }}</strong></span>
+  <span class="pill mute">{% translate "Assignments" %} <strong>{{ stats_totals.assignments }}</strong></span>
+  <span class="pill {% if stats_totals.without_role %}warn{% else %}ok{% endif %}">{% translate "No role" %} <strong>{{ stats_totals.without_role }}</strong></span>
+  <span class="pill {% if stats_totals.several_roles %}warn{% else %}mute{% endif %}">{% translate "2+ roles" %} <strong>{{ stats_totals.several_roles }}</strong></span>
 </div>
 <div class="row g-4">
   {% for group in stats_groups %}
@@ -18,7 +18,7 @@
           <thead>
             <tr>
               <th scope="col">{{ group.label }}</th>
-              <th scope="col" class="text-end">Assigned</th>
+              <th scope="col" class="text-end">{% translate "Assigned" %}</th>
             </tr>
           </thead>
           <tbody>
@@ -28,7 +28,7 @@
                 <td class="text-end">{{ role.volunteer_count }}</td>
               </tr>
             {% empty %}
-              <tr><td colspan="2" class="text-muted">No roles yet.</td></tr>
+              <tr><td colspan="2" class="text-muted">{% translate "No roles yet." %}</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -36,7 +36,7 @@
     </div>
   {% empty %}
     <div class="col">
-      <p class="text-muted mb-0">No leagues or roles configured yet.</p>
+      <p class="text-muted mb-0">{% translate "No leagues or roles configured yet." %}</p>
     </div>
   {% endfor %}
 </div>

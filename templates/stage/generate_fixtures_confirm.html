@@ -1,10 +1,11 @@
 {% extends "stage/action_confirm.html" %}
+{% load i18n %}
 
 {% block before_preconditions %}
   <div class="alert alert-warning" role="alert" style="margin:0 0 14px">
-    <strong>This locks the list of teams.</strong>
-    To change teams or seeds afterwards you'll need to delete all matches of this stage.
-    One match's teams can be changed on its match page.
+    <strong>{% translate "This locks the list of teams." %}</strong>
+    {% translate "To change teams or seeds afterwards you'll need to delete all matches of this stage." %}
+    {% translate "One match's teams can be changed on its match page." %}
   </div>
 {% endblock %}
 

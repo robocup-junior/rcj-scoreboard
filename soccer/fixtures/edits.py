@@ -10,8 +10,11 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
+from django.utils import translation
+from django.utils.translation import gettext as _
 
 from core.activity.audit import audit_context, log_change
+from core.i18n.catalogs import ENGLISH
 from core.models import StageEntry, Team
 from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.fill_checks import FillNeedsConfirmation, fill_problems
@@ -22,13 +25,17 @@ SEAT_PREFIX = "seat-"
 RENDERED_ROSTER = "rendered-roster"
 
 
+def _not_a_team(value) -> FixtureGenerationError:
+    return FixtureGenerationError(_("%(value)s is not a team id.") % {"value": repr(value)})
+
+
 def _ids(values) -> frozenset[int]:
     out = set()
     for value in values:
         try:
             out.add(int(value))
         except TypeError, ValueError:
-            raise FixtureGenerationError(f"{value!r} is not a team id.") from None
+            raise _not_a_team(value) from None
     return frozenset(out)
 
 
@@ -55,7 +62,7 @@ class FixtureEdits:
                 try:
                     assignment[name[len(SEAT_PREFIX) :]] = int(value)
                 except ValueError:
-                    raise FixtureGenerationError(f"{value!r} is not a team id.") from None
+                    raise _not_a_team(value) from None
         return cls(
             assignment=assignment,
             bench=_ids(params.getlist("bench")),
@@ -89,17 +96,26 @@ def build_roster(stage, base_roster, edits: FixtureEdits):
     by_id = {row.team.pk: row for row in base_roster}
     unknown = sorted(edits.bench - set(by_id))
     if unknown:
-        raise FixtureGenerationError(f"Cannot bench team(s) {unknown}: not in this stage's roster.")
+        raise FixtureGenerationError(
+            _("Cannot bench team(s) %(teams)s: not in this stage's roster.") % {"teams": unknown}
+        )
     both = edits.bench & edits.bring
     if both:
-        raise FixtureGenerationError(f"Team(s) {sorted(both)} are both benched and brought in.")
+        raise FixtureGenerationError(
+            _("Team(s) %(teams)s are both benched and brought in.") % {"teams": sorted(both)}
+        )
     already = sorted(edits.bring & set(by_id))
     if already:
-        raise FixtureGenerationError(f"Team(s) {already} are already playing in this stage.")
+        raise FixtureGenerationError(
+            _("Team(s) %(teams)s are already playing in this stage.") % {"teams": already}
+        )
     league_teams = {t.pk: t for t in Team.objects.filter(league=stage.league, pk__in=edits.bring)}
     foreign = sorted(edits.bring - set(league_teams))
     if foreign:
-        raise FixtureGenerationError(f"Team(s) {foreign} do not belong to {stage.league.abbrev}.")
+        raise FixtureGenerationError(
+            _("Team(s) %(teams)s do not belong to %(league)s.")
+            % {"teams": foreign, "league": stage.league.abbrev}
+        )
     existing = {
         e.team_id: e for e in StageEntry.objects.filter(stage=stage, team_id__in=edits.bring)
     }
@@ -135,15 +151,19 @@ def apply_assignment(proposal: FixtureProposal, assignment: dict[str, int]):
     for key, team_id in assignment.items():
         if key not in seat_keys or team_id not in teams:
             notices.append(
-                f"A swap involving {teams[team_id].name if team_id in teams else 'a removed team'} "
-                "no longer applies and was dropped."
+                _("A swap involving %(team)s no longer applies and was dropped.")
+                % {"team": teams[team_id].name}
+                if team_id in teams
+                else _("A swap involving a removed team no longer applies and was dropped.")
             )
             continue
         wanted[key] = team_id
     counts = {}
     for team_id in wanted.values():
         counts[team_id] = counts.get(team_id, 0) + 1
-    errors += [f"{teams[t].name} is seated twice." for t, n in counts.items() if n > 1]
+    errors += [
+        _("%(team)s is seated twice.") % {"team": teams[t].name} for t, n in counts.items() if n > 1
+    ]
     if errors:
         return errors, notices
     used = set(wanted.values())
@@ -185,7 +205,9 @@ def review(stage, config, planner, base_roster, edits: FixtureEdits | None) -> E
         # The form's seat values describe the old team list: every select is submitted, not
         # only the swapped ones, so applying them would scramble the new plan.
         assignment = {}
-        stale_notice = ["Pairings were re-planned for the new team list; seat changes were reset."]
+        stale_notice = [
+            _("Pairings were re-planned for the new team list; seat changes were reset.")
+        ]
     errors, notices = apply_assignment(proposal, assignment)
     notices = stale_notice + notices
     return EditReview(proposal, errors, notices, benched, brought)
@@ -205,19 +227,25 @@ def warnings_for(stage, review_: EditReview) -> list[tuple[str | None, str]]:
             home = proposal.team_at(m.home_seat)
             if m.is_bye:
                 if home.pk in byes:
-                    found.append((m.code, f"{home.name} already had a bye."))
+                    found.append((m.code, _("%(team)s already had a bye.") % {"team": home.name}))
                 continue
             away = proposal.team_at(m.away_seat)
             if frozenset({home.pk, away.pk}) in played:
-                found.append((m.code, f"Rematch: {home.name} and {away.name} already played."))
+                text = _("Rematch: %(home)s and %(away)s already played.")
+                found.append((m.code, text % {"home": home.name, "away": away.name}))
     if stage.stage_type == STAGE_TYPE_SINGLE_ELIM:
         for seat, team in moved_seats(proposal):
-            found.append((None, f"{team.name} now sits at seed {seat.seed}, out of seed order."))
+            text = _("%(team)s now sits at seed %(seed)s, out of seed order.")
+            found.append((None, text % {"team": team.name, "seed": seat.seed}))
     found += [(p.code, p.text) for p in fill_problems(stage, proposal)]
     if review_.brought and (expected := expected_team_ids(stage)):
         ids, source = expected
         found += [
-            (None, f"{team.name} did not qualify from {source.name}.")
+            (
+                None,
+                _("%(team)s did not qualify from %(stage)s.")
+                % {"team": team.name, "stage": source.name},
+            )
             for team in review_.brought
             if team.pk not in ids
         ]
@@ -242,9 +270,11 @@ def commit_review(stage, review_: EditReview, edits, fingerprint, confirmed_kind
         # in part). The preview may re-plan; a commit must not quietly write the default
         # pairing instead of what was reviewed (U018). The view shows a fresh preview.
         raise StaleProposal(
-            "The team list changed after these pairings were reviewed, so the seat changes "
-            "no longer fit. Nothing was generated; review the updated pairings and generate "
-            "again."
+            _(
+                "The team list changed after these pairings were reviewed, so the seat changes "
+                "no longer fit. Nothing was generated; review the updated pairings and generate "
+                "again."
+            )
         )
     check_fingerprint(review_.proposal, fingerprint)
     problems = []
@@ -259,11 +289,13 @@ def commit_review(stage, review_: EditReview, edits, fingerprint, confirmed_kind
         freeze_active_entries(stage)
         by_code = {m.code: m for m in matches}
         for problem in problems:
-            if problem.code in by_code:  # the confirmation is logged on the match
+            if problem.code in by_code:  # the confirmation is logged on the match, in English
+                with translation.override(ENGLISH):
+                    text = problem.text
                 log_change(
                     by_code[problem.code],
                     action=LogEntry.Action.UPDATE,
-                    changes={f"confirmed_{problem.kind}": ["", problem.text]},
+                    changes={f"confirmed_{problem.kind}": ["", text]},
                 )
     return matches
 

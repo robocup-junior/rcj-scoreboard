@@ -10,8 +10,9 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Max
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.ids import parse_pk
@@ -60,8 +61,10 @@ class _Base(_EditLink, TournamentLockedPostMixin, InspectionScopeMixin, Template
     def require_change(self, checklist):
         if not lists.can_change(checklist, self.staff):
             raise PermissionDenied(
-                "Changing this checklist requires permission to configure its sport and every "
-                "league using it."
+                _(
+                    "Changing this checklist requires permission to configure its sport and every "
+                    "league using it."
+                )
             )
 
     def get_context_data(self, **kwargs):
@@ -97,7 +100,7 @@ class ChecklistListView(_Base, InspectionTabMixin):
         if not self.sport:
             return allowed
         if self.sport not in allowed:
-            raise PermissionDenied("You do not configure inspections for that sport.")
+            raise PermissionDenied(_("You do not configure inspections for that sport."))
         return [self.sport]
 
     def listed_checklists(self):
@@ -198,7 +201,7 @@ class ChecklistListView(_Base, InspectionTabMixin):
             "delete": self._delete,
         }.get(action)
         if handler is None:
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest(_("Unknown action."))
         return handler(request)
 
     def _own(self, request):
@@ -214,13 +217,16 @@ class ChecklistListView(_Base, InspectionTabMixin):
         if sport not in [s.value for s in HUB_SPORTS]:
             sport = self.sport or self.sports()[0]
         if sport not in self.sports():
-            raise PermissionDenied("You do not configure inspections for that sport.")
+            raise PermissionDenied(_("You do not configure inspections for that sport."))
         try:
             checklist = lists.create_checklist(self.tournament, name=name, sport=sport)
         except (ValueError, TypeError) as exc:
             messages.error(request, str(exc))
             return redirect(self.list_url())
-        messages.success(request, f"Made {checklist.name}. Assign it to a point on the Setup tab.")
+        messages.success(
+            request,
+            _("Made %(name)s. Assign it to a point on the Setup tab.") % {"name": checklist.name},
+        )
         return redirect(self.edit_url(checklist.pk))
 
     def _copy_library(self, request):
@@ -242,14 +248,16 @@ class ChecklistListView(_Base, InspectionTabMixin):
         # configures, so they can edit, list and use it.
         allowed = self.sports()
         if not allowed:
-            raise PermissionDenied("You do not configure inspections.")
+            raise PermissionDenied(_("You do not configure inspections."))
         copy = lists.create_checklist(
             self.tournament,
             name=lists.copy_name(self.tournament, original),
             sport=original.sport if original.sport in allowed else allowed[0],
             copy_of=original,
         )
-        messages.success(request, f"Made {copy.name}: same items, used by no league.")
+        messages.success(
+            request, _("Made %(name)s: same items, used by no league.") % {"name": copy.name}
+        )
         return redirect(self.list_url())
 
     def _update(self, request):
@@ -258,7 +266,9 @@ class ChecklistListView(_Base, InspectionTabMixin):
         if checklist.source_id is None:
             raise Http404
         update_from_library(checklist)
-        messages.success(request, f"{checklist.name} now matches the library version.")
+        messages.success(
+            request, _("%(name)s now matches the library version.") % {"name": checklist.name}
+        )
         return redirect(self.list_url())
 
     def _delete(self, request):
@@ -269,7 +279,7 @@ class ChecklistListView(_Base, InspectionTabMixin):
         self.require_change(checklist)
         if not lists.used_by(checklist):
             lists.archive_checklist(checklist)
-            messages.success(request, f"Deleted {checklist.name}.")
+            messages.success(request, _("Deleted %(name)s.") % {"name": checklist.name})
             return redirect(self.list_url())
         raw = request.POST.get("replacement")
         if raw is None:
@@ -279,10 +289,13 @@ class ChecklistListView(_Base, InspectionTabMixin):
             switched, replacement = lists.delete_in_use(checklist, replacement_id)
         except PointError as exc:
             return self._delete_box(checklist, error=str(exc))
-        text = f"Deleted {checklist.name}."
+        text = _("Deleted %(name)s.") % {"name": checklist.name}
         if replacement is None and switched:
-            verb = "has" if switched == 1 else "have"
-            text += f" {switched} league{pluralize(switched)} now {verb} No inspections."
+            text += " " + ngettext(
+                "%(count)s league now has No inspections.",
+                "%(count)s leagues now have No inspections.",
+                switched,
+            ) % {"count": switched}
         messages.success(request, text)
         return redirect(self.list_url())
 
@@ -295,7 +308,7 @@ class ChecklistListView(_Base, InspectionTabMixin):
             "records": Inspection.objects.filter(checklist_version__checklist=checklist).count(),
             # "No inspections" first, and picked to start with; then the same sport's others.
             "choices": [
-                ("none", "No inspections"),
+                ("none", _("No inspections")),
                 *((c.pk, c.name) for c in lists.replacement_choices(checklist)),
             ],
             "points": using,
@@ -332,13 +345,16 @@ class ChecklistEditView(_Base):
             return self.render_to_response(self.get_context_data(editor=editor), status=409)
         if request.POST.get("action") == "update_from_library":
             if checklist.source_id is None:
-                return HttpResponseBadRequest("This checklist is not a copy of a library one.")
+                return HttpResponseBadRequest(_("This checklist is not a copy of a library one."))
             update_from_library(checklist)
-            messages.success(request, f"Updated from {checklist.source.name} in the library.")
+            messages.success(
+                request,
+                _("Updated from %(name)s in the library.") % {"name": checklist.source.name},
+            )
             return redirect(self.edit_url(checklist.pk))
         if not editor.is_valid():
             context = self.get_context_data(editor=editor)
             return self.render_to_response(context, status=400)
         editor.save()
-        messages.success(request, f"Saved {editor.name}.")
+        messages.success(request, _("Saved %(name)s.") % {"name": editor.name})
         return redirect(self.list_url())

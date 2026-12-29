@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load i18n static %}
 {% comment %}
   Generic create / edit page. Context from core.web.crud.FormPageMixin:
   form, form_title, submit_label, cancel_url, page_crumb (the last crumb); optional next_url
@@ -30,10 +30,10 @@
   {% endif %}
   <div class="d-flex gap-2">
     {% if read_only %}
-      <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Back</a>
+      <a class="btn btn-outline-secondary" href="{{ cancel_url }}">{% translate "Back" context "button" %}</a>
     {% else %}
     <button type="submit" class="btn {% if replace_confirm %}btn-danger{% else %}btn-primary{% endif %}">{% if replace_confirm %}{{ replace_confirm.confirm }}{% else %}{{ submit_label }}{% endif %}</button>
-    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">Cancel</a>
+    <a class="btn btn-outline-secondary" href="{{ cancel_url }}">{% translate "Cancel" context "button" %}</a>
     {% endif %}
   </div>
 </form>

@@ -14,7 +14,6 @@ garbled is a 400 with one sentence and stores nothing. ``save`` also needs the
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 import math
 
@@ -22,6 +21,8 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.concurrency import token_matches
 from core.rule_graph import changes as graph_changes
@@ -33,6 +34,7 @@ from core.rule_graph.catalogue import (
     describe,
     drop_vanished_links,
     link_kinds,
+    port_json,
     ports_of,
 )
 from core.rule_graph.check import Problem, analyse, errors, port_kinds
@@ -83,30 +85,34 @@ def _finite_float(text):
 def read_posted(raw, scope: str, name: str) -> dict:
     """The graph the browser posted, as a dict this editor can work on, or ``Garbled``."""
     if not isinstance(raw, str) or not raw.strip():
-        raise Garbled("The graph was not sent. Reload the editor and try again.")
+        raise Garbled(_("The graph was not sent. Reload the editor and try again."))
     if len(raw) > MAX_CHARS:
-        raise Garbled("This rule graph is too large to save.")
+        raise Garbled(_("This rule graph is too large to save."))
     try:
         data = json.loads(raw, parse_constant=_no_constant, parse_float=_finite_float)
     except ValueError, RecursionError:
-        raise Garbled("The graph could not be read. Reload the editor and try again.") from None
+        raise Garbled(_("The graph could not be read. Reload the editor and try again.")) from None
     if _too_deep(data):
-        raise Garbled("The graph is nested too deeply to be a rule graph.")
+        raise Garbled(_("The graph is nested too deeply to be a rule graph."))
     # The page always posts today's version; any other is refused before any real work.
     if not isinstance(data, dict) or data.get("version") != graph_model.VERSION:
         raise Garbled(
-            f"This editor works on version {graph_model.VERSION} rule graphs. Reload the page."
+            _("This editor works on version %(version)s rule graphs. Reload the page.")
+            % {"version": graph_model.VERSION}
         )
     nodes, links = data.get("nodes"), data.get("links")
     if not isinstance(nodes, list) or not isinstance(links, list):
-        raise Garbled("The rule graph's nodes and links must be lists.")
+        raise Garbled(_("The rule graph's nodes and links must be lists."))
     if len(nodes) > MAX_NODES or len(links) > MAX_LINKS:
-        raise Garbled(f"A rule graph can have at most {MAX_NODES} nodes and {MAX_LINKS} links.")
+        raise Garbled(
+            _("A rule graph can have at most %(nodes)s nodes and %(links)s links.")
+            % {"nodes": MAX_NODES, "links": MAX_LINKS}
+        )
     for n in nodes:
         settings = n.get("settings") if isinstance(n, dict) else None
         fields = settings.get("fields") if isinstance(settings, dict) else None
         if isinstance(fields, list) and len(fields) > MAX_ROWS:
-            raise Garbled(f"A List can have at most {MAX_ROWS} fields.")
+            raise Garbled(_("A List can have at most %(count)s fields.") % {"count": MAX_ROWS})
     try:
         graph = graph_model.read(data)
     except graph_model.GraphFormatError as error:
@@ -125,16 +131,12 @@ def ports_json(graph: dict, rows: list[str], allowed: tuple[str, ...]) -> dict:
     kinds = port_kinds(graph, rows, allowed)
     return {
         n["id"]: [
-            {**dataclasses.asdict(p), "kinds": kinds.get(n["id"], {}).get(p.id, [p.type])}
+            {**port_json(p), "kinds": kinds.get(n["id"], {}).get(p.id, [p.type])}
             for p in ports_of(n)
         ]
         for n in graph["nodes"]
         if n["type"] in NODE_TYPES
     }
-
-
-def _wires(count: int) -> str:
-    return f"{count} wire{'' if count == 1 else 's'}"
 
 
 def _problem_line(problem: Problem) -> dict:
@@ -201,7 +203,7 @@ class EditorMixin:
         return None
 
     def saved_message(self) -> str:
-        return "Saved."
+        return _("Saved.")
 
     def list_url(self) -> str:
         raise NotImplementedError
@@ -224,7 +226,7 @@ class EditorMixin:
         rule_set = self.rule_set()  # first: a stage or rule set that is not there is a 404
         action = request.POST.get("action", "")
         if action not in (*ACTIONS, *self.extra_actions):
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest("Unknown action.")  # not translated: no page posts one
         try:
             graph = read_posted(request.POST.get("graph"), self.scope_of(rule_set), rule_set.name)
         except Garbled as error:
@@ -245,7 +247,7 @@ class EditorMixin:
         tried=None,
         try_run="",
         page_errors=(),
-        summary="Not saved",
+        summary="",
         base_hash=None,
     ):
         """The editor showing ``graph`` (default: the stored rules) with its problems."""
@@ -274,7 +276,7 @@ class EditorMixin:
             },
             changes=changes[:CHANGE_LINES],
             more_changes=max(0, len(changes) - CHANGE_LINES),
-            summary_title=summary,
+            summary_title=summary or _("Not saved"),
             summary_lines=lines[:SUMMARY_LINES],
             summary_more=max(0, len(lines) - SUMMARY_LINES),
             page_errors=list(page_errors),
@@ -313,7 +315,7 @@ class EditorMixin:
     def do_node_form(self, request, rule_set, graph):
         node = graph_model.node(graph, request.POST.get("node"))
         if node is None:
-            return JsonResponse({"error": "That node is not in the graph."}, status=400)
+            return JsonResponse({"error": _("That node is not in the graph.")}, status=400)
         if request.POST.get("mode") == "connect":
             return render(
                 request,
@@ -331,7 +333,7 @@ class EditorMixin:
     def do_link_form(self, request, rule_set, graph):
         link = next((x for x in graph["links"] if x["id"] == request.POST.get("link")), None)
         if link is None:
-            return JsonResponse({"error": "That link is not in the graph."}, status=400)
+            return JsonResponse({"error": _("That link is not in the graph.")}, status=400)
         return render(
             request,
             "rule_graph/_graph_link_form.html",
@@ -345,13 +347,13 @@ class EditorMixin:
         except ValueError, RecursionError:
             values = None
         if not isinstance(values, dict):
-            return JsonResponse({"error": "The values could not be read."}, status=400)
+            return JsonResponse({"error": _("The values could not be read.")}, status=400)
         if request.POST.get("link"):
             item = next((x for x in graph["links"] if x["id"] == request.POST["link"]), None)
         else:
             item = graph_model.node(graph, request.POST.get("node"))
         if item is None:
-            return JsonResponse({"error": "That item is not in the graph."}, status=400)
+            return JsonResponse({"error": _("That item is not in the graph.")}, status=400)
         is_node = not request.POST.get("link")
         choices = self.field_choices(rule_set, item, graph) if is_node else None
         changed, found = read_settings(item, values, choices)
@@ -366,7 +368,12 @@ class EditorMixin:
         gone = drop_vanished_links(graph, item["id"])
         if gone:
             notes.append(
-                f"Removed {_wires(gone)} that no longer fit “{item.get('label') or item['type']}”."
+                ngettext(
+                    "Removed %(count)s wire that no longer fit “%(name)s”.",
+                    "Removed %(count)s wires that no longer fit “%(name)s”.",
+                    gone,
+                )
+                % {"count": gone, "name": item.get("label") or item["type"]}
             )
         kept = {x["id"] for x in graph["links"]}
         removed = [i for i in link_ids if i not in kept]
@@ -404,7 +411,7 @@ class EditorMixin:
             if stored != graph:  # only moved nodes: keep the layout, no new version
                 rule_set.definition = graph
                 rule_set.save(update_fields=["definition", "updated_at"])
-            messages.info(request, "Nothing to save: there are no changes.")
+            messages.info(request, _("Nothing to save: there are no changes."))
 
     def do_try(self, request, rule_set, graph):
         graph_model.normalize_binds(graph)
@@ -418,7 +425,7 @@ class EditorMixin:
                 graph=graph,
                 found=found,
                 status=400,
-                summary="These changes cannot be tried yet",
+                summary=_("These changes cannot be tried yet"),
                 base_hash=opened_with,
             )
         run = request.POST.get("try_run", "")
@@ -428,7 +435,7 @@ class EditorMixin:
             rule_set,
             graph=graph,
             found=found,
-            tried=tried or {"error": "Nothing to try yet."},
+            tried=tried or {"error": _("Nothing to try yet.")},
             try_run=run,
             base_hash=opened_with,
         )

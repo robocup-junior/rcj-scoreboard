@@ -9,25 +9,54 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.dateparse import parse_datetime
 from django.utils.decorators import method_decorator
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext
 from django.views import View
 
 from core.mixins import CapabilityRequiredMixin
 from core.models import Stage
 from core.roles import Cap, Sport
 from core.web.widgets import PickList
+from soccer.importance import why_text
 from soccer.models import RefereePlanDraft
 from soccer.refplan import quick_solver_status, solver_status
 from soccer.refplan.apply import MovesNeedConfirmation, apply_draft
 from soccer.refplan.snapshot import SCOPE_DAY, SCOPE_STAGE, default_plan_day
-from soccer.refplan.solve import MAX_SCOPE_MATCHES, PlanBusy, PlanTooBig, run_plan
+from soccer.refplan.solve import (
+    MAX_SCOPE_MATCHES,
+    PlanBusy,
+    PlanTooBig,
+    run_plan,
+    unrated_warning,
+)
 from soccer.schedule import warnings as registry
+
+
+def _shown_row(row: dict) -> dict:
+    """A stored match of a draft, with its start as a time (the page shows it in the tournament's
+    zone) and its reason and roles in the reader's language."""
+    roles = {
+        "main": pgettext("referee role", "main"),
+        "assistant": pgettext("referee role", "assistant"),
+        "reserve": pgettext("referee role", "reserve"),
+    }
+    return {
+        **row,
+        "starts": parse_datetime(row["start"]),
+        "why": why_text(row["why"]),
+        "current": [{**r, "role": roles[r["role"]]} for r in row["current"]],
+        "proposed": [{**r, "role": roles[r["role"]]} for r in row["proposed"]],
+    }
 
 
 class PlanForm(forms.Form):
     scope = forms.ChoiceField(
         # Whole-event planning waits for the background worker (#184): a solve has to fit in
         # one request, so the host plans a day or a stage at a time.
-        choices=[(SCOPE_DAY, "One day"), (SCOPE_STAGE, "One stage")],
+        choices=[
+            (SCOPE_DAY, gettext_lazy("One day")),
+            (SCOPE_STAGE, gettext_lazy("One stage")),
+        ],
         initial=SCOPE_DAY,
         widget=forms.RadioSelect,
     )
@@ -38,17 +67,19 @@ class PlanForm(forms.Form):
         queryset=Stage.objects.none(),
         required=False,
         blank=True,  # keeps the none row (Django drops empty_label for a radio widget)
-        widget=PickList(single=True, label="Stage"),
+        widget=PickList(single=True, label=gettext_lazy("Stage")),
     )
     mode = forms.ChoiceField(
         choices=[
             (
                 RefereePlanDraft.Mode.FILL,
-                "Fill gaps: keep every referee already assigned, only add",
+                gettext_lazy("Fill gaps: keep every referee already assigned, only add"),
             ),
             (
                 RefereePlanDraft.Mode.REPLAN,
-                "Re-plan: may move assigned referees that are not pinned (asks first)",
+                gettext_lazy(
+                    "Re-plan: may move assigned referees that are not pinned (asks first)"
+                ),
             ),
         ],
         initial=RefereePlanDraft.Mode.FILL,
@@ -64,9 +95,9 @@ class PlanForm(forms.Form):
     def clean(self):
         cleaned = super().clean()
         if cleaned.get("scope") == SCOPE_DAY and not cleaned.get("date"):
-            self.add_error("date", "Choose the day.")
+            self.add_error("date", _("Choose the day."))
         if cleaned.get("scope") == SCOPE_STAGE and not cleaned.get("stage"):
-            self.add_error("stage", "Choose the stage.")
+            self.add_error("stage", _("Choose the stage."))
         return cleaned
 
     def scope_json(self) -> dict:
@@ -152,21 +183,24 @@ class RefereePlanPreviewView(_PlanMixin, View):
     def get(self, request, *args, **kwargs):
         draft = self.draft()
         rows = list(draft.result.get("matches", {}).items())
-        # The stored start is an ISO string in UTC: parse it so the template can show it in
-        # the tournament's timezone.
-        rows = [(pk, {**row, "starts": parse_datetime(row["start"])}) for pk, row in rows]
+        rows = [(pk, _shown_row(row)) for pk, row in rows]
         changes = [(pk, row) for pk, row in rows if row["add"] or row["remove"]]
         unchanged = [(pk, row) for pk, row in rows if not (row["add"] or row["remove"])]
         referees = sorted(
             ({**row, "referee": int(pk)} for pk, row in draft.result.get("referees", {}).items()),
             key=lambda r: (-r["matches"], r["name"]),
         )
+        unrated = draft.result.get("unrated")
         return render(
             request,
             self.template_name,
             {
                 "tournament": self.tournament,
                 "draft": draft,
+                # A draft from before ``unrated`` was stored has only the sentence.
+                "warnings": [unrated_warning(unrated)]
+                if unrated
+                else draft.result.get("warnings", []),
                 "changes": changes,
                 "unchanged": unchanged,
                 "referees": referees,
@@ -192,7 +226,7 @@ class RefereePlanApplyView(_PlanMixin, View):
             kwargs={"slug": self.tournament.slug, "draft_pk": draft.pk},
         )
         if not chosen:
-            messages.error(request, "Tick at least one match to apply.")
+            messages.error(request, _("Tick at least one match to apply."))
             return redirect(preview)
         try:
             outcome = apply_draft(
@@ -204,15 +238,26 @@ class RefereePlanApplyView(_PlanMixin, View):
         except MovesNeedConfirmation as exc:
             messages.error(
                 request,
-                f"{exc} Choose Apply selected anyway or Apply all anyway.",
+                f"{exc} {_('Choose Apply selected anyway or Apply all anyway.')}",
             )
             return redirect(preview)
         if outcome.applied:
             messages.success(
                 request,
-                f"Applied to {len(outcome.applied)} match{'es' if len(outcome.applied) != 1 else ''}: "
-                f"{outcome.created} assigned, {outcome.deleted} removed.",
+                ngettext(
+                    "Applied to %(n)s match: %(added)s assigned, %(removed)s removed.",
+                    "Applied to %(n)s matches: %(added)s assigned, %(removed)s removed.",
+                    len(outcome.applied),
+                )
+                % {
+                    "n": len(outcome.applied),
+                    "added": outcome.created,
+                    "removed": outcome.deleted,
+                },
             )
         for code, why in outcome.refused:
-            messages.warning(request, f"{code} was not changed. {why}")
+            messages.warning(
+                request,
+                _("%(match)s was not changed. %(reason)s") % {"match": code, "reason": why},
+            )
         return redirect(preview if outcome.refused else self.plan_url())

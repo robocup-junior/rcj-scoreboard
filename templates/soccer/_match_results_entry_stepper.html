@@ -1,8 +1,9 @@
-{# Steppers stay out of the Tab order (Tab: home score -> away score -> Save); ↑/↓ step the input. #}
+{# Steppers stay out of the Tab order (Tab: home score -> away score -> Save); ↑/↓ step the input. Needs ``side`` ("home" or "away") and ``team``. #}
+{% load i18n %}
 <div class="match-stepper">
-  <button type="button" class="js-stepper-dec" tabindex="-1" aria-label="Decrement {{ side }} goals">−</button>
+  <button type="button" class="js-stepper-dec" tabindex="-1" aria-label="{% if side == "home" %}{% translate "Decrement home goals" %}{% else %}{% translate "Decrement away goals" %}{% endif %}">−</button>
   <input type="number" inputmode="numeric" min="0" name="{{ side }}_goals"
          class="match-stepper-input" placeholder="0" required
-         aria-label="{{ label }} goals for {{ team.name }}">
-  <button type="button" class="js-stepper-inc" tabindex="-1" aria-label="Increment {{ side }} goals">+</button>
+         aria-label="{% if side == "home" %}{% blocktranslate with team=team.name %}Home goals for {{ team }}{% endblocktranslate %}{% else %}{% blocktranslate with team=team.name %}Away goals for {{ team }}{% endblocktranslate %}{% endif %}">
+  <button type="button" class="js-stepper-inc" tabindex="-1" aria-label="{% if side == "home" %}{% translate "Increment home goals" %}{% else %}{% translate "Increment away goals" %}{% endif %}">+</button>
 </div>

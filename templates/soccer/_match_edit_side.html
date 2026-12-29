@@ -1,17 +1,19 @@
+{# One side of the match edit form. Needs ``side`` ("home" or "away"), ``team_name``, ``confirmed`` and ``field``. #}
+{% load i18n %}
 <div class="col">
   <div class="panel p-3">
-    <div class="text-muted text-uppercase small">{{ label }}</div>
+    <div class="text-muted text-uppercase small">{% if side == "home" %}{% translate "Home" context "match side" %}{% else %}{% translate "Away" context "match side" %}{% endif %}</div>
     <div class="h5 mb-2">{{ team_name }}</div>
     {% if match.status == "completed" %}
       <div class="mb-2">
-        {% if confirmed %}<span class="badge text-bg-success" data-confirmation="{{ side }}">✓ Team confirmed</span>
-        {% else %}<span class="badge text-bg-light text-muted border" data-confirmation="{{ side }}">Not confirmed</span>{% endif %}
+        {% if confirmed %}<span class="badge text-bg-success" data-confirmation="{{ side }}">✓ {% translate "Team confirmed" %}</span>
+        {% else %}<span class="badge text-bg-light text-muted border" data-confirmation="{{ side }}">{% translate "Not confirmed" %}</span>{% endif %}
       </div>
     {% endif %}
     <div class="input-group input-group-lg match-stepper">
-      <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="Decrease">−</button>
+      <button type="button" class="btn btn-outline-secondary js-stepper-dec" aria-label="{% translate "Decrease" %}">−</button>
       {{ field }}
-      <button type="button" class="btn btn-outline-secondary js-stepper-inc" aria-label="Increase">+</button>
+      <button type="button" class="btn btn-outline-secondary js-stepper-inc" aria-label="{% translate "Increase" %}">+</button>
     </div>
     {% if field.errors %}<div class="invalid-feedback d-block">{{ field.errors.0 }}</div>{% endif %}
   </div>

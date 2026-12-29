@@ -5,14 +5,16 @@ with it, or share an organization or a region with it. Each rule can be switched
 tournament (``DocumentSettings.conflicts_off``); all are on by default.
 """
 
+from django.utils.translation import gettext_lazy as _
+
 from core.affiliation import organization_keys, regions_overlap
 from core.teams.contacts import linked_teams
 
 RULES = {
-    "contacts": "The reviewer is a contact of the team",
-    "recorded": "A conflict of interest is recorded for the reviewer and the team",
-    "organization": "The reviewer and the team share an organization (school)",
-    "region": "The reviewer and the team share a region",
+    "contacts": _("The reviewer is a contact of the team"),
+    "recorded": _("A conflict of interest is recorded for the reviewer and the team"),
+    "organization": _("The reviewer and the team share an organization (school)"),
+    "region": _("The reviewer and the team share a region"),
 }
 
 
@@ -34,7 +36,7 @@ def save_rules(tournament, on) -> None:
     from documents.models import DocumentSettings
 
     off = [rule for rule in RULES if rule not in set(on)]
-    row, _ = DocumentSettings.objects.get_or_create(tournament=tournament)
+    row, _created = DocumentSettings.objects.get_or_create(tournament=tournament)
     if row.conflicts_off != off:
         row.conflicts_off = off
         row.save(update_fields=["conflicts_off"])
@@ -53,7 +55,7 @@ def conflict_reasons(user, league, teams=None) -> dict[int, list[str]]:
     reasons: dict[int, list[str]] = {}
 
     def flag(team_id, text):
-        reasons.setdefault(team_id, []).append(text)
+        reasons.setdefault(team_id, []).append(str(text))
 
     ids = {team.pk for team in teams}
     if "contacts" in rules:

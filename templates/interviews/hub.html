@@ -1,35 +1,35 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags %}
+{% load i18n ui picklist_tags %}
 {# The Interviews tab (interviews.hub.HubView): a collapsible card per league listing its interviews, "Add interview" (empty or from a template). #}
-{% block page_title %}Interviews · {% endblock %}
-{% block tournament_heading %}Interviews{% endblock %}
-{% block tournament_actions %}{% if my_interviews_url %}<a class="btn btn-outline-secondary" href="{{ my_interviews_url }}">My interviews</a>{% endif %}{% endblock %}
+{% block page_title %}{% translate "Interviews" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Interviews" %}{% endblock %}
+{% block tournament_actions %}{% if my_interviews_url %}<a class="btn btn-outline-secondary" href="{{ my_interviews_url }}">{% translate "My interviews" %}</a>{% endif %}{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Interviews" %}
+{% page_tabs tabs label=_("Interviews") %}
 {% for row in rows %}
 {% with pk=row.league.pk|stringformat:"s" %}
 {% card title=row.league.abbrev subtitle=row.league.name id="league-"|add:pk collapsible=True remember=True %}
   {% card_pills %}
-    {% if not row.items %}<span class="pill warn">No interview yet</span>
-    {% else %}<span class="muted">{{ row.items|length }} interview{{ row.items|length|pluralize }}</span>{% endif %}
+    {% if not row.items %}<span class="pill warn">{% translate "No interview yet" %}</span>
+    {% else %}<span class="muted">{% blocktranslate count n=row.items|length %}{{ n }} interview{% plural %}{{ n }} interviews{% endblocktranslate %}</span>{% endif %}
   {% endcard_pills %}
   <div>
     {% if row.items %}
     <div class="table-responsive">
       <table class="table stack">
-        <thead><tr><th scope="col">Interview</th><th scope="col">Settings</th><th scope="col">Points</th><th scope="col">Scores</th><th scope="col"></th></tr></thead>
+        <thead><tr><th scope="col">{% translate "Interview" %}</th><th scope="col">{% translate "Settings" %}</th><th scope="col">{% translate "Points" %}</th><th scope="col">{% translate "Scores" context "interview" %}</th><th scope="col"></th></tr></thead>
         <tbody>
         {% for item in row.items %}{% with i=item.interview %}
           <tr>
-            <th scope="row" data-label="Interview">{{ i.name }}{% if i.template and i.template.name != i.name %} <span class="muted">(from {{ i.template.name }})</span>{% endif %}</th>
-            <td data-label="Settings" class="muted">{{ i.interviewers_per_team }} interviewer{{ i.interviewers_per_team|pluralize }} per team &middot; {{ i.duration_minutes }} min &middot; {{ i.teams_per_interview }} team{{ i.teams_per_interview|pluralize }} per interview{% if i.mix_leagues %}, leagues may mix{% endif %} &middot; buffers {{ i.buffer_before_minutes }}/{{ i.buffer_after_minutes }} min &middot; {% if i.counts_toward_ranking %}counts toward the ranking{% else %}review only{% endif %}</td>
-            <td data-label="Points" class="muted">{% if item.points %}{{ item.points }}{% else %}<span class="pill warn">No rubric yet</span>{% endif %}</td>
-            <td data-label="Scores">{% if item.expected and item.done >= item.expected %}<span class="pill ok">{{ item.done }} of {{ item.expected }} submitted</span>{% else %}<span class="pill warn">{{ item.done }} of {{ item.expected }} submitted</span>{% endif %}</td>
+            <th scope="row" data-label="{% translate "Interview" %}">{{ i.name }}{% if i.template and i.template.name != i.name %} <span class="muted">{% blocktranslate with name=i.template.name %}(from {{ name }}){% endblocktranslate %}</span>{% endif %}</th>
+            <td data-label="{% translate "Settings" %}" class="muted">{% blocktranslate count n=i.interviewers_per_team %}{{ n }} interviewer per team{% plural %}{{ n }} interviewers per team{% endblocktranslate %} &middot; {% blocktranslate with n=i.duration_minutes %}{{ n }} min{% endblocktranslate %} &middot; {% if i.mix_leagues %}{% blocktranslate count n=i.teams_per_interview %}{{ n }} team per interview, leagues may mix{% plural %}{{ n }} teams per interview, leagues may mix{% endblocktranslate %}{% else %}{% blocktranslate count n=i.teams_per_interview %}{{ n }} team per interview{% plural %}{{ n }} teams per interview{% endblocktranslate %}{% endif %} &middot; {% blocktranslate with before=i.buffer_before_minutes after=i.buffer_after_minutes %}buffers {{ before }}/{{ after }} min{% endblocktranslate %} &middot; {% if i.counts_toward_ranking %}{% translate "counts toward the ranking" %}{% else %}{% translate "review only" %}{% endif %}</td>
+            <td data-label="{% translate "Points" %}" class="muted">{% if item.points %}{{ item.points }}{% else %}<span class="pill warn">{% translate "No rubric yet" %}</span>{% endif %}</td>
+            <td data-label="{% translate "Scores" context "interview" %}">{% if item.expected and item.done >= item.expected %}<span class="pill ok">{% blocktranslate with done=item.done total=item.expected %}{{ done }} of {{ total }} submitted{% endblocktranslate %}</span>{% else %}<span class="pill warn">{% blocktranslate with done=item.done total=item.expected %}{{ done }} of {{ total }} submitted{% endblocktranslate %}</span>{% endif %}</td>
             <td data-label="" class="text-nowrap"><div class="d-flex gap-2 align-items-center">
-              <a class="btn btn-sm btn-outline-secondary" href="{{ item.edit_url }}">Edit</a>
+              <a class="btn btn-sm btn-outline-secondary" href="{{ item.edit_url }}">{% translate "Edit" context "button" %}</a>
               {% if not tournament.is_archived %}
-              <form method="post" action="{% url 'interviews:interview_delete' slug=tournament.slug pk=i.pk %}{{ sport_query }}" class="d-inline" data-confirm="Delete {{ i.name }} from {{ row.league.abbrev }}? Its rubric, its interviewers and every score and comment are deleted too." data-confirm-label="Delete the interview" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">Delete</button></form>
+              <form method="post" action="{% url 'interviews:interview_delete' slug=tournament.slug pk=i.pk %}{{ sport_query }}" class="d-inline" data-confirm="{% blocktranslate with name=i.name league=row.league.abbrev %}Delete {{ name }} from {{ league }}? Its rubric, its interviewers and every score and comment are deleted too.{% endblocktranslate %}" data-confirm-label="{% translate "Delete the interview" %}" data-confirm-danger>{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button></form>
               {% endif %}
             </div></td>
           </tr>
@@ -38,23 +38,23 @@
       </table>
     </div>
     {% elif tournament.is_archived %}
-      {% card_empty "No interview." %}
+      {% card_empty _("No interview.") %}
     {% endif %}
     {% if not tournament.is_archived %}
-    <form method="get" action="{{ add_url }}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="Add an interview to {{ row.league.abbrev }}">
+    <form method="get" action="{{ add_url }}" class="d-flex flex-wrap gap-2 align-items-end mt-2" aria-label="{% blocktranslate with league=row.league.abbrev %}Add an interview to {{ league }}{% endblocktranslate %}">
       {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
       <input type="hidden" name="league" value="{{ row.league.pk }}">
-      <div><div class="form-label">Add interview</div>
-        {% with pk=row.league.pk|stringformat:"s" %}{% picklist "template" row.template_choices selected=row.template_choices.0.0 single=True submit=False label="Add interview" id="add-template-"|add:pk %}{% endwith %}</div>
-      <div><label class="form-label" for="add-name-{{ row.league.pk }}">Name</label>
-        <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="Required for an empty interview"></div>
-      <button type="submit" class="btn btn-outline-secondary btn-field">Add interview</button>
+      <div><div class="form-label">{% translate "Add interview" %}</div>
+        {% with pk=row.league.pk|stringformat:"s" %}{% picklist "template" row.template_choices selected=row.template_choices.0.0 single=True submit=False label=_("Add interview") id="add-template-"|add:pk %}{% endwith %}</div>
+      <div><label class="form-label" for="add-name-{{ row.league.pk }}">{% translate "Name" %}</label>
+        <input type="text" class="form-control" id="add-name-{{ row.league.pk }}" name="name" maxlength="120" placeholder="{% translate "Required for an empty interview" %}"></div>
+      <button type="submit" class="btn btn-outline-secondary btn-field">{% translate "Add interview" %}</button>
     </form>
     {% endif %}
   </div>
 {% endcard %}
 {% endwith %}
 {% empty %}
-  {% card title="Leagues" flush=True %}{% card_empty "There are no leagues with interviews here yet." %}{% endcard %}
+  {% card title=_("Leagues") flush=True %}{% card_empty _("There are no leagues with interviews here yet.") %}{% endcard %}
 {% endfor %}
 {% endblock %}

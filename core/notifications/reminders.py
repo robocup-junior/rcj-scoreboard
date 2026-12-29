@@ -23,6 +23,7 @@ import datetime
 from dataclasses import dataclass
 
 from django.utils.dateparse import parse_datetime
+from django.utils.translation import gettext, ngettext
 
 from core.concurrency import snapshot_token
 
@@ -280,8 +281,28 @@ def split(minutes: int) -> tuple[int, str]:
 
 
 def describe(minutes: int) -> str:
+    """ "15 minutes", "1 day"."""
     value, unit = split(minutes)
-    return f"{value} {unit[:-1] if value == 1 else unit}"
+    text = {
+        "minutes": ngettext("%(count)s minute", "%(count)s minutes", value),
+        "hours": ngettext("%(count)s hour", "%(count)s hours", value),
+        "days": ngettext("%(count)s day", "%(count)s days", value),
+    }[unit]
+    return text % {"count": value}
+
+
+def before(minutes: list[int]) -> str:
+    """ "15 minutes, 5 minutes before"."""
+    return gettext("%(times)s before") % {"times": ", ".join(describe(m) for m in minutes)}
+
+
+def unit_choices() -> list[tuple[str, str]]:
+    """The units a row offers: ``(key, name)``."""
+    return [
+        ("minutes", gettext("minutes")),
+        ("hours", gettext("hours")),
+        ("days", gettext("days")),
+    ]
 
 
 def rows_minutes(rule) -> list[int]:
@@ -320,15 +341,22 @@ def parse_rows(post, name: str) -> list[int]:
         if not raw:
             continue
         if unit not in sizes or not raw.isdigit() or int(raw) < 1:
-            raise ReminderError(f"{raw!r} {unit} is not a time before the start.")
+            values = {"value": repr(raw), "unit": dict(unit_choices()).get(unit, unit)}
+            raise ReminderError(
+                gettext("%(value)s %(unit)s is not a time before the start.") % values
+            )
         minutes = int(raw) * sizes[unit]
         if minutes > MAX_MINUTES:
-            raise ReminderError("A reminder can reach at most 14 days back.")
+            raise ReminderError(gettext("A reminder can reach at most 14 days back."))
         out.append(minutes)
     out = _minutes(out)
     if len(out) > MAX_REMINDERS_PER_RULE:
-        raise ReminderError(f"At most {MAX_REMINDERS_PER_RULE} reminders per rule.")
+        raise ReminderError(too_many())
     return out
+
+
+def too_many() -> str:
+    return gettext("At most %(count)s reminders per rule.") % {"count": MAX_REMINDERS_PER_RULE}
 
 
 def check_lower_level(rules, target, own: list[int], below: tuple) -> list[int]:
@@ -337,8 +365,7 @@ def check_lower_level(rules, target, own: list[int], below: tuple) -> list[int]:
     floor = minimum_above(rules, target, below=below)
     if any(m not in own for m in floor):
         raise ReminderError(
-            "The tournament requires at least these reminders: "
-            + ", ".join(describe(m) + " before" for m in floor)
-            + "."
+            gettext("The tournament requires at least these reminders: %(times)s.")
+            % {"times": ", ".join(before([m]) for m in floor)}
         )
     return own

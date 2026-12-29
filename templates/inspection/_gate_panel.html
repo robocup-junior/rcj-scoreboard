@@ -1,4 +1,4 @@
-{% load ui %}
+{% load i18n ui %}
 {% comment %}The gate on one occasion (a match, a run): per robot that is not cleared, why, the open
 inspection conditions to confirm and the committee's Clear. Context: ``gate`` from
 ``OccasionKind.panel``.{% endcomment %}
@@ -31,7 +31,7 @@ inspection conditions to confirm and the committee's Clear. Context: ``gate`` fr
                 <label class="form-check-label" for="cond-{{ condition.pk }}">{{ condition.text }}{% if condition.met_at %} <span class="pill ok" data-met>{{ condition.met_text }}</span>{% endif %}</label>
               </div>
             {% endfor %}
-            {% if robot.open_conditions and gate.can_confirm %}<button type="submit" class="btn btn-sm btn-primary mt-2">Confirm ticked conditions</button>{% endif %}
+            {% if robot.open_conditions and gate.can_confirm %}<button type="submit" class="btn btn-sm btn-primary mt-2">{% translate "Confirm ticked conditions" %}</button>{% endif %}
           </form>
           {% if gate.can_clear and robot.open_conditions %}
             <form method="post" class="photo-upload-row mb-3"
@@ -42,7 +42,7 @@ inspection conditions to confirm and the committee's Clear. Context: ``gate`` fr
               <input type="hidden" name="next" value="{{ gate.clear_next }}">
               <input type="text" name="clear_note" class="form-control" required maxlength="500"
                      placeholder="{{ item.clear_prompt }}" aria-label="{{ item.clear_prompt }}">
-              <button type="submit" class="btn btn-sm btn-outline-primary">Clear</button>
+              <button type="submit" class="btn btn-sm btn-outline-primary">{% translate "Clear" context "inspection" %}</button>
             </form>
           {% endif %}
           {% endwith %}

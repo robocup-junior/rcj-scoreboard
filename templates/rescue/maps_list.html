@@ -1,56 +1,56 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load form_extras picklist_tags %}
+{% load i18n form_extras picklist_tags %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Maps</span>
+  <span class="cur">{% translate "Maps" %}</span>
 {% endblock %}
 
-{% block tournament_heading %}{{ stage.name }} &middot; Maps{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; {% translate "Maps" %}{% endblock %}
 
 {% block tournament_content %}
 {% include "_error_summary.html" with form=create_form %}
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Create a new map</div>
+    <div class="panel-title">{% translate "Create a new map" %}</div>
   </div>
-  <form method="post" class="panel-body d-flex flex-wrap gap-2 align-items-end" aria-label="Create a new map" novalidate>
+  <form method="post" class="panel-body d-flex flex-wrap gap-2 align-items-end" aria-label="{% translate "Create a new map" %}" novalidate>
     {% csrf_token %}
     <div class="flex-grow-1"><label class="form-label" for="{{ create_form.name.id_for_label }}">{{ create_form.name.label }}</label>
       {% if create_form.name.errors %}{{ create_form.name|render_with_error_aria }}{% else %}{{ create_form.name }}{% endif %}</div>
-    <button type="submit" class="btn btn-primary btn-field">Create &amp; open editor</button>
+    <button type="submit" class="btn btn-primary btn-field">{% translate "Create &amp; open editor" %}</button>
   </form>
 </div>
 
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Maps <span class="muted">&middot; {{ maps|length }}</span></div>
+    <div class="panel-title">{% translate "Maps" %} <span class="muted">&middot; {{ maps|length }}</span></div>
     <div class="d-flex gap-2">
       {% if ready_count %}
-        <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Download PDF</a>
+        <a class="btn btn-sm" href="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Download PDF" %}</a>
       {% endif %}
     </div>
   </div>
   {% if maps %}
     <div class="table-wrap">
-      <table class="table table-sm table-borderless stack" aria-label="Maps">
+      <table class="table table-sm table-borderless stack" aria-label="{% translate "Maps" %}">
         <thead>
-          <tr><th scope="col"><input type="checkbox" data-select-rows="maps" aria-label="Tick every map"></th><th>Name</th><th>Size</th><th>Finished</th><th>Runs</th><th style="text-align:right">Actions</th></tr>
+          <tr><th scope="col"><input type="checkbox" data-select-rows="maps" aria-label="{% translate "Tick every map" %}"></th><th>{% translate "Name" %}</th><th>{% translate "Size" %}</th><th>{% translate "Finished" context "map" %}</th><th>{% translate "Runs" %}</th><th style="text-align:right">{% translate "Actions" %}</th></tr>
         </thead>
         <tbody>
           {% for map in maps %}
             <tr>
-              <td><input type="checkbox" name="maps" value="{{ map.pk }}" form="maps-bulk" aria-label="Tick {{ map.name }}"></td>
+              <td><input type="checkbox" name="maps" value="{{ map.pk }}" form="maps-bulk" aria-label="{% blocktranslate with name=map.name %}Tick {{ name }}{% endblocktranslate %}"></td>
               <td class="stack-title">{{ map.name }}</td>
               <td>{{ map.width }}&times;{{ map.length }}</td>
-              <td>{% if map.is_finished %}<span class="pill ok">Ready</span>{% else %}<span class="pill mute">Draft</span>{% endif %}</td>
+              <td>{% if map.is_finished %}<span class="pill ok">{% translate "Ready" context "map" %}</span>{% else %}<span class="pill mute">{% translate "Draft" %}</span>{% endif %}</td>
               <td>{{ map.run_count }}</td>
               <td class="stack-actions" style="text-align:right">
-                <a class="btn btn-sm" href="{% url 'rescue:stage_map_check' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Check course</a>
-                <a class="btn btn-sm" href="{% url 'rescue:stage_map_editor' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">Edit</a>
-                <form method="post" action="{% url 'rescue:stage_map_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" style="display:inline" onsubmit="return confirm('Delete map {{ map.name }}?');">
+                <a class="btn btn-sm" href="{% url 'rescue:stage_map_check' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">{% translate "Check course" %}</a>
+                <a class="btn btn-sm" href="{% url 'rescue:stage_map_editor' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}">{% translate "Edit" context "button" %}</a>
+                <form method="post" action="{% url 'rescue:stage_map_delete' slug=tournament.slug abbrev=league.abbrev pk=stage.pk map_pk=map.pk %}" style="display:inline" data-question="{% blocktranslate with name=map.name %}Delete map {{ name }}?{% endblocktranslate %}" onsubmit="return confirm(this.dataset.question);">
                   {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                  <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button>
                 </form>
               </td>
             </tr>
@@ -59,19 +59,19 @@
       </table>
     </div>
     <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
-    <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="maps">Tick the maps to print.</p>
-    <form id="maps-bulk" method="get" action="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="bulk-bar" role="region" aria-label="Actions for the ticked maps" data-bulk-bar="maps" hidden>
+    <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="maps">{% translate "Tick the maps to print." %}</p>
+    <form id="maps-bulk" method="get" action="{% url 'rescue:stage_maps_pdf' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="bulk-bar" role="region" aria-label="{% translate "Actions for the ticked maps" %}" data-bulk-bar="maps" hidden>
       <div class="bulk-sel">
-        <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
-        <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+        <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>{% blocktranslate count count=0 %}{{ count }} selected{% plural %}{{ count }} selected{% endblocktranslate %}</strong>
+        <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>{% translate "Unselect all" %}</button>
       </div>
       <div class="bulk-pair">
-        <div class="bulk-field">{% picklist "paper" paper_choices selected="a4" single=True submit=False label="Paper" id="maps-paper" %}</div>
-        <button type="submit" class="btn btn-field btn-primary">PDF of selected</button>
+        <div class="bulk-field">{% picklist "paper" paper_choices selected="a4" single=True submit=False label=_("Paper") id="maps-paper" %}</div>
+        <button type="submit" class="btn btn-field btn-primary">{% translate "PDF of selected" %}</button>
       </div>
     </form>
   {% else %}
-    <div class="panel-empty">No maps yet.</div>
+    <div class="panel-empty">{% translate "No maps yet." %}</div>
   {% endif %}
 </div>
 {% endblock %}

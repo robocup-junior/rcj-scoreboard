@@ -10,6 +10,9 @@ import zoneinfo
 
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views import View
 
 from core.archive import locks_tournament
@@ -101,7 +104,12 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                             for c in clashes
                         ],
                         "errors": [
-                            f"{rc.rname(c['referee'])} is assigned to {c['code']} at {c['when']}."
+                            _("%(referee)s is assigned to %(match)s at %(time)s.")
+                            % {
+                                "referee": rc.rname(c["referee"]),
+                                "match": c["code"],
+                                "time": c["when"],
+                            }
                             for c in clashes
                         ],
                     },
@@ -112,7 +120,7 @@ class RefereePaintView(CapabilityRequiredMixin, View):
             for r in referees:
                 for day, spans in data["snapshot"].get(str(r.pk), {}).items():
                     rc.write_day(r, day, [(_minutes(a), _minutes(b)) for a, b in spans], tz)
-            message = "Put the earlier hours back."
+            message = _("Put the earlier hours back.")
         else:
             for r in referees:
                 for day in data["dates"]:
@@ -172,7 +180,14 @@ class RefereePaintView(CapabilityRequiredMixin, View):
                 "ok": False,
                 "stale": True,
                 "errors": [
-                    f"The hours of {names} changed since you loaded the page. Nothing was saved."
+                    ngettext(
+                        "The hours of %(names)s changed since you loaded the page. "
+                        "Nothing was saved.",
+                        "The hours of %(names)s changed since you loaded the page. "
+                        "Nothing was saved.",
+                        len(stale),
+                    )
+                    % {"names": names}
                 ],
             },
             status=409,
@@ -221,7 +236,13 @@ class RefereePaintView(CapabilityRequiredMixin, View):
         return out
 
     def _message(self, referees, data, mode) -> str:
-        names = ", ".join(rc.rname(r) for r in referees)
-        verb = "available" if mode == AVAILABLE else "not available"
-        days = ", ".join(f"{d:%a}" for d in data["dates"])
-        return f"{names}: {verb} {data['start']:%H:%M}\u2013{data['end']:%H:%M} on {days}"
+        text = (
+            _("%(names)s: available %(hours)s on %(days)s")
+            if mode == AVAILABLE
+            else _("%(names)s: not available %(hours)s on %(days)s")
+        )
+        return text % {
+            "names": ", ".join(rc.rname(r) for r in referees),
+            "hours": f"{data['start']:%H:%M}\u2013{data['end']:%H:%M}",
+            "days": ", ".join(date_format(d, "D") for d in data["dates"]),
+        }

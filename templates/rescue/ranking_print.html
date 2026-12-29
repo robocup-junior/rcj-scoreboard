@@ -1,11 +1,11 @@
-{% load static tz %}
+{% load i18n static tz %}{% get_current_language as LANGUAGE_CODE %}
 <!doctype html>
-<html lang="en">
+<html lang="{{ LANGUAGE_CODE }}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     {% include "_favicon.html" %}
-    <title>{{ league.abbrev }} {{ stage.name }} · Ranking · {{ tournament.name }}</title>
+    <title>{{ league.abbrev }} {{ stage.name }} · {% translate "Ranking" context "page title" %} · {{ tournament.name }}</title>
     <link rel="stylesheet" href="{% static 'css/rcj-theme.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-elements.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-pages.css' %}">
@@ -65,24 +65,24 @@
   </head>
   <body>
     <div class="no-print">
-      <button onclick="window.print()">Print / Save as PDF</button>
+      <button onclick="window.print()">{% translate "Print / Save as PDF" %}</button>
     </div>
     <div class="print-header">
       <div>
         <h1>{{ tournament.name }} &middot; {{ league.abbrev }} {{ stage.name }}</h1>
-        <div class="print-meta">Ranking &middot; {{ mode_label }}, best {{ best_n }}</div>
+        <div class="print-meta">{% translate "Ranking" context "page title" %} &middot; {% blocktranslate with mode=mode_label %}{{ mode }}, best {{ best_n }}{% endblocktranslate %}</div>
       </div>
-      <div class="print-meta">Generated {% timezone tournament.timezone %}{{ generated_at|date:"D j M Y H:i T" }}{% endtimezone %}</div>
+      <div class="print-meta">{% translate "D j M Y H:i T" context "date format" as generated_format %}{% timezone tournament.timezone %}{% blocktranslate with date=generated_at|date:generated_format %}Generated {{ date }}{% endblocktranslate %}{% endtimezone %}</div>
     </div>
     {% if rows %}
       <table>
         <thead>
-          <tr><th>Rank</th><th>Team</th><th>Score</th><th>Time</th></tr>
+          <tr><th>{% translate "Rank" %}</th><th>{% translate "Team" %}</th><th>{% translate "Score" %}</th><th>{% translate "Time" context "run" %}</th></tr>
         </thead>
         <tbody>
           {% for row in rows %}
             <tr>
-              <td>{{ row.rank }}{% if row.overridden %} (overridden, computed {{ row.computed_place }}){% endif %}</td>
+              <td>{{ row.rank }}{% if row.overridden %} {% blocktranslate with place=row.computed_place %}(overridden, computed {{ place }}){% endblocktranslate %}{% endif %}</td>
               <td>{{ row.team.name }}</td>
               <td>{{ row.final_score|floatformat:2 }}</td>
               <td>{{ row.total_time_seconds }}s</td>
@@ -91,7 +91,7 @@
         </tbody>
       </table>
     {% else %}
-      <p>No runs with an assigned team yet.</p>
+      <p>{% translate "No runs with an assigned team yet." %}</p>
     {% endif %}
   </body>
 </html>

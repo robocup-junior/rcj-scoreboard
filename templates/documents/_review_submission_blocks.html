@@ -1,7 +1,7 @@
-{% load document_tags %}
+{% load i18n document_tags %}
     {% for block in blocks %}
       <div class="mb-3 review-doc-block{% if block.changed %} is-changed{% endif %}" id="block-{{ block.block_id }}" data-block-id="{{ block.block_id }}" data-block-title="{{ block.title }}">
-        <div class="fw-bold mb-2">{{ block.title }}{% if block.changed %} <span class="pill accent">Changed</span>{% endif %}</div>
+        <div class="fw-bold mb-2">{{ block.title }}{% if block.changed %} <span class="pill accent">{% translate "Changed" %}</span>{% endif %}</div>
         {% for question in block.questions %}
           {% if question.type != "explanationOnly" %}
             <div class="mb-2">
@@ -15,24 +15,24 @@
                       <a href="{{ file_url }}?i={{ file.index }}&inline=1" target="_blank" rel="noopener"><img class="review-file-image" src="{{ file_url }}?i={{ file.index }}&inline=1" alt="{{ file.original_name }}" loading="lazy"></a>
                     {% elif kind == "pdf" %}
                       <object class="review-file-viewer" data="{{ file_url }}?i={{ file.index }}&inline=1" type="application/pdf">
-                        <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}?i={{ file.index }}">Download it.</a></p>
+                        <p class="muted">{% translate "Your browser cannot show this file here." %} <a href="{{ file_url }}?i={{ file.index }}">{% translate "Download it." %}</a></p>
                       </object>
                     {% elif kind == "video" %}
                       <video class="review-file-viewer" controls preload="metadata" src="{{ file_url }}?i={{ file.index }}&inline=1">
-                        <p class="muted">Your browser cannot show this file here. <a href="{{ file_url }}?i={{ file.index }}">Download it.</a></p>
+                        <p class="muted">{% translate "Your browser cannot show this file here." %} <a href="{{ file_url }}?i={{ file.index }}">{% translate "Download it." %}</a></p>
                       </video>
                     {% endif %}
                     {% endwith %}
                     <div>
                       {{ file.original_name }}
-                      <a href="{{ file_url }}?i={{ file.index }}">Download</a>
+                      <a href="{{ file_url }}?i={{ file.index }}">{% translate "Download" context "button" %}</a>
                     </div>
                   </div>
                 {% empty %}
-                  <span class="muted">No file uploaded.</span>
+                  <span class="muted">{% translate "No file uploaded." %}</span>
                 {% endfor %}
               {% elif question.type == "choice" %}
-                <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No answer.</span>{% endfor %}</div>
+                <div>{% for label in question.picked_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">{% translate "No answer." %}</span>{% endfor %}</div>
               {% elif question.type == "input" %}
                 <div class="ql-editor p-0">{{ question.answer|default:"—"|safe }}</div>
               {% else %}
@@ -43,5 +43,5 @@
         {% endfor %}
       </div>
     {% empty %}
-      <div class="panel-empty">The submission form has no questions.</div>
+      <div class="panel-empty">{% translate "The submission form has no questions." %}</div>
     {% endfor %}

@@ -1,30 +1,30 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 {# The organizer team page (interviews.team_views.TeamView): every interviewer's scores and comments for one team, with Reopen (a submitted score) and Clear conflict (a declared one). Comments are for organizers only. #}
-{% block page_title %}{{ team.name }} · Interviews · {% endblock %}
+{% block page_title %}{{ team.name }} · {% translate "Interviews" %} · {% endblock %}
 {% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{{ team.name }}</span>{% endblock %}
 {% block tournament_heading %}<span class="lg-code">{{ interview.league.abbrev }}</span> {{ team.name }}{% endblock %}
 
 {% block tournament_content %}
-<p class="muted">{{ interview.name }} &middot; {% if result.scored %}Result {{ result.score|floatformat:"-2" }} of {{ result.max_points|floatformat:"-2" }} points{% else %}No submitted score yet{% endif %} &middot; <a href="{{ status_url }}#interview-{{ interview.pk }}">Status</a></p>
+<p class="muted">{{ interview.name }} &middot; {% if result.scored %}{% blocktranslate with points=result.score|floatformat:"-2" total=result.max_points|floatformat:"-2" %}Result {{ points }} of {{ total }} points{% endblocktranslate %}{% else %}{% translate "No submitted score yet" %}{% endif %} &middot; <a href="{{ status_url }}#interview-{{ interview.pk }}">{% translate "Status" %}</a></p>
 {% for e in entries %}
 {% with name=e.interviewer.get_full_name|default:e.interviewer.email %}
 {% card title=name %}
-  {% card_pills %}<span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{{ e.total|floatformat:"-2" }} pts</span>{% endif %}{% if not e.assigned %} <span class="pill mute">No longer assigned: does not count</span>{% endif %}{% if e.score.reopen_requested_at %} <span class="pill warn">Asks to reopen</span>{% endif %}{% endcard_pills %}
+  {% card_pills %}<span class="pill {{ e.pill }}">{{ e.label }}</span>{% if e.total is not None %} <span class="muted">{% blocktranslate with points=e.total|floatformat:"-2" %}{{ points }} pts{% endblocktranslate %}</span>{% endif %}{% if not e.assigned %} <span class="pill mute">{% translate "No longer assigned: does not count" %}</span>{% endif %}{% if e.score.reopen_requested_at %} <span class="pill warn">{% translate "Asks to reopen" %}</span>{% endif %}{% endcard_pills %}
   {% if not tournament.is_archived %}
     {% if e.state == "submitted" %}{% card_actions %}
-      <form method="post" action="{{ reopen_url }}" class="d-inline" data-confirm="Reopen {{ name }}'s score? It no longer counts until they submit it again." data-confirm-label="Reopen">{% csrf_token %}
+      <form method="post" action="{{ reopen_url }}" class="d-inline" data-confirm="{% blocktranslate %}Reopen {{ name }}'s score? It no longer counts until they submit it again.{% endblocktranslate %}" data-confirm-label="{% translate "Reopen" %}">{% csrf_token %}
         <input type="hidden" name="interviewer" value="{{ e.interviewer.pk }}">
-        <button type="submit" class="btn btn-sm btn-outline-secondary">Reopen</button>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Reopen" %}</button>
       </form>
     {% endcard_actions %}{% elif e.state == "conflict" %}{% card_actions %}
       <form method="post" action="{{ clear_url }}" class="d-inline">{% csrf_token %}
         <input type="hidden" name="interviewer" value="{{ e.interviewer.pk }}">
-        <button type="submit" class="btn btn-sm btn-outline-secondary">Clear conflict</button>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Clear conflict" %}</button>
       </form>
     {% endcard_actions %}{% endif %}
   {% endif %}
-  {% if e.state == "conflict" %}<p>Declared a conflict of interest{% if e.score.conflict_reason %}: {{ e.score.conflict_reason }}{% endif %}</p>{% endif %}
+  {% if e.state == "conflict" %}<p>{% translate "Declared a conflict of interest" %}{% if e.score.conflict_reason %}: {{ e.score.conflict_reason }}{% endif %}</p>{% endif %}
   {% if e.score %}
     {% for b in e.blocks %}
       <h3 class="h6 mt-2">{{ b.block.title }}</h3>
@@ -35,15 +35,15 @@
         {% endfor %}
         </tbody>
       </table>
-      {% if b.comment %}<div class="mb-2"><span class="muted">Comment</span><div>{{ b.comment|linebreaksbr }}</div></div>{% endif %}
+      {% if b.comment %}<div class="mb-2"><span class="muted">{% translate "Comment" %}</span><div>{{ b.comment|linebreaksbr }}</div></div>{% endif %}
     {% endfor %}
-    {% if e.overall %}<h3 class="h6 mt-3">Overall comment</h3><div>{{ e.overall|linebreaksbr }}</div>{% endif %}
+    {% if e.overall %}<h3 class="h6 mt-3">{% translate "Overall comment" %}</h3><div>{{ e.overall|linebreaksbr }}</div>{% endif %}
   {% else %}
-    {% card_empty "Not started." %}
+    {% card_empty _("Not started.") %}
   {% endif %}
 {% endcard %}
 {% endwith %}
 {% empty %}
-  {% card title="Interviewers" flush=True %}{% card_empty "No interviewer is assigned to this team yet." %}{% endcard %}
+  {% card title=_("Interviewers") flush=True %}{% card_empty _("No interviewer is assigned to this team yet.") %}{% endcard %}
 {% endfor %}
 {% endblock %}

@@ -5,6 +5,8 @@ from django.db import transaction
 from django.db.models import Max
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView
 
@@ -92,13 +94,15 @@ class RescueStageStatusView(
         if form.is_valid():
             if form.has_changed():
                 stage.save(update_fields=["status"])
-            messages.success(request, f"Status: {stage.get_status_display()}.")
+            messages.success(
+                request, _("Status: %(status)s.") % {"status": stage.get_status_display()}
+            )
         elif form.stale:
             return render(
                 request, "crud/conflict.html", {"form": form, "latest_url": latest}, status=409
             )
         else:
-            messages.error(request, "Pick Draft, Open or Complete.")
+            messages.error(request, _("Pick Draft, Open or Complete."))
         return redirect(latest)
 
 
@@ -124,8 +128,8 @@ class RescueStageCreateView(
             {
                 "tournament": self.tournament,
                 "league": league,
-                "form_title": f"New Rescue stage in {league.abbrev}",
-                "submit_label": "Create",
+                "form_title": _("New Rescue stage in %(league)s") % {"league": league.abbrev},
+                "submit_label": pgettext("button", "Create"),
             }
         )
         return ctx
@@ -139,7 +143,7 @@ class RescueStageCreateView(
             League.objects.select_for_update().filter(pk=league.pk).get()
             same = league.stages.filter(name=form.cleaned_data["name"]).first()
             if same is not None and same.stage_type != form.instance.stage_type:
-                form.add_error("name", "This league already has a stage with this name.")
+                form.add_error("name", _("This league already has a stage with this name."))
                 return self.form_invalid(form)
             if same is not None:
                 self.object = same  # a double click: open the stage the first click made

@@ -12,6 +12,9 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
+
 from core.rule_graph import model
 from core.rule_graph.catalogue import form_questions, weighted_entries
 from core.rule_graph.check import Problem
@@ -44,11 +47,11 @@ from soccer.models import AwardScore
 
 EMPTY_ASSESSED = {"factor": Fraction(1), "questions": [], "max": Fraction(0)}
 MISSING = {
-    DOCUMENT: "no scored document",
-    INTERVIEW: "no interview score",
-    GAMEPLAY: "no gameplay place",
-    CHALLENGE: "no {} score",
-    RUN: "no runs in {}",
+    DOCUMENT: gettext_lazy("no scored document"),
+    INTERVIEW: gettext_lazy("no interview score"),
+    GAMEPLAY: gettext_lazy("no gameplay place"),
+    CHALLENGE: gettext_lazy("no %(stage)s score"),
+    RUN: gettext_lazy("no runs in %(stage)s"),
 }
 
 
@@ -193,7 +196,7 @@ def incomplete(graph, parts, pv) -> dict[int, list[str]]:
             part = by_key[key]
             if part.kind == INTERVIEW and "interview" in pv.hand[team_id]:
                 continue
-            text = MISSING[part.kind].format(part.label)
+            text = MISSING[part.kind] % {"stage": part.label}
             if key in counted and text not in sentences:
                 sentences.append(text)
         out[team_id] = sentences
@@ -224,8 +227,8 @@ def graph_and_problem(league, parts=None) -> tuple[dict, str]:
     try:
         return adopting.bind(model.read(definition), league, parts), ""
     except model.GraphFormatError as error:
-        return bundled.empty_graph(f"{league.name} · scoring graph"), (
-            f"The scoring graph cannot be read: {error}"
+        return bundled.empty_graph(f"{league.name} · scoring graph"), (  # not translated: a name
+            _("The scoring graph cannot be read: %(problem)s") % {"problem": error}
         )
 
 
@@ -314,7 +317,8 @@ def run(league, graph, parts, pv, team_ids, problem="") -> Evaluated:
             message = (
                 str(error)
                 if isinstance(error, NodeError)
-                else f"The graph could not be worked out ({type(error).__name__}: {error})."
+                else _("The graph could not be worked out (%(problem)s).")
+                % {"problem": f"{type(error).__name__}: {error}"}
             )
         elif not result_is_wired(graph):
             totals = None
@@ -396,17 +400,22 @@ def part_problems(graph, parts) -> list[Problem]:
     for part in parts:
         nodes = stage_carriers_of(graph, part)
         if not nodes:
-            message = f"{part.label} is missing from the graph, so it adds nothing."
+            message = _("%(part)s is missing from the graph, so it adds nothing.")
         elif part.key not in counted:
-            message = (
-                f"{part.label} is in the graph but not counted: no wire leads from it to the "
-                "final score."
+            message = _(
+                "%(part)s is in the graph but not counted: no wire leads from it to the final"
+                " score."
             )
         else:
             message = ""
         if message:
             problems.append(
-                Problem("note", "part-not-counted", message, nodes=[n["id"] for n in nodes])
+                Problem(
+                    "note",
+                    "part-not-counted",
+                    message % {"part": part.shown},
+                    nodes=[n["id"] for n in nodes],
+                )
             )
         if part.judged:
             problems += _question_problems(graph, part)
@@ -415,8 +424,11 @@ def part_problems(graph, parts) -> list[Problem]:
             Problem(
                 "note",
                 "part-removed",
-                f"“{_removed_label(nodes)}” is a part the league no longer has; it counts 0 until "
-                "its nodes are taken out.",
+                _(
+                    "“%(part)s” is a part the league no longer has; it counts 0 until its nodes are"
+                    " taken out."
+                )
+                % {"part": _removed_label(nodes)},
                 nodes=[n["id"] for n in nodes],
             )
         )
@@ -436,8 +448,11 @@ def _question_problems(graph, part) -> list[Problem]:
                     Problem(
                         "note",
                         "question-added",
-                        f"“{row['label']}” of {part.label} is not in the graph yet: "
-                        "add the missing parts to wire it.",
+                        _(
+                            "“%(question)s” of %(part)s is not in the graph yet: add the missing"
+                            " parts to wire it."
+                        )
+                        % {"question": row["label"], "part": part.label},
                         nodes=[form["id"]],
                     )
                 )
@@ -447,8 +462,11 @@ def _question_problems(graph, part) -> list[Problem]:
                     Problem(
                         "note",
                         "question-removed",
-                        f"“{question.get('label') or key}” is no longer in the rubric of "
-                        f"{part.label}; it counts 0 until its port is taken out.",
+                        _(
+                            "“%(question)s” is no longer in the rubric of %(part)s; it counts 0 until"
+                            " its port is taken out."
+                        )
+                        % {"question": question.get("label") or key, "part": part.label},
                         nodes=[form["id"]],
                     )
                 )
@@ -459,7 +477,7 @@ def part_status(league, graph, parts=None) -> list[tuple[str, str, str]]:
     """``[(label, status, node id)]`` for the League parts card: each league part, then removed
     ones. Status: ``counts``, ``in the graph, weight 0`` (wired to the result only through a weight
     of 0), ``missing from the graph`` (no node, or not wired to the result) or ``removed from the
-    league``. The node id is the part's ``assessed`` or ``competition`` node (``""`` without)."""
+    league``: keys in English, the page translates them. The node id is the part's ``assessed`` or ``competition`` node (``""`` without)."""
     parts = parts_of(league) if parts is None else parts
     reaches = counted_keys(graph, parts)
     counts = counted_keys(graph, parts, nonzero=True)
@@ -470,18 +488,18 @@ def part_status(league, graph, parts=None) -> list[tuple[str, str, str]]:
 
     rows = [
         (
-            p.label,
+            p.shown,
             "counts"
             if p.key in counts
-            else "in the graph, weight 0"
+            else "in the graph, weight 0"  # not translated
             if p.key in reaches
-            else "missing from the graph",
+            else "missing from the graph",  # not translated
             node_id(p),
         )
         for p in parts
     ]
     rows += [
-        (_removed_label(nodes), "removed from the league", nodes[0]["id"])
+        (_removed_label(nodes), "removed from the league", nodes[0]["id"])  # not translated
         for nodes in _removed(graph, parts).values()
     ]
     return rows
@@ -493,9 +511,11 @@ class PartWeight:
     weight: str = ""
     #: How its value is normalized on the way: ``"to the maximum"``, ``"to the best team"`` or ``""``.
     normalize: str = ""
+    #: ``weight`` without the words about a shared entry.
+    base: str = ""
 
 
-NORMALIZE_TEXT = {"max": "to the maximum", "best": "to the best team"}
+NORMALIZE_TEXT = {"max": gettext_lazy("to the maximum"), "best": gettext_lazy("to the best team")}
 
 
 def part_weights(graph, parts) -> dict[str, PartWeight]:
@@ -520,9 +540,26 @@ def part_weights(graph, parts) -> dict[str, PartWeight]:
     out = {}
     for key, (weight, entry) in found.items():
         if entry and feeders[entry] > 1 and weight.weight:
-            weight = replace(weight, weight=f"{weight.weight} shared by {feeders[entry]} parts")
+            text = ngettext(
+                "%(weight)s shared by %(count)s part",
+                "%(weight)s shared by %(count)s parts",
+                feeders[entry],
+            )
+            weight = replace(
+                weight, weight=text % {"weight": weight.weight, "count": feeders[entry]}
+            )
         out[key] = weight
     return out
+
+
+def _modes_text(modes) -> str:
+    """How a value is normalized on its way, by the modes of the Normalize nodes it passes."""
+    kinds = list(dict.fromkeys(modes))
+    if kinds == ["max", "best"]:
+        return _("to the maximum and to the best team")
+    if kinds == ["best", "max"]:
+        return _("to the best team and to the maximum")
+    return str(NORMALIZE_TEXT[kinds[0]]) if kinds else ""
 
 
 def _weight_of(start, index) -> tuple[PartWeight, str]:
@@ -534,7 +571,7 @@ def _weight_of(start, index) -> tuple[PartWeight, str]:
         seen.add(current)
         node = index.by_id[current]
         if node["type"] == "normalize" and node["settings"].get("mode") in NORMALIZE_TEXT:
-            modes.append(NORMALIZE_TEXT[node["settings"]["mode"]])
+            modes.append(node["settings"]["mode"])
         for target_id, port in index.out.get(current, []):
             target = index.by_id.get(target_id)
             if target and target["type"] == "weighted" and port.startswith("in."):
@@ -542,7 +579,7 @@ def _weight_of(start, index) -> tuple[PartWeight, str]:
                 if entry is not None:
                     percent = target["settings"].get("mode") == "percent"
                     text = f"{entry['weight']}%" if percent else f"x {entry['weight']}"
-                    return PartWeight(text, " and ".join(dict.fromkeys(modes))), entry["key"]
+                    return PartWeight(text, _modes_text(modes), text), entry["key"]
             else:
                 stack.append(target_id)
     return PartWeight(), ""

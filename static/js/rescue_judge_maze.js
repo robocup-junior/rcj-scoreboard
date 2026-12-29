@@ -23,6 +23,12 @@
   const mapDefinition = JSON.parse(document.getElementById("map-definition-data").textContent);
   const savedLog = JSON.parse(document.getElementById("judge-log-data").textContent) || {};
   const VICTIM_EDGES = ["top", "right", "bottom", "left"];
+  const EDGE_NAMES = {
+    top: pgettext("tile edge", "top"),
+    right: pgettext("tile edge", "right"),
+    bottom: pgettext("tile edge", "bottom"),
+    left: pgettext("tile edge", "left"),
+  };
 
   // The rescue kits a victim of each state may take (rule 4.4.6): display only, the server
   // applies the graph's own cap.
@@ -50,14 +56,14 @@
       box.checked = !!events[eventKey];
       parts.push(el("label", { class: "form-check form-check-inline" }, box, el("span", { class: "form-check-label" }, label)));
     };
-    if (tile.checkpoint) toggle("Checkpoint", "scored_checkpoint");
-    if (tile.speedbump) toggle("Speed bump", "scored_speedbump");
-    if (tile.ramp) toggle("Ramp", "scored_ramp");
-    if (tile.steps) toggle("Steps", "scored_steps");
+    if (tile.checkpoint) toggle(gettext("Checkpoint"), "scored_checkpoint");
+    if (tile.speedbump) toggle(gettext("Speed bump"), "scored_speedbump");
+    if (tile.ramp) toggle(gettext("Ramp"), "scored_ramp");
+    if (tile.steps) toggle(gettext("Steps"), "scored_steps");
     if (tile.blue) {
       const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4rem", "data-blue-visits": true, "data-tile-key": key });
       input.value = count(events.blue_visits);
-      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, "Blue visits", input));
+      parts.push(el("label", { class: "d-inline-flex align-items-center gap-1" }, gettext("Blue visits"), input));
     }
     return parts.length ? parts : [none()];
   }
@@ -68,8 +74,8 @@
     const rescueKits = events.rescue_kits && typeof events.rescue_kits === "object" ? events.rescue_kits : {};
     const parts = [];
     for (const edge of VICTIM_EDGES) {
-      const victimType = (tile.victims || {})[edge] || "None";
-      if (victimType === "None") continue;
+      const victimType = (tile.victims || {})[edge] || "None"; // not translated
+      if (victimType === "None") continue; // not translated
       // The editor definition's victimInfo (rescue.maps.legacy_editor) names the type and its state.
       const info = (tile.victimInfo || {})[edge] || {};
       const label = (info.name || victimType) + (info.state ? ` (${info.state})` : "");
@@ -82,9 +88,9 @@
         el(
           "div",
           { class: "mb-1" },
-          el("label", { class: "form-check form-check-inline" }, rescued, el("span", { class: "form-check-label" }, `${edge}: ${label} rescued`)),
-          el("label", { class: "d-inline-flex align-items-center gap-1" }, "Kits", kits),
-          el("span", { class: "pill mute", "data-tile-type": true }, linear ? "Linear tile" : "Floating tile"),
+          el("label", { class: "form-check form-check-inline" }, rescued, el("span", { class: "form-check-label" }, interpolate(gettext("%(edge)s: %(victim)s rescued"), { edge: EDGE_NAMES[edge], victim: label }, true))),
+          el("label", { class: "d-inline-flex align-items-center gap-1" }, gettext("Kits"), kits),
+          el("span", { class: "pill mute", "data-tile-type": true }, linear ? gettext("Linear tile") : gettext("Floating tile")),
         ),
       );
     }

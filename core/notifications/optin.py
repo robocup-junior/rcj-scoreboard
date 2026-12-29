@@ -192,7 +192,7 @@ def enroll_unactivated_referees(tournament, *, recorded_by=None) -> int:
             source=Source.HOST,
             recorded_by=recorded_by,
             note="Referee without an account yet: tournament setting 'Also email referees who "
-            "haven't activated their account yet'",
+            "haven't activated their account yet'",  # not translated: kept with the consent
         )
         queue_welcome(row)
         added += 1

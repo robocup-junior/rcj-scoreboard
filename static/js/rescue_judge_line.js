@@ -37,13 +37,13 @@
   }
 
   const ITEM_LABELS = {
-    checkpoint: "Checkpoint",
-    gap: "Gap",
-    intersection: "Intersection",
-    seesaw: "Seesaw",
-    obstacle: "Obstacle",
-    speedbump: "Speed bump",
-    ramp: "Ramp",
+    checkpoint: gettext("Checkpoint"),
+    gap: gettext("Gap"),
+    intersection: gettext("Intersection"),
+    seesaw: gettext("Seesaw"),
+    obstacle: gettext("Obstacle"),
+    speedbump: gettext("Speed bump"),
+    ramp: gettext("Ramp"),
   };
 
   function itemLabel(it) {
@@ -91,7 +91,7 @@
     const input = el("input", { type: "number", min: 0, class: "form-control form-control-sm", style: "width:4.5rem", "data-lop-input": true });
     input.value = count(savedLops[i]);
     lopsRow.appendChild(
-      el("div", { class: "d-flex flex-column align-items-center" }, el("label", { class: "form-label mb-0", style: "font-size:.75rem" }, `Seg. ${i + 1}`), input),
+      el("div", { class: "d-flex flex-column align-items-center" }, el("label", { class: "form-label mb-0", style: "font-size:.75rem" }, interpolate(gettext("Seg. %(number)s"), { number: i + 1 }, true)), input),
     );
   }
 
@@ -103,6 +103,10 @@
   // same as the server and the source UI's addVictim). ---
   const rescueOrderList = root.querySelector("[data-rescue-order-list]");
   const VICTIM_TYPES = ["LIVE", "DEAD"], ZONE_TYPES = ["RED", "GREEN"];
+  const RESCUE_LABELS = {
+    LIVE: { RED: gettext("LIVE \u00b7 RED zone"), GREEN: gettext("LIVE \u00b7 GREEN zone") },
+    DEAD: { RED: gettext("DEAD \u00b7 RED zone"), GREEN: gettext("DEAD \u00b7 GREEN zone") },
+  };
   let rescueOrder = (Array.isArray(savedLog.rescueOrder) ? savedLog.rescueOrder : []).filter(
     (entry) => entry && VICTIM_TYPES.includes(entry.victimType) && ZONE_TYPES.includes(entry.zoneType),
   );
@@ -118,8 +122,8 @@
         el(
           "li",
           { class: "d-flex justify-content-between align-items-center mb-1" },
-          el("span", {}, `${entry.victimType} \u00b7 ${entry.zoneType} zone`),
-          el("button", { type: "button", class: "btn btn-sm btn-outline-danger", "data-remove-rescue": i }, "Remove"),
+          el("span", {}, RESCUE_LABELS[entry.victimType][entry.zoneType]),
+          el("button", { type: "button", class: "btn btn-sm btn-outline-danger", "data-remove-rescue": i }, pgettext("button", "Remove")),
         ),
       );
     });

@@ -14,6 +14,10 @@ import datetime
 import zoneinfo
 from dataclasses import dataclass
 
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
+
 from core.notifications import items as item_providers
 from core.notifications import reminders
 from core.notifications.models import ReminderRule
@@ -69,7 +73,7 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
 
     wanted: dict[str, list[int]] = {"match": [], "event": [], "run": []}
     for raw in keys:
-        kind, _, ident = str(raw).partition(":")
+        kind, _colon, ident = str(raw).partition(":")
         if kind in wanted and ident.isdigit():
             wanted[kind].append(int(ident))
     out = []
@@ -84,7 +88,7 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
                 reminders.MATCH,
                 league.league_type,
                 league.pk,
-                match.code or f"match {match.pk}",
+                match.code or _("match %(number)s") % {"number": match.pk},
             )
         )
     events = TeamEvent.objects.filter(
@@ -119,8 +123,12 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
                 reminders.MATCH,
                 "rescue",
                 run.stage.league_id,
-                f"Rescue run {run.reference}"
-                + (" (draft)" if run.stage.status == Stage.Status.DRAFT else ""),
+                (
+                    _("Rescue run %(number)s (draft)")
+                    if run.stage.status == Stage.Status.DRAFT
+                    else _("Rescue run %(number)s")
+                )
+                % {"number": run.reference},
             )
         )
     order = {k: i for i, k in enumerate(keys)}
@@ -133,13 +141,18 @@ def selection(tournament, keys, *, published_only=False) -> list[Sel]:
 def _words(minutes: list[int], at=(), tz=None) -> str:
     parts = []
     if minutes:
-        parts.append(", ".join(reminders.describe(m) for m in minutes) + " before")
+        parts.append(reminders.before(minutes))
     parts += [_at_words(a, tz) for a in at]
-    return " and ".join(parts) if parts else "none"
+    return _and(parts) if parts else pgettext("reminders", "none")
+
+
+def _and(parts) -> str:
+    return f" {_('and')} ".join(parts)
 
 
 def _at_words(moment, tz) -> str:
-    return f"a reminder at {moment.astimezone(tz):%a %H:%M %Z}"
+    when = date_format(moment.astimezone(tz), pgettext("date format", "D H:i T"))
+    return _("a reminder at %(when)s") % {"when": when}
 
 
 def _tz(tournament):
@@ -154,24 +167,41 @@ def local_iso(moment, tz) -> str:
 def _level_name(level: dict, names: dict) -> str:
     kind = level["type"]
     if kind == "team":
-        return names["teams"].get(level["team"], "this team")
+        return names["teams"].get(level["team"], _("this team"))
     if kind == "league":
-        return names["leagues"].get(level["league"], "this league")
+        return names["leagues"].get(level["league"], _("this league"))
     if kind == "discipline":
         return names["disciplines"].get(level["discipline"], level["discipline"].title())
-    return "the tournament"
+    return _("The tournament")
+
+
+def _every(categories, labels, level: dict, where: str) -> str:
+    """ "every Match and every Lunch", with " of <place>" below the tournament."""
+    every = _and(_("every %(category)s") % {"category": labels.get(c, c)} for c in categories)
+    if level["type"] == "tournament":
+        return every
+    return _("%(items)s of %(place)s") % {"items": every, "place": where}
 
 
 def _source(effective) -> str:
     if effective.rule is None:
-        return "no rule"
+        return pgettext("where reminders come from", "no rule")
     return {
-        "item": "its own reminders",
-        "team": "the team",
-        "league": "the league",
-        "discipline": "the discipline",
-        "tournament": "the tournament",
+        "item": pgettext("where reminders come from", "its own reminders"),
+        "team": pgettext("where reminders come from", "the team"),
+        "league": pgettext("where reminders come from", "the league"),
+        "discipline": pgettext("where reminders come from", "the discipline"),
+        "tournament": pgettext("where reminders come from", "the tournament"),
     }[effective.level]
+
+
+def _in_effect(effective, tz) -> str:
+    """ "15 minutes before (from the league)"."""
+    words = _words(effective.befores, effective.fixed_times, tz)
+    return _("%(reminders)s (from %(source)s)") % {
+        "reminders": words,
+        "source": _source(effective),
+    }
 
 
 def level_target(level: dict, category: str, names: dict) -> reminders.Target:
@@ -207,9 +237,10 @@ def _names(tournament) -> dict:
 
 
 def category_labels(tournament) -> dict[str, str]:
-    from core.team_events.categories import label_map
+    """``{key: name}``, a built-in name in the reader's language."""
+    from core.team_events.categories import label_map, shown_name
 
-    return label_map(tournament)
+    return {key: str(shown_name(key, label)) for key, label in label_map(tournament).items()}
 
 
 def _counted_items(tournament) -> dict:
@@ -278,7 +309,12 @@ def _count_words(count: int, drafts: int) -> str:
     """``(5)``, or ``(5, 2 in draft stages)`` when some of them are runs of draft Rescue stages."""
     if not drafts:
         return f"({count})"
-    return f"({count}, {drafts} in {'a draft stage' if drafts == 1 else 'draft stages'})"
+    text = ngettext(
+        "(%(count)s, %(drafts)s in a draft stage)",
+        "(%(count)s, %(drafts)s in draft stages)",
+        drafts,
+    )
+    return text % {"count": count, "drafts": drafts}
 
 
 def panel(tournament, keys, *, published_only=False) -> dict:
@@ -301,7 +337,8 @@ def panel(tournament, keys, *, published_only=False) -> dict:
         }
         for c in categories
     ]
-    levels = [{"id": "items", "type": "items", "label": f"Selected items ({len(sel)}): only these"}]
+    only = _("Selected items (%(count)s): only these") % {"count": len(sel)}
+    levels = [{"id": "items", "type": "items", "label": only}]
     levels[0]["now"] = _now_for_items(rules, sel, labels, _tz(tournament))
     levels[0]["rows"] = reminders.effective_with_source(rules, sel[0].target).befores if sel else []
     levels[0]["at"] = (
@@ -360,10 +397,8 @@ def _now_for_items(rules, sel, labels, tz=None) -> str:
     seen = {}
     for s in sel:
         eff = reminders.effective_with_source(rules, s.target)
-        seen.setdefault(s.category, (eff.befores, eff.fixed_times, _source(eff)))
-    return " · ".join(
-        f"{labels.get(c, c)}: {_words(b, a, tz)} (from {src})" for c, (b, a, src) in seen.items()
-    )
+        seen.setdefault(s.category, eff)
+    return " · ".join(f"{labels.get(c, c)}: {_in_effect(eff, tz)}" for c, eff in seen.items())
 
 
 def _level_row(ident, level, categories, rules, names, labels, all_items, tz=None) -> dict:
@@ -374,16 +409,13 @@ def _level_row(ident, level, categories, rules, names, labels, all_items, tz=Non
         eff = reminders.effective_with_source(rules, target)
         rows = eff.befores if rows is None else rows
         at = eff.fixed_times if at is None else at
-        parts.append(
-            f"{labels.get(c, c)}: {_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})"
-        )
+        parts.append(f"{labels.get(c, c)}: {_in_effect(eff, tz)}")
     count, drafts = _counts(all_items, set(categories), level)
-    cats = " and ".join(f"every {labels.get(c, c)}" for c in categories)
+    cats = _every(categories, labels, {"type": "tournament"}, where)
     return {
         "id": ident,
         **level,
-        "label": f"{where.capitalize() if level['type'] == 'tournament' else where}: {cats} "
-        + _count_words(count, drafts),
+        "label": f"{where}: {cats} {_count_words(count, drafts)}",
         "count": count,
         "draft": drafts,
         "now": " · ".join(parts),
@@ -418,62 +450,87 @@ def describe_change(
     lines = []
     if level["type"] == "items":
         if verb == REMOVE:
-            return [
-                f"remove every reminder of the {n} selected item{'s' if n != 1 else ''}; they fall "
-                "back to nothing, not to the default"
-            ]
+            text = ngettext(
+                "remove every reminder of the %(count)s selected item; they fall "
+                "back to nothing, not to the default",
+                "remove every reminder of the %(count)s selected items; they fall "
+                "back to nothing, not to the default",
+                n,
+            )
+            return [text % {"count": n}]
         now = {tuple(reminders.effective_with_source(rules, s.target).befores) for s in sel}
         floors = sorted(
             set().union(*(set(reminders.minimum_above(rules, s.target)) for s in sel)),
             reverse=True,
         )
         if verb == REPLACE:
-            lines.append(
-                f"replace the reminders of the {n} selected item{'s' if n != 1 else ''} with {_words(minutes, at, tz)}"
-            )
             if set(minutes) == set(next(iter(now))) and len(now) == 1:
-                lines[-1] += " (no change yet)"
+                text = ngettext(
+                    "replace the reminders of the %(count)s selected item with %(reminders)s "
+                    "(no change yet)",
+                    "replace the reminders of the %(count)s selected items with %(reminders)s "
+                    "(no change yet)",
+                    n,
+                )
+            else:
+                text = ngettext(
+                    "replace the reminders of the %(count)s selected item with %(reminders)s",
+                    "replace the reminders of the %(count)s selected items with %(reminders)s",
+                    n,
+                )
+            lines.append(text % {"count": n, "reminders": _words(minutes, at, tz)})
         else:
-            lines += [
-                f"add a reminder {reminders.describe(m)} before for the {n} selected item{'s' if n != 1 else ''} only"
-                for m in minutes
-            ]
-            lines += [
-                f"add {_at_words(a, tz)} for the {n} selected item{'s' if n != 1 else ''} only"
-                for a in at
-            ]
-            if len(now) == 1 and now != {()}:
-                lines.append(f"keep {_words(list(next(iter(now))))}")
-        if floors:
-            lines.append(
-                f"the {', '.join(reminders.describe(m) for m in floors)} floor from a level above stays"
+            text = ngettext(
+                "add %(reminder)s for the %(count)s selected item only",
+                "add %(reminder)s for the %(count)s selected items only",
+                n,
             )
+            lines += [text % {"count": n, "reminder": r} for r in _each(minutes, at, tz)]
+            if len(now) == 1 and now != {()}:
+                lines.append(_("keep %(reminders)s") % {"reminders": _words(list(next(iter(now))))})
+        if floors:
+            times = ", ".join(reminders.describe(m) for m in floors)
+            lines.append(_("the %(times)s floor from a level above stays") % {"times": times})
         return lines
     where = _level_name(level, names)
     categories = sorted({s.category for s in sel})
-    every = " and ".join(f"every {labels.get(c, c)}" for c in categories)
-    scope = "" if level["type"] == "tournament" else f" of {where}"
+    items = _every(categories, labels, level, where)
     if verb == REMOVE:
-        lines.append(f"remove every reminder for {every}{scope}; they fall back to nothing")
+        text = _("remove every reminder for %(items)s; they fall back to nothing")
+        lines.append(text % {"items": items})
     elif verb == REPLACE:
-        lines.append(f"set {_words(minutes, at, tz)} for {every}{scope}")
+        text = _("set %(reminders)s for %(items)s")
+        lines.append(text % {"reminders": _words(minutes, at, tz), "items": items})
         for c in categories:
             before = reminders.effective_with_source(rules, level_target(level, c, names)).befores
             for m in sorted(set(before) - set(minutes), reverse=True):
-                lines.append(
-                    f"disable the {reminders.describe(m)} reminder for {labels.get(c, c)}{scope}"
-                )
+                values = {"time": reminders.describe(m), "category": labels.get(c, c)}
+                if level["type"] == "tournament":
+                    text = _("disable the %(time)s reminder for %(category)s")
+                else:
+                    text = _("disable the %(time)s reminder for %(category)s of %(place)s")
+                    values["place"] = where
+                lines.append(text % values)
     else:
-        lines += [
-            f"add a reminder {reminders.describe(m)} before for {every}{scope}" for m in minutes
-        ]
-        lines += [f"add {_at_words(a, tz)} for {every}{scope}" for a in at]
+        text = _("add %(reminder)s for %(items)s")
+        lines += [text % {"reminder": r, "items": items} for r in _each(minutes, at, tz)]
     own = _lower_rules(rules, level, names)
     if own:
-        lines.append(
-            f"{len(own)} item{'s' if len(own) != 1 else ''} or teams with their own reminders keep them"
+        text = ngettext(
+            "%(count)s item or teams with their own reminders keep them",
+            "%(count)s items or teams with their own reminders keep them",
+            len(own),
         )
+        lines.append(text % {"count": len(own)})
     return lines
+
+
+def _each(minutes, at, tz) -> list[str]:
+    """Each new reminder in words, "a reminder 15 minutes before" and "a reminder at Sat 07:30"."""
+    return [
+        *(_("a reminder %(time)s before") % {"time": reminders.describe(m)} for m in minutes),
+        *(_at_words(a, tz) for a in at),
+    ]
 
 
 def _lower_rules(rules, level, names):
@@ -509,13 +566,13 @@ def parse_minutes(rows) -> list[int]:
             continue
         value = row.get("before") if isinstance(row, dict) else row
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-            raise PanelError("A reminder is a whole number of minutes before the start.")
+            raise PanelError(_("A reminder is a whole number of minutes before the start."))
         if value > reminders.MAX_MINUTES:
-            raise PanelError("A reminder can reach at most 14 days back.")
+            raise PanelError(_("A reminder can reach at most 14 days back."))
         out.append(value)
     out = sorted(set(out), reverse=True)
     if len(out) > reminders.MAX_REMINDERS_PER_RULE:
-        raise PanelError(f"At most {reminders.MAX_REMINDERS_PER_RULE} reminders per rule.")
+        raise PanelError(reminders.too_many())
     return out
 
 
@@ -533,12 +590,12 @@ def parse_at(rows, tz) -> list[datetime.datetime]:
             moment = datetime.datetime.fromisoformat(raw)
         except ValueError as exc:
             raise PanelError(
-                "A fixed reminder is a date and a time, like 2026-11-07T07:30."
+                _("A fixed reminder is a date and a time, like 2026-11-07T07:30.")
             ) from exc
         out.add(moment if moment.tzinfo else moment.replace(tzinfo=tz))
     found = sorted(out)
     if len(found) > reminders.MAX_REMINDERS_PER_RULE:
-        raise PanelError(f"At most {reminders.MAX_REMINDERS_PER_RULE} reminders per rule.")
+        raise PanelError(reminders.too_many())
     return found
 
 
@@ -548,11 +605,11 @@ def apply(
     """Write the rules; returns how many rows were written. ``replace`` and ``add`` need at least
     one row."""
     if verb not in VERBS:
-        raise PanelError("Choose Replace, Add or Remove.")
+        raise PanelError(_("Choose Replace, Add or Remove."))
     if not sel:
-        raise PanelError("Select something first.")
+        raise PanelError(_("Select something first."))
     if verb != REMOVE and not (minutes or at):
-        raise PanelError("Add at least one reminder, or use Remove all.")
+        raise PanelError(_("Add at least one reminder, or use Remove all."))
     rules = reminders.load_rules(tournament)
     names = _names(tournament)
     written = 0
@@ -665,7 +722,7 @@ def level_of_value(tournament, value: str) -> dict:
     value = str(value or "")
     if value in ("", "everyone"):
         return {"type": "tournament"}
-    kind, _, rest = value.partition(":")
+    kind, _colon, rest = value.partition(":")
     if kind == "d" and rest in TeamEvent.Discipline.values:
         return {"type": "discipline", "discipline": rest}
     if (
@@ -681,7 +738,10 @@ def level_of_value(tournament, value: str) -> dict:
         if Team.objects.filter(pk=int(rest), league__tournament=tournament).exists():
             return {"type": "team", "team": int(rest)}
     raise PanelError(
-        "Choose one place in the tree: the tournament, Soccer, Rescue or OnStage, a league or a team."
+        _(
+            "Choose one place in the tree: the tournament, Soccer, Rescue or OnStage, a league or "
+            "a team."
+        )
     )
 
 
@@ -710,21 +770,20 @@ def step_panel(tournament, level: dict, category: str) -> dict:
     names = _names(tournament)
     labels = category_labels(tournament)
     if category not in labels:
-        raise PanelError("Choose an calendar item category.")
+        raise PanelError(_("Choose an calendar item category."))
     rules = step_rules(tournament)
     eff = reminders.effective_with_source(rules, level_target(level, category, names))
     all_items = _counted_items(tournament)
     count, drafts = _counts(all_items, {category}, level)
-    where = _level_name(level, names)
-    scope = "" if level["type"] == "tournament" else f" of {where}"
+    items = _every([category], labels, level, _level_name(level, names))
     return {
         "level": level,
         "category": category,
         "label": labels[category],
         "count": count,
         "draft": drafts,
-        "line": f"every {labels[category]}{scope} {_count_words(count, drafts)}",
-        "now": f"{_words(eff.befores, eff.fixed_times, tz)} (from {_source(eff)})",
+        "line": f"{items} {_count_words(count, drafts)}",
+        "now": _in_effect(eff, tz),
         "rows": eff.befores,
         "at": [local_iso(m, tz) for m in eff.fixed_times],
     }

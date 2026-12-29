@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.translation import gettext as _
 from django.views import View
 
 from core.archive import lock_tournament
@@ -123,7 +124,10 @@ class TeamEventPublishView(_EventAccessMixin, View):
                     return self.plain_page(
                         request,
                         status=409,
-                        error="The selection changed or is no longer available. Nothing was published.",
+                        error=_(
+                            "The selection changed or is no longer available. Nothing was "
+                            "published."
+                        ),
                     )
                 check_tokens(
                     (item, request.POST.get(f"{kind}_token_{item.pk}"))
@@ -149,9 +153,13 @@ class TeamEventPublishView(_EventAccessMixin, View):
             return self.plain_page(request, status=409, error=str(exc))
         except TeamEventError as exc:
             return self.plain_page(request, status=400, error=" ".join(exc.errors))
-        text = f"Published {len(changed)} calendar item(s) and {match_result.changed if match_result else 0} match(es)."
+        text = _("Published %(items)s calendar item(s) and %(matches)s match(es).") % {
+            "items": len(changed),
+            "matches": match_result.changed if match_result else 0,
+        }
         if match_result and match_result.skipped:
-            text += " Skipped: " + "; ".join(match_result.skipped[:6]) + "."
+            skipped = "; ".join(match_result.skipped[:6])
+            text += " " + _("Skipped: %(items)s.") % {"items": skipped}
         messages.success(request, text)
         return redirect(self.url("tournament:calendar"))
 
@@ -166,7 +174,7 @@ class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
 
     def post(self, request, *args, **kwargs):
         if not self.may_publish(self.event):
-            raise PermissionDenied("Only the organizers of its leagues can unpublish it.")
+            raise PermissionDenied(_("Only the organizers of its leagues can unpublish it."))
         page = redirect(self.url("tournament:team_event_edit", pk=self.event.pk))
         try:
             with transaction.atomic():
@@ -180,8 +188,9 @@ class TeamEventTakeBackView(_EventObjectMixin, _EventAccessMixin, View):
         if done:
             messages.success(
                 request,
-                f"Unpublished {event.name}: teams and the public no longer see it.",
+                _("Unpublished %(name)s: teams and the public no longer see it.")
+                % {"name": event.name},
             )
         else:
-            messages.info(request, f"{event.name} was not published.")
+            messages.info(request, _("%(name)s was not published.") % {"name": event.name})
         return page

@@ -193,7 +193,11 @@ class Review(models.Model):
     submitted_at = models.DateTimeField(null=True, blank=True)
     #: The newest version of the hand-in when the reviewer last saved or submitted.
     reviewed_version = models.ForeignKey(
-        "SubmissionVersion", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+        "documents.SubmissionVersion",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
     )
     #: Any reopen (a team's resubmission or an organizer's reopen).
     reopened_at = models.DateTimeField(null=True, blank=True)
@@ -345,14 +349,18 @@ class ReviewAssignment(models.Model):
             and self.review_block_id
             and self.team.league_id != self.review_block.document.league_id
         ):
-            raise ValidationError({"team": "Team must belong to the review block's league."})
+            raise ValidationError(
+                {"team": "Team must belong to the review block's league."}  # not translated
+            )
         if (
             self.reviewer_id
             and self.review_block_id
             and self.reviewer.league_id != self.review_block.document.league_id
         ):
             raise ValidationError(
-                {"reviewer": "Reviewer must be granted for the same league as this block."}
+                {
+                    "reviewer": "Reviewer must be granted for the same league as this block."  # not translated
+                }
             )
 
 

@@ -48,7 +48,7 @@ from core.people.default_roles import (
 )
 from core.people.join_links import forget_default
 from core.people.models import Person
-from core.people.names import shown_role_label
+from core.people.names import shown_role, shown_role_label
 from core.people.service import REFEREE_SUMMARY, assignable_roles, referee_role
 from core.people.slot_manager import NoJoinLinksMixin, slot_manager_url
 from core.ratelimit import client_ip
@@ -312,8 +312,8 @@ class JoinView(FormView):
                     else:
                         notify_hosts(
                             tournament,
-                            f"{applicant.full_name} asked to join {tournament.name} "
-                            f"through the link {link.label!r}.",  # not translated
+                            f"{applicant.full_name} asked to join {tournament.name} "  # not translated
+                            f"through the link {link.label!r}.",
                             exclude=user,
                         )
         except Rejected as exc:
@@ -472,7 +472,7 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
     def _fields(self, request) -> dict | None:
         label = (request.POST.get("label") or "").strip()[:100]
         if not label:
-            messages.error(request, "Give the join link a label, e.g. Referees.")
+            messages.error(request, _("Give the join link a label, e.g. Referees."))
             return None
         fields = {"label": label, "auto_approve": request.POST.get("auto_approve") == "on"}
         if "active_shown" in request.POST:
@@ -522,7 +522,9 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
                         return self._back(request)
                     fields["translations"] = form.merged_translations()
                     link = JoinLink.create_for(tournament, created_by=request.user, **fields)
-                    messages.success(request, f"Join link {link.label!r} created.")
+                    messages.success(
+                        request, _("Join link %(name)s created.") % {"name": repr(link.label)}
+                    )
                     if request.POST.get("then") == "edit":
                         return redirect(
                             "tournament:join_link_edit", slug=tournament.slug, pk=link.pk
@@ -551,37 +553,49 @@ class JoinLinkActionView(CapabilityRequiredMixin, NoJoinLinksMixin, View):
                     # role stays.
                     kept = link.roles.filter(permission="", is_referee=False)
                     link.roles.set([*kept, *roles])
-                messages.success(request, f"Join link {link.label!r} saved.")
+                messages.success(
+                    request, _("Join link %(name)s saved.") % {"name": repr(link.label)}
+                )
         elif action == "deactivate" and not link.is_revoked:
             link.deactivate()
             messages.success(
                 request,
-                f"The link and QR code of {link.label!r} stop working for good. People who "
-                "already joined keep their roles.",
+                _(
+                    "The link and QR code of %(name)s stop working for good. People who already "
+                    "joined keep their roles."
+                )
+                % {"name": repr(link.label)},
             )
         elif action == "recreate":
             link.recreate()
             messages.success(
                 request,
-                f"{link.label!r} has a new code and is on. The old link and QR code stop working.",
+                _("%(name)s has a new code and is on. The old link and QR code stop working.")
+                % {"name": repr(link.label)},
             )
         elif action == "delete":
             label = link.label
             forget_default(link, request.user)
             link.delete()
             messages.success(
-                request, f"Join link {label!r} deleted. People who joined keep their roles."
+                request,
+                _("Join link %(name)s deleted. People who joined keep their roles.")
+                % {"name": repr(label)},
             )
         elif action == "disable" and link.active:
             link.active = False
             link.save(update_fields=["active"])
             messages.success(
-                request, f"Join link {link.label!r} turned off. Its link and QR code stop working."
+                request,
+                _("Join link %(name)s turned off. Its link and QR code stop working.")
+                % {"name": repr(link.label)},
             )
         elif action == "enable" and not link.active and not link.is_revoked:
             link.active = True
             link.save(update_fields=["active"])
-            messages.success(request, f"Join link {link.label!r} turned on.")
+            messages.success(
+                request, _("Join link %(name)s turned on.") % {"name": repr(link.label)}
+            )
         return self._back(request)
 
 
@@ -612,11 +626,11 @@ def link_role_groups(tournament, actor, link=None) -> list[tuple[str, list]]:
     if referee is not None:
         tick = RoleTick(
             key=REFEREE_TICK,
-            label=referee.name,
+            label=shown_role(referee, tournament),
             summary=REFEREE_SUMMARY,
             checked=link is not None and any(r.is_referee for r in link.roles.all()),
             disabled=False,
         )
         sport = Sport.SOCCER.label
-        groups.setdefault(sport, []).append((referee.name.removeprefix(f"{sport}: "), tick))
+        groups.setdefault(sport, []).append((tick.label.removeprefix(f"{sport}: "), tick))
     return list(groups.items())

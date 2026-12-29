@@ -1,36 +1,41 @@
 {% extends "tournament/_base_tournament.html" %}
 
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Confirm tied cut line</span>{% endblock %}
+{% load i18n %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{% translate "Confirm tied cut line" %}</span>{% endblock %}
 
 {% block tournament_content %}
 
-<h2 class="h4 mb-3">Confirm qualification decided by start number</h2>
+<h2 class="h4 mb-3">{% translate "Confirm qualification decided by start number" %}</h2>
 
 <div class="alert alert-warning" role="alert">
+  {% blocktranslate trimmed %}
   Qualification at the cut line was decided by start number — all
   sporting tiebreakers were equal. Review the affected teams and
   confirm, or cancel and adjust start numbers / seeds manually.
+  {% endblocktranslate %}
 </div>
 
 {% if diff %}
-  <h3 class="h5">What this would change</h3>
-  <p class="text-muted small">Teams come from <strong>{{ source_stage.name }}</strong>, seeded by its ranking. Resetting replaces this stage's entries with the qualifying teams.</p>
+  <h3 class="h5">{% translate "What this would change" %}</h3>
+  <p class="text-muted small">{% blocktranslate trimmed with stage=source_stage.name %}
+    Teams come from <strong>{{ stage }}</strong>, seeded by its ranking. Resetting replaces this stage's entries with the qualifying teams.
+  {% endblocktranslate %}</p>
   {% include "stage_entry/_reset_diff.html" %}
 {% endif %}
 
-<h3 class="h5">The tied cut</h3>
+<h3 class="h5">{% translate "The tied cut" %}</h3>
 <div class="table-wrap">
 <table class="table table-sm align-middle">
   <thead>
     <tr>
-      <th scope="col">Start #</th>
-      <th scope="col">Team</th>
-      <th scope="col" class="text-end">Points</th>
-      <th scope="col" class="text-end"><abbr title="Goal difference">GD</abbr></th>
-      <th scope="col" class="text-end">H2H Pts</th>
-      <th scope="col" class="text-end">H2H <abbr title="Goal difference">GD</abbr></th>
-      <th scope="col" class="text-end">Rank</th>
-      <th scope="col">Qualifies for target</th>
+      <th scope="col">{% translate "Start #" %}</th>
+      <th scope="col">{% translate "Team" %}</th>
+      <th scope="col" class="text-end">{% translate "Points" %}</th>
+      <th scope="col" class="text-end"><abbr title="{% translate "Goal difference" %}">{% translate "GD" context "standings column" %}</abbr></th>
+      <th scope="col" class="text-end">{% translate "H2H Pts" context "standings column" %}</th>
+      <th scope="col" class="text-end">{% translate "Goal difference" as goal_difference %}{% blocktranslate context "standings column" %}H2H <abbr title="{{ goal_difference }}">GD</abbr>{% endblocktranslate %}</th>
+      <th scope="col" class="text-end">{% translate "Rank" %}</th>
+      <th scope="col">{% translate "Qualifies for target" %}</th>
     </tr>
   </thead>
   <tbody>
@@ -39,7 +44,7 @@
         <td>{{ row.team.start_number|default:"—" }}</td>
         <td>
           {{ row.team.name }}
-          {% if row.is_withdrawn %}<span class="text-muted small">(withdrawn)</span>{% endif %}
+          {% if row.is_withdrawn %}<span class="text-muted small">{% translate "(withdrawn)" %}</span>{% endif %}
         </td>
         <td class="text-end">{{ row.points }}</td>
         <td class="text-end">{{ row.goal_diff }}</td>
@@ -48,9 +53,9 @@
         <td class="text-end">{{ row.rank }}</td>
         <td>
           {% if row.qualifies_for_target %}
-            <span class="badge bg-success" data-testid="target-yes">Yes</span>
+            <span class="badge bg-success" data-testid="target-yes">{% translate "Yes" %}</span>
           {% else %}
-            <span class="badge bg-secondary" data-testid="target-no">No</span>
+            <span class="badge bg-secondary" data-testid="target-no">{% translate "No" %}</span>
           {% endif %}
         </td>
       </tr>
@@ -62,8 +67,8 @@
 <form method="post" action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
   {% csrf_token %}
   <input type="hidden" name="confirmed_cut_token" value="{{ confirmed_cut_token }}">
-  <button type="submit" class="btn btn-primary">Confirm and populate</button>
+  <button type="submit" class="btn btn-primary">{% translate "Confirm and populate" %}</button>
   <a class="btn btn-outline-secondary"
-     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+     href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Cancel" context "button" %}</a>
 </form>
 {% endblock %}

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.utils.translation import gettext_noop
 
 from core.archive import lock_tournament
 from core.enquiries import service
@@ -68,7 +69,7 @@ def parse(raw: bytes) -> Parsed | None:
     """``raw`` (one e-mail as the mailbox holds it) as a :class:`Parsed`. None when it names no
     usable sender address: there would be nobody to answer."""
     message = email.message_from_bytes(raw[:MAX_BYTES], policy=email.policy.default)
-    name, address = email.utils.parseaddr(_header(message, "From"))
+    name, address = email.utils.parseaddr(_header(message, "From"))  # not translated
     address = address.strip()
     try:
         validate_email(address)
@@ -89,12 +90,12 @@ def parse(raw: bytes) -> Parsed | None:
         elif kind not in ("text/plain", "text/html"):
             attachments += 1
     text = plain if plain is not None and plain.strip() else html_to_text(html or "")
-    message_id = _header(message, "Message-ID").strip()
+    message_id = _header(message, "Message-ID").strip()  # not translated
     return Parsed(
         from_name=service.clean_line(name, 200),
         from_email=address[:254],
-        subject=service.clean_line(_header(message, "Subject"), 200),
-        text=service.clean_text(text) or "(The e-mail had no text.)",
+        subject=service.clean_line(_header(message, "Subject"), 200),  # not translated
+        text=service.clean_text(text) or "(The e-mail had no text.)",  # not translated: stored
         message_id=message_id if MESSAGE_ID.fullmatch(message_id) else "",
         references=f"{_header(message, 'In-Reply-To')} {_header(message, 'References')}",
         attachments=min(attachments, 999),
@@ -116,7 +117,7 @@ def receive(address: str, raw: bytes, *, uid_key: str) -> EnquiryMessage | None:
         raise NoReader
     parsed = parse(raw)
     if parsed is None:
-        raise Unprocessable("The e-mail names no sender address.")
+        raise Unprocessable(gettext_noop("The e-mail names no sender address."))
     tournaments = [row.tournament for row in readers]
     pk = answered_enquiry_pk(parsed.references)
     if pk is not None:
@@ -127,7 +128,9 @@ def receive(address: str, raw: bytes, *, uid_key: str) -> EnquiryMessage | None:
         )
         if tournament_id is None:
             # A signed answer may quote an entire thread. Never give it to the default reader.
-            raise Unprocessable("The original enquiry is not available in this mailbox.")
+            raise Unprocessable(
+                gettext_noop("The original enquiry is not available in this mailbox.")
+            )
     else:
         default = default_reader(readers).tournament
         ordered = [default, *(t for t in tournaments if t.pk != default.pk)]

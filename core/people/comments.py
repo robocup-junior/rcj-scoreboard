@@ -9,6 +9,7 @@ international mode.
 
 from django.core.exceptions import PermissionDenied
 from django.db.models import Prefetch, prefetch_related_objects
+from django.utils.translation import gettext as _
 
 from core.mail.volunteer_texts import Purpose, queue, volunteer_mail
 from core.people.approval_models import ApprovalMode, PersonComment
@@ -67,10 +68,10 @@ def add_comment(person, author, staff, body: str, visibility: str) -> PersonComm
     viewer = viewer_rights(author, tournament, staff, person)
     if visibility not in dict(comment_choices(viewer, tournament)):
         if not viewer.sides:
-            raise PermissionDenied("Only the approvers of an application may comment on it.")
+            raise PermissionDenied(_("Only the approvers of an application may comment on it."))
         if tournament.approval_mode != ApprovalMode.INTERNATIONAL:
-            raise PermissionDenied("Comments are shared with all approvers here.")
-        raise PermissionDenied("You do not approve for that side.")
+            raise PermissionDenied(_("Comments are shared with all approvers here."))
+        raise PermissionDenied(_("You do not approve for that side."))
     comment = PersonComment.objects.create(
         person=person, author=author, body=body, visibility=visibility
     )

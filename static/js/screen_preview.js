@@ -51,8 +51,8 @@
     frame.width = width;
     frame.height = height;
     frame.style.transform = `scale(${scale})`;
-    box.style.width = `${Math.round(width * scale)}px`;
-    box.style.height = `${Math.round(height * scale)}px`;
+    box.style.width = `${Math.round(width * scale)}px`; // not translated
+    box.style.height = `${Math.round(height * scale)}px`; // not translated
   }
 
   function refresh() {

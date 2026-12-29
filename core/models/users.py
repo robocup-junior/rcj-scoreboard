@@ -19,7 +19,7 @@ class UserManager(BaseUserManager):
 
     def _create_user_object(self, email, password, **extra_fields):
         if not email:
-            raise ValueError("email is required")
+            raise ValueError("email is required")  # not translated
         user = self.model(email=self.normalize_email(email), **extra_fields)
         user.password = make_password(password)
         return user
@@ -41,7 +41,7 @@ class UserManager(BaseUserManager):
         if superuser:
             for flag in ("is_staff", "is_superuser"):
                 if extra_fields[flag] is not True:
-                    raise ValueError(f"Superuser must have {flag}=True.")
+                    raise ValueError(f"Superuser must have {flag}=True.")  # not translated
         return extra_fields
 
     def create_user(self, email=None, password=None, **extra_fields):

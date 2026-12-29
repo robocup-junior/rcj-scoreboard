@@ -117,30 +117,42 @@ def result_warnings(scheme, home: int, away: int, home_points=None, away_points=
     if home_points is not None and away_points is not None:
         expected = Match.auto_points_for(home, away, scheme)
         if (home_points, away_points) != expected:
-            who = (
-                f"normally gives {expected[0]} point(s) to each team"
+            text = (
+                _(
+                    "%(home)s:%(away)s normally gives %(points)s point(s) to each team; you "
+                    "entered %(home_points)s:%(away_points)s. Save anyway?"
+                )
                 if expected[0] == expected[1]
-                else f"normally gives {expected[0]}:{expected[1]} points (home:away)"
+                else _(
+                    "%(home)s:%(away)s normally gives %(points)s:%(other_points)s points "
+                    "(home:away); you entered %(home_points)s:%(away_points)s. Save anyway?"
+                )
             )
             warnings.append(
                 {
                     "code": "points_mismatch",
-                    "message": (
-                        f"{home}:{away} {who}; you entered {home_points}:{away_points}. "
-                        "Save anyway?"
-                    ),
+                    "message": text
+                    % {
+                        "home": home,
+                        "away": away,
+                        "points": expected[0],
+                        "other_points": expected[1],
+                        "home_points": home_points,
+                        "away_points": away_points,
+                    },
                 }
             )
     if at_cap(home, away, scheme.goal_diff_cap):
         warnings.append(
             {
                 "code": "at_cap",
-                "message": (
-                    f"{home}:{away} is exactly the {scheme.goal_diff_cap}-goal cap. "
+                "message": _(
+                    "%(home)s:%(away)s is exactly the %(cap)s-goal cap. "
                     "Some people enter a score already cut to the cap. If the match really "
-                    f"ended {home}:{away}, save it as it is: the actual score is kept and "
+                    "ended %(home)s:%(away)s, save it as it is: the actual score is kept and "
                     "only the standings count it as capped."
-                ),
+                )
+                % {"home": home, "away": away, "cap": scheme.goal_diff_cap},
             }
         )
     return warnings

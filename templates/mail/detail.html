@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
@@ -11,33 +12,33 @@
 {% block tournament_content %}
 <div class="panel mb-3">
   <div class="panel-head">
-    <div class="panel-title">Details</div>
+    <div class="panel-title">{% translate "Details" %}</div>
     <span class="pill {{ email.pill_class }}">{{ email.get_status_display }}</span>
   </div>
   <div class="panel-body">
     <dl class="row mb-0">
-      <dt class="col-sm-2">To</dt>
+      <dt class="col-sm-2">{% translate "To" context "message" %}</dt>
       <dd class="col-sm-10">{{ email.to_email }}</dd>
-      <dt class="col-sm-2">Team</dt>
+      <dt class="col-sm-2">{% translate "Team" %}</dt>
       <dd class="col-sm-10">{{ email.team_label|default:"—" }}</dd>
-      <dt class="col-sm-2">Sport</dt>
+      <dt class="col-sm-2">{% translate "Sport" %}</dt>
       <dd class="col-sm-10">{{ email.sports_label|default:"—" }}</dd>
-      <dt class="col-sm-2">Created</dt>
-      <dd class="col-sm-10">{{ email.created_at|date:"j M Y H:i T" }}</dd>
+      <dt class="col-sm-2">{% translate "Created" %}</dt>
+      <dd class="col-sm-10">{% translate "j M Y H:i T" context "date format" as when_format %}{{ email.created_at|date:when_format }}</dd>
     </dl>
   </div>
 </div>
 
 <div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">Events</div></div>
+  <div class="panel-head"><div class="panel-title">{% translate "Events" context "message" %}</div></div>
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Delivery events">
-      <thead><tr><th>Time</th><th>Event</th></tr></thead>
+    <table class="table table-sm table-borderless stack" aria-label="{% translate "Delivery events" %}">
+      <thead><tr><th>{% translate "Time" %}</th><th>{% translate "Event" %}</th></tr></thead>
       <tbody>
-        {% for event in email.events %}
+        {% for event in email.event_rows %}
           <tr><td class="stack-title">{{ event.time }}</td><td>{{ event.event }}</td></tr>
         {% empty %}
-          <tr><td colspan="2" class="muted">No events recorded.</td></tr>
+          <tr><td colspan="2" class="muted">{% translate "No events recorded." %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -45,14 +46,14 @@
 </div>
 
 <div class="panel mb-3">
-  <div class="panel-head"><div class="panel-title">HTML body</div></div>
+  <div class="panel-head"><div class="panel-title">{% translate "HTML body" %}</div></div>
   <div class="panel-body">
     <pre class="mb-0" style="white-space: pre-wrap;">{{ email.html_body }}</pre>
   </div>
 </div>
 
 <div class="panel">
-  <div class="panel-head"><div class="panel-title">Plain-text body</div></div>
+  <div class="panel-head"><div class="panel-title">{% translate "Plain-text body" %}</div></div>
   <div class="panel-body">
     <pre class="mb-0" style="white-space: pre-wrap;">{{ email.plain_body }}</pre>
   </div>

@@ -18,6 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 
+from django.utils.translation import gettext_lazy as _
+
 
 @dataclass(frozen=True)
 class Kind:
@@ -25,8 +27,8 @@ class Kind:
     key: str
     #: The row of the settings form.
     label: str
-    #: What starts the wait, after "days after": "the application".
-    after: str
+    #: What starts the wait, after the number of days: "days after the veto".
+    days_after: str
     #: The days the migration gave every tournament (``Tournament.todo_<key>_days``).
     default_days: int
 
@@ -40,11 +42,21 @@ class Kind:
 
 
 KINDS = (
-    Kind("applications", "Applications waiting for a decision", "it was sent", 3),
-    Kind("notices", "Rejection notices not sent", "the veto", 2),
-    Kind("enquiries", "Questions waiting for a reply", "the asker's last message", 2),
-    Kind("retractions", "Requests to retract an application", "the request", 7),
-    Kind("changes", "Accepted volunteers who changed their application", "the change", 7),
+    Kind("applications", _("Applications waiting for a decision"), _("days after it was sent"), 3),
+    Kind("notices", _("Rejection notices not sent"), _("days after the veto"), 2),
+    Kind(
+        "enquiries",
+        _("Questions waiting for a reply"),
+        _("days after the asker's last message"),
+        2,
+    ),
+    Kind("retractions", _("Requests to retract an application"), _("days after the request"), 7),
+    Kind(
+        "changes",
+        _("Accepted volunteers who changed their application"),
+        _("days after the change"),
+        7,
+    ),
 )
 _BY_KEY = {kind.key: kind for kind in KINDS}
 

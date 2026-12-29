@@ -14,8 +14,9 @@ Archiving deletes personal data only while the site switch ``archive_deletes_dat
 from typing import NamedTuple
 
 from django.db.models import Q
-from django.template.defaultfilters import pluralize
 from django.utils.text import get_text_list
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
 from core.activity.audit import audit_context
 from core.archive import lock_tournament
@@ -37,7 +38,7 @@ from core.people.accommodation import proofs_to_delete
 from core.people.rejection_notice import lock_rejection_notices_for_archive
 from core.people.retention import blank_unretained_people, drafts_to_delete, people_to_blank
 
-NOTHING_DELETED = "Deleting personal data is switched off, so nothing was deleted."
+NOTHING_DELETED = gettext_lazy("Deleting personal data is switched off, so nothing was deleted.")
 
 
 def contacts_to_purge(tournament):
@@ -94,78 +95,157 @@ class Purged(NamedTuple):
         said = []
         if self.contacts:
             said.append(
-                "the Discord handles and phone numbers of"
-                f" {self.contacts} team contact{pluralize(self.contacts)}"
+                ngettext(
+                    "the Discord handles and phone numbers of %(count)s team contact",
+                    "the Discord handles and phone numbers of %(count)s team contacts",
+                    self.contacts,
+                )
+                % {"count": self.contacts}
             )
         if self.people:
             said.append(
-                f"the personal details of {self.people} volunteer{pluralize(self.people)}"
-                ' without "Retain my data"'
+                ngettext(
+                    'the personal details of %(count)s volunteer without "Retain my data"',
+                    'the personal details of %(count)s volunteers without "Retain my data"',
+                    self.people,
+                )
+                % {"count": self.people}
             )
         if self.drafts:
-            said.append(f"{self.drafts} unsent application draft{pluralize(self.drafts)}")
+            said.append(
+                ngettext(
+                    "%(count)s unsent application draft",
+                    "%(count)s unsent application drafts",
+                    self.drafts,
+                )
+                % {"count": self.drafts}
+            )
         if self.proofs:
-            said.append(f"the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}")
+            said.append(
+                ngettext(
+                    "the proof of travel of %(count)s volunteer",
+                    "the proof of travel of %(count)s volunteers",
+                    self.proofs,
+                )
+                % {"count": self.proofs}
+            )
         if self.follows:
             said.append(
-                f"the e-mail addresses of {self.follows} visitor{pluralize(self.follows)}"
-                f" who follow{pluralize(self.follows, 's,')} teams"
+                ngettext(
+                    "the e-mail addresses of %(count)s visitor who follows teams",
+                    "the e-mail addresses of %(count)s visitors who follow teams",
+                    self.follows,
+                )
+                % {"count": self.follows}
             )
         if self.enquiries:
             said.append(
-                f"{self.enquiries} enquir{pluralize(self.enquiries, 'y,ies')} from volunteers"
-                ' without "Retain my data"'
+                ngettext(
+                    '%(count)s enquiry from volunteers without "Retain my data"',
+                    '%(count)s enquiries from volunteers without "Retain my data"',
+                    self.enquiries,
+                )
+                % {"count": self.enquiries}
             )
         if self.mails:
             said.append(
-                f"{self.mails} e-mail{pluralize(self.mails)} sent to volunteers without"
-                ' "Retain my data"'
+                ngettext(
+                    '%(count)s e-mail sent to volunteers without "Retain my data"',
+                    '%(count)s e-mails sent to volunteers without "Retain my data"',
+                    self.mails,
+                )
+                % {"count": self.mails}
             )
         if self.planner:
             said.append(
-                "the schedule-mail records of"
-                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}"
+                ngettext(
+                    "the schedule-mail records of %(count)s e-mail address",
+                    "the schedule-mail records of %(count)s e-mail addresses",
+                    self.planner,
+                )
+                % {"count": self.planner}
             )
-        return str(get_text_list(said, "and"))
+        return str(get_text_list(said, _("and")))
 
     def summary(self) -> str:
         """What archiving removed, a sentence for each kind; empty when it removed nothing."""
         said = []
         if self.contacts:
             said.append(
-                "Deleted the Discord handles and phone numbers of"
-                f" {self.contacts} contact{pluralize(self.contacts)}."
+                ngettext(
+                    "Deleted the Discord handles and phone numbers of %(count)s contact.",
+                    "Deleted the Discord handles and phone numbers of %(count)s contacts.",
+                    self.contacts,
+                )
+                % {"count": self.contacts}
             )
         if self.people:
             said.append(
-                f"Blanked the personal details of {self.people} volunteer{pluralize(self.people)}"
-                ' who did not tick "Retain my data".'
+                ngettext(
+                    "Blanked the personal details of %(count)s volunteer"
+                    ' who did not tick "Retain my data".',
+                    "Blanked the personal details of %(count)s volunteers"
+                    ' who did not tick "Retain my data".',
+                    self.people,
+                )
+                % {"count": self.people}
             )
         if self.drafts:
-            said.append(f"Deleted {self.drafts} unsent application draft{pluralize(self.drafts)}.")
+            said.append(
+                ngettext(
+                    "Deleted %(count)s unsent application draft.",
+                    "Deleted %(count)s unsent application drafts.",
+                    self.drafts,
+                )
+                % {"count": self.drafts}
+            )
         if self.proofs:
             said.append(
-                f"Deleted the proof of travel of {self.proofs} volunteer{pluralize(self.proofs)}."
+                ngettext(
+                    "Deleted the proof of travel of %(count)s volunteer.",
+                    "Deleted the proof of travel of %(count)s volunteers.",
+                    self.proofs,
+                )
+                % {"count": self.proofs}
             )
         if self.follows:
             said.append(
-                f"Deleted the e-mail addresses of {self.follows}"
-                f" visitor{pluralize(self.follows)} who followed teams."
+                ngettext(
+                    "Deleted the e-mail addresses of %(count)s visitor who followed teams.",
+                    "Deleted the e-mail addresses of %(count)s visitors who followed teams.",
+                    self.follows,
+                )
+                % {"count": self.follows}
             )
         if self.enquiries:
             said.append(
-                f"Deleted {self.enquiries} enquir{pluralize(self.enquiries, 'y,ies')} from"
-                ' volunteers who did not tick "Retain my data".'
+                ngettext(
+                    'Deleted %(count)s enquiry from volunteers who did not tick "Retain my data".',
+                    "Deleted %(count)s enquiries from volunteers"
+                    ' who did not tick "Retain my data".',
+                    self.enquiries,
+                )
+                % {"count": self.enquiries}
             )
         if self.mails:
             said.append(
-                f"Deleted {self.mails} e-mail{pluralize(self.mails)} sent to volunteers who did"
-                ' not tick "Retain my data".'
+                ngettext(
+                    "Deleted %(count)s e-mail sent to volunteers"
+                    ' who did not tick "Retain my data".',
+                    "Deleted %(count)s e-mails sent to volunteers"
+                    ' who did not tick "Retain my data".',
+                    self.mails,
+                )
+                % {"count": self.mails}
             )
         if self.planner:
             said.append(
-                "Deleted the schedule-mail records of"
-                f" {self.planner} e-mail address{pluralize(self.planner, 'es')}."
+                ngettext(
+                    "Deleted the schedule-mail records of %(count)s e-mail address.",
+                    "Deleted the schedule-mail records of %(count)s e-mail addresses.",
+                    self.planner,
+                )
+                % {"count": self.planner}
             )
         return " ".join(said)
 

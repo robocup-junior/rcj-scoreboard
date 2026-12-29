@@ -1,20 +1,21 @@
 {# One match row in three states: enterable (form), scored (read-only result) or waiting for teams. #}
 {# The "readonly" state is the popup's archived-tournament view of an enterable row. #}
 {# Needs `m` (annotated by MatchResultsEntryView), `tournament` and `display_tz`. #}
+{% load i18n %}
 {% if m.row_state == "enterable" %}
   <form class="mre-row is-unscored" data-code="{{ m.code }}"
         data-submit-url="{% url 'soccer:match_result_json' slug=tournament.slug number=m.number %}"
         data-edit-url="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">
     {% csrf_token %}
-    <div class="mre-team mre-team-home">{{ m.home_team.name }}{% if m.home_block %}<a class="inspection-marker {% if m.home_block.warns %}inspection-conditional{% else %}inspection-blocked{% endif %}" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}#before-kickoff" title="{{ m.home_block.message }} You can still enter the score.">{{ m.home_block.label }}</a><details class="inspection-reasons"><summary>why</summary>{{ m.home_block.message }}</details>{% endif %}</div>
+    <div class="mre-team mre-team-home">{{ m.home_team.name }}{% if m.home_block %}<a class="inspection-marker {% if m.home_block.warns %}inspection-conditional{% else %}inspection-blocked{% endif %}" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}#before-kickoff" title="{{ m.home_block.message }} {% translate "You can still enter the score." %}">{{ m.home_block.label }}</a><details class="inspection-reasons"><summary>{% translate "why" %}</summary>{{ m.home_block.message }}</details>{% endif %}</div>
     <div class="mre-score">
-      {% include "soccer/_match_results_entry_stepper.html" with side="home" label="Home" team=m.home_team %}
+      {% include "soccer/_match_results_entry_stepper.html" with side="home" team=m.home_team %}
       <span class="mre-colon">:</span>
-      {% include "soccer/_match_results_entry_stepper.html" with side="away" label="Away" team=m.away_team %}
+      {% include "soccer/_match_results_entry_stepper.html" with side="away" team=m.away_team %}
     </div>
-    <div class="mre-team mre-team-away">{{ m.away_team.name }}{% if m.away_block %}<a class="inspection-marker {% if m.away_block.warns %}inspection-conditional{% else %}inspection-blocked{% endif %}" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}#before-kickoff" title="{{ m.away_block.message }} You can still enter the score.">{{ m.away_block.label }}</a><details class="inspection-reasons"><summary>why</summary>{{ m.away_block.message }}</details>{% endif %}</div>
+    <div class="mre-team mre-team-away">{{ m.away_team.name }}{% if m.away_block %}<a class="inspection-marker {% if m.away_block.warns %}inspection-conditional{% else %}inspection-blocked{% endif %}" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}#before-kickoff" title="{{ m.away_block.message }} {% translate "You can still enter the score." %}">{{ m.away_block.label }}</a><details class="inspection-reasons"><summary>{% translate "why" %}</summary>{{ m.away_block.message }}</details>{% endif %}</div>
     <input type="hidden" name="version" value="{{ m.version }}">
-    <button type="submit" class="btn btn-primary mre-save">Save</button>
+    <button type="submit" class="btn btn-primary mre-save">{% translate "Save" context "button" %}</button>
 
     {% include "soccer/_match_results_entry_meta.html" %}
 
@@ -36,7 +37,7 @@
     <div class="mre-team mre-team-home">{{ m.home_label }}</div>
     <div class="mre-score"><span class="mre-colon" aria-hidden="true">—</span></div>
     <div class="mre-team mre-team-away">{{ m.away_label }}</div>
-    <span class="pill mute mre-state">Waiting for teams</span>
+    <span class="pill mute mre-state">{% translate "Waiting for teams" %}</span>
 
     {% include "soccer/_match_results_entry_meta.html" %}
   </div>

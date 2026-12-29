@@ -10,6 +10,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
@@ -92,6 +93,13 @@ class AssignmentActions:
         handler = handlers.get(action)
         return handler(request) if handler else None
 
+    def _refuse_without_rubric(self, request, config):
+        messages.error(
+            request,
+            _("%(name)s has no rubric sections to assign yet.") % {"name": config.name},
+        )
+        return self._back(config)
+
     def _add(self, request):
         config = self._document(request.POST.get("document"))
         form = ReviewAssignmentForm(request.POST, config=config)
@@ -100,8 +108,7 @@ class AssignmentActions:
             return self._back(config)
         blocks = list(ReviewBlock.objects.filter(document=config))
         if not blocks:
-            messages.error(request, f"{config.name} has no rubric sections to assign yet.")
-            return self._back(config)
+            return self._refuse_without_rubric(request, config)
         reviewers = list(form.cleaned_data["reviewer"])
         teams = list(form.cleaned_data["team"]) or [None]
         # Conflicts of interest first, for the whole batch: one unconfirmed pair stops it.
@@ -118,13 +125,18 @@ class AssignmentActions:
                     confirmed_pairs.add((reviewer.pk, team.pk))
                 else:
                     unconfirmed.append(
-                        f"{reviewer.user.email} has a conflict of interest with {team.name} "
-                        f"({'; '.join(reasons)})"
+                        _("%(email)s has a conflict of interest with %(team)s (%(reasons)s)")
+                        % {
+                            "email": reviewer.user.email,
+                            "team": team.name,
+                            "reasons": "; ".join(reasons),
+                        }
                     )
         if unconfirmed:
             messages.warning(
                 request,
-                "; ".join(unconfirmed) + ". Tick the confirmation to assign them anyway.",
+                _("%(conflicts)s. Tick the confirmation to assign them anyway.")
+                % {"conflicts": "; ".join(unconfirmed)},
             )
             return self._back(config)
         created_count = existing = 0
@@ -156,27 +168,38 @@ class AssignmentActions:
                     existing += not made
         if created_count == 1 and not existing:
             team = teams[0]
-            messages.success(
-                request,
-                f'Assigned {reviewers[0].user.email} to "{config.name}"'
-                + (f" for {team.name}." if team else " (all teams)."),
-            )
+            names = {"email": reviewers[0].user.email, "document": config.name}
+            if team:
+                text = _('Assigned %(email)s to "%(document)s" for %(team)s.') % {
+                    **names,
+                    "team": team.name,
+                }
+            else:
+                text = _('Assigned %(email)s to "%(document)s" (all teams).') % names
+            messages.success(request, text)
         elif created_count:
-            messages.success(request, f"Added {created_count} assignment(s).")
+            messages.success(
+                request, _("Added %(count)s assignment(s).") % {"count": created_count}
+            )
         if created_count and teams == [None]:
             for reviewer in reviewers:
                 skipped = len(conflict_reasons(reviewer.user, config.league, None))
                 if skipped:
                     messages.info(
                         request,
-                        f"{skipped} team(s) are left out for {reviewer.user.email} because of "
-                        "a conflict of interest.",
+                        _(
+                            "%(count)s team(s) are left out for %(email)s because of a conflict "
+                            "of interest."
+                        )
+                        % {"count": skipped, "email": reviewer.user.email},
                     )
         sync_coverage(config)
         if existing == 1 and not created_count:
-            messages.info(request, "That assignment already exists.")
+            messages.info(request, _("That assignment already exists."))
         elif existing:
-            messages.info(request, f"{existing} assignment(s) already existed.")
+            messages.info(
+                request, _("%(count)s assignment(s) already existed.") % {"count": existing}
+            )
         return self._back(config)
 
     def _remove(self, request):
@@ -201,9 +224,13 @@ class AssignmentActions:
             removed = [assignment.delete() for assignment in rows]
             sync_coverage(config)
         if removed:
-            messages.success(request, f"Removed {reviewer.user.email} from {config.name}.")
+            messages.success(
+                request,
+                _("Removed %(email)s from %(name)s.")
+                % {"email": reviewer.user.email, "name": config.name},
+            )
         else:
-            messages.info(request, "That assignment no longer exists.")
+            messages.info(request, _("That assignment no longer exists."))
         return self._back(config)
 
     def _auto_preview(self, request):
@@ -215,21 +242,24 @@ class AssignmentActions:
         """Save the auto-assignment, recomputed now: the posted page proves nothing."""
         config = self._document(request.POST.get("document"))
         if not ReviewBlock.objects.filter(document=config).exists():
-            messages.error(request, f"{config.name} has no rubric sections to assign yet.")
-            return self._back(config)
+            return self._refuse_without_rubric(request, config)
         proposal = build_proposal(config)
         created = apply_proposal(proposal)
         sync_coverage(config)
         if created:
-            messages.success(request, f"Auto-assigned {created} reviewer-team pair(s).")
+            messages.success(
+                request,
+                _("Auto-assigned %(count)s reviewer-team pair(s).") % {"count": created},
+            )
         else:
             messages.info(
-                request, "Nothing to assign: every team is covered or nobody is eligible."
+                request, _("Nothing to assign: every team is covered or nobody is eligible.")
             )
         if proposal.short:
             messages.warning(
                 request,
-                f"{len(proposal.short)} team(s) still have fewer than {TARGET} reviewers.",
+                _("%(count)s team(s) still have fewer than %(target)s reviewers.")
+                % {"count": len(proposal.short), "target": TARGET},
             )
         return self._back(config)
 
@@ -321,17 +351,19 @@ class AssignmentActions:
                 shown=len(rows),
                 total=total,
                 noun="assignment",
-                choices=(("document", "Document", document_labels),),
+                choices=(("document", _("Document"), document_labels),),
             ),
             "league_groups": league_filter_groups(leagues),
             "selected_leagues": sorted(league_ids),
-            "document_choices": [("", "All documents"), *document_labels.items()],
+            "document_choices": [("", _("All documents")), *document_labels.items()],
             "documents": documents,
             "document": chosen,
             "assignments": rows,
             # Only assigned reviewers cover a document: these have nobody who can review them.
             "unassigned_documents": [
-                d for d in scope if d.pk not in {row["document"].pk for row in rows}
+                f"{d.name} ({d.league.abbrev})"
+                for d in scope
+                if d.pk not in {row["document"].pk for row in rows}
             ],
             "add_form": ReviewAssignmentForm(config=chosen) if chosen else None,
         }
@@ -368,5 +400,5 @@ class ReviewersView(AssignmentActions, DocumentsTabMixin, TemplateView):
         if not self.can_set_rules:
             raise PermissionDenied
         save_rules(self.tournament, set(request.POST.getlist("rules")) & set(RULES))
-        messages.success(request, "Reviewer conflict rules saved.")
+        messages.success(request, _("Reviewer conflict rules saved."))
         return self._back()

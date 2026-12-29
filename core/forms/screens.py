@@ -1,6 +1,8 @@
 """Forms of the Displays pages: displays (``ScreenConfig``), TV groups and TVs (``Screen``)."""
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.calendar.screen_setting import DEFAULT_PANELS, PANELS
 from core.concurrency import ModelForm
@@ -37,7 +39,7 @@ class _TournamentForm(ModelForm):
         name = self.cleaned_data["name"].strip()
         taken = type(self.instance).objects.filter(tournament=self.tournament, name__iexact=name)
         if taken.exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError("This name is already taken. Try a different one.")
+            raise forms.ValidationError(_("This name is already taken. Try a different one."))
         return name
 
     def config_field(self, name):
@@ -45,15 +47,16 @@ class _TournamentForm(ModelForm):
 
 
 def _config_picker():
-    return PickList(noun="displays selected", rows=8)
+    return PickList(noun=pgettext_lazy("after a number", "displays selected"), rows=8)
 
 
 class ScreenConfigForm(_TournamentForm):
     panels = forms.MultipleChoiceField(
+        label=_("Panels"),
         choices=PANELS,
         initial=list(DEFAULT_PANELS),
         widget=forms.CheckboxSelectMultiple,
-        error_messages={"required": "Tick at least one panel."},
+        error_messages={"required": _("Tick at least one panel.")},
     )
 
     class Meta:
@@ -71,25 +74,30 @@ class ScreenConfigForm(_TournamentForm):
             "qr",
             "public",
         ]
+        labels = {"name": _("Name"), "leagues": _("Leagues"), "mode": _("Mode")}
         widgets = {
             "mode": forms.RadioSelect,
-            "leagues": LeaguePicker(group_by=_sport_group, noun="leagues selected"),
+            "leagues": LeaguePicker(
+                group_by=_sport_group, noun=pgettext_lazy("after a number", "leagues selected")
+            ),
             "seconds": PickList(single=True),
             "per_location": PickList(single=True),
             "results_per_location": PickList(single=True),
             "standings_top": PickList(single=True),
         }
         help_texts = {
-            "per_location": "Up next keeps, per field or room, what is on now and the next ones.",
-            "now_mark": "A NOW tag on the match or run that is on.",
-            "qr": "A QR code to the public schedule at the foot of the screen.",
+            "per_location": _(
+                "Up next keeps, per field or room, what is on now and the next ones."
+            ),
+            "now_mark": _("A NOW tag on the match or run that is on."),
+            "qr": _("A QR code to the public schedule at the foot of the screen."),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         leagues = self.fields["leagues"]
         leagues.queryset = self.scope.leagues.order_by("order", "name")
-        leagues.error_messages["required"] = "Tick at least one league."
+        leagues.error_messages["required"] = _("Tick at least one league.")
 
     def clean_panels(self):
         picked = self.cleaned_data["panels"]
@@ -101,9 +109,11 @@ class ScreenGroupForm(_TournamentForm):
         model = ScreenGroup
         fields = ["name", "configs"]
         widgets = {"configs": _config_picker()}
-        labels = {"configs": "Shows"}
+        labels = {"name": _("Name"), "configs": _("Shows")}
         help_texts = {
-            "configs": "Several displays show one after another, on every TV of the group at once."
+            "configs": _(
+                "Several displays show one after another, on every TV of the group at once."
+            )
         }
 
     def __init__(self, *args, **kwargs):
@@ -115,14 +125,20 @@ class ScreenForm(_TournamentForm):
     """One TV. "Shows" is the one choice between its own displays and a TV group; the model
     keeps both (``group`` set or not), so the displays a TV had wait while it follows a group."""
 
-    SHOWS = (("own", "Its own displays"), ("group", "The same as a TV group"))
-    shows = forms.ChoiceField(choices=SHOWS, widget=forms.RadioSelect)
+    SHOWS = (("own", _("Its own displays")), ("group", _("The same as a TV group")))
+    shows = forms.ChoiceField(label=_("Shows"), choices=SHOWS, widget=forms.RadioSelect)
     field_order = ["name", "size", "orientation", "shows", "configs", "group"]
 
     class Meta:
         model = Screen
         fields = ["name", "size", "orientation", "group", "configs"]
-        labels = {"group": "TV group", "configs": "Displays"}
+        labels = {
+            "name": _("Name"),
+            "size": _("Size"),
+            "orientation": _("Orientation"),
+            "group": _("TV group"),
+            "configs": _("Displays"),
+        }
         widgets = {
             "size": forms.RadioSelect,
             "orientation": forms.RadioSelect,
@@ -130,8 +146,8 @@ class ScreenForm(_TournamentForm):
             "configs": _config_picker(),
         }
         help_texts = {
-            "group": "Every TV of the group shows the same page at the same moment.",
-            "configs": (
+            "group": _("Every TV of the group shows the same page at the same moment."),
+            "configs": _(
                 "Several displays show one after another. "
                 "With none, the TV waits until you give it one."
             ),
@@ -152,7 +168,7 @@ class ScreenForm(_TournamentForm):
         data = super().clean()
         if data.get("shows") == "group":
             if not data.get("group"):
-                self.add_error("group", "Pick a TV group.")
+                self.add_error("group", _("Pick a TV group."))
             # Its own displays stay as they are: they show again when the TV leaves the group.
             data.pop("configs", None)
         else:

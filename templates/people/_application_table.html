@@ -1,19 +1,19 @@
-{# The table of one group on Volunteer applications (templates/people/applications.html). Needs people, tab and what templates/people/_application_row.html needs. #}
+{% load i18n %}{# The table of one group on Volunteer applications (templates/people/applications.html). Needs people, tab and what templates/people/_application_row.html needs. #}
 <div class="table-wrap">
   <table class="table table-sm align-middle stack">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Wishes <span class="muted">(best first)</span></th>
-        <th scope="col">Days available</th>
-        <th scope="col">Languages</th>
-        <th scope="col">Warnings</th>
-        <th scope="col">Comments</th>
+        <th scope="col">{% translate "Name" %}</th>
+        <th scope="col">{% translate "Wishes" context "volunteer application" %} <span class="muted">{% translate "(best first)" %}</span></th>
+        <th scope="col">{% translate "Days available" %}</th>
+        <th scope="col">{% translate "Languages" %}</th>
+        <th scope="col">{% translate "Warnings" %}</th>
+        <th scope="col">{% translate "Comments" %}</th>
         {% if tab == "held" %}
-          <th scope="col">Approved by</th>
-          <th scope="col">Hold ends</th>
+          <th scope="col">{% translate "Approved by" %}</th>
+          <th scope="col">{% translate "Hold ends" %}</th>
         {% endif %}
-        <th scope="col" class="text-end">Decision</th>
+        <th scope="col" class="text-end">{% translate "Decision" %}</th>
       </tr>
     </thead>
     <tbody>

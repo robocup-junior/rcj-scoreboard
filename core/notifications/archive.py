@@ -12,6 +12,7 @@ only while deleting personal data is switched on (``core.retention_switch``), th
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
+from django.utils.translation import gettext_noop
 
 from core.activity.audit import REDACTED, redact_to_email
 from core.models import (
@@ -44,7 +45,7 @@ def drop_queued_mail(tournament) -> int:
     return OutboundEmail.objects.filter(
         tournament=tournament,
         status__in=["queued", "sending"],
-    ).update(status="dropped", reason="Tournament archived.")
+    ).update(status="dropped", reason=gettext_noop("Tournament archived."))
 
 
 def _followers(tournament) -> tuple[set[str], set[str]]:

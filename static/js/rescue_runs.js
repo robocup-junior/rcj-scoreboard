@@ -45,9 +45,12 @@
       var label = (radio.closest("[data-pl-row]") || radio.parentElement).textContent.trim();
       button.setAttribute(
         "data-confirm-button",
-        "Set to " + label + "? This clears the score, time and judge sheet of " + n + " run" + (n === 1 ? "" : "s") + ". It cannot be undone."
+        interpolate(ngettext(
+          "Set to %(status)s? This clears the score, time and judge sheet of %(count)s run. It cannot be undone.",
+          "Set to %(status)s? This clears the score, time and judge sheet of %(count)s runs. It cannot be undone.",
+          n), { status: label, count: n }, true)
       );
-      button.setAttribute("data-confirm-label", "Clear and set");
+      button.setAttribute("data-confirm-label", gettext("Clear and set"));
       button.setAttribute("data-confirm-danger", "");
     };
     bulkForm.addEventListener("change", updateBulk);

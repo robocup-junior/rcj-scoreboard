@@ -15,7 +15,7 @@ def new_node(type: str, node_id: str, *, label: str = "", pos: dict | None = Non
     node = {
         "id": node_id,
         "type": type,
-        "label": label or spec.label,
+        "label": label or spec.name,
         "settings": copy.deepcopy(spec.defaults),
     }
     if spec.kind == "input":

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
+from django.utils.translation import gettext_lazy, gettext_noop
+
 
 @dataclass(frozen=True)
 class Region:
@@ -22,42 +24,42 @@ class Region:
 
 # "Global" is for international events such as the RoboCup world championship.
 RCJ_REGIONS = (
-    Region("global", "Global"),
-    Region("argentina", "Argentina", ("AR",)),
-    Region("australia", "Australia", ("AU",)),
-    Region("austria", "Austria", ("AT",)),
-    Region("brazil", "Brazil", ("BR",)),
-    Region("canada", "Canada", ("CA",)),
-    Region("china", "China", ("CN",)),
-    Region("croatia", "Croatia", ("HR",)),
-    Region("egypt", "Egypt", ("EG",)),
-    Region("france", "France", ("FR",)),
-    Region("germany", "Germany", ("DE",)),
-    Region("hungary", "Hungary", ("HU",)),
-    Region("india", "India", ("IN",)),
-    Region("indonesia", "Indonesia", ("ID",)),
-    Region("israel", "Israel", ("IL",)),
-    Region("italy", "Italy", ("IT",)),
-    Region("japan", "Japan", ("JP",)),
-    Region("kazakhstan", "Kazakhstan", ("KZ",)),
-    Region("malaysia", "Malaysia", ("MY",)),
-    Region("mexico", "Mexico", ("MX",)),
-    Region("netherlands", "Netherlands", ("NL",)),
-    Region("new-zealand", "New Zealand", ("NZ",)),
-    Region("panama", "Panama", ("PA",)),
-    Region("portugal", "Portugal", ("PT",)),
-    Region("republic-of-korea", "Republic of Korea", ("KR",)),
-    Region("russian-federation", "Russian Federation", ("RU",)),
-    Region("singapore", "Singapore", ("SG",)),
-    Region("slovakia", "Slovakia", ("SK",)),
-    Region("slovenia", "Slovenia", ("SI",)),
-    Region("sweden", "Sweden", ("SE",)),
-    Region("taiwan", "Taiwan", ("TW",)),
-    Region("thailand", "Thailand", ("TH",)),
-    Region("turkiye", "Türkiye", ("TR",)),
-    Region("united-arab-emirates", "United Arab Emirates", ("AE",)),
-    Region("uruguay", "Uruguay", ("UY",)),
-    Region("usa", "USA", ("US",)),
+    Region("global", gettext_noop("Global")),
+    Region("argentina", gettext_noop("Argentina"), ("AR",)),
+    Region("australia", gettext_noop("Australia"), ("AU",)),
+    Region("austria", gettext_noop("Austria"), ("AT",)),
+    Region("brazil", gettext_noop("Brazil"), ("BR",)),
+    Region("canada", gettext_noop("Canada"), ("CA",)),
+    Region("china", gettext_noop("China"), ("CN",)),
+    Region("croatia", gettext_noop("Croatia"), ("HR",)),
+    Region("egypt", gettext_noop("Egypt"), ("EG",)),
+    Region("france", gettext_noop("France"), ("FR",)),
+    Region("germany", gettext_noop("Germany"), ("DE",)),
+    Region("hungary", gettext_noop("Hungary"), ("HU",)),
+    Region("india", gettext_noop("India"), ("IN",)),
+    Region("indonesia", gettext_noop("Indonesia"), ("ID",)),
+    Region("israel", gettext_noop("Israel"), ("IL",)),
+    Region("italy", gettext_noop("Italy"), ("IT",)),
+    Region("japan", gettext_noop("Japan"), ("JP",)),
+    Region("kazakhstan", gettext_noop("Kazakhstan"), ("KZ",)),
+    Region("malaysia", gettext_noop("Malaysia"), ("MY",)),
+    Region("mexico", gettext_noop("Mexico"), ("MX",)),
+    Region("netherlands", gettext_noop("Netherlands"), ("NL",)),
+    Region("new-zealand", gettext_noop("New Zealand"), ("NZ",)),
+    Region("panama", gettext_noop("Panama"), ("PA",)),
+    Region("portugal", gettext_noop("Portugal"), ("PT",)),
+    Region("republic-of-korea", gettext_noop("Republic of Korea"), ("KR",)),
+    Region("russian-federation", gettext_noop("Russian Federation"), ("RU",)),
+    Region("singapore", gettext_noop("Singapore"), ("SG",)),
+    Region("slovakia", gettext_noop("Slovakia"), ("SK",)),
+    Region("slovenia", gettext_noop("Slovenia"), ("SI",)),
+    Region("sweden", gettext_noop("Sweden"), ("SE",)),
+    Region("taiwan", gettext_noop("Taiwan"), ("TW",)),
+    Region("thailand", gettext_noop("Thailand"), ("TH",)),
+    Region("turkiye", gettext_noop("Türkiye"), ("TR",)),
+    Region("united-arab-emirates", gettext_noop("United Arab Emirates"), ("AE",)),
+    Region("uruguay", gettext_noop("Uruguay"), ("UY",)),
+    Region("usa", gettext_noop("USA"), ("US",)),
 )
 
 REGIONS = {region.slug: region for region in RCJ_REGIONS}
@@ -71,8 +73,9 @@ def region_for_country(code) -> str | None:
 
 
 def region_choices():
+    """``(slug, name in the reader's language)``. ``Region.name`` itself stays English."""
     # A callable, so model fields reference it and editing the list needs no migration.
-    return [(region.slug, region.name) for region in RCJ_REGIONS]
+    return [(region.slug, gettext_lazy(region.name)) for region in RCJ_REGIONS]
 
 
 def timezone_regions(slugs):

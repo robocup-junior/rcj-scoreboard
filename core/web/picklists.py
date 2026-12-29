@@ -33,7 +33,7 @@ def flat(pairs) -> list[tuple]:
 
 
 __all__ = [
-    "PickGroup",
+    "PickGroup",  # not translated
     "flat",
     "league_filter_groups",
     "league_options",

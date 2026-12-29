@@ -1,18 +1,19 @@
-{% load tz %}
+{% load i18n tz %}
 {# One league's rounds with their time spans (D-W-20); expects ``entry`` (soccer.schedule.rounds.LeagueRounds). #}
+{% translate "D j M H:i" context "date format" as start_format %}{% translate "D j M H:i T" context "date format" as end_format %}
 <div class="table-responsive" data-round-schedule="{{ entry.league.abbrev }}">
-<table class="table table-sm align-middle" aria-label="Round schedule {{ entry.league.abbrev }}">
-  <caption class="visually-hidden">Rounds of {{ entry.league.name }}</caption>
+<table class="table table-sm align-middle" aria-label="{% blocktranslate trimmed with league=entry.league.abbrev %}Round schedule {{ league }}{% endblocktranslate %}">
+  <caption class="visually-hidden">{% blocktranslate trimmed with league=entry.league.name %}Rounds of {{ league }}{% endblocktranslate %}</caption>
   <thead>
-    <tr><th scope="col"><code>{{ entry.league.abbrev }}</code> Round</th><th scope="col">When</th><th scope="col">Matches</th></tr>
+    <tr><th scope="col"><code>{{ entry.league.abbrev }}</code> {% translate "Round" %}</th><th scope="col">{% translate "When" %}</th><th scope="col">{% translate "Matches" %}</th></tr>
   </thead>
   <tbody>
     {% timezone tournament.timezone %}
     {% for r in entry.rounds %}
       <tr>
         <td>{{ r.title }} <span class="text-muted">· {{ r.stage_name }}</span></td>
-        <td class="mono">{% if r.start %}{{ r.start|date:"D j M H:i" }}{% if r.start|date:"T" != r.end|date:"T" %} {{ r.start|date:"T" }}{% endif %} &ndash; {% if r.start|date:"Y-m-d" == r.end|date:"Y-m-d" %}{{ r.end|date:"H:i T" }}{% else %}{{ r.end|date:"D j M H:i T" }}{% endif %}{% else %}<span class="text-muted">to be scheduled</span>{% endif %}</td>
-        <td>{{ r.match_count }}{% if r.unscheduled and r.start %} <span class="text-muted">({{ r.unscheduled }} without a time)</span>{% endif %}</td>
+        <td class="mono">{% if r.start %}{{ r.start|date:start_format }}{% if r.start|date:"T" != r.end|date:"T" %} {{ r.start|date:"T" }}{% endif %} &ndash; {% if r.start|date:"Y-m-d" == r.end|date:"Y-m-d" %}{{ r.end|date:"H:i T" }}{% else %}{{ r.end|date:end_format }}{% endif %}{% else %}<span class="text-muted">{% translate "to be scheduled" %}</span>{% endif %}</td>
+        <td>{{ r.match_count }}{% if r.unscheduled and r.start %} <span class="text-muted">{% blocktranslate trimmed with n=r.unscheduled %}({{ n }} without a time){% endblocktranslate %}</span>{% endif %}</td>
       </tr>
     {% endfor %}
     {% endtimezone %}

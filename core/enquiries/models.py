@@ -2,8 +2,10 @@
 
 from django.conf import settings
 from django.db import models
-from django.utils.translation import pgettext_lazy
+from django.utils.translation import gettext, pgettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
+from core.mail.reasons import shown_reason
 from core.roles import SPORTS_ORDERED
 
 SPORT_CHOICES = [(sport.value, sport.label) for sport in SPORTS_ORDERED]
@@ -13,15 +15,15 @@ class Enquiry(models.Model):
     """One question to a tournament, with its status and who looks after it."""
 
     class Source(models.TextChoices):
-        QUESTION = "question", "Volunteer question"
-        FORM = "form", "Contact form"
-        EMAIL = "email", "E-mail"
+        QUESTION = "question", _("Volunteer question")
+        FORM = "form", _("Contact form")
+        EMAIL = "email", _("E-mail")
 
     class Category(models.TextChoices):
-        LEAGUE = "league", "A league"
-        ACCOMMODATION = "accommodation", "Accommodation"
-        REGISTRATION = "registration", "Registration"
-        GENERAL = "general", "General"
+        LEAGUE = "league", _("A league")
+        ACCOMMODATION = "accommodation", _("Accommodation")
+        REGISTRATION = "registration", _("Registration")
+        GENERAL = "general", _("General")
 
     class Status(models.TextChoices):
         OPEN = "open", pgettext_lazy("question", "Open")
@@ -83,17 +85,26 @@ class Enquiry(models.Model):
     def category_label(self) -> str:
         """The category, with the league of a league enquiry ("League: Soccer")."""
         if self.category == self.Category.LEAGUE and self.sport:
-            return f"League: {self.get_sport_display()}"
+            return gettext("League: %(sport)s") % {"sport": self.get_sport_display()}
         return self.get_category_display()
+
+    @property
+    def source_words(self) -> str:
+        """Where it came from, within a line of text."""
+        return {
+            self.Source.QUESTION: pgettext("within a line", "volunteer question"),
+            self.Source.FORM: pgettext("within a line", "contact form"),
+            self.Source.EMAIL: pgettext("within a line", "e-mail"),
+        }[self.source]
 
 
 class EnquiryMessage(models.Model):
     """One message of an enquiry: from the asker, a reply sent to them, or a staff note."""
 
     class Kind(models.TextChoices):
-        INBOUND = "in", "From the asker"
-        REPLY = "out", "Reply"
-        NOTE = "note", "Staff note"
+        INBOUND = "in", _("From the asker")
+        REPLY = "out", _("Reply")
+        NOTE = "note", _("Staff note")
 
     enquiry = models.ForeignKey(Enquiry, on_delete=models.CASCADE, related_name="messages")
     kind = models.CharField(max_length=4, choices=Kind.choices)
@@ -135,11 +146,11 @@ class EnquiryMailbox(models.Model):
     tournament = models.OneToOneField(
         "core.Tournament", on_delete=models.CASCADE, related_name="enquiry_mailbox"
     )
-    address = models.EmailField("Mailbox", blank=True)
+    address = models.EmailField(_("Mailbox"), blank=True)
     takes_unknown_senders = models.BooleanField(
-        "E-mail from unknown senders opens an enquiry here",
+        _("E-mail from unknown senders opens an enquiry here"),
         default=True,
-        help_text=(
+        help_text=_(
             "When several tournaments read the same mailbox, an e-mail from someone none of"
             " them knows goes to the one that ticks this."
         ),
@@ -155,4 +166,12 @@ class EnquiryMailbox(models.Model):
     set_aside_reason = models.CharField(max_length=300, blank=True)
 
     def __str__(self) -> str:
-        return self.address or "No mailbox"
+        return self.address or "No mailbox"  # not translated
+
+    @property
+    def last_error_text(self) -> str:
+        return shown_reason(self.last_error)
+
+    @property
+    def set_aside_text(self) -> str:
+        return shown_reason(self.set_aside_reason)

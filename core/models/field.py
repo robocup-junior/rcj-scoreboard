@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from core.models.league import League
@@ -26,8 +27,8 @@ class FieldType(models.Model):
     (TP-10); a league has at most one type and a field has one type of its own group (TP-11)."""
 
     class Group(models.TextChoices):
-        SOCCER = "soccer", "Soccer"
-        RESCUE = "rescue", "Rescue"
+        SOCCER = "soccer", "Soccer"  # not translated
+        RESCUE = "rescue", "Rescue"  # not translated
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="field_types")
     group = models.CharField(max_length=10, choices=Group.choices, default=Group.SOCCER)
@@ -54,9 +55,19 @@ def _names_outside(rows, tournament_id) -> str:
 def _leagues_error(leagues, tournament_id, verb) -> str:
     """Error text for ``leagues`` outside the field's tournament ("" when all fit)."""
     names = _names_outside(leagues, tournament_id)
-    return names and (
-        f"All {verb} leagues must belong to the field's tournament. Wrong tournament: {names}."
+    if not names:
+        return ""
+    text = (
+        gettext(
+            "All linked leagues must belong to the field's tournament. Wrong tournament: %(names)s."
+        )
+        if verb == "linked"
+        else gettext(
+            "All selected leagues must belong to the field's tournament. "
+            "Wrong tournament: %(names)s."
+        )
     )
+    return text % {"names": names}
 
 
 class Field(models.Model):
@@ -80,10 +91,10 @@ class Field(models.Model):
         max_length=20,
         blank=True,
         default=OTHER_TABLE_TYPE,
-        verbose_name="field type",
+        verbose_name=_("field type"),
         help_text=(
             "The code of one of the tournament's field types of the field's group (Other for "
-            "any other soccer field); empty for rooms and other locations."
+            "any other soccer field); empty for rooms and other locations."  # not translated
         ),
     )
 
@@ -91,20 +102,20 @@ class Field(models.Model):
         League,
         blank=True,
         related_name="fields",
-        help_text="Leagues this field may host. Empty means any league.",
+        help_text="Leagues this field may host. Empty means any league.",  # not translated
     )
     feature_table = models.BooleanField(
-        "Feature field",
+        _("Feature field"),
         default=False,
-        help_text=(
+        help_text=_(
             "The feature field: when a Swiss round is paired, its top pairing is "
             "scheduled here (if it has a slot), before the other pairings."
         ),
     )
     is_test = models.BooleanField(
-        "Test field",
+        _("Test field"),
         default=False,
-        help_text=(
+        help_text=_(
             "A field for testing robots, not for matches. Automatic scheduling never uses it; an organizer "
             "can still put a match on it by hand, after a warning."
         ),
@@ -167,7 +178,7 @@ class Field(models.Model):
     @property
     def rename_page(self) -> str:
         """Where a host renames this location (named by the importers' clash messages)."""
-        return "the Fields & rooms page"
+        return gettext("the Fields & rooms page")
 
     @classmethod
     def usable_by(cls, league) -> models.QuerySet[Field]:
@@ -210,8 +221,11 @@ class Field(models.Model):
         super().clean()
         if self.group == self.Group.SOCCER:
             errors = {
-                attr: f"Field {label} must contain a number."
-                for attr, label in (("name", "name"), ("short_name", "short name"))
+                attr: text
+                for attr, text in (
+                    ("name", _("Field name must contain a number.")),
+                    ("short_name", _("Field short name must contain a number.")),
+                )
                 if getattr(self, attr) and not re.search(r"\d", getattr(self, attr))
             }
             if errors:
@@ -236,4 +250,6 @@ def _validate_field_leagues_invariant(sender, instance, action, pk_set, reverse,
         candidates = League.objects.filter(pk__in=pk_set)
     names = _names_outside(candidates, instance.tournament_id)
     if names:
-        raise ValueError(f"Cannot link Field to leagues from a different tournament: {names}")
+        raise ValueError(
+            f"Cannot link Field to leagues from a different tournament: {names}"  # not translated
+        )

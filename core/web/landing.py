@@ -217,9 +217,9 @@ PAST_SHOWN = 6
 
 # The links ``own_tournament_roles`` names that are no built-in role.
 _LINKS = {
-    "Host": pgettext_lazy("role", "Host"),
-    "Reviewer": pgettext_lazy("role", "Reviewer"),
-    "Request pending": pgettext_lazy("role", "Request pending"),
+    "Host": pgettext_lazy("role", "Host"),  # not translated: the key
+    "Reviewer": pgettext_lazy("role", "Reviewer"),  # not translated: the key
+    "Request pending": pgettext_lazy("role", "Request pending"),  # not translated: the key
     TEAM_CONTACT_ROLE: pgettext_lazy("role", "Team contact"),
 }
 

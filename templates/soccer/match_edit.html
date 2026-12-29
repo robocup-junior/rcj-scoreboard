@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% load static %}
+{% load i18n static %}
 
-{% block title %}Edit {{ match.label }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate with name=match.label %}Edit {{ name }}{% endblocktranslate %} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "_crumbs.html" with current="Match "|add:match.label %}
+  {% blocktranslate asvar crumb with number=match.label %}Match {{ number }}{% endblocktranslate %}
+  {% include "_crumbs.html" with current=crumb %}
 {% endblock %}
 
 {% block content %}
@@ -12,27 +13,27 @@
   {% include "soccer/_match_edit_meta.html" %}
   {% include "soccer/_match_publication_status.html" %}
   {% if "schedule.edit" in caps and match.status == "scheduled" %}
-  <p><a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}?select=match:{{ match.pk }}">Schedule on the calendar</a></p>
+  <p><a class="btn" href="{% url 'tournament:calendar' slug=tournament.slug %}?select=match:{{ match.pk }}">{% translate "Schedule on the calendar" %}</a></p>
   {% endif %}
 
   {% if "results.correct" in caps and match.is_reopenable %}
     <div class="mb-3">
       {% if match.comment and match.home_team and match.away_team %}
-        <a href="{% url 'soccer:match_note_review' slug=tournament.slug number=match.number %}" class="btn">Review match note</a>
+        <a href="{% url 'soccer:match_note_review' slug=tournament.slug number=match.number %}" class="btn">{% translate "Review match note" %}</a>
       {% endif %}
-      <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug number=match.number %}" class="btn btn-warning">Reopen match</a>
+      <a href="{% url 'soccer:match_reopen_confirm' slug=tournament.slug number=match.number %}" class="btn btn-warning">{% translate "Reopen match" %}</a>
     </div>
   {% endif %}
 
   {% if referee_notes %}
     <section class="panel mb-3">
-      <div class="panel-head"><h2 class="panel-title">Team notes for referees</h2></div>
+      <div class="panel-head"><h2 class="panel-title">{% translate "Team notes for referees" %}</h2></div>
       <div class="panel-body">
         {% for review in referee_notes %}
           <div class="text-break">
             <strong>{{ review.team.name }}</strong>
             {% if "results.correct" in caps %}
-              <a class="ms-2 small" href="{% url 'soccer:match_note_review' slug=tournament.slug number=review.match.number %}">Edit note from {{ review.match.label }}</a>
+              <a class="ms-2 small" href="{% url 'soccer:match_note_review' slug=tournament.slug number=review.match.number %}">{% blocktranslate with match=review.match.label %}Edit note from {{ match }}{% endblocktranslate %}</a>
             {% endif %}
             <p class="mb-2">{{ review.note|linebreaksbr }}</p>
           </div>
@@ -45,9 +46,9 @@
 
   {% if inspection_notices %}
     <div class="panel mb-3" id="inspection-notices">
-      <div class="panel-head"><div class="panel-title">Inspection notices</div></div>
+      <div class="panel-head"><div class="panel-title">{% translate "Inspection notices" %}</div></div>
       <div class="panel-body">
-        <p class="muted mb-2">Added by the organizers for this league.</p>
+        <p class="muted mb-2">{% translate "Added by the organizers for this league." %}</p>
         <ul class="mb-0">{% for notice in inspection_notices %}<li>{{ notice }}</li>{% endfor %}</ul>
       </div>
     </div>
@@ -56,14 +57,14 @@
   {% if match.status == "scheduled" %}
     <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-outline-primary">Open in referee app <span aria-hidden="true">↗</span></button>
+      <button type="submit" class="btn btn-outline-primary">{% translate "Open in referee app" %} <span aria-hidden="true">↗</span></button>
     </form>
   {% endif %}
 
   {% if has_revocable_app_tokens %}
     <form method="post" class="mb-3" action="{% url 'soccer:match_referee_app_revoke' slug=tournament.slug number=match.number %}">
       {% csrf_token %}
-      {% include "_replace_confirm.html" with label="Revoke referee app links" replaces=revocable_app_tokens_text by="nothing: the links stop working at once, and the match gets new ones only if someone creates them again" confirm="Yes, revoke these links" %}
+      {% include "_replace_confirm.html" with label=_("Revoke referee app links") replaces=revocable_app_tokens_text by=_("nothing: the links stop working at once, and the match gets new ones only if someone creates them again") confirm=_("Yes, revoke these links") %}
     </form>
   {% endif %}
 
@@ -79,8 +80,8 @@
     <input type="hidden" name="device_submitted_at" value="" data-device-time>
     {% include "soccer/_match_edit_form_body.html" %}
     <div class="mt-3 d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Save</button>
-      <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Cancel</a>
+      <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
+      <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
     </div>
   </form>
 

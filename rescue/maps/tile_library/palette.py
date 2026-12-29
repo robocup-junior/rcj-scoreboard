@@ -21,6 +21,8 @@ import copy
 import functools
 import json
 
+from django.utils.translation import gettext as _
+
 from rescue.maps.tile_library import connections, drawing, library, sets, stage_tiles
 from rescue.models import RescueTileDesign
 
@@ -136,7 +138,10 @@ def notes_for(designs: list[dict], layout: dict | None) -> dict[str, list[str]]:
         notes = sets.link_attrs({"links": d["links"]}, layout).notes
         if d["lost_links"]:
             names = ", ".join(sets.input_name(k["input"], layout) for k in d["lost_links"])
-            notes.append(f"{d['name']}: no link to {names} any more; relink it on the Tile set tab")
+            notes.append(
+                _("%(name)s: no link to %(inputs)s any more; relink it on the Tile set tab")
+                % {"name": d["name"], "inputs": names}
+            )
         if notes:
             out[d["id"]] = notes
     return out

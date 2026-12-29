@@ -42,7 +42,7 @@
       if (!wrap) {
         wrap = document.createElement("span");
         wrap.className = "aud-contacts";
-        wrap.appendChild(document.createTextNode("for:"));
+        wrap.appendChild(document.createTextNode(gettext("for:")));
         head.insertBefore(wrap, head.querySelector("[data-pl-n]"));
         wrap.hidden0 = [];
         wraps[forValue] = wrap;
@@ -52,7 +52,8 @@
       box.type = "checkbox";
       box.className = "form-check-input";
       box.checked = !hidden.disabled;
-      box.setAttribute("aria-label", hidden.getAttribute("data-label") + " of " + forValue);
+      box.setAttribute("aria-label", interpolate(
+        gettext("%(kind)s of %(group)s"), { kind: hidden.getAttribute("data-label"), group: forValue }, true));
       box.addEventListener("change", function () {
         hidden.disabled = !box.checked;
         refresh();
@@ -106,7 +107,7 @@
           if (!data || mine !== seq) return;
           live.replaceChildren();
           if (!data.lines.length) {
-            live.textContent = "nobody yet";
+            live.textContent = gettext("nobody yet");
           } else {
             var ul = document.createElement("ul");
             data.lines.forEach(function (line) {
@@ -128,7 +129,7 @@
               if (on && !note) {
                 note = document.createElement("span");
                 note.className = "pl-via aud-included";
-                note.textContent = "already included";
+                note.textContent = gettext("already included");
                 row.appendChild(note);
               } else if (!on && note) {
                 note.remove();

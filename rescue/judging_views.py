@@ -15,6 +15,8 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.translation import gettext, pgettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import View
 
 from core.concurrency import posted_token_matches, token_for
@@ -118,12 +120,17 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
                     return self._conflict(request, stage, run)
                 blocks = [b for b in KIND.block(run) if b.blocked]
                 if blocks:
-                    messages.error(request, f"Inspection: {block_message(blocks)}")
+                    messages.error(
+                        request,
+                        gettext("Inspection: %(message)s") % {"message": block_message(blocks)},
+                    )
                     return self._judge_redirect(stage, run)
                 if request.POST.get("no_show") == "1":
                     return self._save_no_show(request, stage, run)
                 if self._lacks_map(run):
-                    messages.error(request, "This run has no map yet, so it cannot be scored.")
+                    messages.error(
+                        request, gettext("This run has no map yet, so it cannot be scored.")
+                    )
                     return self._judge_redirect(stage, run)
                 return self._score(request, stage, run)
         except JudgeRunLocked as locked:
@@ -136,11 +143,14 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         # new layout rather than placing its marks on different tiles.
         draft = request.POST
         if "no_show" in draft:
-            values = {"Status": "No show"}
+            values = {gettext("Status"): pgettext("run", "No show")}
         elif "judge_log_json" in draft:
-            values = {"Judge log": draft["judge_log_json"]}
+            values = {gettext("Judge log"): draft["judge_log_json"]}
         else:
-            values = {key.title(): draft.get(key) for key in ("score", "minutes", "seconds")}
+            values = {
+                field.label: draft.get(key)
+                for key, field in SimulationJudgeForm.base_fields.items()
+            }
         return render(
             request,
             "rescue/_judge_base.html",
@@ -149,7 +159,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         )
 
     def _locked_response(self, request, stage, run):
-        messages.error(request, "This run is locked and can no longer be judged.")
+        messages.error(request, gettext("This run is locked and can no longer be judged."))
         return self._judge_redirect(stage, run)
 
     def _load_payload(self, request):
@@ -166,14 +176,18 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             fields = score_run(run, payload)
         except InvalidJudgeLog:
-            messages.error(request, "Judge log was not valid for this map.")
+            messages.error(request, gettext("Judge log was not valid for this map."))
             return self._judge_redirect(stage, run)
         except RulesCannotScore as error:
-            messages.error(request, f"The rules cannot score this run: {error.reason}")
+            messages.error(
+                request,
+                gettext("The rules cannot score this run: %(reason)s") % {"reason": error.reason},
+            )
             return self._judge_redirect(stage, run)
         except NoRuleSet:
             messages.error(
-                request, "This stage has no scoring rules yet. Choose them on the stage page."
+                request,
+                gettext("This stage has no scoring rules yet. Choose them on the stage page."),
             )
             return self._judge_redirect(stage, run)
         return self._save_scored(request, stage, run, **fields)
@@ -185,7 +199,7 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             setattr(run, name, value)
         run.status = RescueRun.Status.SCORED
         run.save(update_fields=[*fields, "status", "updated_at"])
-        messages.success(request, "Run scored.")
+        messages.success(request, gettext("Run scored."))
         return self._after_judging(stage, run)
 
     def _after_judging(self, stage, run):
@@ -205,17 +219,19 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         result is never wiped from this button, however stale the judge's screen."""
         refusal, _wipes = plan_status(run, RescueRun.Status.NO_SHOW)
         if refusal:
-            messages.error(request, f"Not marked as a no show: {refusal}.")
+            messages.error(
+                request, gettext("Not marked as a no show: %(reason)s.") % {"reason": refusal}
+            )
             return self._judge_redirect(stage, run)
         set_no_show(run)
-        messages.success(request, "Run marked as a no show.")
+        messages.success(request, gettext("Run marked as a no show."))
         return self._after_judging(stage, run)
 
     def _score(self, request, stage, run):
         """Score ``run`` (row-locked by the caller) from the posted JSON judge log."""
         payload = self._load_payload(request)
         if payload is None:
-            messages.error(request, "Judge log was not valid JSON.")
+            messages.error(request, gettext("Judge log was not valid JSON."))
             return self._judge_redirect(stage, run)
         return self._score_with_rules(request, stage, run, payload)
 
@@ -261,8 +277,11 @@ class RescueRunJudgeLineView(JudgeRunViewBase):
             checkpoint_count=checkpoint_count(path),
             max_live_victims=victims["live"],
             max_dead_victims=victims["dead"],
-            victim_choices=[("LIVE", "Live"), ("DEAD", "Dead")],
-            zone_choices=[("GREEN", "Green zone"), ("RED", "Red zone")],
+            victim_choices=[
+                ("LIVE", pgettext("victim", "Live")),
+                ("DEAD", pgettext("victim", "Dead")),
+            ],
+            zone_choices=[("GREEN", gettext("Green zone")), ("RED", gettext("Red zone"))],
         )
 
 
@@ -291,10 +310,16 @@ class RescueRunJudgeMazeView(JudgeRunViewBase):
 class SimulationJudgeForm(forms.Form):
     """Raw entry for a Rescue Simulation run: score plus elapsed minutes/seconds."""
 
-    score = forms.IntegerField(required=True, label="Score")
-    minutes = forms.IntegerField(required=False, min_value=0, initial=0, label="Minutes")
+    score = forms.IntegerField(required=True, label=_("Score"))
+    minutes = forms.IntegerField(
+        required=False, min_value=0, initial=0, label=pgettext_lazy("field label", "Minutes")
+    )
     seconds = forms.IntegerField(
-        required=False, min_value=0, max_value=59, initial=0, label="Seconds"
+        required=False,
+        min_value=0,
+        max_value=59,
+        initial=0,
+        label=pgettext_lazy("field label", "Seconds"),
     )
 
     def clean_minutes(self):
@@ -312,7 +337,7 @@ class RescueSimulationJudgeView(JudgeRunViewBase):
     judge_url_name = "rescue:stage_run_judge_simulation"
 
     def _locked_response(self, request, stage, run):
-        messages.error(request, "This run is locked and can no longer be judged.")
+        messages.error(request, gettext("This run is locked and can no longer be judged."))
         return self._after_judging(stage, run)
 
     def _score(self, request, stage, run):

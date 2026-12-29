@@ -8,6 +8,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.translation import gettext as _
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin, StageScopedMixin, TournamentLockedPostMixin
@@ -122,7 +123,9 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 )
             blocks = [b for b in KIND.block(_run_as_posted(form, saved_status)) if b.blocked]
             if blocks and _posts_play_change(form):
-                messages.error(request, f"Inspection: {block_message(blocks)}")
+                messages.error(
+                    request, _("Inspection: %(message)s") % {"message": block_message(blocks)}
+                )
                 run.refresh_from_db()  # back to what validating overwrote
                 locked = RescueRunForm(instance=run, stage=stage)
                 _lock_play_fields(locked)
@@ -131,7 +134,7 @@ class RescueRunEditView(CapabilityRequiredMixin, StageScopedMixin, View):
                 )
             if form.is_valid():
                 form.save()
-                messages.success(request, "Run updated.")
+                messages.success(request, _("Run updated."))
                 return self._runs_redirect(stage)
         return render(request, self.template_name, self._context(stage, run, form), status=400)
 
@@ -187,7 +190,6 @@ class RunNoteReviewView(
     required_caps = Cap.RESULTS_CORRECT
     kind = KIND
     template_name = "rescue/run_note_review.html"
-    readers = "judges"
 
     def get_occasion(self):
         stage = _require_run_stage(_require_rescue_stage(self.stage))
@@ -207,11 +209,11 @@ class RunNoteReviewView(
         return {run.team_id}
 
     def nothing_to_review(self, run):
-        messages.info(self.request, "There is no run comment to review for this run.")
+        messages.info(self.request, _("There is no run comment to review for this run."))
         return redirect(self.done_url(run))
 
     def occasion_label(self, run):
-        return f"run {run.reference}"
+        return _("run %(number)s") % {"number": run.reference}
 
     def done_url(self, run):
         return reverse(

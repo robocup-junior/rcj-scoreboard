@@ -5,6 +5,8 @@ import hashlib
 import json
 import math
 
+from django.utils.translation import gettext as _
+
 FORMAT = "rcj-rule-graph"
 VERSION = 4
 
@@ -32,7 +34,7 @@ def empty_graph(league: str, name: str) -> dict:
             {
                 "id": "final",
                 "type": final,
-                "label": "Score" if final == "result" else "Final score",
+                "label": "Score" if final == "result" else "Final score",  # not translated: stored
                 "settings": {},
                 "pos": {"x": 700, "y": 200},
             }
@@ -64,57 +66,66 @@ def _shape_problem(graph: dict) -> str:
     """A sentence when the graph, a node or a link lacks what the editor itself always writes (or has
     it of the wrong type), else "". the check relies on this."""
     if not all(isinstance(graph.get(k, ""), str) for k in ("league", "name")):
-        return "The rule graph's league or name is not text."
+        return _("The rule graph's league or name is not text.")
     if non_finite(graph["links"]):  # a node's own is named by the check
-        return "The rule graph holds a number that is not finite."
+        return _("The rule graph holds a number that is not finite.")
     for number, n in enumerate(graph["nodes"], 1):
         settings = n.get("settings", {})
         if not isinstance(n.get("id"), str) or not n["id"]:
-            return f"Node {number} has no id."
+            return _("Node %(number)s has no id.") % {"number": number}
         if not isinstance(n.get("type"), str):
-            return f"Node {number} has no type."
+            return _("Node %(number)s has no type.") % {"number": number}
         if not isinstance(settings, dict):
-            return f"Node {number} has settings this editor cannot read."
+            return _("Node %(number)s has settings this editor cannot read.") % {"number": number}
         if not all(isinstance(n.get(k, ""), str) for k in ("label", "binds")):
-            return f"Node {number} has a name or link to the judge screen that is not text."
+            return _("Node %(number)s has a name or link to the judge screen that is not text.") % {
+                "number": number
+            }
         if not isinstance(n.get("pos", {}), dict):
-            return f"Node {number} has no valid position."
+            return _("Node %(number)s has no valid position.") % {"number": number}
         if not isinstance(n.get("open", False), bool):
-            return f"Node {number} has a folded state that is not yes or no."
+            return _("Node %(number)s has a folded state that is not yes or no.") % {
+                "number": number
+            }
     for number, link in enumerate(graph["links"], 1):
         ends = (link.get("from"), link.get("to"))
         if not isinstance(link.get("id"), str) or not isinstance(link.get("type", ""), str):
-            return f"Link {number} has no id or its type is not text."
+            return _("Link %(number)s has no id or its type is not text.") % {"number": number}
         if not all(
             isinstance(e, dict)
             and isinstance(e.get("node"), str)
             and isinstance(e.get("port"), str)
             for e in ends
         ):
-            return f"Link {number} does not say which ports it joins."
+            return _("Link %(number)s does not say which ports it joins.") % {"number": number}
         if not isinstance(link.get("settings", {}), dict):
-            return f"Link {number} has settings this editor cannot read."
+            return _("Link %(number)s has settings this editor cannot read.") % {"number": number}
     return ""
 
 
 def read(definition) -> dict:
     if not isinstance(definition, dict):
-        raise GraphFormatError("The rules are not a rule graph.")
+        raise GraphFormatError(_("The rules are not a rule graph."))
     if definition.get("format") != FORMAT:
-        raise GraphFormatError("The rules are not in the rule graph format.")
+        raise GraphFormatError(_("The rules are not in the rule graph format."))
     version = definition.get("version")
     if not isinstance(version, int) or isinstance(version, bool):
-        raise GraphFormatError("The rule graph has no version number.")
+        raise GraphFormatError(_("The rule graph has no version number."))
     if version != VERSION:
         raise GraphFormatError(
-            "This rule set is in an older format. Rebuild it in the rule builder."
+            _("This rule set is in an older format. Rebuild it in the rule builder.")
             if version < VERSION
-            else f"The rule graph is version {version}; this site reads version {VERSION}."
+            else _("The rule graph is version %(version)s; this site reads version %(wanted)s.")
+            % {"version": version, "wanted": VERSION}
         )
     for key in ("nodes", "links"):
         items = definition.get(key)
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
-            raise GraphFormatError(f"The rule graph's {key} must be a list of objects.")
+            raise GraphFormatError(
+                _("The rule graph's nodes must be a list of objects.")
+                if key == "nodes"
+                else _("The rule graph's links must be a list of objects.")
+            )
     if sentence := _shape_problem(definition):
         raise GraphFormatError(sentence)
     for n in definition["nodes"]:
@@ -157,8 +168,8 @@ def normalize_binds(graph: dict) -> list[str]:
             continue
         n["binds"] = ""
         notes.append(
-            f"The link of “{n.get('label') or n.get('type')}” to the judge screen was cleared: "
-            "it does not fit this node."
+            _("The link of “%(name)s” to the judge screen was cleared: it does not fit this node.")
+            % {"name": n.get("label") or n.get("type")}
         )
     return notes
 

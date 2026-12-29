@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView, View
 
 from core.forms.mail import MailTemplateForm
@@ -33,7 +34,9 @@ class _MailTemplatesMixin(CapabilityRequiredMixin):
 
     def guard_volunteer_text(self, purpose) -> None:
         if purpose in VOLUNTEER_PURPOSES and not self.edits_volunteer_texts:
-            raise NotGrantableDenied("Only organizers and volunteer managers may edit these texts.")
+            raise NotGrantableDenied(
+                _("Only organizers and volunteer managers may edit these texts.")
+            )
 
 
 class MailTemplateListView(_MailTemplatesMixin, TemplateView):
@@ -71,7 +74,7 @@ class MailTemplateCreateView(_MailTemplatesMixin, TournamentLockedPostMixin, Vie
             template.tournament = self.tournament
             template.is_system = False
             template.save()
-            messages.success(request, "Template created.")
+            messages.success(request, _("Template created."))
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
         return render(request, self.template_name, self._context(form), status=400)
 
@@ -86,9 +89,9 @@ class SaveAsTemplateView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
     def post(self, request, *args, **kwargs):
         name = " ".join((request.POST.get("name") or "").split())[:120]
         subject = (request.POST.get("subject") or "").strip()[:255]
-        wants_json = "application/json" in request.headers.get("Accept", "")
+        wants_json = "application/json" in request.headers.get("Accept", "")  # not translated
         if not name or not subject:
-            error = "Give the template a name and a subject."
+            error = _("Give the template a name and a subject.")
             if wants_json:
                 return JsonResponse({"error": error}, status=400)
             messages.error(request, error)
@@ -113,7 +116,7 @@ class SaveAsTemplateView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
         )
         if wants_json:
             return JsonResponse({"id": template.pk, "name": template.name}, status=201)
-        messages.success(request, f"Saved the template {template.name}.")
+        messages.success(request, _("Saved the template %(name)s.") % {"name": template.name})
         return redirect("tournament:mail_template_list", slug=self.tournament.slug)
 
 
@@ -128,7 +131,7 @@ class SaveAsSavedTextView(_MailTemplatesMixin, TournamentLockedPostMixin, View):
         subject = (request.POST.get("subject") or "").strip()
         if text is None or not subject:
             return JsonResponse(
-                {"error": "Pick a message template and give it a subject."}, status=400
+                {"error": _("Pick a message template and give it a subject.")}, status=400
             )
         text.subject = subject[:255]
         text.html_body = sanitize_host_html(request.POST.get("html_body") or "")
@@ -151,7 +154,7 @@ class MailTemplateEditView(_MailTemplatesMixin, TournamentLockedPostMixin, View)
     def _template(self):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
-            raise NotGrantableDenied("System templates are read-only.")
+            raise NotGrantableDenied(_("System templates are read-only."))
         self.guard_volunteer_text(template.purpose)
         return template
 
@@ -178,7 +181,7 @@ class MailTemplateEditView(_MailTemplatesMixin, TournamentLockedPostMixin, View)
         )
         if form.is_valid():
             form.save()
-            messages.success(request, "Template saved.")
+            messages.success(request, _("Template saved."))
             return redirect("tournament:mail_template_list", slug=self.tournament.slug)
         return render(
             request, self.template_name, self._context(template, form), status=form.invalid_status
@@ -194,8 +197,8 @@ class MailTemplateDeleteView(_MailTemplatesMixin, TournamentLockedPostMixin, Vie
     def post(self, request, *args, **kwargs):
         template = get_object_or_404(_template_pool(self.tournament), pk=self.kwargs["pk"])
         if template.is_system:
-            raise NotGrantableDenied("System templates cannot be deleted.")
+            raise NotGrantableDenied(_("System templates cannot be deleted."))
         self.guard_volunteer_text(template.purpose)
         template.delete()
-        messages.success(request, "Template deleted.")
+        messages.success(request, _("Template deleted."))
         return redirect("tournament:mail_template_list", slug=self.tournament.slug)

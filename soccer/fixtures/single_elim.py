@@ -5,6 +5,8 @@ import zoneinfo
 from typing import NamedTuple
 
 from django.db import transaction
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from soccer.fixtures.common import (
     FixtureGenerationError,
@@ -45,8 +47,8 @@ _SIZES_BY_FORMAT = {
 }
 
 # Placeholder prefixes; ``resolve`` matches dependents on these.
-WINNER_PREFIX = "Winner of "
-RUNNERUP_PREFIX = "Runner-up of "
+WINNER_PREFIX = "Winner of "  # not translated: stored
+RUNNERUP_PREFIX = "Runner-up of "  # not translated: stored
 
 
 def round_bucket(label: str) -> str:
@@ -64,19 +66,33 @@ def bracket_round_count(labels) -> int:
 
 
 _SECTION_NAMES = {
-    "F": "Final",
-    "SF": "Semi-finals",
-    "QF": "Quarter-finals",
-    "3RD": "Third place",
-    "PO": "Play-off",
+    "F": gettext_lazy("Final"),
+    "SF": gettext_lazy("Semi-finals"),
+    "QF": gettext_lazy("Quarter-finals"),
+    "3RD": gettext_lazy("Third place"),
+    "PO": gettext_lazy("Play-off"),
 }
 
 
 def _section(label: str) -> str:
     bucket = round_bucket(label)
     if bucket in _SECTION_NAMES:
-        return _SECTION_NAMES[bucket]
-    return f"Round of {bucket[1:]}" if bucket.startswith("R") else bucket
+        return str(_SECTION_NAMES[bucket])
+    if bucket.startswith("R"):
+        return _("Round of %(teams)s") % {"teams": bucket[1:]}
+    return bucket
+
+
+def _bad_size_message(stage, config, supported) -> str:
+    return _(
+        "SoccerStageConfig for stage %(stage)s has se_bracket_size=%(size)s, "
+        "not in %(allowed)s for knockout_format=%(format)s."
+    ) % {
+        "stage": repr(stage.name),
+        "size": config.se_bracket_size,
+        "allowed": sorted(supported),
+        "format": repr(config.knockout_format),
+    }
 
 
 def is_planned_row(match) -> bool:
@@ -90,7 +106,7 @@ def is_planned_row(match) -> bool:
 
 
 def _seed_label(seed) -> str:
-    return f"Seed {seed}"
+    return f"Seed {seed}"  # not translated: stored
 
 
 def planned_rows(stage) -> list:
@@ -112,24 +128,26 @@ def propose_single_elim(stage, config, roster=None) -> FixtureProposal:
     bracket_size = config.se_bracket_size
     supported = _SIZES_BY_FORMAT.get(config.knockout_format, ())
     if bracket_size not in supported:
-        raise FixtureGenerationError(
-            f"SoccerStageConfig for stage {stage.name!r} has se_bracket_size={bracket_size}, "
-            f"not in {sorted(supported)} for knockout_format={config.knockout_format!r}."
-        )
+        raise FixtureGenerationError(_bad_size_message(stage, config, supported))
     t = len(roster)
     if t == 0:
-        raise FixtureGenerationError("Stage has no active StageEntry rows; add participants first.")
+        raise FixtureGenerationError(
+            _("Stage has no active StageEntry rows; add participants first.")
+        )
     if t == 1:
         raise FixtureGenerationError(
-            "Single-elim stage needs at least 2 teams; a 1-team bracket is degenerate."
+            _("Single-elim stage needs at least 2 teams; a 1-team bracket is degenerate.")
         )
     too_few = team_count_problem(config.knockout_format, t, bracket_size)
     if too_few:
         raise FixtureGenerationError(too_few)
     if t > bracket_size:
         raise FixtureGenerationError(
-            f"Stage has {t} teams but bracket size is {bracket_size}; "
-            f"widen se_bracket_size or withdraw teams before generating."
+            _(
+                "Stage has %(teams)s teams but bracket size is %(size)s; "
+                "widen se_bracket_size or withdraw teams before generating."
+            )
+            % {"teams": t, "size": bracket_size}
         )
     code_prefix = f"{stage.league.abbrev}#{stage.order}:"
     specs = plan_knockout(
@@ -211,12 +229,9 @@ def plan_single_elim(stage, *, actor=None):
         )
         assert_no_existing_matches(stage)
         size = config.se_bracket_size
-        if size not in _SIZES_BY_FORMAT.get(config.knockout_format, ()):
-            raise FixtureGenerationError(
-                f"SoccerStageConfig for stage {stage.name!r} has se_bracket_size={size}, "
-                f"not in {sorted(_SIZES_BY_FORMAT.get(config.knockout_format, ()))} "
-                f"for knockout_format={config.knockout_format!r}."
-            )
+        supported = _SIZES_BY_FORMAT.get(config.knockout_format, ())
+        if size not in supported:
+            raise FixtureGenerationError(_bad_size_message(stage, config, supported))
         code_prefix = f"{stage.league.abbrev}#{stage.order}:"
         specs = plan_knockout(
             config.knockout_format,
@@ -288,21 +303,21 @@ def generate_single_elim(stage, *, actor=None, fingerprint=None, edits=None, con
 def team_count_problem(knockout_format, t, size=None):
     """Host-facing refusal when ``t`` teams cannot play the format, else ``None``."""
     if knockout_format == KNOCKOUT_PAGE_PLAYOFF and t < PAGE_PLAYOFF_SIZES[0]:
-        return (
-            f"A page playoff needs at least {PAGE_PLAYOFF_SIZES[0]} teams (has {t}). "
+        return _(
+            "A page playoff needs at least %(least)s teams (has %(teams)s). "
             "Add teams, or use a Final for two."
-        )
+        ) % {"least": PAGE_PLAYOFF_SIZES[0], "teams": t}
     if knockout_format == KNOCKOUT_FINAL_THIRD and t != FINAL_THIRD_SIZE:
-        return (
-            f"Final and third place needs exactly {FINAL_THIRD_SIZE} teams (has {t}). "
+        return _(
+            "Final and third place needs exactly %(size)s teams (has %(teams)s). "
             "Add or withdraw teams, or pick another knockout."
-        )
+        ) % {"size": FINAL_THIRD_SIZE, "teams": t}
     if knockout_format == KNOCKOUT_SINGLE_ROUND and size is not None and t != size:
         # Every team plays the round, so the count must fill it (no byes in one round).
-        return (
-            f"{_section(_round_labels(size)[0])} needs exactly {size} teams (has {t}). "
+        return _(
+            "%(round)s needs exactly %(size)s teams (has %(teams)s). "
             "Add or withdraw teams, or pick another knockout."
-        )
+        ) % {"round": _section(_round_labels(size)[0]), "size": size, "teams": t}
     return None
 
 
@@ -315,7 +330,7 @@ def plan_knockout(knockout_format, *, t, bracket_size, has_bronze, code_prefix="
     if knockout_format == KNOCKOUT_SINGLE_ROUND:
         return _single_round_plan(t=t, bracket_size=bracket_size)
     if knockout_format != KNOCKOUT_BRACKET:
-        raise ValueError(f"Unknown knockout format {knockout_format!r}.")
+        raise ValueError(f"Unknown knockout format {knockout_format!r}.")  # not translated: a bug
     return _bracket_plan(
         t=t, bracket_size=bracket_size, has_bronze=has_bronze, code_prefix=code_prefix
     )

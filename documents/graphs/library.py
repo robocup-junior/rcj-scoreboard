@@ -9,6 +9,7 @@ the row. Editing either side never touches the other; "Update from library" is t
 import datetime
 
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core.league_catalog import catalog_entry_for
 from core.rule_graph import check as graph_check
@@ -94,7 +95,7 @@ def _own_name(league) -> str:
 @transaction.atomic
 def _store(league, definition, *, source, year, notes) -> ScoringGraph:
     """Make ``definition`` the league's own graph, replacing (and deleting) the previous copy."""
-    settings, _ = RankingSettings.objects.select_for_update().get_or_create(league=league)
+    settings, _made = RankingSettings.objects.select_for_update().get_or_create(league=league)
     old = settings.scoring_graph
     if old is not None:
         settings.scoring_graph = None
@@ -210,7 +211,7 @@ def update_from_library(league) -> ScoringGraph:
     own = settings.scoring_graph if settings else None
     row = own.source if own and own.source_id else None
     if row is None:
-        raise ValueError("This graph was not made from a library graph.")
+        raise ValueError(_("This graph was not made from a library graph."))
     return copy_to_league(row, league)
 
 

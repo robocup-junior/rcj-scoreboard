@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from contextlib import suppress
 
+from django.utils.translation import pgettext_lazy
+
 from core.rule_graph import model as graph_model
 from core.rule_graph.evaluate import NodeError, evaluate
 from rescue.judge.rows import line_stretches, maze_victims
@@ -16,6 +18,12 @@ from rescue.maps import elements
 from rescue.maps import model as map_model
 
 TAPPED_COLOUR = "#6b7280"
+EDGES = {
+    "north": pgettext_lazy("tile edge", "north"),
+    "east": pgettext_lazy("tile edge", "east"),
+    "south": pgettext_lazy("tile edge", "south"),
+    "west": pgettext_lazy("tile edge", "west"),
+}
 
 
 def _read_on_map(spec: dict, node: dict) -> bool:
@@ -107,8 +115,7 @@ def victim_points(graph: dict, layout: dict, victims: list[dict]) -> list[dict]:
         rows.append(
             {
                 **r,
-                "edge": r["wall"],
-                "tile_kind": "Linear" if r["linear"] else "Floating",
+                "edge": EDGES[r["wall"]],
                 "points": own,
                 "other_points": other,
             }

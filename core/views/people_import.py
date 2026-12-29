@@ -10,6 +10,8 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext_lazy
 
 from core.activity.audit import import_context
 from core.archive import lock_tournament
@@ -25,6 +27,7 @@ from core.people.csv_import import (
     spec_key,
 )
 from core.people.default_roles import default_keys_given_by, may_move_account
+from core.people.names import shown_role_name
 from core.people.role_tokens import assign_roles, grant_staff_defaults, role_names
 from core.people.service import builtin_role_names, grantable_keys
 from core.roles import ROLES
@@ -36,7 +39,7 @@ from core.web.csv_import import (
     describe_field_updates,
 )
 
-DUPLICATE_REASON = "a duplicate email or another constraint collision"
+DUPLICATE_REASON = gettext_lazy("a duplicate email or another constraint collision")
 
 
 def _session_key_for(tournament) -> str:
@@ -64,12 +67,12 @@ class PeopleImportUploadView(_PeopleManagerMixin, CsvImportUploadView):
     form_class = CsvUploadForm
     template_name = "people/import_upload.html"
     preview_template_name = "people/import_preview.html"
-    submit_label = "Upload and preview"
+    submit_label = gettext_lazy("Upload and preview")
     file_error_status = 200
     clear_stash_on_upload = True
 
     def get_form_title(self):
-        return "Import people"
+        return _("Import people")
 
     def get_cancel_url(self):
         return self.url("tournament:people")
@@ -122,7 +125,7 @@ class PeopleImportUploadView(_PeopleManagerMixin, CsvImportUploadView):
             has_errors=has_errors,
             preview_id=preview_id,
             default_roles=[
-                {"key": key, "label": role_names(self.tournament)[key]}
+                {"key": key, "label": shown_role_name(role_names(self.tournament)[key])}
                 for key in self._default_keys
             ],
             people=people,
@@ -159,16 +162,16 @@ class PeopleImportUploadView(_PeopleManagerMixin, CsvImportUploadView):
 
 
 _VOLUNTEER_DIFF = (
-    ("external_id", "ID"),
-    ("first_name", "first name"),
-    ("last_name", "last name"),
-    ("email", "email"),
-    ("gender", "gender"),
-    ("age", "age"),
-    ("country", "country"),
-    ("english_proficiency", "English"),
-    ("notes", "notes"),
-    ("preferences", "preferences"),
+    ("external_id", gettext_lazy("ID")),
+    ("first_name", gettext_lazy("first name")),
+    ("last_name", gettext_lazy("last name")),
+    ("email", gettext_lazy("email")),
+    ("gender", gettext_lazy("gender")),
+    ("age", pgettext_lazy("a person's age", "age")),
+    ("country", gettext_lazy("country")),
+    ("english_proficiency", pgettext_lazy("the language", "English")),
+    ("notes", gettext_lazy("notes")),
+    ("preferences", gettext_lazy("preferences")),
 )
 
 
@@ -188,14 +191,24 @@ def volunteer_replace_text(rows, tournament) -> dict:
 
     def _extra(_volunteer, data):
         if data.get("experience_pks"):
-            return [f"past tournaments replaced by the {len(data['experience_pks'])} in the file"]
+            return [
+                _("past tournaments replaced by the %(count)s in the file")
+                % {"count": len(data["experience_pks"])}
+            ]
         return []
 
     def _by(created: int) -> str:
-        by = "the values from your file; blank cells and assigned roles are left as they are"
-        if created:
-            by += f"; {created} new volunteer{'s' if created != 1 else ''} added"
-        return by
+        if not created:
+            return _(
+                "the values from your file; blank cells and assigned roles are left as they are"
+            )
+        return ngettext(
+            "the values from your file; blank cells and assigned roles are left as they are; "
+            "%(count)s new volunteer added",
+            "the values from your file; blank cells and assigned roles are left as they are; "
+            "%(count)s new volunteers added",
+            created,
+        ) % {"count": created}
 
     return describe_field_updates(
         rows,
@@ -203,7 +216,7 @@ def volunteer_replace_text(rows, tournament) -> dict:
         _VOLUNTEER_DIFF,
         noun="volunteer",
         name_fn=lambda volunteer: volunteer.full_name,
-        unchanged_label="no change",
+        unchanged_label=_("no change"),
         by_fn=_by,
         extra_changes=_extra,
     )
@@ -235,11 +248,10 @@ class _Unconfirmed(Exception):
         self.effects = effects
 
 
-def _where(row) -> str:
-    if row is None:
-        return ""
+def _where(row) -> dict:
+    """The row an import failed at, for the message."""
     name = f"{row['data'].get('first_name', '')} {row['data'].get('last_name', '')}".strip()
-    return f" at row {row['row_number']} ({name!r})"
+    return {"row": row["row_number"], "name": repr(name)}
 
 
 class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
@@ -274,8 +286,10 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
             return self.ask_to_confirm(
                 stash,
                 stash["summary"],
-                confirm_error="This preview is out of date because a newer file was "
-                "uploaded. Check the latest preview below and confirm that one.",
+                confirm_error=_(
+                    "This preview is out of date because a newer file was uploaded. Check the "
+                    "latest preview below and confirm that one."
+                ),
             )
         # Keep the role selection separate from the staff-confirmation checkbox.
         self.default_keys = default_keys_given_by(self.tournament, request.user)
@@ -287,7 +301,7 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
         # Popped up front: every other outcome (success or failure) consumes the stash.
         request.session.pop(key, None)
         if not stash:
-            return self.fail("Import session expired; please re-upload your CSV.")
+            return self.fail(_("Import session expired; please re-upload your CSV."))
 
         row = None
         self.created_roles = 0
@@ -317,23 +331,43 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
                 default_keys=self.default_keys,
             )
         except Person.DoesNotExist:
-            return self.fail(f"Import failed{_where(row)}: volunteer was deleted after preview.")
-        except (IntegrityError, ValidationError) as exc:
             return self.fail(
-                f"Import failed{_where(row)}: {failure_reason(exc, DUPLICATE_REASON)}. "
-                "No rows were committed. Please re-upload your CSV."
+                _("Import failed at row %(row)s (%(name)s): volunteer was deleted after preview.")
+                % _where(row)
             )
+        except (IntegrityError, ValidationError) as exc:
+            reason = {"reason": failure_reason(exc, DUPLICATE_REASON)}
+            if row is None:
+                text = _(
+                    "Import failed: %(reason)s. No rows were committed. Please re-upload your CSV."
+                )
+                return self.fail(text % reason)
+            text = _(
+                "Import failed at row %(row)s (%(name)s): %(reason)s. No rows were committed. "
+                "Please re-upload your CSV."
+            )
+            return self.fail(text % {**_where(row), **reason})
 
         _notify(self.granted)
         summary = stash["summary"]
         self.log_success(summary, new_role_count=self.created_roles)
         # Counted here, not from the preview: a role the file invents may have been added
         # by hand between preview and confirm.
-        role_note = f", {self.created_roles} new role(s) created" if self.created_roles else ""
+        if self.created_roles:
+            text = _(
+                "Import complete: %(created)s created, %(updated)s updated, %(roles)s new "
+                "role(s) created."
+            )
+        else:
+            text = _("Import complete: %(created)s created, %(updated)s updated.")
         messages.success(
             request,
-            f"Import complete: {summary['create']} created, "
-            f"{summary['update']} updated{role_note}.",
+            text
+            % {
+                "created": summary["create"],
+                "updated": summary["update"],
+                "roles": self.created_roles,
+            },
         )
         return redirect(self.url("tournament:people"))
 
@@ -350,7 +384,9 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
                 default_roles_shown=default_keys is not None,
                 selected_default_roles=default_keys or [],
                 confirm_error=confirm_error
-                or "Tick the box to confirm the staff roles, accounts and emails before importing.",
+                or _(
+                    "Tick the box to confirm the staff roles, accounts and emails before importing."
+                ),
             ),
             status=400,
         )
@@ -408,8 +444,11 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
             and not may_move_account(self.request.user, person)
         ):
             raise ValidationError(
-                f"{person.full_name} holds roles you cannot give, so only an organizer can "
-                "change their email"
+                _(
+                    "%(name)s holds roles you cannot give, so only an organizer can change "
+                    "their email"
+                )
+                % {"name": person.full_name}
             )
 
     def ensure_roles(self, rows) -> dict[tuple, int]:
@@ -426,7 +465,8 @@ class PeopleImportConfirmView(_PeopleManagerMixin, CsvImportConfirmView):
         for spec in new_role_specs(row["data"] for row in rows):
             if spec["name"].strip().lower() in builtin_names:
                 raise ValidationError(
-                    f"{spec['name']!r} is a built-in role here now: upload the file again"
+                    _("%(role)s is a built-in role here now: upload the file again")
+                    % {"role": repr(spec["name"])}
                 )
             role, created = Role.objects.get_or_create(
                 tournament=self.tournament,

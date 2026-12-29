@@ -1,28 +1,28 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 
-{% block page_title %}Answers · Documents · {% endblock %}
-{% block tournament_heading %}Documents{% endblock %}
+{% block page_title %}{% translate "Answers" %} · {% translate "Documents" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Documents" %}{% endblock %}
 
 {% block tournament_content %}
-{% page_tabs tabs label="Documents" %}
+{% page_tabs tabs label=_("Documents") %}
 
 {% include "_saved_filter_bar.html" with controls="documents/_answers_controls.html" live=1 %}
 
 {% for card in cards %}
 {% card title=card.config.name subtitle=card.config.league.abbrev collapsible=True remember=True id=card.card_id flush=True %}
-  {% card_pills %}<span class="pill mute">{{ card.voted }} of {{ card.reached }} team{{ card.reached|pluralize }} handed in</span>{% endcard_pills %}
-  {% if forloop.first %}<p class="card-intro">The votes of each choice question and each team's answer, from the newest submitted version.</p>{% endif %}
+  {% card_pills %}<span class="pill mute">{% blocktranslate count total=card.reached with voted=card.voted %}{{ voted }} of {{ total }} team handed in{% plural %}{{ voted }} of {{ total }} teams handed in{% endblocktranslate %}</span>{% endcard_pills %}
+  {% if forloop.first %}<p class="card-intro">{% translate "The votes of each choice question and each team's answer, from the newest submitted version." %}</p>{% endif %}
   {% for section in card.sections %}
   <div class="p-3{% if not forloop.first %} border-top{% endif %}">
     <h3 class="h6 mb-2">{% if section.block %}<span class="muted">{{ section.block }} &rsaquo;</span> {% endif %}{{ section.question.title }}</h3>
     {% if section.rows %}
     <div class="table-responsive">
-      <table class="table table-sm" data-sortable id="answers-{{ card.config.pk }}-{{ section.question.question_id|slugify }}" aria-label="Votes for: {{ section.question.title }}">
+      <table class="table table-sm" data-sortable id="answers-{{ card.config.pk }}-{{ section.question.question_id|slugify }}" aria-label="{% blocktranslate with question=section.question.title %}Votes for: {{ question }}{% endblocktranslate %}">
         <thead><tr>
-          <th scope="col" data-sort-type="text">Option</th>
-          <th scope="col" class="text-end">Votes</th>
-          <th scope="col"><span class="visually-hidden">Share of the most votes</span><span aria-hidden="true">Share</span></th>
+          <th scope="col" data-sort-type="text">{% translate "Option" %}</th>
+          <th scope="col" class="text-end">{% translate "Votes" %}</th>
+          <th scope="col"><span class="visually-hidden">{% translate "Share of the most votes" %}</span><span aria-hidden="true">{% translate "Share" context "of the votes" %}</span></th>
         </tr></thead>
         <tbody>
         {% for row in section.rows %}
@@ -36,14 +36,14 @@
       </table>
     </div>
     {% else %}
-      <p class="muted mb-0">No votes yet.</p>
+      <p class="muted mb-0">{% translate "No votes yet." %}</p>
     {% endif %}
     {% if section.voters %}
-    <h4 class="h6 mt-3 mb-2">Each team's vote</h4>
+    <h4 class="h6 mt-3 mb-2">{% translate "Each team's vote" %}</h4>
     <ul class="list-unstyled mb-0">
     {% for voter in section.voters %}
       <li class="mb-2">
-        <strong>{{ voter.team.name }}</strong> <span class="muted">voted</span> {{ voter.picked }}
+        {% blocktranslate with team=voter.team.name picked=voter.picked %}<strong>{{ team }}</strong> <span class="muted">voted</span> {{ picked }}{% endblocktranslate %}
         {% for answer in voter.others %}
           <div><span class="muted">{{ answer.title }}{% if answer.title|last != "?" %}:{% endif %}</span> {% if answer.html %}<span class="ql-editor p-0 d-inline">{{ answer.value|safe }}</span>{% else %}{{ answer.value }}{% endif %}</div>
         {% endfor %}
@@ -57,6 +57,6 @@
 {% endfor %}
 
 {% if not cards %}
-  {% card title="Answers" flush=True %}{% if any_documents %}{% card_empty "No choice questions match these filters." %}{% else %}{% card_empty "No document has a choice question yet. Add one in a document's Blocks tab." %}{% endif %}{% endcard %}
+  {% card title=_("Answers") flush=True %}{% if any_documents %}{% card_empty _("No choice questions match these filters.") %}{% else %}{% card_empty _("No document has a choice question yet. Add one in a document's Blocks tab.") %}{% endif %}{% endcard %}
 {% endif %}
 {% endblock %}

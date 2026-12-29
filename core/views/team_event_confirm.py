@@ -9,10 +9,13 @@ from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.template.loader import render_to_string
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
 from core.concurrency import Stale, check_token, page_submitted, token_for
+from core.team_events.categories import shown_label
 from core.team_events.models import TeamEvent
 from core.team_events.service import (
     event_league_ids,
@@ -57,6 +60,8 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
     heading = ""
     warning = ""
     submit_label = ""
+    #: ``submit_label`` for an item that touches leagues the caller may not schedule.
+    anyway_label = ""
     danger = False
     done_message = ""
 
@@ -68,8 +73,11 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
             token=self.request.POST.get("token", token_for(self.event)),
             warning=self.warning,
             submit_label=self.submit_label,
+            anyway_label=self.anyway_label,
             danger=self.danger,
+            kind_label=shown_label(self.event),
             foreign_leagues=self.foreign_leagues,
+            foreign_names=", ".join(league.abbrev for league in self.foreign_leagues),
             cancel_url=self.url("tournament:team_event_list"),
         )
         return ctx
@@ -138,7 +146,11 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
                         {
                             "kind": "leagues",
                             "level": "red",
-                            "text": f"This calendar item touches {names}, whose schedule you may not edit.",
+                            "text": _(
+                                "This calendar item touches %(leagues)s, whose schedule you may "
+                                "not edit."
+                            )
+                            % {"leagues": names},
                         }
                     ],
                     "confirm": {"leagues": True},
@@ -153,10 +165,8 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
                 {"stale": True, "message": str(exc), "state": self.state()}, status=409
             )
         except TeamEvent.DoesNotExist:
-            return JsonResponse(
-                {"error": "That calendar item is gone.", "errors": ["That calendar item is gone."]},
-                status=404,
-            )
+            text = _("That calendar item is gone.")
+            return JsonResponse({"error": text, "errors": [text]}, status=404)
         message = self.done_message.format(name=name)
         state = self.state()
         if state["removed"]:
@@ -184,10 +194,11 @@ class _EventConfirmView(_EventObjectMixin, _EventAccessMixin, TemplateView):
 
 
 class TeamEventCancelView(_EventConfirmView):
-    heading = "Cancel this calendar item"
+    heading = gettext_lazy("Cancel this calendar item")
     warning = CANCEL_WARNING
-    submit_label = "Cancel the calendar item"
-    done_message = "Cancelled {name}."
+    submit_label = gettext_lazy("Cancel the calendar item")
+    anyway_label = gettext_lazy("Cancel the calendar item anyway")
+    done_message = gettext_lazy("Cancelled {name}.")
 
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=True)
@@ -198,10 +209,11 @@ class TeamEventReinstateView(_EventConfirmView):
     form's status choice used). POST only: reinstating needs no confirmation page."""
 
     http_method_names = ["post", "options"]
-    heading = "Reinstate this calendar item"
+    heading = gettext_lazy("Reinstate this calendar item")
     warning = REINSTATE_WARNING
-    submit_label = "Reinstate the calendar item"
-    done_message = "Reinstated {name}."
+    submit_label = gettext_lazy("Reinstate the calendar item")
+    anyway_label = gettext_lazy("Reinstate the calendar item anyway")
+    done_message = gettext_lazy("Reinstated {name}.")
 
     def apply(self):
         set_cancelled(self.tournament, self.event, cancelled=False)
@@ -211,11 +223,12 @@ class TeamEventReinstateView(_EventConfirmView):
 
 
 class TeamEventDeleteView(_EventConfirmView):
-    heading = "Delete this calendar item"
+    heading = gettext_lazy("Delete this calendar item")
     warning = DELETE_WARNING
-    submit_label = "Delete the calendar item"
+    submit_label = gettext_lazy("Delete the calendar item")
+    anyway_label = gettext_lazy("Delete the calendar item anyway")
     danger = True
-    done_message = "Deleted {name}. The change is in the Activity log."
+    done_message = gettext_lazy("Deleted {name}. The change is in the Activity log.")
 
     def apply(self):
         delete_team_event(self.tournament, self.event)

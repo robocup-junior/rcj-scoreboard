@@ -28,7 +28,7 @@ TILE_FLAGS = ("start", "checkpoint", "black", "speedbump", "blue", "red", "ramp"
 #: The flag of a type whose id differs from the old editor's name for it.
 FLAG_OF = {"stair": "steps"}
 RING_KEYS = ("ring1", "ring2", "ring3", "ring4", "ring5")
-NO_VICTIM = "None"
+NO_VICTIM = "None"  # not translated
 
 
 def lattice_key(tile_key: str) -> str:

@@ -8,21 +8,26 @@ from django.db import transaction
 from django.db.models import Count
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.activity.audit import seed_context
 from core.models import OTHER_TABLE_TYPE, Field, FieldType, League, Tournament
 from core.seeded_vocab import clean_vocab_name, ensure_seeded, unique_slug
+from core.sentences import joined
 
 SOCCER = FieldType.Group.SOCCER
 RESCUE = FieldType.Group.RESCUE
 
+# Stored names.
 SEED = (
-    ("1v1", "Soccer 1v1", SOCCER),
-    ("2v2", "Soccer 2v2", SOCCER),
-    ("line", "Line", RESCUE),
-    ("maze", "Maze", RESCUE),
+    ("1v1", "Soccer 1v1", SOCCER),  # not translated
+    ("2v2", "Soccer 2v2", SOCCER),  # not translated
+    ("line", "Line", RESCUE),  # not translated
+    ("maze", "Maze", RESCUE),  # not translated
 )
-OTHER_LABEL = "Other"
+#: The name no type may have, whatever the page's language.
+OTHER_LABEL = "Other"  # not translated
 BUILT_IN = frozenset(code for code, _name, _group in SEED)
 
 
@@ -72,14 +77,14 @@ def label_map(tournament_or_id) -> dict[str, str]:
     tid = getattr(tournament_or_id, "pk", tournament_or_id)
     rows = list(FieldType.objects.filter(tournament_id=tid).values_list("code", "name"))
     labels = dict(rows) if rows else {code: name for code, name, _g in SEED}
-    labels.setdefault(OTHER_TABLE_TYPE, OTHER_LABEL)
+    labels.setdefault(OTHER_TABLE_TYPE, _("Other"))
     return labels
 
 
 def choices(tournament, group: str = SOCCER) -> list[tuple[str, str]]:
     out = [(t.code, t.name) for t in types_of(tournament, group)]
     if group == SOCCER:
-        out.append((OTHER_TABLE_TYPE, OTHER_LABEL))
+        out.append((OTHER_TABLE_TYPE, _("Other")))
     return out
 
 
@@ -123,10 +128,12 @@ class Use:
     def sentence(self) -> str:
         parts = []
         if self.fields:
-            parts.append(f"{self.fields} field{'s' if self.fields != 1 else ''}")
+            text = ngettext("%(count)s field", "%(count)s fields", self.fields)
+            parts.append(text % {"count": self.fields})
         if self.leagues:
-            parts.append(f"{self.leagues} league{'s' if self.leagues != 1 else ''}")
-        return " and ".join(parts)
+            text = ngettext("%(count)s league", "%(count)s leagues", self.leagues)
+            parts.append(text % {"count": self.leagues})
+        return joined(parts)
 
 
 def use_of(row: FieldType) -> Use:
@@ -163,17 +170,20 @@ def _clean_name(tournament, name: str, *, exclude=None) -> str:
         name,
         FieldType.objects.filter(tournament=tournament),
         error_cls=FieldTypeError,
-        blank_msg="A field type needs a name.",
-        dup_msg='There is already a field type "{name}".',
+        blank_msg=_("A field type needs a name."),
+        dup_msg=_('There is already a field type "{name}".'),
         exclude_pk=exclude.pk if exclude is not None else None,
-        reserved=((OTHER_LABEL, '"Other" is always there; choose another name.'),),
+        reserved=tuple(
+            (name, _('"Other" is always there; choose another name.'))
+            for name in (OTHER_LABEL, _("Other"))
+        ),
     )
 
 
 def add_type(tournament, name: str, group: str = SOCCER) -> FieldType:
     ensure(tournament)
     if group not in FieldType.Group.values:
-        raise FieldTypeError("Choose soccer or rescue for the new field type.")
+        raise FieldTypeError(_("Choose soccer or rescue for the new field type."))
     name = _clean_name(tournament, name)
     existing = list(FieldType.objects.filter(tournament=tournament))
     code = unique_slug(
@@ -193,7 +203,7 @@ def add_type(tournament, name: str, group: str = SOCCER) -> FieldType:
 def rename_type(row: FieldType, name: str) -> bool:
     if row.code in BUILT_IN:
         if name.strip() != row.name:
-            raise FieldTypeError(f"{row.name} is built in; its name stays.")
+            raise FieldTypeError(_("%(name)s is built in; its name stays.") % {"name": row.name})
         return False
     name = _clean_name(row.tournament, name, exclude=row)
     if name == row.name:
@@ -209,20 +219,30 @@ def move_targets(row: FieldType) -> list[tuple[str, str]]:
 
 def delete_type(row: FieldType, *, move_to: str | None = None) -> int:
     if row.code in BUILT_IN:
-        raise FieldTypeError(f"{row.name} is built in and cannot be deleted.")
+        raise FieldTypeError(_("%(name)s is built in and cannot be deleted.") % {"name": row.name})
     use = use_of(row)
     targets = dict(move_targets(row))
     if use and not targets:
-        raise FieldTypeError(
-            f"{use.sentence()} use this type. Add another {row.get_group_display().lower()} "
-            "field type first, so they have a type to move to."
+        text = (
+            _(
+                "%(use)s use this type. Add another soccer field type first, so they have a "
+                "type to move to."
+            )
+            if row.group == SOCCER
+            else _(
+                "%(use)s use this type. Add another rescue field type first, so they have a "
+                "type to move to."
+            )
         )
+        raise FieldTypeError(text % {"use": use.sentence()})
     if use and not move_to:
-        raise FieldTypeError(f"{use.sentence()} use this type. Choose where they go.")
+        raise FieldTypeError(
+            _("%(use)s use this type. Choose where they go.") % {"use": use.sentence()}
+        )
     if move_to == row.code:
-        raise FieldTypeError("Choose another type to move them to.")
+        raise FieldTypeError(_("Choose another type to move them to."))
     if move_to and move_to not in targets:
-        raise FieldTypeError("That field type does not exist.")
+        raise FieldTypeError(_("That field type does not exist."))
     moved = 0
     with transaction.atomic():
         for field in Field.objects.filter(

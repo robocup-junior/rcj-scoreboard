@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Conflict on {{ match.code }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate with match=match.code %}Conflict on {{ match }}{% endblocktranslate %} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "_crumbs.html" with current="Match "|add:match.code %}
+  {% blocktranslate asvar crumb with number=match.code %}Match {{ number }}{% endblocktranslate %}
+  {% include "_crumbs.html" with current=crumb %}
 {% endblock %}
 
 {% block content %}
@@ -11,33 +13,36 @@
   {% include "soccer/_match_edit_meta.html" %}
 
   <div class="alert alert-warning">
-    <strong>&#9888; Conflict.</strong>
-    This match was just updated by <strong>{{ other_editor }}</strong>
-    {% if other_timestamp %}({{ other_timestamp }}){% endif %}.
-    Your entry has not been saved. Review both versions below and choose how to proceed. {% include "_latest_link.html" %}
+    <strong>&#9888; {% translate "Conflict." %}</strong>
+    {% if other_timestamp %}{% blocktranslate trimmed %}
+    This match was just updated by <strong>{{ other_editor }}</strong> ({{ other_timestamp }}).
+    {% endblocktranslate %}{% else %}{% blocktranslate trimmed %}
+    This match was just updated by <strong>{{ other_editor }}</strong>.
+    {% endblocktranslate %}{% endif %}
+    {% translate "Your entry has not been saved. Review both versions below and choose how to proceed." %} {% include "_latest_link.html" %}
   </div>
 
   <div class="row row-cols-1 row-cols-md-2 g-3 mb-3">
     <div class="col">
       <div class="panel p-3">
-        <div class="text-muted text-uppercase small">Current (from {{ other_editor }})</div>
+        <div class="text-muted text-uppercase small">{% blocktranslate %}Current (from {{ other_editor }}){% endblocktranslate %}</div>
         <table class="table table-sm mb-0">
-            <tr><th>Status</th><td>{{ match.status_label }}</td></tr>
+            <tr><th>{% translate "Status" %}</th><td>{{ match.status_label }}</td></tr>
             {% include "soccer/_match_edit_result_rows.html" %}
         </table>
       </div>
     </div>
     <div class="col">
       <div class="panel p-3">
-        <div class="text-muted text-uppercase small">Your entry</div>
+        <div class="text-muted text-uppercase small">{% translate "Your entry" %}</div>
         <table class="table table-sm mb-0">
-            <tr><th>Status</th><td>{{ user_submission.status }}</td></tr>
-            <tr><th>Home goals</th><td>{{ user_submission.home_goals|default_if_none:"—" }}</td></tr>
-            <tr><th>Away goals</th><td>{{ user_submission.away_goals|default_if_none:"—" }}</td></tr>
-            <tr><th>Forfeit side</th><td>{{ user_submission.forfeit_side|default:"—" }}</td></tr>
-            <tr><th>Home points</th><td>{{ user_submission.home_points|default_if_none:"—" }}</td></tr>
-            <tr><th>Away points</th><td>{{ user_submission.away_points|default_if_none:"—" }}</td></tr>
-            <tr><th>Comment</th><td>{{ user_submission.comment|default:"—" }}</td></tr>
+            <tr><th>{% translate "Status" %}</th><td>{{ user_submission.status }}</td></tr>
+            <tr><th>{% translate "Home goals" %}</th><td>{{ user_submission.home_goals|default_if_none:"—" }}</td></tr>
+            <tr><th>{% translate "Away goals" %}</th><td>{{ user_submission.away_goals|default_if_none:"—" }}</td></tr>
+            <tr><th>{% translate "Forfeit side" %}</th><td>{{ user_submission.forfeit_side|default:"—" }}</td></tr>
+            <tr><th>{% translate "Home points" %}</th><td>{{ user_submission.home_points|default_if_none:"—" }}</td></tr>
+            <tr><th>{% translate "Away points" %}</th><td>{{ user_submission.away_points|default_if_none:"—" }}</td></tr>
+            <tr><th>{% translate "Comment" %}</th><td>{{ user_submission.comment|default:"—" }}</td></tr>
         </table>
       </div>
     </div>
@@ -51,8 +56,8 @@
     <input type="hidden" name="my_device_submitted_at" value="{{ device_time }}">
 
     <div class="mb-3 d-flex flex-wrap gap-2">
-      <button type="submit" name="resolution" value="keep_mine" class="btn btn-warning">Keep mine (overwrite current)</button>
-      <button type="submit" name="resolution" value="use_theirs" class="btn btn-secondary">Use theirs (discard my entry)</button>
+      <button type="submit" name="resolution" value="keep_mine" class="btn btn-warning">{% translate "Keep mine (overwrite current)" %}</button>
+      <button type="submit" name="resolution" value="use_theirs" class="btn btn-secondary">{% translate "Use theirs (discard my entry)" %}</button>
     </div>
   </form>
 </div>

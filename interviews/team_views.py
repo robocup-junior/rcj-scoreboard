@@ -4,6 +4,7 @@ organizers only."""
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -112,8 +113,11 @@ class ScoreReopenView(_ScoreAction):
         name = score.interviewer.get_full_name() or score.interviewer.email
         messages.success(
             request,
-            f"Reopened {name}'s score of {team.name}: it no longer counts until they "
-            "submit it again.",
+            _(
+                "Reopened %(person)s's score of %(team)s: it no longer counts until they submit it "
+                "again."
+            )
+            % {"person": name, "team": team.name},
         )
         return redirect(self.team_url(interview, team))
 
@@ -126,5 +130,8 @@ class ConflictClearView(_ScoreAction):
         score = self.score(interview, team, conflict_declared_at__isnull=False)
         clear_conflict_record(score)
         name = score.interviewer.get_full_name() or score.interviewer.email
-        messages.success(request, f"Cleared {name}'s conflict with {team.name}.")
+        messages.success(
+            request,
+            _("Cleared %(person)s's conflict with %(team)s.") % {"person": name, "team": team.name},
+        )
         return redirect(self.team_url(interview, team))

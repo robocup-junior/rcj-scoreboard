@@ -1,6 +1,7 @@
 """Committee review of a soccer result comment, one decision per team
 (``inspection.team_notes``)."""
 
+from django.utils.translation import gettext as _
 from django.views.generic import View
 
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
@@ -17,7 +18,6 @@ class MatchNoteReviewView(
     match_select_related = ("stage__league__tournament", "home_team", "away_team", "field")
     kind = KIND
     template_name = "soccer/match_note_review.html"
-    readers = "referees"
 
     def capability_league(self):
         return self.get_match().stage.league
@@ -42,7 +42,7 @@ class MatchNoteReviewView(
         }
 
     def nothing_to_review(self, match):
-        return self.dashboard("There is no result comment to review for this match.")
+        return self.dashboard(_("There is no result comment to review for this match."))
 
     def occasion_label(self, match):
         return match.label

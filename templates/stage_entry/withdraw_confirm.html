@@ -1,40 +1,47 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load i18n %}
 
-{% block confirm_heading %}Withdraw {{ entry.team.name }} from {{ stage.name }}?{% endblock %}
+{% block confirm_heading %}{% blocktranslate with team=entry.team.name stage=stage.name %}Withdraw {{ team }} from {{ stage }}?{% endblocktranslate %}{% endblock %}
 
 {% block confirm_warning %}
   <p class="mb-2">
-    Withdraw takes {{ entry.team.name }} out of {{ stage.name }}; <em>Re-activate</em> on the team
+    {% blocktranslate trimmed with team=entry.team.name stage=stage.name %}
+    Withdraw takes {{ team }} out of {{ stage }}; <em>Re-activate</em> on the team
     list undoes it. A withdrawn team gets no new fixtures in this stage, and its results so far stay
     in the standings. <strong>Nothing else changes:</strong> no match is forfeited, moved or
     cancelled for you.
+    {% endblocktranslate %}
   </p>
   {% if open_matches %}
     <p class="mb-1">
-      {{ entry.team.name }} has {{ open_matches|length }} open match{{ open_matches|length|pluralize:"es" }}:
+      {% blocktranslate trimmed with team=entry.team.name count n=open_matches|length %}
+      {{ team }} has {{ n }} open match:
+      {% plural %}
+      {{ team }} has {{ n }} open matches:
+      {% endblocktranslate %}
     </p>
     <ul class="mb-2">
       {% for row in open_matches %}
         <li>
           <a href="{{ row.url }}">#{{ row.match.number }}</a>
-          {% if row.when %}{{ row.when|date:"D H:i T" }}{% else %}not scheduled{% endif %}:
-          {{ row.match.home_label }} vs {{ row.match.away_label }}
+          {% if row.when %}{{ row.when|date:"D H:i T" }}{% else %}{% translate "not scheduled" context "match" %}{% endif %}:
+          {% blocktranslate with home=row.match.home_label away=row.match.away_label %}{{ home }} vs {{ away }}{% endblocktranslate %}
         </li>
       {% endfor %}
     </ul>
-    <p class="mb-1">What you can do about them, after withdrawing:</p>
+    <p class="mb-1">{% translate "What you can do about them, after withdrawing:" %}</p>
     <ul class="mb-0">
-      <li>Forfeit each match, if the team might come back.</li>
-      <li>Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).</li>
+      <li>{% translate "Forfeit each match, if the team might come back." %}</li>
+      <li>{% blocktranslate %}Reschedule the rounds, if it will not (see the <a href="{{ calendar_url }}">fixtures calendar</a>).{% endblocktranslate %}</li>
     </ul>
-    <p class="mt-2 mb-0">A to-do stays on the dashboard until none of these matches is open.</p>
+    <p class="mt-2 mb-0">{% translate "A to-do stays on the dashboard until none of these matches is open." %}</p>
   {% else %}
-    <p class="mb-0">{{ entry.team.name }} has no open matches in {{ stage.name }}.</p>
+    <p class="mb-0">{% blocktranslate with team=entry.team.name stage=stage.name %}{{ team }} has no open matches in {{ stage }}.{% endblocktranslate %}</p>
   {% endif %}
 {% endblock %}
 
 {% block confirm_submit %}
-  <button type="submit" class="btn btn-warning">Yes, withdraw {{ entry.team.name }}</button>
+  <button type="submit" class="btn btn-warning">{% blocktranslate with team=entry.team.name %}Yes, withdraw {{ team }}{% endblocktranslate %}</button>
 {% endblock %}
 
 {% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

@@ -1,24 +1,24 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Documents tab of a Ranking page: per league the team x document table. #}
+{% load i18n ui %}{# The Documents tab of a Ranking page: per league the team x document table. #}
 
-{% block ranking_title %}Documents{% endblock %}
+{% block ranking_title %}{% translate "Documents" %}{% endblock %}
 
 {% block ranking_content %}
 {% for card in ranked %}
 {% with pk=card.league.pk|stringformat:"s" %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-docs-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">The points each counting document gives a team.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">{% translate "The points each counting document gives a team." %}</p>{% endif %}
   {% if card.rows %}
   <div class="table-responsive">
-    <table class="table table-sm" data-sortable id="rank-docs-{{ card.league.abbrev|slugify }}" aria-label="Documents of {{ card.league.abbrev }}">
+    <table class="table table-sm" data-sortable id="rank-docs-{{ card.league.abbrev|slugify }}" aria-label="{% blocktranslate trimmed with league=card.league.abbrev %}Documents of {{ league }}{% endblocktranslate %}">
       <thead><tr>
-        <th scope="col" data-sort-type="text">Team</th>
+        <th scope="col" data-sort-type="text">{% translate "Team" %}</th>
         {% for document in card.documents %}<th scope="col" class="text-end">{{ document.name }}</th>{% endfor %}
       </tr></thead>
       <tbody>
       {% for row in card.rows %}
         <tr>
-          <th scope="row">{{ row.team.name }}{% if not row.scored %} <span class="pill warn">incomplete</span>{% endif %}</th>
+          <th scope="row">{{ row.team.name }}{% if not row.scored %} <span class="pill warn">{% translate "incomplete" %}</span>{% endif %}</th>
           {% for cell in row.cells %}<td class="text-end" data-sort-value="{{ cell.score|floatformat:'4u' }}">{{ cell.score|floatformat:"-2" }} <span class="muted">/ {{ cell.max_points|floatformat:"-2" }}</span></td>{% endfor %}
         </tr>
       {% endfor %}
@@ -26,7 +26,7 @@
     </table>
   </div>
   {% else %}
-    {% card_empty "This league has no teams." %}
+    {% card_empty _("This league has no teams.") %}
   {% endif %}
 {% endcard %}
 {% endwith %}
@@ -34,8 +34,8 @@
 
 {# Leagues with no counting document share one compact card instead of a big empty one each. #}
 {% if unranked %}
-{% card title="No counting document" count=unranked|length muted=True %}
-  <p class="mb-0">No document counts toward the ranking in: {% for card in unranked %}<strong>{{ card.league.abbrev }}</strong> <span class="muted">{{ card.league.name }}</span>{% if not forloop.last %} &middot; {% endif %}{% endfor %}. Set <em>Counts toward ranking</em> on a document or template.</p>
+{% card title=_("No counting document") count=unranked|length muted=True %}
+  <p class="mb-0">{% translate "No document counts toward the ranking in:" %} {% for card in unranked %}<strong>{{ card.league.abbrev }}</strong> <span class="muted">{{ card.league.name }}</span>{% if not forloop.last %} &middot; {% endif %}{% endfor %}. {% blocktranslate trimmed %}Set <em>Counts toward ranking</em> on a document or template.{% endblocktranslate %}</p>
 {% endcard %}
 {% endif %}
 {% endblock %}

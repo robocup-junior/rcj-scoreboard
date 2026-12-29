@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from core.archive import lock_tournament
 from core.models import Field, PendingToast, User, tournament_tz
@@ -59,10 +60,11 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
             league = match.stage.league
             return ReopenOutcome(
                 reason="field_not_shared",
-                message=(
-                    f"Field {match.field.name} no longer serves league {league.abbrev}: "
-                    f"share the field with {league.abbrev} again or move the match first."
-                ),
+                message=_(
+                    "Field %(field)s no longer serves league %(league)s: "
+                    "share the field with %(league)s again or move the match first."
+                )
+                % {"field": match.field.name, "league": league.abbrev},
             )
         updated = Match.objects.filter(
             pk=match.pk, version=submitted_version, status__in=Match.REOPENABLE_STATUSES
@@ -92,6 +94,10 @@ def _queue_reopen_toast(match, actor, reporter_id) -> bool:
     PendingToast.objects.create(
         recipient_id=reporter_id,
         level=PendingToast.Level.WARNING,
-        text=f"Match {match.code} was reopened by {actor.email} ({clock}). Needs re-submission.",
+        # Stored for somebody else, whose language is not known here.
+        text=(
+            f"Match {match.code} was reopened by {actor.email} ({clock}). "  # not translated
+            "Needs re-submission."
+        ),
     )
     return True

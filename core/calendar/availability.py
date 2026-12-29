@@ -38,7 +38,7 @@ def paint[Point: (datetime.time, datetime.datetime, int)](
     if mode not in MODES:
         raise ValueError(mode)
     if end <= start:
-        raise ValueError("end must be after start")
+        raise ValueError("end must be after start")  # not translated
     if mode == AVAILABLE:
         return merge([*windows, (start, end)])
     result: list[tuple[Point, Point]] = []

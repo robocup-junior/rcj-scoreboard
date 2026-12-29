@@ -9,9 +9,9 @@
   if (!box || !window.rcj) return;
 
   var TEXT = {
-    cancel: { title: "Cancel this calendar item", action: "Cancel the calendar item", warning: "cancelWarning" },
-    reinstate: { title: "Reinstate this calendar item", action: "Reinstate the calendar item", warning: "reinstateWarning" },
-    delete: { title: "Delete this calendar item", action: "Delete the calendar item", warning: "deleteWarning", danger: true },
+    cancel: { title: gettext("Cancel this calendar item"), action: gettext("Cancel the calendar item"), anyway: gettext("Cancel the calendar item anyway"), warning: "cancelWarning" },
+    reinstate: { title: gettext("Reinstate this calendar item"), action: gettext("Reinstate the calendar item"), anyway: gettext("Reinstate the calendar item anyway"), warning: "reinstateWarning" },
+    delete: { title: gettext("Delete this calendar item"), action: gettext("Delete the calendar item"), anyway: gettext("Delete the calendar item anyway"), warning: "deleteWarning", danger: true },
   };
   var cancelBtn = box.querySelector('[data-item-cmd="cancel"]');
   var reinstateBtn = box.querySelector('[data-item-cmd="reinstate"]');
@@ -20,10 +20,13 @@
     var t = TEXT[cmd];
     var foreign = box.dataset.foreign;
     var ticks = foreign
-      ? [{ key: "leagues", required: true, label: t.action + " anyway" }]
+      ? [{ key: "leagues", required: true, label: t.anyway }]
       : [];
     var body = [box.dataset.lead, box.dataset[t.warning]];
-    if (foreign) body.push("This calendar item touches " + foreign + ", whose schedule you may not edit.");
+    if (foreign) {
+      body.push(interpolate(
+        gettext("This calendar item touches %(leagues)s, whose schedule you may not edit."), { leagues: foreign }, true));
+    }
     return window.rcj.dialog.ask({
       title: t.title + ": " + box.dataset.name,
       body: body,
@@ -51,7 +54,7 @@
     var publish = box.querySelector("[data-item-publish]");
     if (publish) {
       publish.hidden = state === "published";
-      publish.textContent = state === "changed" ? "Publish the change" : "Publish";
+      publish.textContent = state === "changed" ? gettext("Publish the change") : gettext("Publish");
     }
     var takeBack = box.querySelector("[data-item-take-back]");
     if (takeBack) takeBack.hidden = state === "draft";

@@ -3,7 +3,10 @@
 // pressing the same button again, or the other one, undoes the fill. Nothing is saved until Save,
 // which counts as the decision. A screen reader hears the result in the row's status.
 (function () {
-  var TEXT = { keep: "Keeping the current value", take: "Using their application" };
+  var TEXT = {
+    keep: gettext("Keeping the current value. Nothing is saved until you press Save."),
+    take: gettext("Using their application. Nothing is saved until you press Save."),
+  };
 
   function inputs(name) {
     return Array.prototype.slice.call(document.querySelectorAll('[name="' + name.replace(/"/g, '\\"') + '"]'));
@@ -56,12 +59,12 @@
         var choice = button.getAttribute("data-choice");
         var again = row.getAttribute("data-choice") === choice;
         clear();
-        if (again) { status.textContent = "Undone"; return; }
+        if (again) { status.textContent = gettext("Undone"); return; }
         row.setAttribute("data-choice", choice);
         row.classList.add("is-settled");
         button.setAttribute("aria-pressed", "true");
         if (choice === "take") fill.forEach(function (entry) { undo = undo.concat(applyOne(entry)); });
-        status.textContent = TEXT[choice] + ". Nothing is saved until you press Save.";
+        status.textContent = TEXT[choice];
       });
     });
   }

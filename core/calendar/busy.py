@@ -25,6 +25,8 @@ from django.db.models import (
     Value,
 )
 from django.db.models.functions import Cast
+from django.utils.text import format_lazy
+from django.utils.translation import gettext_lazy as _
 
 
 @dataclass(frozen=True)
@@ -162,14 +164,15 @@ def holds(
         run_end = run.start_time + run.length_with(limits[run.stage_id])
         if start is not None and run_end <= start:
             continue
-        team = run.team.name if run.team_id else "no team"
+        team = run.team.name if run.team_id else _("no team")
         out.append(
             Hold(
                 kind="run",
                 pk=run.pk,
                 start=run.start_time,
                 end=run_end,
-                label=f"run {run.reference} ({team})",
+                # Lazy: a warning's text is also stored in the Activity log, in English.
+                label=format_lazy(_("run {run} ({team})"), run=run.reference, team=team),
                 location_id=run.field_id,
                 team_ids=frozenset([run.team_id] if run.team_id else ()),
                 user_ids=frozenset(seat.user_id for seat in run.people.all()),

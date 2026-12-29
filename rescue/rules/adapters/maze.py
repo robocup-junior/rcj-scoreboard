@@ -111,8 +111,8 @@ def observe(run_map, payload, *, strict=True):
         scored = _as_dict(events.get("scored_victims"))
         kits = _as_dict(events.get("rescue_kits"))
         for edge in EDGES:
-            marker = victims.get(edge, "None")
-            if marker == "None":
+            marker = victims.get(edge, "None")  # not translated
+            if marker == "None":  # not translated
                 continue
             victim_rows.append(
                 {
@@ -123,7 +123,7 @@ def observe(run_map, payload, *, strict=True):
                     "kits": map_count(kits.get(edge)),
                 }
             )
-    lops = map_count(payload.get("LoPs"))
+    lops = map_count(payload.get("LoPs"))  # not translated
     misidentification = map_count(payload.get("misidentification"))
     exit_bonus = bool(payload.get("exitBonus"))
     values = {
@@ -135,7 +135,7 @@ def observe(run_map, payload, *, strict=True):
         "maze.exit": exit_bonus,
     }
     log = {
-        "LoPs": lops,
+        "LoPs": lops,  # not translated
         "tiles": events_by_key,
         "exitBonus": exit_bonus,
         "misidentification": misidentification,

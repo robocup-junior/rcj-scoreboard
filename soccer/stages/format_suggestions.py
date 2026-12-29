@@ -7,6 +7,9 @@ seeded full from the previous stage plays ``size - 1`` matches plus the optional
 
 from dataclasses import dataclass
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 from soccer.models.config import (
     STAGE_TYPE_ROUND_ROBIN,
     STAGE_TYPE_SINGLE_ELIM,
@@ -48,15 +51,19 @@ class StageSuggestion:
     @property
     def summary(self) -> str:
         if self.stage_type == STAGE_TYPE_SWISS:
-            return f"{self.swiss_rounds} rounds"
+            text = ngettext("%(count)s round", "%(count)s rounds", self.swiss_rounds)
+            return text % {"count": self.swiss_rounds}
         if self.stage_type == STAGE_TYPE_SINGLE_ELIM:
             with_bronze = self.match_count == self.se_bracket_size
-            return "knockout + 3rd place" if with_bronze else "knockout"
+            return _("knockout + 3rd place") if with_bronze else _("knockout")
         if self.group_sizes:
             low, high = min(self.group_sizes), max(self.group_sizes)
             sizes = str(low) if low == high else f"{low}-{high}"
-            return f"{len(self.group_sizes)} groups of {sizes}"
-        return "everyone plays everyone"
+            return _("%(count)s groups of %(sizes)s") % {
+                "count": len(self.group_sizes),
+                "sizes": sizes,
+            }
+        return _("everyone plays everyone")
 
 
 @dataclass(frozen=True)
@@ -90,8 +97,9 @@ def format_minutes(minutes) -> str:
     """``95 -> "1 h 35 min"``, ``45 -> "45 min"``, ``120 -> "2 h"`` (rounded to whole minutes)."""
     hours, mins = divmod(round(minutes), 60)
     if not hours:
-        return f"{mins} min"
-    return f"{hours} h {mins} min" if mins else f"{hours} h"
+        return _("%(minutes)s min") % {"minutes": mins}
+    text = _("%(hours)s h %(minutes)s min") if mins else _("%(hours)s h")
+    return text % {"hours": hours, "minutes": mins}
 
 
 def round_robin_matches(n: int) -> int:
@@ -169,20 +177,19 @@ def _build(label, stages, per_team, slot_minutes, capacity) -> FormatSuggestion:
 
 
 def _candidates(n, *, third_place_match):
-    """``(label, stages, guaranteed matches per team)`` for every format that suits ``n``."""
+    """``(label, stages, guaranteed matches per team)`` for every format that suits ``n``. The
+    stage names are stored and stay English."""
     if n >= 2:
-        yield (
-            "Round robin",
-            [
-                StageSuggestion(
-                    "Round robin", STAGE_TYPE_ROUND_ROBIN, round_robin_matches(n), rr_legs=1
-                )
-            ],
-            n - 1,
+        everyone = StageSuggestion(
+            "Round robin",  # not translated: stored
+            STAGE_TYPE_ROUND_ROBIN,
+            round_robin_matches(n),
+            rr_legs=1,
         )
+        yield _("Round robin"), [everyone], n - 1
     knockout = knockout_size_for(n)
     finals = StageSuggestion(
-        f"Finals (top {knockout})",
+        f"Finals (top {knockout})",  # not translated: stored
         STAGE_TYPE_SINGLE_ELIM,
         single_elim_matches(knockout, third_place_match=third_place_match),
         se_bracket_size=knockout,
@@ -190,22 +197,22 @@ def _candidates(n, *, third_place_match):
     if n >= MIN_TEAMS_FOR_GROUPS:
         sizes = group_sizes_for(n)
         groups = StageSuggestion(
-            "Groups",
+            "Groups",  # not translated: stored
             STAGE_TYPE_ROUND_ROBIN,
             sum(round_robin_matches(size) for size in sizes),
             rr_legs=1,
             group_sizes=sizes,
             num_qualifiers=knockout,
         )
-        yield "Groups + knockout", [groups, finals], min(sizes) - 1
+        yield _("Groups + knockout"), [groups, finals], min(sizes) - 1
     if n >= MIN_TEAMS_FOR_SWISS:
         rounds = swiss_rounds_for(n)
         swiss = StageSuggestion(
-            "Swiss",
+            "Swiss",  # not translated: stored
             STAGE_TYPE_SWISS,
             swiss_matches(n, rounds),
             swiss_rounds=rounds,
             num_qualifiers=knockout,
         )
         # With an odd field, some team sits out one round on a bye.
-        yield "Swiss + knockout", [swiss, finals], rounds - n % 2
+        yield _("Swiss + knockout"), [swiss, finals], rounds - n % 2

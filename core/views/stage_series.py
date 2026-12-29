@@ -13,8 +13,9 @@ import json
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.archive import lock_tournament
@@ -171,7 +172,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             # Each league block is its own form, so a post carries only that league's fields:
             # the other leagues keep showing their saved stages.
             return self._show({a: r for a, r in posted.items() if r}, {})
-        abbrev, _, index = request.POST.get("remove_row", "").rpartition(".")
+        abbrev, _dot, index = request.POST.get("remove_row", "").rpartition(".")
         if abbrev in posted:
             rows = posted[abbrev]
             if index.isdigit() and int(index) < len(rows) and rows[int(index)].stage_id is None:
@@ -215,7 +216,7 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
         target = by_abbrev.get(abbrev)
         source = by_abbrev.get(request.POST.get(f"copy_source.{abbrev}", ""))
         if target is None or source is None or source not in series.copy_sources(target):
-            messages.error(request, "Choose the league to copy the stages from.")
+            messages.error(request, _("Choose the league to copy the stages from."))
             return redirect("tournament:stage_series", slug=self.tournament.slug)
         if request.POST.get("copy_confirm"):
             try:
@@ -226,7 +227,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 messages.error(request, f"{target.abbrev}: {exc}")
             else:
                 messages.success(
-                    request, f"{target.abbrev}: the stages of {source.abbrev} were copied."
+                    request,
+                    _("%(league)s: the stages of %(source)s were copied.")
+                    % {"league": target.abbrev, "source": source.abbrev},
                 )
                 self._report(request, [(target, result)])
             return redirect("tournament:stage_series", slug=self.tournament.slug)
@@ -248,13 +251,15 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
             bits = []
             if result.created:
                 n = len(result.created)
-                bits.append(f"made {n} stage{pluralize(n)}")
+                bits.append(ngettext("made %(n)s stage", "made %(n)s stages", n) % {"n": n})
             if result.renamed:
-                bits.append(f"renamed {result.renamed}")
+                bits.append(_("renamed %(n)s") % {"n": result.renamed})
             if result.entered:
-                bits.append(f"entered {result.entered} teams")
+                n = result.entered
+                bits.append(ngettext("entered %(n)s team", "entered %(n)s teams", n) % {"n": n})
             if result.generated:
-                bits.append(f"generated fixtures for {', '.join(result.generated)}")
+                stages = ", ".join(result.generated)
+                bits.append(_("generated fixtures for %(stages)s") % {"stages": stages})
             if bits:
                 messages.success(request, f"{league.abbrev}: {', '.join(bits)}.")
             for note in result.notes:
@@ -263,6 +268,9 @@ class StageSeriesView(CapabilityRequiredMixin, TemplateView):
                 # Saved all the same (P05a): the host may add the remaining stages later.
                 messages.warning(
                     request,
-                    f'{league.abbrev}: no stage is ticked "This is the last round", so the plan '
-                    "stays open. Add the remaining stages, then tick it on the last one.",
+                    _(
+                        '%(league)s: no stage is ticked "This is the last round", so the plan '
+                        "stays open. Add the remaining stages, then tick it on the last one."
+                    )
+                    % {"league": league.abbrev},
                 )

@@ -12,6 +12,8 @@ from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import RedirectView, View
 
 from core.archive import lock_tournament
@@ -28,7 +30,7 @@ from core.team_events.service import TeamEventNeedsConfirmation
 from core.views.calendar_api import _RemindersWriteApi
 from core.web.nav import safe_next_url
 
-REMINDERS_STALE = "These reminders changed since you opened them. Nothing was saved."
+REMINDERS_STALE = gettext_lazy("These reminders changed since you opened them. Nothing was saved.")
 
 
 class _SetupMixin(CapabilityRequiredMixin):
@@ -131,7 +133,7 @@ class SetupBreaksAddView(TournamentLockedPostMixin, _SetupMixin, View):
         minutes = {key: request.POST.get(f"minutes__{key}", "").strip() for key in chosen}
         fallback = reverse("tournament:calendar", kwargs={"slug": self.tournament.slug})
         if not chosen:
-            messages.info(request, "Nothing was ticked, so nothing was added.")
+            messages.info(request, _("Nothing was ticked, so nothing was added."))
         else:
             confirm = request.POST.get("confirm_overlaps") == "1"
             try:
@@ -154,9 +156,10 @@ class SetupBreaksAddView(TournamentLockedPostMixin, _SetupMixin, View):
             for error in errors:
                 messages.error(request, error)
             if created:
-                messages.success(request, f"Added {len(created)} calendar item(s) to the calendar.")
+                added = _("Added %(count)s calendar item(s) to the calendar.")
+                messages.success(request, added % {"count": len(created)})
             elif not errors:
-                messages.info(request, "Those are on the calendar already.")
+                messages.info(request, _("Those are on the calendar already."))
         return redirect(safe_next_url(request) or fallback)
 
 
@@ -206,7 +209,8 @@ class SetupRemindersView(_RemindersWriteApi):
         return json_reply(
             {
                 "ok": True,
-                "message": f"Saved: {after['now']} for {after['line']}",
+                "message": _("Saved: %(now)s for %(line)s")
+                % {"now": after["now"], "line": after["line"]},
                 "bullets": bullets,
                 **after,
             }

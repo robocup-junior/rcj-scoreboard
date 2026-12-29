@@ -1,6 +1,6 @@
-{# A role tick list (U007). Needs ticks (core.people.default_roles.role_ticks), name, shown_name, idp; optional form_id, legend, intro, none (said when there is no role to tick). #}
+{% load i18n %}{# A role tick list (U007). Needs ticks (core.people.default_roles.role_ticks), name, shown_name, idp; optional form_id, legend, intro, none (said when there is no role to tick). #}
 <fieldset class="mt-2 mb-2 role-ticks">
-  <legend class="h6 mb-1">{{ legend|default:"Roles this person gets" }}</legend>
+  <legend class="h6 mb-1">{% if legend %}{{ legend }}{% else %}{% translate "Roles this person gets" %}{% endif %}</legend>
   {% if intro %}<p class="form-text mt-0 mb-1">{{ intro }}</p>{% endif %}
   <input type="hidden" name="{{ shown_name }}" value="1"{% if form_id %} form="{{ form_id }}"{% endif %}>
   {% for tick in ticks %}

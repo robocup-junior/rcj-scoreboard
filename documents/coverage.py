@@ -7,6 +7,7 @@ a review counts toward scores, the removal warnings and the staff role warnings.
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
+from django.utils.translation import ngettext
 
 from documents.models import Review, ReviewAssignment, Reviewer
 from documents.review_changes import reopen_returned
@@ -82,7 +83,11 @@ def no_longer_count(n) -> str:
     """The warning before something drops ``n`` submitted reviews (empty for none)."""
     if not n:
         return ""
-    return f"{n} submitted review{'s' if n != 1 else ''} will no longer count"
+    return ngettext(
+        "%(count)s submitted review will no longer count",
+        "%(count)s submitted reviews will no longer count",
+        n,
+    ) % {"count": n}
 
 
 class RemovalPreview:

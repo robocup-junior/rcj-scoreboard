@@ -1,10 +1,10 @@
-{% if band.now %}
-  <div class="dash-now"><span class="mono">Now {{ band.now }}</span></div>
+{% load i18n %}{% if band.now %}
+  <div class="dash-now"><span class="mono">{% blocktranslate trimmed with time=band.now %}Now {{ time }}{% endblocktranslate %}</span></div>
 {% else %}
   <div class="dash-hour">
     <span class="dash-hour-label mono">{{ band.hour }}</span>
     {% if band.empty %}
-      <span class="dash-nothing">Nothing planned{% if band.until %} until {{ band.until }}{% endif %}</span>
+      <span class="dash-nothing">{% if band.until %}{% blocktranslate trimmed with time=band.until %}Nothing planned until {{ time }}{% endblocktranslate %}{% else %}{% translate "Nothing planned" %}{% endif %}</span>
     {% else %}
       {% for cell in band.cells %}
         {% if cell.items %}
@@ -15,7 +15,7 @@
                   <details class="dash-group">
                     <summary class="dash-item{% if item.state %} is-{{ item.state }}{% endif %}">
                       <span class="mono">{{ item.time }}{% if item.last %}–{{ item.last }}{% endif %}</span>
-                      {% if item.state == "over" %}<span class="visually-hidden">(over)</span>{% endif %}
+                      {% if item.state == "over" %}<span class="visually-hidden">{% translate "(over)" %}</span>{% endif %}
                       {% if item.league %}<span class="lg-code">{{ item.league }}</span>{% endif %}
                       <strong>{{ item.title }}</strong>
                     </summary>

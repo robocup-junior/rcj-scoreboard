@@ -12,6 +12,8 @@ import copy
 import hashlib
 import json
 
+from django.utils.translation import gettext as _
+
 FORMAT = "rcj-judge-layout"
 VERSION = 2
 
@@ -34,15 +36,20 @@ def is_layout(data) -> bool:
 def read(data) -> dict:
     """``data`` as a layout, or :class:`LayoutFormatError`. A higher version is refused, like the graph."""
     if not is_layout(data):
-        raise LayoutFormatError("The judge screen is not in the layout format.")
+        raise LayoutFormatError(_("The judge screen is not in the layout format."))
     version = data.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version != VERSION:
         raise LayoutFormatError(
-            f"The judge screen layout is version {version}; this site reads version {VERSION}."
+            _("The judge screen layout is version %(version)s; this site reads version %(known)s.")
+            % {"version": version, "known": VERSION}
         )
     for key, kind in (("inputs", dict), ("controls", dict)):
         if not isinstance(data.get(key, kind()), kind):
-            raise LayoutFormatError(f"The judge screen layout's {key} are malformed.")
+            raise LayoutFormatError(
+                _("The judge screen layout's inputs are malformed.")
+                if key == "inputs"
+                else _("The judge screen layout's controls are malformed.")
+            )
     return canonical(data)
 
 

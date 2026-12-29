@@ -18,6 +18,8 @@ from dataclasses import dataclass
 
 from auditlog.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
+from django.utils import translation
+from django.utils.translation import gettext_lazy as _
 
 from core.models import PendingToast, TournamentMembership
 from core.people.service import held_permissions
@@ -42,7 +44,7 @@ class OpenConflict:
         return f"{self.match.pk}:{self.row.referee_id}"
 
 
-NOTICE = (
+NOTICE = _(
     "A conflict was detected for match {code}. Please contact the organizers "
     "or swap with someone who has no conflict."
 )
@@ -105,9 +107,10 @@ def referee_managers(tournament):
 
 
 def toast_text(conflict: OpenConflict) -> str:
+    """Stored, and compared with the stored ones, so always in English."""
     return (
-        f"Referee conflict: {conflict.referee} has a {conflict.label} in match "
-        f"{conflict.match.code}. Change the referee assignment."
+        f"Referee conflict: {conflict.referee} has a "  # not translated
+        f"{conflict.label} in match {conflict.match.code}. Change the referee assignment."
     )
 
 
@@ -117,7 +120,8 @@ def notify_new_conflicts(tournament) -> int:
     Idempotent: the same text is never sent to the same person twice. Returns the number of
     toasts created. Call it after a change that can create conflicts.
     """
-    conflicts = open_conflicts(tournament_id=tournament.pk)
+    with translation.override("en"):  # see ``toast_text``
+        conflicts = open_conflicts(tournament_id=tournament.pk)
     if not conflicts:
         return 0
     recipients = list(referee_managers(tournament))

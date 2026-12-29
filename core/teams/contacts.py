@@ -5,6 +5,7 @@ import re
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.utils.timezone import now
+from django.utils.translation import gettext as _
 
 from core.models import Team, TeamContact, normalize_discord, normalize_phone
 
@@ -53,11 +54,13 @@ def parse_flag(value: str, label: str) -> bool | None:
         return True
     if value in _NO:
         return False
-    raise ValidationError(f"{label}: use yes or no.")
+    raise ValidationError(_("%(column)s: use yes or no.") % {"column": label})
 
 
 def _or_list(items) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
+    if len(items) == 1:
+        return items[0]
+    return _("%(words)s or %(last)s") % {"words": ", ".join(items[:-1]), "last": items[-1]}
 
 
 def _kind_rank(key: str) -> int:
@@ -75,7 +78,9 @@ def clean_contact(kind, name, email, discord="", phone="", consent="", keep="", 
     kind = kind.strip().lower()
     kinds = tuple(kinds or TeamContact.Kind.values)
     if kind not in kinds:
-        raise ValidationError(f"choose {_or_list(sorted(kinds, key=_kind_rank))}.")
+        raise ValidationError(
+            _("choose %(kinds)s.") % {"kinds": _or_list(sorted(kinds, key=_kind_rank))}
+        )
     contact = TeamContact(
         kind=kind,
         name=name.strip(),
@@ -86,9 +91,9 @@ def clean_contact(kind, name, email, discord="", phone="", consent="", keep="", 
     consent_flag = parse_flag(consent, "contact_consent")
     keep_flag = parse_flag(keep, "contact_keep")
     if (contact.discord_handle or contact.phone) and consent_flag is not True:
-        raise ValidationError("a Discord handle or phone needs contact_consent = yes.")
+        raise ValidationError(_("a Discord handle or phone needs contact_consent = yes."))
     if keep_flag and consent_flag is not True:
-        raise ValidationError("contact_keep = yes needs contact_consent = yes.")
+        raise ValidationError(_("contact_keep = yes needs contact_consent = yes."))
     contact.consent_at = now() if consent_flag else None  # checked above; stored later
     try:
         contact.full_clean(
@@ -214,24 +219,28 @@ def import_decisions(stored: list[dict], contacts: list[dict]) -> list[dict]:
 
 def decision_labels(decision: dict) -> dict[str, str]:
     """Each option's effect, in words, so no choice replaces data without saying what."""
-    old = f"{decision['stored_name'] or decision['stored_email']} <{decision['stored_email']}>"
-    new = (
-        f"{decision.get('incoming_name') or decision.get('incoming_email', '')} "
-        f"<{decision.get('incoming_email', '')}>"
-    )
-    lost = "its consent, Discord handle and phone are deleted"
+    who = {
+        "old": f"{decision['stored_name'] or decision['stored_email']} "
+        f"<{decision['stored_email']}>",
+        "new": f"{decision.get('incoming_name') or decision.get('incoming_email', '')} "
+        f"<{decision.get('incoming_email', '')}>",
+    }
     if decision["kind"] == "removed":
         return {
-            REPLACE: f"Remove {old}: {lost}",
-            SKIP: f"Keep {old} unchanged",
+            REPLACE: _("Remove %(old)s: its consent, Discord handle and phone are deleted") % who,
+            SKIP: _("Keep %(old)s unchanged") % who,
         }
     labels = {
-        REPLACE: f"Replace {old} with {new}: {lost}; {new} starts with no consent",
-        CHANGE: f"Change {old} into {new}: consent and details are kept",
-        SKIP: f"Skip {new}: keep {old} unchanged",
+        REPLACE: _(
+            "Replace %(old)s with %(new)s: its consent, Discord handle and phone are deleted; "
+            "%(new)s starts with no consent"
+        )
+        % who,
+        CHANGE: _("Change %(old)s into %(new)s: consent and details are kept") % who,
+        SKIP: _("Skip %(new)s: keep %(old)s unchanged") % who,
     }
     if decision["kind"] == "email":
-        labels[ADD] = f"Add {new} as a new record: {old} stays as it is"
+        labels[ADD] = _("Add %(new)s as a new record: %(old)s stays as it is") % who
     return labels
 
 
@@ -251,7 +260,7 @@ def apply_decisions(contacts: list[dict], carried: dict, decisions: list[dict], 
         stored_email = decision["stored_email"]
         current = carried.get(stored_email)
         if current is None or current["name"] != decision["stored_name"]:
-            raise ValidationError("A contact changed after preview; please re-upload your CSV.")
+            raise ValidationError(_("A contact changed after preview; please re-upload your CSV."))
         incoming_email = decision.get("incoming_email")
         if choice == SKIP:
             keep.add(stored_email)
@@ -275,17 +284,25 @@ def parse_contact_lines(text, kinds=None):
             continue
         parts = line.split("|")
         if len(parts) != 3:
-            raise ValidationError(f"Contact line {number}: use kind | name | email.")
+            raise ValidationError(
+                _("Contact line %(number)s: use kind | name | email.") % {"number": number}
+            )
         try:
             contact = clean_contact(*parts, kinds=kinds)
         except ValidationError as exc:
-            raise ValidationError(f"Contact line {number}: {exc.messages[0]}") from exc
+            raise ValidationError(
+                _("Contact line %(number)s: %(problem)s")
+                % {"number": number, "problem": exc.messages[0]}
+            ) from exc
         if contact["email"] in seen:
-            raise ValidationError(f"Contact line {number}: duplicate email {contact['email']}.")
+            raise ValidationError(
+                _("Contact line %(number)s: duplicate email %(email)s.")
+                % {"number": number, "email": contact["email"]}
+            )
         contacts.append(contact)
         seen.add(contact["email"])
     if len(contacts) > MAX_CONTACTS:
-        raise ValidationError(f"At most {MAX_CONTACTS} contacts per team.")
+        raise ValidationError(_("At most %(max)s contacts per team.") % {"max": MAX_CONTACTS})
     return contacts
 
 

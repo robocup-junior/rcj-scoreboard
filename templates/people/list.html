@@ -1,16 +1,16 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load nav_extras %}
+{% load i18n nav_extras %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-<h2 class="h4 mb-3">{% if sport %}{{ sport_label }} people{% else %}Everyone{% endif %}</h2>
+<h2 class="h4 mb-3">{% if sport %}{% blocktranslate trimmed with sport=sport_label %}{{ sport }} people{% endblocktranslate %}{% else %}{% translate "Everyone" %}{% endif %}</h2>
 
 {% include "people/_organizers.html" %}
 
 {# Always the whole tournament (a sport's page: the whole sport), not the filtered page: this is the "what's left" number. #}
 <div class="card mb-3">
   <div class="card-body">
-    <h3 class="h6">Assignments</h3>
+    <h3 class="h6">{% translate "Assignments" %}</h3>
     {# people.js swaps this block's contents after every autosave. #}
     <div data-volunteer-stats>{% include "people/_stats.html" %}</div>
   </div>
@@ -37,16 +37,16 @@
          data-volunteer-table="{{ assign_url }}">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Country</th>
-        <th scope="col">Age</th>
-        <th scope="col">Gender</th>
-        <th scope="col">English</th>
-        <th scope="col" class="text-end">Exp.</th>
-        <th scope="col">Preferences</th>
-        <th scope="col">League</th>
-        <th scope="col">Roles</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col">{% translate "Name" %}</th>
+        <th scope="col">{% translate "Country" %}</th>
+        <th scope="col">{% translate "Age" context "a person's age" %}</th>
+        <th scope="col">{% translate "Gender" %}</th>
+        <th scope="col">{% translate "English" %}</th>
+        <th scope="col" class="text-end">{% translate "Exp." %}</th>
+        <th scope="col">{% translate "Preferences" %}</th>
+        <th scope="col">{% translate "League" %}</th>
+        <th scope="col">{% translate "Roles" %}</th>
+        <th scope="col" class="text-end">{% translate "Actions" %}</th>
       </tr>
     </thead>
     <tbody>
@@ -55,35 +55,35 @@
         <td class="stack-title">
           {% include "people/_row_name.html" %}
         </td>
-        <td data-label="Country">
+        <td data-label="{% translate "Country" %}">
           {{ person.country.name|default:"—" }}
         </td>
-        <td data-label="Age">
+        <td data-label="{% translate "Age" context "a person's age" %}">
           {{ person.age|default:"—" }}
         </td>
-        <td data-label="Gender">
+        <td data-label="{% translate "Gender" %}">
           {{ person.get_gender_display|default:"—" }}
         </td>
-        <td data-label="English">
+        <td data-label="{% translate "English" %}">
           {{ person.get_english_proficiency_display|default:"—" }}
         </td>
-        <td data-label="Experience" class="text-end">
+        <td data-label="{% translate "Experience" %}" class="text-end">
           {{ person.experience_count }}
         </td>
-        <td data-label="Preferences">
+        <td data-label="{% translate "Preferences" %}">
           {% if person.preferences %}{{ person.preferences|linebreaksbr }}{% else %}<span class="text-muted">—</span>{% endif %}
         </td>
-        <td data-label="League">
+        <td data-label="{% translate "League" %}">
           {% include "people/_type_select.html" %}
         </td>
-        <td data-label="Roles">
+        <td data-label="{% translate "Roles" %}">
           {# One line however many roles: a select-sized button opening a checklist. #}
           {# Popper's fixed strategy lets the menu escape .table-wrap's overflow clipping. #}
           <div class="dropdown">
             <button class="form-select form-select-sm text-start role-picker-toggle" type="button"
                     data-bs-toggle="dropdown" data-bs-auto-close="outside"
                     data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false"
-                    aria-label="Roles of {{ person.full_name }}">
+                    aria-label="{% blocktranslate trimmed with name=person.full_name %}Roles of {{ name }}{% endblocktranslate %}">
               <span data-role-summary>{{ person.role_summary|join:", "|default:"—" }}</span>
             </button>
             <div class="dropdown-menu role-picker-menu">
@@ -97,7 +97,7 @@
                   <span class="form-check-label">{{ cell.option.label }}</span>
                 </label>
               {% empty %}
-                <span class="dropdown-item-text text-muted">No roles yet{% if is_host %}; add them under Roles{% endif %}.</span>
+                <span class="dropdown-item-text text-muted">{% if is_host %}{% translate "No roles yet; add them under Roles." %}{% else %}{% translate "No roles yet." %}{% endif %}</span>
               {% endfor %}
             </div>
           </div>
@@ -105,9 +105,9 @@
         <td class="text-end stack-actions" data-label="">
           <span class="row-actions">
             <a class="btn btn-sm btn-outline-secondary"
-               href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=person.pk %}">Edit</a>
+               href="{% url_back_here 'tournament:person_edit' slug=tournament.slug pk=person.pk %}">{% translate "Edit" context "button" %}</a>
             {% if is_host %}<a class="btn btn-sm btn-outline-danger"
-               href="{% url 'tournament:person_delete' slug=tournament.slug pk=person.pk %}">Delete</a>{% endif %}
+               href="{% url 'tournament:person_delete' slug=tournament.slug pk=person.pk %}">{% translate "Delete" context "button" %}</a>{% endif %}
           </span>
         </td>
       </tr>
@@ -119,23 +119,23 @@
 
 {# Autosave handles this with JS on; people.js hides the button. #}
 <div class="d-flex gap-2 mt-2" data-table-save-fallback>
-  <button type="submit" class="btn btn-primary">Save</button>
-  <span class="form-text align-self-center">Saves the league and roles of every row shown.</span>
+  <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
+  <span class="form-text align-self-center">{% translate "Saves the league and roles of every row shown." %}</span>
 </div>
 </form>
-<p class="form-text mt-2">Roles that give permissions (Built-in roles) act on the person's sign-in account. A role you cannot give is not offered here.</p>
+<p class="form-text mt-2">{% translate "Roles that give permissions (Built-in roles) act on the person's sign-in account. A role you cannot give is not offered here." %}</p>
 {% elif state.values %}
-  <p class="text-muted">Nobody matches this filter.</p>
+  <p class="text-muted">{% translate "Nobody matches this filter." %}</p>
 {% elif sport %}
   <p class="text-muted">
-    No {{ sport_label }} people yet. A person shows here once their league is set to {{ sport_label }}{% if is_host %} on
-    <a href="{% url 'tournament:people' slug=tournament.slug %}">Everyone</a>{% endif %}.
-    <a href="{{ create_url }}">Add person.</a>
+    {% url 'tournament:people' slug=tournament.slug as people_url %}
+    {% if is_host %}{% blocktranslate trimmed with sport=sport_label %}No {{ sport }} people yet. A person shows here once their league is set to {{ sport }} on <a href="{{ people_url }}">Everyone</a>.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with sport=sport_label %}No {{ sport }} people yet. A person shows here once their league is set to {{ sport }}.{% endblocktranslate %}{% endif %}
+    <a href="{{ create_url }}">{% translate "Add person." %}</a>
   </p>
 {% else %}
   <p class="text-muted">
-    Nobody here yet.
-    <a href="{{ create_url }}">Add person.</a>
+    {% translate "Nobody here yet." %}
+    <a href="{{ create_url }}">{% translate "Add person." %}</a>
   </p>
 {% endif %}
 {% endif %}

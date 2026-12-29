@@ -6,6 +6,7 @@ another. The page shown follows the clock, not the TV: every TV of a group shows
 display at the same moment, and a TV reloads when its page ends.
 """
 
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -13,6 +14,7 @@ from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import CreateView, TemplateView, UpdateView
 
@@ -49,7 +51,7 @@ def clock_page(page_list, now) -> tuple[int, int]:
         if position < page.setting.seconds:
             return index, page.setting.seconds - position
         position -= page.setting.seconds
-    raise AssertionError("position is below the cycle")
+    raise AssertionError("position is below the cycle")  # not translated
 
 
 class SavedScreenView(ScreenVisibleMixin, TemplateView):
@@ -174,14 +176,17 @@ class ScreensView(_ScopedMixin, TemplateView):
                 (
                     [r for r in ready if r.group == NEXT_MATCHES],
                     NEXT_MATCHES,
-                    "a list of the next matches, by field",
+                    _("a list of the next matches, by field"),
                     "",
                 ),
                 (
                     [r for r in ready if r.group == ROOM_DOORS],
                     ROOM_DOORS,
-                    "the current and next interviews of a room",
-                    "A room door shows on the public tournament page only once its room has a public interview.",
+                    _("the current and next interviews of a room"),
+                    _(
+                        "A room door shows on the public tournament page only once its room has a "
+                        "public interview."
+                    ),
                 ),
             ],
             open_groups=self.request.GET.get("open") == "groups",
@@ -201,11 +206,53 @@ _LANDING = {
 }
 
 
+@dataclass(frozen=True)
+class _Texts:
+    """What the pages of one model say."""
+
+    create: str
+    created: str
+    edit: str
+    saved: str
+    delete: str
+    deleted: str
+
+
+_TEXTS = {
+    ScreenConfig: _Texts(
+        create=_("Create display"),
+        created=_("Created the display %(name)s."),
+        edit=_("Edit display: %(name)s"),
+        saved=_("Saved the display %(name)s."),
+        delete=_("Delete the display %(name)s?"),
+        deleted=_("Deleted the display %(name)s."),
+    ),
+    Screen: _Texts(
+        create=_("Create TV"),
+        created=_("Created the TV %(name)s."),
+        edit=_("Edit TV: %(name)s"),
+        saved=_("Saved the TV %(name)s."),
+        delete=_("Delete the TV %(name)s?"),
+        deleted=_("Deleted the TV %(name)s."),
+    ),
+    ScreenGroup: _Texts(
+        create=_("Create TV group"),
+        created=_("Created the TV group %(name)s."),
+        edit=_("Edit TV group: %(name)s"),
+        saved=_("Saved the TV group %(name)s."),
+        delete=_("Delete the TV group %(name)s?"),
+        deleted=_("Deleted the TV group %(name)s."),
+    ),
+}
+
+
 class _RowScope(_ScopedMixin):
     """A view of one row of the Displays page: the caller's rows of its model, and back to the
     row's card after a change."""
 
-    noun = ""
+    @property
+    def texts(self) -> _Texts:
+        return _TEXTS[self.model]
 
     def get_queryset(self):
         return self.scope.rows(self.model)
@@ -218,7 +265,7 @@ class _RowMixin(TournamentLockedPostMixin, _RowScope, FormPageMixin, UniqueRaceM
     """One of the Displays page's rows: a TV, a TV group or a display."""
 
     integrity_error_field = "name"
-    integrity_error_message = "This name is already taken. Try a different one."
+    integrity_error_message = _("This name is already taken. Try a different one.")
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "tournament": self.tournament, "scope": self.scope}
@@ -226,38 +273,38 @@ class _RowMixin(TournamentLockedPostMixin, _RowScope, FormPageMixin, UniqueRaceM
 
 class _CreateMixin(_RowMixin):
     def get_form_title(self):
-        return f"Create {self.noun}"
+        return self.texts.create
 
     @property
     def submit_label(self):
-        return f"Create {self.noun}"
+        return self.texts.create
 
     def form_valid(self, form):
         response = super().form_valid(form)
         if response.status_code == 302:
-            messages.success(self.request, f"Created the {self.noun} {self.object.name}.")
+            messages.success(self.request, self.texts.created % {"name": self.object.name})
         return response
 
 
 class _UpdateMixin(_RowMixin):
     def get_form_title(self):
-        return f"Edit {self.noun}: {self.object.name}"
+        return self.texts.edit % {"name": self.object.name}
 
     def form_valid(self, form):
         response = super().form_valid(form)
         if response.status_code == 302:
-            messages.success(self.request, f"Saved the {self.noun} {self.object.name}.")
+            messages.success(self.request, self.texts.saved % {"name": self.object.name})
         return response
 
 
 class _DeleteView(_RowScope, ConfirmDeleteView):
     def get_confirm_heading(self):
-        return f"Delete the {self.noun} {self.object.name}?"
+        return self.texts.delete % {"name": self.object.name}
 
     def form_valid(self, form):
         name = self.object.name
         response = super().form_valid(form)
-        messages.success(self.request, f"Deleted the {self.noun} {name}.")
+        messages.success(self.request, self.texts.deleted % {"name": name})
         return response
 
 
@@ -311,7 +358,6 @@ class _ConfigPreviewMixin:
 class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
     model = ScreenConfig
     form_class = ScreenConfigForm
-    noun = "display"
 
     def form_valid(self, form):
         last = self.tournament.screen_configs.aggregate(last=Max("order"))["last"]
@@ -322,59 +368,51 @@ class ScreenConfigCreateView(_ConfigPreviewMixin, _CreateMixin, CreateView):
 class ScreenConfigUpdateView(_ConfigPreviewMixin, _UpdateMixin, UpdateView):
     model = ScreenConfig
     form_class = ScreenConfigForm
-    noun = "display"
 
 
 class ScreenConfigDeleteView(_DeleteView):
     model = ScreenConfig
-    noun = "display"
 
     def get_confirm_warning(self):
-        return "TVs and TV groups showing it stop showing it."
+        return _("TVs and TV groups showing it stop showing it.")
 
 
 class ScreenGroupCreateView(_CreateMixin, CreateView):
     template_name = "screens/group_form.html"
     model = ScreenGroup
     form_class = ScreenGroupForm
-    noun = "TV group"
 
 
 class ScreenGroupUpdateView(_UpdateMixin, UpdateView):
     template_name = "screens/group_form.html"
     model = ScreenGroup
     form_class = ScreenGroupForm
-    noun = "TV group"
 
 
 class ScreenGroupDeleteView(_DeleteView):
     model = ScreenGroup
-    noun = "TV group"
 
     def get_confirm_warning(self):
-        return "Its TVs leave the group and show their own displays again."
+        return _("Its TVs leave the group and show their own displays again.")
 
 
 class ScreenCreateView(_CreateMixin, CreateView):
     model = Screen
     form_class = ScreenForm
     template_name = "screens/tv_form.html"
-    noun = "TV"
 
 
 class ScreenUpdateView(_UpdateMixin, UpdateView):
     model = Screen
     form_class = ScreenForm
     template_name = "screens/tv_form.html"
-    noun = "TV"
 
 
 class ScreenDeleteView(_DeleteView):
     model = Screen
-    noun = "TV"
 
     def get_confirm_warning(self):
-        return "Its link stops working; a TV showing it gets a page that is not found."
+        return _("Its link stops working; a TV showing it gets a page that is not found.")
 
 
 class ReadyDisplayPublicView(TournamentLockedPostMixin, _ScopedMixin, View):
@@ -395,7 +433,7 @@ class ReadyDisplayPublicView(TournamentLockedPostMixin, _ScopedMixin, View):
                 HiddenReadyDisplay.objects.filter(tournament=self.tournament, key=row.key).delete()
             else:
                 HiddenReadyDisplay.objects.get_or_create(tournament=self.tournament, key=row.key)
-        messages.success(request, "Saved the ready-made displays.")
+        messages.success(request, _("Saved the ready-made displays."))
         return redirect(self.url("tournament:screens") + "#step-ready")
 
 

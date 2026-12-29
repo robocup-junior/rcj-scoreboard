@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Reopen {{ match.code }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% blocktranslate with match=match.code %}Reopen {{ match }}{% endblocktranslate %} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "_crumbs.html" with current="Reopen "|add:match.code %}
+  {% blocktranslate asvar crumb with match=match.code %}Reopen {{ match }}{% endblocktranslate %}
+  {% include "_crumbs.html" with current=crumb %}
 {% endblock %}
 
 {% block content %}
@@ -12,31 +14,33 @@
 
   {% if conflict %}
     <div class="alert alert-danger" role="alert">
-      This match was updated by someone else since you opened this page. Refresh and try again.
+      {% translate "This match was updated by someone else since you opened this page. Refresh and try again." %}
     </div>
   {% endif %}
 
   <div class="alert alert-warning" role="alert">
-    <p class="mb-1"><strong>You are about to reopen this match.</strong></p>
-    <p class="mb-1">Goals and points will be cleared; the match returns to scheduled status.</p>
+    <p class="mb-1"><strong>{% translate "You are about to reopen this match." %}</strong></p>
+    <p class="mb-1">{% translate "Goals and points will be cleared; the match returns to scheduled status." %}</p>
     {% if match.reported_by and match.reported_by != request.user %}
       <p class="mb-0">
-        The editor who entered the original result (<code>{{ match.reported_by.email }}</code>)
+        {% blocktranslate trimmed with email=match.reported_by.email %}
+        The editor who entered the original result (<code>{{ email }}</code>)
         will be notified on their next page load.
+        {% endblocktranslate %}
       </p>
     {% endif %}
   </div>
 
   <table class="table table-sm w-auto">
-      <tr><th>Status</th><td>{{ match.get_status_display }}</td></tr>
+      <tr><th>{% translate "Status" %}</th><td>{{ match.get_status_display }}</td></tr>
       {% include "soccer/_match_edit_result_rows.html" %}
   </table>
 
   <form method="post" action="{% url 'soccer:match_reopen' slug=tournament.slug number=match.number %}">
     {% csrf_token %}
     <input type="hidden" name="version" value="{{ match.version }}">
-    <button type="submit" class="btn btn-danger">Reopen match</button>
-    <a href="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}" class="btn btn-outline-secondary">Cancel</a>
+    <button type="submit" class="btn btn-danger">{% translate "Reopen match" %}</button>
+    <a href="{% url 'soccer:match_edit' slug=tournament.slug number=match.number %}" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
   </form>
 </div>
 {% endblock %}

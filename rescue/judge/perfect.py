@@ -38,6 +38,8 @@ TRY_UP_TO = 3
 JUDGE_SIDES = ("judge", "judge-on-map")
 #: The tick that pays for leaving the evacuation zone.
 EXIT_BIND = "line.exit"
+#: No page shows it: the builder says in its own words that there is no maximum score.
+NO_FIT = "The judge layout does not fit the rules or the map."  # not translated
 
 
 class MaximumScoreError(Exception):
@@ -91,7 +93,7 @@ def perfect_inputs(layout: dict, graph: dict, doc: dict | None, *, entry: bool =
                     inputs[node_id] = _list_entry(spec, node, ids.get(node_id), doc or {})
         _best_judged_numbers(layout, graph, doc, inputs, nodes, ids, entry)
     except InvalidJudgeLog as error:
-        raise MaximumScoreError("The judge layout does not fit the rules or the map.") from error
+        raise MaximumScoreError(NO_FIT) from error
     return {
         "v": VERSION,
         "start": {},
@@ -168,7 +170,7 @@ def maximum_score(rule_set, doc: dict | None) -> dict | None:
         values = build_values(layout, graph, doc, log["inputs"], entry=entry)
         result = evaluate(graph, values)
     except InvalidJudgeLog as error:
-        raise MaximumScoreError("The judge layout does not fit the rules or the map.") from error
+        raise MaximumScoreError(NO_FIT) from error
     except (NodeError, GraphFormatError) as error:
         raise MaximumScoreError(str(error)) from error
     return {"score": result.score, "breakdown": result.breakdown}

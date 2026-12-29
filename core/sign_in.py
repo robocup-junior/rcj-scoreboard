@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
 from django.http import Http404, JsonResponse
 from django.shortcuts import resolve_url
+from django.utils.translation import gettext as _
 
 
 class SignInRequired(Http404):
@@ -17,7 +18,7 @@ class SignInRequired(Http404):
 def wants_json(request) -> bool:
     """A fetch caller that reads JSON, not a page."""
     return request.content_type == "application/json" or "application/json" in (
-        request.headers.get("Accept", "")
+        request.headers.get("Accept", "")  # not translated
     )
 
 
@@ -36,7 +37,7 @@ class SignInRequiredMiddleware:
                 {
                     "ok": False,
                     "reason": "signed_out",
-                    "error": "You are signed out. Sign in again; nothing was changed.",
+                    "error": _("You are signed out. Sign in again; nothing was changed."),
                     "login_url": resolve_url(settings.LOGIN_URL),
                 },
                 status=401,

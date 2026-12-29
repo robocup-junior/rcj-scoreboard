@@ -2,11 +2,12 @@
 item's Location pick list: its order and headings."""
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 from core.models import Field
 
 #: The Location pick list's first heading: rooms and other locations that serve no league.
-SHARED_HEADING = "Spaces & Rooms"
+SHARED_HEADING = _("Spaces & Rooms")
 
 
 def for_item_picker(tournament) -> models.QuerySet[Field]:
@@ -32,7 +33,7 @@ def item_heading(field: Field) -> str:
     if leagues:
         return ", ".join(lg.name for lg in leagues)
     if field.group in Field.SHARED_GROUPS:
-        return SHARED_HEADING
+        return str(SHARED_HEADING)
     return field.get_group_display()
 
 

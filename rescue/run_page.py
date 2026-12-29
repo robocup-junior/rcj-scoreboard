@@ -20,6 +20,8 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import urlencode
+from django.utils.translation import gettext, ngettext
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import View
 
 from core.archive import TournamentArchived
@@ -69,17 +71,17 @@ class RunPageForm(forms.Form):
     """Time, field, map and judge of one run. ``version`` is the run's version the page was
     opened at (the calendar's token)."""
 
-    start_time = forms.DateTimeField(required=False, label="Time")
+    start_time = forms.DateTimeField(required=False, label=_("Time"))
     field = forms.ModelChoiceField(
         queryset=Field.objects.none(),
-        label="Field",
-        widget=PickList(single=True, rows=8, label="Field"),
+        label=_("Field"),
+        widget=PickList(single=True, rows=8, label=_("Field")),
     )
     map = forms.ModelChoiceField(
-        queryset=None, label="Map", widget=PickList(single=True, label="Map")
+        queryset=None, label=_("Map"), widget=PickList(single=True, label=_("Map"))
     )
     judge = forms.ChoiceField(
-        required=False, label="Judge", widget=PickList(single=True, rows=8, label="Judge")
+        required=False, label=_("Judge"), widget=PickList(single=True, rows=8, label=_("Judge"))
     )
     version = forms.IntegerField(widget=forms.HiddenInput)
 
@@ -97,12 +99,13 @@ class RunPageForm(forms.Form):
         league = run.stage.league
         tournament = league.tournament
         localize_datetime_fields(self, tournament, "start_time")
-        self.fields["start_time"].label = "Time"
-        self.fields[
-            "start_time"
-        ].help_text = (
-            f"Runs {int(run.length.total_seconds() // 60)} minutes. Empty: off the calendar."
-        )
+        self.fields["start_time"].label = gettext("Time")
+        minutes = int(run.length.total_seconds() // 60)
+        self.fields["start_time"].help_text = ngettext(
+            "Runs %(count)s minute. Empty: off the calendar.",
+            "Runs %(count)s minutes. Empty: off the calendar.",
+            minutes,
+        ) % {"count": minutes}
         # A field the league may no longer use stays listed while the run is on it; saving
         # there is refused by the move check, which says why.
         self.fields["field"].queryset = Field.objects.filter(
@@ -115,14 +118,14 @@ class RunPageForm(forms.Form):
             order_choices_naturally(self.fields["map"])
         else:
             del self.fields["map"]  # Simulation runs have no map.
-        choices = [("", "Nobody yet")]
+        choices = [("", gettext("Nobody yet"))]
         choices += [(p.key, p.name) for p in people.candidates(tournament, people.JUDGE)]
         if judge is not None and f"user:{judge.user_id}" not in dict(choices):
             # No longer holds the role: still shown as picked.
             name = people.user_names(tournament, [judge.user_id]).get(judge.user_id, "")
             choices.append((f"user:{judge.user_id}", name or f"user:{judge.user_id}"))
         self.fields["judge"].choices = choices
-        self.fields["judge"].help_text = "People holding the Rescue judge role."
+        self.fields["judge"].help_text = gettext("People holding the Rescue judge role.")
 
     def judge_id(self) -> int | None:
         found = people.split_key(self.cleaned_data.get("judge") or "")
@@ -172,9 +175,13 @@ def team_day(run, staff) -> list[dict]:
             {
                 "start": other.start_time,
                 "end": other.start_time + other.length_with(limits[other.stage_id]),
-                "kind": "Run",
+                "kind": gettext("Run"),
                 "title": f"#{other.reference} · {other.stage.name}"
-                + (f" · Round {other.round.name}" if other.round_id else ""),
+                + (
+                    " · " + gettext("Round %(round)s") % {"round": other.round.name}
+                    if other.round_id
+                    else ""
+                ),
                 "where": other.field.name,
                 "url": run_url(other),
                 "current": other.pk == run.pk,
@@ -191,7 +198,7 @@ def team_day(run, staff) -> list[dict]:
             {
                 "start": event.starts_at,
                 "end": event.ends_at,
-                "kind": "Calendar item",
+                "kind": gettext("Calendar item"),
                 "title": event.name,
                 "where": event.place_label,
                 "staff_only": event.pk not in seen,
@@ -304,7 +311,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
             return archived_response(request, exc.tournament)
         except ValidationError as exc:
             return self.render_page(run, form, errors=exc.messages, status=400)
-        messages.success(request, "Run saved.")
+        messages.success(request, gettext("Run saved."))
         url = run_url(run)
         nxt = safe_next_url(request)
         return redirect(f"{url}?{urlencode({'next': nxt})}" if nxt else url)
@@ -313,7 +320,7 @@ class RescueRunView(CapabilityRequiredMixin, StageScopedMixin, View):
         return self.render_page(
             run,
             form,
-            errors=["Someone changed this run after you opened it. Nothing was saved."],
+            errors=[gettext("Someone changed this run after you opened it. Nothing was saved.")],
             stale=True,
             status=409,
         )

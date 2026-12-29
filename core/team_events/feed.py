@@ -14,7 +14,7 @@ from core.calendar.feed import FeedContext, minutes, register
 from core.models import Field
 from core.people import seats as people
 from core.roles import Cap
-from core.team_events.categories import categories_of
+from core.team_events.categories import categories_of, shown_label
 from core.team_events.display import calendar_events, published_view
 from core.team_events.models import TeamEvent
 from core.team_events.overlaps import conflict_count
@@ -152,7 +152,7 @@ class TeamEventsFeed:
                     "token": event.updated_at.isoformat(),
                     "name": event.name,
                     "kind": event.kind,
-                    "kindLabel": event.get_kind_display(),
+                    "kindLabel": str(shown_label(event)),
                     "categories": list(event.categories or [event.kind]),
                     "colour": first.colour if first else "",
                     "scheduling": event.scheduling,

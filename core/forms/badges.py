@@ -1,6 +1,7 @@
 from django import forms
 from django.core.files.base import ContentFile
 from django.core.validators import MaxValueValidator, MinValueValidator
+from django.utils.translation import gettext_lazy as _
 
 from core.artwork_files import original_ext
 from core.badges import kinds as badge_kinds
@@ -24,14 +25,14 @@ class BadgeLayoutForm(ModelForm):
             "one_per_page",
         ]
         labels = {
-            "badge_width": "Width (mm)",
-            "badge_height": "Height (mm)",
-            "paper_width": "Paper width (mm)",
-            "paper_height": "Paper height (mm)",
-            "margin": "Margin (mm)",
-            "one_per_page": "One badge per page",
+            "badge_width": _("Width (mm)"),
+            "badge_height": _("Height (mm)"),
+            "paper_width": _("Paper width (mm)"),
+            "paper_height": _("Paper height (mm)"),
+            "margin": _("Margin (mm)"),
+            "one_per_page": _("One badge per page"),
         }
-        help_texts = {"one_per_page": "Each page is the size of the badge, for label printers."}
+        help_texts = {"one_per_page": _("Each page is the size of the badge, for label printers.")}
 
     PAPER = ("paper_width", "paper_height", "margin")
 
@@ -61,8 +62,10 @@ class BadgeLayoutForm(ModelForm):
                 cleaned[name] = getattr(self.instance, name)
         if not self.errors and Sheet.of(cleaned).per_page < 1:
             raise forms.ValidationError(
-                "The badge does not fit on the paper inside the margin. "
-                "Make it smaller, or print one badge per page."
+                _(
+                    "The badge does not fit on the paper inside the margin. "
+                    "Make it smaller, or print one badge per page."
+                )
             )
         return cleaned
 
@@ -72,20 +75,25 @@ class BadgeKindForm(ModelForm):
     upload itself is kept beside it. Replacing or removing artwork keeps the old files."""
 
     artwork_file = forms.FileField(
-        label="Artwork",
+        label=_("Artwork"),
         required=False,
-        help_text="PNG, JPEG or a one-page PDF, stretched to cover the badge. "
-        "Leave the color blank to print the artwork alone.",
+        help_text=_(
+            "PNG, JPEG or a one-page PDF, stretched to cover the badge. "
+            "Leave the color blank to print the artwork alone."
+        ),
         widget=forms.ClearableFileInput(attrs={"accept": ".png,.jpg,.jpeg,.pdf"}),
     )
-    remove_artwork = forms.BooleanField(label="Remove the artwork", required=False)
+    remove_artwork = forms.BooleanField(label=_("Remove the artwork"), required=False)
 
     class Meta:
         model = BadgeKind
         fields = ["name", "colour"]
+        labels = {"name": _("Name")}
         help_texts = {
-            "colour": "The band at the bottom of the badge, like #1f6fb2. "
-            "Blank: a grey band, or none when the kind has artwork.",
+            "colour": _(
+                "The band at the bottom of the badge, like #1f6fb2. "
+                "Blank: a grey band, or none when the kind has artwork."
+            ),
         }
         widgets = {"colour": forms.TextInput(attrs={"placeholder": "#1f6fb2"})}
 
@@ -107,7 +115,7 @@ class BadgeKindForm(ModelForm):
             if kind.name.lower() == name.lower() and (
                 kind.pk is None or kind.pk != self.instance.pk
             ):
-                raise forms.ValidationError("Another kind already has this name.")
+                raise forms.ValidationError(_("Another kind already has this name."))
         return name
 
     def clean_colour(self):
@@ -153,15 +161,16 @@ class BadgeKindForm(ModelForm):
 class CustomBadgeForm(ModelForm):
     """An other badge: for someone with no role in the tournament."""
 
-    kind = forms.ChoiceField(label="Kind", widget=PickList(single=True, label="Kind"))
+    kind = forms.ChoiceField(label=_("Kind"), widget=PickList(single=True, label=_("Kind")))
 
     class Meta:
         model = CustomBadge
         fields = ["name", "line1", "line2", "kind"]
+        labels = {"name": _("Name")}
         help_texts = {
-            "name": "Leave blank to print a line to write a name on.",
-            "line1": "Under the name, e.g. the organisation.",
-            "line2": "Above the band, e.g. a role or title.",
+            "name": _("Leave blank to print a line to write a name on."),
+            "line1": _("Under the name, e.g. the organisation."),
+            "line2": _("Above the band, e.g. a role or title."),
         }
 
     def __init__(self, *args, tournament, **kwargs):
@@ -174,7 +183,7 @@ class CustomBadgeForm(ModelForm):
     def clean(self):
         cleaned = super().clean()
         if not any(cleaned.get(f, "").strip() for f in ("name", "line1", "line2")):
-            raise forms.ValidationError("Fill in a name or a line.")
+            raise forms.ValidationError(_("Fill in a name or a line."))
         return cleaned
 
     def save(self, commit=True):

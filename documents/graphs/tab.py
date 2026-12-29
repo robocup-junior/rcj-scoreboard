@@ -15,6 +15,7 @@ from django.contrib import messages
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
 
 from core.archive import locks_tournament
 from core.rule_graph import model as graph_model
@@ -40,7 +41,7 @@ class ScoringEditorMixin(EditorMixin):
         return SCOPE
 
     def saved_message(self):
-        return "Saved. Scores follow the new graph straight away."
+        return _("Saved. Scores follow the new graph straight away.")
 
     def league_of_item(self, item):
         """The league a graph scores (``None`` for a library graph, which has no parts)."""
@@ -78,7 +79,11 @@ class ScoringEditorMixin(EditorMixin):
         found = super().problems_of(item, graph)
         if item.pk is not None and (raw := super().stored_graph(item)) is not None:
             found += [
-                Problem("note", "typed-in-upgraded", sentence + " Save to keep this.")
+                Problem(
+                    "note",
+                    "typed-in-upgraded",
+                    _("%(change)s Save to keep this.") % {"change": sentence},
+                )
                 for sentence in upgrade.typed_in_links(raw)[1]
             ]
         if league := self.league_of_item(item):
@@ -92,7 +97,7 @@ class ScoringEditorMixin(EditorMixin):
         """Add a node for every part of the league the graph lacks; shown unsaved."""
         league = self.league_of_item(item)
         if league is None:
-            return HttpResponseBadRequest("This graph has no league.")
+            return HttpResponseBadRequest(_("This graph has no league."))
         graph = overall.sync_parts(graph, overall.parts_of(league))
         return self.page(item, graph=graph, base_hash=request.POST.get("base_hash", ""))
 
@@ -108,7 +113,7 @@ class ScoringEditorMixin(EditorMixin):
                 graph=graph,
                 found=found,
                 status=400,
-                summary="These changes cannot be tried yet",
+                summary=_("These changes cannot be tried yet"),
                 base_hash=opened_with,
             )
         rows = [
@@ -118,7 +123,9 @@ class ScoringEditorMixin(EditorMixin):
             item,
             graph=graph,
             found=found,
-            tried={"rows": rows} if rows else {"error": "This league has no teams to try it on."},
+            tried={"rows": rows}
+            if rows
+            else {"error": _("This league has no teams to try it on.")},
             base_hash=opened_with,
         )
 
@@ -179,10 +186,14 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         try:
             graph = library.update_from_library(self.graph_league)
         except ValueError as error:
-            messages.error(request, f"The graph was not changed: {error}")
+            messages.error(
+                request, _("The graph was not changed: %(problem)s") % {"problem": error}
+            )
         else:
             messages.success(
-                request, f"The graph now is {graph.source.name}, as the library has it."
+                request,
+                _("The graph now is %(name)s, as the library has it.")
+                % {"name": graph.source.name},
             )
         return redirect(request.get_full_path())
 
@@ -192,7 +203,7 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
         if row is None:
             raise Http404
         library.copy_to_league(row, self.graph_league)
-        messages.success(request, f"The graph now starts from {row.name}.")
+        messages.success(request, _("The graph now starts from %(name)s.") % {"name": row.name})
         return redirect(request.get_full_path())
 
     def get_context_data(self, **kwargs):
@@ -229,7 +240,7 @@ class ScoringGraphEditMixin(RankingPageMixin, ScoringEditorMixin):
 def _graph_text(league, own, *, bound=None, parts=None) -> str:
     """Where the league's graph comes from, and whether the league changed it."""
     if own.source is None:
-        return "Own graph (no library graph)"
+        return _("Own graph (no library graph)")
     try:
         own_bound = bound if bound is not None else adopt.bind(own.definition, league, parts)
         same = graph_model.canonical(own_bound) == graph_model.canonical(
@@ -237,9 +248,12 @@ def _graph_text(league, own, *, bound=None, parts=None) -> str:
         )
     except graph_model.GraphFormatError:
         same = False
-    return f"Library: {own.source.name} ({own.source.year}) \u00b7 " + (
-        "unchanged" if same else "changed since copied"
+    text = (
+        _("Library: %(name)s (%(year)s) \u00b7 unchanged")
+        if same
+        else _("Library: %(name)s (%(year)s) \u00b7 changed since copied")
     )
+    return text % {"name": own.source.name, "year": own.source.year}
 
 
 def _problem_count(league, own, *, bound=None, parts=None) -> int:

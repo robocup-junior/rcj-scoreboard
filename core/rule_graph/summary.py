@@ -7,6 +7,9 @@ Total: a garbled setting gives no line instead of an error.
 import re
 from fractions import Fraction
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext_lazy
+
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.units import decimal_text, parse_decimal, whole
 
@@ -51,18 +54,30 @@ def _trim(s) -> str:
     drop, start = whole(s.get("drop")), whole(s.get("from"))
     if drop is None or start is None:
         return ""
-    return f"trimmed, drop {drop} from {start} judges"
+    return _("trimmed, drop %(drop)s from %(from)s judges") % {"drop": drop, "from": start}
 
 
 def _pick(s, key, table) -> str:
     value = s.get(key)
-    return table.get(value, "") if isinstance(value, str) else ""
+    return str(table.get(value, "")) if isinstance(value, str) else ""
+
+
+_MODES = {
+    "none": gettext_lazy("no scaling"),
+    "max": gettext_lazy("to the maximum"),
+    "best": gettext_lazy("to the best team"),
+}
+_SCALED = {
+    "max": gettext_lazy("to the maximum, scale %(to)s"),
+    "best": gettext_lazy("to the best team, scale %(to)s"),
+}
 
 
 def _normalize(s) -> str:
-    modes = {"none": "no scaling", "max": "to the maximum", "best": "to the best team"}
-    mode, to = _pick(s, "mode", modes), _decimal(s.get("to"))
-    return f"{mode}, scale {to}" if mode and to and s["mode"] != "none" else mode
+    to = _decimal(s.get("to"))
+    if to and (scaled := _pick(s, "mode", _SCALED)):
+        return scaled % {"to": to}
+    return _pick(s, "mode", _MODES)
 
 
 def _places(s) -> str:
@@ -70,7 +85,9 @@ def _places(s) -> str:
     shown = (
         ", ".join(t.strip() for t in top.split(",") if t.strip()) if isinstance(top, str) else ""
     )
-    return f"{shown}, then {base} {MINUS} place" if shown and base else ""
+    if not shown or not base:
+        return ""
+    return _("%(points)s, then %(base)s \u2212 place") % {"points": shown, "base": base}
 
 
 def _weighted(s) -> str:
@@ -98,17 +115,20 @@ def _assessed(s) -> str:
     if not rows:
         return ""
     top = sum((parse_decimal(t) for q in rows if (t := _decimal(q.get("top")))), Fraction(0))
-    return f"{len(rows)} question{'s' if len(rows) != 1 else ''} \u00b7 max {decimal_text(top)}"
+    return ngettext(
+        "%(count)s question \u00b7 max %(top)s", "%(count)s questions \u00b7 max %(top)s", len(rows)
+    ) % {"count": len(rows), "top": decimal_text(top)}
 
 
 def _competition(s) -> str:
     part = s.get("part")
     if not isinstance(part, str) or not part:
         return ""
-    return "place" if part == "gameplay" else "score"
+    return str(_PLACE if part == "gameplay" else _SCORE)
 
 
-PART_KINDS = {"document": "Document", "interview": "Interview"}
+_PLACE, _SCORE = pgettext_lazy("rule graph", "place"), pgettext_lazy("rule graph", "score")
+PART_KINDS = {"document": gettext_lazy("Document"), "interview": gettext_lazy("Interview")}
 
 
 def type_line_of(node: dict) -> str:
@@ -118,7 +138,7 @@ def type_line_of(node: dict) -> str:
     settings = node.get("settings") if isinstance(node.get("settings"), dict) else {}
     part = settings.get("part")
     kind = re.split(r"[:#]", part, maxsplit=1)[0] if isinstance(part, str) else ""
-    return PART_KINDS.get(kind, "Pick a document or interview")
+    return str(PART_KINDS.get(kind) or _("Pick a document or interview"))
 
 
 def _hand(s) -> str:
@@ -128,53 +148,66 @@ def _hand(s) -> str:
 def _round(s) -> str:
     decimals = whole(s.get("decimals"), 0)
     even = s.get("mode") == "even"
-    if not decimals and not even:
-        return "half up"
-    places = "whole number" if not decimals else f"{decimals} decimal{'s' if decimals != 1 else ''}"
-    return f"{places}, half to even" if even else f"{places}, half up"
+    if not decimals:
+        return _("whole number, half to even") if even else _("half up")
+    text = (
+        ngettext("%(count)s decimal, half to even", "%(count)s decimals, half to even", decimals)
+        if even
+        else ngettext("%(count)s decimal, half up", "%(count)s decimals, half up", decimals)
+    )
+    return text % {"count": decimals}
+
+
+def _fields(s) -> str:
+    fields = s.get("fields")
+    if not isinstance(fields, list):
+        return ""
+    return ngettext("%(count)s field", "%(count)s fields", len(fields)) % {"count": len(fields)}
 
 
 def _text(line):
-    return lambda s: line
+    return lambda s: str(line)
 
 
 _SUMMARIES = {
     "count": _range,
     "capped": lambda s: f"0{DASH}{m}" if (m := whole(s.get("max"))) is not None else "",
-    "list": lambda s: f"{len(f)} fields" if isinstance(f := s.get("fields"), list) else "",
+    "list": _fields,
     "time": lambda s: f"≤ {t} s" if (t := whole(s.get("limit"))) is not None else "",
     "number": lambda s: _decimal(s.get("value")),
-    "add": _text("adds"),
+    "add": _text(gettext_lazy("adds")),
     "subtract": _text(f"a {MINUS} b"),
-    "multiply": _text(f"{TIMES} all"),
+    "multiply": _text(gettext_lazy("\u00d7 all")),
     "divide": _text(f"a {DIVIDE} b"),
-    "power": _text("base ^ exponent"),
-    "min": _text("lowest"),
-    "max": _text("highest"),
+    "power": _text(gettext_lazy("base ^ exponent")),
+    "min": _text(gettext_lazy("lowest")),
+    "max": _text(gettext_lazy("highest")),
     "round": _round,
-    "mean": _text("average"),
+    "mean": _text(gettext_lazy("average")),
     "assessed": _assessed,
     "competition": _competition,
     "compare": _compare,
-    "if": _text("if / then / else"),
-    "and": _text("all yes"),
-    "or": _text("any yes"),
-    "not": _text("not"),
-    "sum": _text("sum of rows"),
-    "product": _text("product of rows"),
-    "count_yes": _text("yes count"),
-    "running_count": _text("yes before"),
-    "running_sum": _text("sum before"),
+    "if": _text(gettext_lazy("if / then / else")),
+    "and": _text(gettext_lazy("all yes")),
+    "or": _text(gettext_lazy("any yes")),
+    "not": _text(pgettext_lazy("rule graph", "not")),
+    "sum": _text(gettext_lazy("sum of rows")),
+    "product": _text(gettext_lazy("product of rows")),
+    "count_yes": _text(gettext_lazy("yes count")),
+    "running_count": _text(gettext_lazy("yes before")),
+    "running_sum": _text(gettext_lazy("sum before")),
     "lookup": _lookup,
-    "avg": _text("plain average"),
+    "avg": _text(gettext_lazy("plain average")),
     "trim": _trim,
-    "median": _text("median"),
+    "median": _text(gettext_lazy("median")),
     "normalize": _normalize,
     "places": _places,
     "weighted": _weighted,
     "hand": _hand,
     "allstages": lambda s: _pick(
-        s, "combine", {"average": "average of stages", "sum": "sum of stages"}
+        s,
+        "combine",
+        {"average": gettext_lazy("average of stages"), "sum": gettext_lazy("sum of stages")},
     ),
 }
 

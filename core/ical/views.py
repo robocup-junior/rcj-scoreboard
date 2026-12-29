@@ -96,7 +96,12 @@ def build_body(link, *, current) -> bytes:
 
 
 def _limited(retry_after: int = 3600) -> HttpResponse:
-    response = HttpResponse("Too many requests.", status=429, content_type="text/plain")
+    # Read by calendar apps.
+    response = HttpResponse(
+        "Too many requests.",  # not translated
+        status=429,
+        content_type="text/plain",
+    )
     response["Retry-After"] = str(retry_after)
     return response
 
@@ -134,7 +139,7 @@ def feed(request, token):
             Q(last_used_at__isnull=True) | Q(last_used_at__lt=current - LAST_USED_EVERY)
         ).update(last_used_at=current)
     etag = etag_for(body)
-    if request.headers.get("If-None-Match") == etag:
+    if request.headers.get("If-None-Match") == etag:  # not translated
         response = HttpResponse(status=304)
     else:
         response = HttpResponse(body, content_type="text/calendar; charset=utf-8")
@@ -176,7 +181,8 @@ class ICalLinksView(_LinksAccess, TemplateView):
         }
         rows = []
         if self.is_host:
-            rows.append(self._row("event", None, "Whole tournament", active.get(("event", None))))
+            label = gettext("Whole tournament")
+            rows.append(self._row("event", None, label, active.get(("event", None))))
         for league in self.viewable_leagues:
             rows.append(
                 self._row(
@@ -233,18 +239,20 @@ class ICalLinkCreateView(_LinkAction):
                 None,
             )
             if league is None:
-                messages.error(request, "Choose one of your leagues.")
+                messages.error(request, gettext("Choose one of your leagues."))
                 return redirect(self.url("tournament:ical_links"))
         elif scope == "event":
             if not self.is_host:
                 raise PermissionDenied(role_denied_message("organizers", self.tournament))
         else:
-            messages.error(request, "Choose what the link is for.")
+            messages.error(request, gettext("Choose what the link is for."))
             return redirect(self.url("tournament:ical_links"))
         _link, created = links.get_or_create_link(
             self.tournament, scope, league=league, actor=request.user
         )
-        return self.done("Calendar link created." if created else "That link already exists.")
+        return self.done(
+            gettext("Calendar link created.") if created else gettext("That link already exists.")
+        )
 
 
 class _ObjectAction(_LinkAction):
@@ -272,13 +280,13 @@ class _ObjectAction(_LinkAction):
 class ICalLinkRotateView(_ObjectAction):
     def post(self, request, *args, **kwargs):
         links.rotate_link(self.link)
-        return self.done("New calendar link made. The old link no longer works.")
+        return self.done(gettext("New calendar link made. The old link no longer works."))
 
 
 class ICalLinkRevokeView(_ObjectAction):
     def post(self, request, *args, **kwargs):
         links.revoke_link(self.link)
-        return self.done("Calendar link revoked.")
+        return self.done(gettext("Calendar link revoked."))
 
 
 # --- links held by their own people: team contacts and referees -----------------------------

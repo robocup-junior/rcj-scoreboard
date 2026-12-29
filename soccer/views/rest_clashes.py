@@ -10,6 +10,7 @@ import datetime
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.translation import gettext as _
 from django.views import View
 
 from core.ids import parse_pk
@@ -99,7 +100,9 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
     def post(self, request, *args, **kwargs):
         if request.POST.get("confirm") != "1":
             return self.render_page(
-                errors=["Nothing was scheduled. Choose Schedule it anyway on one of the options."]
+                errors=[
+                    _("Nothing was scheduled. Choose Schedule it anyway on one of the options.")
+                ]
             )
         match = get_object_or_404(
             Match.objects.select_related("stage__league__tournament__schedule_template"),
@@ -117,12 +120,12 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             group=Field.Group.SOCCER,
         ).first()
         if version is None or start is None or start.tzinfo is None or pitch is None:
-            return self.render_page(errors=["Reload this page before trying again."], status=400)
+            return self.render_page(errors=[_("Reload this page before trying again.")], status=400)
         try:
             if not self.is_offered(match, start, pitch):
                 return self.render_page(
                     errors=[
-                        "That option is not offered any more. Choose one of the options below."
+                        _("That option is not offered any more. Choose one of the options below.")
                     ],
                     status=409,
                 )
@@ -132,7 +135,7 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
             # and it is not pinned, so "Re-plan unpinned" can still move it.
             kept = [row.referee for row in match.match_referees.select_related("referee__person")]
             kept_ids = {ref.pk for ref in kept}
-            picks = [ref for ref, _ in _pick_referees(match, start, state, count)]
+            picks = [ref for ref, _role in _pick_referees(match, start, state, count)]
             fill = [ref for ref in picks if ref.pk not in kept_ids][: max(count - len(kept), 0)]
             # A kept referee who cannot work the new slot does not block it: the host's
             # confirmation covers it, the assignment stays and an amber warning names them.
@@ -163,9 +166,12 @@ class StageRestClashesView(CapabilityRequiredMixin, SoccerStageMixin, StageScope
         except ValueError as exc:
             return self.render_page(errors=[str(exc)], status=400)
         for ref in unavailable:
-            messages.warning(request, f"Referee {ref} is not available at this time.")
+            messages.warning(
+                request, _("Referee %(referee)s is not available at this time.") % {"referee": ref}
+            )
         messages.success(
             request,
-            f"{match.code} scheduled, dangerously close to another match for the teams named.",
+            _("%(match)s scheduled, dangerously close to another match for the teams named.")
+            % {"match": match.code},
         )
         return redirect(rest_clashes_url(self.stage))

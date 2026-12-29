@@ -15,6 +15,8 @@ import imaplib
 import ssl
 from contextlib import contextmanager, suppress
 
+from django.utils.translation import gettext_noop
+
 from core.enquiries.inbound import MAX_BYTES
 from core.enquiries.mailboxes import Account
 
@@ -25,7 +27,8 @@ BATCH = 50
 
 
 class MailboxError(Exception):
-    """The mailbox could not be read. Its text is safe to store and to show."""
+    """The mailbox could not be read. Its text is safe to store and to show, in English: a page
+    translates it."""
 
 
 class Mailbox:
@@ -35,7 +38,7 @@ class Mailbox:
         self._connection = connection
         _, data = connection.response("UIDVALIDITY")
         if not data or not data[0] or not data[0].isdigit():
-            raise MailboxError("The mailbox did not supply a valid UIDVALIDITY.")
+            raise MailboxError(gettext_noop("The mailbox did not supply a valid UIDVALIDITY."))
         # UIDs are unique only within this mailbox, folder and generation. Never store the
         # sign-in, and keep the key outside the syntax of a Message-ID that we might send.
         scope = (account.address, account.host, account.port, account.user, account.folder, data[0])
@@ -47,7 +50,7 @@ class Mailbox:
     def _search(self, *criteria: str) -> list[bytes]:
         status, data = self._connection.uid("SEARCH", None, *criteria)
         if status != "OK":
-            raise MailboxError("The mailbox did not list its unread e-mails.")
+            raise MailboxError(gettext_noop("The mailbox did not list its unread e-mails."))
         return (data[0] or b"").split()
 
     def unread_uids(self) -> list[bytes]:
@@ -78,13 +81,13 @@ class Mailbox:
         return found
 
     def mark_read(self, uid: str) -> bool:
-        status, _ = self._connection.uid("STORE", uid, "+FLAGS", "(\\Seen)")
+        status, _ = self._connection.uid("STORE", uid, "+FLAGS", "(\\Seen)")  # not translated
         return status == "OK"
 
     def set_aside(self, uid: str) -> bool:
         """Flag the e-mail so that later runs skip it. It stays unread. False when the mailbox
         did not take the flag."""
-        status, _ = self._connection.uid("STORE", uid, "+FLAGS", "(\\Flagged)")
+        status, _ = self._connection.uid("STORE", uid, "+FLAGS", "(\\Flagged)")  # not translated
         return status == "OK"
 
 
@@ -98,22 +101,22 @@ def open_mailbox(account: Account):
             account.host, account.port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT
         )
     except OSError, imaplib.IMAP4.error:
-        raise MailboxError("Could not reach the e-mail server.") from None
+        raise MailboxError(gettext_noop("Could not reach the e-mail server.")) from None
     try:
         try:
             connection.login(account.user, account.password)
         except OSError, imaplib.IMAP4.error:
-            raise MailboxError("The e-mail server refused the sign-in.") from None
+            raise MailboxError(gettext_noop("The e-mail server refused the sign-in.")) from None
         try:
             status, _ = connection.select(account.folder)
         except OSError, imaplib.IMAP4.error:
             status = "NO"
         if status != "OK":
-            raise MailboxError("The configured folder could not be opened.")
+            raise MailboxError(gettext_noop("The configured folder could not be opened."))
         try:
             yield Mailbox(connection, account)
         except OSError, imaplib.IMAP4.error:
-            raise MailboxError("The e-mail server stopped answering.") from None
+            raise MailboxError(gettext_noop("The e-mail server stopped answering.")) from None
     finally:
         with suppress(OSError, imaplib.IMAP4.error):
             connection.logout()

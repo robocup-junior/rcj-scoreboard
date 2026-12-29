@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.models import Person, tournament_tz
 from core.people.applications import WAITING
@@ -96,8 +98,12 @@ def _setup(scope) -> Ring | None:
         return None
     total, left = len(wizard.STEPS), wizard.open_count(tournament)
     url = wizard.page_url(tournament, wizard.normalized(tournament, wizard.position(tournament)))
-    note = f"{left} step{'s' if left != 1 else ''} open" if left else "All steps done"
-    return Ring("Setup steps done", total - left, total, url, note)
+    note = (
+        ngettext("%(count)s step open", "%(count)s steps open", left) % {"count": left}
+        if left
+        else _("All steps done")
+    )
+    return Ring(_("Setup steps done"), total - left, total, url, note)
 
 
 def _on_documents(leagues):
@@ -132,11 +138,14 @@ def _documents_in(scope) -> Ring | None:
         None,
     )
     return Ring(
-        "Documents submitted",
+        _("Documents submitted"),
         done,
         total,
         scope.url("documents:submissions"),
-        "Next deadline" if ahead else f"{total - done} missing",
+        _("Next deadline")
+        if ahead
+        else ngettext("%(count)s missing", "%(count)s missing", total - done)
+        % {"count": total - done},
         ahead,
     )
 
@@ -155,11 +164,13 @@ def _reviews(scope) -> Ring | None:
     )
     left = counts["total"] - counts["done"]
     return Ring(
-        "Documents reviewed",
+        _("Documents reviewed"),
         counts["done"],
         counts["total"],
         scope.url("documents:submissions"),
-        f"{left} to review" if left else "All reviewed",
+        ngettext("%(count)s to review", "%(count)s to review", left) % {"count": left}
+        if left
+        else _("All reviewed"),
     )
 
 
@@ -182,11 +193,13 @@ def _interviews(scope) -> Ring | None:
     )
     left = total - done
     return Ring(
-        "Interview scores",
+        _("Interview scores"),
         done,
         total,
         scope.url("interviews:hub"),
-        f"{left} to go" if left else "All scored",
+        ngettext("%(count)s to go", "%(count)s to go", left) % {"count": left}
+        if left
+        else _("All scored"),
     )
 
 
@@ -207,11 +220,13 @@ def _inspection(scope) -> Ring | None:
     done, total = sum(cleared.values()), len(cleared)
     left = total - done
     return Ring(
-        "Inspection cleared",
+        _("Inspection cleared"),
         done,
         total,
         scope.url("inspection:hub"),
-        f"{left} team{'s' if left != 1 else ''} left" if left else "Every team cleared",
+        ngettext("%(count)s team left", "%(count)s teams left", left) % {"count": left}
+        if left
+        else _("Every team cleared"),
     )
 
 
@@ -235,11 +250,13 @@ def _matches(scope) -> Ring | None:
     left = counts["total"] - counts["done"]
     live = scope.phase == "live"
     return Ring(
-        "Results entered today" if live else "Matches played",
+        _("Results entered today") if live else _("Matches played"),
         counts["done"],
         counts["total"],
         scope.url("soccer:results_entry", f"?date={scope.today.isoformat() if live else 'all'}"),
-        f"{left} without a result" if left else "Every match has a result",
+        ngettext("%(count)s without a result", "%(count)s without a result", left) % {"count": left}
+        if left
+        else _("Every match has a result"),
     )
 
 
@@ -254,11 +271,13 @@ def _runs(scope) -> Ring | None:
     )
     left = counts["total"] - counts["done"]
     return Ring(
-        "Runs finished today" if scope.phase == "live" else "Runs finished",
+        _("Runs finished today") if scope.phase == "live" else _("Runs finished"),
         counts["done"],
         counts["total"],
         scope.url("tournament:calendar"),
-        f"{left} to run" if left else "Every run finished",
+        ngettext("%(count)s to run", "%(count)s to run", left) % {"count": left}
+        if left
+        else _("Every run finished"),
     )
 
 
@@ -272,11 +291,14 @@ def _volunteers(scope) -> Ring | None:
     )
     waiting = counts["waiting"]
     return Ring(
-        "Volunteers approved",
+        _("Volunteers approved"),
         counts["approved"],
         counts["approved"] + waiting,
         scope.url("tournament:applications"),
-        f"{waiting} waiting for approval" if waiting else "Nobody is waiting",
+        ngettext("%(count)s waiting for approval", "%(count)s waiting for approval", waiting)
+        % {"count": waiting}
+        if waiting
+        else _("Nobody is waiting"),
     )
 
 
@@ -286,4 +308,4 @@ def _teams(scope) -> Ring | None:
     )
     if not teams:
         return None
-    return Ring("Teams registered", teams, None, scope.url("tournament:team_list_all"))
+    return Ring(_("Teams registered"), teams, None, scope.url("tournament:team_list_all"))

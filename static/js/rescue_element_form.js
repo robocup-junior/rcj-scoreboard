@@ -299,6 +299,6 @@
     addButton: form.querySelector("[data-add-field]"),
     fields: fields,
     onChange: function () { store.value = JSON.stringify(fields); },
-    emptyText: "No hand fields yet.", // not translated: organizers only
+    emptyText: gettext("No hand fields yet."),
   });
 })();

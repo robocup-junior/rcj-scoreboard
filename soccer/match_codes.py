@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from auditlog.models import LogEntry
 from django.db.models import F
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from core.activity.audit import log_bulk, updated_changes
 from core.archive import lock_tournament
@@ -30,8 +31,11 @@ class MatchCodeTaken(Exception):
 
     def __init__(self, code):
         super().__init__(
-            f"With this code, a match of this league would be {code}, a code another match "
-            "or Rescue run of this tournament already has. Pick another code."
+            _(
+                "With this code, a match of this league would be %(code)s, a code another match "
+                "or Rescue run of this tournament already has. Pick another code."
+            )
+            % {"code": code}
         )
 
 
@@ -117,7 +121,7 @@ def rename_league(league, old: str):
         for name, value in values.items():
             setattr(match, name, value)
     log_bulk(
-        [match for match, _ in renamed],
+        [match for match, _values in renamed],
         action=LogEntry.Action.UPDATE,
         changes_for=lambda match: changes[match.pk],
     )

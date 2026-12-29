@@ -2,6 +2,8 @@
 
 import re
 
+from django.utils.translation import gettext as _
+
 #: The question types of the team-facing form; a ``run`` question is review-only and rejected by
 #: ``validate_blocks_shape`` like any other unknown type.
 
@@ -26,6 +28,14 @@ QUESTION_ID_MAX_LENGTH = 64
 UPLOAD_PATH_QUESTION_ID_CHARS = 32
 
 
+def _must_be_whole(where, key, minimum) -> str:
+    return _("%(where)s: '%(key)s' must be a whole number of at least %(minimum)s.") % {
+        "where": where,
+        "key": key,
+        "minimum": minimum,
+    }
+
+
 def _choice_shape_errors(qprefix, question):
     """The shape errors of a ``choice`` question: a pick-one or pick-several question over a list
     of options ``{key, label}`` (an imported team option also has ``team_id``). The list may be
@@ -33,25 +43,30 @@ def _choice_shape_errors(qprefix, question):
     errors = []
     options = question.get("options", [])
     if not isinstance(options, list):
-        return [f"{qprefix}: 'options' must be an array."]
+        return [_("%(where)s: 'options' must be an array.") % {"where": qprefix}]
     seen = set()
     for k, option in enumerate(options):
+        where = _("%(question)s, option %(option)s") % {"question": qprefix, "option": k + 1}
         if not isinstance(option, dict) or not option.get("key") or not option.get("label"):
-            errors.append(f"{qprefix}, option {k + 1}: requires non-empty 'key' and 'label'.")
+            errors.append(_("%(where)s: requires non-empty 'key' and 'label'.") % {"where": where})
             continue
         if option["key"] in seen:
-            errors.append(f"{qprefix}, option {k + 1}: duplicate key '{option['key']}'.")
+            errors.append(
+                _("%(where)s: duplicate key '%(key)s'.") % {"where": where, "key": option["key"]}
+            )
         seen.add(option["key"])
         team_id = option.get("team_id")
         if team_id is not None and (isinstance(team_id, bool) or not isinstance(team_id, int)):
-            errors.append(f"{qprefix}, option {k + 1}: 'team_id' must be a whole number.")
+            errors.append(_("%(where)s: 'team_id' must be a whole number.") % {"where": where})
     if "import" in question and not isinstance(question["import"], dict):
-        errors.append(f"{qprefix}: 'import' must be an object.")
+        errors.append(_("%(where)s: 'import' must be an object.") % {"where": qprefix})
     if not isinstance(question.get("teams_as_options", False), bool):
-        errors.append(f"{qprefix}: 'teams_as_options' must be true or false.")
+        errors.append(
+            _("%(where)s: 'teams_as_options' must be true or false.") % {"where": qprefix}
+        )
     max_choices = question.get("max_choices", 1)
     if isinstance(max_choices, bool) or not isinstance(max_choices, int) or max_choices < 1:
-        errors.append(f"{qprefix}: 'max_choices' must be a whole number of at least 1.")
+        errors.append(_must_be_whole(qprefix, "max_choices", 1))
     return errors
 
 
@@ -66,15 +81,18 @@ def _file_shape_errors(qprefix, question):
         or not all(isinstance(f, str) and re.fullmatch(r"[a-z0-9]+", f) for f in formats)
     ):
         errors.append(
-            f"{qprefix}: 'file' questions require 'formats', a list of the allowed "
-            "extensions in lower case without a dot (for example ['pdf', 'png'])."
+            _(
+                "%(where)s: 'file' questions require 'formats', a list of the allowed "
+                "extensions in lower case without a dot (for example ['pdf', 'png'])."
+            )
+            % {"where": qprefix}
         )
     for key, minimum in (("max_file_mb", 1), ("max_files", 1)):
         value = question.get(key)
         if value is not None and (
             isinstance(value, bool) or not isinstance(value, int) or value < minimum
         ):
-            errors.append(f"{qprefix}: '{key}' must be a whole number of at least {minimum}.")
+            errors.append(_must_be_whole(qprefix, key, minimum))
     return errors
 
 
@@ -93,61 +111,81 @@ def validate_blocks_shape(blocks):
     """
     errors = []
     if not isinstance(blocks, list):
-        return ["blocks must be a JSON array."]
+        return [_("blocks must be a JSON array.")]
 
     seen_block_ids = set()
     seen_question_ids = set()
     for i, block in enumerate(blocks):
-        prefix = f"Block {i + 1}"
+        prefix = _("Block %(block)s") % {"block": i + 1}
         if not isinstance(block, dict):
-            errors.append(f"{prefix}: must be a JSON object.")
+            errors.append(_("%(where)s: must be a JSON object.") % {"where": prefix})
             continue
 
         block_id = block.get("block_id")
         if not block_id or not isinstance(block_id, str):
-            errors.append(f"{prefix}: missing or invalid 'block_id' (must be a non-empty string).")
+            errors.append(
+                _("%(where)s: missing or invalid '%(key)s' (must be a non-empty string).")
+                % {"where": prefix, "key": "block_id"}
+            )
         elif block_id in seen_block_ids:
-            errors.append(f"{prefix}: duplicate block_id '{block_id}'.")
+            errors.append(
+                _("%(where)s: duplicate %(key)s '%(value)s'.")
+                % {"where": prefix, "key": "block_id", "value": block_id}
+            )
         else:
             seen_block_ids.add(block_id)
 
         if not block.get("title") or not isinstance(block.get("title"), str):
-            errors.append(f"{prefix}: missing or invalid 'title'.")
+            errors.append(
+                _("%(where)s: missing or invalid '%(key)s'.") % {"where": prefix, "key": "title"}
+            )
 
         questions = block.get("questions")
         if not isinstance(questions, list):
-            errors.append(f"{prefix}: 'questions' must be a JSON array.")
+            errors.append(_("%(where)s: 'questions' must be a JSON array.") % {"where": prefix})
             questions = []
 
         for j, question in enumerate(questions):
-            qprefix = f"{prefix}, question {j + 1}"
+            qprefix = _("%(block)s, question %(question)s") % {"block": prefix, "question": j + 1}
             if not isinstance(question, dict):
-                errors.append(f"{qprefix}: must be a JSON object.")
+                errors.append(_("%(where)s: must be a JSON object.") % {"where": qprefix})
                 continue
 
             question_id = question.get("question_id")
             if not question_id or not isinstance(question_id, str):
                 errors.append(
-                    f"{qprefix}: missing or invalid 'question_id' (must be a non-empty string)."
+                    _("%(where)s: missing or invalid '%(key)s' (must be a non-empty string).")
+                    % {"where": qprefix, "key": "question_id"}
                 )
             elif len(question_id) > QUESTION_ID_MAX_LENGTH:
                 errors.append(
-                    f"{qprefix}: 'question_id' must be at most {QUESTION_ID_MAX_LENGTH} characters."
+                    _("%(where)s: '%(key)s' must be at most %(limit)s characters.")
+                    % {"where": qprefix, "key": "question_id", "limit": QUESTION_ID_MAX_LENGTH}
                 )
             elif question_id in seen_question_ids:
-                errors.append(f"{qprefix}: duplicate question_id '{question_id}'.")
+                errors.append(
+                    _("%(where)s: duplicate %(key)s '%(value)s'.")
+                    % {"where": qprefix, "key": "question_id", "value": question_id}
+                )
             else:
                 seen_question_ids.add(question_id)
 
             qtype = question.get("type")
             if qtype not in DOCUMENT_QUESTION_TYPES:
                 errors.append(
-                    f"{qprefix}: invalid 'type' {qtype!r} "
-                    f"(must be one of {sorted(DOCUMENT_QUESTION_TYPES)})."
+                    _("%(where)s: invalid 'type' %(type)s (must be one of %(types)s).")
+                    % {
+                        "where": qprefix,
+                        "type": repr(qtype),
+                        "types": sorted(DOCUMENT_QUESTION_TYPES),
+                    }
                 )
 
             if not question.get("title") or not isinstance(question.get("title"), str):
-                errors.append(f"{qprefix}: missing or invalid 'title'.")
+                errors.append(
+                    _("%(where)s: missing or invalid '%(key)s'.")
+                    % {"where": qprefix, "key": "title"}
+                )
 
             if qtype == "scale":
                 scale = question.get("scale")
@@ -158,8 +196,8 @@ def validate_blocks_shape(blocks):
                     or scale.get("least") >= scale.get("most")
                 ):
                     errors.append(
-                        f"{qprefix}: 'scale' questions require "
-                        "{'least': int, 'most': int} with least < most."
+                        _("%(where)s: 'scale' questions require %(shape)s with least < most.")
+                        % {"where": qprefix, "shape": "{'least': int, 'most': int}"}
                     )
 
             if qtype == "file":
@@ -170,10 +208,13 @@ def validate_blocks_shape(blocks):
 
             hint = question.get("hint")
             if hint is not None and not isinstance(hint, str):
-                errors.append(f"{qprefix}: 'hint' must be text.")
+                errors.append(_("%(where)s: 'hint' must be text.") % {"where": qprefix})
 
             max_length = question.get("max_length")
             if max_length is not None and (not isinstance(max_length, int) or max_length <= 0):
-                errors.append(f"{qprefix}: 'max_length' must be a positive integer if set.")
+                errors.append(
+                    _("%(where)s: 'max_length' must be a positive integer if set.")
+                    % {"where": qprefix}
+                )
 
     return errors

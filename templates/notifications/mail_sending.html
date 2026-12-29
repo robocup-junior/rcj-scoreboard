@@ -1,33 +1,34 @@
 {% extends "base.html" %}
+{% load i18n %}
 {# The scheduler and the sending switch (core.notifications.sending_views.MailSendingView). Needs notifier (NotifierStatus or None), late, late_minutes, sending_on, test_mode and queued. #}
 
-{% block title %}Sending messages · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Sending messages" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="{% url 'core:home' %}">Home</a>
+  <a href="{% url 'core:home' %}">{% translate "Home" %}</a>
   <span class="sep">/</span>
-  <span class="cur">Sending messages</span>
+  <span class="cur">{% translate "Sending messages" %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="page">
   <div class="main-head">
     <div>
-      <h1>Sending messages</h1>
-      <p class="text-muted">The scheduler sends the queued messages every minute, and every five minutes it queues the timed volunteer messages.</p>
+      <h1>{% translate "Sending messages" %}</h1>
+      <p class="text-muted">{% translate "The scheduler sends the queued messages every minute, and every five minutes it queues the timed volunteer messages." %}</p>
     </div>
     <div class="main-head-actions">
       <form method="post">
         {% csrf_token %}
-        <button class="btn btn-primary" type="submit">Run now</button>
+        <button class="btn btn-primary" type="submit">{% translate "Run now" %}</button>
       </form>
     </div>
   </div>
 
   {% if late %}
     <div class="alert alert-warning" role="alert" id="scheduler-late">
-      <strong>The scheduler has not run for more than {{ late_minutes }} minute{{ late_minutes|pluralize }}.</strong>
-      Queued messages wait until it runs again, but a reminder that expires in the meantime is dropped. Check the <code>scheduler</code> service of the stack, or press Run now to run it once.
+      <strong>{% blocktranslate trimmed count n=late_minutes %}The scheduler has not run for more than {{ n }} minute.{% plural %}The scheduler has not run for more than {{ n }} minutes.{% endblocktranslate %}</strong>
+      {% blocktranslate trimmed %}Queued messages wait until it runs again, but a reminder that expires in the meantime is dropped. Check the <code>scheduler</code> service of the stack, or press Run now to run it once.{% endblocktranslate %}
     </div>
   {% endif %}
 
@@ -35,28 +36,29 @@
     <div class="panel-body">
       <p id="scheduler-last-run">
         {% if notifier.last_pass_at %}
-          {% if notifier.last_pass_manual %}Last pass: manual Run now at{% else %}Last run:{% endif %} {{ notifier.last_pass_at|date:"j M Y, H:i:s T" }} ({{ notifier.last_pass_at|timesince }} ago), {{ notifier.sent_last_pass }} sent.
+          {% translate "j M Y, H:i:s T" context "date format" as second_format %}
+          {% if notifier.last_pass_manual %}{% blocktranslate trimmed with when=notifier.last_pass_at|date:second_format age=notifier.last_pass_at|timesince n=notifier.sent_last_pass %}Last pass: manual Run now at {{ when }} ({{ age }} ago), {{ n }} sent.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with when=notifier.last_pass_at|date:second_format age=notifier.last_pass_at|timesince n=notifier.sent_last_pass %}Last run: {{ when }} ({{ age }} ago), {{ n }} sent.{% endblocktranslate %}{% endif %}
         {% else %}
-          The scheduler has not run yet.
+          {% translate "The scheduler has not run yet." %}
         {% endif %}
       </p>
       {% include "notifications/_scheduler_own_runs.html" %}
       {% with problem=notifier.current_problem %}{% if problem %}
-        <p class="form-text">Last problem ({{ notifier.last_error_at|date:"j M Y, H:i T" }}): {{ problem }}</p>
+        <p class="form-text">{% translate "j M Y, H:i T" context "date format" as when_format %}{% blocktranslate trimmed with when=notifier.last_error_at|date:when_format %}Last problem ({{ when }}): {{ problem }}{% endblocktranslate %}</p>
       {% endif %}{% endwith %}
       <p id="sending-switch">
         {% if sending_on %}
-          <span class="pill ok">Sending on</span>
+          <span class="pill ok">{% translate "Sending on" %}</span>
         {% else %}
-          <span class="pill danger">Sending off</span>
-          Messages are queued, but none goes out.
+          <span class="pill danger">{% translate "Sending off" %}</span>
+          {% translate "Messages are queued, but none goes out." %}
         {% endif %}
-        Switch it in <a href="{% url 'admin:core_sitesettings_changelist' %}">Django admin, Site settings</a> (&ldquo;Send messages&rdquo;). It stops the outbox (scheduled and queued messages), not a message a person sends from a page.
+        {% url 'admin:core_sitesettings_changelist' as admin_url %}{% blocktranslate trimmed %}Switch it in <a href="{{ admin_url }}">Django admin, Site settings</a> (&ldquo;Send messages&rdquo;). It stops the outbox (scheduled and queued messages), not a message a person sends from a page.{% endblocktranslate %}
       </p>
       {% if test_mode %}
-        <p><span class="pill danger">Test mode</span> The server does not run with <code>RCJ_PRODUCTION</code>, so messages are only marked sent and never leave the server.</p>
+        <p><span class="pill danger">{% translate "Test mode" %}</span> {% blocktranslate trimmed %}The server does not run with <code>RCJ_PRODUCTION</code>, so messages are only marked sent and never leave the server.{% endblocktranslate %}</p>
       {% endif %}
-      <p class="mb-0">{{ queued }} message{{ queued|pluralize }} queued.</p>
+      <p class="mb-0">{% blocktranslate trimmed count n=queued %}{{ n }} message queued.{% plural %}{{ n }} messages queued.{% endblocktranslate %}</p>
     </div>
   </div>
 </div>

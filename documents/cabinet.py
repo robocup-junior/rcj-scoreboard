@@ -14,6 +14,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
@@ -68,14 +69,17 @@ class CabinetCapabilityMixin(FolderRules, CapabilityRequiredMixin):
     def require_folder_access(self, league):
         if not self.can_use_league(league):
             raise PermissionDenied(
-                f"You do not manage cabinet folders for {league.name} in {self.tournament.name}."
+                _("You do not manage cabinet folders for %(league)s in %(tournament)s.")
+                % {"league": league.name, "tournament": self.tournament.name}
             )
 
     def require_sport_access(self, sport):
         if sport not in League.Type.values:
             raise Http404
         if not self.can_use_sport(sport):
-            raise PermissionDenied(f"You do not manage the {sport} cabinet folder.")
+            raise PermissionDenied(
+                _("You do not manage the %(sport)s cabinet folder.") % {"sport": sport}
+            )
 
 
 class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
@@ -136,7 +140,7 @@ class CabinetBrowseView(CabinetCapabilityMixin, TemplateView):
                     shown=len(teams),
                     total=everyone.count(),
                     noun="team",
-                    q_label="Team",
+                    q_label=_("Team"),
                 ),
                 # A sport's page lists that sport's folders only; Everyone stays on the tournament page.
                 "everyone_folder": self.can_use_everyone() and not sport,
@@ -174,7 +178,7 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
         else:
             self.everyone = True
             if not self.can_use_everyone():
-                raise PermissionDenied("Only hosts manage the Everyone cabinet folder.")
+                raise PermissionDenied(_("Only hosts manage the Everyone cabinet folder."))
 
     def get(self, request, *args, **kwargs):
         self._resolve_folder()
@@ -248,7 +252,7 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
         # Storage cleanup happens in CabinetFile's post_delete receiver,
         # which also covers admin deletes and FK cascades.
         cabinet_file.delete()
-        messages.success(request, "File deleted.")
+        messages.success(request, _("File deleted."))
         return self._redirect_to_folder()
 
     def _upload(self, request):
@@ -262,7 +266,7 @@ class CabinetFolderView(CabinetCapabilityMixin, TemplateView):
                 team=self.team,
                 sport=self.sport,
             )
-            messages.success(request, "File uploaded.")
+            messages.success(request, _("File uploaded."))
             return self._redirect_to_folder()
         return self.render_to_response(self.get_context_data(form=form), status=400)
 
@@ -310,7 +314,7 @@ class CabinetServeView(CabinetCapabilityMixin, View):
         elif cabinet_file.sport:
             self.require_sport_access(cabinet_file.sport)
         elif not self.can_use_everyone():
-            raise PermissionDenied("Only hosts manage the Everyone cabinet folder.")
+            raise PermissionDenied(_("Only hosts manage the Everyone cabinet folder."))
         return _file_response(cabinet_file)
 
 

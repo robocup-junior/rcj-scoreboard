@@ -14,6 +14,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
@@ -75,7 +77,7 @@ class _ReviewerRequiredMixin(RoleRequiredMixin, _LeagueDocumentMixin):
     """Users who review in this league (a ``Reviewer`` row). Organizers who do not review get
     403: they read reviews on the Open view."""
 
-    required_role = "document reviewers"
+    required_role = "document reviewers"  # a key of core.mixins, which has the sentence
 
     def review_page(self, page, **extra):
         return review_path(page, self.tournament, self.league, pk=self.config.pk, **extra)
@@ -88,7 +90,7 @@ class _ReviewerOrHostRequiredMixin(_ReviewerRequiredMixin):
     """Organizers who configure this league's documents (``Cap.DOCS_CONFIGURE``) as well as its
     reviewers: for the file download only, which the Open view shows too."""
 
-    required_role = "hosts and document reviewers"
+    required_role = "hosts and document reviewers"  # not translated: a key of core.mixins
 
     def can_configure_docs(self) -> bool:
         return Cap.DOCS_CONFIGURE in self.staff.caps(self.league)
@@ -113,8 +115,8 @@ def _assigned_block_ids(user, config, team=None):
     return set(assignments.values_list("review_block_id", flat=True))
 
 
-NOT_ASSIGNED_MESSAGE = "You are not assigned to review this team."
-CONFLICT_DECLARED_MESSAGE = "You declared a conflict with this team."
+NOT_ASSIGNED_MESSAGE = gettext_lazy("You are not assigned to review this team.")
+CONFLICT_DECLARED_MESSAGE = gettext_lazy("You declared a conflict with this team.")
 
 
 def _refuse_if_conflicted(user, config, team):
@@ -127,7 +129,8 @@ def _refuse_if_conflicted(user, config, team):
         raise PermissionDenied(CONFLICT_DECLARED_MESSAGE)
     if reasons := is_conflicted(user, config, team):
         raise PermissionDenied(
-            "You have a conflict of interest with this team: " + "; ".join(reasons)
+            _("You have a conflict of interest with this team: %(reasons)s")
+            % {"reasons": "; ".join(reasons)}
         )
 
 
@@ -165,7 +168,7 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
             self.ensure_visible(request)
             if not request.user.is_authenticated:
                 return redirect_to_login(request.get_full_path())
-            raise Http404("You are not a document reviewer in this tournament.")
+            raise Http404(_("You are not a document reviewer in this tournament."))
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -174,11 +177,11 @@ class MyReviewsView(TournamentScopedMixin, TemplateView):
         return ctx
 
 
-SUBMITTED_MESSAGE = "This review was submitted. Ask an organizer to reopen it."
-NEWER_VERSION_MESSAGE = (
+SUBMITTED_MESSAGE = gettext_lazy("This review was submitted. Ask an organizer to reopen it.")
+NEWER_VERSION_MESSAGE = gettext_lazy(
     "The team handed in a newer version. Reload the page to see what changed, then continue."
 )
-OUTDATED_PAGE_MESSAGE = "This page is out of date. Reload it, then submit again."
+OUTDATED_PAGE_MESSAGE = gettext_lazy("This page is out of date. Reload it, then submit again.")
 
 
 def submit_review(review, rows) -> list[dict]:
@@ -206,7 +209,7 @@ class _ReviewTeamMixin(_ReviewerRequiredMixin):
     def submission_of(self, team):
         submission = Submission.objects.filter(document=self.config, team=team).first()
         if submission is None or submission.submitted_version() is None:
-            raise Http404("This team has not submitted this document.")
+            raise Http404(_("This team has not submitted this document."))
         return submission
 
     def _team(self):
@@ -253,7 +256,7 @@ class ReviewFormView(_ReviewTeamMixin, View):
         for block in answer_blocks:
             block["changed"] = block["block_id"] in changed
         tournament_archived = self.tournament.is_archived
-        back_url, back_label = self.my_reviews_url(), "My reviews"
+        back_url, back_label = self.my_reviews_url(), _("My reviews")
         todo = rows_for(request.user, self.config)
         return render(
             request,
@@ -298,7 +301,7 @@ class _ReviewWriteView(_ReviewTeamMixin, View):
     def _json(self, request) -> dict:
         body = json_object_body(request)
         if body is None:
-            raise ReviewRejected("Could not read the request.")
+            raise ReviewRejected(_("Could not read the request."))
         return body
 
     @staticmethod
@@ -422,14 +425,17 @@ class ReviewReopenView(_OrganizerReviewView):
     def post(self, request, *args, **kwargs):
         review = self.review()
         if not review.submitted_at or review.conflict_declared_at or review.unassigned_at:
-            return HttpResponse("That review is not submitted.", status=409)
+            return HttpResponse(_("That review is not submitted."), status=409)
         reopen_record(review)
         team = review.submission.team
         url = review_path("team", self.tournament, self.league, pk=self.config.pk, team_pk=team.pk)
         # After the tournament lock is released: a slow mail server must not hold it, and a
         # rolled-back reopen must not tell the reviewer.
         transaction.on_commit(lambda: send_reopened(request, review, team, self.config, url))
-        messages.success(request, f"Review reopened. {review.reviewer.email} will be told.")
+        messages.success(
+            request,
+            _("Review reopened. %(email)s will be told.") % {"email": review.reviewer.email},
+        )
         return self.back()
 
 
@@ -441,13 +447,13 @@ class ReviewClearConflictView(_OrganizerReviewView):
     def post(self, request, *args, **kwargs):
         review = self.review()
         if not review.conflict_declared_at:
-            return HttpResponse("No conflict is declared there.", status=409)
+            return HttpResponse(_("No conflict is declared there."), status=409)
         clear_conflict_record(review)
         reopen_returned([review])
         messages.success(
             request,
-            f"Conflict cleared. {review.submission.team.name} is back on "
-            f"{review.reviewer.email}'s list.",
+            _("Conflict cleared. %(team)s is back on %(email)s's list.")
+            % {"team": review.submission.team.name, "email": review.reviewer.email},
         )
         return self.back()
 
@@ -522,5 +528,5 @@ class ReviewFileServeView(_ReviewerOrHostRequiredMixin, View):
         try:
             file = SubmissionFile(file=kept["name"]).file.open("rb")
         except FileNotFoundError as exc:
-            raise Http404("Document file is missing from storage.") from exc
+            raise Http404(_("Document file is missing from storage.")) from exc
         return serve_file(request, file, kept["name"], kept["original_name"])

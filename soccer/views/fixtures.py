@@ -4,7 +4,8 @@ from collections import Counter
 from dataclasses import dataclass
 
 from django.shortcuts import redirect
-from django.template.defaultfilters import pluralize
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
 from core.models import StageRound
 from core.web.actions import (
@@ -80,18 +81,20 @@ class FixturePlan(ActionPlan):
         rounds = proposal.round_count if proposal else self.predicted_round_count
         text = str(matches)
         if rounds:
-            text += f" · {rounds} round{pluralize(rounds)}"
+            text += " · " + ngettext("%(count)s round", "%(count)s rounds", rounds) % {
+                "count": rounds
+            }
         rows = [
-            ("Stage type", self.stage_type_display),
-            ("Active entries", self.active_entry_count),
-            ("Matches to create", text),
+            (_("Stage type"), self.stage_type_display),
+            (_("Active entries"), self.active_entry_count),
+            (_("Matches to create"), text),
         ]
         if proposal and (proposal.fills_count or proposal.dropped):
             # Rows planned ahead: filled by label (they keep their time, table and referees).
-            rows[2] = ("Matches", text)
-            rows.append(("Planned rows filled", proposal.fills_count))
+            rows[2] = (_("Matches"), text)
+            rows.append((_("Planned rows filled"), proposal.fills_count))
             if proposal.dropped:
-                rows.append(("Planned rows deleted", ", ".join(proposal.dropped_notes)))
+                rows.append((_("Planned rows deleted"), ", ".join(proposal.dropped_notes)))
         return rows
 
     @property
@@ -106,19 +109,24 @@ def _plan_round_robin(stage, config, group_sizes, checks):
     legs = config.rr_legs if config else None
     if legs is None:
         checks.fail(
-            "Round-robin format",
-            "Set how many times each pair should play — edit the stage to "
-            "enter its number of legs (1 single, 2 double, 3 triple).",
+            _("Round-robin format"),
+            _(
+                "Set how many times each pair should play — edit the stage to "
+                "enter its number of legs (1 single, 2 double, 3 triple)."
+            ),
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
     else:
         checks.ok(
-            "Round-robin format",
-            "Single round-robin (each pair plays once)."
+            _("Round-robin format"),
+            _("Single round-robin (each pair plays once).")
             if legs == 1
-            else "Double round-robin (each pair plays twice — home and away)."
+            else _("Double round-robin (each pair plays twice — home and away).")
             if legs == 2
-            else f"{legs} legs (each pair plays {legs} times, home and away swap every leg).",
+            else _(
+                "%(count)s legs (each pair plays %(count)s times, home and away swap every leg)."
+            )
+            % {"count": legs},
         )
 
     # Enumerate declared groups (any status): the generator rejects a group whose
@@ -126,23 +134,27 @@ def _plan_round_robin(stage, config, group_sizes, checks):
     declared = list(stage.entries.values_list("group", flat=True).distinct().order_by("group"))
     if not declared:
         checks.fail(
-            "At least one active entry", "Add teams to this stage first.", **manage_teams_fix(stage)
+            _("At least one active entry"),
+            _("Add teams to this stage first."),
+            **manage_teams_fix(stage),
         )
     for group in sorted(declared, key=group_sort_key):
         size = group_sizes.get(group, 0)
-        label = f"Group {group}" if group is not None else "Ungrouped"
+        label = _("Group %(number)s") % {"number": group} if group is not None else _("Ungrouped")
         if size == 0:
             checks.fail(
-                label, "No active teams in this group (all withdrawn).", **manage_teams_fix(stage)
+                label,
+                _("No active teams in this group (all withdrawn)."),
+                **manage_teams_fix(stage),
             )
         elif size == 1:
-            checks.warn(label, "Only 1 entry; 0 matches will be generated for this group.")
+            checks.warn(label, _("Only 1 entry; 0 matches will be generated for this group."))
         else:
-            checks.ok(label, f"{size} entries")
+            checks.ok(label, _("%(count)s entries") % {"count": size})
     if group_sizes and all(size < 2 for size in group_sizes.values()):
         checks.fail(
-            "At least 2 active teams in a group",
-            "Round-robin needs 2+ active teams in a group; 0 matches would be generated.",
+            _("At least 2 active teams in a group"),
+            _("Round-robin needs 2+ active teams in a group; 0 matches would be generated."),
         )
 
     if legs is None:
@@ -163,22 +175,22 @@ def _plan_swiss(stage, config, group_sizes, checks):
     rounds = config.swiss_rounds if config else None
     checks.check(
         rounds is not None,
-        "Number of Swiss rounds",
-        f"{rounds} rounds planned; this action generates round 1.",
-        "Set how many Swiss rounds the stage should run — edit the stage to choose a number.",
+        _("Number of Swiss rounds"),
+        _("%(count)s rounds planned; this action generates round 1.") % {"count": rounds},
+        _("Set how many Swiss rounds the stage should run — edit the stage to choose a number."),
         **edit_stage_fix(stage, _CONFIRM_URL_NAME),
     )
     if checks.check(
         active >= 2,
-        "At least 2 active teams",
-        f"{active} entries",
-        "Swiss needs 2+ active teams.",
+        _("At least 2 active teams"),
+        _("%(count)s entries") % {"count": active},
+        _("Swiss needs 2+ active teams."),
         **manage_teams_fix(stage),
     ):
         if active % 2:
             checks.warn(
-                "Odd team count",
-                "One auto-bye will be created and auto-completed for this round.",
+                _("Odd team count"),
+                _("One auto-bye will be created and auto-completed for this round."),
             )
         return (active + 1) // 2, 1 if rounds else None
     return 0, None
@@ -192,9 +204,16 @@ _SIZES_BY_FORMAT = {
     KNOCKOUT_SINGLE_ROUND: SINGLE_ROUND_SIZES,
 }
 
+_FORMAT_WORDS = {
+    KNOCKOUT_BRACKET: gettext_lazy("bracket"),
+    KNOCKOUT_PAGE_PLAYOFF: gettext_lazy("page playoff"),
+    KNOCKOUT_FINAL_THIRD: gettext_lazy("final third"),
+    KNOCKOUT_SINGLE_ROUND: gettext_lazy("single round"),
+}
+
 
 def _size_options():
-    return ", ".join(label for _, label in knockout_choices())
+    return ", ".join(label for _value, label in knockout_choices())
 
 
 def _plan_single_elim(stage, config, group_sizes, checks):
@@ -202,8 +221,9 @@ def _plan_single_elim(stage, config, group_sizes, checks):
     size = config.se_bracket_size if config else None
     if size is None:
         checks.fail(
-            "Bracket size",
-            f"Set what the knockout starts with on the stage: {_size_options()}.",
+            _("Bracket size"),
+            _("Set what the knockout starts with on the stage: %(options)s.")
+            % {"options": _size_options()},
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
@@ -211,25 +231,29 @@ def _plan_single_elim(stage, config, group_sizes, checks):
     supported = _SIZES_BY_FORMAT.get(knockout_format, ())
     if size not in supported:
         checks.fail(
-            "Bracket size",
-            f"A {size}-team {knockout_format.replace('_', ' ')} isn't supported. "
-            f"Pick one of: {_size_options()}.",
+            _("Bracket size"),
+            _("A %(size)s-team %(format)s isn't supported. Pick one of: %(options)s.")
+            % {
+                "size": size,
+                "format": _FORMAT_WORDS[knockout_format],
+                "options": _size_options(),
+            },
             **edit_stage_fix(stage, _CONFIRM_URL_NAME),
         )
         return 0, None
-    checks.ok("Bracket size", knockout_label(knockout_format, size))
+    checks.ok(_("Bracket size"), knockout_label(knockout_format, size))
 
-    label = "Active entries within bracket"
+    label = _("Active entries within bracket")
     teams = manage_teams_fix(stage)
     if active == 0:
-        checks.fail(label, "No active teams; add teams first.", **teams)
+        checks.fail(label, _("No active teams; add teams first."), **teams)
     elif active == 1:
-        checks.fail(label, "Single-elim needs at least 2 teams.", **teams)
+        checks.fail(label, _("Single-elim needs at least 2 teams."), **teams)
     elif active > size:
         checks.fail(
             label,
-            f"{active} teams exceed {knockout_label(knockout_format, size)}; widen the bracket "
-            "or withdraw teams.",
+            _("%(count)s teams exceed %(knockout)s; widen the bracket or withdraw teams.")
+            % {"count": active, "knockout": knockout_label(knockout_format, size)},
             **teams,
         )
     elif too_few := team_count_problem(knockout_format, active, size):
@@ -253,10 +277,23 @@ _PLANNERS = {
     STAGE_TYPE_SINGLE_ELIM: _plan_single_elim,
 }
 
-_EXISTING_MATCHES_DETAIL = {
-    STAGE_TYPE_SWISS: "{n} match(es) exist; round-2+ generation uses a separate action. "
-    "Delete all matches of this stage to generate again from round 1.",
-}
+
+def _existing_matches_detail(stage_type, count) -> str:
+    if stage_type == STAGE_TYPE_SWISS:
+        text = ngettext(
+            "%(count)s match(es) exist; round-2+ generation uses a separate action. "
+            "Delete all matches of this stage to generate again from round 1.",
+            "%(count)s match(es) exist; round-2+ generation uses a separate action. "
+            "Delete all matches of this stage to generate again from round 1.",
+            count,
+        )
+    else:
+        text = ngettext(
+            "%(count)s match(es) already exist; delete all matches of this stage to generate again.",
+            "%(count)s match(es) already exist; delete all matches of this stage to generate again.",
+            count,
+        )
+    return text % {"count": count}
 
 
 def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
@@ -264,7 +301,8 @@ def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
     if stage.stage_type not in _PLANNERS:
         plan = FixturePlan(stage_type_display=stage_type_label(stage) or stage.stage_type)
         plan.preconditions.fail(
-            "Supported stage type", f"stage_type={stage.stage_type!r} is not recognised."
+            _("Supported stage type"),
+            _("stage_type=%(type)s is not recognised.") % {"type": repr(stage.stage_type)},
         )
         return plan
 
@@ -274,19 +312,15 @@ def build_plan(stage, edits=None, edit_error="") -> FixturePlan:
     roster, roster_error = roster_for_checks(stage, edits)
     group_sizes = Counter(row.group for row in roster)
     if edit_error or roster_error:
-        checks.fail("Edits", edit_error or roster_error)
+        checks.fail(_("Edits"), edit_error or roster_error)
     matches, rounds = planner(stage, getattr(stage, "soccer_config", None), group_sizes, checks)
     # A knockout planned ahead is filled in by Generate, so its rows are not "existing".
     existing = sum(not is_planned_row(m) for m in Match.objects.filter(stage=stage))
-    detail = _EXISTING_MATCHES_DETAIL.get(
-        stage.stage_type,
-        "{n} match(es) already exist; delete all matches of this stage to generate again.",
-    )
     checks.check(
         existing == 0,
-        "No existing matches",
-        fail_detail=detail.format(n=existing),
-        **fix_link(stage, "tournament:stage_unfreeze", "Delete all matches of this stage"),
+        _("No existing matches"),
+        fail_detail=_existing_matches_detail(stage.stage_type, existing),
+        **fix_link(stage, "tournament:stage_unfreeze", _("Delete all matches of this stage")),
     )
     preview = build_preview(stage, edits, checks) if checks.passes else None
     return FixturePlan(
@@ -313,9 +347,9 @@ def generated_match_count(result) -> int:
 
 class StageGenerateFixturesView(StageActionView):
     template_name = "stage/generate_fixtures_confirm.html"
-    title = "Generate fixtures"
-    error_title = "Generation failed."
-    submit_label = "Generate"
+    title = gettext_lazy("Generate fixtures")
+    error_title = gettext_lazy("Generation failed.")
+    submit_label = gettext_lazy("Generate")
     post_url_name = _CONFIRM_URL_NAME
 
     def request_edits(self):
@@ -340,7 +374,7 @@ class StageGenerateFixturesView(StageActionView):
             )
         except FillNeedsConfirmation as exc:
             return self.render_error(
-                "Nothing was generated.", fill_confirm=fill_confirm_context(exc)
+                _("Nothing was generated."), fill_confirm=fill_confirm_context(exc)
             )
         except StaleProposal as exc:
             # Re-render with the current preview; the new fingerprint confirms that one.
@@ -354,9 +388,9 @@ class StageGenerateFixturesView(StageActionView):
         fixtures_url = f"{self.url('tournament:entry_list')}#fixtures"
         notes = result.notes() if isinstance(result, GeneratedBracket) else ""
         self.flash_autoplace_link(
-            f"Generated {match_count(generated_match_count(result))}."
+            _("Generated %(matches)s.") % {"matches": match_count(generated_match_count(result))}
             + (f" {notes}" if notes else ""),
-            "Schedule these matches.",
+            _("Schedule these matches."),
             fixtures_url=fixtures_url,
         )
         return redirect(fixtures_url)
@@ -368,25 +402,31 @@ def build_plan_ahead(stage) -> FixturePlan:
     checks = Checklist()
     checks.check(
         stage.stage_type == STAGE_TYPE_SINGLE_ELIM,
-        "Knockout stage",
-        fail_detail="Only knockout stages are planned ahead; a Swiss stage plans its later "
-        "rounds when round 1 is generated.",
+        _("Knockout stage"),
+        fail_detail=_(
+            "Only knockout stages are planned ahead; a Swiss stage plans its later "
+            "rounds when round 1 is generated."
+        ),
     )
     size = config.se_bracket_size if config else None
     knockout_format = config.knockout_format if config else KNOCKOUT_BRACKET
     supported = _SIZES_BY_FORMAT.get(knockout_format, ())
     checks.check(
         size in supported,
-        "Bracket size",
+        _("Bracket size"),
         knockout_label(knockout_format, size) if size else "",
-        f"Set what the knockout starts with on the stage: {_size_options()}.",
+        _("Set what the knockout starts with on the stage: %(options)s.")
+        % {"options": _size_options()},
         **edit_stage_fix(stage, "tournament:stage_plan_fixtures_confirm"),
     )
     existing = Match.objects.filter(stage=stage).count()
     checks.check(
         existing == 0,
-        "No existing matches",
-        fail_detail=f"{existing} match(es) already exist.",
+        _("No existing matches"),
+        fail_detail=ngettext(
+            "%(count)s match(es) already exist.", "%(count)s match(es) already exist.", existing
+        )
+        % {"count": existing},
     )
     predicted = 0
     if size in supported:
@@ -410,9 +450,9 @@ class StagePlanFixturesView(StageActionView):
     """Create the knockout bracket as pairing-pending rows, so it can be scheduled early."""
 
     template_name = "stage/generate_fixtures_confirm.html"
-    title = "Plan the bracket"
-    error_title = "Planning failed."
-    submit_label = "Plan the bracket"
+    title = gettext_lazy("Plan the bracket")
+    error_title = gettext_lazy("Planning failed.")
+    submit_label = gettext_lazy("Plan the bracket")
     post_url_name = "tournament:stage_plan_fixtures_confirm"
 
     def build_plan(self):
@@ -421,14 +461,14 @@ class StagePlanFixturesView(StageActionView):
     def post(self, request, *args, **kwargs):
         plan = self.build_plan()
         if not plan.can_run:
-            return self.render_error("Submission blocked: see the failing precondition below.")
+            return self.render_error(_("Submission blocked: see the failing precondition below."))
         try:
             rows = plan_single_elim(self.stage, actor=request.user)
         except FixtureGenerationError as exc:
             return self.render_error(first_message_of(exc))
         self.flash_autoplace_link(
-            f"Planned {match_count(len(rows))} with no teams yet.",
-            "Schedule these matches.",
+            _("Planned %(matches)s with no teams yet.") % {"matches": match_count(len(rows))},
+            _("Schedule these matches."),
             fixtures_url=f"{self.url('tournament:entry_list')}#fixtures",
         )
         return redirect(f"{self.url('tournament:entry_list')}#fixtures")

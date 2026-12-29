@@ -3,6 +3,7 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils.translation import gettext, gettext_lazy
 
 from core.models import Stage, StageEntry
 
@@ -38,35 +39,36 @@ FINAL_THIRD_SIZE = 4
 # Stored only: a Final stage with the third-place tick is saved as this format (the 2 winners
 # and the 2 losers of the stage before). It is no longer an entry of ``knockout_choices``.
 KNOCKOUT_FORMAT_CHOICES = [
-    (KNOCKOUT_BRACKET, "Bracket"),
-    (KNOCKOUT_PAGE_PLAYOFF, "Page playoff"),
-    (KNOCKOUT_FINAL_THIRD, "Final and third place"),
-    (KNOCKOUT_SINGLE_ROUND, "Single round"),
+    (KNOCKOUT_BRACKET, gettext_lazy("Bracket")),
+    (KNOCKOUT_PAGE_PLAYOFF, gettext_lazy("Page playoff")),
+    (KNOCKOUT_FINAL_THIRD, gettext_lazy("Final and third place")),
+    (KNOCKOUT_SINGLE_ROUND, gettext_lazy("Single round")),
 ]
-_ROUND_NAMES = {2: "Final", 4: "Semi-finals", 8: "Quarter-finals"}
 
 
 def bracket_size_label(n):
     """Name a bracket by its first round: ``2`` is "Final (2 teams)", ``4`` is "Bracket of 4
     (plays through to the final)"."""
     if n == 2:
-        return "Final (2 teams)"
-    return f"Bracket of {n} (plays through to the final)"
+        return gettext("Final (2 teams)")
+    return gettext("Bracket of %(size)s (plays through to the final)") % {"size": n}
 
 
 def single_round_label(n):
     """Name a single-round stage: ``4`` is "Semi-finals (4 teams, the semis only)"."""
-    name = _ROUND_NAMES.get(n, f"Round of {n}")
-    only = {4: "the semis only", 8: "the quarters only"}.get(n, "that round only")
-    return f"{name} ({n} teams, {only})"
+    if n == 4:
+        return gettext("Semi-finals (4 teams, the semis only)")
+    if n == 8:
+        return gettext("Quarter-finals (8 teams, the quarters only)")
+    return gettext("Round of %(size)s (%(size)s teams, that round only)") % {"size": n}
 
 
 def knockout_label(knockout_format, size):
     """Name what a knockout starts with: a bracket by its first round, else the format."""
     if knockout_format == KNOCKOUT_PAGE_PLAYOFF:
-        return f"Page playoff ({size} teams)"
+        return gettext("Page playoff (%(size)s teams)") % {"size": size}
     if knockout_format == KNOCKOUT_FINAL_THIRD:
-        return f"Final and third place ({size} teams)"
+        return gettext("Final and third place (%(size)s teams)") % {"size": size}
     if knockout_format == KNOCKOUT_SINGLE_ROUND:
         return single_round_label(size)
     return bracket_size_label(size)
@@ -87,7 +89,10 @@ def knockout_choices():
     return [
         ("2", bracket_size_label(2)),
         *((f"{_ROUND_PREFIX}{n}", single_round_label(n)) for n in SINGLE_ROUND_SIZES),
-        (KNOCKOUT_PAGE_PLAYOFF, "Page playoff (1st waits in the final; 2nd plays 3rd)"),
+        (
+            KNOCKOUT_PAGE_PLAYOFF,
+            gettext("Page playoff (1st waits in the final; 2nd plays 3rd)"),
+        ),
         *((str(n), bracket_size_label(n)) for n in sizes if n >= 4),
     ]
 
@@ -153,19 +158,19 @@ class SoccerStageConfig(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(1), MaxValueValidator(MAX_RR_LEGS)],
-        help_text="Round-robin only: how many times each pair plays (2 = double, 3 = triple).",
+        help_text="Round-robin only: how many times each pair plays (2 = double, 3 = triple).",  # not translated
     )
     swiss_rounds = models.PositiveIntegerField(
         null=True,
         blank=True,
         validators=[MinValueValidator(1)],
-        help_text="Swiss only: total rounds intended.",
+        help_text="Swiss only: total rounds intended.",  # not translated
     )
     auto_pair_next_round = models.BooleanField(
         default=False,
-        verbose_name="Pair the next round automatically when all results are in",
+        verbose_name="Pair the next round automatically when all results are in",  # not translated
         help_text=(
-            "Swiss only: when the last result of a round is saved, the next round is paired "
+            "Swiss only: when the last result of a round is saved, the next round is paired "  # not translated
             "at once (never beyond the planned rounds). Its matches stay internal, and a "
             "to-do reminds you to schedule and publish them."
         ),
@@ -174,18 +179,18 @@ class SoccerStageConfig(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(2)],
-        help_text="Single-elim only: bracket size, must be a power of 2.",
+        help_text="Single-elim only: bracket size, must be a power of 2.",  # not translated
     )
     third_place_match = models.BooleanField(
         default=True,
-        verbose_name="Play a third-place match",
-        help_text="Single-elim only: the losing semi-finalists play for third place.",
+        verbose_name="Play a third-place match",  # not translated
+        help_text="Single-elim only: the losing semi-finalists play for third place.",  # not translated
     )
     knockout_format = models.CharField(
         max_length=16,
         choices=KNOCKOUT_FORMAT_CHOICES,
         default=KNOCKOUT_BRACKET,
-        help_text="Single-elim only: a seeded bracket, a page playoff, or a final and third place.",
+        help_text="Single-elim only: a seeded bracket, a page playoff, or a final and third place.",  # not translated
     )
     seed_source_stage = models.ForeignKey(
         Stage,
@@ -195,25 +200,25 @@ class SoccerStageConfig(models.Model):
         blank=True,
         related_name="seeds_for",
         limit_choices_to={"league_app": SOCCER_LEAGUE_APP},
-        help_text="Stage whose standings seed this stage (nullable).",
+        help_text="Stage whose standings seed this stage (nullable).",  # not translated
     )
     # The receiving stage decides what it takes from its source's standings ("places X-Y"),
     # so several stages can draw from one source (Finals 1-4, Consolation 5-8).
     takes_from_place = models.PositiveIntegerField(
         default=1,
         validators=[MinValueValidator(1)],
-        help_text="First place of the source standings this stage takes.",
+        help_text="First place of the source standings this stage takes.",  # not translated
     )
     takes_to_place = models.PositiveIntegerField(
         null=True,
         blank=True,
         validators=[MinValueValidator(1)],
-        help_text="Last place it takes; empty takes every team from the first place on.",
+        help_text="Last place it takes; empty takes every team from the first place on.",  # not translated
     )
     takes_left_out = models.BooleanField(
         default=False,
         help_text=(
-            "Takes the teams the stage before left out: the next places of the same source, "
+            "Takes the teams the stage before left out: the next places of the same source, "  # not translated
             "after the places an earlier stage takes from it (a consolation stage)."
         ),
     )
@@ -223,7 +228,7 @@ class SoccerStageConfig(models.Model):
         blank=True,
         validators=[MaxValueValidator(5)],
         help_text=(
-            "Automatic scheduling gives each match of this stage this many referees. "
+            "Automatic scheduling gives each match of this stage this many referees. "  # not translated
             "Blank uses the tournament's schedule setting."
         ),
     )
@@ -232,7 +237,7 @@ class SoccerStageConfig(models.Model):
         blank=True,
         validators=[MaxValueValidator(5)],
         help_text=(
-            "The referee planner never gives a match of this stage more than this many "
+            "The referee planner never gives a match of this stage more than this many "  # not translated
             "(at most 5). Blank uses the tournament's setting."
         ),
     )
@@ -334,7 +339,7 @@ class SoccerStageConfig(models.Model):
         ]
 
     def __str__(self):
-        return f"Soccer config: {self.stage}"
+        return f"Soccer config: {self.stage}"  # not translated
 
     def save(self, *args, **kwargs):
         """``stage`` is immutable once saved (``.update()`` remains the operator escape hatch)."""
@@ -347,7 +352,7 @@ class SoccerStageConfig(models.Model):
             )
             if previous is not None and previous != self.stage_id:
                 raise ValueError(
-                    f"SoccerStageConfig.stage is immutable; existing pk={self.pk} "
+                    f"SoccerStageConfig.stage is immutable; existing pk={self.pk} "  # not translated
                     f"is bound to stage_id={previous}, refusing to reassign "
                     f"to stage_id={self.stage_id}."
                 )
@@ -357,7 +362,9 @@ class SoccerStageConfig(models.Model):
         n = self.se_bracket_size
         if n is None:
             if self.knockout_format != KNOCKOUT_BRACKET:
-                errors["knockout_format"] = "Only a single-elimination stage has a knockout format."
+                errors["knockout_format"] = (
+                    "Only a single-elimination stage has a knockout format."  # not translated
+                )
         elif self.knockout_format == KNOCKOUT_PAGE_PLAYOFF:
             if n not in PAGE_PLAYOFF_SIZES:
                 errors["se_bracket_size"] = "A page playoff takes 3 teams, or 4 with a third place."
@@ -367,9 +374,13 @@ class SoccerStageConfig(models.Model):
                 )
         elif self.knockout_format == KNOCKOUT_FINAL_THIRD:
             if n != FINAL_THIRD_SIZE:
-                errors["se_bracket_size"] = "Final and third place takes exactly 4 teams."
+                errors["se_bracket_size"] = (
+                    "Final and third place takes exactly 4 teams."  # not translated
+                )
             elif not self.third_place_match:
-                errors["third_place_match"] = "Final and third place always plays for third."
+                errors["third_place_match"] = (
+                    "Final and third place always plays for third."  # not translated
+                )
         elif self.knockout_format == KNOCKOUT_SINGLE_ROUND:
             if n not in SINGLE_ROUND_SIZES:
                 errors["se_bracket_size"] = "A single round takes 4, 8 or 16 teams."
@@ -390,12 +401,12 @@ class SoccerStageConfig(models.Model):
             expected = _SOCCER_TYPE_FIELD.get(stage.stage_type)
             if stage.league_app != SOCCER_LEAGUE_APP:
                 errors["__all__"] = (
-                    f"SoccerStageConfig only applies to stages with "
+                    f"SoccerStageConfig only applies to stages with "  # not translated
                     f"league_app={SOCCER_LEAGUE_APP!r}, got {stage.league_app!r}."
                 )
             elif expected is None:
                 errors["__all__"] = (
-                    f"SoccerStageConfig does not support stage_type "
+                    f"SoccerStageConfig does not support stage_type "  # not translated
                     f"{stage.stage_type!r}; expected one of {sorted(_SOCCER_TYPE_FIELD)}."
                 )
             else:
@@ -415,7 +426,9 @@ class SoccerStageConfig(models.Model):
             and self.referees_per_match is not None
             and self.referees_per_match_max < self.referees_per_match
         ):
-            errors["referees_per_match_max"] = "The maximum cannot be below the minimum."
+            errors["referees_per_match_max"] = (
+                "The maximum cannot be below the minimum."  # not translated
+            )
 
         if self.swiss_rounds is not None and stage is not None:
             n = stage.entries.filter(status=StageEntry.Status.ACTIVE).count()

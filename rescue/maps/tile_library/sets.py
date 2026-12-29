@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-NOT_AVAILABLE = "not available with the current rule set"
+from django.utils.translation import gettext as _
+
 MAX_COUNT = 99  # a tile holds a handful of gaps or bumps; the cap keeps a typo from a huge number
 
 
@@ -24,7 +25,7 @@ def canonical_links(links) -> list[dict]:
     """``links`` as ``[{"input", "count"}]`` in the given order, or :class:`LinksError`. A count of 0
     is no link and is left out; an input twice is refused."""
     if not isinstance(links, list):
-        raise LinksError("Links are a list of rule set inputs with a whole number each.")
+        raise LinksError(_("Links are a list of rule set inputs with a whole number each."))
     out: dict[str, int] = {}
     for link in links:
         if (
@@ -32,12 +33,15 @@ def canonical_links(links) -> list[dict]:
             or not isinstance(link.get("input"), str)
             or not link["input"]
         ):
-            raise LinksError("A link needs the id of a rule set input.")
+            raise LinksError(_("A link needs the id of a rule set input."))
         name, count = link["input"], link.get("count", 1)
         if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= MAX_COUNT:
-            raise LinksError(f"{name}: use a whole number, 0 to {MAX_COUNT}.")
+            raise LinksError(
+                _("%(name)s: use a whole number, 0 to %(limit)s.")
+                % {"name": name, "limit": MAX_COUNT}
+            )
         if name in out:
-            raise LinksError(f"{name} is linked twice.")
+            raise LinksError(_("%(name)s is linked twice.") % {"name": name})
         out[name] = count
     return [{"input": k, "count": v} for k, v in out.items() if v]
 
@@ -50,7 +54,7 @@ class Cleared:
 
     @property
     def note(self) -> str:
-        return f"{self.name}: {NOT_AVAILABLE}"
+        return _("%(name)s: not available with the current rule set") % {"name": self.name}
 
 
 @dataclass(frozen=True)

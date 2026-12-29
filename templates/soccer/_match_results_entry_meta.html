@@ -1,20 +1,20 @@
-{% load tz team_tags %}
+{% load i18n tz team_tags %}
 <div class="mre-meta">
   <span class="lg-code">{{ m.code }}</span>
   <span class="mre-league-abbrev">{{ m.stage.league.abbrev }}</span>
   <span class="mre-meta-sep">·</span>
-  <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i T" }}{% endtimezone %}{% else %}TBA{% endif %}</span>
+  <span class="mre-when">{% if m.scheduled_start %}{% timezone display_tz %}{{ m.scheduled_start|date:"H:i T" }}{% endtimezone %}{% else %}{% translate "TBA" %}{% endif %}</span>
   <span class="mre-meta-sep">·</span>
   <span class="mre-where">{{ m.field.name|default:"—" }}</span>
   {% if m.row_state == "enterable" %}
-    <span class="mre-todo">To score</span>
+    <span class="mre-todo">{% translate "To score" %}</span>
     <button type="submit" form="{{ refapp_prefix|default:'refapp-' }}{{ m.code }}" class="mre-refapp-link">
-      Referee app <span aria-hidden="true">↗</span>
+      {% translate "Referee app" %} <span aria-hidden="true">↗</span>
     </button>
   {% elif m.row_state == "scored" or m.row_state == "readonly" %}
-    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">Edit</a>
+    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{% translate "Edit" context "button" %}</a>
   {% else %}
-    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">Open →</a>
+    <a class="mre-open-link" href="{% url 'soccer:match_edit' slug=tournament.slug number=m.number %}">{% translate "Open" context "button" %} →</a>
   {% endif %}
   {% team_reach m.home_team %}{% team_reach m.away_team %}
 </div>

@@ -1,30 +1,30 @@
-{% load ui %}
+{% load i18n ui %}
 {% if rows %}
 <div class="table-wrap">
   <table class="table table-sm table-borderless align-middle"{% if sortable %} data-sortable{% endif %} id="tile-designs" aria-label="{{ aria_label }}">
-    <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="Tick every tile shown"></th><th>Picture</th><th>Name</th><th>Kind</th><th>Role</th><th>Links</th><th>Labels</th><th></th></tr></thead>
+    <thead><tr><th scope="col"><input type="checkbox" data-select-rows="tiles" aria-label="{% translate "Tick every tile shown" %}"></th><th>{% translate "Picture" %}</th><th>{% translate "Name" %}</th><th>{% translate "Kind" %}</th><th>{% translate "Role" context "element type" %}</th><th>{% translate "Links" context "to the rules" %}</th><th>{% translate "Labels" %}</th><th></th></tr></thead>
     <tbody>
       {% for row in rows %}
       {% with d=row.design %}
       <tr data-design="{{ d.pk }}">
-        <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="Tick {{ d.name }}"></td>
+        <td><input type="checkbox" name="tiles" value="{{ d.pk }}" form="tiles-bulk" aria-label="{% blocktranslate with name=d.name %}Tick {{ name }}{% endblocktranslate %}"></td>
         <td style="width:5rem"><span class="d-inline-block" style="width:64px;height:64px">{{ row.svg }}</span></td>
-        <td>{% if stage_mode %}{{ d.name }}<span class="d-block muted">{% if not d.source %}{% if d.stage_id %}drawn on this stage{% endif %}{% elif d.edited %}from the site library, changed here{% else %}from the site library{% endif %}</span>{% if row.newer %}<span class="pill warn">newer in the site library</span>{% endif %}{% else %}{{ d.name }}{% if d.builtin %} <span class="muted">(ships with the app)</span>{% endif %}{% endif %}</td>
+        <td>{% if stage_mode %}{{ d.name }}<span class="d-block muted">{% if not d.source %}{% if d.stage_id %}{% translate "drawn on this stage" %}{% endif %}{% elif d.edited %}{% translate "from the site library, changed here" %}{% else %}{% translate "from the site library" %}{% endif %}</span>{% if row.newer %}<span class="pill warn">{% translate "newer in the site library" %}</span>{% endif %}{% else %}{{ d.name }}{% if d.builtin %} <span class="muted">{% translate "(ships with the app)" %}</span>{% endif %}{% endif %}</td>
         <td>{{ d.get_kind_display }}</td>
         <td>{{ d.get_role_display }}</td>
-        <td>{% for name, count in row.links %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">none</span>{% endfor %}
-          {% if stage_mode and row.lost %}<span class="pill warn">relink: was {% for name, count in row.lost %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</td>
-        <td>{% for label in d.labels %}<span class="pill mute">{{ label }}</span> {% empty %}<span class="muted">none</span>{% endfor %}</td>
+        <td>{% for name, count in row.links %}{{ name }}{% if count != 1 %} × {{ count }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">{% translate "none" %}</span>{% endfor %}
+          {% if stage_mode and row.lost %}<span class="pill warn">{% blocktranslate with links=row.lost_text %}relink: was {{ links }}{% endblocktranslate %}</span>{% endif %}</td>
+        <td>{% for label in d.labels %}<span class="pill mute">{{ label }}</span> {% empty %}<span class="muted">{% translate "none" %}</span>{% endfor %}</td>
         <td class="d-flex flex-wrap gap-2 align-items-center">
           {% if stage_mode %}
-            <a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">Edit</a>
-            <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="copy" aria-label="Copy {{ d.name }}">Copy</button></form>
-            {% if row.can_update %}<form method="post" class="d-inline" data-confirm="Replace {{ d.name }} with the site library's tile?{% if d.edited %} Your edits to it are lost.{% endif %}" data-confirm-label="Update the tile">{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="update" aria-label="Update {{ d.name }} from the site library">Update from library</button></form>{% endif %}
-            <form method="post" class="d-inline" data-confirm="Delete {{ d.name }}?" data-confirm-label="Delete the tile" data-confirm-danger>{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger" name="action" value="delete" aria-label="Delete {{ d.name }}">Delete</button></form>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ row.edit_url }}">{% translate "Edit" context "button" %}</a>
+            <form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="copy" aria-label="{% blocktranslate with name=d.name %}Copy {{ name }}{% endblocktranslate %}">{% translate "Copy" %}</button></form>
+            {% if row.can_update %}<form method="post" class="d-inline" data-confirm="{% if d.edited %}{% blocktranslate with name=d.name %}Replace {{ name }} with the site library's tile? Your edits to it are lost.{% endblocktranslate %}{% else %}{% blocktranslate with name=d.name %}Replace {{ name }} with the site library's tile?{% endblocktranslate %}{% endif %}" data-confirm-label="{% translate "Update the tile" %}">{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-secondary" name="action" value="update" aria-label="{% blocktranslate with name=d.name %}Update {{ name }} from the site library{% endblocktranslate %}">{% translate "Update from library" %}</button></form>{% endif %}
+            <form method="post" class="d-inline" data-confirm="{% blocktranslate with name=d.name %}Delete {{ name }}?{% endblocktranslate %}" data-confirm-label="{% translate "Delete the tile" %}" data-confirm-danger>{% csrf_token %}<input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger" name="action" value="delete" aria-label="{% blocktranslate with name=d.name %}Delete {{ name }}{% endblocktranslate %}">{% translate "Delete" context "button" %}</button></form>
           {% else %}
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_tiles:library_edit' pk=d.pk %}">Edit</a>{% include "_library_copy_form.html" with route="rescue_tiles:library_copy" pk=d.pk %}
-            {% if d.builtin %}<span title="{{ d.name }} ships with the app and cannot be deleted"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="Delete {{ d.name }} (ships with the app)">Delete</button></span>
-            {% else %}<form method="post" class="d-inline" data-confirm="Delete {{ d.name }}?" data-confirm-label="Delete the tile" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete {{ d.name }}">Delete</button></form>{% endif %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue_tiles:library_edit' pk=d.pk %}">{% translate "Edit" context "button" %}</a>{% include "_library_copy_form.html" with route="rescue_tiles:library_copy" pk=d.pk %}
+            {% if d.builtin %}<span title="{% blocktranslate with name=d.name %}{{ name }} ships with the app and cannot be deleted{% endblocktranslate %}"><button type="button" class="btn btn-sm btn-outline-danger" disabled aria-label="{% blocktranslate with name=d.name %}Delete {{ name }} (ships with the app){% endblocktranslate %}">{% translate "Delete" context "button" %}</button></span>
+            {% else %}<form method="post" class="d-inline" data-confirm="{% blocktranslate with name=d.name %}Delete {{ name }}?{% endblocktranslate %}" data-confirm-label="{% translate "Delete the tile" %}" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="tiles" value="{{ d.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger" aria-label="{% blocktranslate with name=d.name %}Delete {{ name }}{% endblocktranslate %}">{% translate "Delete" context "button" %}</button></form>{% endif %}
           {% endif %}
         </td>
       </tr>
@@ -33,6 +33,6 @@
     </tbody>
   </table>
 </div>
-<p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="tiles">Tick tiles to label or delete them.</p>
+<p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="tiles">{% translate "Tick tiles to label or delete them." %}</p>
 {% include "rescue/_tile_bulk_bar.html" with form_id="tiles-bulk" delete_note=delete_note %}
 {% else %}{% card_empty empty_text %}{% endif %}

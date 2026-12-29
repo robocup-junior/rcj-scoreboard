@@ -1,5 +1,5 @@
 {% extends "screens/_form_page.html" %}
-{% load static ui %}
+{% load i18n static ui %}
 {% comment %}
   The TV form (core.forms.screens.ScreenForm), two cards: the TV (name, size, orientation) and what
   it shows. "Shows" is one choice, its own displays or the same as a TV group; each choice's pick
@@ -9,14 +9,14 @@
 {% endcomment %}
 
 {% block form_cards %}
-  {% card title="TV" id="tv-card" heading=2 %}
+  {% card title=_("TV") id="tv-card" heading=2 %}
     {% include "tournament/_form_field.html" with field=form.name %}
     <div class="field-row">
       {% include "tournament/_form_field.html" with field=form.size %}
       {% include "tournament/_form_field.html" with field=form.orientation %}
     </div>
   {% endcard %}
-  {% card title="What it shows" id="tv-shows" heading=2 %}
+  {% card title=_("What it shows") id="tv-shows" heading=2 %}
     {% if form.shows.is_hidden %}
       {{ form.shows }}
       {% include "tournament/_form_field.html" with field=form.configs %}

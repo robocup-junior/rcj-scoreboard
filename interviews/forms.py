@@ -2,6 +2,8 @@
 the manual assignment of interviewers."""
 
 from django import forms
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.models import League, Team, User
@@ -10,27 +12,32 @@ from inspection.nav import HUB_SPORTS
 from interviews.models import SETTING_FIELDS, Interview, InterviewTemplate
 
 LABELS = {
-    "name": "Name",
-    "description": "Description",
-    "interviewers_per_team": "Interviewers per team",
-    "duration_minutes": "Length (minutes)",
-    "teams_per_interview": "Teams per interview",
-    "mix_leagues": "Mix leagues",
-    "buffer_before_minutes": "Buffer before a match or run (minutes)",
-    "buffer_after_minutes": "Buffer after the interview (minutes)",
-    "counts_toward_ranking": "Counts toward the ranking",
+    "name": _("Name"),
+    "description": _("Description"),
+    "interviewers_per_team": _("Interviewers per team"),
+    "duration_minutes": _("Length (minutes)"),
+    "teams_per_interview": _("Teams per interview"),
+    "mix_leagues": _("Mix leagues"),
+    "buffer_before_minutes": _("Buffer before a match or run (minutes)"),
+    "buffer_after_minutes": _("Buffer after the interview (minutes)"),
+    "counts_toward_ranking": _("Counts toward the ranking"),
 }
 HELP = {
-    "description": "What interviewers read above the rubric.",
-    "interviewers_per_team": "How many interviewers score each team (1 to 10). Assign fills "
-    "each team up to this number.",
-    "teams_per_interview": "1 to 4. With 2 or more, the teams talk to each other; each team "
-    "is still scored on its own.",
-    "mix_leagues": "One interview may hold teams of several leagues of the same sport.",
-    "buffer_before_minutes": "Free time the team keeps before a match or run. The Schedule tab "
-    "keeps it clear.",
-    "buffer_after_minutes": "Free time after the interview before the team's next match or "
-    "run. The Schedule tab keeps it clear.",
+    "description": _("What interviewers read above the rubric."),
+    "interviewers_per_team": _(
+        "How many interviewers score each team (1 to 10). Assign fills each team up to this number."
+    ),
+    "teams_per_interview": _(
+        "1 to 4. With 2 or more, the teams talk to each other; each team is still scored on its own."
+    ),
+    "mix_leagues": _("One interview may hold teams of several leagues of the same sport."),
+    "buffer_before_minutes": _(
+        "Free time the team keeps before a match or run. The Schedule tab keeps it clear."
+    ),
+    "buffer_after_minutes": _(
+        "Free time after the interview before the team's next match or run. "
+        "The Schedule tab keeps it clear."
+    ),
 }
 
 
@@ -45,7 +52,7 @@ class _SettingsForm(ModelForm):
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
         if not name:
-            raise forms.ValidationError("Give it a name.")
+            raise forms.ValidationError(_("Give it a name."))
         return name
 
 
@@ -73,7 +80,10 @@ class InterviewForm(_SettingsForm):
         name = super().clean_name()
         league = self.instance.league
         if name_taken(league, name, exclude_pk=self.instance.pk):
-            raise forms.ValidationError(f"{league.abbrev} already has an interview called {name}.")
+            raise forms.ValidationError(
+                _("%(league)s already has an interview called %(name)s.")
+                % {"league": league.abbrev, "name": name}
+            )
         return name
 
 
@@ -86,11 +96,11 @@ class TemplateForm(_SettingsForm):
         labels = LABELS
         help_texts = {
             **HELP,
-            "audience": "Offered when adding an interview to a league of this sport.",
+            "audience": _("Offered when adding an interview to a league of this sport."),
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 4}),
-            "audience": PickList(single=True, label="For"),
+            "audience": PickList(single=True, label=_("For")),
         }
 
     def __init__(self, *args, audiences, **kwargs):
@@ -114,25 +124,25 @@ class AssignForm(forms.Form):
         queryset=User.objects.none(),
         widget=PickList(
             rows=6,
-            noun="interviewers selected",
-            popover="Interviewers",
-            empty="none",
+            noun=pgettext_lazy("after a number", "interviewers selected"),
+            popover=_("Interviewers"),
+            empty=pgettext_lazy("nothing picked in a list", "none"),
             submit=False,
-            group_by=lambda _user: "Select all interviewers",
+            group_by=lambda user: gettext("Select all interviewers"),
         ),
-        label="Interviewers",
+        label=_("Interviewers"),
     )
     team = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
         widget=PickList(
             rows=6,
-            noun="teams selected",
-            popover="Teams",
-            empty="none",
+            noun=pgettext_lazy("after a number", "teams selected"),
+            popover=_("Teams"),
+            empty=pgettext_lazy("nothing picked in a list", "none"),
             submit=False,
-            group_by=lambda _team: "Select all teams",
+            group_by=lambda team: gettext("Select all teams"),
         ),
-        label="Teams",
+        label=_("Teams"),
     )
 
     def __init__(self, *args, league: League, interviewers, **kwargs):

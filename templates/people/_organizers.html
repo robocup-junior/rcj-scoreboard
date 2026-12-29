@@ -2,30 +2,30 @@
   Everyone's first panel: who may change everything here. Organizers (hosts) are added and
   removed by an organizer; region admins and site admins inherit it.
   Context: memberships, inherited_admins, may_manage_organizers.
-{% endcomment %}{% load role_marks %}
+{% endcomment %}{% load i18n role_marks %}
 <div class="panel mb-3" aria-labelledby="organizers-title" data-organizers>
   <div class="panel-head">
-    <div class="panel-title" id="organizers-title">Organizers</div>
+    <div class="panel-title" id="organizers-title">{% translate "Organizers" %}</div>
   </div>
   <div class="table-wrap">
     <table class="table table-sm align-middle stack mb-0">
       <thead>
-        <tr><th scope="col">Person</th><th scope="col">Permissions</th><th scope="col">Source</th><th scope="col" class="text-end">Actions</th></tr>
+        <tr><th scope="col">{% translate "Person" %}</th><th scope="col">{% translate "Permissions" %}</th><th scope="col">{% translate "Source" context "where a permission comes from" %}</th><th scope="col" class="text-end">{% translate "Actions" %}</th></tr>
       </thead>
       <tbody>
         {% for m in memberships %}
           <tr>
             <td class="stack-title">{{ m.user.get_full_name|default:m.user.email }}{% role_mark m.user %}{% if m.user.get_full_name %} <span class="text-muted">{{ m.user.email }}</span>{% endif %}</td>
-            <td data-label="Permissions">Organizer: everything</td>
-            <td data-label="Source">Direct</td>
+            <td data-label="{% translate "Permissions" %}">{% translate "Organizer: everything" %}</td>
+            <td data-label="{% translate "Source" context "where a permission comes from" %}">{% translate "Direct" %}</td>
             <td class="text-end stack-actions" data-label="">
               {% if may_manage_organizers and m.user_id != request.user.pk %}
                 <form method="post" action="{% url 'tournament:people' slug=tournament.slug %}" class="d-inline"
-                      data-confirm-label="Remove" data-confirm="Remove {{ m.user.email }} as an organizer?">
+                      data-confirm-label="{% translate "Remove" context "button" %}" data-confirm="{% blocktranslate trimmed with email=m.user.email %}Remove {{ email }} as an organizer?{% endblocktranslate %}">
                   {% csrf_token %}
                   <input type="hidden" name="action" value="remove_organizer">
                   <input type="hidden" name="pk" value="{{ m.pk }}">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
+                  <button class="btn btn-sm btn-outline-danger" type="submit">{% translate "Remove" context "button" %}</button>
                 </form>
               {% endif %}
             </td>
@@ -34,13 +34,13 @@
         {% for ra in inherited_admins %}
           <tr>
             <td class="stack-title">{{ ra.user.email }}</td>
-            <td data-label="Permissions">Everything</td>
-            <td data-label="Source"><span class="pill mute">Inherited: region admin</span></td>
+            <td data-label="{% translate "Permissions" %}">{% translate "Everything" %}</td>
+            <td data-label="{% translate "Source" context "where a permission comes from" %}"><span class="pill mute">{% translate "Inherited: region admin" %}</span></td>
             <td></td>
           </tr>
         {% endfor %}
         <tr>
-          <td class="stack-title text-muted" colspan="4">Site admins can open every tournament (inherited).</td>
+          <td class="stack-title text-muted" colspan="4">{% translate "Site admins can open every tournament (inherited)." %}</td>
         </tr>
       </tbody>
     </table>
@@ -51,14 +51,14 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="add_organizer">
         <div>
-          <label class="form-label small mb-1" for="organizer-email">Add organizer by e-mail</label>
+          <label class="form-label small mb-1" for="organizer-email">{% translate "Add organizer by e-mail" %}</label>
           <input class="form-control form-control-sm" type="email" id="organizer-email" name="email"
-                 placeholder="name@example.org" autocomplete="off" list="known-accounts" required>
+                 placeholder="{% translate "name@example.org" %}" autocomplete="off" list="known-accounts" required>
           {% include "people/_known_accounts.html" %}
         </div>
-        <button class="btn btn-sm btn-primary" type="submit">Add organizer</button>
+        <button class="btn btn-sm btn-primary" type="submit">{% translate "Add organizer" %}</button>
       </form>
-      <p class="form-text mb-0">An organizer may change everything in this tournament. They get an email saying so.</p>
+      <p class="form-text mb-0">{% translate "An organizer may change everything in this tournament. They get an email saying so." %}</p>
     </div>
   {% endif %}
 </div>

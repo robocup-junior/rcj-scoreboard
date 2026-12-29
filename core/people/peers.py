@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from core.people.applications import peer_roles
 from core.people.default_roles import assignable_keys
+from core.people.names import shown_role_name
 from core.people.role_tokens import role_names
 from core.people.service import held_permissions
 from core.roles import ROLES, Cap, Sport
@@ -43,7 +44,7 @@ def viewer_columns(user, tournament) -> list[PeerColumn]:
     each by the name it has in the tournament (``core.people.role_tokens.role_names``)."""
     allowed = assignable_keys(user, tournament)
     names = role_names(tournament)
-    return [PeerColumn(key, names[key]) for key in ROLES if key in allowed]
+    return [PeerColumn(key, shown_role_name(names[key])) for key in ROLES if key in allowed]
 
 
 def can_take_back(actor, person, grant) -> bool:

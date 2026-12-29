@@ -33,8 +33,8 @@ class Document(models.Model):
         OFF = "off", _("Off")
 
     class LatePolicy(models.TextChoices):
-        CLOSED = "closed", "Closed at the deadline"
-        ACCEPT_LATE = "accept_late", "Accept late, marked late"
+        CLOSED = "closed", _("Closed at the deadline")
+        ACCEPT_LATE = "accept_late", _("Accept late, marked late")
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="documents"
@@ -109,7 +109,9 @@ class Document(models.Model):
             and self.league.tournament_id != self.tournament_id
         ):
             raise ValidationError(
-                {"league": "League must belong to the same tournament as the config."}
+                {
+                    "league": "League must belong to the same tournament as the config."  # not translated
+                }
             )
         errors = validate_blocks_shape(self.blocks)
         if errors:
@@ -167,8 +169,8 @@ class DocumentType(models.Model):
         max_length=16,
         blank=True,
         default="",
-        choices=[("", "Everyone"), *League.Type.choices],
-        verbose_name="For",
+        choices=[("", _("Everyone")), *League.Type.choices],
+        verbose_name=_("For"),
     )
     #: The review builder's payload (``sync_review_blocks``); empty for no rubric.
     rubric = models.JSONField(default=list, blank=True)
@@ -219,7 +221,7 @@ class DocumentSettings(models.Model):
     conflicts_off = models.JSONField(default=list, blank=True)
 
     def __str__(self):
-        return f"Document settings of {self.tournament}"
+        return f"Document settings of {self.tournament}"  # not translated
 
 
 class RankingSettings(models.Model):
@@ -238,4 +240,4 @@ class RankingSettings(models.Model):
     )
 
     def __str__(self):
-        return f"Ranking settings of {self.league}"
+        return f"Ranking settings of {self.league}"  # not translated

@@ -8,6 +8,8 @@ tournament row is locked first and its archive re-checked (#213).
 """
 
 from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core.archive import lock_tournament
 from core.concurrency import token_for
@@ -79,10 +81,23 @@ CLEARING_STATUSES = (RescueRun.Status.PENDING,)
 
 #: What the Runs page's bulk "Set status" offers (Running and Signed come from the judge screen).
 BULK_STATUS_CHOICES = [
-    (RescueRun.Status.PENDING, "Not started"),
-    (RescueRun.Status.NO_SHOW, "No show"),
-    (RescueRun.Status.SCORED, "Scored (reopens a signed run)"),
+    (RescueRun.Status.PENDING, pgettext_lazy("run", "Not started")),
+    (RescueRun.Status.NO_SHOW, pgettext_lazy("run", "No show")),
+    (RescueRun.Status.SCORED, _("Scored (reopens a signed run)")),
 ]
+
+#: Why a run is left as it is: it has the status already, or no result for it.
+_ALREADY = {
+    RescueRun.Status.PENDING: _("already not started"),
+    RescueRun.Status.RUNNING: _("already running"),
+    RescueRun.Status.SCORED: _("already scored"),
+    RescueRun.Status.SIGNED: _("already signed"),
+    RescueRun.Status.NO_SHOW: _("already no show"),
+}
+_NO_RESULT = {
+    RescueRun.Status.SCORED: _("no result to mark as scored"),
+    RescueRun.Status.SIGNED: _("no result to mark as signed"),
+}
 
 
 def plan_status(run, to) -> tuple[str | None, bool]:
@@ -105,18 +120,18 @@ def plan_status(run, to) -> tuple[str | None, bool]:
     S = RescueRun.Status
     frm = run.status
     if frm == to:
-        return f"already {S(to).label.lower()}", False
+        return str(_ALREADY[to]), False
     if frm == S.SIGNED and to != S.SCORED:
-        return "signed off (locked); reopen it as Scored first", False
+        return str(_("signed off (locked); reopen it as Scored first")), False
     result = has_result(run)
     if to == S.NO_SHOW:
         if frm not in RescueRun.UNPLAYED_STATUSES:
-            return "only runs not yet started become a no show", False
+            return str(_("only runs not yet started become a no show")), False
     elif to in (S.SCORED, S.SIGNED):
         if not result:
-            return f"no result to mark as {S(to).label.lower()}", False
+            return str(_NO_RESULT[to]), False
         if to == S.SIGNED and frm not in (S.RUNNING, S.SCORED):
-            return "only a Running or Scored run is signed", False
+            return str(_("only a Running or Scored run is signed")), False
     return None, to in CLEARING_STATUSES and result
 
 
@@ -125,9 +140,9 @@ def plan_bulk_status(run, to) -> tuple[str | None, bool]:
     and Scored, and Scored only to reopen a Signed run."""
     S = RescueRun.Status
     if to not in dict(BULK_STATUS_CHOICES):
-        return "that status is set on the judge screen", False
+        return str(_("that status is set on the judge screen")), False
     if to == S.SCORED and run.status != S.SIGNED:
-        return "only a signed run is reopened as Scored", False
+        return str(_("only a signed run is reopened as Scored")), False
     return plan_status(run, to)
 
 

@@ -4,6 +4,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from django.utils.translation import gettext as _
+
 # Per-row Plan lists counted by Plan.summary() (and shown as preview table rows).
 SUMMARY_ROWS = ("leagues", "stages", "teams", "fields", "matches", "events", "referees")
 
@@ -130,10 +132,10 @@ FIELD_NOT_USABLE = "field_not_usable"
 
 
 def field_not_usable_message(sequence, league_abbrev, field_name):
-    return (
-        f"Match {sequence} ({league_abbrev}) is on field {field_name!r}, which "
-        f"{league_abbrev} may not use; it is imported without a field."
-    )
+    return _(
+        "Match %(number)s (%(league)s) is on field %(field)s, which %(league)s may not use; it is "
+        "imported without a field."
+    ) % {"number": sequence, "league": league_abbrev, "field": repr(field_name)}
 
 
 @dataclass

@@ -6,7 +6,7 @@ tournament has an editable text per purpose and every send of that purpose opens
 editor prefilled with it. The text is a plain ``MailTemplate`` with ``purpose`` set, so the
 template list and the compose picker show it like any other."""
 
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext, gettext_noop
 
 from core.mail.models import MailTemplate
 
@@ -15,12 +15,12 @@ from core.mail.models import MailTemplate
 #: was set in.
 DEFAULTS = {
     MailTemplate.Purpose.HANDIN_REMINDER: (
-        "Document reminder",
-        "Reminder: hand in your documents - ${tournament_name}",
+        "Document reminder",  # not translated
+        "Reminder: hand in your documents - ${tournament_name}",  # not translated: a mail's text
         "<p>Hi ${team_name},</p>"
         "<p>A reminder that your documents for <strong>${tournament_name}</strong> "
         "(${league_name}) are due by ${deadline}.</p>"
-        '<p><a href="${portal_url}">Hand in your documents</a></p>',
+        '<p><a href="${portal_url}">Hand in your documents</a></p>',  # not translated
     ),
 }
 
@@ -142,11 +142,11 @@ VOLUNTEER_DEFAULTS = {
 #: The reviewer reminder (not a saved text: it is the editor's starting point, written by
 #: "Remind reviewers"). ``${open_reviews}`` is that reviewer's own unfinished reviews.
 REVIEWER_REMINDER = (
-    "Reminder: your reviews - ${tournament_name}",
+    "Reminder: your reviews - ${tournament_name}",  # not translated: a mail's text
     "<p>Hi,</p>"
     "<p>You still have reviews to finish for <strong>${tournament_name}</strong>: "
     "${open_reviews}.</p>"
-    "<p>Thank you!</p>",
+    "<p>Thank you!</p>",  # not translated
 )
 
 
@@ -188,14 +188,14 @@ def render_preview(tournament, subject, html_body, plain_body="", team=None) -> 
         variables = _build_variables(team, tournament, texts=(subject, html_body, plain_body))
     else:
         variables = {
-            "team_name": "Example team",
+            "team_name": gettext("Example team"),
             "team_id": "0",
             "tournament_name": tournament.name,
-            "league_name": "Example league",
-            "deadline": "the date the organizers gave you",
+            "league_name": gettext("Example league"),
+            "deadline": gettext("the date the organizers gave you"),
         }
     variables["portal_url"] = "https://example.invalid/the-team's-portal"
-    variables["open_reviews"] = "Poster (Alpha), Poster (Beta)"
+    variables["open_reviews"] = "Poster (Alpha), Poster (Beta)"  # not translated: names
     html = render_template(sanitize_host_html(html_body), variables, html=True)
     return {
         "team": team,

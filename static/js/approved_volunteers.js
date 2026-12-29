@@ -38,14 +38,14 @@
     })
       .then(function (response) {
         return response.json().catch(function () { return {}; }).then(function (data) {
-          if (!response.ok || !data.ok) throw new Error(data.message || "Save failed. Reload the page and try again.");
+          if (!response.ok || !data.ok) throw new Error(data.message || gettext("Save failed. Reload the page and try again."));
           return data;
         });
       })
       .then(function (data) { saved.set(form, sent); toast(data.message, "success"); })
       .catch(function (error) {
         boxes(form).forEach(function (b, i) { b.checked = saved.get(form)[i]; });
-        toast(error instanceof TypeError ? "Save failed. Check the connection and try again." : error.message, "error");
+        toast(error instanceof TypeError ? gettext("Save failed. Check the connection and try again.") : error.message, "error");
       })
       .finally(function () { row.classList.remove("row-saving"); });
   }
@@ -56,10 +56,11 @@
     if (!box.checked) {
       // The role stays ticked until the person says yes (an in-page question, never a browser pop-up).
       box.checked = true;
-      window.rcjConfirm("Take " + box.dataset.roleLabel + " away from " + box.dataset.person + "?", function () {
+      var names = { role: box.dataset.roleLabel, person: box.dataset.person };
+      window.rcjConfirm(interpolate(gettext("Take %(role)s away from %(person)s?"), names, true), function () {
         box.checked = false;
         save(box.form);
-      }, "Take " + box.dataset.roleLabel + " away", { danger: true, anchor: box });
+      }, interpolate(gettext("Take %(role)s away"), names, true), { danger: true, anchor: box });
       return;
     }
     save(box.form);

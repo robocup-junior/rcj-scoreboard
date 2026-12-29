@@ -2,6 +2,7 @@
 team's vote with its other answers (the "Why?"). Only submitted versions count, never drafts."""
 
 from django.db.models import Count, OuterRef, Prefetch, Subquery
+from django.utils.translation import gettext
 from django.views.generic import TemplateView
 
 from core.models import Team
@@ -68,7 +69,11 @@ def vote_rows(question, submitted) -> list[dict]:
     order = {o["key"]: i for i, o in enumerate(question.get("options") or [])}
     rows = sorted(
         (
-            {"key": key, "label": labels.get(key, "(an option that was removed)"), "votes": n}
+            {
+                "key": key,
+                "label": labels.get(key, gettext("(an option that was removed)")),
+                "votes": n,
+            }
             for key, n in tally.items()
         ),
         key=lambda r: (-r["votes"], order.get(r["key"], len(order)), r["label"]),
@@ -226,10 +231,10 @@ class AnswersView(DocumentsTabMixin, TemplateView):
                     total=len(configs),
                     noun="document",
                     choices=(
-                        ("document", "Document", {n: n for n in document_names}),
-                        ("block", "Block", {n: n for n in block_names}),
+                        ("document", gettext("Document"), {n: n for n in document_names}),
+                        ("block", gettext("Block"), {n: n for n in block_names}),
                     ),
-                    q_label="Question",
+                    q_label=gettext("Question"),
                 ),
             }
         )

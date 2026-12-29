@@ -41,6 +41,7 @@ from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured, Vali
 from django.db.models import SET_NULL, Model
 from django.db.models.signals import m2m_changed, post_delete, pre_delete, pre_save
 from django.dispatch import receiver
+from django.utils import translation
 
 from core.activity.tags import (
     RESULT_EVENTS,
@@ -734,7 +735,10 @@ def _verified(create, *, instance_arg: int):
             instance.__dict__["get_additional_data"] = lambda: data
         reset = _VERIFIED.set(own)
         try:
-            return create(self, *args, **kwargs)
+            # The record holds the object's name (``str``), which may contain a label. It is read
+            # by others later, so it is English whoever makes the change.
+            with translation.override("en"):
+                return create(self, *args, **kwargs)
         finally:
             _VERIFIED.reset(reset)
             if shadow:

@@ -24,8 +24,14 @@
   function line(name, night, taken, beds) {
     if (beds === null || beds === undefined || taken + 1 <= beds) return [];
     var excess = taken + 1 - beds;
-    return [name + ", " + map.labels[night] + ": " + excess + " bed" + (excess === 1 ? "" : "s") +
-      " over (" + (taken + 1) + " of " + beds + ")"];
+    // The words of core.people.accommodation._over_line, which the server compares.
+    var text = ngettext(
+      "%(name)s, %(night)s: %(excess)s bed over (%(taken)s of %(beds)s)",
+      "%(name)s, %(night)s: %(excess)s beds over (%(taken)s of %(beds)s)",
+      excess
+    );
+    var values = { name: name, night: map.labels[night], excess: excess, taken: taken + 1, beds: beds };
+    return [interpolate(text, values, true)];
   }
 
   function picked() {
@@ -51,7 +57,7 @@
     });
     pick.nights.forEach(function (night) {
       if (map.held.nights.indexOf(night) < 0) {
-        lines = lines.concat(line("Total", night, map.total[night] || 0, map.totalBeds[night]));
+        lines = lines.concat(line(gettext("Total"), night, map.total[night] || 0, map.totalBeds[night]));
       }
     });
     return lines;
@@ -62,7 +68,7 @@
     override.value = lines.join("; ");
     if (lines.length) {
       save.setAttribute("data-confirm-button", map.question + " " + lines.join("; ") + ".");
-      save.setAttribute("data-confirm-label", "Confirm anyway");
+      save.setAttribute("data-confirm-label", gettext("Confirm anyway"));
     } else {
       save.removeAttribute("data-confirm-button");
       save.removeAttribute("data-confirm-label");

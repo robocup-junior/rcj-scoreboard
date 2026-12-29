@@ -19,6 +19,8 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext_lazy
 
 from core.activity.audit import audit_register
 from rescue.constants import (
@@ -44,12 +46,12 @@ RUN_STAGE_TYPES = frozenset(
 
 def _validate_map_stage(stage):
     if stage.league_app != "rescue" or stage.stage_type not in MAP_STAGE_TYPES:
-        raise ValidationError("Rescue maps are only available for Line/Maze stages.")
+        raise ValidationError(_("Rescue maps are only available for Line/Maze stages."))
 
 
 def _validate_run_stage(stage):
     if stage.league_app != "rescue" or stage.stage_type not in RUN_STAGE_TYPES:
-        raise ValidationError("Rescue runs are only available for Line/Maze/Simulation stages.")
+        raise ValidationError(_("Rescue runs are only available for Line/Maze/Simulation stages."))
 
 
 class RescueLeagueConfig(models.Model):
@@ -64,11 +66,11 @@ class RescueLeagueConfig(models.Model):
     runs on the old discipline."""
 
     class Subleague(models.TextChoices):
-        LINE = "line", "Rescue Line"
-        LINE_ENTRY = "line_entry", "Rescue Line Entry"
-        MAZE = "maze", "Rescue Maze"
-        MAZE_ENTRY = "maze_entry", "Rescue Maze Entry"
-        SIMULATION = "simulation", "Rescue Simulation"
+        LINE = "line", "Rescue Line"  # not translated
+        LINE_ENTRY = "line_entry", "Rescue Line Entry"  # not translated
+        MAZE = "maze", "Rescue Maze"  # not translated
+        MAZE_ENTRY = "maze_entry", "Rescue Maze Entry"  # not translated
+        SIMULATION = "simulation", "Rescue Simulation"  # not translated
 
     league = models.OneToOneField(
         "core.League", on_delete=models.CASCADE, related_name="rescue_config"
@@ -104,7 +106,7 @@ class RescueRound(models.Model):
         validators=[MinValueValidator(ROUND_MINUTES[0]), MaxValueValidator(ROUND_MINUTES[1])],
         help_text=(
             "How long a run of this round takes on the schedule, in minutes. It is set on the "
-            "Runs page's Rounds card; the schedule generator and calendar items read it."
+            "Runs page's Rounds card; the schedule generator and calendar items read it."  # not translated
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -196,12 +198,12 @@ class RescueRun(models.Model):
     ``MAP_STAGE_TYPES``)."""
 
     class Status(models.TextChoices):
-        PENDING = "pending", "Not started"
-        RUNNING = "running", "Running"
-        SCORED = "scored", "Scored"
-        SIGNED = "signed", "Signed"
+        PENDING = "pending", pgettext_lazy("run", "Not started")
+        RUNNING = "running", pgettext_lazy("run", "Running")
+        SCORED = "scored", pgettext_lazy("run", "Scored")
+        SIGNED = "signed", pgettext_lazy("run", "Signed")
         #: The team did not come: a played run with score 0 and no time (``run_writes.set_no_show``).
-        NO_SHOW = "no_show", "No show"
+        NO_SHOW = "no_show", pgettext_lazy("run", "No show")
 
     stage = models.ForeignKey("core.Stage", on_delete=models.CASCADE, related_name="rescue_runs")
     # The stage's tournament, set with the number and code (``assign_references``), so the
@@ -244,7 +246,7 @@ class RescueRun(models.Model):
     adjustment = models.SmallIntegerField(
         default=0,
         validators=[MinValueValidator(-100), MaxValueValidator(100)],
-        help_text="Percentage adjustment applied to the raw score.",
+        help_text=gettext_lazy("Percentage adjustment applied to the raw score."),
     )
     comment = models.TextField(blank=True)
     judge_log = models.JSONField(
@@ -256,7 +258,7 @@ class RescueRun(models.Model):
             "via the stage's rule set (rescue.rules). Empty when scored "
             "the plain manual way instead. Source: rcj-rescue-cms-1's "
             "persistent per-run tiles/LoPs/rescueOrder fields, consumed by "
-            "helper/scoreCalculatorRules/2026.js."
+            "helper/scoreCalculatorRules/2026.js."  # not translated
         ),
     )
     rule_version = models.ForeignKey(
@@ -265,7 +267,7 @@ class RescueRun(models.Model):
         blank=True,
         on_delete=models.PROTECT,
         related_name="runs",
-        help_text="The rules this run was scored with.",
+        help_text="The rules this run was scored with.",  # not translated
     )
     # An optimistic-lock counter bumped on every save, like ``Match.version``: the calendar's
     # move of a run sends the one it was shown and is refused (409) when it changed since.
@@ -289,7 +291,7 @@ class RescueRun(models.Model):
         ]
 
     def __str__(self):
-        team = self.team.name if self.team_id else "Unassigned"
+        team = self.team.name if self.team_id else "Unassigned"  # not translated
         return f"{self.stage}: {team}"
 
     def save(self, *args, **kwargs):
@@ -326,7 +328,7 @@ class RescueRun(models.Model):
         tournament_id = stage.league.tournament_id
         # reserve_numbers holds the tournament's counter lock until this transaction ends.
         first = reserve_numbers(tournament_id, len(runs))
-        counter, _ = RescueRunCounter.objects.get_or_create(stage=stage)
+        counter, _made = RescueRunCounter.objects.get_or_create(stage=stage)
         # The code follows the stage's order, which a reorder can change, and the league's code,
         # which the admin can change: skip a code another stage or a soccer match already
         # holds, so a code names one run or match in the tournament.
@@ -404,20 +406,22 @@ class RescueRun(models.Model):
             _validate_run_stage(self.stage)
         tournament_id = self.stage.league.tournament_id if self.stage_id else None
         if self.team_id and self.stage_id and self.team.league_id != self.stage.league_id:
-            raise ValidationError({"team": "Team must belong to the run stage's league."})
+            raise ValidationError({"team": _("Team must belong to the run stage's league.")})
         if self.field_id and tournament_id and self.field.tournament_id != tournament_id:
-            raise ValidationError({"field": "Field must belong to the same tournament as the run."})
+            raise ValidationError(
+                {"field": _("Field must belong to the same tournament as the run.")}
+            )
         if self.field_id and self.field.group != "rescue":
-            raise ValidationError({"field": "Choose one of the tournament's rescue fields."})
+            raise ValidationError({"field": _("Choose one of the tournament's rescue fields.")})
         if self.map_id and self.stage_id and self.map.stage_id != self.stage_id:
-            raise ValidationError({"map": "Map must belong to the same stage as the run."})
+            raise ValidationError({"map": _("Map must belong to the same stage as the run.")})
         if self.round_id and self.stage_id and self.round.stage_id != self.stage_id:
-            raise ValidationError({"round": "Round must belong to the run's stage."})
+            raise ValidationError({"round": _("Round must belong to the run's stage.")})
         if self.stage_id:
             if self.stage.stage_type in MAP_STAGE_TYPES and not self.map_id:
-                raise ValidationError({"map": "Map is required for Line/Maze runs."})
+                raise ValidationError({"map": _("Map is required for Line/Maze runs.")})
             if self.stage.stage_type not in MAP_STAGE_TYPES and self.map_id:
-                raise ValidationError({"map": "Simulation runs have no map."})
+                raise ValidationError({"map": _("Simulation runs have no map.")})
 
 
 class RunPerson(models.Model):
@@ -480,8 +484,8 @@ class RescueRankingConfig(models.Model):
     """
 
     class Counting(models.TextChoices):
-        SUM = "sum", "Sum of the best runs"
-        MEAN = "mean", "Mean of the best runs, normalized per group"
+        SUM = "sum", gettext_lazy("Sum of the best runs")
+        MEAN = "mean", gettext_lazy("Mean of the best runs, normalized per group")
 
     stage = models.OneToOneField(
         "core.Stage", on_delete=models.CASCADE, related_name="rescue_ranking_config"
@@ -508,12 +512,12 @@ class RescuePublishing(models.Model):
     """
 
     class Display(models.TextChoices):
-        POINTS = "points", "Points"
-        NORMALIZED = "normalized", "Normalized"
+        POINTS = "points", gettext_lazy("Points")
+        NORMALIZED = "normalized", gettext_lazy("Normalized")
 
     class Rerun(models.TextChoices):
-        BEST = "best", "Best run counts"
-        LAST = "last", "Last run counts"
+        BEST = "best", gettext_lazy("Best run counts")
+        LAST = "last", gettext_lazy("Last run counts")
 
     league = models.OneToOneField(
         "core.League", on_delete=models.CASCADE, related_name="rescue_publishing"
@@ -571,12 +575,12 @@ class RescueTileDesign(models.Model):
     """
 
     class Kind(models.TextChoices):
-        DRAWING = "drawing", "Drawing"
+        DRAWING = "drawing", pgettext_lazy("kind of tile", "Drawing")
 
     class Role(models.TextChoices):
-        NORMAL = "normal", "Normal"
-        START = "start", "Start"
-        END = "end", "End"
+        NORMAL = "normal", pgettext_lazy("role of a tile", "Normal")
+        START = "start", pgettext_lazy("role of a tile", "Start")
+        END = "end", pgettext_lazy("role of a tile", "End")
 
     stage = models.ForeignKey(
         "core.Stage",
@@ -673,8 +677,8 @@ class RescueElementType(models.Model):
     """
 
     class League(models.TextChoices):
-        LINE = "line", "Rescue Line"
-        MAZE = "maze", "Rescue Maze"
+        LINE = "line", "Rescue Line"  # not translated
+        MAZE = "maze", "Rescue Maze"  # not translated
 
     stage = models.ForeignKey(
         "core.Stage",
@@ -760,7 +764,7 @@ class RescueOverallOverride(models.Model):
         ]
 
     def __str__(self):
-        return f"RescueOverallOverride({self.league_id}, {self.team_id}, {self.place})"
+        return f"RescueOverallOverride({self.league_id}, {self.team_id}, {self.place})"  # not translated
 
 
 # Technical Challenge feature — model physically lives in

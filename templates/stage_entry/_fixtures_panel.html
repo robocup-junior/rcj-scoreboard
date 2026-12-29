@@ -1,57 +1,65 @@
-{% load tz %}
+{% load i18n tz %}
 {% if fixture_count %}
   {% url 'tournament:stage_autoplace_confirm' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as autoplace_url %}
   <div class="panel" id="fixtures" style="margin-top:14px">
     <div class="panel-head">
-      <div class="panel-title">Fixtures · {{ fixture_count }} match{{ fixture_count|pluralize:"es" }}</div>
+      <div class="panel-title">{% translate "Fixtures" %} · {% blocktranslate count n=fixture_count %}{{ n }} match{% plural %}{{ n }} matches{% endblocktranslate %}</div>
       {% if stage.league_app == "soccer" and "schedule.view" in caps %}
         <a class="btn btn-sm"
-           href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Open Progress</a>
+           href="{% url 'soccer:stage_progress' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Open Progress" %}</a>
       {% endif %}
     </div>
     {% if unplaced_count %}
       <div class="alert alert-info" role="status" style="margin:0 0 10px">
-        {{ unplaced_count }} match{{ unplaced_count|pluralize:"es" }} {{ unplaced_count|pluralize:"is,are" }}
-        not scheduled yet. Generating fixtures only pairs the teams; it does not set times or fields.
+        {% blocktranslate trimmed count n=unplaced_count %}
+          {{ n }} match is not scheduled yet.
+        {% plural %}
+          {{ n }} matches are not scheduled yet.
+        {% endblocktranslate %}
+        {% translate "Generating fixtures only pairs the teams; it does not set times or fields." %}
         {% if stage.league_app == "soccer" and "schedule.edit" in caps %}
-          <a href="{{ autoplace_url }}">Schedule automatically</a> schedules all {{ unplaced_count }} in the schedule (times, fields and referees).
+          {% blocktranslate trimmed with n=unplaced_count %}
+          <a href="{{ autoplace_url }}">Schedule automatically</a> schedules all {{ n }} in the schedule (times, fields and referees).
+          {% endblocktranslate %}
         {% endif %}
       </div>
     {% elif rerunnable_count and stage.league_app == "soccer" and "schedule.edit" in caps %}
       <div class="alert alert-info" role="status" id="rerun-autoplace" style="margin:0 0 10px">
+        {% blocktranslate trimmed %}
         Every match has a time.
         <a href="{{ autoplace_url }}">Schedule automatically again</a> to clear the schedule and schedule the matches again.
+        {% endblocktranslate %}
       </div>
     {% endif %}
     {% for title, rows in fixture_sections %}
       <div class="panel-subhead">
         <span>{{ title }}</span>
-        <span class="muted">{{ rows|length }} match{{ rows|length|pluralize:"es" }}</span>
+        <span class="muted">{% blocktranslate count n=rows|length %}{{ n }} match{% plural %}{{ n }} matches{% endblocktranslate %}</span>
       </div>
       <div class="table-wrap">
-        <table class="table table-sm" aria-label="{{ title }} fixtures">
+        <table class="table table-sm" aria-label="{% blocktranslate %}{{ title }} fixtures{% endblocktranslate %}">
           <thead>
             <tr>
-              <th scope="col">Match</th><th scope="col">Teams</th><th scope="col">Status / result</th>
-              <th scope="col">Time</th><th scope="col">Field</th>
+              <th scope="col">{% translate "Match" %}</th><th scope="col">{% translate "Teams" %}</th><th scope="col">{% translate "Status / result" %}</th>
+              <th scope="col">{% translate "Time" %}</th><th scope="col">{% translate "Field" %}</th>
             </tr>
           </thead>
           <tbody>
             {% for r in rows %}
               <tr>
                 <td class="mono">{{ r.code }}</td>
-                <td>{{ r.home_label|default:"—" }} <span class="muted">vs</span> {{ r.away_label|default:"—" }}</td>
+                <td>{{ r.home_label|default:"—" }} <span class="muted">{% translate "vs" %}</span> {{ r.away_label|default:"—" }}</td>
                 <td>
                   <span class="status-pill status-{{ r.status }}">{{ r.status_display }}</span>
                   {% if r.result_label %}{% include "soccer/_score.html" with label=r.result_label rule=r.result_rule css="mono" %}{% endif %}
                 </td>
                 {% if r.is_unplaced %}
                   <td colspan="2" class="muted">
-                    {% if stage.league_app == "soccer" and "schedule.edit" in caps %}Not scheduled; <a href="{{ autoplace_url }}">run Schedule automatically</a>{% else %}Not scheduled yet{% endif %}
+                    {% if stage.league_app == "soccer" and "schedule.edit" in caps %}{% blocktranslate %}Not scheduled; <a href="{{ autoplace_url }}">run Schedule automatically</a>{% endblocktranslate %}{% else %}{% translate "Not scheduled yet" %}{% endif %}
                   </td>
                 {% else %}
                   <td class="mono">
-                    {% if r.scheduled_start %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:"D j M H:i T" }}{% endtimezone %}{% else %}—{% endif %}
+                    {% if r.scheduled_start %}{% translate "D j M H:i T" context "date format" as start_format %}{% timezone tournament.timezone %}{{ r.scheduled_start|date:start_format }}{% endtimezone %}{% else %}—{% endif %}
                   </td>
                   <td class="mono">{{ r.field_name|default:"—" }}</td>
                 {% endif %}

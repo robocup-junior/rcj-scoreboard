@@ -9,7 +9,7 @@ the ones a hand placement gets, with the same kinds and the same confirmations.
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.db.models import Q
 from django.utils import timezone
@@ -32,7 +32,14 @@ class FillNeedsConfirmation(Exception):
 class FillProblem:
     kind: str
     code: str
-    text: str
+    #: The registry key of its sentence, and what fills it in.
+    sentence: str
+    values: dict = field(default_factory=dict)
+
+    @property
+    def text(self) -> str:
+        """In the reader's language: the audit log asks for it again in English."""
+        return registry.sentence(self.sentence, **self.values)
 
     @property
     def line(self) -> str:
@@ -99,11 +106,7 @@ def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
                         break
         for side in overlap_sides:
             found.append(
-                FillProblem(
-                    registry.TEAM_OVERLAP,
-                    row.code,
-                    registry.sentence(registry.TEAM_OVERLAP, side=side),
-                )
+                FillProblem(registry.TEAM_OVERLAP, row.code, registry.TEAM_OVERLAP, {"side": side})
             )
         if rest_who:
             who = " and ".join(f"{side}" for side in rest_who) + (
@@ -114,22 +117,19 @@ def fill_problems(stage, proposal, now=None) -> list[FillProblem]:
                 FillProblem(
                     registry.TEAM_REST,
                     row.code,
-                    registry.sentence(registry.TEAM_REST, who=who, minutes=minutes),
+                    registry.TEAM_REST,
+                    {"who": who, "minutes": minutes},
                 )
             )
         notice = short_notice_gap(row.stage.league)
         if start < now:
             # Instead of "starts less than N minutes from now" (Q53 b): confirmed the same way.
-            found.append(
-                FillProblem(registry.SHORT_NOTICE, row.code, registry.sentence(registry.PAST_START))
-            )
+            found.append(FillProblem(registry.SHORT_NOTICE, row.code, registry.PAST_START))
         elif notice > datetime.timedelta(0) and start < now + notice:
             minutes = row.stage.league.tournament.schedule_template.short_notice_minutes
             found.append(
                 FillProblem(
-                    registry.SHORT_NOTICE,
-                    row.code,
-                    registry.sentence(registry.SHORT_NOTICE, minutes=minutes),
+                    registry.SHORT_NOTICE, row.code, registry.SHORT_NOTICE, {"minutes": minutes}
                 )
             )
     return found

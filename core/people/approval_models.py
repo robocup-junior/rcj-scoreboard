@@ -3,21 +3,23 @@ approver groups (issue #686, shapes 1 and 8)."""
 
 from django.conf import settings
 from django.db import models
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 
 class Side(models.TextChoices):
     """The side of an international approval: the local organizers or the international ones."""
 
-    LOCAL = "local", "Local"
-    INTERNATIONAL = "international", "International"
+    LOCAL = "local", pgettext_lazy("side of an approval", "Local")
+    INTERNATIONAL = "international", pgettext_lazy("side of an approval", "International")
 
 
 class ApprovalMode(models.TextChoices):
     """Regular: one approval accepts. International: an approval holds until the other side
     confirms or vetoes, or the hold runs out into that approval."""
 
-    REGULAR = "regular", "Regular"
-    INTERNATIONAL = "international", "International"
+    REGULAR = "regular", _("Regular")
+    INTERNATIONAL = "international", _("International")
 
 
 class ApplicationDecision(models.Model):
@@ -26,18 +28,18 @@ class ApplicationDecision(models.Model):
     hold runs out (``core.people.approval.expire_holds``); empty on every other step."""
 
     class Action(models.TextChoices):
-        APPROVE = "approve", "Approved"
-        CONFIRM = "confirm", "Confirmed"
-        PEER_APPROVE = "peer_approve", "Approved by a volunteer"
-        VETO = "veto", "Vetoed"
-        LIFT_VETO = "lift_veto", "Veto lifted"
-        HOLD_EXPIRED = "hold_expired", "Hold expired"
+        APPROVE = "approve", pgettext_lazy("step of an application", "Approved")
+        CONFIRM = "confirm", pgettext_lazy("step of an application", "Confirmed")
+        PEER_APPROVE = "peer_approve", _("Approved by a volunteer")
+        VETO = "veto", _("Vetoed")
+        LIFT_VETO = "lift_veto", _("Veto lifted")
+        HOLD_EXPIRED = "hold_expired", _("Hold expired")
 
     class NoticeState(models.TextChoices):
-        PENDING = "pending", "Pending"
-        SENT = "sent", "Sent"
-        SKIPPED = "skipped", "Skipped"
-        CANCELLED = "cancelled", "Cancelled"
+        PENDING = "pending", pgettext_lazy("rejection notice", "Pending")
+        SENT = "sent", pgettext_lazy("rejection notice", "Sent")
+        SKIPPED = "skipped", pgettext_lazy("rejection notice", "Skipped")
+        CANCELLED = "cancelled", pgettext_lazy("rejection notice", "Cancelled")
 
     person = models.ForeignKey(
         "core.Person", on_delete=models.CASCADE, related_name="application_decisions"
@@ -76,9 +78,9 @@ class PersonComment(models.Model):
     """A comment on an application, seen by the approvers of its visibility."""
 
     class Visibility(models.TextChoices):
-        SHARED = "shared", "All approvers"
-        LOCAL = "local", "Local approvers"
-        INTERNATIONAL = "international", "International approvers"
+        SHARED = "shared", _("All approvers")
+        LOCAL = "local", _("Local approvers")
+        INTERNATIONAL = "international", _("International approvers")
 
     person = models.ForeignKey("core.Person", on_delete=models.CASCADE, related_name="comments")
     author = models.ForeignKey(
@@ -94,7 +96,7 @@ class PersonComment(models.Model):
         ordering = ["created_at", "id"]
 
     def __str__(self) -> str:
-        return f"Comment on person {self.person_id}"
+        return f"Comment on person {self.person_id}"  # not translated
 
 
 class ApplicationDraft(models.Model):
@@ -122,7 +124,7 @@ class ApplicationDraft(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"Draft of user {self.user_id} in tournament {self.tournament_id}"
+        return f"Draft of user {self.user_id} in tournament {self.tournament_id}"  # not translated
 
 
 class ApprovalGroup(models.Model):
@@ -132,8 +134,8 @@ class ApprovalGroup(models.Model):
     ``core.people.role_edit``). Organizers add the members by hand."""
 
     class Kind(models.TextChoices):
-        APPROVERS = "approvers", "Approvers"
-        JUNIOR_EXECS = "junior_execs", "Junior execs"
+        APPROVERS = "approvers", _("Approvers")
+        JUNIOR_EXECS = "junior_execs", _("Junior execs")
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="approval_groups"
@@ -166,4 +168,4 @@ class ApprovalGroupMember(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"User {self.user_id} in group {self.group_id}"
+        return f"User {self.user_id} in group {self.group_id}"  # not translated

@@ -53,13 +53,13 @@
       const where = places.length ? places.filter(id => locations.has(id)) : ['none'];
       if (!where.length) return;
       // A read-only calendar has published items only, and no referee count view.
-      const publication = item.draft ? 'Draft' : ({ internal: 'Internal', changed: 'Changed since published', draft: 'Draft' })[item.pub]; // not translated
+      const publication = item.draft ? gettext('Draft') : ({ internal: gettext('Internal'), changed: gettext('Changed since published'), draft: gettext('Draft') })[item.pub];
       const status = [item.cancelled && gettext('Cancelled'), publication].filter(Boolean).join(' · ');
       const type = item.kindLabel || (item.kind === 'run' ? gettext('Run') : gettext('Match'));
-      const kind = count ? 'Referees' : type; // not translated
+      const kind = count ? gettext('Referees') : type;
       const row = {
         places: where, leagues: audience(item), columns: [...(columns.get(key) || [])], kind, status,
-        title: count ? item.name + ' available' : item.name || item.code || kind, // not translated
+        title: count ? interpolate(gettext('%(name)s available'), { name: item.name }, true) : item.name || item.code || kind,
         sides: [item.home, item.away].filter(Boolean).join(' – '),
         invited: (item.scope?.teams || []).map(id => teams.get(id)).filter(Boolean),
       };
@@ -145,9 +145,9 @@
     fields.replaceChildren();
     choices('days', gettext('Days'), source.days.map(d => [d.date, d.full]), id => source.day === 'tour' || source.day === id);
     const places = gettext('Fields and rooms');
-    choices('locations', source.count ? 'Column' : places, [...source.locations]); // not translated
+    choices('locations', source.count ? gettext('Column') : places, [...source.locations]);
     choices('leagues', gettext('Leagues'), source.leagues.map(l => [l.id, l.name + ' (' + l.abbrev + ')']));
-    choices('columns', source.by === 'team' ? 'Teams' : 'People', source.columns.map(t => [t.id, t.name])); // not translated
+    choices('columns', source.by === 'team' ? gettext('Teams') : gettext('People'), source.columns.map(t => [t.id, t.name]));
     window.RCJPickList.init(fields);
     refresh();
     dialog.showModal();
@@ -177,7 +177,7 @@
   function sheet(group, rows, perLocation) {
     const section = node('section'), table = node('table');
     const header = table.createTHead();
-    const calendar = staff ? 'Staff calendar' : gettext('Calendar'); // not translated
+    const calendar = staff ? gettext('Staff calendar') : gettext('Calendar');
     const heading = node('th', [title, calendar, source.tz].join(' · '));
     heading.colSpan = 4;
     const name = node('div', group);

@@ -1,33 +1,34 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui picklist_tags role_marks %}
+{% load i18n ui picklist_tags role_marks %}
 {# Enquiries (core.enquiries.views.EnquiryListView): one tab per status; only the enquiries the caller sees (core.enquiries.access). #}
 
-{% block title %}Enquiries · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Enquiries" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block tournament_content %}
+{% translate "j M Y, H:i T" context "date format" as when_format %}
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-  <h2 class="h4 mb-0">Enquiries</h2>
-  {% if is_organizer %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_mailbox' slug=tournament.slug %}">Mailbox settings</a>{% endif %}
+  <h2 class="h4 mb-0">{% translate "Enquiries" %}</h2>
+  {% if is_organizer %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_mailbox' slug=tournament.slug %}">{% translate "Mailbox settings" %}</a>{% endif %}
 </div>
-<p class="small mb-2">Questions from volunteers, messages from the <a href="{% url 'tournament:contact' slug=tournament.slug %}">contact form</a>{% if mailbox.address %} and e-mails to {{ mailbox.address }}{% endif %}.</p>
-{% page_tabs tabs label="Enquiries by status" %}
+<p class="small mb-2">{% url 'tournament:contact' slug=tournament.slug as contact_url %}{% if mailbox.address %}{% blocktranslate trimmed with address=mailbox.address %}Questions from volunteers, messages from the <a href="{{ contact_url }}">contact form</a> and e-mails to {{ address }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}Questions from volunteers, messages from the <a href="{{ contact_url }}">contact form</a>.{% endblocktranslate %}{% endif %}</p>
+{% page_tabs tabs label=_("Enquiries by status") %}
 
 <form method="get" class="fbar-row d-flex flex-wrap gap-2 align-items-end mb-3">
   <input type="hidden" name="status" value="{{ status }}">
   <div>
-    <label class="form-label small mb-1" for="enquiry-q">Subject, name or e-mail</label>
+    <label class="form-label small mb-1" for="enquiry-q">{% translate "Subject, name or e-mail" %}</label>
     <input class="form-control" type="search" id="enquiry-q" name="q" value="{{ q }}">
   </div>
   <div>
-    <label class="form-label small mb-1">Category</label>
-    {% picklist "category" categories selected=category single=True popover="Category" empty="any" label="Category" id="enquiry-category" %}
+    <label class="form-label small mb-1">{% translate "Category" %}</label>
+    {% picklist "category" categories selected=category single=True popover=_("Category") empty=_("any") label=_("Category") id="enquiry-category" %}
   </div>
   <div>
-    <label class="form-label small mb-1">Assigned to</label>
-    {% picklist "assigned" assigned_choices selected=assigned single=True popover="Assigned to" empty="anyone" label="Assigned to" id="enquiry-assigned" %}
+    <label class="form-label small mb-1">{% translate "Assigned to" %}</label>
+    {% picklist "assigned" assigned_choices selected=assigned single=True popover=_("Assigned to") empty=_("anyone") label=_("Assigned to") id="enquiry-assigned" %}
   </div>
-  <button type="submit" class="btn btn-outline-secondary">Filter</button>
-  {% if filtered %}<a class="btn btn-link" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}?status={{ status }}">Clear</a>{% endif %}
+  <button type="submit" class="btn btn-outline-secondary">{% translate "Filter" context "button" %}</button>
+  {% if filtered %}<a class="btn btn-link" href="{% url 'tournament:mail_enquiries' slug=tournament.slug %}?status={{ status }}">{% translate "Clear" %}</a>{% endif %}
 </form>
 
 {% if enquiries %}
@@ -35,12 +36,12 @@
   <table class="table table-sm align-middle stack">
     <thead>
       <tr>
-        <th scope="col">Subject</th>
-        <th scope="col">From</th>
-        <th scope="col">Category</th>
-        <th scope="col">Last message</th>
-        <th scope="col">Assigned to</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col">{% translate "Subject" context "message" %}</th>
+        <th scope="col">{% translate "From" %}</th>
+        <th scope="col">{% translate "Category" %}</th>
+        <th scope="col">{% translate "Last message" %}</th>
+        <th scope="col">{% translate "Assigned to" %}</th>
+        <th scope="col" class="text-end">{% translate "Actions" %}</th>
       </tr>
     </thead>
     <tbody>
@@ -48,37 +49,37 @@
         <tr data-enquiry="{{ enquiry.pk }}">
           <td class="stack-title">
             <a href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">{{ enquiry.subject }}</a>
-            <span class="muted small">{{ enquiry.message_count }} message{{ enquiry.message_count|pluralize }}</span>
-            {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">waits for an answer</span>{% endif %}
+            <span class="muted small">{% blocktranslate trimmed count n=enquiry.message_count %}{{ n }} message{% plural %}{{ n }} messages{% endblocktranslate %}</span>
+            {% if enquiry.awaits_staff and not enquiry.is_done %}<span class="pill warn">{% translate "waits for an answer" %}</span>{% endif %}
           </td>
-          <td data-label="From"><div class="stack-cell">
+          <td data-label="{% translate "From" %}"><div class="stack-cell">
             {{ enquiry.from_name|default:enquiry.from_email }}
             {% if enquiry.from_name %}<span class="muted small">{{ enquiry.from_email }}</span>{% endif %}
-            {% if enquiry.unknown_sender %}<span class="pill mute">unknown sender</span>{% endif %}
+            {% if enquiry.unknown_sender %}<span class="pill mute">{% translate "unknown sender" %}</span>{% endif %}
           </div></td>
-          <td data-label="Category"><div class="stack-cell">{{ enquiry.category_label }}</div></td>
-          <td data-label="Last message"><div class="stack-cell">{{ enquiry.last_message_at|date:"j M Y, H:i T" }} <span class="muted small">{{ enquiry.get_source_display }}</span></div></td>
-          <td data-label="Assigned to"><div class="stack-cell">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% role_mark enquiry.assignee %}{% else %}<span class="muted">Nobody</span>{% if enquiry.unassigned_from %} <span class="muted small">(no longer assigned to {{ enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email }})</span>{% endif %}{% endif %}</div></td>
-          <td data-label="Actions" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">Open<span class="visually-hidden">: {{ enquiry.subject }}</span></a></div></td>
+          <td data-label="{% translate "Category" %}"><div class="stack-cell">{{ enquiry.category_label }}</div></td>
+          <td data-label="{% translate "Last message" %}"><div class="stack-cell">{{ enquiry.last_message_at|date:when_format }} <span class="muted small">{{ enquiry.get_source_display }}</span></div></td>
+          <td data-label="{% translate "Assigned to" %}"><div class="stack-cell">{% if enquiry.assignee %}{{ enquiry.assignee.get_full_name|default:enquiry.assignee.email }}{% role_mark enquiry.assignee %}{% else %}<span class="muted">{% translate "Nobody" %}</span>{% if enquiry.unassigned_from %} <span class="muted small">{% blocktranslate trimmed with name=enquiry.unassigned_from.get_full_name|default:enquiry.unassigned_from.email %}(no longer assigned to {{ name }}){% endblocktranslate %}</span>{% endif %}{% endif %}</div></td>
+          <td data-label="{% translate "Actions" %}" class="text-end"><div class="stack-cell"><a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_enquiry_detail' slug=tournament.slug pk=enquiry.pk %}">{% translate "Open" context "button" %}<span class="visually-hidden">: {{ enquiry.subject }}</span></a></div></td>
         </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
-{% if total > page %}<p class="form-text">The newest {{ page }} of {{ total }} are shown. Filter to see the others.</p>{% endif %}
+{% if total > page %}<p class="form-text">{% blocktranslate trimmed %}The newest {{ page }} of {{ total }} are shown. Filter to see the others.{% endblocktranslate %}</p>{% endif %}
 {% elif filtered %}
-  <p class="text-muted">No enquiry matches this filter.</p>
+  <p class="text-muted">{% translate "No enquiry matches this filter." %}</p>
 {% else %}
-  <p class="text-muted">No enquiries here.</p>
+  <p class="text-muted">{% translate "No enquiries here." %}</p>
 {% endif %}
 
 {% if mailbox.address %}
   <p class="form-text" data-mailbox-run>
-    {% if mailbox.last_error %}Mailbox {{ mailbox.address }} could not be read{% if mailbox.last_checked_at %} {{ mailbox.last_checked_at|timesince }} ago{% endif %}: {{ mailbox.last_error }} The next run tries again.
-    {% elif mailbox.last_checked_at %}Mailbox {{ mailbox.address }} was read {{ mailbox.last_checked_at|timesince }} ago.
-    {% else %}Mailbox {{ mailbox.address }} has not been read yet.{% endif %}
+    {% if mailbox.last_error %}{% if mailbox.last_checked_at %}{% blocktranslate trimmed with reason=mailbox.last_error_text address=mailbox.address age=mailbox.last_checked_at|timesince %}Mailbox {{ address }} could not be read {{ age }} ago: {{ reason }} The next run tries again.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with reason=mailbox.last_error_text address=mailbox.address %}Mailbox {{ address }} could not be read: {{ reason }} The next run tries again.{% endblocktranslate %}{% endif %}
+    {% elif mailbox.last_checked_at %}{% blocktranslate trimmed with address=mailbox.address age=mailbox.last_checked_at|timesince %}Mailbox {{ address }} was read {{ age }} ago.{% endblocktranslate %}
+    {% else %}{% blocktranslate trimmed with address=mailbox.address %}Mailbox {{ address }} has not been read yet.{% endblocktranslate %}{% endif %}
   </p>
 {% else %}
-  <p class="form-text">No mailbox is read for {{ tournament.name }}. Enquiries come from the contact form and from volunteers' questions.</p>
+  <p class="form-text">{% blocktranslate trimmed with tournament=tournament.name %}No mailbox is read for {{ tournament }}. Enquiries come from the contact form and from volunteers' questions.{% endblocktranslate %}</p>
 {% endif %}
 {% endblock %}

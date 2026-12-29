@@ -43,7 +43,7 @@ is deleted) and, for everyone, when the tournament is archived with the site swi
 import datetime
 from collections import Counter
 from dataclasses import dataclass
-from functools import partial
+from functools import partial, reduce
 
 from django.db.models import Prefetch, Q
 from django.utils import timezone
@@ -58,6 +58,7 @@ from core.people.accommodation_models import AccommodationBlock, AccommodationRe
 from core.people.approval_models import ApprovalMode, Side
 from core.people.approvers import group_sides
 from core.people.models import Person, Role, RoleAssignment
+from core.people.names import shown_role_label
 from core.roles import Cap
 
 State = AccommodationRequest.State
@@ -235,6 +236,14 @@ def _and(words) -> str:
     return _("%(words)s and %(last)s") % {"words": ", ".join(words[:-1]), "last": words[-1]}
 
 
+def each_and(words) -> str:
+    """``A and B and C``; "" for none."""
+    return reduce(
+        lambda said, word: _("%(words)s and %(last)s") % {"words": said, "last": word},
+        list(words) or [""],
+    )
+
+
 # --- blocks and counts ------------------------------------------------------------------------
 
 
@@ -279,7 +288,7 @@ def role_blocks(tournament, *, person=None, rank=None) -> dict[int, int]:
     ):
         if person_id not in first or rank[role_id] < first[person_id][0]:
             first[person_id] = (rank[role_id], block_id)
-    return {person_id: block_id for person_id, (_, block_id) in first.items()}
+    return {person_id: block_id for person_id, (_rank, block_id) in first.items()}
 
 
 def block_of(request, blocks_by_person, default=None) -> int | None:
@@ -302,7 +311,7 @@ def block_choices(tournament) -> list[tuple[str, str]]:
     if not blocks:
         return []
     named = [(str(block.pk), block.name) for block in blocks]
-    return [(ROLE_BLOCK, "The role's block"), *named]
+    return [(ROLE_BLOCK, _("The role's block")), *named]
 
 
 def set_block(person, value) -> None:
@@ -413,8 +422,8 @@ def beds_astray(tournament, people=None) -> list[tuple]:
 def astray_where(bed, block) -> str:
     """Where an astray ``bed`` is (:func:`beds_astray`), for the to-do and the warnings."""
     if bed.state in LOC_CONFIRMED:
-        return f"{block.name}, where the LOC confirmed it"
-    return f"{block.name}, a block picked by hand"
+        return _("%(block)s, where the LOC confirmed it") % {"block": block.name}
+    return _("%(block)s, a block picked by hand") % {"block": block.name}
 
 
 def astray_pks(tournament, people) -> set[int]:
@@ -426,8 +435,15 @@ def astray_warnings(tournament, people, before) -> list[str]:
     """A sentence for each of ``people`` whose bed a role change just left astray
     (:func:`beds_astray`): ``before`` holds the person pks astray before it (:func:`astray_pks`)."""
     return [
-        f"{bed.person.full_name}'s bed is in {astray_where(bed, block)}, but their roles now "
-        f"name {' and '.join(names)}. The LOC gets a to-do to check it."
+        _(
+            "%(name)s's bed is in %(where)s, but their roles now name %(blocks)s. The LOC gets "
+            "a to-do to check it."
+        )
+        % {
+            "name": bed.person.full_name,
+            "where": astray_where(bed, block),
+            "blocks": each_and(names),
+        }
         for bed, block, names in beds_astray(tournament, people)
         if bed.person_id not in before
     ]
@@ -505,7 +521,7 @@ class Ledger:
         self.rank = role_rank(tournament)
         self.requests = list(
             AccommodationRequest.objects.filter(person__tournament=tournament)
-            .select_related("person", "international_by", "decided_by", "changed_by")
+            .select_related("person__tournament", "international_by", "decided_by", "changed_by")
             .prefetch_related(
                 "files",
                 Prefetch(
@@ -613,7 +629,7 @@ class Ledger:
         ]
         rows.append(
             {
-                "name": "Total",
+                "name": _("Total"),
                 "total": True,
                 "cells": [
                     Cell(
@@ -644,7 +660,7 @@ class Ledger:
                     lines += _over_line(self.names[pk], night, self.taken[pk, night], beds)
         for night in nights:
             if night not in taken_nights:
-                lines += _over_line("Total", night, self.total[night], self.total_on(night))
+                lines += _over_line(_("Total"), night, self.total[night], self.total_on(night))
         return lines
 
     def full_nights(self, request) -> list[str]:
@@ -664,16 +680,18 @@ class Ledger:
         said = []
         for row in self.rows():
             over = [
-                f"{night_label(key)} ({cell.taken} of {cell.beds})"
+                _("%(night)s (%(taken)s of %(beds)s)")
+                % {"night": night_label(key), "taken": cell.taken, "beds": cell.beds}
                 for key, cell in zip(keys, row["cells"], strict=True)
                 if cell.over
             ]
             if not over:
                 continue
             if row.get("total"):
-                said.append(f"More beds are confirmed than the total on {_and(over)}.")
+                text = _("More beds are confirmed than the total on %(nights)s.")
             else:
-                said.append(f"Block {row['name']} is over its beds on {_and(over)}.")
+                text = _("Block %(block)s is over its beds on %(nights)s.")
+            said.append(text % {"block": row["name"], "nights": _and(over)})
         return said
 
 
@@ -683,15 +701,30 @@ def _over_line(name, night, taken, beds) -> list[str]:
     if beds is None or taken + 1 <= beds:
         return []
     excess = taken + 1 - beds
+    # static/js/accommodation_confirm.js says the same words, and the posted override is compared.
+    text = ngettext(
+        "%(name)s, %(night)s: %(excess)s bed over (%(taken)s of %(beds)s)",
+        "%(name)s, %(night)s: %(excess)s beds over (%(taken)s of %(beds)s)",
+        excess,
+    )
     return [
-        f"{name}, {night_label(night)}: {excess} bed{'s' * (excess != 1)} over "
-        f"({taken + 1} of {beds})"
+        text
+        % {
+            "name": name,
+            "night": night_label(night),
+            "excess": excess,
+            "taken": taken + 1,
+            "beds": beds,
+        }
     ]
 
 
 def roles_label(person) -> str:
     """``Soccer: Referee, Rescue: Judge``: the roles ``person`` has (assignments prefetched)."""
-    return ", ".join(assignment.role.label for assignment in person.assignments.all())
+    return ", ".join(
+        shown_role_label(assignment.role, person.tournament)
+        for assignment in person.assignments.all()
+    )
 
 
 # --- the volunteer ----------------------------------------------------------------------------
@@ -782,7 +815,7 @@ def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
 
 def _guard(request, side):
     if side != Side.LOCAL and request.state == State.CONFIRMED:
-        raise Refused("The LOC confirmed this bed. Only the LOC can change it now.")
+        raise Refused(_("The LOC confirmed this bed. Only the LOC can change it now."))
 
 
 def confirm(
@@ -799,7 +832,10 @@ def confirm(
     block_id = ledger.block_of.get(request.pk) if block is _KEEP else block
     lines = ledger.over(request, block_id, nights)
     if lines and side != Side.LOCAL:
-        raise Refused(f"{'; '.join(lines)}. Only the LOC can confirm more beds than there are.")
+        raise Refused(
+            _("%(over)s. Only the LOC can confirm more beds than there are.")
+            % {"over": "; ".join(lines)}
+        )
     if lines and override != "; ".join(lines):
         raise NeedsConfirm(lines)
     if side == Side.LOCAL:
@@ -897,7 +933,7 @@ def undo(request, *, side):
     take back the LOC's confirmation; it can decline the bed."""
     _guard(request, side)
     if side != Side.LOCAL and request.state == State.CONFIRMED_LOCAL:
-        raise Refused("The LOC confirmed this bed. You can confirm or decline it.")
+        raise Refused(_("The LOC confirmed this bed. You can confirm or decline it."))
     _clear(request)
     request.state = State.ASKED
     request.save()

@@ -1,29 +1,35 @@
 {% extends "crud/import_preview_base.html" %}
-{% load form_extras picklist_tags %}
+{% load i18n form_extras picklist_tags %}
 
-{% block preview_heading %}Preview import — {{ league.abbrev }}{% endblock %}
+{% block preview_heading %}{% blocktranslate trimmed with league=league.abbrev %}Preview import — {{ league }}{% endblocktranslate %}{% endblock %}
 
 {% block extra_alerts %}
   {% if consent_losses %}
     <div class="alert alert-warning" role="status">
-      <strong>{{ consent_losses }} contact{{ consent_losses|pluralize }} lose{{ consent_losses|pluralize:"s," }} consent</strong>
+      {% blocktranslate trimmed count count=consent_losses %}
+      <strong>{{ count }} contact loses consent</strong>
       if you confirm as is: the names are compared exactly, so a changed name or address, or a contact
       missing from the file, counts as another person. Choose per contact below what should happen.
+      {% plural %}
+      <strong>{{ count }} contacts lose consent</strong>
+      if you confirm as is: the names are compared exactly, so a changed name or address, or a contact
+      missing from the file, counts as another person. Choose per contact below what should happen.
+      {% endblocktranslate %}
     </div>
   {% endif %}
 {% endblock %}
 
 {% block table_head %}
   <tr>
-    <th scope="col">Row</th>
-    <th scope="col">Action</th>
-    <th scope="col">Name</th>
-    <th scope="col" class="text-end">Start #</th>
-    <th scope="col" class="text-end">Seed</th>
-    <th scope="col">School / region</th>
-    <th scope="col">Mentor</th>
-    <th scope="col">Members</th>
-    <th scope="col">Contacts</th>
+    <th scope="col">{% translate "Row" %}</th>
+    <th scope="col">{% translate "Action" %}</th>
+    <th scope="col">{% translate "Name" %}</th>
+    <th scope="col" class="text-end">{% translate "Start #" %}</th>
+    <th scope="col" class="text-end">{% translate "Seed" %}</th>
+    <th scope="col">{% translate "School / region" %}</th>
+    <th scope="col">{% translate "Mentor" %}</th>
+    <th scope="col">{% translate "Members" %}</th>
+    <th scope="col">{% translate "Contacts" %}</th>
   </tr>
 {% endblock %}
 
@@ -32,12 +38,12 @@
     <tr class="{% if r.action == 'error' %}table-danger{% elif r.action == 'update' %}table-warning{% elif r.action == 'create' %}table-success{% endif %}">
       <td>{{ r.row_number }}</td>
       <td>
-        {% if r.action == 'create' %}<span class="badge bg-success">New</span>
+        {% if r.action == 'create' %}<span class="badge bg-success">{% translate "New" %}</span>
         {% elif r.action == 'update' %}
-          <span class="badge bg-warning text-dark">Update #{{ r.existing_pk }}</span>
+          <span class="badge bg-warning text-dark">{% blocktranslate trimmed with number=r.existing_pk|stringformat:"s" %}Update #{{ number }}{% endblocktranslate %}</span>
           {% if r.change_note %}<div class="small">{{ r.change_note }}</div>{% endif %}
-        {% elif r.action == 'contact' %}<span class="badge bg-secondary">Contact</span>
-        {% elif r.action == 'error' %}<span class="badge bg-danger">Error</span>
+        {% elif r.action == 'contact' %}<span class="badge bg-secondary">{% translate "Contact" %}</span>
+        {% elif r.action == 'error' %}<span class="badge bg-danger">{% translate "Error" %}</span>
         {% endif %}
       </td>
       {% if "team" in r.data %}
@@ -55,20 +61,21 @@
       {% endif %}
       <td>
         {% for contact in r.contacts %}
-          <div>{{ contact.kind }}: {{ contact.name }} <small class="text-muted">{{ contact.email }}</small>{% if contact.discord_handle or contact.phone %}<br><small>{% if contact.discord_handle %}Discord {{ contact.discord_handle }}{% endif %}{% if contact.discord_handle and contact.phone %}, {% endif %}{% if contact.phone %}{{ contact.phone }}{% endif %}{% if contact.keep_after_archive %} (kept after archive){% else %} (deleted on archive){% endif %}</small>{% endif %}</div>
+          <div>{{ contact.kind }}: {{ contact.name }} <small class="text-muted">{{ contact.email }}</small>{% if contact.discord_handle or contact.phone %}<br><small>{% if contact.discord_handle %}{% blocktranslate trimmed with handle=contact.discord_handle %}Discord {{ handle }}{% endblocktranslate %}{% endif %}{% if contact.discord_handle and contact.phone %}, {% endif %}{% if contact.phone %}{{ contact.phone }}{% endif %}{% if contact.keep_after_archive %} {% translate "(kept after archive)" %}{% else %} {% translate "(deleted on archive)" %}{% endif %}</small>{% endif %}</div>
         {% endfor %}
       </td>
     </tr>
     {% if r.decisions %}
       <tr class="table-warning">
         <td colspan="9">
-          <strong class="small">Contacts of {{ r.data.name }} that would lose their consent</strong>
+          <strong class="small">{% blocktranslate trimmed with team=r.data.name %}Contacts of {{ team }} that would lose their consent{% endblocktranslate %}</strong>
           {% for d in r.decisions %}
             <div class="small mt-1">
               <div class="d-flex gap-2 align-items-center flex-wrap">
-                <span>{{ d.stored_name|default:d.stored_email }} &lt;{{ d.stored_email }}&gt;{% if d.incoming_email %} &rarr; {{ d.incoming_name|default:d.incoming_email }} &lt;{{ d.incoming_email }}&gt;{% else %}: not in the file{% endif %}</span>
+                <span>{{ d.stored_name|default:d.stored_email }} &lt;{{ d.stored_email }}&gt;{% if d.incoming_email %} &rarr; {{ d.incoming_name|default:d.incoming_email }} &lt;{{ d.incoming_email }}&gt;{% else %}: {% translate "not in the file" %}{% endif %}</span>
                 {% with rn=r.row_number|stringformat:"s" i=forloop.counter0|stringformat:"s" %}{% with name="decision-"|add:rn|add:"-"|add:i %}
-                {% picklist name d.options|pairs:"value,label" selected=d.options.0.value single=True submit=False option_attrs=confirm_form_attrs label="Consent of "|add:d.stored_email id=name %}
+                {% blocktranslate trimmed asvar consent_label with email=d.stored_email %}Consent of {{ email }}{% endblocktranslate %}
+                {% picklist name d.options|pairs:"value,label" selected=d.options.0.value single=True submit=False option_attrs=confirm_form_attrs label=consent_label id=name %}
                 {% endwith %}{% endwith %}
               </div>
             </div>
@@ -92,24 +99,32 @@
         {% csrf_token %}
         {% if affiliation_conflicts %}
           <div class="confirm-box mb-3" role="alert">
-            <h3>&#9888; {{ affiliation_conflicts|length }} assigned referee{{ affiliation_conflicts|length|pluralize }} would conflict with these teams</h3>
-            <p class="small mb-1">After this import the organizations or regions below match. They will be unassigned from these upcoming matches.</p>
+            <h3>&#9888; {% blocktranslate trimmed count count=affiliation_conflicts|length %}
+              {{ count }} assigned referee would conflict with these teams
+              {% plural %}
+              {{ count }} assigned referees would conflict with these teams
+            {% endblocktranslate %}</h3>
+            <p class="small mb-1">{% translate "After this import the organizations or regions below match. They will be unassigned from these upcoming matches." %}</p>
             <ul>
               {% for c in affiliation_conflicts %}
-                <li><strong>{{ c.referee }}</strong> in {{ c.match }}: {{ c.reason }}</li>
+                <li>{% blocktranslate trimmed with referee=c.referee match=c.match reason=c.reason %}<strong>{{ referee }}</strong> in {{ match }}: {{ reason }}{% endblocktranslate %}</li>
               {% endfor %}
             </ul>
             <label class="d-flex gap-2 align-items-center small">
-              <input type="checkbox" name="confirm_unassign" required> Yes, unassign {% if affiliation_conflicts|length == 1 %}this referee{% else %}these {{ affiliation_conflicts|length }} referees{% endif %}
+              <input type="checkbox" name="confirm_unassign" required> {% blocktranslate trimmed count count=affiliation_conflicts|length %}
+              Yes, unassign this referee
+              {% plural %}
+              Yes, unassign these {{ count }} referees
+              {% endblocktranslate %}
             </label>
           </div>
         {% endif %}
-        {% include "_replace_confirm.html" with label="Confirm import" replaces=replace_confirm.replaces by=replace_confirm.by confirm="Yes, import" kind="primary" %}
+        {% include "_replace_confirm.html" with label=_("Confirm import") replaces=replace_confirm.replaces by=replace_confirm.by confirm=_("Yes, import") kind="primary" %}
       </form>
     {% endif %}
     <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">Upload a different file</a>
+       href="{% url 'tournament:team_import' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Upload a different file" %}</a>
     <a class="btn btn-outline-secondary"
-       href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">Cancel</a>
+       href="{% url 'tournament:team_list' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Cancel" context "button" %}</a>
   </div>
 {% endblock %}

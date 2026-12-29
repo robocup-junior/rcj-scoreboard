@@ -1,12 +1,12 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 {# The Roles area: one tab bar over the Roles, Qualifications and Permissions pages (core.views.role_tabs). #}
 
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Roles</span>{% endblock %}
-{% block tournament_heading %}Roles{% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{% translate "Roles" %}</span>{% endblock %}
+{% block tournament_heading %}{% translate "Roles" %}{% endblock %}
 
 {% block tournament_content %}
 {% include "_back_link.html" %}
-{% page_tabs tabs label="Roles" %}
+{% page_tabs tabs label=_("Roles") %}
 {% block roles_tab %}{% endblock %}
 {% endblock %}

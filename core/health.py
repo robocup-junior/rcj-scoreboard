@@ -30,12 +30,13 @@ def healthz(request):
 @require_safe
 def metrics(request):
     """Allow a dedicated scraper token or the usual Django staff session."""
-    header = request.headers.get("Authorization")
+    header = request.headers.get("Authorization")  # not translated
     if header is not None:
         scheme, _, credential = header.partition(" ")
         token = settings.PROMETHEUS_METRICS_TOKEN
         if not token or scheme.lower() != "bearer" or not constant_time_compare(credential, token):
-            return HttpResponse(status=401, headers={"WWW-Authenticate": "Bearer"})
+            challenge = {"WWW-Authenticate": "Bearer"}  # not translated
+            return HttpResponse(status=401, headers=challenge)
     elif not admin.site.has_permission(request):
         return redirect_to_login(request.get_full_path(), "admin:login")
     return ExportToDjangoView(request)

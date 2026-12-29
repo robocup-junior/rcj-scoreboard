@@ -19,19 +19,21 @@
 (function (root) {
   "use strict";
 
+  if (typeof module !== "undefined" && module.exports) require("./i18n.js");
+
   var Autosave = typeof module !== "undefined" && module.exports ? require("./autosave.js") : root.Autosave;
 
   var STATUS = {
-    saving: "Saving…",
-    pending: "Saving…",
-    saved: "Saved",
-    failed: "Not saved, retrying…",
-    auth: "Not saved: sign in again",
-    rejected: "Not saved: check the marked scores",
+    saving: gettext("Saving…"),
+    pending: gettext("Saving…"),
+    saved: gettext("Saved"),
+    failed: gettext("Not saved, retrying…"),
+    auth: gettext("Not saved: sign in again"),
+    rejected: gettext("Not saved: check the marked scores"),
   };
 
-  var NO_LONGER = "Not saved: you can no longer review this team (reload)";
-  var ARCHIVED = "Not saved: the tournament is archived";
+  var NO_LONGER = gettext("Not saved: you can no longer review this team (reload)");
+  var ARCHIVED = gettext("Not saved: the tournament is archived");
 
   function statusText(summary) {
     return STATUS[summary] || STATUS.saved;
@@ -106,24 +108,24 @@
   function submitDialog(o) {
     if (o.missing.length) {
       return {
-        title: "Required questions are not scored",
+        title: gettext("Required questions are not scored"),
         body: [
-          o.missing.length === 1
-            ? "1 required question has no score yet."
-            : o.missing.length + " required questions have no score yet.",
+          interpolate(ngettext(
+            "%(count)s required question has no score yet.",
+            "%(count)s required questions have no score yet.", o.missing.length), { count: o.missing.length }, true),
         ],
         lines: o.missing.map(function (m) { return m.title + (m.block_title ? " (" + m.block_title + ")" : ""); }),
-        action: "Submit",
-        cancel: "Keep scoring",
+        action: gettext("Submit"),
+        cancel: gettext("Keep scoring"),
         blocked: true,
       };
     }
     return {
-      title: o.title || "Submit this review?",
-      body: ["An organizer can reopen it if you need a change."],
+      title: o.title || gettext("Submit this review?"),
+      body: [gettext("An organizer can reopen it if you need a change.")],
       lines: [],
-      action: "Submit",
-      cancel: "Keep scoring",
+      action: gettext("Submit"),
+      cancel: gettext("Keep scoring"),
       blocked: false,
     };
   }
@@ -221,7 +223,7 @@
           if (!closed) say(statusText(summary), summary === "failed" || summary === "auth" || summary === "rejected");
         },
         error: function (key, message) {
-          say("Not saved: " + message, true);
+          say(interpolate(gettext("Not saved: %(problem)s"), { problem: message }, true), true);
           markRejected(key, message);
         },
         saved: function (key, data) {
@@ -428,7 +430,7 @@
       saver.flushAll().then(function () {
         if (closed) return null;
         if (saver.pending()) {
-          say("Some scores are not saved yet. Check your connection and try again.", true);
+          say(gettext("Some scores are not saved yet. Check your connection and try again."), true);
           return null;
         }
         // Not disabled while the pop-up is open: it returns focus to the button.
@@ -449,12 +451,12 @@
             off(false);
             if (res.status === 409) return showConflict(data.error);
             if (res.status === 400 && data.missing) return askSubmit(data.missing);
-            say(res.status === 401 ? "Not submitted: sign in again." : data.error || "Could not submit. Try again.", true);
+            say(res.status === 401 ? gettext("Not submitted: sign in again.") : data.error || gettext("Could not submit. Try again."), true);
             return null;
           });
         });
       }).catch(function () {
-        say("Could not submit: no connection. Try again.", true);
+        say(gettext("Could not submit: no connection. Try again."), true);
       }).then(function () {
         if (navigating) return;
         busy = false;

@@ -15,6 +15,8 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import TemplateView, View
 
 from core.archive import locks_tournament
@@ -39,9 +41,9 @@ from documents.scoring_views import (
 from interviews.interviewer import interview_cards, interview_sports, rows_for, score_url
 from interviews.models import Interview, InterviewAssignment, InterviewBlock, InterviewScore
 
-NOT_ASSIGNED_MESSAGE = "You are not assigned to interview this team."
-CONFLICT_DECLARED_MESSAGE = "You declared a conflict with this team."
-SUBMITTED_MESSAGE = "This score was submitted. Ask an organizer to reopen it."
+NOT_ASSIGNED_MESSAGE = gettext_lazy("You are not assigned to interview this team.")
+CONFLICT_DECLARED_MESSAGE = gettext_lazy("You declared a conflict with this team.")
+SUBMITTED_MESSAGE = gettext_lazy("This score was submitted. Ask an organizer to reopen it.")
 
 
 def _my_interviews_url(tournament) -> str:
@@ -65,7 +67,7 @@ class MyInterviewsView(TournamentScopedMixin, TemplateView):
                 interviewer=request.user, interview__league__tournament=self.tournament
             ).exists()
         ):
-            raise Http404("You are not an interviewer in this tournament.")
+            raise Http404("You are not an interviewer in this tournament.")  # not translated
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -96,7 +98,7 @@ class _ScoreMixin(RoleRequiredMixin):
 
     def has_required_role(self, user, tournament) -> bool:
         if Cap.INTERVIEW_SCORE not in self.staff.caps(self.interview.league):
-            raise Http404("This interview is not for your sport.")
+            raise Http404("This interview is not for your sport.")  # not translated
         return True
 
     def check_assigned(self, *, declared_ok=False) -> None:
@@ -119,7 +121,8 @@ class _ScoreMixin(RoleRequiredMixin):
         reasons = conflict_reasons(user, self.interview.league, [self.team]).get(self.team.pk)
         if reasons and not assignment.conflict_confirmed:
             raise PermissionDenied(
-                "You have a conflict of interest with this team: " + "; ".join(reasons)
+                _("You have a conflict of interest with this team: %(reasons)s")
+                % {"reasons": "; ".join(str(reason) for reason in reasons)}
             )
 
     def rows(self) -> list[dict]:
@@ -194,7 +197,7 @@ class ScoreSaveView(_ScoreWriteView):
         def apply(score, rows):
             body = json_object_body(request)
             if body is None:
-                raise ReviewRejected("Could not read the request.")
+                raise ReviewRejected(_("Could not read the request."))
             block_ids = {row["block"].id for row in rows}
             return save_draft_item(request, body, score, rows, block_ids)
 
@@ -267,8 +270,8 @@ class ScoreAskReopenView(AskReopenMixin, _ScoreMixin, View):
 
     def notify_reopen_request(self, record, team):
         text = (
-            f"{self.request.user.email} asks to reopen their interview score of "
-            f"{team.name} ({self.interview.league.abbrev})."
+            f"{self.request.user.email} asks to reopen their interview score of "  # not translated
+            f"{team.name} ({self.interview.league.abbrev})."  # not translated
         )
         PendingToast.objects.bulk_create(
             PendingToast(recipient=user, level=PendingToast.Level.INFO, text=text)

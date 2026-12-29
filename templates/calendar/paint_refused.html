@@ -1,9 +1,10 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block page_title %}Hours Not Changed · {% endblock %}
-{% block tournament_heading %}Hours not changed{% endblock %}
+{% load i18n %}
+{% block page_title %}{% translate "Hours Not Changed" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Hours not changed" %}{% endblock %}
 {% block tournament_content %}
 <div class="alert alert-warning" role="alert">
   <ul class="mb-2">{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
-  {% if stale %}{% include "_latest_link.html" with latest_url=back %}{% else %}<a class="btn btn-primary" href="{{ back }}">Back to the calendar</a>{% endif %}
+  {% if stale %}{% include "_latest_link.html" with latest_url=back %}{% else %}<a class="btn btn-primary" href="{{ back }}">{% translate "Back to the calendar" %}</a>{% endif %}
 </div>
 {% endblock %}

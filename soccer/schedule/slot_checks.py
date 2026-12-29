@@ -6,7 +6,9 @@ import datetime
 import zoneinfo
 from copy import copy
 
-from core.calendar.hours import tournament_days
+from django.utils.translation import gettext as _
+
+from core.calendar.hours import day_label, tournament_days
 from soccer.models.referee import conflict_of_interest_label
 from soccer.schedule import warnings as registry
 from soccer.schedule.occupancy import (
@@ -19,7 +21,6 @@ from soccer.schedule.occupancy import (
 )
 from soccer.schedule.timing import effective_match_duration, rest_gap
 from soccer.schedule.warnings import (
-    BEFORE_FEEDERS,
     FIELD_OVERLAP,
     OFF_GRID,
     OUTSIDE_TOURNAMENT_DATES,
@@ -39,13 +40,21 @@ def open_hours_hint(hours, pitch, windows, start) -> str:
     same_day = sorted((ws, we) for ws, we in windows if ws.astimezone(tz).date() == day)
     if not same_day:
         reasons = hours.cut_reasons(day, None, None)
-        hint = f" {pitch.name} has no hours on {day:%a %-d %b}."
+        hint = " " + _("%(field)s has no hours on %(day)s.") % {
+            "field": pitch.name,
+            "day": day_label(day),
+        }
         return f"{hint} {reasons}" if reasons else hint
     spans = ", ".join(f"{ws.astimezone(tz):%H:%M}-{we.astimezone(tz):%H:%M}" for ws, we in same_day)
     reasons = hours.cut_reasons(
         day, same_day[0][0].astimezone(tz).time(), same_day[-1][1].astimezone(tz).time()
     )
-    hint = f" {pitch.name} is open {day:%a %-d %b} {spans} ({hours.tournament.timezone})."
+    hint = " " + _("%(field)s is open %(day)s %(hours)s (%(zone)s).") % {
+        "field": pitch.name,
+        "day": day_label(day),
+        "hours": spans,
+        "zone": hours.tournament.timezone,
+    }
     return f"{hint} {reasons}" if reasons else hint
 
 
@@ -58,15 +67,15 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
     problems = []
     tournament = match.stage.league.tournament
     if duration <= datetime.timedelta(0):
-        return [(None, "Match duration must be positive.")]
+        return [(None, _("Match duration must be positive."))]
     if not match.is_reschedulable:
-        problems.append((None, "Only scheduled or played, non-bye matches can be rescheduled."))
+        problems.append((None, _("Only scheduled or played, non-bye matches can be rescheduled.")))
     windows = next(
         (windows for field, windows in state.eligible_fields if field.pk == pitch.pk), None
     )
     field_leagues = {league.pk for league in pitch.leagues.all()}
     if windows is None or pitch.tournament_id != tournament.pk:
-        problems.append((None, "Choose a field in this tournament."))
+        problems.append((None, _("Choose a field in this tournament.")))
     else:
         windows = _placement_windows(state.hours, pitch, match.stage.league)
         configured = any(
@@ -115,8 +124,8 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                 OUTSIDE_TOURNAMENT_DATES,
                 registry.sentence(
                     OUTSIDE_TOURNAMENT_DATES,
-                    first=f"{tournament.start_date:%a %-d %b}",
-                    last=f"{tournament.end_date:%a %-d %b}",
+                    first=day_label(tournament.start_date),
+                    last=day_label(tournament.end_date),
                     zone=tournament.timezone,
                 ),
             )
@@ -128,20 +137,20 @@ def placement_problems(placement, state, *, allow_unconfigured_field=False):
                 registry.sentence(FIELD_OVERLAP),
             )
         )
-    for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+    for side, team_id in (("home", match.home_team_id), ("away", match.away_team_id)):
         if team_id is not None and _overlaps(start, end, state.team_occupancy.get(team_id, [])):
             problems.append(
                 (
                     TEAM_OVERLAP,
-                    registry.sentence(TEAM_OVERLAP, side=label.lower()),
+                    registry.sentence(TEAM_OVERLAP, side=side),
                 )
             )
     seen = set()
     # A conflicted referee already on the match was confirmed on the match page: keep them.
     assigned = {row.referee_id for row in match.match_referees.all()}
-    for ref, _ in placement.assignments:
+    for ref, _role in placement.assignments:
         if ref.pk in seen:
-            problems.append((None, "A referee may only appear once on a match."))
+            problems.append((None, _("A referee may only appear once on a match.")))
         seen.add(ref.pk)
         confirmed = ref.pk in assigned
         conflict = conflict_of_interest_label(match, state.ref_team_conflicts.get(ref.pk, ()))
@@ -194,7 +203,8 @@ def soft_blocked_overlaps(placement, state) -> list:
 
 
 def rest_shortfalls(placement, state) -> list[str]:
-    """Teams of the match that would get less than the league's rest around the proposed slot.
+    """Teams of the match that would get less than the league's rest around the proposed slot,
+    as "Home" and "Away": keys, not words for the page.
 
     Overlaps are hard errors elsewhere; this is the softer "too close" case, which a host may
     confirm. Names the team and the match it is too close to is not needed: the gap is enough.
@@ -206,7 +216,10 @@ def rest_shortfalls(placement, state) -> list[str]:
     start = placement.start
     end = start + effective_match_duration(match)
     short = []
-    for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+    for label, team_id in (
+        ("Home", match.home_team_id),  # not translated
+        ("Away", match.away_team_id),  # not translated
+    ):
         if team_id is None:
             continue
         for other_start, other_end in state.team_occupancy.get(team_id, []):
@@ -230,25 +243,29 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
     start = placement.start
     end = start + effective_match_duration(match)
     found = []
+
+    def span(e_start, e_end):
+        return f"{e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M %Z}"
+
     if teams_and_table:
-        for label, team_id in (("Home", match.home_team_id), ("Away", match.away_team_id)):
+        for text, team_id in (
+            (_("the home team is in %(event)s (%(time)s)"), match.home_team_id),
+            (_("the away team is in %(event)s (%(time)s)"), match.away_team_id),
+        ):
             for e_start, e_end, name in state.team_events.get(team_id, []):
                 if start < e_end and e_start < end:
-                    found.append(
-                        f"the {label.lower()} team is in {name} ({e_start.astimezone(tz):%H:%M}-"
-                        f"{e_end.astimezone(tz):%H:%M %Z})"
-                    )
+                    found.append(text % {"event": name, "time": span(e_start, e_end)})
         for e_start, e_end, name in state.field_events.get(placement.field.pk, []):
             if start < e_end and e_start < end:
                 found.append(
-                    f"{placement.field.name} is held by {name} ({e_start.astimezone(tz):%H:%M}-"
-                    f"{e_end.astimezone(tz):%H:%M %Z})"
+                    _("%(field)s is held by %(event)s (%(time)s)")
+                    % {"field": placement.field.name, "event": name, "time": span(e_start, e_end)}
                 )
         # A band across the table (P-C4): a lunch window of the match's league. A warning.
         from soccer.schedule.occupancy import lunch_overlaps
 
         found += [
-            f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M %Z})"
+            _("Lunch (%(time)s)") % {"time": span(s, e)}
             for s, e in lunch_overlaps(match, start, state)
         ]
     if referees:
@@ -256,8 +273,8 @@ def team_event_overlaps(placement, state, tz, *, teams_and_table=True, referees=
             for e_start, e_end, name in state.ref_events.get(ref.pk, []):
                 if start < e_end and e_start < end:
                     found.append(
-                        f"{ref} runs {name} "
-                        f"({e_start.astimezone(tz):%H:%M}-{e_end.astimezone(tz):%H:%M %Z})"
+                        _("%(referee)s runs %(event)s (%(time)s)")
+                        % {"referee": ref, "event": name, "time": span(e_start, e_end)}
                     )
     return found
 
@@ -324,7 +341,9 @@ def off_grid_label(placement, state) -> str | None:
 
 
 def _feeder_warnings(placements, state) -> dict[int, set[str]]:
-    """Check feeder order after every proposed move, without changing the audit before-values."""
+    """``{match pk: {"M3 (M1)", ...}}`` for each match that would start before its feeder ends.
+
+    Checked after every proposed move, without changing the audit before-values."""
     from soccer.schedule.problems import _before_feeders
 
     moved = {p.match.pk for p in placements if slot_changes(p)}
@@ -336,9 +355,7 @@ def _feeder_warnings(placements, state) -> dict[int, set[str]]:
     found: dict[int, set[str]] = {}
     for problem in _before_feeders(projected):
         involved = {problem.match.pk, problem.other.pk} & moved
-        message = (
-            f"{problem.match.code} ({problem.other.code}): {registry.sentence(BEFORE_FEEDERS)}"
-        )
+        codes = f"{problem.match.code} ({problem.other.code})"
         for pk in involved:
-            found.setdefault(pk, set()).add(message)
+            found.setdefault(pk, set()).add(codes)
     return found

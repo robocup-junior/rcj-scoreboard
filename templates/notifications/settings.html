@@ -1,4 +1,5 @@
 {% extends "crud/form.html" %}
+{% load i18n %}
 {% comment %}
   Notification settings. Extra context: notifier (NotifierStatus or None), notifier_stale,
   notifier_age (seconds).
@@ -9,43 +10,49 @@
 <div class="panel mb-3" id="mail-mode">
   <div class="panel-body">
     {% if mail_test_mode %}
-      <span class="pill danger">Test mode</span>
-      <strong>Sending notifications &amp; e-mails disabled.</strong>
+      <span class="pill danger">{% translate "Test mode" %}</span>
+      <strong>{% translate "Sending notifications &amp; e-mails disabled." %}</strong>
+      {% blocktranslate trimmed %}
       Every message is marked &ldquo;would have been sent (test mode)&rdquo; and no email leaves the server.
       This is set by the server (<code>RCJ_PRODUCTION</code>), not here.
+      {% endblocktranslate %}
     {% else %}
-      <span class="pill ok">Production</span>
-      Messages are delivered. This is set by the server (<code>RCJ_PRODUCTION</code>), not here.
+      <span class="pill ok">{% translate "Production" %}</span>
+      {% blocktranslate trimmed %}Messages are delivered. This is set by the server (<code>RCJ_PRODUCTION</code>), not here.{% endblocktranslate %}
     {% endif %}
   </div>
 </div>
 <div class="panel mb-3" id="notifier-status">
   <div class="panel-body">
     {% if not sending_on %}
-      <span class="pill danger">Sending off</span>
-      <strong id="sending-off">Sending is switched off for this whole scoreboard.</strong>
+      <span class="pill danger">{% translate "Sending off" %}</span>
+      <strong id="sending-off">{% translate "Sending is switched off for this whole scoreboard." %}</strong>
+      {% blocktranslate trimmed %}
       Reminders and other messages are queued and listed under Outgoing messages, but none goes
       out until a site admin switches sending on. Queued messages wait, but a reminder that
       expires in the meantime (its calendar item has started) is dropped. Messages you send yourself from
       a page still go out.
+      {% endblocktranslate %}
     {% elif notifier_stale %}
-      <span class="pill danger">Not sending</span>
-      <strong>Nothing is sending.</strong>
+      <span class="pill danger">{% translate "Not sending" %}</span>
+      <strong>{% translate "Nothing is sending." %}</strong>
+      {% blocktranslate trimmed %}
       Reminders and other messages wait, and go out as soon as sending works again, except a
       reminder that expires in the meantime (its calendar item has started), which is dropped. You do not
       need to send anything by hand. If this stays red, tell whoever looks after
       this scoreboard (the person who installed it for your organization).
-      {% if notifier %}Last time the scoreboard checked for messages to send: {{ notifier_age|floatformat:0 }} seconds ago.{% else %}It has not checked for messages to send yet; this is normal on a brand-new installation.{% endif %}
+      {% endblocktranslate %}
+      {% if notifier %}{% blocktranslate trimmed with seconds=notifier_age|floatformat:0 %}Last time the scoreboard checked for messages to send: {{ seconds }} seconds ago.{% endblocktranslate %}{% else %}{% translate "It has not checked for messages to send yet; this is normal on a brand-new installation." %}{% endif %}
     {% else %}
-      <span class="pill ok">Running</span>
-      Reminders go out by themselves at the times you set below. The scoreboard last checked for messages to send {{ notifier_age|floatformat:0 }} seconds ago.
+      <span class="pill ok">{% translate "Running" %}</span>
+      {% blocktranslate trimmed with seconds=notifier_age|floatformat:0 %}Reminders go out by themselves at the times you set below. The scoreboard last checked for messages to send {{ seconds }} seconds ago.{% endblocktranslate %}
     {% endif %}
     {% if notifier.last_pass_manual %}{% include "notifications/_scheduler_own_runs.html" %}{% endif %}
     {% with problem=notifier.current_problem %}{% if problem %}
-      <div class="form-text">Last problem: {{ problem }}</div>
+      <div class="form-text">{% blocktranslate trimmed %}Last problem: {{ problem }}{% endblocktranslate %}</div>
     {% endif %}{% endwith %}
   </div>
 </div>
-<p class="mb-3"><a href="{% url 'tournament:notification_welcome' slug=tournament.slug %}">Welcome emails: see who has had one, or send it now</a></p>
+<p class="mb-3"><a href="{% url 'tournament:notification_welcome' slug=tournament.slug %}">{% translate "Welcome emails: see who has had one, or send it now" %}</a></p>
 {% include "notifications/_reminder_editor.html" %}
 {% endblock %}

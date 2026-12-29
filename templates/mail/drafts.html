@@ -1,30 +1,31 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz %}
+{% load i18n tz %}
 
-{% block page_title %}Drafts · {% endblock %}
-{% block tournament_heading %}Drafts{% endblock %}
+{% block page_title %}{% translate "Drafts" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Drafts" %}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
-  <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">Send a message</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">{% translate "Outgoing messages" %}</a>
+  <a class="btn btn-primary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}">{% translate "Send a message" %}</a>
 {% endblock %}
 
 {% block tournament_content %}
 <div class="panel">
-  <div class="panel-head"><div class="panel-title">Drafts <span class="muted">&middot; {{ drafts|length }} &middot; times in {{ tz_name }}</span></div></div>
+  <div class="panel-head"><div class="panel-title">{% translate "Drafts" %} <span class="muted">&middot; {{ drafts|length }} &middot; {% blocktranslate trimmed with zone=tz_name %}times in {{ zone }}{% endblocktranslate %}</span></div></div>
   {% if drafts %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Drafts">
-      <thead><tr><th>Subject</th><th>Who</th><th>Saved</th><th style="text-align:right">Actions</th></tr></thead>
+    <table class="table table-sm table-borderless stack" aria-label="{% translate "Drafts" %}">
+      <thead><tr><th>{% translate "Subject" context "message" %}</th><th>{% translate "Who" context "recipients" %}</th><th>{% translate "Saved" %}</th><th style="text-align:right">{% translate "Actions" %}</th></tr></thead>
       <tbody>
+      {% translate "D j M H:i T" context "date format" as when_format %}
       {% for d in drafts %}
         <tr>
           <td class="stack-title">{{ d.subject }}</td>
           <td>{{ d.who }}</td>
-          <td>{% timezone tz_name %}{{ d.updated_at|date:"D j M H:i T" }}{% endtimezone %} by {% firstof d.created_by.get_full_name d.created_by.email "someone" %}</td>
+          <td>{% firstof d.created_by.get_full_name d.created_by.email _("someone") as saved_by %}{% timezone tz_name %}{% blocktranslate trimmed with when=d.updated_at|date:when_format who=saved_by %}{{ when }} by {{ who }}{% endblocktranslate %}{% endtimezone %}</td>
           <td style="text-align:right">
-            <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?draft={{ d.pk }}">Open</a>
-            <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:mail_draft_delete' slug=tournament.slug pk=d.pk %}">Delete</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:mail_compose' slug=tournament.slug %}?draft={{ d.pk }}">{% translate "Open" context "button" %}</a>
+            <a class="btn btn-sm btn-outline-danger" href="{% url 'tournament:mail_draft_delete' slug=tournament.slug pk=d.pk %}">{% translate "Delete" context "button" %}</a>
           </td>
         </tr>
       {% endfor %}
@@ -32,7 +33,7 @@
     </table>
   </div>
   {% else %}
-    <div class="panel-empty">No drafts. A message you hold back with &ldquo;Don't send&rdquo; on Outgoing messages, or save as a draft, waits here.</div>
+    <div class="panel-empty">{% translate "No drafts. A message you hold back with &ldquo;Don't send&rdquo; on Outgoing messages, or save as a draft, waits here." %}</div>
   {% endif %}
 </div>
 {% endblock %}

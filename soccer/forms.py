@@ -1,4 +1,5 @@
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm, TokenFormMixin
 from core.models import Team
@@ -24,12 +25,12 @@ class MatchTeamsForm(forms.Form):
     home_team = forms.ModelChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(single=True, label="Home team"),
+        widget=PickList(single=True, label=_("Home team")),
     )
     away_team = forms.ModelChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(single=True, label="Away team"),
+        widget=PickList(single=True, label=_("Away team")),
     )
     version = forms.IntegerField(min_value=0)
 
@@ -53,25 +54,25 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
 
     forfeit_side = forms.ChoiceField(
         choices=[
-            ("home", "Home forfeits (home 0 : away gets points_win)"),
-            ("away", "Away forfeits (home gets points_win : away 0)"),
+            ("home", _("Home forfeits (home 0 : away gets points_win)")),
+            ("away", _("Away forfeits (home gets points_win : away 0)")),
         ],
         required=False,
         widget=forms.RadioSelect,
     )
     # Only for a result awarded by hand; empty means "from the score" (#433).
     home_points = forms.IntegerField(
-        required=False, min_value=0, widget=_NumericStepperWidget(), label="Home points"
+        required=False, min_value=0, widget=_NumericStepperWidget(), label=_("Home points")
     )
     away_points = forms.IntegerField(
-        required=False, min_value=0, widget=_NumericStepperWidget(), label="Away points"
+        required=False, min_value=0, widget=_NumericStepperWidget(), label=_("Away points")
     )
     # The teams the comment is about: the committee starts a note from it only for these (#141).
     comment_teams = forms.TypedMultipleChoiceField(
         coerce=int,
         required=False,
         widget=forms.CheckboxSelectMultiple(attrs={"class": "form-check-input"}),
-        label="The comment is about",
+        label=_("The comment is about"),
     )
 
     class Meta:
@@ -81,7 +82,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             "home_goals": _NumericStepperWidget(),
             "away_goals": _NumericStepperWidget(),
             "comment": forms.Textarea(attrs={"rows": 3, "maxlength": 2000}),
-            "status": PickList(single=True, label="Status"),
+            "status": PickList(single=True, label=_("Status")),
         }
 
     def __init__(self, *args, strict_choices=True, **kwargs):
@@ -99,7 +100,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             (instance.home_team, instance.comment_about_home),
             (instance.away_team, instance.comment_about_away),
         )
-        self.fields["comment_teams"].choices = [(t.pk, t.name) for t, _ in sides if t]
+        self.fields["comment_teams"].choices = [(t.pk, t.name) for t, _marked in sides if t]
         self.fields["comment_teams"].initial = [t.pk for t, marked in sides if t and marked]
         self._seed_awarded_points(instance)
 
@@ -124,7 +125,9 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         pass
 
     def save(self, commit=True):
-        raise NotImplementedError("MatchResultForm is written by a compare-and-swap update().")
+        raise NotImplementedError(
+            "MatchResultForm is written by a compare-and-swap update()."  # not translated
+        )
 
     def clean(self):
         cleaned = super().clean()
@@ -132,13 +135,13 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:
-                    self.add_error(field, "Required for this status.")
+                    self.add_error(field, _("Required for this status."))
         if (cleaned.get("home_points") is None) != (cleaned.get("away_points") is None):
-            self.add_error("home_points", "Enter both points, or leave both empty.")
+            self.add_error("home_points", _("Enter both points, or leave both empty."))
         if status != Match.Status.COMPLETED:
             cleaned["home_points"] = cleaned["away_points"] = None
         if status == Match.Status.FORFEITED and not cleaned.get("forfeit_side"):
-            self.add_error("forfeit_side", "Choose which team forfeited.")
+            self.add_error("forfeit_side", _("Choose which team forfeited."))
         if status in (Match.Status.SCHEDULED, Match.Status.CANCELLED):
             cleaned["home_goals"] = None
             cleaned["away_goals"] = None
@@ -148,7 +151,7 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
 
 
 class ModuleForm(ModelForm):
-    DUPLICATE_MAC_ERROR = "This MAC is already registered for this tournament."
+    DUPLICATE_MAC_ERROR = _("This MAC is already registered for this tournament.")
 
     class Meta:
         from soccer.models import Module
@@ -156,7 +159,7 @@ class ModuleForm(ModelForm):
         model = Module
         fields = ["mac_address", "team", "label"]
         widgets = {
-            "team": PickList(single=True, group_by=team_league_group, label="Team"),
+            "team": PickList(single=True, group_by=team_league_group, label=_("Team")),
         }
 
     def __init__(self, *args, tournament=None, **kwargs):
@@ -167,10 +170,10 @@ class ModuleForm(ModelForm):
         self.fields["mac_address"].widget.attrs["data-mac-scan"] = True
         team = self.fields["team"]
         team.required = False
-        team.empty_label = "No team"
-        team.label = "Team"
-        self.fields["label"].label = "Label or robot number"
-        self.fields["mac_address"].label = "MAC address"
+        team.empty_label = _("No team")
+        team.label = _("Team")
+        self.fields["label"].label = _("Label or robot number")
+        self.fields["mac_address"].label = _("MAC address")
         teams = Team.objects.select_related("league").order_by("league__name", "name")
         team.queryset = (
             teams.filter(league__tournament=self.tournament) if self.tournament else teams.none()

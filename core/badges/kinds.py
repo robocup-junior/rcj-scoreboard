@@ -21,11 +21,12 @@ class Seed:
 COMMITTEE, PARTICIPANT, MENTOR, VOLUNTEER = "committee", "participant", "mentor", "volunteer"
 
 #: In display order. Built in: can be renamed and restyled, not deleted.
+#: The names are stored, so they stay English.
 SEED = (
-    Seed(COMMITTEE, "Committee member", "#b3261e"),
-    Seed(PARTICIPANT, "Participant", "#1f6fb2"),
-    Seed(MENTOR, "Mentor", "#2e7d32"),
-    Seed(VOLUNTEER, "Volunteer", "#e0a100"),
+    Seed(COMMITTEE, "Committee member", "#b3261e"),  # not translated
+    Seed(PARTICIPANT, "Participant", "#1f6fb2"),  # not translated
+    Seed(MENTOR, "Mentor", "#2e7d32"),  # not translated
+    Seed(VOLUNTEER, "Volunteer", "#e0a100"),  # not translated
 )
 
 

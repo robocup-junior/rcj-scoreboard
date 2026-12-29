@@ -8,6 +8,8 @@ cleans to the audience dict, so a view or a service never sees the encoding.
 """
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from core import audience as aud
 from core import audience_choices
@@ -17,7 +19,10 @@ from core.web.widgets import PickList
 def _sub_tick_label(key: str, name: str) -> str:
     """The sub-tick under a teams heading: Members and Mentors as ever (until a host renames
     them), any other kind by its name."""
-    plural = {"member": ("Member", "Members"), "mentor": ("Mentor", "Mentors")}.get(key)
+    plural = {
+        "member": ("Member", _("Members")),  # not translated: the stored name
+        "mentor": ("Mentor", _("Mentors")),  # not translated: the stored name
+    }.get(key)
     return plural[1] if plural and name == plural[0] else name
 
 
@@ -33,7 +38,7 @@ class AudienceTree(forms.Widget):
         self.tournament = None
         self.preview_url = ""
         self.directory = None
-        self.live_label = "This will notify:"
+        self.live_label = _("This will notify:")
 
     def value_from_datadict(self, data, files, name):
         if not hasattr(data, "getlist"):
@@ -53,10 +58,10 @@ class AudienceTree(forms.Widget):
         tree = PickList(
             choices=audience_choices.tree_choices(d, mode=self.mode),
             group="value",
-            noun="selected",
+            noun=pgettext_lazy("after a number", "selected"),
             rows=14,
-            search_label="Search teams, leagues, referees, volunteers",
-            label="Where" if self.mode == "where" else "Audience",
+            search_label=_("Search teams, leagues, referees, volunteers"),
+            label=_("Where") if self.mode == "where" else _("Audience"),
         ).render(name, values, {"id": f"{base}_tree"})
         widget = context["widget"]
         widget["mode"] = self.mode
@@ -67,10 +72,10 @@ class AudienceTree(forms.Widget):
             widget["people"] = PickList(
                 choices=audience_choices.people_choices(d),
                 group="all",
-                noun="people",
+                noun=pgettext_lazy("after a number", "people"),
                 rows=6,
-                search_label="Search people",
-                label="Additional people",
+                search_label=_("Search people"),
+                label=_("Additional people"),
             ).render(name, values, {"id": f"{base}_people"})
             have = {v for v in values if v.startswith("c:")}
             kinds = []
@@ -96,11 +101,11 @@ class AudienceField(forms.Field):
 
     widget = AudienceTree
     default_error_messages = {
-        "required": "Choose who it is for: tick Everyone in the tournament, or pick a group.",
+        "required": _("Choose who it is for: tick Everyone in the tournament, or pick a group."),
     }
 
     def __init__(self, *, mode="full", **kwargs):
-        kwargs.setdefault("label", "Who is it for?")
+        kwargs.setdefault("label", _("Who is it for?"))
         kwargs["widget"] = AudienceTree(mode=mode)
         super().__init__(**kwargs)
         self.mode = mode
@@ -132,7 +137,7 @@ class AudienceField(forms.Field):
         found = aud.from_values(value, directory=self.directory, unknown=unknown)
         if unknown:
             raise forms.ValidationError(
-                "Choose groups and people of this tournament.", code="invalid_choice"
+                _("Choose groups and people of this tournament."), code="invalid_choice"
             )
         return found
 

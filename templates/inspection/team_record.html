@@ -1,55 +1,58 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz static ui picklist_tags form_extras %}
+{% load i18n tz static ui picklist_tags form_extras %}
 {% comment %}A recorded inspection (team_views.TeamView, ?robot=N&inspection=<pk>): read-only, against the checklist version it was recorded with, with the comparison to a checklist as it is today.{% endcomment %}
-{% block page_title %}{{ team.name }} · Inspection · {% endblock %}
+{% block page_title %}{{ team.name }} · {% translate "Inspection" %} · {% endblock %}
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
   <a href="{{ back_url }}">{{ team.name }}</a>
   <span class="sep">/</span>
   <span class="cur">{{ entry.label }}</span>
 {% endblock %}
-{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }} · {% if single %}the robot{% else %}Robot {{ robot.number }}{% if robot.name %} · {{ robot.name }}{% endif %}{% endif %}{% endblock %}
+{% block tournament_heading %}<span class="lg-code">{{ league.abbrev }}</span> {{ team.name }} · {% if single %}{% translate "the robot" %}{% else %}{% blocktranslate with number=robot.number %}Robot {{ number }}{% endblocktranslate %}{% if robot.name %} · {{ robot.name }}{% endif %}{% endif %}{% endblock %}
 
 {% block tournament_content %}
   {% with inspection=entry.inspection %}
+  {% translate "j M H:i T" context "date format" as time_format %}{% translate "j M Y H:i T" context "date format" as update_format %}
   <div data-inspection-comparison>
   {% card title=entry.title %}
-    {% card_pills %}{% if inspection.inspection_date == today %}<span class="pill mute" data-today>today</span> {% endif %}{% if inspection.result == "pass" %}<span class="pill ok">✓ Pass</span>{% elif inspection.result == "fail" %}<span class="pill danger">✕ Fail</span>{% elif inspection.cleared_at %}<span class="pill ok" data-record-result="cleared">✓ Cleared</span>{% else %}<span class="pill warn">Conditional (open)</span>{% endif %}{% endcard_pills %}
+    {% card_pills %}{% if inspection.inspection_date == today %}<span class="pill mute" data-today>{% translate "today" %}</span> {% endif %}{% if inspection.result == "pass" %}<span class="pill ok">✓ {% translate "Pass" context "inspection" %}</span>{% elif inspection.result == "fail" %}<span class="pill danger">✕ {% translate "Fail" context "inspection" %}</span>{% elif inspection.cleared_at %}<span class="pill ok" data-record-result="cleared">✓ {% translate "Cleared" context "inspection" %}</span>{% else %}<span class="pill warn">{% translate "Conditional (open)" context "inspection" %}</span>{% endif %}{% endcard_pills %}
     {% if inspection.point %}<div class="muted mb-3">{{ inspection.point.name }}</div>{% endif %}
-    <div class="muted mb-3" data-checklist-version>Checked against {{ entry.version.checklist.name }} v{{ entry.version.number }} ({% timezone tournament.timezone %}{{ entry.version.created_at|date:"j M H:i T" }}{% endtimezone %})</div>
+    <div class="muted mb-3" data-checklist-version>{% timezone tournament.timezone %}{% blocktranslate trimmed with checklist=entry.version.checklist.name number=entry.version.number date=entry.version.created_at|date:time_format %}
+      Checked against {{ checklist }} v{{ number }} ({{ date }})
+    {% endblocktranslate %}{% endtimezone %}</div>
     <div class="mb-3">
-      <a role="button" class="btn btn-sm btn-outline-secondary" href="{% if entry.compare_open %}{{ record_url }}{% else %}{{ record_url }}&amp;compare={{ inspection.pk }}{% endif %}" data-compare-toggle aria-expanded="{% if entry.compare_open %}true{% else %}false{% endif %}" data-compare-label="Compare with checklist">{% if entry.compare_open %}Hide the comparison{% else %}Compare with checklist{% endif %}</a>
+      <a role="button" class="btn btn-sm btn-outline-secondary" href="{% if entry.compare_open %}{{ record_url }}{% else %}{{ record_url }}&amp;compare={{ inspection.pk }}{% endif %}" data-compare-toggle aria-expanded="{% if entry.compare_open %}true{% else %}false{% endif %}" data-compare-label="{% translate "Compare with checklist" %}">{% if entry.compare_open %}{% translate "Hide the comparison" %}{% else %}{% translate "Compare with checklist" %}{% endif %}</a>
       <form method="get" class="d-inline-block" data-auto-submit data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>
         <input type="hidden" name="robot" value="{{ robot.number }}">
         <input type="hidden" name="inspection" value="{{ inspection.pk }}">
         <input type="hidden" name="compare" value="{{ inspection.pk }}">
-        {% with pk=inspection.pk|stringformat:"s" %}{% picklist "checklist" compare_choices|pairs:"pk,compare_label" selected=entry.compare_checklist.pk single=True popover="Checklist" label="Compare with checklist" id="compare-"|add:pk %}{% endwith %}
-        <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>Apply</button>
+        {% with pk=inspection.pk|stringformat:"s" %}{% picklist "checklist" compare_choices|pairs:"pk,compare_label" selected=entry.compare_checklist.pk single=True popover=_("Checklist") label=_("Compare with checklist") id="compare-"|add:pk %}{% endwith %}
+        <button type="submit" class="btn btn-sm btn-outline-secondary" data-auto-submit-fallback>{% translate "Apply" %}</button>
       </form>
-      <span class="muted" data-compare-state>{% if entry.compare_open %}The record columns did not change.{% else %}Showing the record as recorded.{% endif %}</span>
+      <span class="muted" data-compare-state>{% if entry.compare_open %}{% translate "The record columns did not change." %}{% else %}{% translate "Showing the record as recorded." %}{% endif %}</span>
     </div>
     <div class="table-wrap">
       <table class="table mb-0">
         <thead>
-          <tr><th scope="col">Criterion</th><th scope="col">Recorded</th><th scope="col">Result</th><th scope="col" data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>{% if entry.compare_foreign %}In {{ entry.compare_checklist.name }} v{{ entry.current_number }}{% else %}In v{{ entry.current_number }} today{% endif %}</th></tr>
+          <tr><th scope="col">{% translate "Criterion" %}</th><th scope="col">{% translate "Recorded" %}</th><th scope="col">{% translate "Result" %}</th><th scope="col" data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>{% if entry.compare_foreign %}{% blocktranslate with checklist=entry.compare_checklist.name number=entry.current_number %}In {{ checklist }} v{{ number }}{% endblocktranslate %}{% else %}{% blocktranslate with number=entry.current_number %}In v{{ number }} today{% endblocktranslate %}{% endif %}</th></tr>
         </thead>
         <tbody>
           {% for row in entry.crit_rows %}
             <tr{% if row.comparison_only %} data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}{% endif %}>
               <td>{{ row.crit.label }}{% if row.crit.unit %} ({{ row.crit.unit }}){% endif %}</td>
               <td>
-                {% if row.not_recorded %}<span class="muted">not on this record</span>
+                {% if row.not_recorded %}<span class="muted">{% translate "not on this record" %}</span>
                 {% elif row.crit.kind == "number" or row.crit.kind == "battery" %}
                   {% if row.how %}{{ row.how }}{% elif row.result.value_number is not None %}{{ row.result.value_number }}{% else %}<span class="muted">—</span>{% endif %}
                 {% elif row.crit.kind == "choice" %}
                   {% if row.choice_label %}{{ row.choice_label }}{% else %}<span class="muted">—</span>{% endif %}
                 {% else %}
-                  {% if row.result.value_bool is True %}Yes{% elif row.result.value_bool is False %}No{% else %}<span class="muted">—</span>{% endif %}
+                  {% if row.result.value_bool is True %}{% translate "Yes" %}{% elif row.result.value_bool is False %}{% translate "No" %}{% else %}<span class="muted">—</span>{% endif %}
                 {% endif %}
               </td>
               <td>
-                {% if row.result.passed is True %}<span class="pill ok">pass</span>
-                {% elif row.result.passed is False %}<span class="pill danger">fail</span>
+                {% if row.result.passed is True %}<span class="pill ok">{% translate "pass" context "inspection" %}</span>
+                {% elif row.result.passed is False %}<span class="pill danger">{% translate "fail" context "inspection" %}</span>
                 {% else %}<span class="muted">—</span>{% endif %}
               </td>
               <td data-comparison-cell{% if not entry.compare_open %} hidden{% endif %}>{{ row.comparison }}</td>
@@ -60,44 +63,48 @@
     </div>
     {% if entry.notices %}
       <div class="mb-3">
-        <div class="mre-toolbar-label">Notices for the team</div>
+        <div class="mre-toolbar-label">{% translate "Notices for the team" %}</div>
         <ul class="mb-0">{% for notice in entry.notices %}<li>{{ notice.label }}</li>{% endfor %}</ul>
       </div>
     {% endif %}
     {% if inspection.result == "conditional" %}
       <div class="mb-3">
-        <div class="mre-toolbar-label">Conditions{% if inspection.cleared_at %} · cleared {% if inspection.cleared_how == "committee" %}by {% if inspection.cleared_by %}{{ inspection.cleared_by.get_full_name|default:inspection.cleared_by.email }}{% else %}the committee{% endif %}{% else %}(all met){% endif %}{% if inspection.cleared_how == "committee" %}, {% timezone tournament.timezone %}{{ inspection.cleared_at|date:"j M H:i T" }}{% endtimezone %}{% endif %}{% endif %}</div>
+        <div class="mre-toolbar-label">{% timezone tournament.timezone %}{% if not inspection.cleared_at %}{% translate "Conditions" %}{% elif inspection.cleared_how != "committee" %}{% translate "Conditions · cleared (all met)" %}{% elif inspection.cleared_by %}{% blocktranslate trimmed with person=inspection.cleared_by.get_full_name|default:inspection.cleared_by.email date=inspection.cleared_at|date:time_format %}
+          Conditions · cleared by {{ person }}, {{ date }}
+        {% endblocktranslate %}{% else %}{% blocktranslate trimmed with date=inspection.cleared_at|date:time_format %}
+          Conditions · cleared by the committee, {{ date }}
+        {% endblocktranslate %}{% endif %}{% endtimezone %}</div>
         {% if inspection.cleared_how == "committee" and inspection.clear_note %}<p class="muted mb-2" data-clear-note>{{ inspection.clear_note }}</p>{% endif %}
         <ul class="mb-0">
           {% for condition in inspection.current_conditions %}
             <li>{{ condition.text }}
-              {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% elif inspection.cleared_how == "committee" %}<span class="pill ok" data-cleared>Cleared</span>{% else %}<span class="pill warn">open</span>{% endif %}</li>
-          {% empty %}<li class="muted">No conditions recorded.</li>{% endfor %}
+              {% if condition.met_at %}<span class="pill ok" data-met>{{ condition.met_text }}</span>{% elif inspection.cleared_how == "committee" %}<span class="pill ok" data-cleared>{% translate "Cleared" context "condition" %}</span>{% else %}<span class="pill warn">{% translate "open" context "condition" %}</span>{% endif %}</li>
+          {% empty %}<li class="muted">{% translate "No conditions recorded." %}</li>{% endfor %}
         </ul>
       </div>
     {% endif %}
     {% if inspection.notes %}
       <div class="mb-3">
-        <div class="mre-toolbar-label">Notes</div>
+        <div class="mre-toolbar-label">{% translate "Notes" %}</div>
         <p style="margin:4px 0 0">{{ inspection.notes }}</p>
       </div>
     {% endif %}
     {% if photos %}
       <div class="mb-3">
-        <div class="mre-toolbar-label">Photos</div>
+        <div class="mre-toolbar-label">{% translate "Photos" %}</div>
         <ul class="photo-list photo-list-flush">
           {% for photo in photos %}
-            <li class="photo-item"><a href="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}" target="_blank" rel="noopener" class="photo-link"><img src="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}?variant=thumb" alt="Photo {{ photo.number }} of {{ words }}" class="photo-thumb"><span class="photo-num" aria-hidden="true" data-photo-number>{{ photo.number }}</span></a></li>
+            <li class="photo-item"><a href="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}" target="_blank" rel="noopener" class="photo-link"><img src="{% url 'inspection:photo_image' slug=tournament.slug team_pk=team.pk photo_pk=photo.pk %}?variant=thumb" alt="{% if single %}{% blocktranslate with number=photo.number %}Photo {{ number }} of the robot{% endblocktranslate %}{% else %}{% blocktranslate with number=photo.number robot=robot.number %}Photo {{ number }} of robot {{ robot }}{% endblocktranslate %}{% endif %}" class="photo-thumb"><span class="photo-num" aria-hidden="true" data-photo-number>{{ photo.number }}</span></a></li>
           {% endfor %}
         </ul>
       </div>
     {% endif %}
     <div class="muted mb-3" style="font-size:12px">
-      {% if inspection.inspected_by %}Inspected by {{ inspection.inspected_by.email }} · {% endif %}
-      last updated {% timezone tournament.timezone %}{{ inspection.updated_at|date:"j M Y H:i T" }}{% endtimezone %}
+      {% if inspection.inspected_by %}{% blocktranslate with person=inspection.inspected_by.email %}Inspected by {{ person }}{% endblocktranslate %} · {% endif %}
+      {% timezone tournament.timezone %}{% blocktranslate with date=inspection.updated_at|date:update_format %}last updated {{ date }}{% endblocktranslate %}{% endtimezone %}
     </div>
   {% endcard %}
   </div>
   {% endwith %}
-  <p class="mt-3 mb-0"><a class="btn btn-outline-secondary" href="{{ back_url }}">Back to team</a></p>
+  <p class="mt-3 mb-0"><a class="btn btn-outline-secondary" href="{{ back_url }}">{% translate "Back to team" %}</a></p>
 {% endblock %}

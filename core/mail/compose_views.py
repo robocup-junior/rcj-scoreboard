@@ -11,9 +11,10 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.mail import get_connection
 from django.shortcuts import redirect, render
-from django.template.defaultfilters import pluralize
 from django.utils import translation
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import DetailView, View
 
 from core.forms.mail import MailComposeForm, MailDirectory
@@ -23,6 +24,7 @@ from core.mail.group_message import GroupMessage
 from core.mail.html_text import html_to_text
 from core.mail.texts import DEFAULTS, ensure_mail_texts, render_preview
 from core.mail.views import (
+    OTHER_TEMPLATES,
     _MailScopeMixin,
     _open_connection,
     _report_compose_result,
@@ -31,6 +33,7 @@ from core.mail.views import (
     template_groups,
 )
 from core.models import Mailing, MailTemplate, OutboundEmail, tournament_tz
+from core.notifications.wording import fmt_when
 from core.richtext import sanitize_host_html
 from core.roles import Cap
 
@@ -137,10 +140,10 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
     confirm_template_name = "mail/compose_confirm.html"
 
     ACTIONS = {
-        "send_now": "Send now",
-        "send_fixed": "Send to these recipients at",
-        "send_rule": "Send to everyone who matches at",
-        "save_draft": "Save as draft",
+        "send_now": gettext_lazy("Send now"),
+        "send_fixed": gettext_lazy("Send to these recipients at"),
+        "send_rule": gettext_lazy("Send to everyone who matches at"),
+        "save_draft": gettext_lazy("Save as draft"),
     }
 
     # --- who may be mailed ------------------------------------------------------------------
@@ -331,7 +334,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             "form": form,
             "template_groups": groups,
             "template_choices": [
-                ("", "None"),
+                ("", _("None")),
                 *((g["label"], [(t.pk, t.name) for t in g["templates"]]) for g in groups),
             ],
             "templates_json": json.dumps(
@@ -346,6 +349,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
                     for t in g["templates"]
                 }
             ),
+            "other_templates": OTHER_TEMPLATES,
             "rule_json": json.dumps(rule),
             "review_scope": initial.get("reviews"),
             "handin_items": document_names(self.tournament),
@@ -577,7 +581,6 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             localhost_agreed=" ".join(links),
             localhost_field=LOCALHOST_FIELD,
             localhost_action=action,
-            localhost_verb="Save" if action == "save_draft" else "Send",
         )
 
     def post(self, request, *args, **kwargs):
@@ -596,7 +599,9 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         if action not in self.ACTIONS:
             action = "send_now"
         if action != "send_now" and not self.mails_teams:
-            raise PermissionDenied("You can send a message now, not schedule it or save a draft.")
+            raise PermissionDenied(
+                _("You can send a message now, not schedule it or save a draft.")
+            )
 
         subject_raw = form.cleaned_data["subject"]
         html_raw = sanitize_host_html(form.cleaned_data["html_body"])
@@ -621,13 +626,13 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             return self._save_draft(request, mailing, rule, found)
 
         if not found["rows"]:
-            form.add_error(None, "Nobody would get this message: pick who it is for first.")
+            form.add_error(None, _("Nobody would get this message: pick who it is for first."))
             return self._rerender(request, form)
         when = None
         if action in ("send_fixed", "send_rule"):
             when = self._send_at(request, action)
             if when is None:
-                form.add_error(None, "Give a time in the future for the scheduled send.")
+                form.add_error(None, _("Give a time in the future for the scheduled send."))
                 return self._rerender(request, form)
         if asked := self._localhost_question(request, form, action, links):
             return asked
@@ -647,18 +652,27 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             from core.mail.recipients import describe
 
             if when is not None:
-                local = when.astimezone(tournament_tz(self.tournament))
-                where = f"{local:%a} {local.day} {local:%b %H:%M %Z}"
-                text = (
-                    f"Queued for {where}: {describe(rule, self.tournament)}. The list is worked out again at that time."
-                    if action == "send_rule"
-                    else f"Queued for {where}: these {count} recipients. The list is fixed now."
-                )
+                values = {"when": fmt_when(when, tournament_tz(self.tournament)), "count": count}
+                if action == "send_rule":
+                    text = _(
+                        "Queued for %(when)s: %(who)s. The list is worked out again at that time."
+                    )
+                    values["who"] = describe(rule, self.tournament)
+                else:
+                    text = ngettext(
+                        "Queued for %(when)s: this %(count)s recipient. The list is fixed now.",
+                        "Queued for %(when)s: these %(count)s recipients. The list is fixed now.",
+                        count,
+                    )
+                text %= values
             else:
-                text = (
-                    f"Send now to {len(found['teams'])} team{pluralize(found['teams'])} "
-                    f"({count} address{pluralize(count, 'es')})."
-                )
+                reached = len(found["teams"])
+                teams = ngettext("%(count)s team", "%(count)s teams", reached)
+                addresses = ngettext("%(n)s address", "%(n)s addresses", count)
+                text = _("Send now to %(teams)s (%(addresses)s).") % {
+                    "teams": teams % {"count": reached},
+                    "addresses": addresses % {"n": count},
+                }
             return render(
                 request,
                 self.confirm_template_name,
@@ -672,10 +686,9 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
             mailing.send_at = when
             mailing.status = Mailing.Status.SCHEDULED
             mailing.save()
-            local = when.astimezone(tournament_tz(self.tournament))
+            queued = _("Queued for %(when)s. See Outgoing messages.")
             messages.success(
-                request,
-                f"Queued for {local:%a} {local.day} {local:%b %H:%M %Z}. See Outgoing messages.",
+                request, queued % {"when": fmt_when(when, tournament_tz(self.tournament))}
             )
             return redirect("tournament:mail_outgoing", slug=self.tournament.slug)
         mailing.send_at = None
@@ -709,7 +722,7 @@ class MailComposeView(_LocMailMixin, _MailScopeMixin, View):
         count = Mailing.objects.filter(
             tournament=self.tournament, status=Mailing.Status.DRAFT
         ).count()
-        messages.success(request, f"Saved to Drafts ({count}).")
+        messages.success(request, _("Saved to Drafts (%(count)s).") % {"count": count})
         return redirect("tournament:mail_drafts", slug=self.tournament.slug)
 
     def _deliver(self, request, mailing, found):
@@ -764,8 +777,8 @@ class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):
                 {
                     "team": hit.team,
                     "missing": hit.missing,
-                    "members": sum(1 for k, _ in hit.contacts if k == "member"),
-                    "mentors": sum(1 for k, _ in hit.contacts if k == "mentor"),
+                    "members": sum(1 for k, _email in hit.contacts if k == "member"),
+                    "mentors": sum(1 for k, _email in hit.contacts if k == "mentor"),
                     "addresses": len(kinds),
                     "included": hit.team.pk not in excluded,
                 }
@@ -773,9 +786,9 @@ class MailRecipientsView(_LocMailMixin, _MailScopeMixin, View):
         included = [r for r in rows if r["included"]]
         other = []
         if found.referees:
-            other.append(f"Referees ({len(found.referees)})")
+            other.append(_("Referees (%(count)s)") % {"count": len(found.referees)})
         if found.volunteers:
-            other.append(f"Volunteers ({len(found.volunteers)})")
+            other.append(_("Volunteers (%(count)s)") % {"count": len(found.volunteers)})
         other += [u["name"] for u in found.users if u["name"]]
         return render(
             request,

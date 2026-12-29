@@ -26,7 +26,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import pgettext_lazy
+from django.utils.translation import override, pgettext_lazy
 from django_countries.fields import CountryField
 
 from core.people.approval_models import Side
@@ -73,28 +73,28 @@ class Role(models.Model):
         null=True,
         blank=True,
         related_name="roles",
-        help_text="Leave empty for a general role that belongs to no league.",
+        help_text=_("Leave empty for a general role that belongs to no league."),
     )
     sport = models.CharField(
         max_length=10,
         choices=[(s.value, s.label) for s in Sport],
         blank=True,
-        help_text="Empty for a role of no sport. A league role takes its league's sport.",
+        help_text=_("Empty for a role of no sport. A league role takes its league's sport."),
     )
     name = models.CharField(max_length=60)
     position = models.PositiveIntegerField(
-        default=0, help_text="Display order within the league (low first)."
+        default=0, help_text=_("Display order within the league (low first).")
     )
     permission = models.CharField(
         max_length=40,
         blank=True,
-        help_text="Empty, or the key of the fixed permission set this role holds.",
+        help_text="Empty, or the key of the fixed permission set this role holds.",  # not translated
     )
     is_referee = models.BooleanField(default=False)
     description = models.TextField(
         blank=True,
         default="",
-        help_text="Shown with the role wherever people choose or are given it.",
+        help_text=_("Shown with the role wherever people choose or are given it."),
     )
     #: The texts in the tournament's other languages (core.i18n.content).
     translations = models.JSONField(default=dict, db_default={}, blank=True)
@@ -105,7 +105,7 @@ class Role(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        help_text="The text an accepted volunteer gets for this role; empty: the default text.",
+        help_text=_("The text an accepted volunteer gets for this role; empty: the default text."),
     )
     accommodation_block = models.ForeignKey(
         "core.AccommodationBlock",
@@ -113,17 +113,19 @@ class Role(models.Model):
         null=True,
         blank=True,
         related_name="roles",
-        help_text="The beds its volunteers sleep in (Accommodation); empty: the default block.",
+        help_text=_("The beds its volunteers sleep in (Accommodation); empty: the default block."),
     )
     # db_default: code that doesn't know this column (the previous release) can still add roles
     # (docs/deploy.md).
     beds_loc_only = models.BooleanField(
-        "LOC confirms beds alone",
+        _("LOC confirms beds alone"),
         default=False,
         db_default=False,
-        help_text="International approval mode only. Off: a bed of this role's volunteers needs "
-        "the LOC and the international side, in either order. On: the LOC's confirmation alone "
-        "is final.",
+        help_text=_(
+            "International approval mode only. Off: a bed of this role's volunteers needs "
+            "the LOC and the international side, in either order. On: the LOC's confirmation alone "
+            "is final."
+        ),
     )
 
     class Meta:
@@ -141,13 +143,13 @@ class Role(models.Model):
                 fields=["tournament", "league", "name"],
                 condition=models.Q(league__isnull=False),
                 name="core_role_league_name_uniq",
-                violation_error_message="This league already has a role with that name.",
+                violation_error_message=_("This league already has a role with that name."),
             ),
             models.UniqueConstraint(
                 fields=["tournament", "name"],
                 condition=models.Q(league__isnull=True),
                 name="core_role_general_name_uniq",
-                violation_error_message="There is already a general role with that name.",
+                violation_error_message=_("There is already a general role with that name."),
             ),
         ]
 
@@ -170,17 +172,17 @@ class Role(models.Model):
         errors = {}
         if self.league_id is not None and self.tournament_id is not None:
             if self.league.tournament_id != self.tournament_id:
-                errors["league"] = "League must belong to the same tournament."
+                errors["league"] = _("League must belong to the same tournament.")
             elif self.sport != self.league.league_type:
-                errors["sport"] = "A league role takes its league's sport."
+                errors["sport"] = _("A league role takes its league's sport.")
         if self.permission:
             permission = ROLES.get(self.permission)
             if permission is None:
-                errors["permission"] = "Unknown permission set."
+                errors["permission"] = _("Unknown permission set.")
             elif permission.sport != self.sport:
-                errors["permission"] = "The permission set belongs to another sport."
+                errors["permission"] = _("The permission set belongs to another sport.")
         if self.is_referee and self.sport != Sport.SOCCER:
-            errors["is_referee"] = "Only soccer roles can be referee roles."
+            errors["is_referee"] = _("Only soccer roles can be referee roles.")
         if errors:
             raise ValidationError(errors)
 
@@ -191,7 +193,7 @@ class VolunteerEvent(models.Model):
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="volunteer_events"
     )
-    name = models.CharField(max_length=120, help_text="For example 'RoboCup Bordeaux'.")
+    name = models.CharField(max_length=120, help_text=_("For example 'RoboCup Bordeaux'."))
     year = models.PositiveSmallIntegerField(
         validators=[MinValueValidator(1990), MaxValueValidator(2100)]
     )
@@ -212,9 +214,9 @@ class VolunteerEvent(models.Model):
 
 
 #: The ``role_name`` of a refereeing wish; its ``league`` is the league's name.
-REFEREE_WISH = "Referee"
+REFEREE_WISH = "Referee"  # not translated
 #: The ``role_name`` of a league an applicant picked without offering to referee.
-VOLUNTEER_WISH = "Volunteer"
+VOLUNTEER_WISH = "Volunteer"  # not translated
 _LEAGUE_PICKS = (REFEREE_WISH, VOLUNTEER_WISH)
 
 
@@ -222,7 +224,7 @@ def validate_preferred_roles(value):
     """``Person.preferred_roles``: a list of ``{"rank": int, "role_name": str, "league": str|None}``
     wishes, as the slot manager sends them."""
     if not isinstance(value, list):
-        raise ValidationError("Preferred roles must be a list.")
+        raise ValidationError("Preferred roles must be a list.")  # not translated
     for entry in value:
         if (
             not isinstance(entry, dict)
@@ -234,7 +236,8 @@ def validate_preferred_roles(value):
             or not (entry["league"] is None or isinstance(entry["league"], str))
         ):
             raise ValidationError(
-                "Each preferred role needs an integer rank, a role_name and a league (or null)."
+                "Each preferred role needs an integer rank, "  # not translated
+                "a role_name and a league (or null)."
             )
 
 
@@ -250,10 +253,10 @@ class Person(models.Model):
     """
 
     class Status(models.TextChoices):
-        APPLIED = "applied", "Waiting"
-        HELD = "held", "Held"
-        APPROVED = "approved", "Accepted"
-        DECLINED = "declined", "Declined"
+        APPLIED = "applied", _("Waiting")
+        HELD = "held", _("Held")
+        APPROVED = "approved", _("Accepted")
+        DECLINED = "declined", _("Declined")
 
     class TShirt(models.TextChoices):
         XS = "xs", "XS"
@@ -288,7 +291,7 @@ class Person(models.Model):
         max_length=64,
         blank=True,
         default="",
-        help_text=(
+        help_text=_(
             "This person's id in the system the CSV comes from. Re-imports match on it "
             "first, so a corrected export updates people instead of duplicating them."
         ),
@@ -298,7 +301,7 @@ class Person(models.Model):
     email = models.EmailField(
         blank=True,
         default="",
-        help_text="Contact address; the fallback a re-import matches on when there is no id.",
+        help_text=_("Contact address; the fallback a re-import matches on when there is no id."),
     )
     gender = models.CharField(max_length=10, choices=Gender.choices, blank=True, default="")
     age = models.PositiveSmallIntegerField(
@@ -312,14 +315,14 @@ class Person(models.Model):
         VolunteerEvent,
         blank=True,
         related_name="volunteers",
-        help_text="Past tournaments this volunteer worked at.",
+        help_text="Past tournaments this volunteer worked at.",  # not translated
     )
     notes = models.TextField(
         blank=True,
         default="",
         max_length=1000,
         validators=[MaxLengthValidator(1000)],
-        help_text=(
+        help_text=_(
             "Operational notes only. Do NOT store passport numbers, "
             "emergency contacts, or other sensitive personal data."
         ),
@@ -329,7 +332,9 @@ class Person(models.Model):
         default="",
         max_length=1000,
         validators=[MaxLengthValidator(1000)],
-        help_text="What they would like to do, in their words (e.g. 'Maze judge, else referee').",
+        help_text=_(
+            "What they would like to do, in their words (e.g. 'Maze judge, else referee')."
+        ),
     )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -337,21 +342,24 @@ class Person(models.Model):
         null=True,
         blank=True,
         related_name="person_records",
-        help_text="Sign-in account, so the person can be granted permissions to this tournament.",
+        help_text="Sign-in account, so the person can be granted "  # not translated
+        "permissions to this tournament.",
     )
     league_type = models.CharField(
         max_length=16,
         choices=league_type_choices,
         blank=True,
         default="",
-        help_text="The sport they help with; the volunteer list sorts and filters by it.",
+        help_text="The sport they help with; the volunteer list sorts "  # not translated
+        "and filters by it.",
     )
     disciplines = models.CharField(
         max_length=64,
         blank=True,
         default="",
         help_text=(
-            "Every sport they help with, comma separated (first = ``league_type``). Empty means "
+            "Every sport they help with, comma separated "  # not translated
+            "(first = ``league_type``). Empty means "
             "just ``league_type``; read it through ``discipline_list``."
         ),
     )
@@ -360,7 +368,7 @@ class Person(models.Model):
         blank=True,
         validators=[validate_preferred_roles],
         help_text=(
-            "Ranked wishes as the slot manager sends them: "
+            "Ranked wishes as the slot manager sends them: "  # not translated
             '[{"rank": 1, "role_name": "...", "league": "..." or null}].'
         ),
     )
@@ -369,7 +377,8 @@ class Person(models.Model):
         default=dict,
         blank=True,
         help_text=(
-            "What they answered on the referee card of the application: organizations, "
+            "What they answered on the referee card of the application: "  # not translated
+            "organizations, "
             "regions, leagues they can and want to referee, team conflicts and other "
             "conflicts. A new referee record is filled from it; for an existing one the "
             "committee sees what changed."
@@ -379,7 +388,8 @@ class Person(models.Model):
         default=dict,
         blank=True,
         help_text=(
-            "The referee answers as they were when the Soccer committee or an organizer last "
+            "The referee answers as they were "  # not translated
+            "when the Soccer committee or an organizer last "
             "decided on this person (or made the referee record from them). What differs from "
             "this copy is shown as an update on their page."
         ),
@@ -388,7 +398,8 @@ class Person(models.Model):
         default=dict,
         blank=True,
         help_text=(
-            "The wishes and the volunteer's note as a decider last saw them. What differs from "
+            "The wishes and the volunteer's note "  # not translated
+            "as a decider last saw them. What differs from "
             "this copy marks the person as updated."
         ),
     )
@@ -403,10 +414,11 @@ class Person(models.Model):
         default=list,
         db_default=[],
         blank=True,
-        help_text="Dietary requirements (Diet values), asked while the tournament asks for them.",
+        help_text="Dietary requirements (Diet values), "  # not translated
+        "asked while the tournament asks for them.",
     )
     dietary_note = models.CharField(
-        "Other dietary requirements", max_length=200, blank=True, default="", db_default=""
+        _("Other dietary requirements"), max_length=200, blank=True, default="", db_default=""
     )
     # db_default: code that doesn't know these columns (the previous release) can still add
     # people (docs/deploy.md).
@@ -414,14 +426,16 @@ class Person(models.Model):
         default=False,
         db_default=False,
         help_text=(
-            "They asked for help with their RoboCup registration in Cvent (international "
+            "They asked for help with their "  # not translated
+            "RoboCup registration in Cvent (international "
             "tournaments only, core.people.registration)."
         ),
     )
     symposium_attending = models.BooleanField(
         default=False,
         db_default=False,
-        help_text="They said they will attend the RoboCup Symposium (international tournaments).",
+        help_text="They said they will attend the RoboCup Symposium "  # not translated
+        "(international tournaments).",
     )
     application_note = models.TextField(
         blank=True, default="", max_length=1000, validators=[MaxLengthValidator(1000)]
@@ -432,7 +446,7 @@ class Person(models.Model):
         null=True,
         blank=True,
         related_name="people",
-        help_text="The join link they applied through, if any.",
+        help_text="The join link they applied through, if any.",  # not translated
     )
     accommodation_block = models.ForeignKey(
         "core.AccommodationBlock",
@@ -440,15 +454,16 @@ class Person(models.Model):
         null=True,
         blank=True,
         related_name="people",
-        help_text="The block picked for their bed when they were accepted; empty: their roles' "
-        "block.",
+        help_text="The block picked for their bed when they were accepted; "  # not translated
+        "empty: their roles' block.",
     )
     applied_at = models.DateTimeField(null=True, blank=True)
     retraction_requested_at = models.DateTimeField(
         null=True,
         blank=True,
         help_text=(
-            "When the volunteer asked the organizers to retract their application; empty when "
+            "When the volunteer asked the organizers "  # not translated
+            "to retract their application; empty when "
             "no request is pending (core.people.retract)."
         ),
     )
@@ -462,7 +477,8 @@ class Person(models.Model):
         blank=True,
         related_name="+",
         help_text=(
-            "The privacy notice text they confirmed last (core.people.consent); empty: they "
+            "The privacy notice text they confirmed last "  # not translated
+            "(core.people.consent); empty: they "
             "were not asked, or confirmed none."
         ),
     )
@@ -473,7 +489,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "Since when they agree that their data and volunteering record are retained for a "
+            "Since when they agree that their data "  # not translated
+            "and volunteering record are retained for a "
             "later sign-up; empty: they do not, and archiving the tournament blanks their "
             "personal details (core.people.retention)."
         ),
@@ -482,7 +499,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "Since when they want to hear of other RoboCup and related volunteering; empty: they "
+            "Since when they want to hear of other RoboCup "  # not translated
+            "and related volunteering; empty: they "
             "do not."
         ),
     )
@@ -490,7 +508,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "When they last changed their answers here: confirmed the notice, or ticked or "
+            "When they last changed their answers here: "  # not translated
+            "confirmed the notice, or ticked or "
             "withdrew a box. A new application elsewhere starts from the answers changed last."
         ),
     )
@@ -498,7 +517,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "When an approved person last changed their note to the organizers; the volunteer "
+            "When an approved person last changed their note "  # not translated
+            "to the organizers; the volunteer "
             "to-do counts from it until the note is read."
         ),
     )
@@ -506,7 +526,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "When an approved person last changed their referee answers; the volunteer to-do "
+            "When an approved person last changed "  # not translated
+            "their referee answers; the volunteer to-do "
             "counts from it while the answers have an open row."
         ),
     )
@@ -514,7 +535,8 @@ class Person(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "When an approved person last changed their wishes, referee answers or join link; "
+            "When an approved person last changed "  # not translated
+            "their wishes, referee answers or join link; "
             "cleared once someone saves their page (Ruling G)."
         ),
     )
@@ -531,7 +553,7 @@ class Person(models.Model):
     applied_late = models.BooleanField(
         default=False,
         db_default=False,
-        help_text="Applied after the tournament's application close date.",
+        help_text="Applied after the tournament's application close date.",  # not translated
     )
     held_side = models.CharField(
         max_length=13,
@@ -539,10 +561,12 @@ class Person(models.Model):
         default="",
         db_default="",
         choices=Side.choices,
-        help_text="The side that approved this person, while they are Held.",
+        help_text="The side that approved this person, while they are Held.",  # not translated
     )
     hold_until = models.DateTimeField(
-        null=True, blank=True, help_text="When a Held application is accepted if no one confirms."
+        null=True,
+        blank=True,
+        help_text="When a Held application is accepted if no one confirms.",  # not translated
     )
     vetoed_side = models.CharField(
         max_length=13,
@@ -550,7 +574,8 @@ class Person(models.Model):
         default="",
         db_default="",
         choices=Side.choices,
-        help_text="The side that vetoed this person; empty for a regular-mode veto.",
+        help_text="The side that vetoed this person; "  # not translated
+        "empty for a regular-mode veto.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -565,7 +590,7 @@ class Person(models.Model):
                 fields=["tournament", "user"],
                 condition=models.Q(user__isnull=False),
                 name="core_person_one_account_per_tournament",
-                violation_error_message=(
+                violation_error_message=_(
                     "That sign-in account is already linked to another person here."
                 ),
             ),
@@ -574,7 +599,7 @@ class Person(models.Model):
                 Lower("email"),
                 condition=~models.Q(email=""),
                 name="core_person_email_per_tournament",
-                violation_error_message=(
+                violation_error_message=_(
                     "Another person in this tournament already uses that email address."
                 ),
             ),
@@ -583,7 +608,7 @@ class Person(models.Model):
                 Lower("external_id"),
                 condition=~models.Q(external_id=""),
                 name="core_person_external_id_per_tournament",
-                violation_error_message=("Another person in this tournament already has that id."),
+                violation_error_message=_("Another person in this tournament already has that id."),
             ),
         ]
 
@@ -807,7 +832,7 @@ class RoleAssignment(models.Model):
         if self.person_id is None or self.role_id is None:
             return
         if self.role.tournament_id != self.person.tournament_id:
-            raise ValidationError({"role": "Role must belong to the person's tournament."})
+            raise ValidationError({"role": _("Role must belong to the person's tournament.")})
 
 
 class PersonAvailability(models.Model):
@@ -841,7 +866,7 @@ class PersonAvailability(models.Model):
         from core.people.availability import check_window_in_tournament
 
         naive = {
-            f: f"{f} must be a timezone-aware datetime."
+            f: f"{f} must be a timezone-aware datetime."  # not translated
             for f in ("starts_at", "ends_at")
             if timezone.is_naive(getattr(self, f))
         }
@@ -857,8 +882,8 @@ class ApplicationMarker(models.Model):
     later application with the same e-mail. Kept until deleted by hand (#601)."""
 
     class Kind(models.TextChoices):
-        RETRACTED = "retracted", "Retracted"
-        NO_SHOW = "no_show", "Did not show up"
+        RETRACTED = "retracted", _("Retracted")
+        NO_SHOW = "no_show", _("Did not show up")
 
     tournament = models.ForeignKey(
         "core.Tournament", on_delete=models.CASCADE, related_name="application_markers"
@@ -883,14 +908,15 @@ class ApplicationMarker(models.Model):
         ordering = ["-created_at", "-id"]
 
     def __str__(self):
-        return f"{self.last_name}, {self.first_name} ({self.get_kind_display()})"
+        with override("en"):  # the audit log stores it
+            return f"{self.last_name}, {self.first_name} ({self.get_kind_display()})"
 
     @property
     def verb(self) -> str:
         """What the page says before the date: "Retracted an application" or "Did not show up"."""
         if self.kind == self.Kind.NO_SHOW:
-            return "Did not show up"
-        return "Retracted an application"
+            return _("Did not show up")
+        return _("Retracted an application")
 
 
 @receiver(m2m_changed, sender=Person.experience.through)
@@ -907,7 +933,7 @@ def _validate_person_experience_invariant(sender, instance, action, pk_set, reve
         )
         names = ", ".join(str(e) for e in events.order_by("-year", "name"))
     if names:
-        raise ValueError(f"Cannot link experience across tournaments: {names}")
+        raise ValueError(f"Cannot link experience across tournaments: {names}")  # not translated
 
 
 def in_discipline(queryset, sport: str):

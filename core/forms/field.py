@@ -1,5 +1,8 @@
 from django import forms
+from django.utils.translation import gettext, ngettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
+from core.calendar.hours import date_time
 from core.concurrency import ModelForm, field_tokens
 from core.fields import types as field_types
 from core.forms.team import PinnedParentUniqueMixin
@@ -50,17 +53,19 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
     pinned_field = "tournament"
 
     scope = forms.ChoiceField(
-        label="Leagues that play here",
+        label=_("Leagues that play here"),
         choices=[
-            (ANY_LEAGUE, "Any league, including leagues added later"),
-            (LISTED_LEAGUES, "Only the leagues ticked below"),
+            (ANY_LEAGUE, _("Any league, including leagues added later")),
+            (LISTED_LEAGUES, _("Only the leagues ticked below")),
         ],
         widget=forms.RadioSelect,
     )
     leagues = forms.ModelMultipleChoiceField(
-        label="Leagues",
+        label=_("Leagues"),
         queryset=League.objects.none(),
-        widget=FieldLeaguePicker(group_by=_discipline_group, noun="leagues selected"),
+        widget=FieldLeaguePicker(
+            group_by=_discipline_group, noun=pgettext_lazy("after a number", "leagues selected")
+        ),
         required=False,
     )
 
@@ -69,16 +74,18 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
         fields = ["name", "short_name", "table_type", "feature_table", "is_test"]
         widgets = {"table_type": forms.RadioSelect}
         labels = {
-            "table_type": "Field type",
-            "feature_table": "Feature field",
-            "is_test": "Test field",
+            "name": _("Name"),
+            "short_name": _("Short name"),
+            "table_type": _("Field type"),
+            "feature_table": _("Feature field"),
+            "is_test": _("Test field"),
         }
         help_texts = {
-            "feature_table": (
+            "feature_table": _(
                 "The feature field: when a Swiss round is paired, its top match is "
                 "scheduled here (if it has a slot), before the other matches."
             ),
-            "is_test": (
+            "is_test": _(
                 "A field for testing robots, not for matches. Automatic scheduling never uses it; an "
                 "organizer can still put a match on it by hand, after a warning."
             ),
@@ -121,17 +128,21 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
                 widget=forms.RadioSelect,
                 error_messages={
                     "invalid_choice": (
-                        f"Choose one of the {group} field types: "
-                        f"{', '.join(name for _code, name in types)}."
+                        gettext("Choose one of the soccer field types: %(types)s.")
+                        if group == Field.Group.SOCCER
+                        else gettext("Choose one of the rescue field types: %(types)s.")
                     )
+                    % {"types": ", ".join(name for _code, name in types)}
                 },
             )
             # Only a soccer league names a field type, so only soccer types tick leagues.
             table_type.help_text = (
-                "Choosing a type on a new field ticks the leagues set to that type. "
-                "Types are edited under Field types."
+                _(
+                    "Choosing a type on a new field ticks the leagues set to that type. "
+                    "Types are edited under Field types."
+                )
                 if group == Field.Group.SOCCER
-                else "Types are edited under Field types."
+                else _("Types are edited under Field types.")
             )
             # An old code with no row stays a choice, so an edit never drops it silently.
             if self.instance.pk and self.instance.table_type not in dict(types):
@@ -147,8 +158,8 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
             if Field.group_for(lg) == group
         ]
         if group == Field.Group.SOCCER:
-            self.fields["name"].help_text = "Must contain a number, e.g. 'Field 1'."
-            self.fields["short_name"].help_text = "Must contain a number, e.g. 'F1'."
+            self.fields["name"].help_text = _("Must contain a number, e.g. 'Field 1'.")
+            self.fields["short_name"].help_text = _("Must contain a number, e.g. 'F1'.")
         if self.instance.pk is None:
             self.instance.tournament = tournament
             # A new field starts as its opening league's type (a rescue league's discipline).
@@ -222,10 +233,12 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
             and {lg.pk for lg in self.writable_leagues} != self.all_league_pks
         )
         if scope == ANY_LEAGUE and restricted:
-            self.add_error("scope", "A field for any league needs the fields role in every league.")
+            self.add_error(
+                "scope", _("A field for any league needs the fields role in every league.")
+            )
             return cleaned
         if scope == LISTED_LEAGUES and not leagues:
-            self.add_error("leagues", "Tick at least one league, or choose Any league.")
+            self.add_error("leagues", _("Tick at least one league, or choose Any league."))
         elif self.instance.pk is not None:
             self._refuse_removal_with_pending_matches()
             if "leagues" in self.cleaned_data:  # add_error drops it: one refusal is enough
@@ -269,16 +282,28 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
         tz = tournament_tz(self.instance.tournament)
         labels = [_match_label(m, tz) for m in matches[:BLOCKING_MATCHES_SHOWN]]
         if len(matches) > len(labels):
-            labels.append(f"and {len(matches) - len(labels)} more")
+            labels.append(gettext("and %(n)s more") % {"n": len(matches) - len(labels)})
         abbrevs = sorted({m.stage.league.abbrev for m in matches})
-        leagues = ", ".join(abbrevs)
-        self.add_error(
-            "leagues",
-            f"{leagues} still {'has' if len(abbrevs) == 1 else 'have'} {len(matches)} "
-            f"unplayed match{'' if len(matches) == 1 else 'es'} on this field: "
-            f"{', '.join(labels)}. Move {'it' if len(matches) == 1 else 'them'} to another "
-            f"field in the schedule first, or keep {leagues} ticked.",
+        count = len(matches)
+        text = (
+            ngettext(
+                "%(leagues)s still has %(count)s unplayed match on this field: %(matches)s. Move "
+                "it to another field in the schedule first, or keep %(leagues)s ticked.",
+                "%(leagues)s still has %(count)s unplayed matches on this field: %(matches)s. Move "
+                "them to another field in the schedule first, or keep %(leagues)s ticked.",
+                count,
+            )
+            if len(abbrevs) == 1
+            else ngettext(
+                "%(leagues)s still have %(count)s unplayed match on this field: %(matches)s. Move "
+                "it to another field in the schedule first, or keep %(leagues)s ticked.",
+                "%(leagues)s still have %(count)s unplayed matches on this field: %(matches)s. "
+                "Move them to another field in the schedule first, or keep %(leagues)s ticked.",
+                count,
+            )
         )
+        values = {"leagues": ", ".join(abbrevs), "count": count, "matches": ", ".join(labels)}
+        self.add_error("leagues", text % values)
 
     def blocking_runs(self):
         """Unplayed Rescue runs on this field whose league this edit removes: the run mover
@@ -305,16 +330,28 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
         tz = tournament_tz(self.instance.tournament)
         labels = [_run_label(run, tz) for run in runs[:BLOCKING_MATCHES_SHOWN]]
         if len(runs) > len(labels):
-            labels.append(f"and {len(runs) - len(labels)} more")
+            labels.append(gettext("and %(n)s more") % {"n": len(runs) - len(labels)})
         abbrevs = sorted({run.stage.league.abbrev for run in runs})
-        leagues = ", ".join(abbrevs)
-        self.add_error(
-            "leagues",
-            f"{leagues} still {'has' if len(abbrevs) == 1 else 'have'} {len(runs)} "
-            f"unplayed run{'' if len(runs) == 1 else 's'} on this field: "
-            f"{', '.join(labels)}. Move {'it' if len(runs) == 1 else 'them'} to another "
-            f"field in the calendar first, or keep {leagues} ticked.",
+        count = len(runs)
+        text = (
+            ngettext(
+                "%(leagues)s still has %(count)s unplayed run on this field: %(runs)s. Move it to "
+                "another field in the calendar first, or keep %(leagues)s ticked.",
+                "%(leagues)s still has %(count)s unplayed runs on this field: %(runs)s. Move them "
+                "to another field in the calendar first, or keep %(leagues)s ticked.",
+                count,
+            )
+            if len(abbrevs) == 1
+            else ngettext(
+                "%(leagues)s still have %(count)s unplayed run on this field: %(runs)s. Move it to "
+                "another field in the calendar first, or keep %(leagues)s ticked.",
+                "%(leagues)s still have %(count)s unplayed runs on this field: %(runs)s. Move them "
+                "to another field in the calendar first, or keep %(leagues)s ticked.",
+                count,
+            )
         )
+        values = {"leagues": ", ".join(abbrevs), "count": count, "runs": ", ".join(labels)}
+        self.add_error("leagues", text % values)
 
     def save(self, commit=True):
         field = super().save(commit=commit)
@@ -326,13 +363,20 @@ class FieldForm(PinnedParentUniqueMixin, ModelForm):
 
 
 def _run_label(run, tz) -> str:
-    team = run.team.name if run.team_id else "no team"
-    if run.start_time is None:
-        return f"run {run.reference} ({team}, no time yet)"
-    return f"run {run.reference} ({team}, {run.start_time.astimezone(tz):%a %-d %b %H:%M %Z})"
+    team = run.team.name if run.team_id else gettext("no team")
+    when = (
+        gettext("no time yet")
+        if run.start_time is None
+        else date_time(run.start_time.astimezone(tz))
+    )
+    return gettext("run %(run)s (%(team)s, %(when)s)") % {
+        "run": run.reference,
+        "team": team,
+        "when": when,
+    }
 
 
 def _match_label(match, tz) -> str:
     if match.scheduled_start is None:
-        return f"{match.code} (no kickoff yet)"
-    return f"{match.code} ({match.scheduled_start.astimezone(tz):%a %-d %b %H:%M %Z})"
+        return gettext("%(match)s (no kickoff yet)") % {"match": match.code}
+    return f"{match.code} ({date_time(match.scheduled_start.astimezone(tz))})"

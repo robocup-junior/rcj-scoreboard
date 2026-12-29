@@ -1,22 +1,25 @@
 {% extends "stage/action_confirm.html" %}
+{% load i18n %}
 
 {% block before_preconditions %}
   {% if plan.bye_recipient_name %}
     <div class="alert alert-info" role="status">
-      Odd team count: <strong>{{ plan.bye_recipient_name }}</strong>
+      {% blocktranslate trimmed with team=plan.bye_recipient_name %}
+      Odd team count: <strong>{{ team }}</strong>
       will receive an auto-bye (created and auto-completed for this round).
+      {% endblocktranslate %}
     </div>
   {% endif %}
 
   {% if plan.top_standings_has_results %}
     <div class="panel">
-      <div class="panel-head"><div class="panel-title">Top of standings</div></div>
+      <div class="panel-head"><div class="panel-title">{% translate "Top of standings" %}</div></div>
       <ol class="standings-preview">
         {% for row in plan.top_standings %}
           <li>
             <span class="rank">#{{ row.rank }}</span>
             <span class="team">{{ row.team_name }}</span>
-            <span class="muted">· {{ row.points }} pt{{ row.points|pluralize }}</span>
+            <span class="muted">· {% blocktranslate count points=row.points %}{{ points }} pt{% plural %}{{ points }} pts{% endblocktranslate %}</span>
           </li>
         {% endfor %}
       </ol>

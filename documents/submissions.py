@@ -10,6 +10,8 @@ from typing import NamedTuple
 from django.db.models import OuterRef, Prefetch, Subquery
 from django.urls import reverse
 from django.utils.http import urlencode
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
 from core.models import Team
@@ -42,11 +44,11 @@ from documents.scoring import is_scored, question_top
 from documents.submit import status_of
 
 STATUSES = (
-    ("missing", "Missing"),
-    ("draft", "Draft"),
-    ("submitted", "Handed in"),
-    ("late", "Handed in late"),
-    ("reviewed", "Reviewed"),
+    ("missing", _("Missing")),
+    ("draft", _("Draft")),
+    ("submitted", _("Handed in")),
+    ("late", _("Handed in late")),
+    ("reviewed", _("Reviewed")),
 )
 
 
@@ -189,7 +191,7 @@ class _ReviewerProgressIndex:
                 out.append((self.blocks[block_id].title, text))
         overall = (comments or {}).get("overall", "")
         if overall.strip():
-            out.append(("Overall", overall))
+            out.append((gettext("Overall"), overall))
         return out
 
     def progress(self, config, team, submission) -> list[ReviewerProgress]:
@@ -473,9 +475,9 @@ def filter_rows(rows, *, leagues=(), item=None, required_only=False, query="", s
 
 
 REVIEW_STATES = (
-    ("done", "Done"),
-    ("in_progress", "In progress"),
-    ("not_started", "Not started"),
+    ("done", _("Done")),
+    ("in_progress", _("In progress")),
+    ("not_started", _("Not started")),
 )
 _STATE_OF = {
     "submitted": "done",
@@ -630,11 +632,11 @@ class SubmissionsView(DocumentsTabMixin, TemplateView):
                     shown=len(shown),
                     total=len(rows),
                     noun="row",
-                    q_label="Team",
+                    q_label=gettext("Team"),
                     choices=(
-                        ("item", "Document", {name: name for name in item_names}),
-                        ("status", "Status", dict(STATUSES)),
-                        ("required", "Show", {"1": "Required documents only"}),
+                        ("item", gettext("Document"), {name: name for name in item_names}),
+                        ("status", gettext("Status"), dict(STATUSES)),
+                        ("required", gettext("Show"), {"1": gettext("Required documents only")}),
                     ),
                 ),
             }
@@ -658,12 +660,12 @@ class SubmissionsView(DocumentsTabMixin, TemplateView):
             shown=len(reviewer_rows),
             total=reviewer_total,
             noun="reviewer",
-            q_label="Volunteer",
+            q_label=gettext("Volunteer"),
             league_field="r_league",
             q_field="r_q",
             choices=(
-                ("r_document", "Document", {name: name for name in r_item_names}),
-                ("r_status", "Status", dict(REVIEW_STATES)),
+                ("r_document", gettext("Document"), {name: name for name in r_item_names}),
+                ("r_status", gettext("Status"), dict(REVIEW_STATES)),
             ),
         )
         return ctx

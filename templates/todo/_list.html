@@ -1,17 +1,17 @@
-{% load static %}
+{% load i18n static %}
 {% comment %}A to-do list: a league's, or the dashboard's of every league. Needs: panel, tournament, next_url.
 Optional: league_tags, each row's league tags (the dashboard's list).{% endcomment %}
 {% if panel.open_count %}
   {% for urgency, label, rows in panel.groups %}
     <section class="todo-group" aria-label="{{ label }}">
-      <h3 class="todo-urgency todo-urgency-{{ urgency.name|lower }}">{% if urgency.name == "BEFORE_EVENT" and panel.started %}Later{% else %}{{ label }}{% endif %} <span class="muted">· {{ rows|length }}</span></h3>
+      <h3 class="todo-urgency todo-urgency-{{ urgency.name|lower }}">{% if urgency.name == "BEFORE_EVENT" and panel.started %}{% translate "Later" %}{% else %}{{ label }}{% endif %} <span class="muted">· {{ rows|length }}</span></h3>
       <ul class="todo-list">
         {% for row in rows %}{% include "todo/_row.html" %}{% endfor %}
       </ul>
     </section>
   {% endfor %}
 {% elif panel.done and not panel.held_back %}
-  <p class="todo-clear">Everything is done{% if panel.dismissed %}; the rest was dismissed{% endif %}.</p>
+  <p class="todo-clear">{% if panel.dismissed %}{% translate "Everything is done; the rest was dismissed." %}{% else %}{% translate "Everything is done." %}{% endif %}</p>
 {% endif %}
 {% if panel.held_back %}
   <details class="todo-fold todo-fold-held" data-todo-fold="held">
@@ -25,7 +25,7 @@ Optional: league_tags, each row's league tags (the dashboard's list).{% endcomme
 {% endif %}
 {% if panel.done %}
   <details class="todo-fold todo-fold-done" data-todo-fold="done">
-    <summary>Done ({{ panel.done|length }})</summary>
+    <summary>{% blocktranslate trimmed with count=panel.done|length %}Done ({{ count }}){% endblocktranslate %}</summary>
     <ul class="todo-list">
       {% for row in panel.done %}{% include "todo/_row.html" %}{% endfor %}
     </ul>
@@ -33,7 +33,7 @@ Optional: league_tags, each row's league tags (the dashboard's list).{% endcomme
 {% endif %}
 {% if panel.dismissed %}
   <details class="todo-fold todo-fold-dismissed" data-todo-fold="dismissed">
-    <summary>Dismissed ({{ panel.dismissed|length }})</summary>
+    <summary>{% blocktranslate trimmed with count=panel.dismissed|length %}Dismissed ({{ count }}){% endblocktranslate %}</summary>
     <ul class="todo-list">
       {% for row in panel.dismissed %}{% include "todo/_row.html" %}{% endfor %}
     </ul>

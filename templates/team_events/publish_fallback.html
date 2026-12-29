@@ -1,18 +1,19 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block page_title %}Publish calendar items · {% endblock %}
-{% block tournament_heading %}Publish calendar items and matches{% endblock %}
+{% load i18n %}
+{% block page_title %}{% translate "Publish calendar items" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Publish calendar items and matches" %}{% endblock %}
 {% block tournament_content %}
-{% if error %}<div class="alert alert-warning" role="alert">{{ error }} {% if stale %}{% include "_latest_link.html" %}{% else %}Review the current selection before trying again.{% endif %}</div>{% endif %}
-<p>Publishing makes these items visible to their teams. Schedule change notices are batched.</p>
+{% if error %}<div class="alert alert-warning" role="alert">{{ error }} {% if stale %}{% include "_latest_link.html" %}{% else %}{% translate "Review the current selection before trying again." %}{% endif %}</div>{% endif %}
+<p>{% translate "Publishing makes these items visible to their teams. Schedule change notices are batched." %}</p>
 {% if events or matches %}
-<ul>{% for event in events %}<li>{{ event.name }} · {{ event.starts_at }}</li>{% endfor %}{% for match in matches %}<li>{{ match.code }} · {{ match.public_home_label }} vs {{ match.public_away_label }} · {{ match.scheduled_start|default:"no time" }}</li>{% endfor %}</ul>
+<ul>{% for event in events %}<li>{{ event.name }} · {{ event.starts_at }}</li>{% endfor %}{% for match in matches %}<li>{{ match.code }} · {% blocktranslate trimmed with home=match.public_home_label away=match.public_away_label %}{{ home }} vs {{ away }}{% endblocktranslate %} · {{ match.scheduled_start|default:_("no time") }}</li>{% endfor %}</ul>
 {% if location_warnings %}<div class="alert alert-warning" role="alert"><ul class="mb-0">{% for warning in location_warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endif %}
 <form method="post">
   {% csrf_token %}
   {% for event in events %}<input type="hidden" name="ids" value="{{ event.pk }}"><input type="hidden" name="event_token_{{ event.pk }}" value="{{ event.updated_at.isoformat }}">{% endfor %}
   {% for match in matches %}<input type="hidden" name="match_ids" value="{{ match.pk }}"><input type="hidden" name="match_token_{{ match.pk }}" value="{{ match.version }}">{% endfor %}
-  <button type="submit" class="btn btn-primary"{% if stale %} disabled{% endif %}>{% if location_warnings %}Publish without location{% else %}Publish these items{% endif %}</button>
-  <a class="btn" href="{{ cancel_url }}">Cancel</a>
+  <button type="submit" class="btn btn-primary"{% if stale %} disabled{% endif %}>{% if location_warnings %}{% translate "Publish without location" %}{% else %}{% translate "Publish these items" %}{% endif %}</button>
+  <a class="btn" href="{{ cancel_url }}">{% translate "Cancel" context "button" %}</a>
 </form>
-{% else %}<p>There are no drafts or changes ready to publish.</p><a href="{{ cancel_url }}">Back to calendar</a>{% endif %}
+{% else %}<p>{% translate "There are no drafts or changes ready to publish." %}</p><a href="{{ cancel_url }}">{% translate "Back to calendar" %}</a>{% endif %}
 {% endblock %}

@@ -3,7 +3,7 @@ and a field per language. One file, ready to send (docs/TRANSLATING.md):
 
     uv run --group browser python scripts/translation_page
 
-The pictures come from the tests that open the translated pages, so they show no real people.
+The pictures come from the pages that the tests open, so they show no real people.
 They stay in ``.translation-page/`` for ``--same-pictures``, which only reads the translations
 again.
 """
@@ -25,47 +25,19 @@ WORK = ROOT / ".translation-page"
 PAGE = "translations.html"
 
 
-def test_files():
-    """The tests that name a translated view or its address."""
-    from django.conf import settings
-    from django.urls import get_resolver
-
-    from core.i18n import pages
-
-    wanted = set()
-    for view in pages.VIEWS:
-        *spaces, name = view.split(":")
-        resolver = get_resolver()
-        for space in spaces:
-            resolver = resolver.namespace_dict[space][1]
-        wanted.add(rf"\b{re.escape(name)}\b" if "_" in name else re.escape(view))
-        for address, _ in (one for way in resolver.reverse_dict.getlist(name) for one in way[0]):
-            fixed = re.findall(r"[\w-]+/", re.sub(r"%\(\w+\)s/?", " ", address))
-            if fixed:
-                wanted.add(re.escape("/" + "".join(fixed)))
-    names = re.compile("|".join(sorted(wanted)))
-    for file in sorted(Path(settings.BASE_DIR).glob("**/tests/**/test_*.py")):
-        path = file.relative_to(settings.BASE_DIR)
-        if path.parts[0].startswith(".") or "browser" in path.parts:
-            continue
-        if names.search(file.read_text(encoding="utf-8")):
-            yield path.as_posix()
-
-
 def save_pages(workers):
     pages = WORK / "pages"
     shutil.rmtree(pages, ignore_errors=True)
     pages.mkdir(parents=True)
-    files = list(test_files())
-    print(f"Running {len(files)} test files that open the translated pages.", flush=True)
+    print("Running the test suite, which opens the pages.", flush=True)
     command = [sys.executable, "-m", "pytest", "-p", "marking", "-p", "no:cacheprovider", "-q"]
-    command += ["--tb=no", "-n", str(workers)]
+    command += ["--tb=no", "-n", str(workers), "--ignore=tests/browser"]
     environment = {
         **os.environ,
         "TRANSLATION_PAGES": str(pages),
         "PYTHONPATH": os.pathsep.join([str(HERE), str(ROOT)]),
     }
-    failed = subprocess.run([*command, *files], cwd=ROOT, env=environment, check=False).returncode
+    failed = subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode
     if not any(pages.iterdir()):
         sys.exit("The tests saved no pages, see above.")
     if failed:

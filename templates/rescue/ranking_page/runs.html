@@ -1,56 +1,56 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Runs tab of the Rescue Ranking page: per run stage how the runs count. #}
+{% load i18n ui %}{# The Runs tab of the Rescue Ranking page: per run stage how the runs count. #}
 
-{% block ranking_title %}Runs{% endblock %}
+{% block ranking_title %}{% translate "Runs" %}{% endblock %}
 
 {% block ranking_content %}
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-runs-"|add:pk collapsible=True remember=True %}
-  {% if forloop.first %}<p class="card-intro">How many of a team's best runs count in a stage, and how: <strong>sum</strong> adds their scores; <strong>mean</strong> averages them after scoring each against the best run of its normalization group. Nothing is public until you tick a round: the public sees the counting run's score of each ticked round, never a stage ranking. <strong>Override place</strong> sets a team's place in a stage's ranking by hand, with a reason; the scores and the Overall ranking stay as computed.</p>{% endif %}
-  <form method="post" class="rank-settings mb-2" data-rank-form aria-label="Public view of {{ card.league.abbrev }}">{% csrf_token %}
+  {% if forloop.first %}<p class="card-intro">{% blocktranslate %}How many of a team's best runs count in a stage, and how: <strong>sum</strong> adds their scores; <strong>mean</strong> averages them after scoring each against the best run of its normalization group. Nothing is public until you tick a round: the public sees the counting run's score of each ticked round, never a stage ranking. <strong>Override place</strong> sets a team's place in a stage's ranking by hand, with a reason; the scores and the Overall ranking stay as computed.{% endblocktranslate %}</p>{% endif %}
+  <form method="post" class="rank-settings mb-2" data-rank-form aria-label="{% blocktranslate with league=card.league.abbrev %}Public view of {{ league }}{% endblocktranslate %}">{% csrf_token %}
     {% include "rescue/ranking_page/_token.html" with form=card.publishing_form %}<input type="hidden" name="action" value="save_publishing">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">
-        <div><span class="form-label d-block">Scores shown as</span>{{ card.publishing_form.score_display }}</div>
-        <div><span class="form-label d-block">Several runs in one round</span>{{ card.publishing_form.rerun_rule }}</div>
-        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>{% endif %}
+        <div><span class="form-label d-block">{% translate "Scores shown as" %}</span>{{ card.publishing_form.score_display }}</div>
+        <div><span class="form-label d-block">{% translate "Several runs in one round" %}</span>{{ card.publishing_form.rerun_rule }}</div>
+        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Save" context "button" %}</button></noscript>{% endif %}
       </div>
     </fieldset>
   </form>
   {% for item in card.stages %}
   <h3 class="h6 mt-3">{{ item.stage.name }}</h3>
-  <form method="post" class="rank-settings mb-2" data-rank-form aria-label="Run counting of {{ item.stage.name }}">{% csrf_token %}
+  <form method="post" class="rank-settings mb-2" data-rank-form aria-label="{% blocktranslate with stage=item.stage.name %}Run counting of {{ stage }}{% endblocktranslate %}">{% csrf_token %}
     {% include "rescue/ranking_page/_token.html" with form=item.form %}<input type="hidden" name="action" value="save_runs">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
     <input type="hidden" name="stage" value="{{ item.stage.pk }}">
     <fieldset class="border-0 p-0 m-0"{% if tournament.is_archived %} disabled{% endif %}>
       <div class="d-flex flex-wrap gap-3 align-items-end">
-        <div><span class="form-label d-block">Runs count as</span>{{ item.form.count_mode }}</div>
-        <div><label class="form-label" for="{{ item.form.best_n.id_for_label }}">Best N runs</label>{{ item.form.best_n }}</div>
+        <div><span class="form-label d-block">{% translate "Runs count as" %}</span>{{ item.form.count_mode }}</div>
+        <div><label class="form-label" for="{{ item.form.best_n.id_for_label }}">{% translate "Best N runs" %}</label>{{ item.form.best_n }}</div>
         <div>
-          <span class="form-label d-block" id="rank-published-{{ item.stage.pk }}">Published rounds</span>
+          <span class="form-label d-block" id="rank-published-{{ item.stage.pk }}">{% translate "Published rounds" %}</span>
           <div class="d-flex flex-wrap gap-3 align-items-center" role="group" aria-labelledby="rank-published-{{ item.stage.pk }}">
             {% for round, published in item.rounds %}
             <span class="form-check form-check-inline m-0">
               <input class="form-check-input" type="checkbox" name="published_rounds" value="{{ round.pk }}" id="rank-pub-{{ item.stage.pk }}-{{ round.pk }}"{% if published %} checked{% endif %}>
               <label class="form-check-label" for="rank-pub-{{ item.stage.pk }}-{{ round.pk }}">{{ round.name }}</label>
-              {% if published %}<span class="pill ok">Public</span>{% endif %}
+              {% if published %}<span class="pill ok">{% translate "Public" %}</span>{% endif %}
             </span>
-            {% empty %}<span class="muted">No rounds with runs yet.</span>{% endfor %}
+            {% empty %}<span class="muted">{% translate "No rounds with runs yet." %}</span>{% endfor %}
           </div>
         </div>
-        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Save</button></noscript>{% endif %}
+        {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Save" context "button" %}</button></noscript>{% endif %}
       </div>
     </fieldset>
   </form>
   {% if item.rows %}
   <div class="table-responsive">
-    <table class="table table-sm" data-sortable id="rank-runs-{{ item.stage.pk }}" aria-label="Standings of {{ item.stage.name }}">
+    <table class="table table-sm" data-sortable id="rank-runs-{{ item.stage.pk }}" aria-label="{% blocktranslate with stage=item.stage.name %}Standings of {{ stage }}{% endblocktranslate %}">
       <thead><tr>
-        <th scope="col" class="text-end">#</th><th scope="col" data-sort-type="text">Team</th>
-        <th scope="col" class="text-end">{% if item.mean %}Mean (0&ndash;1){% else %}Sum{% endif %}</th><th scope="col" class="text-end">Runs counted</th>
+        <th scope="col" class="text-end">#</th><th scope="col" data-sort-type="text">{% translate "Team" %}</th>
+        <th scope="col" class="text-end">{% if item.mean %}{% translate "Mean (0&ndash;1)" %}{% else %}{% translate "Sum" %}{% endif %}</th><th scope="col" class="text-end">{% translate "Runs counted" %}</th>
       </tr></thead>
       <tbody>
       {% for row in item.rows %}
@@ -65,10 +65,10 @@
     </table>
   </div>
   {% else %}
-    {% card_empty "No runs with an assigned team yet." %}
+    {% card_empty _("No runs with an assigned team yet.") %}
   {% endif %}
   {% empty %}
-    {% card_empty "This league has no run stage." %}
+    {% card_empty _("This league has no run stage.") %}
   {% endfor %}
 {% endcard %}
 {% endwith %}

@@ -4,6 +4,8 @@ from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.html import format_html
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView
 
 from core.ids import parse_pk
@@ -48,14 +50,14 @@ class ContactKindsView(TournamentLockedPostMixin, CapabilityRequiredMixin, Templ
                 self.get_context_data(error=str(exc), new_name=post.get("new_name", "")),
                 status=400,
             )
-        messages.success(request, "Saved the contact kinds.")
+        messages.success(request, _("Saved the contact kinds."))
         return redirect(self.url("tournament:contact_kinds"))
 
 
 class ContactKindDeleteView(CapabilityRequiredMixin, ReassignDeleteView):
     required_caps = Cap.TOURNAMENT_SETTINGS
-    page_title = "Contact Kinds"
-    tournament_heading = "Contact kinds"
+    page_title = gettext_lazy("Contact Kinds")
+    tournament_heading = gettext_lazy("Contact kinds")
     list_url_name = "tournament:contact_kinds"
     error_cls = kinds.KindError
 
@@ -69,22 +71,32 @@ class ContactKindDeleteView(CapabilityRequiredMixin, ReassignDeleteView):
         others = [k for k in kinds.kinds_of(self.tournament) if k.pk != item.pk]
         lead = (
             format_html(
-                "<strong>{} contact{}</strong> on teams {} of this kind. Move {} to another kind first.",
-                count,
-                "" if count == 1 else "s",
-                "is" if count == 1 else "are",
-                "it" if count == 1 else "them",
+                ngettext(
+                    "<strong>{count} contact</strong> on teams is of this kind. Move it to another "
+                    "kind first.",
+                    "<strong>{count} contacts</strong> on teams are of this kind. Move them to "
+                    "another kind first.",
+                    count,
+                ),
+                count=count,
             )
             if count
-            else "No contact is of this kind."
+            else _("No contact is of this kind.")
         )
         warning = (
-            "The kind goes for good. A message or calendar item that was set to reach only this kind "
-            "no longer reaches anyone through it"
-            + ("; the moved contacts are reached as the kind they move to." if count else ".")
+            _(
+                "The kind goes for good. A message or calendar item that was set to reach only this "
+                "kind no longer reaches anyone through it; the moved contacts are reached as the "
+                "kind they move to."
+            )
+            if count
+            else _(
+                "The kind goes for good. A message or calendar item that was set to reach only this "
+                "kind no longer reaches anyone through it."
+            )
         )
         return {
-            "confirm_heading": f"Delete the contact kind {item.name}",
+            "confirm_heading": _("Delete the contact kind %(name)s") % {"name": item.name},
             "lead_html": lead,
             "warning_text": warning,
             "in_use": bool(count),
@@ -97,9 +109,11 @@ class ContactKindDeleteView(CapabilityRequiredMixin, ReassignDeleteView):
 
     def perform_delete(self, item, move_to):
         moved = kinds.delete_kind(item, move_to=move_to)
-        suffix = (
-            f"; moved {moved} contact{'s' if moved != 1 else ''} to {move_to.name}."
-            if moved
-            else "."
+        if not moved:
+            return moved, _("Deleted %(name)s.") % {"name": item.name}
+        message = ngettext(
+            "Deleted %(name)s; moved %(count)s contact to %(target)s.",
+            "Deleted %(name)s; moved %(count)s contacts to %(target)s.",
+            moved,
         )
-        return moved, f"Deleted {item.name}{suffix}"
+        return moved, message % {"name": item.name, "count": moved, "target": move_to.name}

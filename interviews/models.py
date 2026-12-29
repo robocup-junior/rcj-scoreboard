@@ -12,6 +12,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy as _
 
 from core.activity.audit import audit_register
 from core.models import League
@@ -89,8 +90,8 @@ class InterviewTemplate(InterviewSettings):
         max_length=16,
         blank=True,
         default="",
-        choices=[("", "Everyone"), *League.Type.choices],
-        verbose_name="For",
+        choices=[("", _("Everyone")), *League.Type.choices],
+        verbose_name=_("For"),
     )
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
@@ -124,7 +125,7 @@ class Interview(InterviewSettings):
         on_delete=models.SET_NULL,
         related_name="interviews",
     )
-    name = models.CharField(max_length=120, default="Interview")
+    name = models.CharField(max_length=120, default="Interview")  # not translated
     calendar_items = models.ManyToManyField(
         "core.TeamEvent", blank=True, related_name="interview_sources"
     )
@@ -210,7 +211,7 @@ class InterviewAssignment(models.Model):
 
     def clean(self):
         if self.team_id and self.interview_id and self.team.league_id != self.interview.league_id:
-            raise ValidationError({"team": "The team is not in the interview's league."})
+            raise ValidationError({"team": _("The team is not in the interview's league.")})
 
 
 class InterviewScore(models.Model):

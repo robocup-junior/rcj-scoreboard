@@ -29,6 +29,7 @@ import copy
 import datetime as dt
 
 from django.utils.dateparse import parse_datetime
+from django.utils.translation import gettext_lazy as _
 
 from core.models import Field, Team
 from core.visibility import Visibility
@@ -39,16 +40,16 @@ CHANGED = "changed"
 
 #: Snapshot key -> what it holds, for the "what changed" text of the staff pages.
 FIELD_LABELS = {
-    "start": "start time",
-    "duration": "duration",
-    "field": "field",
-    "home_team": "home team",
-    "away_team": "away team",
-    "home_placeholder": "home placeholder",
-    "away_placeholder": "away placeholder",
-    "hide_placeholders": "placeholder display",
-    "referees": "referees",
-    "cancelled": "cancelled",
+    "start": _("start time"),
+    "duration": _("duration"),
+    "field": _("field"),
+    "home_team": _("home team"),
+    "away_team": _("away team"),
+    "home_placeholder": _("home placeholder"),
+    "away_placeholder": _("away placeholder"),
+    "hide_placeholders": _("placeholder display"),
+    "referees": _("referees"),
+    "cancelled": _("cancelled"),
 }
 
 
@@ -165,7 +166,8 @@ def differences(match) -> list[str]:
     if publish_state(match) != CHANGED:
         return []
     return [
-        FIELD_LABELS[key] for key in changed_fields(match.published_snapshot, snapshot_of(match))
+        str(FIELD_LABELS[key])
+        for key in changed_fields(match.published_snapshot, snapshot_of(match))
     ]
 
 

@@ -5,21 +5,22 @@ spike's graph-engine.js with the extra codes the plan lists.
 """
 
 import copy
-import math
 from contextlib import suppress
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+
 from core.rule_graph import model
 from core.rule_graph.catalogue import (
     COMBINE_TYPES,
-    COMPARE_OPS,
-    FIELD_KINDS,
     LINK_TYPES,
     NODE_TYPES,
     ports_of,
     weighted_entries,
 )
+from core.rule_graph.check_settings import check_setting_types, check_settings, node_name
 from core.rule_graph.port_kinds import (
     COLUMN_IN as _COLUMN_IN,
 )
@@ -30,9 +31,6 @@ from core.rule_graph.port_kinds import (
     port_kinds,
 )
 from core.rule_graph.units import (
-    INT_MAX,
-    MAX_DECIMALS,
-    MAX_ROWS,
     decimal_text,
     parse_decimal,
     whole,
@@ -50,6 +48,8 @@ class Problem:
     #: An error that is shown (red, on the node) but does not stop a Save or a preview: the graph
     #: still works, the page only tells what is wrong with it.
     blocking: bool = True
+    #: A dry-run problem's own sentence, without "The rules cannot be scored"; else "".
+    reason: str = ""
 
     def as_json(self) -> dict:
         return {
@@ -68,30 +68,7 @@ def errors(problems: list[Problem]) -> list[Problem]:
 
 def _type_label(type_id) -> str:
     link_type = LINK_TYPES.get(type_id) if isinstance(type_id, str) else None
-    return link_type.label.lower() if link_type else str(type_id)
-
-
-def _is_number(value) -> bool:
-    if isinstance(value, bool):
-        return False
-    return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value))
-
-
-_BOUND_LABELS = {"min": "Lowest", "max": "Highest", "limit": "Time limit"}
-
-
-def _too_big(key, value) -> bool:
-    """A stored bound the engine cannot hold: the columns stop at ``INT_MAX``."""
-    return key in _BOUND_LABELS and _is_number(value) and abs(value) > INT_MAX
-
-
-def _range_sentence(key) -> str:
-    return f"“{_BOUND_LABELS[key]}” must be between -{INT_MAX} and {INT_MAX}."
-
-
-def _name(n: dict) -> str:
-    spec = NODE_TYPES.get(n.get("type")) if isinstance(n.get("type"), str) else None
-    return f"“{n.get('label') or (spec.label if spec else n.get('type'))}”"
+    return str(link_type.word if link_type else type_id)
 
 
 def _view(n: dict) -> dict:
@@ -118,7 +95,7 @@ def analyse(graph: object) -> tuple[list[Problem], list[str]]:
     return found, [i for i, s in shape.items() if s is not None]
 
 
-__all__ = ["Problem", "analyse", "check", "errors", "port_kinds"]
+__all__ = ["Problem", "analyse", "check", "errors", "port_kinds"]  # not translated
 
 
 def _analyse(graph: object) -> tuple[list[Problem], dict]:
@@ -138,14 +115,24 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
     for n in graph["nodes"]:
         node_id = n.get("id")
         if not isinstance(node_id, str) or not node_id:
-            problem("error", "format", "A node has no id.")
+            problem("error", "format", _("A node has no id."))
             continue
         if node_id in by_id:
-            problem("error", "duplicate-id", f"Two nodes share the id {node_id}.", [node_id])
+            problem(
+                "error",
+                "duplicate-id",
+                _("Two nodes share the id %(id)s.") % {"id": node_id},
+                [node_id],
+            )
             continue
         by_id[node_id] = n
         if not isinstance(n.get("type"), str) or n["type"] not in NODE_TYPES:
-            problem("error", "unknown-type", f"{_name(n)} has an unknown type.", [node_id])
+            problem(
+                "error",
+                "unknown-type",
+                _("“%(name)s” has an unknown type.") % {"name": node_name(n)},
+                [node_id],
+            )
     known = {i: _view(n) for i, n in by_id.items() if n.get("type") in NODE_TYPES}
     finals = [i for i, n in known.items() if NODE_TYPES[n["type"]].kind == "final"]
     league = graph.get("league")
@@ -154,19 +141,24 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
             problem(
                 "error",
                 "wrong-scope",
-                f"{_name(n)} cannot be used in this kind of graph; take it out.",
+                _("“%(name)s” cannot be used in this kind of graph; take it out.")
+                % {"name": node_name(n)},
                 [i],
             )
-    final_name = "Score" if scoring else "Final score"
     if len(finals) != 1:
-        problem(
-            "error",
-            "final-count",
-            f"There are {len(finals)} {final_name}s; there must be exactly one."
-            if finals
-            else f"There is no {final_name}; add exactly one.",
-            finals,
-        )
+        if scoring:
+            message = (
+                _("There are %(count)s Scores; there must be exactly one.")
+                if finals
+                else _("There is no Score; add exactly one.")
+            )
+        else:
+            message = (
+                _("There are %(count)s Final scores; there must be exactly one.")
+                if finals
+                else _("There is no Final score; add exactly one.")
+            )
+        problem("error", "final-count", message % {"count": len(finals)}, finals)
 
     # Links. Each node's ports are computed once (a List node has one port per field).
     port_map = {i: {p.id: p for p in ports_of(n)} for i, n in known.items()}
@@ -175,9 +167,12 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
         link_id = link.get("id")
         ends = (link.get("from"), link.get("to"))
         if not all(_str_end(e) for e in ends) or not all(e["node"] in known for e in ends):
-            problem("error", "link-end", "A link ends at a node that is not there.", [], [link_id])
+            problem(
+                "error", "link-end", _("A link ends at a node that is not there."), [], [link_id]
+            )
             continue
         a, b = known[ends[0]["node"]], known[ends[1]["node"]]
+        names = {"first": node_name(a), "second": node_name(b)}
         ports = (
             port_map[a["id"]].get(ends[0]["port"]),
             port_map[b["id"]].get(ends[1]["port"]),
@@ -186,8 +181,11 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
             problem(
                 "error",
                 "typed-in-input",
-                f"{_name(b)} takes no link: a typed-in score is an input, nothing is wired into it."
-                " Wire its score into an If to use another number when none is typed.",
+                _(
+                    "“%(name)s” takes no link: a typed-in score is an input, nothing is wired into it."
+                    " Wire its score into an If to use another number when none is typed."
+                )
+                % {"name": node_name(b)},
                 [a["id"], b["id"]],
                 [link_id],
             )
@@ -196,8 +194,11 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
             problem(
                 "error",
                 "port-missing",
-                f"A link from {_name(a)} to {_name(b)} uses a port that no longer exists"
-                " (a setting changed the ports).",
+                _(
+                    "A link from “%(first)s” to “%(second)s” uses a port that no longer exists"
+                    " (a setting changed the ports)."
+                )
+                % names,
                 [a["id"], b["id"]],
                 [link_id],
             )
@@ -207,7 +208,10 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
             problem(
                 "error",
                 "direction",
-                f"A link from {_name(a)} to {_name(b)} does not run from an output to an input.",
+                _(
+                    "A link from “%(first)s” to “%(second)s” does not run from an output to an input."
+                )
+                % names,
                 [a["id"], b["id"]],
                 [link_id],
             )
@@ -216,8 +220,13 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
             problem(
                 "error",
                 "type-mismatch",
-                f"{_name(a)} gives {_type_label(pa.type)} but “{pb.label}” of {_name(b)}"
-                f" needs {_type_label(pb.type)}.",
+                _("“%(first)s” gives %(given)s but “%(port)s” of “%(second)s” needs %(wanted)s.")
+                % {
+                    **names,
+                    "given": _type_label(pa.type),
+                    "port": pb.label,
+                    "wanted": _type_label(pb.type),
+                },
                 [a["id"], b["id"]],
                 [link_id],
                 f"port:{pb.id}",
@@ -242,7 +251,12 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
                 problem(
                     "error",
                     "needs-input",
-                    f"{_name(n)} needs {'a link' if p.min == 1 else f'{p.min} links'} into “{p.label}”.",
+                    (
+                        _("“%(name)s” needs a link into “%(port)s”.")
+                        if p.min == 1
+                        else _("“%(name)s” needs %(count)s links into “%(port)s”.")
+                    )
+                    % {"name": node_name(n), "count": p.min, "port": p.label},
                     [node_id],
                     [],
                     f"port:{p.id}",
@@ -251,8 +265,17 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
                 problem(
                     "error",
                     "too-many",
-                    f"{_name(n)}: “{p.label}” takes at most {p.max} link{'' if p.max == 1 else 's'}"
-                    f" but has {len(wired)}.",
+                    ngettext(
+                        "“%(name)s”: “%(port)s” takes at most %(count)s link but has %(wired)s.",
+                        "“%(name)s”: “%(port)s” takes at most %(count)s links but has %(wired)s.",
+                        p.max,
+                    )
+                    % {
+                        "name": node_name(n),
+                        "port": p.label,
+                        "count": p.max,
+                        "wired": len(wired),
+                    },
                     [node_id],
                     [link.get("id") for link in wired],
                     f"port:{p.id}",
@@ -263,9 +286,8 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
         problem(
             "error",
             "cycle",
-            "The graph loops back on itself through "
-            + " → ".join(_name(known[i]) for i in cycle)
-            + ".",
+            _("The graph loops back on itself through %(nodes)s.")
+            % {"nodes": " → ".join(f"“{node_name(known[i])}”" for i in cycle)},
             cycle,
         )
 
@@ -285,21 +307,31 @@ def _analyse(graph: object) -> tuple[list[Problem], dict]:
                 problem(
                     "note",
                     "unused-input",
-                    f"{_name(n)} is not used: nothing wired from it reaches the result."
-                    if scoring
-                    else f"{_name(n)} is on the judge screen but nothing scores it.",
+                    (
+                        _("“%(name)s” is not used: nothing wired from it reaches the result.")
+                        if scoring
+                        else _("“%(name)s” is on the judge screen but nothing scores it.")
+                    )
+                    % {"name": node_name(n)},
                     [node_id],
                 )
             else:
                 problem(
                     "note" if scoring else "error",  # a part added later arrives unwired
                     "dangling",
-                    f"{_name(n)} does not lead to the {final_name}; wire it in or remove it.",
+                    (
+                        _("“%(name)s” does not lead to the Score; wire it in or remove it.")
+                        if scoring
+                        else _(
+                            "“%(name)s” does not lead to the Final score; wire it in or remove it."
+                        )
+                    )
+                    % {"name": node_name(n)},
                     [node_id],
                 )
 
-    _check_setting_types(known, problem)
-    _check_settings(known, problem)
+    check_setting_types(known, problem)
+    check_settings(known, problem)
     shape = _check_shapes(known, port_map, finals, into, feeders, outgoing, problem)
     _check_divisors(known, into, problem)
     _check_weighted_wiring(known, into, problem)
@@ -331,300 +363,6 @@ def _find_cycle(known: dict, outgoing: dict) -> list[str]:
                 state[path.pop()] = 2
                 iters.pop()
     return []
-
-
-_TEXT, _NUM, _NUM_OR_NONE = "text", "number", "number or none"
-_DEC = "a number (written as text)"
-# Per node type: the settings a pop-up writes and the kind each must have when it is stored (a
-# missing one is fine: the engine has a default). A tuple lists the only values an option takes.
-_SETTING_TYPES: dict[str, dict] = {
-    "count": {"min": _NUM_OR_NONE, "max": _NUM_OR_NONE},
-    "capped": {"max": _NUM},
-    "time": {"limit": _NUM_OR_NONE},
-    "list": {"fields": "list"},
-    "compare": {"op": COMPARE_OPS},
-    "lookup": {"values": "list"},
-    "trim": {"drop": _NUM, "from": _NUM},
-    "normalize": {"mode": ("none", "max", "best"), "maximum": _DEC, "to": _DEC},
-    "places": {"top": _TEXT, "base": _DEC},
-    "weighted": {"mode": ("percent", "points"), "entries": "list"},
-    "assessed": {"part": _TEXT, "questions": "list"},
-    "competition": {"part": _TEXT},
-    "round": {"decimals": _NUM, "mode": ("up", "even")},
-    "hand": {"key": _TEXT, "max": _DEC},
-    "allstages": {"combine": ("average", "sum")},
-}
-
-
-def _fits(value, kind) -> bool:
-    if isinstance(kind, tuple):
-        return isinstance(value, str) and value in kind
-    if kind == _NUM:
-        return _is_number(value)
-    if kind == _TEXT:
-        return isinstance(value, str)
-    if kind == _DEC:
-        return isinstance(value, int | str) and not isinstance(value, bool)
-    if kind == _NUM_OR_NONE:
-        return value is None or _is_number(value)
-    return isinstance(value, list)  # "list"
-
-
-def _check_setting_types(known, problem):
-    """A setting of the wrong kind (a forged save: an option that is a list, text for a number)."""
-    for node_id, n in known.items():
-        if model.non_finite(n):
-            problem(
-                "error", "setting-type", f"{_name(n)} holds a number that is not finite.", [node_id]
-            )
-        for key, kind in _SETTING_TYPES.get(n["type"], {}).items():
-            if key in n["settings"] and not _fits(n["settings"][key], kind):
-                problem(
-                    "error",
-                    "setting-type",
-                    f"{_name(n)}: the setting “{key}” is not a valid value"
-                    f" (it must be {'one of ' + ', '.join(kind) if isinstance(kind, tuple) else kind}).",
-                    [node_id],
-                    [],
-                    key,
-                )
-            elif _too_big(key, n["settings"].get(key)):
-                _setting_problem(problem, n, key, _range_sentence(key))
-
-
-def _setting_problem(problem, n, key, message, code="setting-type"):
-    problem("error", code, f"{_name(n)}: {message}", [n["id"]], [], key)
-
-
-def _check_settings(known, problem):
-    for node_id, n in known.items():
-        s, kind = n["settings"], n["type"]
-        if kind == "number":
-            value = s.get("value")
-            if value is None or (isinstance(value, str) and not value.strip()):
-                problem(
-                    "error", "number-value", f"{_name(n)} needs a number.", [node_id], [], "value"
-                )
-            elif not isinstance(value, int | str) or isinstance(value, bool):
-                _setting_problem(
-                    problem, n, "value", "the setting “value” must be a number written as text."
-                )
-            else:
-                try:
-                    parse_decimal(value)
-                except ValueError as error:
-                    problem("error", "number-value", f"{_name(n)}: {error}", [node_id], [], "value")
-        elif kind == "lookup":
-            values = s.get("values")
-            if isinstance(values, list):
-                if len(values) > MAX_ROWS:
-                    _setting_problem(
-                        problem, n, "values", f"at most {MAX_ROWS} numbers to look up."
-                    )
-                elif not values:
-                    problem(
-                        "error",
-                        "lookup-empty",
-                        f"{_name(n)} needs at least one number to look up.",
-                        [node_id],
-                        [],
-                        "values",
-                    )
-                for item in values[:MAX_ROWS]:
-                    try:
-                        parse_decimal(item)
-                    except ValueError:
-                        _setting_problem(
-                            problem,
-                            n,
-                            "values",
-                            f"“{item}” in the list of numbers is not a number.",
-                        )
-        elif kind == "list":
-            for code, message in _field_problems(s.get("fields")):
-                _setting_problem(problem, n, "fields", message, code)
-        elif kind in _SCORING_SETTINGS:
-            _SCORING_SETTINGS[kind](n, s, problem)
-        elif kind == "capped" and not (_is_number(s.get("max")) and s["max"] >= 1):
-            problem(
-                "error",
-                "capped-max",
-                f"{_name(n)} needs a highest value of at least 1.",
-                [node_id],
-                [],
-                "max",
-            )
-
-
-def _decimal_problem(problem, n, key, label):
-    """A setting that must be a number of at most 6 decimals (the engine reads a bad one as 0)."""
-    try:
-        parse_decimal(n["settings"].get(key))
-    except ValueError as error:
-        problem("error", "number-value", f"{_name(n)}: {label}: {error}", [n["id"]], [], key)
-
-
-def _check_trim(n, s, problem):
-    for key, label in (("drop", "drop"), ("from", "from")):
-        if key in s and _is_number(s[key]) and not 1 <= s[key] <= INT_MAX:
-            _setting_problem(problem, n, key, f"“{label}” must be a whole number of at least 1.")
-
-
-def _check_normalize(n, s, problem):
-    for key in ("maximum", "to"):
-        if key in s and _fits(s[key], _DEC):
-            _decimal_problem(problem, n, key, key)
-
-
-def _check_places(n, s, problem):
-    if _fits(s.get("base"), _DEC) and "base" in s:
-        _decimal_problem(problem, n, "base", "base")
-    top = s.get("top")
-    if isinstance(top, str):
-        items = [t.strip() for t in top.split(",") if t.strip()]
-        if len(items) > MAX_ROWS:
-            _setting_problem(problem, n, "top", f"at most {MAX_ROWS} places.")
-        for item in items[:MAX_ROWS]:
-            try:
-                parse_decimal(item)
-            except ValueError:
-                _setting_problem(
-                    problem, n, "top", f"“{item}” is not a number of points.", "number-value"
-                )
-
-
-def _check_keyed_rows(n, s, problem, setting, number_key, noun):
-    """Rows with a port-safe, unique key and a number (``entries``: weight; ``questions``: top)."""
-    rows = s.get(setting)
-    if not isinstance(rows, list):
-        return
-    if len(rows) > MAX_ROWS:
-        return _setting_problem(problem, n, setting, f"at most {MAX_ROWS} {noun}s.")
-    keys = set()
-    for i, e in enumerate(rows, 1):
-        key = e.get("key") if isinstance(e, dict) else None
-        if not isinstance(key, str) or not key:
-            _setting_problem(problem, n, setting, f"{noun} {i} has no key.")
-        elif _bad_key(key):
-            _setting_problem(
-                problem, n, setting, _KEY_CHARS.format(f"the key “{key}”"), "key-chars"
-            )
-        elif key in keys:
-            _setting_problem(problem, n, setting, f"two {noun}s share the key “{key}”.")
-        else:
-            keys.add(key)
-        try:
-            parse_decimal(e.get(number_key) if isinstance(e, dict) else None)
-        except ValueError:
-            _setting_problem(
-                problem,
-                n,
-                setting,
-                f"the {number_key} of {noun} {i} is not a number.",
-                "number-value",
-            )
-
-
-def _check_weighted(n, s, problem):
-    _check_keyed_rows(n, s, problem, "entries", "weight", "entry")
-
-
-def _check_assessed(n, s, problem):
-    _check_keyed_rows(n, s, problem, "questions", "top", "question")
-
-
-def _check_round(n, s, problem):
-    decimals = s.get("decimals")
-    if _is_number(decimals) and whole(decimals) not in range(MAX_DECIMALS + 1):
-        _setting_problem(problem, n, "decimals", f"“decimals” must be from 0 to {MAX_DECIMALS}.")
-
-
-#: What a typed-in score may hold at most: the column that stores them takes 9999.99.
-HAND_MAXIMUM = 1000
-
-
-def _check_hand(n, s, problem):
-    if _fits(s.get("max"), _DEC) and "max" in s:
-        _decimal_problem(problem, n, "max", "max")
-        try:
-            value = parse_decimal(s["max"])
-        except ValueError:
-            return
-        if not 0 < value <= HAND_MAXIMUM:
-            _setting_problem(
-                problem, n, "max", f"“max” must be above 0 and at most {HAND_MAXIMUM}."
-            )
-
-
-_SCORING_SETTINGS = {
-    "trim": _check_trim,
-    "normalize": _check_normalize,
-    "places": _check_places,
-    "weighted": _check_weighted,
-    "assessed": _check_assessed,
-    "round": _check_round,
-    "hand": _check_hand,
-}
-
-_KEY_CHARS = "{} cannot contain “/” or “.”."
-
-
-def _bad_key(key) -> bool:
-    """A key that cannot be part of a port id (``<field>.<option>``) or of the Connect to... choice."""
-    return "/" in key or "." in key
-
-
-def _field_problems(fields) -> list[tuple[str, str]]:
-    """``(code, sentence)`` for each fault in a List node's fields."""
-    if not isinstance(fields, list):
-        return []  # reported by the setting type
-    if len(fields) > MAX_ROWS:
-        return [("too-many-fields", f"a List can have at most {MAX_ROWS} fields.")]
-    found, keys = [], set()
-    for i, f in enumerate(fields, 1):
-        if not isinstance(f, dict):
-            found.append(("setting-type", f"field {i} is not a field."))
-            continue
-        key = f.get("key")
-        if not isinstance(key, str) or not key:
-            found.append(("setting-type", f"field {i} has no key."))
-        elif _bad_key(key):
-            found.append(("key-chars", _KEY_CHARS.format(f"the key “{key}”")))
-        elif key in keys:
-            found.append(("setting-type", f"two fields share the key “{key}”."))
-        else:
-            keys.add(key)
-        for bound in ("min", "max"):
-            if bound in f and f[bound] is not None and whole(f[bound]) is None:
-                found.append(
-                    (
-                        "setting-type",
-                        f"field “{key}”: “{_BOUND_LABELS[bound]}” must be a whole number.",
-                    )
-                )
-            elif _too_big(bound, f.get(bound)):
-                found.append(("setting-type", f"field “{key}”: {_range_sentence(bound)}"))
-        if f.get("kind") not in FIELD_KINDS:
-            kinds = ", ".join(FIELD_KINDS)
-            found.append(("setting-type", f"field “{key}” has no valid kind (one of {kinds})."))
-        elif f["kind"] == "choice":
-            options = f.get("options")
-            option_keys = (
-                [o.get("key") for o in options if isinstance(o, dict)]
-                if isinstance(options, list)
-                else None
-            )
-            if not option_keys or not all(isinstance(k, str) and k for k in option_keys):
-                found.append(
-                    ("setting-type", f"choice field “{key}” needs options that each have a key.")
-                )
-            elif any(_bad_key(k) for k in option_keys):
-                found.append(("key-chars", _KEY_CHARS.format(f"an option key of “{key}”")))
-            elif len(set(option_keys)) != len(option_keys):
-                found.append(
-                    ("setting-type", f"choice field “{key}” has two options with the same key.")
-                )
-    return found
 
 
 # How each number-making node passes on "may be a fraction": from which of its ports.
@@ -668,7 +406,8 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
                 problem(
                     "error",
                     "needs-column",
-                    f"{_name(n)} needs a column of rows (from a List), but gets a single value.",
+                    _("“%(name)s” needs a column of rows (from a List), but gets a single value.")
+                    % {"name": node_name(n)},
                     [node_id],
                     [],
                     "port:in",
@@ -679,8 +418,11 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
             problem(
                 "error",
                 "column-mismatch",
-                f"{_name(n)} mixes rows of {len(columns)} different lists; "
-                "it can only combine values of one list.",
+                _(
+                    "“%(name)s” mixes rows of %(count)s different lists; it can only combine values"
+                    " of one list."
+                )
+                % {"name": node_name(n), "count": len(columns)},
                 [node_id, *columns],
             )
         if kind == "list":
@@ -704,7 +446,11 @@ def _check_shapes(known, port_map, finals, into, feeders, outgoing, problem):
             problem(
                 "error",
                 "exponent-fraction",
-                f"{_name(n)}: the exponent can be a fraction; use a whole number (or add a Round node).",
+                _(
+                    "“%(name)s”: the exponent can be a fraction; use a whole number (or add a Round"
+                    " node)."
+                )
+                % {"name": node_name(n)},
                 [node_id],
                 [],
                 "port:exponent",
@@ -727,8 +473,11 @@ def _check_scalar_inputs(n, ports, into, shape, problem):
                 problem(
                     "error",
                     "needs-scalar",
-                    f"{_name(n)} gets one value per question at “{port.label}”; "
-                    "add a Sum so it gets a single number.",
+                    _(
+                        "“%(name)s” gets one value per question at “%(port)s”; add a Sum so it gets"
+                        " a single number."
+                    )
+                    % {"name": node_name(n), "port": port.label},
                     [n["id"], link["from"]["node"]],
                     [link.get("id")],
                     f"port:{port.id}",
@@ -736,7 +485,6 @@ def _check_scalar_inputs(n, ports, into, shape, problem):
 
 
 def _check_final(n, sources, known, shape, frac, into, problem):
-    final_name = "Score" if n["type"] == "result" else "Final score"
     for port, ids in sources.items():
         links = [link.get("id") for link in into.get((n["id"], port), [])]
         for src in ids:
@@ -744,8 +492,18 @@ def _check_final(n, sources, known, shape, frac, into, problem):
                 problem(
                     "error",
                     "column-at-final",
-                    f"{_name(known[src])} gives one value per row of a list; "
-                    f"add a Sum or Count so the {final_name} gets a single number.",
+                    (
+                        _(
+                            "“%(name)s” gives one value per row of a list; add a Sum or Count so the"
+                            " Score gets a single number."
+                        )
+                        if n["type"] == "result"
+                        else _(
+                            "“%(name)s” gives one value per row of a list; add a Sum or Count so the"
+                            " Final score gets a single number."
+                        )
+                    )
+                    % {"name": node_name(known[src])},
                     [n["id"], src],
                     links,
                     f"port:{port}",
@@ -754,8 +512,18 @@ def _check_final(n, sources, known, shape, frac, into, problem):
                 problem(
                     "error",
                     "fraction-at-final",
-                    f"{_name(known[src])} can give a fraction of a point at the "
-                    f"{'score' if port == 'score' else 'raw score'}; add a Round node before the Final score.",
+                    (
+                        _(
+                            "“%(name)s” can give a fraction of a point at the score; add a Round node"
+                            " before the Final score."
+                        )
+                        if port == "score"
+                        else _(
+                            "“%(name)s” can give a fraction of a point at the raw score; add a Round"
+                            " node before the Final score."
+                        )
+                    )
+                    % {"name": node_name(known[src])},
                     [n["id"], src],
                     links,
                     f"port:{port}",
@@ -777,7 +545,8 @@ def _check_divisors(known, into, problem):
                     problem(
                         "error",
                         "divide-by-zero",
-                        f"{_name(n)} divides by {_name(src)}, which is 0.",
+                        _("“%(name)s” divides by “%(divisor)s”, which is 0.")
+                        % {"name": node_name(n), "divisor": node_name(src)},
                         [node_id, src["id"]],
                         [link.get("id")],
                         "port:b",
@@ -802,7 +571,8 @@ def _check_part_scores(known, feeders, problem):
             problem(
                 "error",
                 "part-score-item",
-                f"{_name(n)}: Score on its pages must follow exactly one document or interview.",
+                _("“%(name)s”: Score on its pages must follow exactly one document or interview.")
+                % {"name": node_name(n)},
                 [node_id, *items],
             )
 
@@ -819,7 +589,8 @@ def _check_weighted_wiring(known, into, problem):
                 problem(
                     "note",
                     "entry-unwired",
-                    f"{_name(n)}: “{shown}” has no link, so it counts 0.",
+                    _("“%(name)s”: “%(entry)s” has no link, so it counts 0.")
+                    % {"name": node_name(n), "entry": shown},
                     [node_id],
                     [],
                     f"port:in.{e['key']}",
@@ -831,8 +602,8 @@ def _check_weighted_wiring(known, into, problem):
             problem(
                 "note",
                 "weights-total",
-                f"{_name(n)}: the weights of the wired entries add up to {decimal_text(wired)},"
-                " not 100.",
+                _("“%(name)s”: the weights of the wired entries add up to %(total)s, not 100.")
+                % {"name": node_name(n), "total": decimal_text(wired)},
                 [node_id],
                 [],
                 "entries",
@@ -853,6 +624,10 @@ def _check_binds(graph, known, problem):
             problem(
                 "note",
                 "no-binds",
-                f"{_name(n)} is not linked to a field of the judge screen, so it always scores its default.",
+                _(
+                    "“%(name)s” is not linked to a field of the judge screen, so it always scores its"
+                    " default."
+                )
+                % {"name": node_name(n)},
                 [node_id],
             )

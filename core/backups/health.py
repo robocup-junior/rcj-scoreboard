@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.db.models import Max
+from django.utils.translation import gettext as _
 
 from core.backups.models import BackupRun
 from core.management.commands.backup_nightly import tournament_requested
@@ -29,7 +30,7 @@ def backup_health(
 ) -> Health:
     """``last_good``: the start of the newest successful run of each kind that has one."""
     if not any_run:
-        return Health("warn", ("No backup has run yet.",))
+        return Health("warn", (_("No backup has run yet."),))
 
     def missed(kinds, limit):
         starts = [last_good[kind] for kind in kinds if kind in last_good]
@@ -37,12 +38,12 @@ def backup_health(
 
     problems = []
     if missed([Kind.DAILY], DAILY_LIMIT):
-        problems.append("No daily backup in the last 26 hours.")
+        problems.append(_("No daily backup in the last 26 hours."))
     if in_window:
         if missed([Kind.LIVE, Kind.HOURLY, Kind.DAILY], SNAPSHOT_LIMIT):
-            problems.append("No snapshot in the last 15 minutes, during a tournament.")
+            problems.append(_("No snapshot in the last 15 minutes, during a tournament."))
         if missed([Kind.HOURLY, Kind.DAILY], HOURLY_LIMIT):
-            problems.append("No hourly snapshot in the last 2 hours, during a tournament.")
+            problems.append(_("No hourly snapshot in the last 2 hours, during a tournament."))
     return Health("danger" if problems else "ok", tuple(problems))
 
 

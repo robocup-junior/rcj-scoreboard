@@ -10,10 +10,11 @@ archive off until the write commits.
 from functools import wraps
 
 from django.db import transaction
+from django.utils.translation import gettext_lazy as _
 
 from core.models import Tournament
 
-ARCHIVED_MESSAGE = "This tournament is archived and read-only, so that change was not saved."
+ARCHIVED_MESSAGE = _("This tournament is archived and read-only, so that change was not saved.")
 
 
 class TournamentArchived(Exception):

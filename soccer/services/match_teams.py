@@ -13,6 +13,8 @@ conflict of interest are unassigned, and changing the teams back does not reassi
 from __future__ import annotations
 
 from django.db import transaction
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.busy import holds
@@ -26,6 +28,31 @@ from soccer.schedule.timing import effective_match_duration
 
 SIDES = ("home", "away")
 FEEDER_PREFIXES = (WINNER_PREFIX, RUNNERUP_PREFIX)
+
+#: Why a match with this status cannot change teams.
+_STATUS_REFUSALS = {
+    Match.Status.COMPLETED: gettext_lazy(
+        "%(match)s is completed: only a match still to play can change teams. Reopen it first."
+    ),
+    Match.Status.FORFEITED: gettext_lazy(
+        "%(match)s is forfeited: only a match still to play can change teams. Reopen it first."
+    ),
+    Match.Status.CANCELLED: gettext_lazy(
+        "%(match)s is cancelled: only a match still to play can change teams."
+    ),
+    Match.Status.WITHDRAWN_FORFEIT: gettext_lazy(
+        "%(match)s is withdrawn forfeit: only a match still to play can change teams."
+    ),
+}
+_PICK_TEAM = {"home": gettext_lazy("Pick a home team."), "away": gettext_lazy("Pick a away team.")}
+_STOPS_FOLLOWING = {
+    "home": gettext_lazy(
+        "The home side stops following “%(feeder)s”: reporting that match no longer sets it."
+    ),
+    "away": gettext_lazy(
+        "The away side stops following “%(feeder)s”: reporting that match no longer sets it."
+    ),
+}
 
 
 class TeamChangeError(Exception):
@@ -51,15 +78,17 @@ def team_choices(match):
 def match_refusal(match) -> str | None:
     """Why ``match`` cannot change teams at all, or None (the match page shows the card)."""
     if match.is_bye:
-        return f"{match.code} is a bye: there is no opponent to change."
+        return _("%(match)s is a bye: there is no opponent to change.") % {"match": match.code}
     if match.status != Match.Status.SCHEDULED:
-        status = match.get_status_display().lower()
-        reopen = " Reopen it first." if match.is_reopenable else ""
-        return f"{match.code} is {status}: only a match still to play can change teams.{reopen}"
+        return _STATUS_REFUSALS[match.status] % {"match": match.code}
     if match.stage_round_id is not None and match.stage_round.paired_at is None:
-        return f"Round {match.stage_round.index} is not paired yet: the pairing sets its teams."
+        return _("Round %(number)s is not paired yet: the pairing sets its teams.") % {
+            "number": match.stage_round.index
+        }
     if is_planned_row(match) and planned_rows(match.stage):
-        return f"{match.stage.name} is a bracket planned ahead: Generate sets its teams."
+        return _("%(stage)s is a bracket planned ahead: Generate sets its teams.") % {
+            "stage": match.stage.name
+        }
     return None
 
 
@@ -68,15 +97,19 @@ def _refusal(match, picks: dict) -> str | None:
         return refusal
     for side, team in picks.items():
         if team is None and getattr(match, f"{side}_team_id") is not None:
-            return f"Pick a {side} team."
+            return str(_PICK_TEAM[side])
     home, away = picks["home"], picks["away"]
     if home is not None and home == away:
-        return f"{home.name} cannot play itself: pick two different teams."
+        return _("%(team)s cannot play itself: pick two different teams.") % {"team": home.name}
     allowed = set(team_choices(match).values_list("pk", flat=True))
-    where = f"group {match.group} of {match.stage.name}" if match.group else match.stage.name
     for team in (home, away):
         if team is not None and team.pk not in allowed:
-            return f"{team.name} is not an active team of {where}."
+            text = (
+                _("%(team)s is not an active team of group %(group)s of %(stage)s.")
+                if match.group
+                else _("%(team)s is not an active team of %(stage)s.")
+            )
+            return text % {"team": team.name, "group": match.group, "stage": match.stage.name}
     return None
 
 
@@ -103,19 +136,18 @@ def _warnings(match, picks: dict) -> list[str]:
             events = events_overlapping(tournament, [team.pk], start, end)
             labels = [hold.label for hold in hits] + [event.name for event in events]
             if labels:
-                found.append(f"{team.name} is already busy at this time ({', '.join(labels)}).")
+                text = _("%(team)s is already busy at this time (%(what)s).")
+                found.append(text % {"team": team.name, "what": ", ".join(labels)})
     home, away = picks["home"], picks["away"]
     pair = frozenset(t.pk for t in (home, away) if t is not None)
     rematch = match.stage_round_id is not None and len(pair) == 2 and pair != current
     if rematch and pair in _played_pairs(match.stage):
-        found.append(f"Rematch: {home.name} and {away.name} already played.")
+        text = _("Rematch: %(home)s and %(away)s already played.")
+        found.append(text % {"home": home.name, "away": away.name})
     for side in _changed_sides(match, picks):
         placeholder = getattr(match, f"{side}_placeholder")
         if placeholder.startswith(FEEDER_PREFIXES):
-            found.append(
-                f"The {side} side stops following “{placeholder}”: reporting that match no "
-                "longer sets it."
-            )
+            found.append(_STOPS_FOLLOWING[side] % {"feeder": placeholder})
     return found
 
 
@@ -139,7 +171,8 @@ def change_teams(match, home, away, *, version, confirmed=False) -> list | None:
         )
         if current.version != version:
             raise TeamChangeError(
-                f"{current.code} was changed meanwhile. Check it and pick the teams again."
+                _("%(match)s was changed meanwhile. Check it and pick the teams again.")
+                % {"match": current.code}
             )
         if refusal := _refusal(current, picks):
             raise TeamChangeError(refusal)

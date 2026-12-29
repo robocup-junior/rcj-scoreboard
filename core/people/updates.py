@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext
 
 from core.affiliation import regions_text
 from core.people.models import REFEREE_WISH, Person
@@ -55,7 +57,7 @@ class UpdateRow:
     @property
     def buttons(self) -> list[tuple[str, str]]:
         """``(choice, label)`` of the buttons the row offers."""
-        labels = {KEEP: "Keep current", TAKE: "Use this"}
+        labels = {KEEP: _("Keep current"), TAKE: _("Use this")}
         return [(choice, labels[choice]) for choice in self.actions]
 
 
@@ -92,7 +94,7 @@ def application_rows(person) -> list[UpdateRow]:
     seen = _seen(person)
     if not seen or snapshot(person)["wishes"] == seen.get("wishes", []):
         return []
-    return [UpdateRow("wishes", "Their wishes", "", "", ())]
+    return [UpdateRow("wishes", _("Their wishes"), "", "", ())]
 
 
 def _digest(person, part: str, value) -> str:
@@ -180,6 +182,11 @@ def read_note(person, shown) -> bool:
 # -- the rows of the referee part -------------------------------------------------------------
 
 
+def _none() -> str:
+    """What an empty list reads as."""
+    return pgettext("nothing in a list", "none")
+
+
 def _team_names(ids, teams) -> str:
     """``Name (LEAGUE)`` of each team id; ``teams`` is a cache that grows with the teams asked."""
     from core.models import Team
@@ -220,14 +227,17 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
 
         def leagues_text(can_ids, want_ids):
             def join(ids):
-                return ", ".join(names_of[pk] for pk in sorted(ids) if pk in names_of) or "none"
+                return ", ".join(names_of[pk] for pk in sorted(ids) if pk in names_of) or _none()
 
-            return f"Can: {join(can_ids)}. Wants: {join(want_ids)}"
+            return _("Can: %(can)s. Wants: %(wants)s") % {
+                "can": join(can_ids),
+                "wants": join(want_ids),
+            }
 
         rows.append(
             UpdateRow(
                 "leagues",
-                "Leagues",
+                _("Leagues"),
                 leagues_text(rec_can, rec_want),
                 leagues_text(can, want),
                 (TAKE, KEEP),
@@ -242,9 +252,9 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
         rows.append(
             UpdateRow(
                 "organizations",
-                "Organizations",
-                "; ".join(referee.organizations or []) or "none",
-                "; ".join(orgs) or "none",
+                _("Organizations"),
+                "; ".join(referee.organizations or []) or _none(),
+                "; ".join(orgs) or _none(),
                 (TAKE, KEEP),
                 fill=[{"name": "referee-organizations", "value": "; ".join(orgs)}],
             )
@@ -258,9 +268,9 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
         rows.append(
             UpdateRow(
                 "regions",
-                "Regions",
-                regions_text(referee.regions) or "none",
-                regions_text(regions) or "none",
+                _("Regions"),
+                regions_text(referee.regions) or _none(),
+                regions_text(regions) or _none(),
                 (TAKE, KEEP),
                 fill=[
                     {"name": "referee-home_region", "value": regions[0] if regions else ""},
@@ -275,9 +285,9 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
         rows.append(
             UpdateRow(
                 "conflict_teams",
-                "Conflicts with teams",
-                _team_names(sorted(held), teams) or "none",
-                f"adds {_team_names(adds, teams)}",
+                _("Conflicts with teams"),
+                _team_names(sorted(held), teams) or _none(),
+                _("adds %(teams)s") % {"teams": _team_names(adds, teams)},
                 (TAKE, KEEP),
                 fill=[
                     {
@@ -290,7 +300,7 @@ def referee_rows(referee, names=None) -> list[UpdateRow]:
         )
     note = (answers.get("conflict_note") or "").strip()
     if note and note != (seen.get("conflict_note") or "").strip():
-        rows.append(UpdateRow("conflict_note", "Other conflicts", "", note, (KEEP,)))
+        rows.append(UpdateRow("conflict_note", _("Other conflicts"), "", note, (KEEP,)))
     return rows
 
 
@@ -302,10 +312,10 @@ def _matches_text(referee, team_ids) -> str:
     matches = scheduled_assignments_against(referee, set(team_ids))
     if not matches:
         return ""
-    return (
-        f"{referee.person.first_name} referees {', '.join(str(match) for match in matches)} "
-        "against them."
-    )
+    return _("%(name)s referees %(matches)s against them.") % {
+        "name": referee.person.first_name,
+        "matches": ", ".join(str(match) for match in matches),
+    }
 
 
 # -- who sees an update ---------------------------------------------------------------------

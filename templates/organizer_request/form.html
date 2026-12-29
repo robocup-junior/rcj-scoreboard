@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% load static %}
+{% load i18n static %}
 
-{% block title %}Request a Tournament · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Request a Tournament" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a><span class="sep">/</span><span class="cur">Request a tournament</span>
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% translate "Request a tournament" %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">organize</div>
-    <h1>Request a tournament</h1>
+    <div class="eyebrow">{% translate "organize" %}</div>
+    <h1>{% translate "Request a tournament" %}</h1>
     <div class="sub">
-      Tournaments belong to a RoboCupJunior region. Tell that region's admins
+      {% blocktranslate trimmed %}Tournaments belong to a RoboCupJunior region. Tell that region's admins
       about your tournament; once one of them approves, the tournament is created
-      and you become one of its organizers.
+      and you become one of its organizers.{% endblocktranslate %}
     </div>
   </div>
 </div>
@@ -33,8 +33,8 @@
     {% endfor %}
 
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Send request</button>
-      <a href="/" class="btn btn-outline-secondary">Cancel</a>
+      <button type="submit" class="btn btn-primary">{% translate "Send request" %}</button>
+      <a href="/" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
     </div>
   </form>
 </div>

@@ -23,6 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from django.urls import reverse
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 DONE = "done"
 SKIPPED = "skipped"
@@ -50,52 +52,63 @@ class Step:
 STEPS: tuple[Step, ...] = (
     Step(
         "basics",
-        "Basics",
-        "Name, dates and the hours for matches.",
+        _("Basics"),
+        _("Name, dates and the hours for matches."),
         pages=("edit",),
-        side="Edit",
+        side=pgettext_lazy("button", "Edit"),
     ),
     Step(
         "leagues",
-        "Leagues",
-        "Tick the leagues that take part. Each ticked league is configured next, one after another.",
+        _("Leagues"),
+        _(
+            "Tick the leagues that take part. Each ticked league is configured next, one after "
+            "another."
+        ),
         pages=("league_select",),
-        side="Leagues",
+        side=_("Leagues"),
     ),
     Step(
         "lset",
-        "League settings",
-        "Points, tiebreaks, goal-difference cap and hours of each ticked league, one after "
-        "another. The format (Swiss rounds, finals) is set later, in the Stages step.",
+        _("League settings"),
+        _(
+            "Points, tiebreaks, goal-difference cap and hours of each ticked league, one after "
+            "another. The format (Swiss rounds, finals) is set later, in the Stages step."
+        ),
         pages=("league_edit",),
         needs=("leagues",),
-        side="Leagues",
+        side=_("Leagues"),
     ),
     Step(
         "tables",
-        "Fields",
-        "The playing places.",
+        _("Fields"),
+        _("The playing places."),
         pages=("locations",),
-        side="Fields & rooms",
+        side=_("Fields & rooms"),
     ),
     Step(
         "teams",
-        "Teams",
-        "Optional now. Teams can arrive after setup.",
+        _("Teams"),
+        _("Optional now. Teams can arrive after setup."),
         pages=("team_list_all",),
-        side="Teams",
+        side=_("Teams"),
     ),
     Step(
         "people",
-        "People",
-        "How people join, who approves them, and what each role may do. Adding people now is optional.",
+        _("People"),
+        _(
+            "How people join, who approves them, and what each role may do. Adding people now is "
+            "optional."
+        ),
         pages=("join_links", "applications", "join_link_settings"),
-        side="People",
+        side=_("People"),
     ),
     Step(
         "breaks",
-        "Breaks and ceremonies",
-        "Lunch, ceremonies and briefings on the calendar. Tick what to add, then draw anything else.",
+        _("Breaks and ceremonies"),
+        _(
+            "Lunch, ceremonies and briefings on the calendar. Tick what to add, then draw anything "
+            "else."
+        ),
         pages=(
             "calendar",
             "team_event_list",
@@ -103,28 +116,28 @@ STEPS: tuple[Step, ...] = (
             "team_event_edit",
             "team_event_series",
         ),
-        side="Calendar",
+        side=_("Calendar"),
     ),
     Step(
         "stages",
-        "Stages",
-        "Each league plays a series of stages.",
+        _("Stages"),
+        _("Each league plays a series of stages."),
         pages=("stage_series", "entry_list"),
         needs=("leagues",),
-        side="Leagues",
+        side=_("Leagues"),
     ),
     Step(
         "inspect",
-        "Inspection",
-        "How each league's robots are inspected.",
+        _("Inspection"),
+        _("How each league's robots are inspected."),
         pages=("inspection:setup",),
         needs=("leagues",),
-        side="Leagues",
+        side=_("Leagues"),
     ),
     Step(
         "handin",
-        "Documents",
-        "Which documents teams hand in, by when, how they are scored and who reviews them.",
+        _("Documents"),
+        _("Which documents teams hand in, by when, how they are scored and who reviews them."),
         pages=(
             "documents:hub",
             "documents:settings",
@@ -132,22 +145,22 @@ STEPS: tuple[Step, ...] = (
             "documents:submissions",
         ),
         needs=("leagues",),
-        side="Documents",
+        side=_("Documents"),
     ),
     Step(
         "remind",
-        "Reminders",
-        "What the app reminds people of on its own, and the least a team may be sent.",
+        _("Reminders"),
+        _("What the app reminds people of on its own, and the least a team may be sent."),
         pages=("notification_settings",),
-        side="Messages",
+        side=_("Messages"),
     ),
     Step(
         "modules",
-        "Soccer communication modules",
-        "Which communication module (by MAC address) belongs to which robot and team.",
+        _("Soccer communication modules"),
+        _("Which communication module (by MAC address) belongs to which robot and team."),
         pages=("setup_modules", "soccer:modules", "soccer:module_edit"),
         needs=("leagues",),
-        side="Leagues",
+        side=_("Leagues"),
     ),
 )
 BY_KEY = {step.key: step for step in STEPS}
@@ -199,11 +212,13 @@ def blockers(tournament, key: str, *, league_count: int | None = None) -> list[t
         dep = BY_KEY[need]
         number = KEYS.index(need) + 1
         if status(tournament, need) == SKIPPED:
-            out.append((dep, f'step {number}, "{dep.label}", was skipped'))
+            skipped = gettext('step %(number)s, "%(step)s", was skipped')
+            out.append((dep, skipped % {"number": number, "step": dep.label}))
         elif need == "leagues":
             count = tournament.leagues.count() if league_count is None else league_count
             if not count:
-                out.append((dep, f'no league is ticked in step {number}, "{dep.label}"'))
+                none = gettext('no league is ticked in step %(number)s, "%(step)s"')
+                out.append((dep, none % {"number": number, "step": dep.label}))
     return out
 
 
@@ -254,7 +269,7 @@ def normalized(tournament, pos: Position, codes: list[str] | None = None) -> Pos
 
 def label(pos: Position) -> str:
     step = BY_KEY[pos.step]
-    return f"{step.label} ({pos.league})" if pos.league else step.label
+    return f"{step.label} ({pos.league})" if pos.league else str(step.label)
 
 
 def page_url(tournament, pos: Position) -> str:
@@ -359,7 +374,7 @@ def advance(tournament, *, mark_done: bool = True) -> Position:
     """Continue: on to the next league of the walk, else mark the step done and go to the next
     step. At the last step, stays there."""
     here = normalized(tournament, position(tournament))
-    _, nxt = neighbours(tournament, here)
+    _previous, nxt = neighbours(tournament, here)
     if nxt is not None and nxt.step == here.step:
         return go(tournament, nxt)
     if mark_done:
@@ -369,7 +384,7 @@ def advance(tournament, *, mark_done: bool = True) -> Position:
 
 
 def retreat(tournament) -> Position:
-    previous, _ = neighbours(tournament, position(tournament))
+    previous, _next = neighbours(tournament, position(tournament))
     return go(tournament, previous or normalized(tournament, position(tournament)))
 
 
@@ -466,8 +481,9 @@ def todo_items(ctx):
                 stage=None,
                 phase=PHASE_SETUP + number,
                 step=f"wizard_{step.key}",
-                title=f"Setup wizard, step {number}: {step.label}",
-                hint="You skipped this step." if skipped else step.lead,
+                title=gettext("Setup wizard, step %(number)s: %(step)s")
+                % {"number": number, "step": step.label},
+                hint=gettext("You skipped this step.") if skipped else str(step.lead),
                 url=page_url(tournament, pos),
                 cap=Cap.TOURNAMENT_SETTINGS,
                 required=False,

@@ -90,21 +90,25 @@ class CabinetFile(models.Model):
         if self.sport and (self.league_id or self.team_id):
             raise ValidationError("A sport folder file has no league or team.")
         if self.sport and self.sport not in League.Type.values:
-            raise ValidationError({"sport": "Unknown sport."})
+            raise ValidationError({"sport": "Unknown sport."})  # not translated
         if (
             self.league_id
             and self.tournament_id
             and self.league.tournament_id != self.tournament_id
         ):
             raise ValidationError(
-                {"league": "League must belong to the same tournament as the file."}
+                {
+                    "league": "League must belong to the same tournament as the file."  # not translated
+                }
             )
         if (
             self.team_id
             and self.tournament_id
             and self.team.league.tournament_id != self.tournament_id
         ):
-            raise ValidationError({"team": "Team must belong to the same tournament as the file."})
+            raise ValidationError(
+                {"team": "Team must belong to the same tournament as the file."}  # not translated
+            )
 
     @classmethod
     def from_upload(cls, upload, user, **folder):

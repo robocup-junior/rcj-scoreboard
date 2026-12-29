@@ -127,7 +127,7 @@
     return new Promise(function (resolve, reject) {
       canvas.toBlob(function (blob) {
         if (blob) resolve(blob);
-        else reject(new Error("Could not encode image"));
+        else reject(new Error("Could not encode image")); // not translated
       }, "image/jpeg", JPEG_QUALITY);
     });
   }
@@ -165,7 +165,7 @@
     var busy = tracker.busy();
     if (form) form.toggleAttribute("data-uploading", busy);
     if (saveButton) saveButton.disabled = busy;
-    if (saveStatus) saveStatus.textContent = busy ? "A photo is still uploading\u2026" : "";
+    if (saveStatus) saveStatus.textContent = busy ? gettext("A photo is still uploading…") : "";
   }
 
   function addPhoto(block, data, label) {
@@ -207,7 +207,7 @@
     var block = photoForm.closest("[data-photo-block]");
     tracker.begin();
     syncSave();
-    status.textContent = "Uploading\u2026";
+    status.textContent = gettext("Uploading…");
     try {
       var maxBytes = Number(photoForm.dataset.maxBytes) || 0;
       var reduced = false;
@@ -231,7 +231,7 @@
       });
       var data = await response.json().catch(function () { return null; });
       if (!response.ok || !data || !data.ok) {
-        throw new Error((data && data.error) || "Could not upload the photo. If your session ended, sign in again.");
+        throw new Error((data && data.error) || gettext("Could not upload the photo. If your session ended, sign in again."));
       }
       addPhoto(block, data, block.getAttribute("data-label") || "");
       changes.photoAdded();
@@ -281,10 +281,10 @@
       event.preventDefault();
       root.RCJCamera.photo({
         hint: photoForm.querySelector('input[name="robot"]')
-          ? "" : "Frame the team, then press Take photo.",
+          ? "" : gettext("Frame the team, then press Take photo."),
         onPhoto: function (file) { upload(photoForm, file, capture); },
         onFail: function () { cameraFailed = true; },
-        fallback: "use Take photo again or Choose a file",
+        fallback: gettext("use Take photo again or Choose a file"),
       });
     });
   });

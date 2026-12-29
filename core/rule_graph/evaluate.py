@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import partial
 
+from django.utils.translation import gettext
+
 from core.rule_graph import catalogue, model
 from core.rule_graph.nodes import (
     ELEMENTWISE,
@@ -12,7 +14,6 @@ from core.rule_graph.nodes import (
     STRICT,
     Column,
     RuleError,
-    TooLarge,
     best_of,
     check_size,
     list_columns,
@@ -77,7 +78,7 @@ def _order(nodes: list[dict], links: list[dict]) -> list[dict]:
                 queue.append(target)
     if len(ordered) != len(by_id):
         stuck = next(i for i, d in indegree.items() if d > 0)
-        raise NodeError(stuck, "The rules go around in a loop.")
+        raise NodeError(stuck, gettext("The rules go around in a loop."))
     return ordered
 
 
@@ -89,7 +90,7 @@ def _lift(fn, check, settings, ins):
             check(settings, ins)
         return fn(settings, ins)
     if len({c.list_id for c in columns}) > 1:
-        raise RuleError("combines rows of two different lists.")
+        raise RuleError(gettext("“%(name)s” combines rows of two different lists."))
     out = []
     for i in range(len(columns[0].values)):
         row = {
@@ -134,12 +135,8 @@ def _guarded(node: dict, spec, call) -> dict:
         for value in out.values():
             check_size(value)
         return out
-    except TooLarge as error:
-        raise NodeError(
-            node["id"], f"The value of “{node.get('label') or spec.label}” is too large."
-        ) from error
     except RuleError as error:
-        raise NodeError(node["id"], f"“{node.get('label') or spec.label}” {error}") from error
+        raise NodeError(node["id"], error.about(node.get("label") or spec.label)) from error
     except Exception as error:  # a node must name itself, whatever went wrong inside it
         raise NodeError(node["id"], f"{type(error).__name__}: {error}") from error
 

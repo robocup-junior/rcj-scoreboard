@@ -291,7 +291,7 @@
       group.className = "ql-formats";
       var attach = document.createElement("button");
       attach.type = "button";
-      attach.textContent = "Attach file"; // not translated
+      attach.textContent = gettext("Attach file");
       attach.className = "ql-attach-file";
       attach.style.width = "auto";
       group.appendChild(attach);

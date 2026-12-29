@@ -6,6 +6,8 @@ from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils.timezone import now
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.models.hours import (
     TimeWindow,
@@ -28,7 +30,7 @@ class Tournament(models.Model):
     timezone = models.CharField(
         max_length=63,
         validators=[validate_timezone],
-        help_text="IANA timezone name, e.g. Europe/London",
+        help_text=_("IANA timezone name, e.g. Europe/London"),
     )
     is_public = models.BooleanField(default=False)
     description = models.TextField(blank=True, default="")
@@ -51,24 +53,24 @@ class Tournament(models.Model):
     default_roles_for_self_added = models.BooleanField(default=True)
 
     class PeopleSource(models.TextChoices):
-        STANDALONE = "standalone", "Entered here"
-        SLOT_MANAGER = "slot_manager", "Slot manager"
+        STANDALONE = "standalone", _("Entered here")
+        SLOT_MANAGER = "slot_manager", _("Slot manager")
 
     people_source = models.CharField(
-        "People come from",
+        _("People come from"),
         max_length=16,
         choices=PeopleSource.choices,
         default=PeopleSource.STANDALONE,
-        help_text=(
+        help_text=_(
             "Entered here: volunteers apply on this site. Slot manager: volunteers apply in the "
             "slot manager; join links still add people on site."
         ),
     )
     slot_manager_season = models.PositiveSmallIntegerField(
-        "Slot manager season",
+        _("Slot manager season"),
         null=True,
         blank=True,
-        help_text="The season year in the slot manager, e.g. 2027.",
+        help_text=_("The season year in the slot manager, e.g. 2027."),
     )
     # The soccer award ranking's hand overrides (#402): ``overrides`` (a team's total) and
     # ``gameplay_overrides`` (a team's gameplay points), each ``{team id: {value, reason}}``. Table 1
@@ -80,7 +82,8 @@ class Tournament(models.Model):
     archived_without_deletion = models.BooleanField(default=False, db_default=False, editable=False)
     archived_at = models.DateTimeField(null=True, blank=True)
     setup_checklist_hidden = models.BooleanField(
-        default=False, help_text="An organizer dismissed the dashboard's setup checklist."
+        default=False,
+        help_text="An organizer dismissed the dashboard's setup checklist.",  # not translated
     )
     # The setup template this tournament was started from, e.g. "rcj-standard@1" (#310), or
     # "copy:<slug>" for a copy of an earlier tournament. Blank: started from nothing.
@@ -93,15 +96,15 @@ class Tournament(models.Model):
     day_starts_at = models.TimeField(
         null=True,
         blank=True,
-        help_text="When play starts each day, in the tournament's timezone. Optional.",
+        help_text=_("When play starts each day, in the tournament's timezone. Optional."),
     )
     day_ends_at = models.TimeField(
-        null=True, blank=True, help_text="When play ends each day. Set both times or neither."
+        null=True, blank=True, help_text=_("When play ends each day. Set both times or neither.")
     )
     show_join_link_to_members = models.BooleanField(
-        "Show the referee join link to members",
+        _("Show the referee join link to members"),
         default=True,
-        help_text=(
+        help_text=_(
             "Organizers see every join link as a QR code in an Invite people card on the "
             "main page. Staff and referees see the links of their own sport (and links with "
             "no sport), and so do volunteers who may accept applications. Organizers always "
@@ -109,117 +112,127 @@ class Tournament(models.Model):
         ),
     )
     accept_volunteer_requests = models.BooleanField(
-        "Accept volunteer requests",
+        _("Accept volunteer requests"),
         default=True,
-        help_text=(
+        help_text=_(
             "While the tournament is public, its main page shows everyone a link and "
             "QR code to ask to volunteer as a referee. You approve or decline each "
             "request on the Referees page."
         ),
     )
     volunteers_may_decide_requests = models.BooleanField(
-        "Volunteers may decide volunteer requests",
+        _("Volunteers may decide volunteer requests"),
         default=True,
-        help_text=(
+        help_text=_(
             "Besides organizers and the committees of the requested leagues' sports, the "
             "tournament's other volunteers may accept or decline a volunteer request, only for "
             "applications of their own sport."
         ),
     )
     approval_mode = models.CharField(
-        "Approval mode",
+        _("Approval mode"),
         max_length=13,
         choices=ApprovalMode.choices,
         default=ApprovalMode.REGULAR,
         db_default=ApprovalMode.REGULAR,
-        help_text="Regular: one approval accepts. International: a hold until the other side confirms.",
+        help_text=_(
+            "Regular: one approval accepts. International: a hold until the other side confirms."
+        ),
     )
     approval_hold_hours = models.PositiveSmallIntegerField(
-        "Hold hours",
+        _("Hold hours"),
         default=48,
         db_default=48,
-        help_text="International mode: how long a Held application waits for confirmation.",
+        help_text=_("International mode: how long a Held application waits for confirmation."),
     )
     peer_approval_from = models.DateField(
-        "Volunteers may approve from",
+        _("Volunteers may approve from"),
         null=True,
         blank=True,
-        help_text="Empty: volunteers may decide at any time. Otherwise from this date on.",
+        help_text=_("Empty: volunteers may decide at any time. Otherwise from this date on."),
     )
     volunteer_applications_close_on = models.DateField(
-        "Volunteer applications close on",
+        _("Volunteer applications close on"),
         null=True,
         blank=True,
-        help_text="Applications after this date are marked late.",
+        help_text=_("Applications after this date are marked late."),
     )
     draft_reminder_days = models.PositiveSmallIntegerField(
-        "Draft reminder after days",
+        _("Draft reminder after days"),
         null=True,
         blank=True,
-        help_text="Remind volunteers with an unsent draft after this many days. Empty: never.",
+        help_text=_("Remind volunteers with an unsent draft after this many days. Empty: never."),
     )
     # The days volunteers give their availability for (``core.calendar.hours.availability_days``):
     # the tournament's days and as many before (set-up) and after (tear-down). The beds offered
     # follow them. db_default here and on the accommodation fields below: code that doesn't know
     # these columns (the previous release) can still add tournaments (docs/deploy.md).
     availability_days_before = models.PositiveSmallIntegerField(
-        "Availability days before the tournament",
+        _("Availability days before the tournament"),
         default=0,
         db_default=0,
         validators=[MaxValueValidator(14)],
-        help_text="Volunteers can also say they help this many days before the first day.",
+        help_text=_("Volunteers can also say they help this many days before the first day."),
     )
     availability_days_after = models.PositiveSmallIntegerField(
-        "Availability days after the tournament",
+        _("Availability days after the tournament"),
         default=0,
         db_default=0,
         validators=[MaxValueValidator(14)],
-        help_text="Volunteers can also say they help this many days after the last day.",
+        help_text=_("Volunteers can also say they help this many days after the last day."),
     )
     tshirts_enabled = models.BooleanField(
-        "Volunteers get a T-shirt",
+        _("Volunteers get a T-shirt"),
         default=True,
         db_default=True,
-        help_text="Off: the volunteer form and the checklist do not ask for a T-shirt size.",
+        help_text=_("Off: the volunteer form and the checklist do not ask for a T-shirt size."),
     )
     # On site (Shape 6): each is off until the organizers turn it on; People > On site shows
     # what is on. db_default: the previous release leaves these columns out of its INSERT while
     # a deploy or a rollback runs.
     checkin_enabled = models.BooleanField(
-        "Check volunteers in on site",
+        _("Check volunteers in on site"),
         default=False,
         db_default=False,
-        help_text="On: volunteers are checked in at the tournament's check-in points (arrival, "
-        "each day, referee training).",
+        help_text=_(
+            "On: volunteers are checked in at the tournament's check-in points (arrival, "
+            "each day, referee training)."
+        ),
     )
     vouchers_enabled = models.BooleanField(
-        "Food vouchers",
+        _("Food vouchers"),
         default=False,
         db_default=False,
-        help_text="On: the On site page records who collected their food voucher on each day.",
+        help_text=_("On: the On site page records who collected their food voucher on each day."),
     )
     asks_dietary = models.BooleanField(
-        "Ask for dietary requirements",
+        _("Ask for dietary requirements"),
         default=False,
         db_default=False,
-        help_text="On: the volunteer form asks for them. Only the organizers and those who "
-        "manage the volunteers see them; the caterer gets counts without names.",
+        help_text=_(
+            "On: the volunteer form asks for them. Only the organizers and those who "
+            "manage the volunteers see them; the caterer gets counts without names."
+        ),
     )
     # Accommodation (Shape 4): off until the organizers turn it on under People > Accommodation >
     # Blocks; the beds themselves are the tournament's ``accommodation_blocks``.
     accommodation_enabled = models.BooleanField(
-        "Volunteers can ask for a bed",
+        _("Volunteers can ask for a bed"),
         default=False,
         db_default=False,
-        help_text="On: volunteers ask for a bed on the nights they need one, and the bed "
-        "confirmers confirm it.",
+        help_text=_(
+            "On: volunteers ask for a bed on the nights they need one, and the bed "
+            "confirmers confirm it."
+        ),
     )
     accommodation_total_beds = models.PositiveIntegerField(
-        "Total beds per night",
+        _("Total beds per night"),
         null=True,
         blank=True,
-        help_text="The real beds: only the LOC can confirm more on a night, after a warning. "
-        "Empty: the beds of the top-level blocks added up.",
+        help_text=_(
+            "The real beds: only the LOC can confirm more on a night, after a warning. "
+            "Empty: the beds of the top-level blocks added up."
+        ),
     )
     #: The nights whose total differs from ``accommodation_total_beds``: the ISO date a night
     #: starts on → its beds.
@@ -285,7 +298,7 @@ class Tournament(models.Model):
         super().clean()
         errors = _day_window_errors(self.day_starts_at, self.day_ends_at)
         if self.start_date and self.end_date and self.end_date < self.start_date:
-            errors["end_date"] = "End date cannot be before start date."
+            errors["end_date"] = gettext("End date cannot be before start date.")
         if errors:
             raise ValidationError(errors)
         self._sync_archived_at()
@@ -320,7 +333,7 @@ class TournamentMembership(models.Model):
     """A tournament host. Every narrower right comes from a role with a ``permission``."""
 
     class Role(models.TextChoices):
-        HOST = "host", "Host"
+        HOST = "host", "Host"  # not translated: on no page
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="tournament_memberships")
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="memberships")
@@ -350,9 +363,9 @@ class OrganizerRequest(models.Model):
     """
 
     class Status(models.TextChoices):
-        PENDING = "pending", "Pending"
-        APPROVED = "approved", "Approved"
-        DECLINED = "declined", "Declined"
+        PENDING = "pending", pgettext_lazy("tournament request", "Pending")
+        APPROVED = "approved", pgettext_lazy("tournament request", "Approved")
+        DECLINED = "declined", pgettext_lazy("tournament request", "Declined")
 
     requester = models.ForeignKey(User, on_delete=models.CASCADE, related_name="organizer_requests")
     region = models.CharField(max_length=50, choices=region_choices, db_index=True)
@@ -366,7 +379,10 @@ class OrganizerRequest(models.Model):
         blank=True,
         default="",
         max_length=2000,
-        help_text="Anything the region admins should know, e.g. who you are and where the tournament takes place.",
+        help_text=_(
+            "Anything the region admins should know, e.g. who you are and where the tournament "
+            "takes place."
+        ),
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     decided_by = models.ForeignKey(
@@ -406,7 +422,7 @@ class OrganizerRequest(models.Model):
     def clean(self):
         super().clean()
         if self.start_date and self.end_date and self.end_date < self.start_date:
-            raise ValidationError({"end_date": "End date cannot be before start date."})
+            raise ValidationError({"end_date": gettext("End date cannot be before start date.")})
 
 
 @receiver(post_save, sender=Tournament)

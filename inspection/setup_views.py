@@ -15,6 +15,8 @@ from django.db.models import Count, Max
 from django.http import HttpResponseBadRequest
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.ids import parse_pk
@@ -171,14 +173,14 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             return self._assign(request)
         league = self._league(request.POST.get("league", ""))
         if league is None:
-            return HttpResponseBadRequest("Unknown league.")
+            return HttpResponseBadRequest(_("Unknown league."))
         handler = {
             "add_point": self._add_point,
             "set_checklist": self._set_checklist,
             "remove_point": self._remove_point,
         }.get(action)
         if handler is None:
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest(_("Unknown action."))
         return handler(request, league)
 
     def _assign(self, request):
@@ -189,11 +191,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             archived=False,
         ).first()
         if checklist is None:
-            return HttpResponseBadRequest("Unknown checklist.")
+            return HttpResponseBadRequest(_("Unknown checklist."))
         if request.POST.get("target") == "new":
             league = self._league(request.POST.get("new_league", ""))
             if league is None:
-                return HttpResponseBadRequest("Unknown league.")
+                return HttpResponseBadRequest(_("Unknown league."))
             try:
                 point = points.add_point(
                     league,
@@ -206,7 +208,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 sep = "&" if "?" in self._page_url() else "?"
                 return redirect(f"{self._page_url()}{sep}assign={checklist.pk}")
             self._warn_pregame(request, league, point)
-            messages.success(request, f"Added {point.name} to {league.abbrev}.")
+            messages.success(
+                request,
+                _("Added %(point)s to %(league)s.")
+                % {"point": point.name, "league": league.abbrev},
+            )
             return self._back(league)
         point = (
             InspectionPoint.objects.filter(
@@ -218,7 +224,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             .first()
         )
         if point is None:
-            return HttpResponseBadRequest("Unknown point.")
+            return HttpResponseBadRequest(_("Unknown point."))
         request.POST = request.POST.copy()
         request.POST.update(
             {"league": point.league.abbrev, "point": str(point.pk), "checklist": str(checklist.pk)}
@@ -258,7 +264,10 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         except points.PointError as exc:
             return self._render(add={**add, "error": str(exc)})
         self._warn_pregame(request, league, point)
-        messages.success(request, f"Added {point.name} to {league.abbrev}.")
+        messages.success(
+            request,
+            _("Added %(point)s to %(league)s.") % {"point": point.name, "league": league.abbrev},
+        )
         return self._back(league)
 
     def _warn_pregame(self, request, league, point):
@@ -274,7 +283,7 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
     def _set_checklist(self, request, league):
         point = self._point(request, league)
         if point is None:
-            return HttpResponseBadRequest("Unknown point.")
+            return HttpResponseBadRequest(_("Unknown point."))
         checklist_id = request.POST.get("checklist", "")
         try:
             new = points._checklist(league, checklist_id)
@@ -299,13 +308,17 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
                 }
             )
         points.set_checklist(point, new.pk)
-        messages.success(request, f"{league.abbrev} · {point.name} now uses {new.name}.")
+        messages.success(
+            request,
+            _("%(league)s · %(point)s now uses %(checklist)s.")
+            % {"league": league.abbrev, "point": point.name, "checklist": new.name},
+        )
         return self._back(league)
 
     def _remove_point(self, request, league):
         point = self._point(request, league)
         if point is None:
-            return HttpResponseBadRequest("Unknown point.")
+            return HttpResponseBadRequest(_("Unknown point."))
         records = points.records_of(point)
         if records and not request.POST.get("confirm"):
             return self._render(
@@ -321,11 +334,21 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         if outcome == "switched_off":
             messages.success(
                 request,
-                f"Removed the inspection point {name} from {league.abbrev}; its {records} "
-                f"recorded inspection{'s' if records != 1 else ''} stay{'s' if records == 1 else ''}.",
+                ngettext(
+                    "Removed the inspection point %(point)s from %(league)s; its %(count)s "
+                    "recorded inspection stays.",
+                    "Removed the inspection point %(point)s from %(league)s; its %(count)s "
+                    "recorded inspections stay.",
+                    records,
+                )
+                % {"point": name, "league": league.abbrev, "count": records},
             )
         else:
-            messages.success(request, f"Removed the inspection point {name} from {league.abbrev}.")
+            messages.success(
+                request,
+                _("Removed the inspection point %(point)s from %(league)s.")
+                % {"point": name, "league": league.abbrev},
+            )
         return self._back(league)
 
     def _save_robots(self, request):
@@ -351,9 +374,11 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
         if problems:
             messages.error(
                 request,
-                "Not saved: robots per team must be 1 to 10 ("
-                + "; ".join(problems)
-                + "). Nothing else was changed.",
+                _(
+                    "Not saved: robots per team must be 1 to 10 (%(problems)s). "
+                    "Nothing else was changed."
+                )
+                % {"problems": "; ".join(problems)},
             )
             return redirect(self._page_url())
         for profile, value in missing:
@@ -374,13 +399,13 @@ class InspectionSetupView(TournamentLockedPostMixin, InspectionTabMixin, Templat
             if f"robots__{lg.abbrev}" in request.POST or f"on_missing__{lg.abbrev}" in request.POST
         ]
         if sent:
-            messages.success(request, f"Saved {', '.join(sent)}.")
+            messages.success(request, _("Saved %(name)s.") % {"name": ", ".join(sent)})
         if surplus is not None:  # robots above the new number: offer to remove them
             hooks = hooks_for(surplus.league_type)
             url = hooks.surplus_robots_url(surplus) if hooks is not None else None
             if url:
                 messages.warning(
-                    request, "Some robots are now above the profile. You can remove them here."
+                    request, _("Some robots are now above the profile. You can remove them here.")
                 )
                 return redirect(url)
         return redirect(self._page_url())

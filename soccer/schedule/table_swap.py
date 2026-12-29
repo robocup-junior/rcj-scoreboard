@@ -22,11 +22,12 @@ from dataclasses import dataclass, field
 
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.utils.translation import gettext as _
 
 from core.activity.audit import log_change
 from core.archive import TournamentArchived, lock_tournament
 from core.calendar.availability import AVAILABLE, UNAVAILABLE, paint
-from core.calendar.hours import TournamentHours, tournament_days
+from core.calendar.hours import TournamentHours, day_label, tournament_days
 from soccer.fixtures.common import actor_context
 from soccer.models import FieldAvailability, FieldHoursDay, Match
 from soccer.schedule.changes import (
@@ -154,10 +155,16 @@ def transfer_availability(source, target, since, mode, tz) -> list[str]:
         if not pieces:
             continue
         notes.append(
-            f"{day:%a %-d %b}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
+            f"{day_label(day)}: " + ", ".join(f"{s:%H:%M}-{e:%H:%M}" for s, e in sorted(pieces))
         )
-    verb = "moved to" if mode == AVAILABILITY_MOVE else "copied to"
-    return [f"Hours {verb} {target.name}: " + "; ".join(notes)] if notes else []
+    if not notes:
+        return []
+    text = (
+        _("Hours moved to %(field)s: %(hours)s")
+        if mode == AVAILABILITY_MOVE
+        else _("Hours copied to %(field)s: %(hours)s")
+    )
+    return [text % {"field": target.name, "hours": "; ".join(notes)}]
 
 
 def _move_one(match, target, confirm: bool, state):
@@ -216,7 +223,7 @@ def _run_moves(
                     continue
                 if not allowed(match):
                     plan.rows.append(
-                        SwapRow(match, REFUSED, ["You may not change this league's schedule."])
+                        SwapRow(match, REFUSED, [_("You may not change this league's schedule.")])
                     )
                     continue
                 status, messages = _move_one(match, plan.target, match.pk in confirm_pks, state)
@@ -249,13 +256,13 @@ def run_swap(
     warnings the host accepted; ``allowed(match)`` limits what this caller may change. It is
     all or nothing: unless every match moves, nothing changes and ``plan.applied`` is False."""
     if source.pk == target.pk:
-        raise TableSwapError("Choose two different fields.")
+        raise TableSwapError(_("Choose two different fields."))
     if source.tournament_id != tournament.pk or target.tournament_id != tournament.pk:
-        raise TableSwapError("Both fields must belong to this tournament.")
+        raise TableSwapError(_("Both fields must belong to this tournament."))
     if mode not in AVAILABILITY_MODES:
-        raise TableSwapError("Unknown way to treat the hours.")
+        raise TableSwapError(_("Unknown way to treat the hours."))
     if since.tzinfo is None:
-        raise TableSwapError("The time needs a time zone.")
+        raise TableSwapError(_("The time needs a time zone."))
     if not may_change_availability:
         mode = AVAILABILITY_NONE
     tz = zoneinfo.ZoneInfo(tournament.timezone)
@@ -309,7 +316,7 @@ def run_move(
     is a normal single-match schedule change, judged after the ones before it, like ``run_swap``
     (whose rows and statuses this returns; no playing times change)."""
     if target.tournament_id != tournament.pk:
-        raise TableSwapError("The field must belong to this tournament.")
+        raise TableSwapError(_("The field must belong to this tournament."))
     ids = [m.pk for m in matches]
     first = matches[0] if matches else None
     plan = SwapPlan(

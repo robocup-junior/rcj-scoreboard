@@ -34,8 +34,7 @@ def dietary_fields(*, own: bool) -> dict:
                     "names.",
                 )
                 if own
-                else "Only the organizers and those who manage "  # not translated
-                "the volunteers see these."
+                else _("Only the organizers and those who manage the volunteers see these.")
             ),
         ),
         "dietary_note": Person._meta.get_field("dietary_note").formfield(

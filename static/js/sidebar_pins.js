@@ -24,7 +24,7 @@
       });
       busy(false);
       if (!reply.ok) {
-        window.rcj.toast(reply.message || "Could not save your shortcuts.", { level: "error" });
+        window.rcj.toast(reply.message || gettext("Could not save your shortcuts."), { level: "error" });
         return;
       }
       const fromList = list.contains(button);
@@ -41,7 +41,7 @@
 
   function update(button, label, pinned) {
     button.textContent = pinned ? "★" : "☆";
-    button.title = (pinned ? "Unpin " : "Pin ") + label;
+    button.title = interpolate(pinned ? gettext("Unpin %(name)s") : gettext("Pin %(name)s"), { name: label }, true);
     button.setAttribute("aria-label", button.title);
     button.setAttribute("aria-pressed", String(pinned));
   }

@@ -101,7 +101,7 @@ class AskForm(forms.Form):
 class MessageForm(forms.Form):
     """What the staff write on an enquiry: a reply to the asker, or a note for the staff."""
 
-    body = _message_field("Text", rows=6)
+    body = _message_field(_("Text"), rows=6)
 
 
 class EnquiryUpdateForm(ModelForm):
@@ -110,19 +110,27 @@ class EnquiryUpdateForm(ModelForm):
     class Meta:
         model = Enquiry
         fields = ("status", "assignee", "category", "sport")
-        labels = {"assignee": "Assigned to", "sport": "League"}
+        labels = {
+            "status": _("Status"),
+            "assignee": _("Assigned to"),
+            "category": _("Category"),
+            "sport": _("League"),
+        }
         widgets = {
-            "status": PickList(single=True, label="Status"),
-            "assignee": PickList(single=True, label="Assigned to"),
-            "category": PickList(single=True, label="Category"),
-            "sport": PickList(single=True, label="League"),
+            "status": PickList(single=True, label=_("Status")),
+            "assignee": PickList(single=True, label=_("Assigned to")),
+            "category": PickList(single=True, label=_("Category")),
+            "sport": PickList(single=True, label=_("League")),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         tournament = self.instance.tournament
         self._saved = (self.instance.assignee_id, self.instance.category, self.instance.sport)
-        self.fields["sport"].choices = [("", "None"), *_sport_choices(tournament)]
+        self.fields["sport"].choices = [
+            ("", pgettext("league", "None")),
+            *_sport_choices(tournament),
+        ]
         self.fields["sport"].required = False
 
         # Validate against the proposed league, not the one the enquiry is leaving.
@@ -136,7 +144,7 @@ class EnquiryUpdateForm(ModelForm):
         assignee.queryset = get_user_model().objects.filter(pk__in=allowed)
         # Render the other leagues' managers too, so changing league needs no round-trip.
         self.assignee_scopes = {user.pk: sports for user, sports in scopes.items()}
-        assignee.widget.choices = [("", "Nobody")] + [
+        assignee.widget.choices = [("", gettext("Nobody"))] + [
             (user.pk, user.get_full_name() or user.email)
             for user in sorted(scopes, key=lambda user: user.email)
         ]
@@ -154,8 +162,11 @@ class EnquiryUpdateForm(ModelForm):
             name = assignee.get_full_name() or assignee.email
             self.add_error(
                 "assignee",
-                f"{name} does not see this enquiry. Choose someone who manages volunteers in "
-                "its league, or Nobody.",
+                gettext(
+                    "%(name)s does not see this enquiry. Choose someone who manages volunteers in "
+                    "its league, or Nobody."
+                )
+                % {"name": name},
             )
         return data
 
@@ -181,10 +192,12 @@ class EnquiryMailboxForm(ModelForm):
         if self.instance.address not in known:
             self.initial["address"] = ""
         self.fields["address"] = forms.ChoiceField(
-            label="Read this mailbox",
+            label=_("Read this mailbox"),
             required=False,
-            choices=[("", "None: e-mails are not read"), *((a, a) for a in known)],
-            widget=PickList(single=True, label="Read this mailbox"),
-            help_text="E-mails sent to this address become enquiries. Replies name it as the "
-            "address to answer to.",
+            choices=[("", _("None: e-mails are not read")), *((a, a) for a in known)],
+            widget=PickList(single=True, label=_("Read this mailbox")),
+            help_text=_(
+                "E-mails sent to this address become enquiries. Replies name it as the "
+                "address to answer to."
+            ),
         )

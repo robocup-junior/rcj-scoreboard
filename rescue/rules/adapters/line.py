@@ -11,6 +11,9 @@ from rescue.maps import model as map_model
 from rescue.rules.adapters.binds import LINE_ITEMS
 from rescue.run_writes import InvalidJudgeLog
 
+#: The key of the lack-of-progress counts in a judge log.
+LOPS = "LoPs"  # not translated
+
 #: The items of a path position in the order the old judge screen lists them.
 SCORABLE = ("obstacle", "speedbump", "gap", "intersection", "seesaw", "ramp", "checkpoint")
 
@@ -113,7 +116,7 @@ def observe(run_map, payload, *, entry=False):
     path = build_line_path_tiles(doc, entry_rules=entry)
     scored = _clean_scored_tiles(payload.get("tiles"), path)
     evac_index = map_model.evacuation_lop_index(doc)
-    lops = _clean_lops(payload.get("LoPs"), max(checkpoint_count(path) + 1, evac_index + 1))
+    lops = _clean_lops(payload.get(LOPS), max(checkpoint_count(path) + 1, evac_index + 1))
     live, dead = (map_model.victim_counts(doc)[k] for k in ("live", "dead"))
     order = _clean_rescue_order(payload.get("rescueOrder"), max_live=live, max_dead=dead)
     exit_bonus, showed_up = bool(payload.get("exitBonus")), bool(payload.get("showedUp"))
@@ -154,7 +157,7 @@ def observe(run_map, payload, *, entry=False):
         "line.showed_up": showed_up,
     }
     log = {
-        "LoPs": lops,
+        LOPS: lops,
         "tiles": scored,
         "rescueOrder": order,
         "exitBonus": exit_bonus,

@@ -10,7 +10,7 @@
     root, $, $$, VENUE, WINDOW, RO, PUB_WORDS, S, bulk, hhmm, h, realMatches, realEvents, mkey, realKey, hue,
     matchState, eventState, selLeague, gridFor, toast, ask, post, shownDays, Y, sliceTables, inLane, columns,
     laneLayout, timeSpan, itemName, scopeText, badge, hasLabel, labelClass, eventStyle, cardsIn, hasBand, bandRuns, missingSeats,
-    teamsText, roleMark, peopleTitle, cardBody,
+    teamsText, roleMark, peopleTitle, cardBody, fill,
   } = C;
 
   /* ---- rendering the grid ---- */
@@ -29,7 +29,7 @@
       const slot = (c) => side.get('prop:' + p.id + ':' + c.id) || { i: 0, n: 1 };
       const spots = cs.length ? cs.map((c) => ({ x: c.x + slot(c).i * c.w / slot(c).n, w: c.w / slot(c).n, c })) : [{ x: 2, w: Math.max(C.LW - 4, 60), c: null }];
       for (const sp of spots) {
-        const rs = h('i', { class: 'cal2-prop-rs', title: 'Drag to change the length' }); // not translated
+        const rs = h('i', { class: 'cal2-prop-rs', title: gettext('Drag to change the length') });
         const el = h('div', { class: 'cal2-prop ' + (p.level || 'ok'), role: 'group', 'data-prop': p.id, tabindex: '0',
           title: p.name + ' · ' + hhmm(p.start) + '-' + hhmm(p.end) + (p.reasons && p.reasons.length ? ' · ' + p.reasons.join('; ') : ''),
           style: 'left:' + sp.x + 'px;width:' + sp.w + 'px;top:' + Y(p.start) + 'px;height:' + Math.max(8, (p.end - p.start) * C.PXM - 1) + 'px' },
@@ -119,16 +119,17 @@
       h('div', { class: 'cal2-lhead', style: 'grid-template-columns:' + tpl },
         C.LW ? h('div', { class: 'cal2-lh lane' }, gettext('Calendar items')) : null,
         cols.map((c) => {
-          const t = C.TBL[c.id], small = VENUE ? [t.typeLine, test(c) ? 'test' : ''].filter(Boolean).join(' · ') : test(c) ? 'test' : t.badge;
+          const t = C.TBL[c.id], small = VENUE ? [t.typeLine, test(c) ? gettext('test') : ''].filter(Boolean).join(' · ') : test(c) ? gettext('test') : t.badge;
           const cls = 'cal2-lh' + (test(c) ? ' test' : '') + (c.col ? ' coll' : '') + (c.gs ? ' gs' : '') + (c.w < 40 ? ' narrow' : '') + (t.proposed ? ' cal2-lhnew' : ''); // not translated
-          if (t.proposed) return h('div', { class: cls, title: t.name + ': added when you save' }, h('span', {}, t.name), h('small', {}, t.typeLine || 'new')); // not translated
+          if (t.proposed) return h('div', { class: cls, title: fill(gettext('%(name)s: added when you save'), { name: t.name }) }, h('span', {}, t.name), h('small', {}, t.typeLine || gettext('new')));
           if (VENUE && !c.col) { // a button: opens the location's panel
             return h('button', { type: 'button', class: cls + ' cal2-lhbtn' + (S.col === c.id ? ' pick' : ''), 'aria-pressed': S.col === c.id ? 'true' : 'false',
-              title: 'Open ' + t.name + ': name, type, leagues, hours', onclick: () => C.selectColumn(c.id) }, // not translated
+              title: fill(gettext('Open %(name)s: name, type, leagues, hours'), { name: t.name }), onclick: () => C.selectColumn(c.id) },
             h('span', { class: 'cal2-lhname' }, h('b', { title: t.name }, t.name), h('i', { class: 'cal2-pen', 'aria-hidden': 'true' }, '✎')), small ? h('small', {}, small) : null);
           }
           return h('div', { class: cls,
-            title: c.col ? t.name + ': everything is hidden by the filter' : t.name + (test(c) ? ' (test field)' : '') }, // not translated
+            title: c.col ? fill(gettext('%(name)s: everything is hidden by the filter'), { name: t.name })
+              : test(c) ? fill(gettext('%(name)s (test field)'), { name: t.name }) : t.name },
           c.col ? '' : h('span', {}, t.short || t.name, roleMark(t.mark)), c.col || !small ? null : h('small', {}, small));
         }))));
     const body = h('div', { class: 'cal2-dbody', 'data-day': day.date, style: 'height:' + height + 'px' });
@@ -177,7 +178,7 @@
     }
     drawProposed(body, day, cols, side);
     const evClass = (e) => labelClass(e) + (eventState(e) === 'grey' ? ' dim' : '') + (e.draft ? ' draft' : '') + (e.cancelled ? ' cancelled' : '') + (e.pub === 'changed' ? ' chg' : '') + (S.sel.has('event:' + e.id) ? ' sel' : '') + (C.FLASH.has('event:' + e.id) ? ' flash' : ''); // not translated
-    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · info only' : '') + pubNote(e, ' · ') + peopleTitle(e.people); // not translated
+    const evTitle = (e, seg) => e.name + ' · ' + scopeText(e.scope) + ' · ' + hhmm(seg.start) + '-' + hhmm(seg.end) + (e.info ? ' · ' + gettext('info only') : '') + pubNote(e, ' · ') + peopleTitle(e.people);
     function wireEvent(el, e, seg, from = null) { // select, open; drag to another time, and from a location's column to another location
       const ed = e.edit && e.segments.length === 1 && !WINDOW;
       wireItem(el, 'event:' + e.id, e.url, !!e.url); // Cancelled items open for Reinstate, but never drag.
@@ -208,7 +209,7 @@
       const words = [e.name, e.scope.kind === 'competition' ? gettext('everyone') : scopeText(e.scope)];
       const where = (e.locations || []).map((t) => (C.TBL[t] || {}).name).filter(Boolean);
       if (where.length) words.push(where.join(', '));
-      if (hasLabel(e, 'avoid')) words.push('Avoid'); else if (hasLabel(e, 'try')) words.push('Try to avoid'); // not translated
+      if (hasLabel(e, 'avoid')) words.push(gettext('Avoid')); else if (hasLabel(e, 'try')) words.push(gettext('Try to avoid'));
       for (const run of bandRuns(e, cols)) {
         body.append(wireEvent(h('div', { class: 'cal2-band ' + (big ? 'big' : 'hatch') + (teamOnly ? ' light' : '') + evClass(e),
           role: 'button', tabindex: '0', 'data-key': 'event:' + e.id, 'aria-label': words.join(', ') + ', ' + timeSpan(seg.start, seg.end),
@@ -305,17 +306,20 @@
       const ix = g.ms.map((m) => cols.findIndex((c) => c.id === m.table));
       const a = cols[Math.min(...ix)], z = cols[Math.max(...ix)];
       // A block of runs zooms in but never drags: runs move one at a time (or as a selection).
-      const runs = g.ms.some((m) => m.kind === 'run'), word = runs ? ' runs' : ' matches'; // not translated
+      const runs = g.ms.some((m) => m.kind === 'run'), n = g.ms.length;
+      const counted = fill(runs ? ngettext('%(n)s run', '%(n)s runs', n) : ngettext('%(n)s match', '%(n)s matches', n), { n });
+      const values = { round: g.name, counted, n, span: timeSpan(s, e), time: hhmm(s) + '-' + hhmm(e) };
       const editable = !runs && g.ms.every((m) => m.edit);
       const grey = g.ms.every((m) => matchState(m) === 'grey');
       const el = h('div', { class: 'cal2-gb' + (grey ? ' dim' : '') + (g.ms.every((m) => S.sel.has(realKey(m))) ? ' sel' : ''), role: 'button', tabindex: '0',
         draggable: editable ? 'true' : null, 'data-block': gk, 'data-key': 'block:' + gk,
-        'aria-label': g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + ' to ' + hhmm(e) + '. Enter zooms in.', // not translated
-        title: g.name + ': ' + g.ms.length + word + ', ' + hhmm(s) + '-' + hhmm(e) + (runs ? '. Click to zoom in. A round of runs does not move as a block: drag the runs themselves.' : '. Click to zoom in; drag to move the whole round (you see a preview first).'), // not translated
+        'aria-label': fill(gettext('%(round)s: %(counted)s, %(span)s. Enter zooms in.'), values),
+        title: fill(runs ? gettext('%(round)s: %(counted)s, %(time)s. Click to zoom in. A round of runs does not move as a block: drag the runs themselves.')
+          : gettext('%(round)s: %(counted)s, %(time)s. Click to zoom in; drag to move the whole round (you see a preview first).'), values),
         style: '--lh:' + (C.LG[g.league] ? C.LG[g.league].hue : 0) + ';left:' + (a.x + 1) + 'px;width:' + (z.x + z.w - a.x - 2) + 'px;top:' + Y(s) + 'px;height:' + ((e - s) * C.PXM - 1) + 'px' },
-      h('b', {}, g.name), h('div', {}, g.ms.length + word + ' · ' + hhmm(s) + '-' + hhmm(e)),
+      h('b', {}, g.name), h('div', {}, counted + ' · ' + hhmm(s) + '-' + hhmm(e)),
       h('div', {}, C.TBL[a.id].name + (a === z ? '' : ' - ' + C.TBL[z.id].name)));
-      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); C.setLevel('every'); toast('Zoomed in: ' + g.ms.length + word + ' of ' + g.name + ' selected', 'ok'); }; // not translated
+      const zoom = () => { S.sel.clear(); g.ms.forEach((m) => S.sel.add(realKey(m))); C.setLevel('every'); toast(fill(runs ? ngettext('Zoomed in: %(n)s run of %(round)s selected', 'Zoomed in: %(n)s runs of %(round)s selected', n) : ngettext('Zoomed in: %(n)s match of %(round)s selected', 'Zoomed in: %(n)s matches of %(round)s selected', n), values), 'ok'); };
       el.addEventListener('click', zoom);
       el.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); zoom(); } });
       if (editable) {
@@ -409,7 +413,7 @@
     for (const v of at || []) {
       const li = h('li', { class: 'mb-1' }), input = h('input', { type: 'datetime-local', name: 'rem_at', class: 'form-control form-control-sm d-inline-block', style: 'width: 14rem' });
       input.value = v;
-      li.append(input, ' ', h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-once-remove': '' }, 'Remove')); // not translated
+      li.append(input, ' ', h('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', 'data-once-remove': '' }, gettext('Remove')));
       atList.append(li);
     }
   }
@@ -425,20 +429,23 @@
   }
   function remRender() {
     const box = $('[data-rem]'), d = REM.data;
-    $('[data-rem-count]').textContent = d ? 'Selected (' + d.selected + ')' : 'Nothing selected'; // not translated
+    $('[data-rem-count]').textContent = d ? fill(gettext('Selected (%(n)s)'), { n: d.selected }) : gettext('Nothing selected');
     const ul = $('[data-rem-selected]'); ul.replaceChildren();
     if (d) for (const c of d.categories) ul.append(h('li', {}, c.label + ' (' + c.count + '): ' + c.items.map((i) => i.name).join(', ') + (c.count > c.items.length ? ' …' : '')));
     const lv = $('[data-rem-levels]'); lv.replaceChildren();
     if (d) for (const l of d.levels) {
       const radio = h('input', { type: 'radio', name: 'rem-level', value: l.id }); radio.checked = l.id === REM.level;
       radio.addEventListener('change', () => { REM.level = l.id; remSetRows(l.rows || [], l.at || []); remRender(); });
-      lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' now: ' + (l.now || 'none')))); // not translated
+      lv.append(h('label', { class: 'cal2-rem-level' }, radio, ' ', h('b', {}, l.label), h('small', { class: 'cal2-muted' }, ' ' + (l.now ? fill(gettext('now: %(reminders)s'), { reminders: l.now }) : gettext('now: none')))));
     }
     const cur = d && d.levels.find((l) => l.id === REM.level);
-    $('[data-rem-now]').textContent = cur ? 'Now in effect: ' + (cur.now || 'none') : ''; // not translated
+    $('[data-rem-now]').textContent = !cur ? '' : cur.now ? fill(gettext('Now in effect: %(reminders)s'), { reminders: cur.now }) : gettext('Now in effect: none');
     for (const b of $$('[data-rem-do]')) b.disabled = !d;
-    const n = d ? d.selected : 0, lvl = cur ? cur.label.split(':')[0] : '';
-    $('[data-rem-do="replace"]').title = cur ? 'Replaces the reminders of ' + (REM.level === 'items' ? n + ' selected items' : lvl.toLowerCase()) : ''; // not translated
+    const n = d ? d.selected : 0;
+    $('[data-rem-do="replace"]').title = !cur ? ''
+      : cur.type === 'items' ? fill(ngettext('Replaces the reminders of %(n)s selected item', 'Replaces the reminders of %(n)s selected items', n), { n })
+        : cur.type === 'tournament' ? gettext('Replaces the reminders of whole tournament')
+          : fill(gettext('Replaces the reminders of %(level)s'), { level: cur.label.split(':')[0] });
     remPreview();
   }
   function remPreview() {
@@ -455,13 +462,15 @@
     const err = $('[data-rem-error]'); err.hidden = true;
     const rows = remRows();
     if (verb === 'remove') {
-      const a = await ask(['Removes every reminder of ' + REM.data.selected + ' selected items (or of the chosen level); they fall back to nothing, not to the default.'], { title: 'Remove all reminders?', strong: true, button: 'Remove all reminders' }); // not translated
+      const n = REM.data.selected;
+      const text = ngettext('Removes every reminder of %(n)s selected item (or of the chosen level); they fall back to nothing, not to the default.', 'Removes every reminder of %(n)s selected items (or of the chosen level); they fall back to nothing, not to the default.', n);
+      const a = await ask([fill(text, { n })], { title: gettext('Remove all reminders?'), strong: true, button: gettext('Remove all reminders') });
       if (!a.ok) return;
     }
     const r = await post(C.D.urls.reminders, { items: remKeys(), level: remLevel(), verb, rows, reminder_token: REM.data.reminder_token });
-    if (r.status === 200 && r.json.ok) { toast('Saved the reminders', 'ok'); await remLoad(); return; } // not translated
-    err.textContent = r.json.error || 'Could not save.'; err.hidden = false; // not translated
-    if (r.json.stale) err.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener' }, 'Open latest version in a new tab')); // not translated
+    if (r.status === 200 && r.json.ok) { toast(gettext('Saved the reminders'), 'ok'); await remLoad(); return; }
+    err.textContent = r.json.error || gettext('Could not save.'); err.hidden = false;
+    if (r.json.stale) err.append(' ', h('a', { href: location.href, target: '_blank', rel: 'noopener' }, gettext('Open latest version in a new tab')));
   }
   function remToggle(open) {
     REM.open = open;
@@ -529,9 +538,9 @@
     }
     const n = S.sel.size;
     // One badge style for every count in the bar: "[57] selected", "Publish [49]".
-    $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' selected'] : ['Nothing selected'])); // not translated
+    $('[data-sel-count]').replaceChildren(...(n ? [h('span', { class: 'cal2-badge' }, String(n)), ' ' + pgettext('after a number', 'selected')] : [gettext('Nothing selected')]));
     // One button for both: Unselect all once everything that can be selected is.
-    $('[data-select-all]').textContent = allSelected() ? 'Unselect all' : 'Select all'; // not translated
+    $('[data-select-all]').textContent = allSelected() ? gettext('Unselect all') : gettext('Select all');
     // The selection's actions show only with a selection; without one the bar takes no room.
     $('[data-selbar]').classList.toggle('cal2-idle', n === 0);
     $('[data-unplace-btn]').disabled = !C.unplaceable().length;
@@ -543,8 +552,8 @@
       (ms.every((s) => s.kind === 'match') && stages.size === 1 && C.D.stages.some((x) => x.id === [...stages][0])));
     const sb = $('[data-shift-btn]');
     sb.disabled = !okShift;
-    sb.title = okShift ? 'Move the selected matches or runs earlier or later; the preview draws them on the calendar first (calendar items in the selection stay where they are)' // not translated
-      : 'Select matches of one stage, or runs, that you may move to shift them'; // not translated
+    sb.title = okShift ? gettext('Move the selected matches or runs earlier or later; the preview draws them on the calendar first (calendar items in the selection stay where they are)')
+      : gettext('Select matches of one stage, or runs, that you may move to shift them');
     for (const b of bulk) {
       const btn = $('[data-bulk="' + b.id + '"]');
       if (btn) btn.disabled = b.enabled ? !b.enabled(selection()) : n === 0;

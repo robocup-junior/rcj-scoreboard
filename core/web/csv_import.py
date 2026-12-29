@@ -10,6 +10,8 @@ from django.contrib import messages
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.http import content_disposition_header
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext_lazy, pgettext
 from django.views import View
 from django.views.generic.edit import FormView
 
@@ -25,7 +27,26 @@ def _row_attr(row, name):
 def _format_cell(value) -> str:
     if isinstance(value, (list, tuple)):
         value = "; ".join(str(v) for v in value)
-    return str(value) if value not in (None, "") else "empty"
+    return str(value) if value not in (None, "") else pgettext("value of a field", "empty")
+
+
+#: What ``describe_field_updates`` says is replaced, by its noun: some records, or none.
+_REPLACED = {
+    "team": (
+        ngettext_lazy(
+            "%(count)s existing team: %(names)s", "%(count)s existing teams: %(names)s", "count"
+        ),
+        gettext_lazy("nothing: every row is a new team"),
+    ),
+    "volunteer": (
+        ngettext_lazy(
+            "%(count)s existing volunteer: %(names)s",
+            "%(count)s existing volunteers: %(names)s",
+            "count",
+        ),
+        gettext_lazy("nothing: every row is a new volunteer"),
+    ),
+}
 
 
 def describe_field_updates(
@@ -41,7 +62,8 @@ def describe_field_updates(
     set_change_note: bool = False,
     max_named: int = 8,
 ) -> dict:
-    """Summarize what confirming an import overwrites on existing records, in plain words."""
+    """Summarize what confirming an import overwrites on existing records, in plain words;
+    ``noun`` is a key of ``_REPLACED``."""
     notes = []
     for row in rows:
         if _row_attr(row, "action") != "update":
@@ -57,7 +79,10 @@ def describe_field_updates(
                 continue
             old = getattr(obj, field_name, None)
             if _format_cell(old) != _format_cell(new):
-                changes.append(f"{label} {_format_cell(old)} to {_format_cell(new)}")
+                changes.append(
+                    _("%(field)s %(old)s to %(new)s")
+                    % {"field": label, "old": _format_cell(old), "new": _format_cell(new)}
+                )
         if extra_changes is not None:
             changes.extend(extra_changes(obj, data))
         summary = "; ".join(changes) if changes else unchanged_label
@@ -66,16 +91,15 @@ def describe_field_updates(
         notes.append(f"{name_fn(obj)} ({summary})")
 
     created = sum(1 for r in rows if _row_attr(r, "action") == "create")
+    some, none = _REPLACED[noun]
     if notes:
-        shown = notes[:max_named]
-        more = len(notes) - len(shown)
-        replaces = f"{len(notes)} existing {noun}{'s' if len(notes) != 1 else ''}: " + ", ".join(
-            shown
-        )
+        names = ", ".join(notes[:max_named])
+        more = len(notes) - max_named
         if more > 0:
-            replaces += f", and {more} more"
+            names = _("%(names)s, and %(count)s more") % {"names": names, "count": more}
+        replaces = some % {"count": len(notes), "names": names}
     else:
-        replaces = f"nothing: every row is a new {noun}"
+        replaces = none
     return {"replaces": replaces, "by": by_fn(created)}
 
 

@@ -12,8 +12,11 @@ from dataclasses import dataclass, field
 from auditlog.context import disable_auditlog
 from auditlog.models import LogEntry
 from django.db import transaction
+from django.utils import translation
+from django.utils.translation import gettext as _
 
 from core.activity.audit import log_change
+from core.i18n.catalogs import ENGLISH
 from rescue.elements import library
 from rescue.elements.schema import content_hash, validate_type
 from rescue.models import RescueElementType
@@ -148,6 +151,17 @@ def plan(stage, groups=None) -> Plan:
     return found.only(groups)
 
 
+def _done_text(done: Plan) -> str:
+    """What carrying out ``done`` did, without the full stop."""
+    parts = [
+        _("%(count)s added") % {"count": len(done.add)},
+        _("%(count)s updated") % {"count": len(done.refresh)},
+    ]
+    if done.kept:
+        parts.append(_("%(count)s kept with their edits") % {"count": len(done.kept)})
+    return ", ".join(parts)
+
+
 @transaction.atomic
 def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bool = False) -> str:
     """Carry out :func:`plan` (or ``found``, a plan the caller built): add the missing types and
@@ -165,10 +179,9 @@ def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bo
                 copy_one(site, stage, taken_names=taken_names, taken_ids=taken_ids)
         for copy in done.refresh:
             update_from_library(copy)
-    text = f"{len(done.add)} added, {len(done.refresh)} updated" + (
-        f", {len(done.kept)} kept with their edits" if done.kept else ""
-    )
     if link is not None and (done.add or done.refresh):
+        with translation.override(ENGLISH):  # the log is English for everyone
+            logged = _done_text(done)
         log_change(
             link,
             action=LogEntry.Action.UPDATE,
@@ -179,11 +192,11 @@ def apply(stage, groups=None, *, actor=None, found: Plan | None = None, made: bo
                     f"{len(done.add)} type{'s' if len(done.add) != 1 else ''} copied from the site "
                     "library when the stage was made"
                     if made
-                    else f"Update from the site library: {text}",
+                    else f"Update from the site library: {logged}",  # not translated
                 ]
             },
         )
-    return text + "."
+    return _done_text(done) + "."
 
 
 def copy_group(stage, group: str) -> list[RescueElementType]:
@@ -214,7 +227,7 @@ def update_from_library(copy: RescueElementType) -> None:
     """Replace ``copy``'s type with its library row's current one (nothing is merged). The copy
     keeps its own id, which maps may embed, and gets a free name when the library's is taken."""
     if copy.source is None:
-        raise ValueError("This type has no library original.")
+        raise ValueError("This type has no library original.")  # not translated
     doc = {**copy.source.document, "id": copy.document["id"]}
     taken = (
         rows(copy.stage)

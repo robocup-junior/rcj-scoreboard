@@ -13,6 +13,7 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.functional import cached_property
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -84,7 +85,11 @@ class EditorMixin:
             "form": form,
             "tab": tab,
             "editor_tabs": tab_list(
-                tab, [("general", "General", here[:-1]), ("rubric", "Rubric", here + "tab=rubric")]
+                tab,
+                [
+                    ("general", _("General"), here[:-1]),
+                    ("rubric", _("Rubric"), here + "tab=rubric"),
+                ],
             ),
             "next_url": safe_next_url(self.request),
             "cancel_url": self.return_url(),
@@ -105,7 +110,7 @@ class EditorMixin:
         form = self.make_form(obj, request.POST)
         rubric = PostedRubric(request.POST)
         if save_editor(form, rubric, self.store_rubric, after_form=self.after_form):
-            messages.success(request, f"Saved {form.instance.name}.")
+            messages.success(request, _("Saved %(name)s.") % {"name": form.instance.name})
             return redirect(self.return_url())
         context = self.get_context_data(**self.editor_context(obj, form, rubric))
         return self.render_to_response(context, status=form.invalid_status)
@@ -171,7 +176,7 @@ class InterviewAddView(InterviewEditView):
         form = super().make_form(obj, data)
         if data is not None and self.template_gone:
             form.is_valid()
-            form.add_error(None, "The template was deleted; choose another or start empty.")
+            form.add_error(None, _("The template was deleted; choose another or start empty."))
         return form
 
     def editor_context(self, obj, form, rubric=None) -> dict:
@@ -206,10 +211,14 @@ class InterviewAddView(InterviewEditView):
         league, template = self.choice
         name = self.chosen_name()
         if template is None and not name:
-            messages.error(request, "Give the new interview a name.")
+            messages.error(request, _("Give the new interview a name."))
             return redirect(self.list_url())
         if name and name_taken(league, name):
-            messages.error(request, f"{league.abbrev} already has an interview called {name}.")
+            messages.error(
+                request,
+                _("%(league)s already has an interview called %(name)s.")
+                % {"league": league.abbrev, "name": name},
+            )
             return redirect(self.list_url())
         return super().get(request, *args, **kwargs)
 
@@ -325,7 +334,7 @@ class TemplateNewView(_TournamentTemplates, TournamentLockedPostMixin, Interview
     def locked_post(self, request, *args, **kwargs):
         name = " ".join((request.POST.get("name") or "").split())
         if not name:
-            messages.error(request, "Give the new template a name.")
+            messages.error(request, _("Give the new template a name."))
             return redirect(self.list_url())
         from core.web.library_copy import choose_audience
 
@@ -335,7 +344,7 @@ class TemplateNewView(_TournamentTemplates, TournamentLockedPostMixin, Interview
         template = InterviewTemplate.objects.create(
             tournament=self.tournament, name=name[:120], audience=audience
         )
-        messages.success(request, f"Created the template {template.name}.")
+        messages.success(request, _("Created the template %(name)s.") % {"name": template.name})
         return redirect(self.url("interviews:template_edit", pk=template.pk))
 
 
@@ -357,7 +366,9 @@ class TemplateEditView(
         if template.source_id is None:
             raise Http404
         update_from_library(template)
-        messages.success(request, f"{template.name} now matches the library version.")
+        messages.success(
+            request, _("%(name)s now matches the library version.") % {"name": template.name}
+        )
         return redirect(append_next(request.path + self.sport_query(), safe_next_url(request)))
 
 
@@ -369,5 +380,5 @@ class TemplateDeleteView(
     def locked_post(self, request, *args, **kwargs):
         template = self.template(self.kwargs["pk"])
         template.delete()
-        messages.success(request, f"Deleted {template.name}.")
+        messages.success(request, _("Deleted %(name)s.") % {"name": template.name})
         return redirect(self.list_url())

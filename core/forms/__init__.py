@@ -2,6 +2,7 @@ import zoneinfo
 
 from django import forms
 from django.db.models import BLANK_CHOICE_DASH
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import TokenFormMixin as TokenFormMixin
 from core.regions import canonical_timezone, region_choices, timezone_regions
@@ -16,8 +17,8 @@ def _zones_by_area():
     """Zone choices grouped by their area ("Europe/Berlin" is in "Europe"); "UTC" is in "Other"."""
     areas: dict[str, list] = {}
     for tz in sorted(zoneinfo.available_timezones()):
-        areas.setdefault(tz.partition("/")[0] if "/" in tz else "Other", []).append((tz, tz))
-    return list(areas.items())
+        areas.setdefault(tz.partition("/")[0] if "/" in tz else "", []).append((tz, tz))
+    return [(area or _("Other"), zones) for area, zones in areas.items()]
 
 
 TIMEZONE_CHOICES = _zones_by_area()
@@ -28,7 +29,8 @@ class TimezoneField(forms.ChoiceField):
 
     def __init__(self, **kwargs):
         kwargs.setdefault("choices", TIMEZONE_CHOICES)
-        kwargs.setdefault("widget", PickList(single=True, rows=8, label="Time zone"))
+        kwargs.setdefault("label", _("Timezone"))
+        kwargs.setdefault("widget", PickList(single=True, rows=8, label=_("Time zone")))
         super().__init__(**kwargs)
 
     def to_python(self, value):
@@ -71,5 +73,5 @@ class RegionPickerMixin:
     def clean_region(self):
         region = self.cleaned_data["region"]
         if not can_create_tournament_in_region(self._user, region):
-            raise forms.ValidationError("You are not a region admin of the selected region.")
+            raise forms.ValidationError(_("You are not a region admin of the selected region."))
         return region

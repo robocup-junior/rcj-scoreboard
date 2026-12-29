@@ -5,6 +5,8 @@ import datetime
 import re
 from collections import defaultdict
 
+from django.utils.translation import gettext as _
+
 from core.affiliation import name_key
 from soccer.catigoal.country import resolve_country
 from soccer.catigoal.plan import (
@@ -55,19 +57,23 @@ def plan_stages(feed):
     for lg in feed.leagues:
         planned = []
         for kind, members in _runs(lg.stage_names):
-            raws = [raw for _, raw, _ in members]
-            rounds = sorted(rnd for _, _, rnd in members if rnd is not None)
+            raws = [raw for _pos, raw, _rnd in members]
+            rounds = sorted(rnd for _pos, _raw, rnd in members if rnd is not None)
             if kind == SWISS:
                 # A bare "Swiss" stage has no round numbers: seed a one-round shell
                 # (Swiss matches need a stage_round) that the host can extend.
                 shape = dict(
-                    name="Swiss",
+                    name="Swiss",  # not translated
                     swiss_rounds=max(rounds, default=1),
                     stage_round_indexes=rounds or [1],
                 )
             elif kind == _RR_ROUNDS:
                 kind = ROUND_ROBIN
-                shape = dict(name="Group Phase", rr_legs=1, stage_round_indexes=rounds)
+                shape = dict(
+                    name="Group Phase",  # not translated
+                    rr_legs=1,
+                    stage_round_indexes=rounds,
+                )
             elif kind == ROUND_ROBIN:
                 shape = dict(name=raws[0], rr_legs=1)
             elif kind == SINGLE_ELIM:
@@ -143,7 +149,9 @@ def plan_matches(feed, stages, params):
             continue
         stage, rnd = entry
         if m.team1_id is None and m.team2_id is None:
-            message = f"Match {m.number} has no teams assigned (empty bracket slot); dropped."
+            message = _("Match %(number)s has no teams assigned (empty bracket slot); dropped.") % {
+                "number": m.number
+            }
             warnings.append(("placeholder_dropped", message))
             continue
 
@@ -174,11 +182,10 @@ def plan_matches(feed, stages, params):
         if params.import_scores and scored:
             if stage.stage_type == SINGLE_ELIM and m.goals1 == m.goals2:
                 # The model forbids a tied knockout; import as a fixture to score here.
-                message = (
-                    f"Match {m.number} is a tied single-elim result "
-                    f"({m.goals1}:{m.goals2}); a knockout cannot end level, "
-                    f"so it was imported as a scheduled fixture to score here."
-                )
+                message = _(
+                    "Match %(number)s is a tied single-elim result (%(score)s); a knockout "
+                    "cannot end level, so it was imported as a scheduled fixture to score here."
+                ) % {"number": m.number, "score": f"{m.goals1}:{m.goals2}"}
                 warnings.append(("score_not_imported", message))
             else:
                 hp, ap = _points_for(m.goals1, m.goals2, params)
@@ -190,10 +197,10 @@ def plan_matches(feed, stages, params):
                     away_points=ap,
                 )
         elif scored:
-            message = (
-                f"Match {m.number} already has a score on CatiGoal; "
-                f"imported as scheduled (this app owns the result)."
-            )
+            message = _(
+                "Match %(number)s already has a score on CatiGoal; imported as scheduled "
+                "(this app owns the result)."
+            ) % {"number": m.number}
             warnings.append(("already_scored", message))
         matches.append(PlannedMatch(is_bye=False, **base, **result))
     return matches, warnings
@@ -243,7 +250,8 @@ def plan_events(feed, snapshot, known_leagues, teams=()):
             warnings.append(
                 (
                     "event_no_time",
-                    f"Entry {m.number} ({m.league_stage}) has no start time; skipped.",
+                    _("Entry %(number)s (%(stage)s) has no start time; skipped.")
+                    % {"number": m.number, "stage": m.league_stage},
                 )
             )
             continue
@@ -262,8 +270,11 @@ def plan_events(feed, snapshot, known_leagues, teams=()):
                 warnings.append(
                     (
                         "event_team_unmatched",
-                        f"Entry {m.number}: no single team named {feed.teams[cid].name!r} "
-                        "in the imported leagues; the calendar item has no team attached.",
+                        _(
+                            "Entry %(number)s: no single team named %(team)s in the imported "
+                            "leagues; the calendar item has no team attached."
+                        )
+                        % {"number": m.number, "team": repr(feed.teams[cid].name)},
                     )
                 )
             elif found not in real:
@@ -334,15 +345,20 @@ def build_plan(feed, params, snapshot):
     if not params.timezone and not feed.meta.timezone:
         plan.warn(
             "timezone_missing",
-            f"CatiGoal published no timezone for {feed.meta.slug!r}; "
-            f"defaulted to UTC. Supply a timezone to schedule correctly.",
+            _(
+                "CatiGoal published no timezone for %(slug)s; defaulted to UTC. Supply a "
+                "timezone to schedule correctly."
+            )
+            % {"slug": repr(feed.meta.slug)},
         )
     elif params.timezone and feed.meta.timezone and params.timezone != feed.meta.timezone:
         plan.warn(
             "timezone_mismatch",
-            f"Selected timezone {params.timezone!r} differs from CatiGoal's "
-            f"published {feed.meta.timezone!r}; match times will be read as "
-            f"{params.timezone!r}. Clear the override to use CatiGoal's.",
+            _(
+                "Selected timezone %(selected)s differs from CatiGoal's published %(published)s; "
+                "match times will be read as %(selected)s. Clear the override to use CatiGoal's."
+            )
+            % {"selected": repr(params.timezone), "published": repr(feed.meta.timezone)},
         )
 
     plan.stages = plan_stages(feed)
@@ -368,8 +384,15 @@ def build_plan(feed, params, snapshot):
         if t.country_flagged:
             plan.warn(
                 "country_unresolved",
-                f"Team {t.name!r} ({t.affiliation_raw!r}) has no resolvable country; "
-                f"defaulted to {params.default_country or '(unset)'}.",
+                _(
+                    "Team %(team)s (%(affiliation)s) has no resolvable country; defaulted to "
+                    "%(country)s."
+                )
+                % {
+                    "team": repr(t.name),
+                    "affiliation": repr(t.affiliation_raw),
+                    "country": params.default_country or _("(unset)"),
+                },
             )
 
     pitches = {
@@ -423,7 +446,10 @@ def build_plan(feed, params, snapshot):
             if classify_stage(raw)[0] == UNKNOWN:
                 plan.warn(
                     "unknown_stage",
-                    f"League {lg.abbrev}: stage {raw!r} did not classify; "
-                    f"its matches were NOT imported.",
+                    _(
+                        "League %(league)s: stage %(stage)s did not classify; its matches were "
+                        "NOT imported."
+                    )
+                    % {"league": lg.abbrev, "stage": repr(raw)},
                 )
     return plan

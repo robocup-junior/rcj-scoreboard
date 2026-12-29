@@ -177,8 +177,102 @@ def sport_key(base: str, sport: str | None = None) -> str:
     return f"{base}:{sport}" if sport else base
 
 
-#: The counts of lists that visitors see too, translated: (when filtered, unfiltered).
+#: The count of a filtered list by its ``noun``: (when filtered, unfiltered).
 _TRANSLATED_COUNTS = {
+    "application": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s application", "%(shown)s of %(total)s applications", "total"
+        ),
+        ngettext_lazy("%(total)s application", "%(total)s applications", "total"),
+    ),
+    "assignment": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s assignment", "%(shown)s of %(total)s assignments", "total"
+        ),
+        ngettext_lazy("%(total)s assignment", "%(total)s assignments", "total"),
+    ),
+    "checklist": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s checklist", "%(shown)s of %(total)s checklists", "total"
+        ),
+        ngettext_lazy("%(total)s checklist", "%(total)s checklists", "total"),
+    ),
+    "document": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s document", "%(shown)s of %(total)s documents", "total"
+        ),
+        ngettext_lazy("%(total)s document", "%(total)s documents", "total"),
+    ),
+    "league": (
+        ngettext_lazy("%(shown)s of %(total)s league", "%(shown)s of %(total)s leagues", "total"),
+        ngettext_lazy("%(total)s league", "%(total)s leagues", "total"),
+    ),
+    "module": (
+        ngettext_lazy("%(shown)s of %(total)s module", "%(shown)s of %(total)s modules", "total"),
+        ngettext_lazy("%(total)s module", "%(total)s modules", "total"),
+    ),
+    "open to-do": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s open to-do", "%(shown)s of %(total)s open to-dos", "total"
+        ),
+        ngettext_lazy("%(total)s open to-do", "%(total)s open to-dos", "total"),
+    ),
+    "person": (
+        ngettext_lazy("%(shown)s of %(total)s person", "%(shown)s of %(total)s people", "total"),
+        ngettext_lazy("%(total)s person", "%(total)s people", "total"),
+    ),
+    "referee": (
+        ngettext_lazy("%(shown)s of %(total)s referee", "%(shown)s of %(total)s referees", "total"),
+        ngettext_lazy("%(total)s referee", "%(total)s referees", "total"),
+    ),
+    "reviewer": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s reviewer", "%(shown)s of %(total)s reviewers", "total"
+        ),
+        ngettext_lazy("%(total)s reviewer", "%(total)s reviewers", "total"),
+    ),
+    "row": (
+        ngettext_lazy("%(shown)s of %(total)s row", "%(shown)s of %(total)s rows", "total"),
+        ngettext_lazy("%(total)s row", "%(total)s rows", "total"),
+    ),
+    "rule set": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s rule set", "%(shown)s of %(total)s rule sets", "total"
+        ),
+        ngettext_lazy("%(total)s rule set", "%(total)s rule sets", "total"),
+    ),
+    "run": (
+        ngettext_lazy("%(shown)s of %(total)s run", "%(shown)s of %(total)s runs", "total"),
+        ngettext_lazy("%(total)s run", "%(total)s runs", "total"),
+    ),
+    "scoring graph": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s scoring graph",
+            "%(shown)s of %(total)s scoring graphs",
+            "total",
+        ),
+        ngettext_lazy("%(total)s scoring graph", "%(total)s scoring graphs", "total"),
+    ),
+    "template": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s template", "%(shown)s of %(total)s templates", "total"
+        ),
+        ngettext_lazy("%(total)s template", "%(total)s templates", "total"),
+    ),
+    "tile": (
+        ngettext_lazy("%(shown)s of %(total)s tile", "%(shown)s of %(total)s tiles", "total"),
+        ngettext_lazy("%(total)s tile", "%(total)s tiles", "total"),
+    ),
+    "type": (
+        ngettext_lazy("%(shown)s of %(total)s type", "%(shown)s of %(total)s types", "total"),
+        ngettext_lazy("%(total)s type", "%(total)s types", "total"),
+    ),
+    "volunteer": (
+        ngettext_lazy(
+            "%(shown)s of %(total)s volunteer", "%(shown)s of %(total)s volunteers", "total"
+        ),
+        ngettext_lazy("%(total)s volunteer", "%(total)s volunteers", "total"),
+    ),
     "team": (
         ngettext_lazy("%(shown)s of %(total)s team", "%(shown)s of %(total)s teams", "total"),
         ngettext_lazy("%(total)s team", "%(total)s teams", "total"),
@@ -193,8 +287,9 @@ _TRANSLATED_COUNTS = {
 def count_label(
     shown: int, total: int, noun: str, *, filtered: bool, plural: str | None = None
 ) -> str:
-    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active; ``plural``
-    overrides the default ``noun + "s"`` ("rounds" of "round")."""
+    """ "30 referees" unfiltered, "12 of 30 referees" when a filter is active, translated for the
+    nouns of ``_TRANSLATED_COUNTS``; for any other, ``plural`` overrides the default
+    ``noun + "s"`` ("rounds" of "round")."""
     if noun in _TRANSLATED_COUNTS:
         some, every = _TRANSLATED_COUNTS[noun]
         return (some if filtered else every) % {"shown": shown, "total": total}

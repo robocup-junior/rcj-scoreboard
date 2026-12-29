@@ -10,10 +10,13 @@ refuses the whole shift.
 from django import forms
 from django.contrib import messages
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views import View
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.roles import Cap
+from core.web.actions import match_count
 from soccer.models import Match
 from soccer.schedule import ripple
 from soccer.schedule import warnings as registry
@@ -26,8 +29,8 @@ class ShiftMinutesForm(forms.Form):
     minutes = forms.IntegerField(
         min_value=-1440,
         max_value=1440,
-        label="Shift selected matches by (minutes)",
-        help_text=(
+        label=gettext_lazy("Shift selected matches by (minutes)"),
+        help_text=gettext_lazy(
             "Use a negative number to start earlier. A result that is not on the 5-minute "
             "grid asks you to confirm. All selected matches move together or none do."
         ),
@@ -36,7 +39,7 @@ class ShiftMinutesForm(forms.Form):
     def clean_minutes(self):
         value = self.cleaned_data["minutes"]
         if not value:
-            raise forms.ValidationError("Enter a nonzero number of minutes.")
+            raise forms.ValidationError(_("Enter a nonzero number of minutes."))
         return value
 
 
@@ -110,7 +113,7 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         if not form.is_valid() or selection is None:
             messages.error(
                 request,
-                "Select one or more matches, each once, and a shift in steps of 5 minutes.",
+                _("Select one or more matches, each once, and a shift in steps of 5 minutes."),
             )
             return redirect(stage_schedule_url(self.stage))
         minutes = form.cleaned_data["minutes"]
@@ -128,14 +131,17 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
         errors = []
         for move in result.moves:
             if not self.allowed(move.match):
-                errors.append(f"{move.match.code}: you may not change this league's schedule.")
+                errors.append(
+                    _("%(match)s: you may not change this league's schedule.")
+                    % {"match": move.match.code}
+                )
         return self.render_preview(selection, minutes, result, errors=errors)
 
     def apply(self, request):
         try:
             data = ripple.load_token(request.POST.get("token", ""))
             if data["t"] != self.tournament.pk:
-                raise ScheduleChangeError(["This preview belongs to another tournament."])
+                raise ScheduleChangeError([_("This preview belongs to another tournament.")])
             rows = {
                 m.pk: m
                 for m in Match.objects.filter(
@@ -144,13 +150,15 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                 ).select_related("stage__league__tournament__schedule_template", "field")
             }
             red = {
-                registry.TEAM_OVERLAP: "A team would play two matches at once.",
+                registry.TEAM_OVERLAP: _("A team would play two matches at once."),
                 registry.PLAYED_MATCH: registry.sentence(registry.PLAYED_MATCH),
             }
             for _pk, kind in data["accepted"]:
                 if kind in red and request.POST.get("confirm_red") != "1":
                     # The red level: only its own button applies it.
-                    raise ScheduleChangeError([f"{red[kind]} Preview the shift again to confirm."])
+                    raise ScheduleChangeError(
+                        [f"{red[kind]} {_('Preview the shift again to confirm.')}"]
+                    )
             if data["accepted"] and "1" not in (
                 request.POST.get("confirm_blocked"),
                 request.POST.get("confirm_red"),
@@ -158,7 +166,7 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
                 # Whatever is left flagged was shown with a confirm button: a scripted POST
                 # does not skip it.
                 raise ScheduleChangeError(
-                    ["Some problems are left flagged. Preview the shift again and confirm it."]
+                    [_("Some problems are left flagged. Preview the shift again and confirm it.")]
                 )
             changes = ripple.apply_moves(
                 data,
@@ -171,13 +179,16 @@ class StageRippleView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
             messages.error(request, " ".join(exc.errors))
             return redirect(stage_schedule_url(self.stage))
         flagged = len(data["accepted"])
+        moved = match_count(len(changes))
         messages.success(
             request,
-            f"Shifted {len(changes)} match{'es' if len(changes) != 1 else ''}"
-            + (
-                f", {flagged} problem{'s' if flagged != 1 else ''} left flagged."
-                if flagged
-                else "."
-            ),
+            ngettext(
+                "Shifted %(matches)s, %(count)s problem left flagged.",
+                "Shifted %(matches)s, %(count)s problems left flagged.",
+                flagged,
+            )
+            % {"matches": moved, "count": flagged}
+            if flagged
+            else _("Shifted %(matches)s.") % {"matches": moved},
         )
         return redirect(stage_schedule_url(self.stage))

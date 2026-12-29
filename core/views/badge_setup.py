@@ -8,6 +8,8 @@ kind an other badge uses can't be deleted either.
 from django.contrib import messages
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
@@ -56,7 +58,7 @@ class BadgeSetupView(_SetupMixin, TournamentLockedPostMixin, TemplateView):
                 self.get_context_data(form=form), status=form.invalid_status
             )
         form.save()
-        messages.success(request, "Saved the badge size.")
+        messages.success(request, _("Saved the badge size."))
         return redirect(self.get_success_url())
 
 
@@ -65,7 +67,8 @@ class BadgeSampleView(_SetupMixin, View):
 
     def get(self, request, *args, **kwargs):
         kinds = badge_kinds.kinds_of(self.tournament)
-        badges = [Badge("Alex Example", "", "Sample badge", kind.key, kind.key) for kind in kinds]
+        name, group = "Alex Example", "Sample badge"  # not translated: the PDF is English
+        badges = [Badge(name, "", group, kind.key, kind.key) for kind in kinds]
         try:
             pdf = render(
                 badges,
@@ -85,7 +88,7 @@ class _FormMixin(TournamentFormViewMixin, _SetupMixin):
         # A write: a tournament without stored kinds gets the seed before a kind is added or used.
         badge_kinds.ensure(self.tournament)
         response = super().form_valid(form)
-        messages.success(self.request, f"Saved {self.object}.")
+        messages.success(self.request, _("Saved %(name)s.") % {"name": self.object})
         return response
 
 
@@ -93,7 +96,7 @@ class BadgeKindCreateView(_FormMixin, CreateView):
     model = BadgeKind
     form_class = BadgeKindForm
     noun = "badge kind"
-    submit_label = "Create"
+    submit_label = gettext_lazy("Create")
 
 
 class BadgeKindUpdateView(_FormMixin, UpdateView):
@@ -106,7 +109,7 @@ class CustomBadgeCreateView(_FormMixin, CreateView):
     model = CustomBadge
     form_class = CustomBadgeForm
     noun = "other badge"
-    submit_label = "Create"
+    submit_label = gettext_lazy("Create")
 
 
 class CustomBadgeUpdateView(_FormMixin, UpdateView):
@@ -119,17 +122,18 @@ class BadgeKindDeleteView(_SetupMixin, ConfirmDeleteView):
     model = BadgeKind
 
     def get_confirm_heading(self):
-        return f"Delete the badge kind {self.object}?"
+        return _("Delete the badge kind %(name)s?") % {"name": self.object}
 
     def check_deletable(self):
         if self.object.built_in:
-            return f"{self.object} is built in: rename or restyle it instead."
+            return _("%(name)s is built in: rename or restyle it instead.") % {"name": self.object}
         used = badge_kinds.in_use(self.object)
         if used:
-            return (
-                f"{used} other badge{'s' if used != 1 else ''} still use{'s' if used == 1 else ''} "
-                f"{self.object}. Give them another kind first."
-            )
+            return ngettext(
+                "%(count)s other badge still uses %(name)s. Give them another kind first.",
+                "%(count)s other badges still use %(name)s. Give them another kind first.",
+                used,
+            ) % {"count": used, "name": self.object}
         return None
 
 
@@ -137,4 +141,4 @@ class CustomBadgeDeleteView(_SetupMixin, ConfirmDeleteView):
     model = CustomBadge
 
     def get_confirm_heading(self):
-        return f"Delete the badge for {self.object}?"
+        return _("Delete the badge for %(name)s?") % {"name": self.object}

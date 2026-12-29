@@ -46,7 +46,7 @@
     canvas.style.width = "";
     localStorage.removeItem(KEY);
     last = canvas.style.height;
-    if (window.rcjToast) window.rcjToast("Editor size reset to the default", { level: "success" });
+    if (window.rcjToast) window.rcjToast(gettext("Editor size reset to the default"), { level: "success" });
   });
 })();
 
@@ -55,11 +55,11 @@
 // each has one color. A port shows the kinds it can still take (an input) or give (an output), one part per kind
 // (the server works them out, RuleGraph.state.ports[node][i].kinds); once it has links it shows the kinds of its
 // links. What it adds on RuleGraph:
-//   RuleGraph.kinds.info(kind)       {label, color} of a kind
+//   RuleGraph.kinds.info(kind)       {label, word, color} of a kind (word: the label inside a sentence)
 //   RuleGraph.kinds.linkKind(link)   the kind a link carries: its type, per row when it comes out of a column
 //   RuleGraph.kinds.dot(kinds, many, solid)  the .rg-dot element of a port: a round dot (a tall slot when many), split
 //                                    into one band per kind, a ring when hollow and filled when solid
-//   RuleGraph.kinds.words(kinds, join)  "number or numbers per row"
+//   RuleGraph.kinds.words(kinds, all)  "number or numbers per row"; with all "number and numbers per row"
 (function () {
   "use strict";
   var RG = window.RuleGraph;
@@ -73,7 +73,7 @@
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
 
   function info(kind) {
-    return linkTypes[kind] || { label: kind, color: "#6b6361" };
+    return linkTypes[kind] || { label: kind, word: kind, color: "#6b6361" };
   }
 
   function carriesRows(end) {
@@ -86,8 +86,11 @@
     return carriesRows(link.from) ? link.type + "_rows" : link.type;
   }
 
-  function words(kinds, join) {
-    return kinds.map(function (kind) { return info(kind).label.toLowerCase(); }).join(join || " or ");
+  function words(kinds, all) {
+    return kinds.map(function (kind) { return info(kind).word; }).reduce(function (first, second) {
+      return interpolate(all ? gettext("%(first)s and %(second)s") : gettext("%(first)s or %(second)s"),
+        { first: first, second: second }, true);
+    });
   }
 
   var el = window.rcj.svg;
@@ -212,7 +215,7 @@
     var percent = Math.round(v.k * 100);
     if (pct) {
       pct.textContent = percent + "%";
-      pct.setAttribute("aria-label", "Zoom " + percent + "%. Reset to 100%");
+      pct.setAttribute("aria-label", interpolate(gettext("Zoom %(percent)s%. Reset to 100%"), { percent: percent }, true));
     }
     if (out) out.disabled = v.k <= MIN + 1e-9;
     if (inn) inn.disabled = v.k >= MAX - 1e-9;
@@ -354,7 +357,7 @@
     if (key === "+" || key === "=") view.zoomTo(v.k * STEP);
     else if (key === "-" || key === "_") view.zoomTo(v.k / STEP);
     else if (key === "0") view.zoomTo(1);
-    else if (onCanvas && key.indexOf("Arrow") === 0) {
+    else if (onCanvas && key.indexOf("Arrow") === 0) { // not translated
       var s = ev.shiftKey ? PAN_BIG : PAN_STEP;
       // The arrow moves the view, so the graph goes the other way.
       panBy(key === "ArrowLeft" ? s : key === "ArrowRight" ? -s : 0, key === "ArrowUp" ? s : key === "ArrowDown" ? -s : 0);

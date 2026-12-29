@@ -1,6 +1,7 @@
 """Hand-entered award criteria (#402): interview, sportsmanship and community scores."""
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 
 class AwardScore(models.Model):
@@ -10,9 +11,9 @@ class AwardScore(models.Model):
     enter them on the Ranking page's Overall tab."""
 
     class Criterion(models.TextChoices):
-        INTERVIEW = "interview", "Interview"
-        SPORTSMANSHIP = "sportsmanship", "Sportsmanship"
-        COMMUNITY = "community", "Community and documentation"
+        INTERVIEW = "interview", _("Interview")
+        SPORTSMANSHIP = "sportsmanship", _("Sportsmanship")
+        COMMUNITY = "community", _("Community and documentation")
 
     team = models.ForeignKey("core.Team", on_delete=models.CASCADE, related_name="award_scores")
     criterion = models.CharField(max_length=16, choices=Criterion.choices)

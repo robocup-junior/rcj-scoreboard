@@ -1,30 +1,34 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load picklist_tags form_extras %}
+{% load i18n picklist_tags form_extras %}
 {% comment %}
   The wizard's Stages step (core.views.stage_series.StageSeriesView), also where a soccer
   league's page sends "Add or change stages": each soccer league the caller configures plays a
   series of stages. Choose the first stage's type, then "Add stage" for more.
 {% endcomment %}
-{% block page_title %}Stages · {% endblock %}
-{% block tournament_heading %}Stages{% endblock %}
+{% block page_title %}{% translate "Stages" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Stages" %}{% endblock %}
 
 {% block tournament_content %}
-<p class="text-muted">Each league plays a series of stages. Pick the first stage's type, then add more. Usually the stages without a knockout come first and the knockouts after, but any order works. Saving builds the stages, and the fixtures of the first stage when the league has teams. Saving again edits; it never repeats a stage.</p>
+<p class="text-muted">{% blocktranslate trimmed %}
+  Each league plays a series of stages. Pick the first stage's type, then add more. Usually the stages without a knockout come first and the knockouts after, but any order works. Saving builds the stages, and the fixtures of the first stage when the league has teams. Saving again edits; it never repeats a stage.
+{% endblocktranslate %}</p>
 
 {% if placement %}
 <section class="panel mb-3" aria-labelledby="place-title">
-  <div class="panel-head"><div class="panel-title" id="place-title">Schedule the fixtures on the calendar</div></div>
+  <div class="panel-head"><div class="panel-title" id="place-title">{% translate "Schedule the fixtures on the calendar" %}</div></div>
   <div class="p-3">
-    <p class="text-muted">Each stage's Fixtures page has the calendar with its generated fixtures: press Schedule automatically on the calendar or drag the matches onto fields and times. Matches of other stages are faded and ask before they move.</p>
+    <p class="text-muted">{% blocktranslate trimmed %}
+      Each stage's Fixtures page has the calendar with its generated fixtures: press Schedule automatically on the calendar or drag the matches onto fields and times. Matches of other stages are faded and ask before they move.
+    {% endblocktranslate %}</p>
     <ul class="list-unstyled mb-3">
       {% for block in placement %}
         {% for item in block.stages %}
-          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {{ item.fixtures }} fixture{{ item.fixtures|pluralize }}{% if item.fixtures %}, {% if item.unplaced %}{{ item.unplaced }} not on the calendar yet{% else %}all scheduled{% endif %}{% endif %}
-            &middot; <a href="{{ item.url }}">Open the fixtures and calendar</a></li>
+          <li class="mb-1"><strong>{{ block.league.abbrev }}</strong> {{ item.stage.name }}: {% blocktranslate trimmed count count=item.fixtures %}{{ count }} fixture{% plural %}{{ count }} fixtures{% endblocktranslate %}{% if item.fixtures %}, {% if item.unplaced %}{% blocktranslate trimmed with count=item.unplaced %}{{ count }} not on the calendar yet{% endblocktranslate %}{% else %}{% translate "all scheduled" %}{% endif %}{% endif %}
+            &middot; <a href="{{ item.url }}">{% translate "Open the fixtures and calendar" %}</a></li>
         {% endfor %}
       {% endfor %}
     </ul>
-    <p class="mb-0 text-muted small">Reserving calendar slots for every core block of a stage (with a counter of the slots still needed) is the next step, Schedule blocks, which is not built yet.</p>
+    <p class="mb-0 text-muted small">{% translate "Reserving calendar slots for every core block of a stage (with a counter of the slots still needed) is the next step, Schedule blocks, which is not built yet." %}</p>
   </div>
 </section>
 {% endif %}
@@ -32,64 +36,70 @@
   <form method="post" id="series-form-{{ section.league.pk }}" data-stage-series data-keep-place data-swap="#series-form-{{ section.league.pk }}"{% if section.unsaved %} data-wizard-unsaved{% endif %}>
     {% csrf_token %}
     <input type="hidden" name="save_league" value="{{ section.league.abbrev }}">
-    <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">Save</button>
+    <button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">{% translate "Save" context "button" %}</button>
     <section class="panel mb-3" aria-labelledby="series-{{ section.league.abbrev }}" data-league="{{ section.league.abbrev }}">
-      <div class="panel-head"><div class="panel-title" id="series-{{ section.league.abbrev }}">{{ section.league.abbrev }} &middot; {{ section.league.name }} <span class="muted">&middot; {{ section.teams }} team{{ section.teams|pluralize }}</span></div></div>
+      <div class="panel-head"><div class="panel-title" id="series-{{ section.league.abbrev }}">{{ section.league.abbrev }} &middot; {{ section.league.name }} <span class="muted">&middot; {% blocktranslate trimmed count count=section.teams %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %}</span></div></div>
       <div class="p-3">
         {% if section.error %}<div class="alert alert-danger" role="alert">{{ section.error }}</div>{% endif %}
         {% if section.copy_sources %}
           <div class="d-flex flex-wrap gap-2 align-items-center mb-2" data-copy-from>
-            <span class="form-label mb-0" aria-hidden="true">Copy from league</span>
-            {% picklist "copy_source."|add:section.league.abbrev section.copy_options selected=section.copy_selected single=True label="Copy from league" id="copy-source-"|add:section.league.abbrev %}
-            <button class="btn btn-sm" type="submit" name="copy_preview" value="{{ section.league.abbrev }}">Show what it replaces</button>
+            <span class="form-label mb-0" aria-hidden="true">{% translate "Copy from league" %}</span>
+            {% picklist "copy_source."|add:section.league.abbrev section.copy_options selected=section.copy_selected single=True label=_("Copy from league") id="copy-source-"|add:section.league.abbrev %}
+            <button class="btn btn-sm" type="submit" name="copy_preview" value="{{ section.league.abbrev }}">{% translate "Show what it replaces" %}</button>
           </div>
         {% endif %}
         {% with preview=section.copy_preview %}
         {% if preview %}
           <div class="alert {% if preview.fixtures %}alert-danger{% else %}alert-warning{% endif %}" role="alert" data-copy-preview>
             <p class="mb-1"><strong>{{ preview.replaces_line }}</strong></p>
-            <p class="mb-1">With the stages of {{ preview.source.abbrev }}: {{ preview.copies|join:", " }}. Group counts come along. Anything typed on this page and not saved is dropped.</p>
-            {% if preview.fixtures %}<p class="mb-1"><strong>{{ preview.target.abbrev }} has {{ preview.fixtures }} fixture{{ preview.fixtures|pluralize }}, and they are deleted with their stages.</strong></p>{% endif %}
-            <button class="btn btn-sm btn-danger" type="submit" name="copy_confirm" value="{{ preview.target.abbrev }}">Replace {{ preview.target.abbrev }}'s stages with {{ preview.source.abbrev }}'s</button>
+            <p class="mb-1">{% blocktranslate trimmed with league=preview.source.abbrev stages=preview.copies|join:", " %}
+              With the stages of {{ league }}: {{ stages }}. Group counts come along. Anything typed on this page and not saved is dropped.
+            {% endblocktranslate %}</p>
+            {% if preview.fixtures %}<p class="mb-1"><strong>{% blocktranslate trimmed count count=preview.fixtures with league=preview.target.abbrev %}
+              {{ league }} has {{ count }} fixture, and they are deleted with their stages.
+              {% plural %}
+              {{ league }} has {{ count }} fixtures, and they are deleted with their stages.
+            {% endblocktranslate %}</strong></p>{% endif %}
+            <button class="btn btn-sm btn-danger" type="submit" name="copy_confirm" value="{{ preview.target.abbrev }}">{% blocktranslate trimmed with league=preview.target.abbrev source=preview.source.abbrev %}Replace {{ league }}'s stages with {{ source }}'s{% endblocktranslate %}</button>
           </div>
         {% endif %}
         {% endwith %}
         {% for item in section.rows %}
           {% with row=item.row prefix=item.prefix %}
           <fieldset class="border rounded p-2 mb-2" data-stage-row data-kind="{{ row.kind }}">
-            <legend class="h6 px-1">{% if item.first %}First stage{% else %}Stage {{ item.index|add:1 }}{% endif %}{% if row.stage_id %} <span class="muted">&middot; saved</span>{% else %} <span class="badge text-bg-info">new: created on Save</span>{% endif %}</legend>
+            <legend class="h6 px-1">{% if item.first %}{% translate "First stage" %}{% else %}{% blocktranslate trimmed with number=item.index|add:1 %}Stage {{ number }}{% endblocktranslate %}{% endif %}{% if row.stage_id %} <span class="muted">&middot; {% translate "saved" %}</span>{% else %} <span class="badge text-bg-info">{% translate "new: created on Save" %}</span>{% endif %}</legend>
             {% if row.stage_id %}<input type="hidden" name="{{ prefix }}id" value="{{ row.stage_id }}">{% endif %}
             <div class="row g-2">
               <div class="col-md-4">
-                <label class="form-label" for="{{ prefix }}name">Name</label>
+                <label class="form-label" for="{{ prefix }}name">{% translate "Name" %}</label>
                 <input class="form-control form-control-sm" id="{{ prefix }}name" name="{{ prefix }}name" value="{{ row.name }}" maxlength="100" aria-describedby="{{ prefix }}name-help"{% if not row.stage_id %} data-stage-name-default{% endif %}>
                 <div class="form-text" id="{{ prefix }}name-help">{{ name_help }}</div>
               </div>
               <div class="col-md-3" data-kind-select>
-                <div class="form-label">Type</div>
-                {% if row.kind %}{% picklist prefix|add:"kind" kinds selected=row.kind single=True submit=False label="Type" id=prefix|add:"kind" %}{% else %}{% picklist prefix|add:"kind" kinds|with_none:"Choose a type" single=True submit=False label="Type" id=prefix|add:"kind" %}{% endif %}
+                <div class="form-label">{% translate "Type" %}</div>
+                {% if row.kind %}{% picklist prefix|add:"kind" kinds selected=row.kind single=True submit=False label=_("Type") id=prefix|add:"kind" %}{% else %}{% picklist prefix|add:"kind" kinds|with_none:_("Choose a type") single=True submit=False label=_("Type") id=prefix|add:"kind" %}{% endif %}
               </div>
               <div class="col-md-2" data-for="swiss">
-                <label class="form-label" for="{{ prefix }}rounds">Swiss rounds</label>
+                <label class="form-label" for="{{ prefix }}rounds">{% translate "Swiss rounds" %}</label>
                 <input class="form-control form-control-sm" id="{{ prefix }}rounds" name="{{ prefix }}rounds" type="number" min="1" value="{{ row.rounds|default_if_none:'' }}" placeholder="{{ item.rounds_hint }}">
               </div>
               <div class="col-md-2" data-for="round_robin group">
-                <label class="form-label" for="{{ prefix }}legs">Legs</label>
-                <input class="form-control form-control-sm" id="{{ prefix }}legs" name="{{ prefix }}legs" type="number" min="1" max="{{ max_legs }}" value="{{ row.legs }}" title="How many times each pair plays: 1 single, 2 double, 3 triple">
+                <label class="form-label" for="{{ prefix }}legs">{% translate "Legs" %}</label>
+                <input class="form-control form-control-sm" id="{{ prefix }}legs" name="{{ prefix }}legs" type="number" min="1" max="{{ max_legs }}" value="{{ row.legs }}" title="{% translate "How many times each pair plays: 1 single, 2 double, 3 triple" %}">
               </div>
               <div class="col-md-2" data-for="group">
-                <label class="form-label" for="{{ prefix }}groups">Groups</label>
+                <label class="form-label" for="{{ prefix }}groups">{% translate "Groups" %}</label>
                 <input class="form-control form-control-sm" id="{{ prefix }}groups" name="{{ prefix }}groups" type="number" min="2" max="8" value="{{ row.groups }}">
               </div>
               <div class="col-md-5" data-for="knockout">
-                <div class="form-label">Knockout starts with</div>
-                {% picklist prefix|add:"size" knockout_sizes selected=row.size single=True submit=False label="Knockout starts with" id=prefix|add:"size" %}
+                <div class="form-label">{% translate "Knockout starts with" %}</div>
+                {% picklist prefix|add:"size" knockout_sizes selected=row.size single=True submit=False label=_("Knockout starts with") id=prefix|add:"size" %}
               </div>
               {# Only a stage that plays a final has the tick (Final, Page playoff, Bracket), never a single round. #}
               <div class="col-md-3" data-third-col{% if not item.plays_final %} hidden{% endif %}>
                 <span class="form-label d-block">&nbsp;</span>
                 <input type="hidden" name="{{ prefix }}third_seen" value="1"{% if not item.plays_final %} disabled{% endif %}>
-                <label class="form-check-label"><input class="form-check-input" type="checkbox" name="{{ prefix }}third" value="1"{% if item.third %} checked{% endif %}{% if not item.plays_final %} disabled{% endif %}{% if row.locked %} data-locked{% endif %}> Third place match</label>
+                <label class="form-check-label"><input class="form-check-input" type="checkbox" name="{{ prefix }}third" value="1"{% if item.third %} checked{% endif %}{% if not item.plays_final %} disabled{% endif %}{% if row.locked %} data-locked{% endif %}> {% translate "Third place match" %}</label>
               </div>
             </div>
             {% if not item.first %}
@@ -98,47 +108,53 @@
                 {# Set by the page script when it switched "the top K of each group" to "the best N"; posted so Add stage, Remove and a refused Save keep it. #}
                 <input type="hidden" name="{{ prefix }}group_top_was" value="{% if row.group_top_was %}1{% endif %}">
                 <div class="col-md-5">
-                  <div class="form-label">Teams come from the stage before</div>
-                  {% picklist prefix|add:"intake" intakes selected=row.intake single=True submit=False label="Teams come from the stage before" id=prefix|add:"intake" %}
+                  <div class="form-label">{% translate "Teams come from the stage before" %}</div>
+                  {% picklist prefix|add:"intake" intakes selected=row.intake single=True submit=False label=_("Teams come from the stage before") id=prefix|add:"intake" %}
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label" for="{{ prefix }}n">How many teams advance</label>
-                  <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="all">
+                  <label class="form-label" for="{{ prefix }}n">{% translate "How many teams advance" %}</label>
+                  <input class="form-control form-control-sm" id="{{ prefix }}n" name="{{ prefix }}n" type="number" min="1" value="{{ row.n|default_if_none:'' }}" placeholder="{% translate "all" %}">
                 </div>
-                <p class="form-text col-12 mb-0">"The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group, and is offered only when a group phase comes just before this stage.</p>
+                <p class="form-text col-12 mb-0">{% blocktranslate trimmed %}
+                  "The best N teams overall" takes the N best teams of the stage before. "The top K of each group" takes the K best teams of every group, and is offered only when a group phase comes just before this stage.
+                {% endblocktranslate %}</p>
               </div>
-              <p class="form-text mt-1 mb-0" data-for="knockout"{% if row.kind != "knockout" %} hidden{% endif %}>A knockout takes as many teams as its size needs, tier by tier: after a group phase the group winners first, then the runners-up, then the best teams of the next place; after any other stage the best teams overall.</p>
+              <p class="form-text mt-1 mb-0" data-for="knockout"{% if row.kind != "knockout" %} hidden{% endif %}>{% blocktranslate trimmed %}
+                A knockout takes as many teams as its size needs, tier by tier: after a group phase the group winners first, then the runners-up, then the best teams of the next place; after any other stage the best teams overall.
+              {% endblocktranslate %}</p>
             {% endif %}
             {% if item.is_last %}
               {# F04: the plan is complete once the last stage has the tick; it starts ticked only for a grand final (P05a). #}
               <div class="form-check mt-2" data-last-round>
                 <input type="hidden" name="{{ prefix }}last_seen" value="1">
                 <input class="form-check-input" type="checkbox" id="{{ prefix }}last" name="{{ prefix }}last" value="1"{% if item.last_round %} checked{% endif %}{% if item.last_auto %} data-auto{% endif %}>
-                <label class="form-check-label" for="{{ prefix }}last">This is the last round</label>
-                <p class="form-text mb-0">No stage comes after this one. The league's "Plan the stages" to-do is done once this is ticked and saved.</p>
+                <label class="form-check-label" for="{{ prefix }}last">{% translate "This is the last round" %}</label>
+                <p class="form-text mb-0">{% blocktranslate trimmed %}
+                  No stage comes after this one. The league's "Plan the stages" to-do is done once this is ticked and saved.
+                {% endblocktranslate %}</p>
               </div>
             {% elif row.last is not None %}
               {# Not the last row any more (Add stage): carry the tick so Remove on the rows after brings it back. Save keeps it for the last row only. #}
               <input type="hidden" name="{{ prefix }}last_seen" value="1">
               {% if row.last %}<input type="hidden" name="{{ prefix }}last" value="1">{% endif %}
             {% endif %}
-            {% if row.locked %}<p class="form-text mb-0">This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here.</p>{% endif %}
+            {% if row.locked %}<p class="form-text mb-0">{% translate "This stage has fixtures: its type, size, groups and intake change on the stage page. Only its name can change here." %}</p>{% endif %}
             {# A new row leaves the page only; a saved stage is deleted on its stage page. #}
-            {% if not row.stage_id %}<button class="btn btn-sm btn-outline-danger mt-2" type="submit" name="remove_row" value="{{ section.league.abbrev }}.{{ item.index }}" aria-label="Remove {% if item.first %}the first stage{% else %}stage {{ item.index|add:1 }}{% endif %}">Remove</button>{% endif %}
+            {% if not row.stage_id %}<button class="btn btn-sm btn-outline-danger mt-2" type="submit" name="remove_row" value="{{ section.league.abbrev }}.{{ item.index }}" aria-label="{% if item.first %}{% translate "Remove the first stage" %}{% else %}{% blocktranslate trimmed with number=item.index|add:1 %}Remove stage {{ number }}{% endblocktranslate %}{% endif %}">{% translate "Remove" context "button" %}</button>{% endif %}
           </fieldset>
           {% endwith %}
         {% endfor %}
-        <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}" id="add-stage-{{ section.league.abbrev }}">Add stage</button>
-        <a class="btn btn-sm btn-link" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=section.league.abbrev %}">Open {{ section.league.abbrev }}</a>
+        <button class="btn btn-sm btn-outline-primary" type="submit" name="add_stage" value="{{ section.league.abbrev }}" id="add-stage-{{ section.league.abbrev }}">{% translate "Add stage" %}</button>
+        <a class="btn btn-sm btn-link" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=section.league.abbrev %}">{% blocktranslate trimmed with name=section.league.abbrev %}Open {{ name }}{% endblocktranslate %}</a>
       </div>
-    <button class="btn btn-primary" type="submit">Save</button>
-    <a class="btn btn-link" href="{% url 'tournament:stage_series' slug=tournament.slug %}">Cancel changes</a>
+    <button class="btn btn-primary" type="submit">{% translate "Save" context "button" %}</button>
+    <a class="btn btn-link" href="{% url 'tournament:stage_series' slug=tournament.slug %}">{% translate "Cancel changes" %}</a>
     </section>
   </form>
   {% empty %}
-    <p class="text-muted">No Soccer league yet. Tick one in the Leagues step first.</p>
+    <p class="text-muted">{% translate "No Soccer league yet. Tick one in the Leagues step first." %}</p>
   {% endfor %}
-  {% if other_leagues %}<p class="text-muted">Other leagues (for example Rescue) keep the stages they were created with.</p>{% endif %}
+  {% if other_leagues %}<p class="text-muted">{% translate "Other leagues (for example Rescue) keep the stages they were created with." %}</p>{% endif %}
 
 <script>
   (function () {

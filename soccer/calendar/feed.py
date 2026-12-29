@@ -8,6 +8,8 @@ tournament's schedule settings give every league's grid (``grid``).
 
 from __future__ import annotations
 
+from django.utils.translation import gettext
+
 from core.calendar.feed import FeedContext, minutes, register
 from core.models import League, Stage
 from core.people import seats as people
@@ -39,7 +41,7 @@ def _side(match, side: str) -> str:
     if team is not None:
         return team.name
     placeholder = getattr(match, f"{side}_placeholder")
-    return humanize_placeholder(placeholder) if placeholder else "To be decided"
+    return humanize_placeholder(placeholder) if placeholder else gettext("To be decided")
 
 
 def _referees_needed(ctx: FeedContext):

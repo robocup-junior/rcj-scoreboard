@@ -11,6 +11,9 @@ a column may itself be ``rows``, and may show only for some value of an earlier 
 import re
 from dataclasses import dataclass
 
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
+
 from core.rule_graph.units import INT_MAX, MAX_ROWS, decimal_text, parse_decimal, whole
 from core.web.widgets import PickGroup
 
@@ -39,47 +42,53 @@ def _select(key, label, choices, **kw):
 
 
 KIND_CHOICES = [
-    ("tick", "Tick (yes / no)"),
-    ("count", "Count"),
-    ("capped", "Capped count"),
-    ("number", "Number"),
-    ("choice", "Choice (one of several)"),
+    ("tick", _("Tick (yes / no)")),
+    ("count", pgettext_lazy("rule graph", "Count")),
+    ("capped", _("Capped count")),
+    ("number", pgettext_lazy("rule graph", "Number")),
+    ("choice", _("Choice (one of several)")),
 ]
 OPS = [
-    ("gt", "a is more than b"),
-    ("gte", "a is at least b"),
-    ("lt", "a is less than b"),
-    ("lte", "a is at most b"),
-    ("eq", "a equals b"),
+    ("gt", _("a is more than b")),
+    ("gte", _("a is at least b")),
+    ("lt", _("a is less than b")),
+    ("lte", _("a is at most b")),
+    ("eq", _("a equals b")),
 ]
 _OPTIONS = Field(
     "options",
-    "Options",
+    pgettext_lazy("rule graph", "Options"),
     "rows",
     shows={"kind": ["choice"]},
-    columns=(Field("key", "Key", "text"), Field("label", "Name", "text")),
+    columns=(
+        Field("key", pgettext_lazy("rule graph", "Key"), "text"),
+        Field("label", _("Name"), "text"),
+    ),
 )
 
 
 NORMALIZE_MODES = [
-    ("none", "Keep the value"),
-    ("max", "To the maximum"),
-    ("best", "To the best team"),
+    ("none", _("Keep the value")),
+    ("max", _("To the maximum")),
+    ("best", _("To the best team")),
 ]
 WEIGHT_MODES = [
-    ("percent", "Percent (weights of 100 in all)"),
-    ("points", "Points (plain factors)"),
+    ("percent", _("Percent (weights of 100 in all)")),
+    ("points", _("Points (plain factors)")),
 ]
-ROUND_MODES = [("up", "up (toward the higher number)"), ("even", "to the even number")]
-COMBINES = [("average", "Average of the stages"), ("sum", "Sum of the stages")]
+ROUND_MODES = [("up", _("up (toward the higher number)")), ("even", _("to the even number"))]
+COMBINES = [("average", _("Average of the stages")), ("sum", _("Sum of the stages"))]
 
 
 PART_FIELDS = {
     "assessed": (
-        "Document or interview",
-        "Its questions, maximum and name follow the one you pick.",
+        _("Document or interview"),
+        _("Its questions, maximum and name follow the one you pick."),
     ),
-    "competition": ("Competition", "A run stage, the Technical Challenge or the gameplay place."),
+    "competition": (
+        _("Competition"),
+        _("A run stage, the Technical Challenge or the gameplay place."),
+    ),
 }
 
 
@@ -105,59 +114,69 @@ def _scoring_fields(t: str, choices=None) -> list[Field] | None:
     """The pop-up fields of the scoring-graph node types, or ``None`` for any other type."""
     if t == "trim":
         return [
-            _int("drop", "Drop this many highest and lowest"),
+            _int("drop", _("Drop this many highest and lowest")),
             _int(
-                "from", "Only from this many judges", help="With fewer judges: the plain average."
+                "from",
+                _("Only from this many judges"),
+                help=_("With fewer judges: the plain average."),
             ),
         ]
     if t == "normalize":
         return [
-            _select("mode", "Scale", NORMALIZE_MODES),
-            Field("maximum", "Maximum", "decimal", help="Used when no maximum is wired in."),
-            Field("to", "Scale to", "decimal"),
+            _select("mode", pgettext_lazy("rule graph", "Scale"), NORMALIZE_MODES),
+            Field(
+                "maximum",
+                pgettext_lazy("rule graph", "Maximum"),
+                "decimal",
+                help=_("Used when no maximum is wired in."),
+            ),
+            Field("to", _("Scale to"), "decimal"),
         ]
     if t == "places":
         return [
             Field(
                 "top",
-                "Points of the first places",
+                _("Points of the first places"),
                 "text",
-                help="Comma separated, like 30, 27, 25.",
+                help=_("Comma separated, like 30, 27, 25."),
             ),
             Field(
                 "base",
-                "Base",
+                pgettext_lazy("rule graph", "Base"),
                 "decimal",
-                help="Later places get the base minus the place, at least 0.",
+                help=_("Later places get the base minus the place, at least 0."),
             ),
         ]
     if t == "weighted":
         return [
-            _select("mode", "Weights are", WEIGHT_MODES),
+            _select("mode", _("Weights are"), WEIGHT_MODES),
             Field(
                 "entries",
-                "Entries",
+                pgettext_lazy("rule graph", "Entries"),
                 "rows",
-                help="Each entry becomes an input; the weight multiplies its value.",
+                help=_("Each entry becomes an input; the weight multiplies its value."),
                 columns=(
-                    Field("key", "Key", "text"),
-                    Field("label", "Name", "text"),
-                    Field("weight", "Weight", "decimal"),
+                    Field("key", pgettext_lazy("rule graph", "Key"), "text"),
+                    Field("label", _("Name"), "text"),
+                    Field("weight", pgettext_lazy("rule graph", "Weight"), "decimal"),
                 ),
             ),
         ]
     if t == "round":
         return [
-            _int("decimals", "Decimals (0 to 6)"),
-            _select("mode", "A half goes", ROUND_MODES),
+            _int("decimals", _("Decimals (0 to 6)")),
+            _select("mode", _("A half goes"), ROUND_MODES),
         ]
     if t in PART_FIELDS:
         label, help = PART_FIELDS[t]
         return [_part_field(label, help, choices)]
     if t == "hand":
-        return [Field("key", "Key", "text"), Field("max", "Maximum", "decimal")]
+        return [
+            Field("key", pgettext_lazy("rule graph", "Key"), "text"),
+            Field("max", pgettext_lazy("rule graph", "Maximum"), "decimal"),
+        ]
     if t == "allstages":
-        return [_select("combine", "Combine", COMBINES)]
+        return [_select("combine", pgettext_lazy("rule graph", "Combine"), COMBINES)]
     return None
 
 
@@ -167,42 +186,53 @@ def _fields(node: dict, choices=None) -> list[Field]:
         return scoring
     if t == "count":
         return [
-            _int("min", "Lowest", nullable=True, help="Leave empty for no lowest."),
-            _int("max", "Highest", nullable=True, help="Leave empty for no highest."),
+            _int("min", _("Lowest"), nullable=True, help=_("Leave empty for no lowest.")),
+            _int("max", _("Highest"), nullable=True, help=_("Leave empty for no highest.")),
         ]
     if t == "capped":
-        return [_int("max", "Highest (at least 1)")]
+        return [_int("max", _("Highest (at least 1)"))]
     if t == "time":
-        return [_int("limit", "Time limit (seconds)", nullable=True)]
+        return [_int("limit", _("Time limit (seconds)"), nullable=True)]
     if t == "list":
         return [
             Field(
                 "fields",
-                "Fields",
+                pgettext_lazy("rule graph", "Fields"),
                 "rows",
-                help="Each field becomes a column of the rows; a choice gets one yes / no per option.",
+                help=_(
+                    "Each field becomes a column of the rows; a choice gets one yes / no per option."
+                ),
                 columns=(
-                    Field("key", "Key", "text"),
-                    Field("label", "Name", "text"),
-                    _select("kind", "Kind", KIND_CHOICES),
-                    _int("min", "Lowest", nullable=True),
-                    _int("max", "Highest", nullable=True),
+                    Field("key", pgettext_lazy("rule graph", "Key"), "text"),
+                    Field("label", _("Name"), "text"),
+                    _select("kind", pgettext_lazy("rule graph", "Kind"), KIND_CHOICES),
+                    _int("min", _("Lowest"), nullable=True),
+                    _int("max", _("Highest"), nullable=True),
                     _OPTIONS,
                 ),
             )
         ]
     if t == "number":
-        return [Field("value", "Number", "decimal", help="Up to 6 decimals, like 1.4.")]
+        return [
+            Field(
+                "value",
+                pgettext_lazy("rule graph", "Number"),
+                "decimal",
+                help=_("Up to 6 decimals, like 1.4."),
+            )
+        ]
     if t == "compare":
-        return [_select("op", "Yes when", OPS)]
+        return [_select("op", _("Yes when"), OPS)]
     if t == "lookup":
         return [
             Field(
                 "values",
-                "Numbers",
+                pgettext_lazy("rule graph", "Numbers"),
                 "rows",
-                help="One row per index; the first row is index 0. An index below or above takes the first or last.",
-                columns=(Field("value", "Number", "decimal"),),
+                help=_(
+                    "One row per index; the first row is index 0. An index below or above takes the first or last."
+                ),
+                columns=(Field("value", pgettext_lazy("rule graph", "Number"), "decimal"),),
                 min_rows=1,
             )
         ]
@@ -212,11 +242,11 @@ def _fields(node: dict, choices=None) -> list[Field]:
 def fields_for(node: dict, choices=None) -> list[Field]:
     """The pop-up's fields; ``choices`` (``{"part": grouped choices}``) turns the part field of
     ``assessed`` and ``competition`` into a pick list."""
-    return [Field("label", "Name", "text"), *_fields(node, choices)]
+    return [Field("label", _("Name"), "text"), *_fields(node, choices)]
 
 
 def link_fields(link: dict) -> list[Field]:
-    return [Field("label", "Name", "text")]
+    return [Field("label", _("Name"), "text")]
 
 
 # --- stored settings <-> field values -------------------------------------------------------
@@ -321,9 +351,13 @@ def _store(settings: dict, key: str, value, old_settings: dict):
         settings[key] = value
 
 
+def _range_text() -> str:
+    return gettext("Enter a number between -%(limit)s and %(limit)s.") % {"limit": INT_MAX}
+
+
 def _read_int(raw, field: Field):
     if isinstance(raw, bool):
-        raise ValueError("Enter a whole number.")
+        raise ValueError(gettext("Enter a whole number."))
     if isinstance(raw, int):
         value = raw
     else:
@@ -331,17 +365,17 @@ def _read_int(raw, field: Field):
         if text == "":
             if field.nullable:
                 return None
-            raise ValueError("Enter a number.")
+            raise ValueError(gettext("Enter a number."))
         if not _WHOLE.fullmatch(text):
-            raise ValueError("Enter a whole number.")
+            raise ValueError(gettext("Enter a whole number."))
         # Judge the digits before converting, without their leading zeros: a very long number would
         # not even convert, and 5000 zeros before a 5 is just 5.
         digits = text.lstrip("-").lstrip("0") or "0"
         if len(digits) > len(str(INT_MAX)):
-            raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
+            raise ValueError(_range_text())
         value = int(digits) * (-1 if text.startswith("-") else 1)
     if abs(value) > INT_MAX:
-        raise ValueError(f"Enter a number between -{INT_MAX} and {INT_MAX}.")
+        raise ValueError(_range_text())
     return value
 
 
@@ -352,7 +386,7 @@ def _read_value(raw, field: Field):
         return _read_int(raw, field)
     if kind == "decimal":
         if raw is None or (isinstance(raw, str) and not raw.strip()):
-            raise ValueError("Enter a number.")
+            raise ValueError(gettext("Enter a number."))
         return decimal_text(parse_decimal(raw))
     if kind == "tick":
         return bool(raw)
@@ -363,18 +397,18 @@ def _read_value(raw, field: Field):
         if value == "" and field.nullable:
             return value
         if value not in flat_choices(field.choices):
-            raise ValueError("Choose one of the options.")
+            raise ValueError(gettext("Choose one of the options."))
         return value
     return _read_rows(raw, field)
 
 
 def _read_rows(raw, field: Field):
     if not isinstance(raw, list) or not all(isinstance(r, dict) for r in raw):
-        raise ValueError("The rows are not valid.")
+        raise ValueError(gettext("The rows are not valid."))
     if len(raw) < field.min_rows:
-        raise ValueError("Add at least one row.")
+        raise ValueError(gettext("Add at least one row."))
     if len(raw) > MAX_ROWS:
-        raise ValueError(f"Use at most {MAX_ROWS} rows.")
+        raise ValueError(gettext("Use at most %(count)s rows.") % {"count": MAX_ROWS})
     rows, seen = [], set()
     for number, row in enumerate(raw, 1):
         out = {}
@@ -384,17 +418,27 @@ def _read_rows(raw, field: Field):
             try:
                 out[col.key] = _read_value(row.get(col.key), col)
             except ValueError as error:
-                raise ValueError(f"Row {number}: {error}") from None
+                raise ValueError(
+                    gettext("Row %(number)s: %(problem)s") % {"number": number, "problem": error}
+                ) from None
         if field.key in ("fields", "options", "entries", "questions"):
             if not out["key"]:
-                raise ValueError(f"Row {number} needs a key.")
+                raise ValueError(gettext("Row %(number)s needs a key.") % {"number": number})
             if "/" in out["key"] or "." in out["key"]:
-                raise ValueError(f"Row {number}: a key cannot contain “/” or “.”.")
+                raise ValueError(
+                    gettext("Row %(number)s: a key cannot contain “/” or “.”.") % {"number": number}
+                )
             if out["key"] in seen:
-                raise ValueError(f"“{out['key']}” appears twice; each row needs its own key.")
+                raise ValueError(
+                    gettext("“%(key)s” appears twice; each row needs its own key.")
+                    % {"key": out["key"]}
+                )
             seen.add(out["key"])
             if out.get("kind") == "choice" and not out["options"]:
-                raise ValueError(f"Row {number}: a choice needs at least one option.")
+                raise ValueError(
+                    gettext("Row %(number)s: a choice needs at least one option.")
+                    % {"number": number}
+                )
         rows.append(out)
     return rows
 
@@ -417,13 +461,13 @@ def read_settings(item: dict, values: dict, choices=None) -> tuple[dict, dict[st
         try:
             value = _read_value(values[f.key], f)
             if f.key == "label" and not is_link and not value:
-                raise ValueError("Give it a name.")
+                raise ValueError(gettext("Give it a name."))
             if f.key == "max" and item.get("type") == "capped" and value < 1:
-                raise ValueError("Enter a highest value of at least 1.")
+                raise ValueError(gettext("Enter a highest value of at least 1."))
             if item.get("type") == "trim" and f.key in ("drop", "from") and value < 1:
-                raise ValueError("Enter a whole number of at least 1.")
+                raise ValueError(gettext("Enter a whole number of at least 1."))
             if item.get("type") == "round" and f.key == "decimals" and not 0 <= value <= 6:
-                raise ValueError("Enter a number from 0 to 6.")
+                raise ValueError(gettext("Enter a number from 0 to 6."))
         except ValueError as error:
             errors[f.key] = str(error)
             continue

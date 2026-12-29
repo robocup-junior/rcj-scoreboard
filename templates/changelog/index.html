@@ -1,17 +1,18 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}What's new · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "What's new" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <span class="cur">What's new</span>
+  <span class="cur">{% translate "What's new" %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">what's new</div>
-    <h1>What changed</h1>
-    <div class="sub">New features, improvements and fixes in RCJ Scoreboard.</div>
+    <div class="eyebrow">{% translate "what's new" %}</div>
+    <h1>{% translate "What changed" %}</h1>
+    <div class="sub">{% translate "New features, improvements and fixes in RCJ Scoreboard." %}</div>
   </div>
 </div>
 
@@ -19,14 +20,14 @@
   {% for release in releases %}
     <article class="panel changelog-release" id="release-{{ release.date|date:'Y-m-d' }}">
       <div class="panel-head">
-        <h2 class="panel-title changelog-date">{{ release.date|date:"D j M Y" }}</h2>
+        <h2 class="panel-title changelog-date">{% translate "D j M Y" context "date format" as day_format %}{{ release.date|date:day_format }}</h2>
       </div>
       <div class="panel-body">
         {% include "changelog/_release_body.html" %}
       </div>
     </article>
   {% empty %}
-    <p class="muted">No changes have been published yet.</p>
+    <p class="muted">{% translate "No changes have been published yet." %}</p>
   {% endfor %}
 </div>
 {% endblock %}

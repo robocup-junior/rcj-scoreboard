@@ -1,4 +1,4 @@
-"""Finds texts on translated pages that nobody marked, so nobody could translate them.
+"""Finds texts on the pages that nobody marked, so nobody could translate them.
 
 A guess by looks: text between tags, attributes people read or hear, and strings that read like a
 sentence or a label. Mark names that stay as they are with ``translate="no"`` in a template,
@@ -20,8 +20,6 @@ _GONE = re.compile(
     re.DOTALL,
 )
 _TEMPLATE_TAG = re.compile(r"\{%\s*(\w+)(.*?)%\}|\{\{(.*?)\}\}", re.DOTALL)
-_LINK = re.compile(r"\{%\s*(?:extends|include)\s.*?%\}", re.DOTALL)
-_FILE = re.compile(r"[\"']([^\"'\s]+\.(?:html|txt))[\"']")  # also in controls="…"
 _TAG_STRING = re.compile(r"(_\()?(?:\"([^\"]*)\"|'([^']*)')")
 # Tags whose strings are names of things, not text.
 _QUIET_TAGS = {"trans", "translate", "url", "static", "load", "if", "elif", "ifchanged", "extends"}
@@ -97,54 +95,18 @@ def template_texts(source):
     yield from parser.found
 
 
-def reached_templates(names=pages.TEMPLATES, later=pages.TEMPLATES_LATER):
-    """The listed templates and all they extend or include, as ``{name: source}``."""
-    found, waiting = {}, list(names)
-    while waiting:
-        name = waiting.pop()
-        if name in found or name in later:
-            continue
-        path = settings.BASE_DIR / "templates" / name
-        if name.startswith("django/") and not path.exists():
-            continue  # Django's own template
-        found[name] = path.read_text(encoding="utf-8")
-        for link in _LINK.findall(found[name]):
-            waiting.extend(_FILE.findall(link))
-    return found
-
-
 def _reads_like_text(text):
     return bool(_LABEL.match(text) or _SENTENCE.fullmatch(text.strip()))
-
-
-def _named(tree, name):
-    """The top-level ``name``, or ``Class.name`` inside a class."""
-    node = tree
-    for part in name.split("."):
-        node = next(
-            (
-                child
-                for child in node.body
-                if getattr(child, "name", None) == part
-                or any(getattr(target, "id", None) == part for target in _targets(child))
-            ),
-            None,
-        )
-        if node is None:
-            raise LookupError(f"{name} does not exist")
-    return node
 
 
 def _targets(node):
     return getattr(node, "targets", None) or [getattr(node, "target", None)]
 
 
-def python_texts(source, names=()):
-    """``(line, text)`` for each unmarked text of a Python file, or of the named parts of it."""
+def python_texts(source):
+    """``(line, text)`` for each unmarked text of a Python file."""
     lines = source.splitlines()
     tree = ast.parse(source)
-    if names:
-        tree.body = [_named(tree, name) for name in names]
     waiting = [tree]
     while waiting:
         node = waiting.pop()
@@ -167,6 +129,8 @@ def python_texts(source, names=()):
             if is_text and not marked and _reads_like_text(text):
                 yield node.lineno, text
             continue
+        if any(getattr(target, "id", None) == "__all__" for target in _targets(node)):
+            continue  # names for other modules
         body = getattr(node, "body", None)
         children = list(ast.iter_child_nodes(node))
         if isinstance(node, ast.Subscript):
@@ -209,17 +173,22 @@ def script_texts(source):
             yield line, text
 
 
-def unmarked():
-    """One line per unmarked text on the translated pages."""
+def unmarked(root=None):
+    """One line per unmarked text of the pages."""
+    root = Path(root or settings.BASE_DIR)
     found = []
-    for name, source in sorted(reached_templates().items()):
-        found += [f"templates/{name}:{line}: {text}" for line, text in template_texts(source)]
-    for entry in pages.PYTHON:
-        path, _, names = entry.partition("::")
-        source = Path(settings.BASE_DIR, path).read_text(encoding="utf-8")
-        texts = python_texts(source, names.split(",") if names else ())
-        found += [f"{path}:{line}: {text}" for line, text in sorted(texts)]
-    for path in pages.SCRIPTS:
-        source = Path(settings.BASE_DIR, path).read_text(encoding="utf-8")
-        found += [f"{path}:{line}: {text}" for line, text in script_texts(source)]
+    for domain, path in catalogs.source_files(root):
+        where = path.relative_to(root).as_posix()
+        if (
+            where.startswith(pages.UNCHECKED)
+            or "/management/" in where
+            or where.endswith(("admin.py", ".LICENSE.txt"))
+        ):
+            continue
+        source = path.read_text(encoding="utf-8")
+        if domain == "djangojs":
+            texts = script_texts(source)
+        else:
+            texts = python_texts(source) if path.suffix == ".py" else template_texts(source)
+        found += [f"{where}:{line}: {text}" for line, text in sorted(texts)]
     return found

@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
 from django.views.generic import View
 
 from core.archive import lock_tournament
@@ -31,7 +32,7 @@ class _PeerRolesGate(RoleRequiredMixin):
         return may_manage_peers(user, tournament, self.staff)
 
     def permission_denied_message(self) -> str:
-        return (
+        return _(
             "Only organizers, committees and (if the organizers allow it) other volunteers can change "
             "volunteers' roles here."
         )
@@ -78,7 +79,7 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
         if not grants:
             return self._answer(
                 request,
-                "This person holds no role here any more. Reload the page.",
+                _("This person holds no role here any more. Reload the page."),
                 ok=False,
                 status=404,
             )
@@ -90,14 +91,14 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
         if any(not can_take_back(actor, person, grants[k]) for k in removed):
             return self._answer(
                 request,
-                "You can only take back a role you gave, or your own.",
+                _("You can only take back a role you gave, or your own."),
                 ok=False,
                 status=403,
             )
         if added and not person.is_active:
             return self._answer(
                 request,
-                f"{person.email} is deactivated. Roles can only be removed.",
+                _("%(email)s is deactivated. Roles can only be removed.") % {"email": person.email},
                 ok=False,
                 status=400,
             )
@@ -112,5 +113,7 @@ class VolunteerPeerRolesView(_PeerRolesGate, View):
         if newly:
             roles = [permission_role(tournament, k) for k in newly]
             notify_grant(holder, tournament, roles)  # to their account, linked to the volunteer
-        message = f"Roles updated for {person.email}." if (added or removed) else ""
+        message = ""
+        if added or removed:
+            message = _("Roles updated for %(email)s.") % {"email": person.email}
         return self._answer(request, message)

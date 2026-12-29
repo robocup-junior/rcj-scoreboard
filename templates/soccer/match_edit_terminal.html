@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% load i18n %}
 
 {% block title %}{{ match.code }} — {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "_crumbs.html" with current="Match "|add:match.code %}
+  {% blocktranslate asvar crumb with number=match.code %}Match {{ number }}{% endblocktranslate %}
+  {% include "_crumbs.html" with current=crumb %}
 {% endblock %}
 
 {% block content %}
@@ -12,12 +14,17 @@
 
   <div class="alert alert-warning">
     <p class="mb-1">
-      <strong>This match is {{ match.get_status_display|lower }}</strong> — a permanent
+      {% if match.status == "cancelled" %}{% blocktranslate trimmed %}
+      <strong>This match is cancelled</strong> — a permanent
       terminal status. It cannot be reopened or edited.
+      {% endblocktranslate %}{% else %}{% blocktranslate trimmed %}
+      <strong>This match is withdrawn forfeit</strong> — a permanent
+      terminal status. It cannot be reopened or edited.
+      {% endblocktranslate %}{% endif %}
     </p>
     <p class="mb-0 small text-muted">
-      {% if match.status == "cancelled" %}Cancelled matches are final by design.{% else %}Withdrawn-forfeit matches are final once a team has withdrawn from the league.{% endif %}
-      If this needs to change, a site administrator can reset it via the Django admin.
+      {% if match.status == "cancelled" %}{% translate "Cancelled matches are final by design." %}{% else %}{% translate "Withdrawn-forfeit matches are final once a team has withdrawn from the league." %}{% endif %}
+      {% translate "If this needs to change, a site administrator can reset it via the Django admin." %}
     </p>
   </div>
 
@@ -25,6 +32,6 @@
       {% include "soccer/_match_edit_result_rows.html" %}
   </table>
 
-  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">Back to dashboard</a>
+  <a href="{% url 'tournament:dashboard' slug=tournament.slug %}" class="btn btn-outline-secondary">{% translate "Back to dashboard" %}</a>
 </div>
 {% endblock %}

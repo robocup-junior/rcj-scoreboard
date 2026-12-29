@@ -96,9 +96,13 @@ class ElementTypeError(ValueError):
     """The element type breaks the schema; the message is a plain sentence."""
 
 
-def _text(value, what, *, empty=False, limit=MAX_TEXT):
+# Types are checked at import too (:data:`BUILTIN_TYPES`), when no translation is loaded yet: the
+# helpers take a marked message and look it up only for an error.
+
+
+def _text(value, message, *, empty=False, limit=MAX_TEXT, **words):
     if not isinstance(value, str) or len(value) > limit or (not value and not empty):
-        raise ElementTypeError(f"{what} must be text of at most {limit} characters.")
+        raise ElementTypeError(_(message) % {"limit": limit, **words})
     return value
 
 
@@ -110,52 +114,57 @@ def _scalar(value) -> bool:
     )
 
 
-def _number(value, what):
+def _number(value, message, **words):
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
         or (isinstance(value, float) and not math.isfinite(value))
     ):
-        raise ElementTypeError(f"{what} must be a number.")
+        raise ElementTypeError(_(message) % words)
     return value
 
 
-def _icon(value, where):
+def _icon(value):
     if value is None:
         return None
     if not isinstance(value, dict) or value.get("kind") not in ICON_KINDS:
-        raise ElementTypeError(f"{where}: the icon is svg, png or text.")
+        raise ElementTypeError(_("the icon is svg, png or text."))
+    message = gettext_noop("the icon must be text of at most %(limit)s characters.")
     if value["kind"] == "text":
-        return {"kind": "text", "value": _text(value.get("value"), f"{where}: the icon")}
+        return {"kind": "text", "value": _text(value.get("value"), message)}
     # An uploaded icon is drawn on the map: it is checked again here, whatever file it came from.
     size = 2 * MAX_BYTES  # a data URI is a third larger than its file
-    text = _text(value.get("value"), f"{where}: the icon", limit=size)
+    text = _text(value.get("value"), message, limit=size)
     try:
         return validate_icon({"kind": value["kind"], "value": text})
     except IconError as error:
-        raise ElementTypeError(f"{where}: {error}") from None
+        raise ElementTypeError(str(error)) from None
 
 
-def _link(value, where):
+def _link(value):
     if value is None:
         return None
     if not isinstance(value, dict) or not isinstance(value.get("input"), str) or not value["input"]:
-        raise ElementTypeError(f"{where}: a link needs the id of a rule set input.")
+        raise ElementTypeError(_("a link needs the id of a rule set input."))
     values = value.get("values") or {}
     if not isinstance(values, dict) or not all(
         isinstance(k, str) and _scalar(v) for k, v in values.items()
     ):
-        raise ElementTypeError(f"{where}: the values a link fixes must be plain values by field.")
-    _text(value["input"], f"{where}: the input", limit=60)
+        raise ElementTypeError(_("the values a link fixes must be plain values by field."))
+    _text(
+        value["input"],
+        gettext_noop("the input must be text of at most %(limit)s characters."),
+        limit=60,
+    )
     return {"input": value["input"], "values": dict(sorted(values.items()))}
 
 
-def _effects(value, where):
+def _effects(value):
     raw = {} if value is None else value
     if not isinstance(raw, dict) or not all(
         isinstance(k, str) and isinstance(v, bool) for k, v in raw.items()
     ):
-        raise ElementTypeError(f"{where}: effects are yes or no by name.")
+        raise ElementTypeError(_("effects are yes or no by name."))
     return {**dict.fromkeys(EFFECTS, False), **dict(sorted(raw.items()))}
 
 
@@ -179,25 +188,20 @@ def for_league(scope: dict, names, league: str, *, any_league=False) -> list[str
     ]
 
 
-_WHERE = {
-    "icon": "as an icon",
-    "fill": "as a fill",
-    "wall": "on a tile edge",
-    "corner": "in a corner",
+#: What is said of an effect on a type it is not for: :data:`EFFECT_SCOPE` in words.
+_EFFECT_IS_FOR = {
+    "no_entry": gettext_noop(
+        "%(effect)s is for a Maze type placed as an icon or as a fill.",
+    ),
+    "ends_stretch": gettext_noop("%(effect)s is for a Line or Maze type."),
+    "zone_entrance": gettext_noop("%(effect)s is for a Line type placed on a tile edge."),
+    "zone_exit": gettext_noop("%(effect)s is for a Line type placed on a tile edge."),
 }
-
-
 #: Why an effect or role is off on the other placements, by the placements it is limited to.
 _ONLY = {
     WHOLE_TILE: gettext_noop("Only for a type placed as an icon or as a fill."),
     ("wall",): gettext_noop("Only for a type placed on a tile edge."),
 }
-
-
-def scope_where(name: str, scope: dict) -> str:
-    """The placements ``name`` is limited to, as words ("on a tile edge"); empty: no limit."""
-    placements = scope.get(name, {}).get("placements", PLACEMENTS)
-    return "" if len(placements) == len(PLACEMENTS) else " or ".join(_WHERE[p] for p in placements)
 
 
 def effects_for(league: str) -> list[dict]:
@@ -231,58 +235,79 @@ def _placements_of(name: str, scope: dict) -> dict:
     return {"placements": " ".join(placements), "reason": _(reason)}
 
 
-def _effects_in_scope(effects, league, placement, where):
+def _effects_in_scope(effects, league, placement):
     for name, on in effects.items():
         if on and not in_scope(EFFECT_SCOPE, name, league, placement):
-            leagues = " or ".join(f"{lg.capitalize()}" for lg in EFFECT_SCOPE[name]["leagues"])
-            there = scope_where(name, EFFECT_SCOPE)
-            raise ElementTypeError(
-                f"{where}: {EFFECTS[name]} is for a {leagues} type"
-                f"{' placed ' + there if there else ''}."
-            )
+            message, label = _EFFECT_IS_FOR[name], EFFECTS[name]
+            raise ElementTypeError(_(message) % {"effect": _(label)})
 
 
-def _role(value, league, placement, where):
-    role = _text(value or "", f"{where}: the role", empty=True, limit=60)
+def _role(value, league, placement):
+    role = _text(
+        value or "",
+        gettext_noop("the role must be text of at most %(limit)s characters."),
+        empty=True,
+        limit=60,
+    )
     if role in ROLES and not in_scope(ROLE_SCOPE, role, league, placement, any_league=True):
         raise ElementTypeError(
-            f"{where}: a {role} sits on a whole tile (icon or fill placement) of a Maze map."
+            _("a %(role)s sits on a whole tile (icon or fill placement) of a Maze map.")
+            % {"role": role}
         )
     return role
 
 
-def _rings(value, where):
+def _rings(value, n):
     if (
         not isinstance(value, dict)
         or not isinstance(value.get("colours"), dict)
         or not isinstance(value.get("states"), dict)
         or not value["colours"]
     ):
-        raise ElementTypeError(f"{where}: rings need colours and states to read a state from.")
-    colours = {str(k): int(_number(v, where)) for k, v in value["colours"].items()}
-    states = {str(k): int(_number(v, where)) for k, v in value["states"].items()}
+        raise ElementTypeError(
+            _("field %(number)s: rings need colours and states to read a state from.")
+            % {"number": n}
+        )
+    not_a_number = gettext_noop("field %(number)s must be a number.")
+    colours = {str(k): int(_number(v, not_a_number, number=n)) for k, v in value["colours"].items()}
+    states = {str(k): int(_number(v, not_a_number, number=n)) for k, v in value["states"].items()}
     return {
         "colours": colours,
         "states": states,
-        "other": _text(value.get("other", ""), f"{where}: other", empty=True),
-        "count": int(_number(value.get("count", 5), where)),
+        "other": _text(
+            value.get("other", ""),
+            gettext_noop(
+                "field %(number)s: %(key)s must be text of at most %(limit)s characters.",
+            ),
+            empty=True,
+            number=n,
+            key="other",
+        ),
+        "count": int(_number(value.get("count", 5), not_a_number, number=n)),
     }
 
 
-def _field(raw, n, type_id):
-    where = f"Type {type_id}: field {n}"
+def _field(raw, n):
     if (
         not isinstance(raw, dict)
         or not isinstance(raw.get("key"), str)
         or not _ID.match(raw["key"])
     ):
-        raise ElementTypeError(f"{where} needs a key that is a plain word.")
+        raise ElementTypeError(
+            _("field %(number)s needs a key that is a plain word.") % {"number": n}
+        )
     kind = raw.get("kind")
     if not isinstance(kind, str) or not kind:
-        raise ElementTypeError(f"{where} needs a kind.")
+        raise ElementTypeError(_("field %(number)s needs a kind.") % {"number": n})
     out = {
         "key": raw["key"],
-        "label": _text(raw.get("label", raw["key"]), f"{where}: the label"),
+        "label": _text(
+            raw.get("label", raw["key"]),
+            gettext_noop(
+                "field %(number)s: the label must be text of at most %(limit)s characters.",
+            ),
+            number=n,
+        ),
         "kind": kind,
         "show_on_map": bool(raw.get("show_on_map")),
     }
@@ -294,16 +319,31 @@ def _field(raw, n, type_id):
             or len(options) > MAX_LIST
             or not all(isinstance(o, str) and o for o in options)
         ):
-            raise ElementTypeError(f"{where}: a choice needs a short list of options.")
+            raise ElementTypeError(
+                _("field %(number)s: a choice needs a short list of options.") % {"number": n}
+            )
         out["options"] = list(options)
     elif kind == "number":
         for bound in ("min", "max"):
             if raw.get(bound) is not None:
-                out[bound] = _number(raw[bound], f"{where}: {bound}")
+                out[bound] = _number(
+                    raw[bound],
+                    gettext_noop("field %(number)s: %(key)s must be a number."),
+                    number=n,
+                    key=bound,
+                )
     elif kind == "rings":
-        out["rings"] = _rings(raw.get("rings"), where)
+        out["rings"] = _rings(raw.get("rings"), n)
         if raw.get("decides") is not None:
-            out["decides"] = _text(raw["decides"], f"{where}: decides", limit=60)
+            out["decides"] = _text(
+                raw["decides"],
+                gettext_noop(
+                    "field %(number)s: %(key)s must be text of at most %(limit)s characters.",
+                ),
+                limit=60,
+                number=n,
+                key="decides",
+            )
     elif kind not in FIELD_KINDS:  # a kind this site lacks is kept as it is, shown read only
         out.update({k: v for k, v in raw.items() if k not in out and _scalar(v)})
     return out
@@ -313,47 +353,75 @@ def validate_type(t) -> dict:
     """``t`` as a canonical element type, or :class:`ElementTypeError`. Unknown field kinds and
     effects are kept; the placement, link and shapes of the parts are checked."""
     if not isinstance(t, dict):
-        raise ElementTypeError("An element type must be an object.")
+        raise ElementTypeError(_("An element type must be an object."))
     id_ = t.get("id")
     if not isinstance(id_, str) or not _ID.match(id_):
-        raise ElementTypeError("An element type needs an id that is a plain word.")
-    where = f"Type {id_}"
+        raise ElementTypeError(_("An element type needs an id that is a plain word."))
+    try:
+        return _canonical(t, id_)
+    except ElementTypeError as error:
+        raise ElementTypeError(
+            _("Type %(id)s: %(problem)s") % {"id": id_, "problem": error}
+        ) from None
+
+
+def _canonical(t: dict, id_: str) -> dict:
+    """:func:`validate_type` of a type with a good id; an error does not name the type."""
     if t.get("placement") not in PLACEMENTS:
-        raise ElementTypeError(f"{where}: the placement must be one of {', '.join(PLACEMENTS)}.")
+        raise ElementTypeError(
+            _("the placement must be one of %(choices)s.") % {"choices": ", ".join(PLACEMENTS)}
+        )
     league = t.get("league", "")
     if league not in LEAGUES:
-        raise ElementTypeError(f"{where}: the league must be line or maze (or empty).")
+        raise ElementTypeError(_("the league must be line or maze (or empty)."))
     colour = t.get("colour", "#6b7280")
     if not isinstance(colour, str) or not _COLOUR.match(colour):
-        raise ElementTypeError(f"{where}: the colour must look like #1a2b3c.")
+        raise ElementTypeError(_("the colour must look like #1a2b3c."))
     fields = t.get("fields") or []
     if not isinstance(fields, list) or len(fields) > MAX_FIELDS:
-        raise ElementTypeError(f"{where}: fields must be a list of at most {MAX_FIELDS}.")
-    clean_fields = [_field(f, n, id_) for n, f in enumerate(fields, 1)]
+        raise ElementTypeError(
+            _("fields must be a list of at most %(limit)s.") % {"limit": MAX_FIELDS}
+        )
+    clean_fields = [_field(f, n) for n, f in enumerate(fields, 1)]
     if len({f["key"] for f in clean_fields}) != len(clean_fields):
-        raise ElementTypeError(f"{where}: two fields have the same key.")
-    effects = _effects(t.get("effects"), where)
-    _effects_in_scope(effects, league, t["placement"], where)
+        raise ElementTypeError(_("two fields have the same key."))
+    effects = _effects(t.get("effects"))
+    _effects_in_scope(effects, league, t["placement"])
     if any(
         f["kind"] in FIELD_SCOPE
         and not in_scope(FIELD_SCOPE, f["kind"], league, t["placement"], any_league=True)
         for f in clean_fields
     ):
-        raise ElementTypeError(f"{where}: the rings of a cognitive target are for a Maze type.")
+        raise ElementTypeError(_("the rings of a cognitive target are for a Maze type."))
     return {
         "id": id_,
-        "name": _text(t.get("name"), f"{where}: the name"),
-        "group": _text(t.get("group", ""), f"{where}: the group", empty=True),
+        "name": _text(
+            t.get("name"), gettext_noop("the name must be text of at most %(limit)s characters.")
+        ),
+        "group": _text(
+            t.get("group", ""),
+            gettext_noop("the group must be text of at most %(limit)s characters."),
+            empty=True,
+        ),
         "league": league,
-        "icon": _icon(t.get("icon"), where),
+        "icon": _icon(t.get("icon")),
         "placement": t["placement"],
         "colour": colour.lower(),
-        "role": _role(t.get("role"), league, t["placement"], where),
-        "link": _link(t.get("link"), where),
+        "role": _role(t.get("role"), league, t["placement"]),
+        "link": _link(t.get("link")),
         "effects": effects,
         "fields": clean_fields,
-        "source": _text(t.get("source", ""), f"{where}: the source", empty=True),
-        "hash": _text(t.get("hash", ""), f"{where}: the hash", empty=True, limit=64),
+        "source": _text(
+            t.get("source", ""),
+            gettext_noop("the source must be text of at most %(limit)s characters."),
+            empty=True,
+        ),
+        "hash": _text(
+            t.get("hash", ""),
+            gettext_noop("the hash must be text of at most %(limit)s characters."),
+            empty=True,
+            limit=64,
+        ),
     }
 
 
@@ -398,10 +466,12 @@ BUILTIN_TYPES: dict[str, dict] = {
     FLOOR_CHANGE: validate_type(
         {
             "id": FLOOR_CHANGE,
-            "name": "Floor change",
+            "name": "Floor change",  # not translated: it stands in map files
             "placement": "icon",
             "colour": "#7c3aed",
-            "fields": [{"key": "to", "label": "To floor", "kind": "number", "min": 0}],
+            "fields": [
+                {"key": "to", "label": "To floor", "kind": "number", "min": 0}  # not translated
+            ],
             "source": BUILTIN_SOURCE,
         }
     ),

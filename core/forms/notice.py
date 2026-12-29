@@ -1,6 +1,7 @@
 """The tournament's own privacy notice on Volunteer applications, Settings."""
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import FORM_STALE, TokenFormMixin
 from core.forms.translations import TranslationsMixin
@@ -15,11 +16,11 @@ class NoticeForm(TranslationsMixin, TokenFormMixin, forms.Form):
     use_version = False
     translated_fields = ("body",)
     body = forms.CharField(
-        label="This tournament's own text",
+        label=_("This tournament's own text"),
         required=False,
         max_length=NOTICE_MAX,
         widget=forms.Textarea(attrs={"rows": 8}),
-        help_text="Plain text. Line breaks are kept.",
+        help_text=_("Plain text. Line breaks are kept."),
     )
 
     def __init__(self, data=None, *, tournament):
@@ -40,10 +41,10 @@ class NoticeForm(TranslationsMixin, TokenFormMixin, forms.Form):
         author = self.notice.created_by
         if author is None:
             return FORM_STALE
-        return (
-            f"{author.get_full_name() or author} saved this notice since you opened it. "
+        return _(
+            "%(name)s saved this notice since you opened it. "
             "Reload to see the change, then make yours."
-        )
+        ) % {"name": author.get_full_name() or author}
 
     def save(self, *, by):
         """The new row, or None when nothing changed."""

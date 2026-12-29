@@ -1,4 +1,4 @@
-{% load tz ui %}{% comment %}
+{% load i18n tz ui %}{% comment %}
   The workspace dashboard of a committee member or host (Shape 45): the timeline first, "Progress"
   above the schedule with "Needs you" beside them (one column on a phone), then the approval
   panels, every to-do, the Invite people card, the tournament's facts and the email-reminder
@@ -6,7 +6,8 @@
 {% endcomment %}
 <div class="dash-col">
   {# Above the grid, so it is there with no ring too: nothing on the page updates by itself. #}
-  <p class="dash-note">Counts as of the last reload, {{ as_of|date:"D j M H:i T" }}.</p>
+  {% translate "D j M H:i T" context "date format" as reload_format %}
+  <p class="dash-note">{% blocktranslate trimmed with when=as_of|date:reload_format %}Counts as of the last reload, {{ when }}.{% endblocktranslate %}</p>
   <div class="dash-timeline"><div class="dash-grid">
     {% if rings %}{% include "tournament/_dashboard_progress.html" %}{% endif %}
     {% include "tournament/_dashboard_needs.html" %}
@@ -27,33 +28,34 @@
 
   {% include "tournament/_dashboard_invite.html" %}
 
-  {% card title="Tournament" id="tournament-facts" heading=2 flush=True %}
-    {% card_actions %}{% if "tournament.settings" in caps %}<a class="btn btn-sm" href="{% url 'tournament:edit' slug=tournament.slug %}">Edit settings</a>{% endif %}{% endcard_actions %}
+  {% card title=_("Tournament") id="tournament-facts" heading=2 flush=True %}
+    {% card_actions %}{% if "tournament.settings" in caps %}<a class="btn btn-sm" href="{% url 'tournament:edit' slug=tournament.slug %}">{% translate "Edit settings" %}</a>{% endif %}{% endcard_actions %}
     <dl class="kv dash-kv">
-      <dt>Hours</dt>
-      <dd class="mono">{{ tournament.time_window|default:"not set" }}</dd>
-      <dt>Timezone</dt>
+      <dt>{% translate "Hours" %}</dt>
+      <dd class="mono">{{ tournament.time_window|default:_("not set") }}</dd>
+      <dt>{% translate "Timezone" %}</dt>
       <dd class="mono">{{ tournament.timezone }}</dd>
-      <dt>Visibility</dt>
+      <dt>{% translate "Visibility" %}</dt>
       <dd data-visibility-strip>
-        {% if tournament.is_public %}<span class="pill ok">public</span>{% else %}<span class="pill mute">private</span>{% endif %}
+        {% if tournament.is_public %}<span class="pill ok">{% translate "public" context "tournament" %}</span>{% else %}<span class="pill mute">{% translate "private" context "tournament" %}</span>{% endif %}
         {% if tournament.is_archived %}
-          <span class="pill mute" title="Archived {% timezone tournament.timezone %}{{ tournament.archived_at|date:'j M Y' }}{% endtimezone %}">archived</span>
+          {% translate "j M Y" context "date format" as archived_format %}
+          <span class="pill mute" title="{% timezone tournament.timezone %}{% blocktranslate trimmed with day=tournament.archived_at|date:archived_format %}Archived {{ day }}{% endblocktranslate %}{% endtimezone %}">{% translate "archived" %}</span>
         {% endif %}
         {% if "tournament.settings" in caps and not tournament.is_archived %}
-          <form method="post" action="{% url 'tournament:visibility' slug=tournament.slug %}" class="d-inline"{% if tournament.is_public %} data-confirm-label="Make private" data-confirm="Make {{ tournament.name }} private? Visitors lose access to its schedule and results until you make it public again."{% endif %}>
+          <form method="post" action="{% url 'tournament:visibility' slug=tournament.slug %}" class="d-inline"{% if tournament.is_public %} data-confirm-label="{% translate "Make private" %}" data-confirm="{% blocktranslate trimmed with tournament=tournament.name %}Make {{ tournament }} private? Visitors lose access to its schedule and results until you make it public again.{% endblocktranslate %}"{% endif %}>
             {% csrf_token %}
             {% if tournament.is_public %}
-              <button class="btn btn-sm" type="submit" name="public" value="0" data-make-private>Make private</button>
+              <button class="btn btn-sm" type="submit" name="public" value="0" data-make-private>{% translate "Make private" %}</button>
             {% else %}
-              <button class="btn btn-sm btn-primary" type="submit" name="public" value="1" data-make-public>Make public</button>
+              <button class="btn btn-sm btn-primary" type="submit" name="public" value="1" data-make-public>{% translate "Make public" %}</button>
             {% endif %}
           </form>
         {% endif %}
-        <div class="form-text">{% if tournament.is_public %}Anyone with the link sees the published schedule and results.{% else %}Only people linked to the tournament, and admins.{% endif %}</div>
+        <div class="form-text">{% if tournament.is_public %}{% translate "Anyone with the link sees the published schedule and results." %}{% else %}{% translate "Only people linked to the tournament, and admins." %}{% endif %}</div>
       </dd>
       {% if tournament.description %}
-        <dt>About</dt>
+        <dt>{% translate "About" %}</dt>
         <dd class="desc">{{ tournament.description|linebreaksbr }}</dd>
       {% endif %}
     </dl>
@@ -66,7 +68,7 @@
               <a href="{{ link.path }}" class="fw-semibold">{{ link.title }} →</a>
               <div class="join-url-row">
                 <input id="share-{{ forloop.counter }}" class="form-control form-control-sm mono" type="text" readonly {% if forloop.first %}data-public-link {% endif %}aria-label="{{ link.title }}" value="{{ link.url }}" onfocus="this.select()">
-                <button type="button" class="btn btn-sm" data-copy-target="share-{{ forloop.counter }}" hidden>Copy</button>
+                <button type="button" class="btn btn-sm" data-copy-target="share-{{ forloop.counter }}" hidden>{% translate "Copy" %}</button>
               </div>
             </div>
           </div>
@@ -74,16 +76,16 @@
       </div>
     {% elif tournament.is_public %}
       <div class="dash-card-foot">
-        <a class="btn btn-sm" href="{% url 'tournament:venue_screen' slug=tournament.slug %}">Venue screen</a>
+        <a class="btn btn-sm" href="{% url 'tournament:venue_screen' slug=tournament.slug %}">{% translate "Venue screen" %}</a>
       </div>
     {% elif "tournament.settings" in caps %}
       <div class="dash-public-link">
-        <label class="form-label" for="public-link">Public link</label>
+        <label class="form-label" for="public-link">{% translate "Public link" %}</label>
         <div class="join-url-row">
           <input id="public-link" class="form-control form-control-sm mono" type="text" readonly data-public-link value="{{ request.scheme }}://{{ request.get_host }}{% url 'tournament:dashboard' slug=tournament.slug %}" onfocus="this.select()">
-          <button type="button" class="btn btn-sm" data-copy-target="public-link" hidden>Copy</button>
+          <button type="button" class="btn btn-sm" data-copy-target="public-link" hidden>{% translate "Copy" %}</button>
         </div>
-        <div class="form-text">Works for visitors once the tournament is public.</div>
+        <div class="form-text">{% translate "Works for visitors once the tournament is public." %}</div>
       </div>
     {% endif %}
     {% if "tournament.settings" in caps and not wizard_open or is_catigoal_import and "tournament.catigoal.refresh" in caps %}
@@ -92,16 +94,16 @@
           <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
             {% csrf_token %}
             <input type="hidden" name="action" value="open">
-            <button type="submit" class="btn btn-sm">Setup wizard</button>
+            <button type="submit" class="btn btn-sm">{% translate "Setup wizard" %}</button>
           </form>
         {% endif %}
         {% if is_catigoal_import and "tournament.catigoal.refresh" in caps %}
           <form method="post" action="{% url 'tournament:catigoal_refresh' slug=tournament.slug %}"
-                data-confirm-label="Re-fetch and sync from CatiGoal" data-confirm="{{ catigoal_refresh_note }}">
+                data-confirm-label="{% translate "Re-fetch and sync from CatiGoal" %}" data-confirm="{{ catigoal_refresh_note }}">
             {% csrf_token %}
             <button type="submit" class="btn btn-sm" data-catigoal-refresh
-                    title="Re-fetch the latest data from CatiGoal and sync it here">
-              ↻ Refresh from CatiGoal
+                    title="{% translate "Re-fetch the latest data from CatiGoal and sync it here" %}">
+              ↻ {% translate "Refresh from CatiGoal" %}
             </button>
           </form>
         {% endif %}

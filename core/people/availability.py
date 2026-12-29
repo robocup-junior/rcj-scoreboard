@@ -8,6 +8,7 @@ import datetime
 import zoneinfo
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext
 
 from core.calendar.availability import merge
 
@@ -33,8 +34,11 @@ def _availability_bounds(tournament) -> tuple[datetime.datetime, datetime.dateti
         tz = zoneinfo.ZoneInfo(t.timezone)
     except zoneinfo.ZoneInfoNotFoundError as exc:
         raise ValidationError(
-            f"Tournament timezone {t.timezone!r} is not a valid "
-            "IANA zone; cannot evaluate availability window."
+            gettext(
+                "Tournament timezone %(zone)s is not a valid IANA zone; cannot evaluate "
+                "availability window."
+            )
+            % {"zone": repr(t.timezone)}
         ) from exc
     start = datetime.datetime.combine(days[0], datetime.time(), tzinfo=tz)
     end = datetime.datetime.combine(
@@ -50,8 +54,15 @@ def check_window_in_tournament(tournament, starts_at, ends_at) -> None:
         last = (window_end - datetime.timedelta(days=1)).date()
         raise ValidationError(
             {
-                "starts_at": "Availability window is fully outside the tournament's days "
-                f"[{window_start.date()} .. {last}] ({tournament.timezone})."
+                "starts_at": gettext(
+                    "Availability window is fully outside the tournament's days "
+                    "[%(first)s .. %(last)s] (%(zone)s)."
+                )
+                % {
+                    "first": window_start.date(),
+                    "last": last,
+                    "zone": tournament.timezone,
+                }
             }
         )
 
@@ -307,7 +318,8 @@ def availability_lines(picks) -> list[str]:
     from core.calendar.hours import day_label
 
     return [
-        f"{day_label(day)}: "
-        + ("whole day" if times is None else f"{times[0]:%H:%M}-{times[1]:%H:%M}")
+        gettext("%(day)s: whole day") % {"day": day_label(day)}
+        if times is None
+        else f"{day_label(day)}: {times[0]:%H:%M}-{times[1]:%H:%M}"
         for day, times in picks.items()
     ]

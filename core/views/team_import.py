@@ -7,6 +7,8 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView
 
 from core.activity.audit import import_context
@@ -38,7 +40,7 @@ from soccer.referees.assignments import (
 )
 from soccer.referees.conflict_alerts import notify_new_conflicts
 
-DUPLICATE_REASON = "a duplicate name or start number, or another constraint collision"
+DUPLICATE_REASON = gettext_lazy("a duplicate name or start number, or another constraint collision")
 
 
 def _session_key_for(league):
@@ -49,11 +51,11 @@ def _session_key_for(league):
 # (keeps its contacts on update) and the legacy mentor columns.
 _EXAMPLE_ROWS = [
     {
-        "name": "Robo Wölfe",
+        "name": "Robo Wölfe",  # not translated
         "seed": "1",
         "start_number": "1",
-        "organizations": "Gymnasium Nord; Robo Club Berlin",
-        "regions": "Germany; Austria",
+        "organizations": "Gymnasium Nord; Robo Club Berlin",  # not translated
+        "regions": "Germany; Austria",  # not translated
         "contact_kind": "mentor",
         "contact_name": "Jürgen Müller",
         "contact_email": "juergen.mueller@example.org",
@@ -64,24 +66,24 @@ _EXAMPLE_ROWS = [
     },
     {
         "contact_kind": "member",
-        "contact_name": "Lena Schäfer",
+        "contact_name": "Lena Schäfer",  # not translated
         "contact_email": "lena.schaefer@example.org",
     },
     {
         "contact_kind": "member",
-        "contact_name": "Jonas Weiß",
+        "contact_name": "Jonas Weiß",  # not translated
         "contact_email": "jonas.weiss@example.org",
     },
     {
         "name": "Žilina Bots",
         "seed": "2",
         "start_number": "2",
-        "organizations": "Gymnázium Žilina",
-        "regions": "Slovakia",
+        "organizations": "Gymnázium Žilina",  # not translated
+        "regions": "Slovakia",  # not translated
     },
     {
-        "name": "Sakura Robotics",
-        "mentor_name": "Yuki Tanaka",
+        "name": "Sakura Robotics",  # not translated
+        "mentor_name": "Yuki Tanaka",  # not translated
         "mentor_email": "yuki.tanaka@example.org",
     },
 ]
@@ -91,13 +93,13 @@ _EXAMPLE_ROWS = [
 MINIMAL_COLUMNS = ("name", "organizations", "contact_kind", "contact_name", "contact_email")
 MINIMAL_ROWS = [
     {
-        "name": "Robo Wölfe",
-        "organizations": "Gymnasium Nord",
+        "name": "Robo Wölfe",  # not translated
+        "organizations": "Gymnasium Nord",  # not translated
         "contact_kind": "mentor",
         "contact_name": "Jürgen Müller",
         "contact_email": "juergen.mueller@example.org",
     },
-    {"name": "Žilina Bots", "organizations": "Gymnázium Žilina"},
+    {"name": "Žilina Bots", "organizations": "Gymnázium Žilina"},  # not translated
 ]
 
 
@@ -149,10 +151,10 @@ class TeamImportUploadView(CapabilityRequiredMixin, LeagueScopedMixin, CsvImport
     form_class = CsvUploadForm
     template_name = "team/import_upload.html"
     preview_template_name = "team/import_preview.html"
-    submit_label = "Upload and preview"
+    submit_label = gettext_lazy("Upload and preview")
 
     def get_form_title(self):
-        return f"Import teams — {self.league.name}"
+        return _("Import teams — %(league)s") % {"league": self.league.name}
 
     def get_cancel_url(self):
         return self.url("tournament:team_list")
@@ -241,12 +243,12 @@ def _write_affiliations(league, rows) -> None:
 
 
 _DIFF_FIELDS = (
-    ("start_number", "start number"),
-    ("seed", "seed"),
-    ("organizations", "school"),
-    ("regions", "region"),
-    ("mentor_name", "mentor name"),
-    ("mentor_email", "mentor email"),
+    ("start_number", gettext_lazy("start number")),
+    ("seed", gettext_lazy("seed")),
+    ("organizations", gettext_lazy("school")),
+    ("regions", gettext_lazy("region")),
+    ("mentor_name", gettext_lazy("mentor name")),
+    ("mentor_email", gettext_lazy("mentor email")),
 )
 
 
@@ -262,15 +264,22 @@ def describe_updates(rows, league) -> dict:
     def _extra(team, data):
         contacts = data.get("contacts")
         return (
-            [f"contacts: {team.contacts.count()} replaced by {len(contacts)}"]
+            [
+                _("contacts: %(old)s replaced by %(new)s")
+                % {"old": team.contacts.count(), "new": len(contacts)}
+            ]
             if contacts is not None
             else []
         )
 
     def _by(created: int) -> str:
         if created:
-            return f"the values from your file, plus {created} new team{'s' if created != 1 else ''} added"
-        return "the values from your file; blank cells leave the current value alone"
+            return ngettext(
+                "the values from your file, plus %(count)s new team added",
+                "the values from your file, plus %(count)s new teams added",
+                created,
+            ) % {"count": created}
+        return _("the values from your file; blank cells leave the current value alone")
 
     return describe_field_updates(
         rows,
@@ -278,17 +287,11 @@ def describe_updates(rows, league) -> dict:
         _DIFF_FIELDS,
         noun="team",
         name_fn=lambda team: team.name,
-        unchanged_label="nothing changes",
+        unchanged_label=_("nothing changes"),
         by_fn=_by,
         extra_changes=_extra,
         set_change_note=True,
     )
-
-
-def _where(row) -> str:
-    if row is None:
-        return ""
-    return f" at row {row['row_number']} (team {row['data'].get('name', '')!r})"
 
 
 class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, CsvImportConfirmView):
@@ -305,7 +308,7 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, CsvImpor
         # Popped up front: every outcome (success or failure) consumes the stash.
         stash = request.session.pop(_session_key_for(self.league), None)
         if not stash:
-            return self.fail("Import session expired; please re-upload your CSV.")
+            return self.fail(_("Import session expired; please re-upload your CSV."))
 
         row = None
         try:
@@ -326,15 +329,37 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, CsvImpor
                 )
         except ImportNeedsConfirmation as exc:
             return self.fail(
-                f"Import refused: {exc} Upload the file again and tick the box to unassign "
-                "them. No rows were committed."
+                _(
+                    "Import refused: %(reason)s Upload the file again and tick the box to unassign "
+                    "them. No rows were committed."
+                )
+                % {"reason": exc}
             )
-        except Team.DoesNotExist:
-            return self.fail(f"Import failed{_where(row)}: team was deleted after preview.")
-        except (IntegrityError, ValidationError) as exc:
+        except Team.DoesNotExist:  # raised for a row only
             return self.fail(
-                f"Import failed{_where(row)}: {failure_reason(exc, DUPLICATE_REASON)}. "
-                "No rows were committed. Please re-upload your CSV."
+                _("Import failed at row %(row)s (team %(team)s): team was deleted after preview.")
+                % {"row": row["row_number"], "team": repr(row["data"].get("name", ""))}
+            )
+        except (IntegrityError, ValidationError) as exc:
+            reason = failure_reason(exc, DUPLICATE_REASON)
+            if row is None:
+                return self.fail(
+                    _(
+                        "Import failed: %(reason)s. No rows were committed. Please re-upload your "
+                        "CSV."
+                    )
+                    % {"reason": reason}
+                )
+            return self.fail(
+                _(
+                    "Import failed at row %(row)s (team %(team)s): %(reason)s. No rows were "
+                    "committed. Please re-upload your CSV."
+                )
+                % {
+                    "row": row["row_number"],
+                    "team": repr(row["data"].get("name", "")),
+                    "reason": reason,
+                }
             )
 
         # New affiliations can leave confirmed-away conflicts standing: tell the committee.
@@ -343,7 +368,8 @@ class TeamImportConfirmView(CapabilityRequiredMixin, LeagueScopedMixin, CsvImpor
         self.log_success(summary)
         messages.success(
             request,
-            f"Import complete: {summary['create']} created, {summary['update']} updated.",
+            _("Import complete: %(created)s created, %(updated)s updated.")
+            % {"created": summary["create"], "updated": summary["update"]},
         )
         return redirect(self.url("tournament:team_list"))
 

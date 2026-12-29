@@ -57,23 +57,23 @@ class Match(models.Model):
     group = models.PositiveIntegerField(
         null=True,
         blank=True,
-        help_text="Group number for multi-group round-robin stages (1, 2, ...).",
+        help_text="Group number for multi-group round-robin stages (1, 2, ...).",  # not translated
     )
     code = models.CharField(
         max_length=32,
         blank=True,
         default="",
-        help_text="Auto-generated on save from league/stage/sequence if blank.",
+        help_text="Auto-generated on save from league/stage/sequence if blank.",  # not translated
     )
     sequence = models.PositiveIntegerField(
-        help_text="Ordering within stage. Part of the unique key.",
+        help_text="Ordering within stage. Part of the unique key.",  # not translated
     )
     number = models.PositiveIntegerField(
         null=True,
         blank=True,
         db_index=True,
         help_text=(
-            "The match number, unique in the tournament (byes have none). Given out when the "
+            "The match number, unique in the tournament (byes have none). Given out when the "  # not translated
             "fixtures are made; never renumbered (soccer.match_numbers)."
         ),
     )
@@ -113,7 +113,7 @@ class Match(models.Model):
         null=True,
         blank=True,
         help_text=(
-            "Explicit duration override. When null, resolvers fall back "
+            "Explicit duration override. When null, resolvers fall back "  # not translated
             "to LeagueScheduleOverrides → ScheduleTemplate (spec §5.2)."
         ),
     )
@@ -131,11 +131,11 @@ class Match(models.Model):
     comment_about_away = models.BooleanField(default=False)
     home_confirmed = models.BooleanField(
         default=False,
-        help_text="Home team agreed with the submitted result (referee app).",
+        help_text="Home team agreed with the submitted result (referee app).",  # not translated
     )
     away_confirmed = models.BooleanField(
         default=False,
-        help_text="Away team agreed with the submitted result (referee app).",
+        help_text="Away team agreed with the submitted result (referee app).",  # not translated
     )
     reported_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -150,8 +150,8 @@ class Match(models.Model):
     device_submitted_at = models.DateTimeField(null=True, blank=True)
 
     referees = models.ManyToManyField(
-        "Referee",
-        through="MatchReferee",
+        "Referee",  # not translated
+        through="MatchReferee",  # not translated
         related_name="matches",
         blank=True,
     )
@@ -165,7 +165,7 @@ class Match(models.Model):
         on_delete=models.RESTRICT,
         related_name="matches",
         help_text=(
-            "Swiss-only (v1): which round this match belongs to. "
+            "Swiss-only (v1): which round this match belongs to. "  # not translated
             "Round-robin and single-elim leave this null."
         ),
     )
@@ -175,7 +175,7 @@ class Match(models.Model):
         blank=True,
         validators=[MinValueValidator(0.0), MaxValueValidator(1.0)],
         help_text=(
-            "How important the match is, 0 to 1, set by hand. Blank works it out from the "
+            "How important the match is, 0 to 1, set by hand. Blank works it out from the "  # not translated
             "stage and the standings; 0.5 or more counts as important (soccer.importance)."
         ),
     )
@@ -190,7 +190,7 @@ class Match(models.Model):
     hide_placeholders = models.BooleanField(
         default=False,
         help_text=(
-            "Show an empty slot as 'Opponent to be decided' instead of its placeholder "
+            "Show an empty slot as 'Opponent to be decided' instead of its placeholder "  # not translated
             "('Winner SF1'). Only matters while a side has no team."
         ),
     )
@@ -279,7 +279,7 @@ class Match(models.Model):
     )
 
     def __str__(self):
-        return self.code or f"Match #{self.pk or '?'}"
+        return self.code or f"Match #{self.pk or '?'}"  # not translated
 
     def save(self, *args, **kwargs):
         if getattr(self, "_published_view", False):
@@ -319,7 +319,9 @@ class Match(models.Model):
                 and self.stage.league.league_type == League.Type.SOCCER
             )
             if not on_soccer:
-                raise ValidationError({"stage": ["Matches can only be added to soccer stages."]})
+                raise ValidationError(
+                    {"stage": ["Matches can only be added to soccer stages."]}  # not translated
+                )
         self._apply_auto_fills()
         self._normalize_code()
         self._normalize_number()
@@ -530,8 +532,11 @@ class Match(models.Model):
         if prev is not None and self.status not in self.allowed_next_statuses(prev):
             err(
                 "status",
-                f"Transition {prev}→{self.status} is not allowed. "
-                "Use the reopen endpoint for completed/forfeited rows; cancelled is terminal.",
+                gettext(
+                    "Transition %(old)s→%(new)s is not allowed. "
+                    "Use the reopen endpoint for completed/forfeited rows; cancelled is terminal."
+                )
+                % {"old": prev, "new": self.status},
             )
 
         if self.is_bye:
@@ -562,9 +567,9 @@ class Match(models.Model):
 
         if st == self.Status.COMPLETED:
             if self.home_goals is None:
-                err("home_goals", "completed requires home_goals.")
+                err("home_goals", "completed requires home_goals.")  # not translated
             if self.away_goals is None:
-                err("away_goals", "completed requires away_goals.")
+                err("away_goals", "completed requires away_goals.")  # not translated
             if (self.home_points is None) != (self.away_points is None):
                 err(
                     "__all__",
@@ -580,9 +585,11 @@ class Match(models.Model):
             ):
                 err(
                     "__all__",
-                    "Single-elim matches must have a winner; a tied score "
-                    "is not allowed. Record the tiebreak goals or use a "
-                    "forfeit/withdrawn_forfeit status.",
+                    gettext(
+                        "Single-elim matches must have a winner; a tied score "
+                        "is not allowed. Record the tiebreak goals or use a "
+                        "forfeit/withdrawn_forfeit status."
+                    ),
                 )
             return
 
@@ -611,20 +618,20 @@ class Match(models.Model):
         if self.pk is not None and self.match_referees.exists():
             err(
                 "is_bye",
-                "Cannot flip is_bye=True while referee assignments "
+                "Cannot flip is_bye=True while referee assignments "  # not translated
                 "exist; remove the MatchReferee rows first.",
             )
         if self.home_team_id is None:
-            err("home_team", "Byes must have home_team set.")
+            err("home_team", "Byes must have home_team set.")  # not translated
         if self.away_team_id is not None:
-            err("away_team", "Byes must not have away_team set.")
+            err("away_team", "Byes must not have away_team set.")  # not translated
         if self.home_placeholder:
-            err("home_placeholder", "Byes must have empty home_placeholder.")
+            err("home_placeholder", "Byes must have empty home_placeholder.")  # not translated
         if self.away_placeholder:
-            err("away_placeholder", "Byes must have empty away_placeholder.")
+            err("away_placeholder", "Byes must have empty away_placeholder.")  # not translated
         for field, want in self._bye_shape(self.stage.league.scoring()).items():
             if getattr(self, field) != want:
-                err(field, f"Byes must have {field}={want}.")
+                err(field, f"Byes must have {field}={want}.")  # not translated
 
     def _record_fk_errors(self, err, stage):
         if self.home_team_id is not None and self.home_team_id == self.away_team_id:
@@ -635,12 +642,12 @@ class Match(models.Model):
                 err(side, f"{side} must belong to the stage's league.")
         pitch = _fetch_related(self, "field")
         if pitch is not None and pitch.tournament_id != stage.league.tournament_id:
-            err("field", "Field must belong to the stage's tournament.")
+            err("field", gettext("Field must belong to the stage's tournament."))
 
     def _record_stage_round_errors(self, err, stage):
         is_swiss = stage.stage_type == STAGE_TYPE_SWISS
         if is_swiss and self.stage_round_id is None:
-            err("stage_round", "Swiss matches must reference a stage_round.")
+            err("stage_round", "Swiss matches must reference a stage_round.")  # not translated
         elif not is_swiss and self.stage_round_id is not None:
             err(
                 "stage_round",
@@ -662,12 +669,20 @@ class Match(models.Model):
         if self.pk is not None:
             qs = qs.exclude(pk=self.pk)
         if qs.exists():
-            err("code", f"Match code {code!r} already exists in this tournament.")
+            err(
+                "code",
+                gettext("Match code %(code)s already exists in this tournament.")
+                % {"code": repr(code)},
+            )
             return
         from rescue.models import RescueRun
 
         if RescueRun.first_code_held(stage.league.tournament_id, [code]):
-            err("code", f"Match code {code!r} is held by a Rescue run of this tournament.")
+            err(
+                "code",
+                gettext("Match code %(code)s is held by a Rescue run of this tournament.")
+                % {"code": repr(code)},
+            )
 
     def _record_number_uniqueness(self, err, stage):
         """Numbers are unique per tournament (a database constraint too); this names the field."""
@@ -684,7 +699,11 @@ class Match(models.Model):
             tournament_id=stage.league.tournament_id, number=self.number
         )
         if qs.exists() or runs.exists():
-            err("number", f"Number {self.number} already exists in this tournament.")
+            err(
+                "number",
+                gettext("Number %(number)s already exists in this tournament.")
+                % {"number": self.number},
+            )
 
     @property
     def label(self) -> str:

@@ -1,26 +1,27 @@
 {% extends "base.html" %}
+{% load i18n %}
 {# The site's default check-in points (core.views.onsite.SiteCheckinPointsView). Needs rows, new_form and empty. #}
 
-{% block title %}Check-in points · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Check-in points" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="{% url 'core:home' %}">Home</a>
+  <a href="{% url 'core:home' %}">{% translate "Home" %}</a>
   <span class="sep">/</span>
-  <span class="cur">Check-in points</span>
+  <span class="cur">{% translate "Check-in points" %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="page">
   <div class="main-head">
     <div>
-      <h1>Check-in points</h1>
-      <p class="text-muted">The default points a tournament copies when its organizers turn check-in on. Changing them here changes no tournament's copy.</p>
+      <h1>{% translate "Check-in points" %}</h1>
+      <p class="text-muted">{% translate "The default points a tournament copies when its organizers turn check-in on. Changing them here changes no tournament's copy." %}</p>
     </div>
   </div>
   {% if empty %}
   <form method="post" class="mb-3">
     {% csrf_token %}
-    <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="load">Add the bundled points (Arrival, Each day, Referee training)</button>
+    <button class="btn btn-sm btn-outline-primary" type="submit" name="action" value="load">{% translate "Add the bundled points (Arrival, Each day, Referee training)" %}</button>
   </form>
   {% endif %}
   {% include "people/_checkin_points.html" %}

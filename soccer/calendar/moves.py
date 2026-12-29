@@ -24,8 +24,12 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F, prefetch_related_objects
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
 from core.activity.audit import log_bulk, updated_changes
+from core.calendar.hours import day_time
+from core.sentences import joined
 from soccer.fixtures.common import actor_context
 from soccer.models import Match, MatchReferee
 from soccer.schedule import problems as kinds
@@ -57,7 +61,15 @@ from soccer.schedule.timing import effective_match_duration
 #: Hard clashes the stronger confirmation accepts.
 STRONG_KINDS = registry.RED_CONFIRMABLE_KINDS
 #: The one thing still not confirmable: two matches on one table at one time is a swap.
-SWAP_HINT = " Drop the match on the other one to swap their places."
+SWAP_HINT = gettext_lazy("Drop the match on the other one to swap their places.")
+
+_BOTH = ("Home", "Away")  # not translated
+#: By what ``rest_shortfalls`` names.
+_REST_TEXTS = {
+    ("Home",): gettext_lazy("Rest below the minimum for the home team"),  # not translated
+    ("Away",): gettext_lazy("Rest below the minimum for the away team"),  # not translated
+    _BOTH: gettext_lazy("Rest below the minimum for the home and away team"),
+}
 
 AMBER, RED, SWAP = "amber", "red", "swap"
 
@@ -115,7 +127,7 @@ def evaluate(changes, *, confirmed_kinds=frozenset(), swap_hint=True) -> Verdict
         verdict.refused, verdict.stale = list(exc.errors), exc.stale
         return verdict
     verdict.refused = [
-        message + (SWAP_HINT if swap_hint and kind == kinds.FIELD_OVERLAP else "")
+        message + (f" {SWAP_HINT}" if swap_hint and kind == kinds.FIELD_OVERLAP else "")
         for _pk, kind, message in hard
         if kind is None or kind not in STRONG_KINDS
     ]
@@ -247,12 +259,15 @@ def _mark(match, start, pitch, assignments, state, occupants, duration, tz, mova
         if movable_other(other) and match.scheduled_start is not None:
             return {
                 "level": SWAP,
-                "reasons": [f"Swaps with {other.code}"],
+                "reasons": [_("Swaps with %(match)s") % {"match": other.code}],
                 "swap": other.pk,
             }
         return {
             "level": RED,
-            "reasons": [f"{pitch.name} is used by {other.code}, which you may not move"],
+            "reasons": [
+                _("%(field)s is used by %(match)s, which you may not move")
+                % {"field": pitch.name, "match": other.code}
+            ],
             "swap": None,
         }
     placement = PlannedPlacement(match, start, pitch, assignments)
@@ -260,14 +275,19 @@ def _mark(match, start, pitch, assignments, state, occupants, duration, tz, mova
     soft = []
     if slot_changes(placement):
         if short := rest_shortfalls(placement, state):
-            soft.append(
-                f"Rest below the minimum for the {' and '.join(s.lower() for s in short)} team"
-            )
-        soft += [f"Blocked: {_block_label(b, tz)}" for b in blocked_overlaps(placement, state)]
+            soft.append(_REST_TEXTS[tuple(short)])
+        soft += [
+            _("Blocked: %(what)s") % {"what": _block_label(b, tz)}
+            for b in blocked_overlaps(placement, state)
+        ]
     soft += [
-        f"Try to avoid: {_block_label(b, tz)}" for b in soft_blocked_overlaps(placement, state)
+        _("Try to avoid: %(what)s") % {"what": _block_label(b, tz)}
+        for b in soft_blocked_overlaps(placement, state)
     ]
-    soft += [f"Overlaps {what}" for what in team_event_overlaps(placement, state, tz)]
+    soft += [
+        _("Overlaps %(what)s") % {"what": what}
+        for what in team_event_overlaps(placement, state, tz)
+    ]
     if hard:
         return {"level": RED, "reasons": hard + soft, "swap": None}
     if soft:
@@ -284,23 +304,19 @@ def removes_referees_sentence(match, count: int, tz=None) -> str:
     parts = []
     if match.scheduled_start is not None:
         start = match.scheduled_start.astimezone(tz) if tz else match.scheduled_start
-        parts.append(f"its time ({start:%a %H:%M %Z})")
+        parts.append(_("its time (%(time)s)") % {"time": day_time(start)})
     if match.field_id is not None:
-        parts.append(f"its field ({match.field.name})")
+        parts.append(_("its field (%(field)s)") % {"field": match.field.name})
     names = "; ".join(
         mr.referee.person.full_name
         for mr in match.match_referees.select_related("referee__person").all()
     )
-    parts.append(
-        f"{count} referee assignment{'' if count == 1 else 's'}" + (f" ({names})" if names else "")
-    )
-    return (
-        f"Unscheduling {match.code} removes "
-        + ", ".join(parts[:-1])
-        + (" and " if len(parts) > 1 else "")
-        + parts[-1]
-        + "."
-    )
+    assignments = ngettext("%(n)s referee assignment", "%(n)s referee assignments", count) % {
+        "n": count
+    }
+    parts.append(f"{assignments} ({names})" if names else assignments)
+    what = joined([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+    return _("Unscheduling %(match)s removes %(what)s.") % {"match": match.code, "what": what}
 
 
 def unplace_match(match, version, *, actor, confirmed_referees=None, confirmed_played=False):
@@ -320,7 +336,7 @@ def unplace_match(match, version, *, actor, confirmed_referees=None, confirmed_p
         fresh = Match.objects.select_for_update().filter(pk=match.pk).first()
         if fresh is None or fresh.version != version:
             raise ScheduleChangeError(
-                ["This match changed since you loaded the page. Reload."], stale=True
+                [_("This match changed since you loaded the page. Reload.")], stale=True
             )
         if fresh.is_played and not confirmed_played:
             raise ScheduleChangeError(
@@ -330,15 +346,20 @@ def unplace_match(match, version, *, actor, confirmed_referees=None, confirmed_p
                 level=registry.RED,
             )
         if fresh.status not in (Match.Status.SCHEDULED, Match.Status.COMPLETED):
-            raise ScheduleChangeError([f"{fresh.code} is not a scheduled match any more."])
+            raise ScheduleChangeError(
+                [_("%(match)s is not a scheduled match any more.") % {"match": fresh.code}]
+            )
         if fresh.scheduled_start is None and fresh.field_id is None:
             return fresh
         assigned = MatchReferee.objects.filter(match=fresh).count()
         if assigned and assigned != confirmed_referees:
             raise ScheduleChangeError(
                 [
-                    f"{fresh.code}'s referee assignments changed since you were asked "
-                    f"({assigned} now). Reload and try again."
+                    _(
+                        "%(match)s's referee assignments changed since you were asked "
+                        "(%(n)s now). Reload and try again."
+                    )
+                    % {"match": fresh.code, "n": assigned}
                 ],
                 stale=True,
             )

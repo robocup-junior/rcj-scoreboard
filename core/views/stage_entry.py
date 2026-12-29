@@ -14,10 +14,11 @@ from django.db.models import Q
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import date as date_filter
-from django.template.defaultfilters import pluralize
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext, pgettext_lazy
 from django.views import View
 from django.views.generic import ListView, TemplateView
 from django.views.generic.edit import CreateView
@@ -81,7 +82,7 @@ def _lock_stage_for_write(stage):
     # select_for_update is silently a no-op outside a transaction on SQLite,
     # so guard explicitly to catch a broken call site in tests too.
     if not connection.in_atomic_block:
-        raise RuntimeError(
+        raise RuntimeError(  # not translated
             "_lock_stage_for_write() must be called inside transaction.atomic(); "
             "callers depend on the lock serialising with the subsequent write."
         )
@@ -205,8 +206,10 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
                 self.get_context_data(
                     bulk_formset=self.rebuild_formset(formset),
                     bulk_errors=[
-                        "The team list changed meanwhile, so nothing was saved. "
-                        "The page now shows the current rows with your values kept."
+                        _(
+                            "The team list changed meanwhile, so nothing was saved. "
+                            "The page now shows the current rows with your values kept."
+                        )
                     ],
                     bulk_stale=True,
                 ),
@@ -238,34 +241,45 @@ class StageEntryBulkUpdateView(_FixturesPageMixin, _EntryPageMixin, TemplateView
         if conflicts:
             return self.render_to_response(
                 self.get_context_data(
-                    bulk_formset=self.rebuild_formset(formset, {pk for pk, _ in conflicts}),
+                    bulk_formset=self.rebuild_formset(formset, {pk for pk, _name in conflicts}),
                     bulk_errors=[
-                        f"{', '.join(name for _, name in conflicts)} changed meanwhile, so "
-                        "nothing was saved. Your values are kept and the changed rows are "
-                        "highlighted; save again to overwrite them."
+                        _(
+                            "%(teams)s changed meanwhile, so nothing was saved. Your values are "
+                            "kept and the changed rows are highlighted; save again to overwrite "
+                            "them."
+                        )
+                        % {"teams": ", ".join(name for _pk, name in conflicts)}
                     ],
                     bulk_stale=True,
                 ),
                 status=409,
             )
         if not edits:
-            messages.info(request, "No changes to save.")
+            messages.info(request, _("No changes to save."))
         else:
-            messages.success(
-                request, f"Saved group and seed for {len(edits)} team{pluralize(len(edits))}."
+            saved = ngettext(
+                "Saved group and seed for %(count)s team.",
+                "Saved group and seed for %(count)s teams.",
+                len(edits),
             )
+            messages.success(request, saved % {"count": len(edits)})
             for group in self.duplicate_seed_groups():
-                where = f"group {group}" if group is not None else "the ungrouped teams"
-                messages.warning(
-                    request, f"Two or more teams in {where} share a seed. Saved anyway."
+                shared = (
+                    _("Two or more teams in group %(number)s share a seed. Saved anyway.")
+                    % {"number": group}
+                    if group is not None
+                    else _("Two or more teams in the ungrouped teams share a seed. Saved anyway.")
                 )
+                messages.warning(request, shared)
         return redirect(self.list_url())
 
     def refuse_frozen(self):
         messages.error(
             self.request,
-            "This stage's team list is locked, so no changes were saved. To change groups or seeds, "
-            "delete all matches of this stage first.",
+            _(
+                "This stage's team list is locked, so no changes were saved. To change groups or "
+                "seeds, delete all matches of this stage first."
+            ),
         )
         return redirect(self.list_url())
 
@@ -339,14 +353,14 @@ class StageEntryCreateView(_EntryPageMixin, FormPageMixin, UniqueRaceMixin, Crea
     # GET shows the form, POST adds; ProcessFormView.put would delegate to post.
     http_method_names = ["get", "post", "head", "options"]
     form_class = StageEntryForm
-    submit_label = "Add"
-    integrity_error_message = "This team is already entered in this stage."
+    submit_label = pgettext_lazy("button", "Add")
+    integrity_error_message = gettext_lazy("This team is already entered in this stage.")
 
     def get_form_kwargs(self):
         return {**super().get_form_kwargs(), "stage": self.stage}
 
     def get_form_title(self):
-        return f"Add team to {self.stage.name}"
+        return _("Add team to %(stage)s") % {"stage": self.stage.name}
 
     def form_valid(self, form):
         with transaction.atomic():
@@ -357,7 +371,7 @@ class StageEntryCreateView(_EntryPageMixin, FormPageMixin, UniqueRaceMixin, Crea
 class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
     """Hard delete, pre-freeze only; once frozen the host must Withdraw instead."""
 
-    submit_label = "Remove entry"
+    submit_label = gettext_lazy("Remove entry")
 
     def get_queryset(self):
         return self.stage.entries.select_related("team")
@@ -369,7 +383,7 @@ class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
 
     def check_deletable(self):
         if _stage_has_frozen_entries(self.stage):
-            return (
+            return _(
                 "This stage has fixtures, so Remove is unavailable. Withdraw the team "
                 "instead (their already-played matches stay intact)."
             )
@@ -379,10 +393,10 @@ class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
             .filter(Q(home_team_id=team_id) | Q(away_team_id=team_id))
             .exists()
         ):
-            return (
-                f"{self.object.team.name} has a reported match in this stage, so it can't "
-                "be removed. Withdraw the team instead."
-            )
+            return _(
+                "%(team)s has a reported match in this stage, so it can't be removed. Withdraw "
+                "the team instead."
+            ) % {"team": self.object.team.name}
         return None
 
     def get_context_data(self, **kwargs):
@@ -396,23 +410,30 @@ class StageEntryDeleteView(_EntryPageMixin, ConfirmDeleteView):
         return ctx
 
     def get_confirm_heading(self):
-        return f"Remove {self.object.team.name} from {self.stage.name}?"
+        return _("Remove %(team)s from %(stage)s?") % {
+            "team": self.object.team.name,
+            "stage": self.stage.name,
+        }
 
     def get_confirm_warning(self):
         entry = self.object
-        warning = (
-            f"Removes {entry.team.name} from {self.stage.name}. Nothing else is deleted: "
-            f"the stage has no fixtures yet, and {entry.team.name} stays in "
-            f"{self.stage.league.abbrev}."
-        )
-        extras = []
-        if entry.group:
-            extras.append(f"group {entry.group}")
-        if entry.seed is not None:
-            extras.append(f"seed {entry.seed}")
-        if extras:
-            warning += f" Its {' and '.join(extras)} in this stage is dropped too."
-        return warning
+        warning = _(
+            "Removes %(team)s from %(stage)s. Nothing else is deleted: the stage has no fixtures "
+            "yet, and %(team)s stays in %(league)s."
+        ) % {
+            "team": entry.team.name,
+            "stage": self.stage.name,
+            "league": self.stage.league.abbrev,
+        }
+        if entry.group and entry.seed is not None:
+            extra = _("Its group %(group)s and seed %(seed)s in this stage is dropped too.")
+        elif entry.group:
+            extra = _("Its group %(group)s in this stage is dropped too.")
+        elif entry.seed is not None:
+            extra = _("Its seed %(seed)s in this stage is dropped too.")
+        else:
+            return warning
+        return f"{warning} {extra % {'group': entry.group, 'seed': entry.seed}}"
 
 
 class _EntryStatusView(_EntryPageMixin, View):
@@ -432,15 +453,22 @@ class _EntryStatusView(_EntryPageMixin, View):
             if entry.status in _PIPELINE_STATUSES:
                 messages.error(
                     request,
-                    f"Cannot change status of {entry.team.name}: the fixtures pipeline "
-                    f"marked it '{status_label}'. The status follows the stage's fixtures and results, "
-                    "and a change by hand can leave the stage inconsistent (an invariant: for "
-                    "example a team marked as advanced that has no match to show it). Only a "
-                    "site administrator should change it, in the Django admin, and only after "
-                    "checking that the fixtures and results still agree with the new status.",
+                    _(
+                        "Cannot change status of %(team)s: the fixtures pipeline marked it "
+                        "'%(status)s'. The status follows the stage's fixtures and results, and a "
+                        "change by hand can leave the stage inconsistent (an invariant: for "
+                        "example a team marked as advanced that has no match to show it). Only a "
+                        "site administrator should change it, in the Django admin, and only after "
+                        "checking that the fixtures and results still agree with the new status."
+                    )
+                    % {"team": entry.team.name, "status": status_label},
                 )
             elif entry.status == self.target_status:
-                messages.info(request, f"{entry.team.name} is already {status_label}.")
+                messages.info(
+                    request,
+                    _("%(team)s is already %(status)s.")
+                    % {"team": entry.team.name, "status": status_label},
+                )
             else:
                 entry.status = self.target_status
                 entry.save(update_fields=["status"])
@@ -464,7 +492,10 @@ class StageEntryWithdrawView(_EntryStatusView):
         entry = get_object_or_404(self.stage.entries.select_related("team"), pk=kwargs["eid"])
         popup = request.headers.get("X-Requested-With") == "fetch"
         if entry.status != StageEntry.Status.ACTIVE:
-            message = f"{entry.team.name} is already {entry.get_status_display().lower()}."
+            message = _("%(team)s is already %(status)s.") % {
+                "team": entry.team.name,
+                "status": entry.get_status_display().lower(),
+            }
             if popup:  # the pop-up opens this page instead, which says so
                 return JsonResponse({"ok": False, "error": message}, status=409)
             messages.info(request, message)
@@ -488,7 +519,7 @@ class StageEntryWithdrawView(_EntryStatusView):
             self.template_name,
             {
                 **self.scope_context(),
-                "page_crumb": "Withdraw",
+                "page_crumb": _("Withdraw"),
                 "entry": entry,
                 "open_matches": rows,
                 "calendar_url": reverse(
@@ -500,33 +531,48 @@ class StageEntryWithdrawView(_EntryStatusView):
 
     def _question(self, entry, rows) -> dict:
         """The confirmation page's question for ``rcj.dialog.confirm``."""
-        team = entry.team.name
+        names = {"team": entry.team.name, "stage": self.stage.name}
         body = [
-            f"Withdraw takes {team} out of {self.stage.name}; Re-activate on the team list undoes "
-            "it. A withdrawn team gets no new fixtures in this stage, and its results so far stay "
-            "in the standings. Nothing else changes: no match is forfeited, moved or cancelled "
-            "for you."
+            _(
+                "Withdraw takes %(team)s out of %(stage)s; Re-activate on the team list undoes it. "
+                "A withdrawn team gets no new fixtures in this stage, and its results so far stay "
+                "in the standings. Nothing else changes: no match is forfeited, moved or cancelled "
+                "for you."
+            )
+            % names
         ]
         if rows:
+            count = ngettext(
+                "%(team)s has %(count)s open match:",
+                "%(team)s has %(count)s open matches:",
+                len(rows),
+            )
             body += [
-                "After withdrawing, forfeit each open match if the team might come back, or "
-                "reschedule the rounds if it will not. A to-do stays on the dashboard until none "
-                "of these matches is open.",
-                f"{team} has {len(rows)} open match{pluralize(len(rows), 'es')}:",
+                _(
+                    "After withdrawing, forfeit each open match if the team might come back, or "
+                    "reschedule the rounds if it will not. A to-do stays on the dashboard until "
+                    "none of these matches is open."
+                ),
+                count % {**names, "count": len(rows)},
             ]
         else:
-            body.append(f"{team} has no open matches in {self.stage.name}.")
+            body.append(_("%(team)s has no open matches in %(stage)s.") % names)
+        when = pgettext("date format", "D H:i")
         lines = [
-            f"#{row['match'].number} "
-            f"{date_filter(row['when'], 'D H:i') if row['when'] else 'not scheduled'}: "
-            f"{row['match'].home_label} vs {row['match'].away_label}"
+            _("#%(number)s %(when)s: %(home)s vs %(away)s")
+            % {
+                "number": row["match"].number,
+                "when": date_filter(row["when"], when) if row["when"] else _("not scheduled"),
+                "home": row["match"].home_label,
+                "away": row["match"].away_label,
+            }
             for row in rows
         ]
         return {
-            "title": f"Withdraw {team} from {self.stage.name}?",
+            "title": _("Withdraw %(team)s from %(stage)s?") % names,
             "body": body,
             "lines": lines,
-            "action": f"Yes, withdraw {team}",
+            "action": _("Yes, withdraw %(team)s") % names,
         }
 
 
@@ -549,7 +595,7 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         # Rows planned ahead (no teams yet) are not fixtures: Advance treats them as empty too.
         has_fixtures = any(not is_planned_row(m) for m in Match.objects.filter(stage=self.stage))
         if _stage_has_frozen_entries(self.stage) or has_fixtures:
-            return (
+            return _(
                 "This stage has fixtures, so its teams can no longer be reset. Delete all matches of "
                 "this stage first if you intend to generate the fixtures again."
             )
@@ -624,17 +670,32 @@ class _ResetToSourceBase(_EntryPageMixin, View):
             entry.status = StageEntry.Status.ACTIVE
             entry.save(update_fields=["status"])
         if not new_entries and not withdrawn:
-            messages.info(
-                request, f"Nothing to reset: every team in {stage.league.abbrev} is entered."
-            )
+            nothing = _("Nothing to reset: every team in %(league)s is entered.")
+            messages.info(request, nothing % {"league": stage.league.abbrev})
             return redirect(self.list_url())
-        parts = []
-        if new_entries:
-            parts.append(f"added {len(new_entries)} team{pluralize(len(new_entries))}")
-        if withdrawn:
-            parts.append(f"re-activated {len(withdrawn)}")
+        if new_entries and withdrawn:
+            done = ngettext(
+                "Reset %(stage)s to %(league)s: added %(count)s team and re-activated %(again)s.",
+                "Reset %(stage)s to %(league)s: added %(count)s teams and re-activated %(again)s.",
+                len(new_entries),
+            )
+        elif new_entries:
+            done = ngettext(
+                "Reset %(stage)s to %(league)s: added %(count)s team.",
+                "Reset %(stage)s to %(league)s: added %(count)s teams.",
+                len(new_entries),
+            )
+        else:
+            done = _("Reset %(stage)s to %(league)s: re-activated %(again)s.")
         messages.success(
-            request, f"Reset {stage.name} to {stage.league.abbrev}: {' and '.join(parts)}."
+            request,
+            done
+            % {
+                "stage": stage.name,
+                "league": stage.league.abbrev,
+                "count": len(new_entries),
+                "again": len(withdrawn),
+            },
         )
         return redirect(self.list_url())
 
@@ -646,7 +707,7 @@ class _ResetToSourceBase(_EntryPageMixin, View):
             try:
                 selected = [int(v) for v in request.POST.getlist("advance")]
             except ValueError:
-                return self.refuse("A ticked team is not a valid team id.")
+                return self.refuse(_("A ticked team is not a valid team id."))
         confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
         try:
             # The implied source is recorded in the same transaction as the seeding: when the
@@ -672,7 +733,12 @@ class _ResetToSourceBase(_EntryPageMixin, View):
         count = len(result.entries)
         messages.success(
             request,
-            f"Populated {count} seeded entr{'y' if count == 1 else 'ies'} from {source.name}.",
+            ngettext(
+                "Populated %(count)s seeded entry from %(stage)s.",
+                "Populated %(count)s seeded entries from %(stage)s.",
+                count,
+            )
+            % {"count": count, "stage": source.name},
         )
         return redirect(self.list_url())
 
@@ -706,7 +772,7 @@ class StageUnfreezeView(_EntryPageMixin, View):
             self.template_name,
             {
                 **self.scope_context(),
-                "page_crumb": "Delete all matches",
+                "page_crumb": _("Delete all matches"),
                 "frozen_count": stage.entries.filter(frozen_at__isnull=False).count(),
                 "match_count": Match.objects.filter(stage=stage).count(),
             },
@@ -727,17 +793,19 @@ class StageUnfreezeView(_EntryPageMixin, View):
                 entry.save(update_fields=["frozen_at"])
 
         if not entries and match_count == 0:
-            messages.info(request, f"{stage.name} has no matches to delete.")
+            messages.info(request, _("%(stage)s has no matches to delete.") % {"stage": stage.name})
         else:
             deleted = (
-                f"Deleted all {match_count} match{pluralize(match_count, 'es')} of {stage.name}."
+                ngettext(
+                    "Deleted all %(count)s match of %(stage)s.",
+                    "Deleted all %(count)s matches of %(stage)s.",
+                    match_count,
+                )
                 if match_count
-                else f"{stage.name} had no matches."
-            )
-            messages.success(
-                request,
-                f"{deleted} Its team list is unlocked: generate the fixtures again from Fixtures.",
-            )
+                else _("%(stage)s had no matches.")
+            ) % {"count": match_count, "stage": stage.name}
+            unlocked = _("Its team list is unlocked: generate the fixtures again from Fixtures.")
+            messages.success(request, f"{deleted} {unlocked}")
         return redirect(self.list_url())
 
 

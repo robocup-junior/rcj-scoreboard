@@ -32,7 +32,7 @@
         const error = document.createElement('span');
         error.id = `${input.id}_duplicate`;
         error.className = 'team-field-error';
-        error.textContent = 'This email address appears more than once.';
+        error.textContent = gettext('This email address appears more than once.');
         input.after(error);
         input.setAttribute('aria-invalid', 'true');
         input.setAttribute('aria-describedby', [serverErrors.get(input).description, error.id].filter(Boolean).join(' '));
@@ -44,11 +44,11 @@
       !row.querySelector('[name$="-DELETE"]').checked &&
       row.querySelector('[name$="-email"]').value.trim(),
     ).length;
-    const countText = `${active} ${active === 1 ? 'contact' : 'contacts'}`;
+    const countText = interpolate(ngettext('%(count)s contact', '%(count)s contacts', active), {count: active}, true);
     if (countLabel.textContent !== countText) countLabel.textContent = countText;
     highlightDuplicates();
     add.disabled = Number(total.value) >= 100 && !contacts.querySelector('[data-contact-row][hidden]');
-    if (add.disabled) feedback.textContent = 'The contact limit is 100. Remove a contact and save before adding more.';
+    if (add.disabled) feedback.textContent = gettext('The contact limit is 100. Remove a contact and save before adding more.');
   };
   const prepare = row => {
     const checkbox = row.querySelector('[name$="-DELETE"]');
@@ -65,7 +65,7 @@
       fields.forEach(part => { part.hidden = checkbox.checked; });
       removed.hidden = !checkbox.checked;
       row.classList.toggle('is-removed', checkbox.checked);
-      row.querySelector('[data-removed-contact-name]').textContent = email.value.trim() || name.value.trim() || 'New contact';
+      row.querySelector('[data-removed-contact-name]').textContent = email.value.trim() || name.value.trim() || gettext('New contact');
       const badge = row.querySelector('[data-contact-new]');
       if (badge) badge.hidden = checkbox.checked;
       updateCount();
@@ -73,13 +73,13 @@
     removeButton.addEventListener('click', () => {
       checkbox.checked = true;
       sync();
-      feedback.textContent = 'Contact marked for removal. Save to apply, or choose Undo.';
+      feedback.textContent = gettext('Contact marked for removal. Save to apply, or choose Undo.');
       undo.focus();
     });
     undo.addEventListener('click', () => {
       checkbox.checked = false;
       sync();
-      feedback.textContent = 'Contact removal undone.';
+      feedback.textContent = gettext('Contact removal undone.');
       removeButton.focus();
     });
     row.addEventListener('input', updateCount);
@@ -122,7 +122,7 @@
       spare.hidden = false;
       updateCount();
       spare.querySelector('[name$="-email"]').focus();
-      feedback.textContent = 'New contact added. Enter an email address and save.';
+      feedback.textContent = gettext('New contact added. Enter an email address and save.');
       return;
     }
     const index = Number(total.value);
@@ -134,6 +134,6 @@
     prepare(row);
     if (window.RCJPickList) window.RCJPickList.init(row); // the new row's Role pick list
     row.querySelector('[name$="-email"]').focus();
-    feedback.textContent = 'New contact added. Enter an email address and save.';
+    feedback.textContent = gettext('New contact added. Enter an email address and save.');
   });
 })();

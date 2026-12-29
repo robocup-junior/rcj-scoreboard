@@ -1,53 +1,62 @@
 {% extends "crud/form.html" %}
+{% load i18n %}
 
 {% block error_summary %}{% include "_error_summary.html" with summary_errors=file_errors %}{% endblock %}
 
 {% block form_fields %}
 <p class="small">
+  {% blocktranslate trimmed with league=league.abbrev %}
   One row per team, with each further contact on its own line below it. Rows whose name
-  matches a team in {{ league.abbrev }} update it in place, and their blank cells leave the
+  matches a team in {{ league }} update it in place, and their blank cells leave the
   existing value alone.
+  {% endblocktranslate %}
 </p>
 {{ block.super }}
 <div class="d-flex align-items-center gap-2 mb-2">
-  <span class="small text-muted">Not sure about the format?</span>
+  <span class="small text-muted">{% translate "Not sure about the format?" %}</span>
   <a class="btn btn-sm btn-outline-secondary"
-     href="{% url 'tournament:team_import_example' slug=tournament.slug abbrev=league.abbrev %}">Show example to copy</a>
+     href="{% url 'tournament:team_import_example' slug=tournament.slug abbrev=league.abbrev %}">{% translate "Show example to copy" %}</a>
   <a class="btn btn-sm btn-outline-secondary"
-     href="{% url 'tournament:team_import_template' slug=tournament.slug abbrev=league.abbrev %}" download>&darr; Download example CSV</a>
+     href="{% url 'tournament:team_import_template' slug=tournament.slug abbrev=league.abbrev %}" download>&darr; {% translate "Download example CSV" %}</a>
 </div>
 <details class="mb-3">
-  <summary class="small" style="cursor: pointer">What goes in each column</summary>
+  <summary class="small" style="cursor: pointer">{% translate "What goes in each column" %}</summary>
   <p class="small mt-2 mb-1">
+    {% blocktranslate trimmed %}
     Only <strong>name</strong> must be in the header row. All other columns are optional, in any
     order, and columns not listed here are ignored.
+    {% endblocktranslate %}
   </p>
   <table class="table table-sm small mb-2">
     <tbody>
-      <tr><td style="width: 34%"><strong>name</strong></td><td>Required. The team name.</td></tr>
-      <tr><td><strong>country</strong></td><td>Optional, old files only. A two-letter country code that matches an RCJ region (e.g. <code>DE</code> for Germany) becomes the team's region when the <code>regions</code> column is blank; any other code is ignored with a warning. Teams have no Country field any more.</td></tr>
-      <tr><td><strong>seed</strong>, <strong>start_number</strong></td><td>Optional whole numbers. Start numbers must be unique in the league.</td></tr>
-      <tr><td><strong>organizations</strong> (or <strong>organization</strong>)</td><td>Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly.</td></tr>
-      <tr><td><strong>regions</strong></td><td>Optional. RCJ regions by name or code, separated by <code>;</code>, e.g. <code>Germany; new-zealand</code>. The first is the home region. Anything not on the region list is an error. Blank leaves an existing team's regions alone.</td></tr>
-      <tr><td><strong>mentor_name</strong>, <strong>mentor_email</strong></td><td>Optional. For a team without contact lines, the email is added as a mentor contact.</td></tr>
-      <tr><td><strong>members</strong></td><td>Optional free text, saved for new teams only. For a team without contact lines, email addresses in it are added as member contacts.</td></tr>
-      <tr><td><strong>contact_kind</strong></td><td><code>mentor</code> or <code>member</code>.</td></tr>
-      <tr><td><strong>contact_name</strong></td><td>Optional.</td></tr>
-      <tr><td><strong>contact_email</strong></td><td>Required for a contact. Each address once per team.</td></tr>
-      <tr><td><strong>contact_discord</strong></td><td>Optional Discord username, e.g. <code>juergen.m</code>. Needs <code>contact_consent</code> = <code>yes</code>. Staff only (organizers, committees, admins, referees). Blank keeps the stored value on re-import.</td></tr>
-      <tr><td><strong>contact_phone</strong></td><td>Optional phone / WhatsApp number with country code, e.g. <code>+49 151 2345678</code> (<code>0049</code> also works). Needs <code>contact_consent</code> = <code>yes</code>. Blank keeps the stored value on re-import.</td></tr>
-      <tr><td><strong>contact_consent</strong></td><td><code>yes</code> if the contact agreed that staff may store their Discord handle and phone. Required for either. <code>no</code> removes a stored handle, phone and consent. Recorded as given by this import.</td></tr>
-      <tr><td><strong>contact_keep</strong></td><td><code>yes</code> if the contact also agreed to keep them after the tournament is archived; otherwise they are deleted on archive. Needs <code>contact_consent</code> = <code>yes</code>.</td></tr>
+      <tr><td style="width: 34%" translate="no"><strong>name</strong></td><td>{% translate "Required. The team name." %}</td></tr>
+      <tr><td translate="no"><strong>country</strong></td><td>{% blocktranslate trimmed %}Optional, old files only. A two-letter country code that matches an RCJ region (e.g. <code>DE</code> for Germany) becomes the team's region when the <code>regions</code> column is blank; any other code is ignored with a warning. Teams have no Country field any more.{% endblocktranslate %}</td></tr>
+      <tr><td translate="no"><strong>seed</strong>, <strong>start_number</strong></td><td>{% translate "Optional whole numbers. Start numbers must be unique in the league." %}</td></tr>
+      <tr><td>{% blocktranslate trimmed %}<strong>organizations</strong> (or <strong>organization</strong>){% endblocktranslate %}</td><td>{% translate "Optional. Schools or clubs, separated by a semicolon. Blank leaves an existing team's list alone. Staff only, never shown publicly." %}</td></tr>
+      <tr><td translate="no"><strong>regions</strong></td><td>{% blocktranslate trimmed %}Optional. RCJ regions by name or code, separated by <code>;</code>, e.g. <code>Germany; new-zealand</code>. The first is the home region. Anything not on the region list is an error. Blank leaves an existing team's regions alone.{% endblocktranslate %}</td></tr>
+      <tr><td translate="no"><strong>mentor_name</strong>, <strong>mentor_email</strong></td><td>{% translate "Optional. For a team without contact lines, the email is added as a mentor contact." %}</td></tr>
+      <tr><td translate="no"><strong>members</strong></td><td>{% translate "Optional free text, saved for new teams only. For a team without contact lines, email addresses in it are added as member contacts." %}</td></tr>
+      <tr><td translate="no"><strong>contact_kind</strong></td><td>{% blocktranslate trimmed %}<code>mentor</code> or <code>member</code>.{% endblocktranslate %}</td></tr>
+      <tr><td translate="no"><strong>contact_name</strong></td><td>{% translate "Optional." %}</td></tr>
+      <tr><td translate="no"><strong>contact_email</strong></td><td>{% translate "Required for a contact. Each address once per team." %}</td></tr>
+      <tr><td translate="no"><strong>contact_discord</strong></td><td>{% blocktranslate trimmed %}Optional Discord username, e.g. <code>juergen.m</code>. Needs <code>contact_consent</code> = <code>yes</code>. Staff only (organizers, committees, admins, referees). Blank keeps the stored value on re-import.{% endblocktranslate %}</td></tr>
+      <tr><td translate="no"><strong>contact_phone</strong></td><td>{% blocktranslate trimmed %}Optional phone / WhatsApp number with country code, e.g. <code>+49 151 2345678</code> (<code>0049</code> also works). Needs <code>contact_consent</code> = <code>yes</code>. Blank keeps the stored value on re-import.{% endblocktranslate %}</td></tr>
+      <tr><td translate="no"><strong>contact_consent</strong></td><td>{% blocktranslate trimmed %}<code>yes</code> if the contact agreed that staff may store their Discord handle and phone. Required for either. <code>no</code> removes a stored handle, phone and consent. Recorded as given by this import.{% endblocktranslate %}</td></tr>
+      <tr><td translate="no"><strong>contact_keep</strong></td><td>{% blocktranslate trimmed %}<code>yes</code> if the contact also agreed to keep them after the tournament is archived; otherwise they are deleted on archive. Needs <code>contact_consent</code> = <code>yes</code>.{% endblocktranslate %}</td></tr>
     </tbody>
   </table>
   <p class="small mb-1">
+    {% blocktranslate trimmed %}
     The team row can hold the team's first contact. Put each further contact on the next line,
     with the team columns left empty. If a team has contact lines, they replace its contacts.
     Without any, its contacts are kept.
+    {% endblocktranslate %}
   </p>
   <p class="small mb-0">
+    {% blocktranslate trimmed %}
     Older files with a quoted <code>contacts</code> cell (<code>mentor | Name | email@example.org</code>,
     one per line) still work, but a team cannot use both.
+    {% endblocktranslate %}
   </p>
 </details>
 {% endblock %}

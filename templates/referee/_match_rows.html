@@ -1,14 +1,15 @@
-{% load tz %}
+{% load i18n tz %}
+{% translate "D j M H:i T" context "date format" as when_format %}
 <div class="table-responsive">
 <table class="table table-sm align-middle">
   <thead>
     <tr>
-      <th scope="col">When</th>
-      <th scope="col">Match</th>
-      <th scope="col">League</th>
-      <th scope="col">Field</th>
-      <th scope="col">Role</th>
-      <th scope="col">Status</th>
+      <th scope="col">{% translate "When" %}</th>
+      <th scope="col">{% translate "Match" %}</th>
+      <th scope="col">{% translate "League" %}</th>
+      <th scope="col">{% translate "Field" %}</th>
+      <th scope="col">{% translate "Role" %}</th>
+      <th scope="col">{% translate "Status" %}</th>
     </tr>
   </thead>
   <tbody>
@@ -16,11 +17,11 @@
     {% for a in assignments %}
       <tr>
         <td class="mono">
-          {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:"D j M H:i T" }}{% else %}<span class="text-muted">—</span>{% endif %}
+          {% if a.match.scheduled_start %}{{ a.match.scheduled_start|date:when_format }}{% else %}<span class="text-muted">—</span>{% endif %}
         </td>
         <td>
           {{ a.match.home_label }}
-          vs
+          {% translate "vs" %}
           {{ a.match.away_label }}
           <span class="mono text-muted" style="margin-left:6px">{{ a.match.code }}</span>
         </td>

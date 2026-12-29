@@ -11,7 +11,10 @@ from typing import IO
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
 from django.db import IntegrityError
+from django.db.models.constraints import BaseConstraint
 from django.http import HttpResponse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django_countries import Countries
 
 from core.affiliation import (
@@ -31,8 +34,10 @@ EXTRA_CELLS_KEY = "__extra__"
 email_validator = EmailValidator()
 COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))  # volunteers still have a country
 
-NUL_ERROR = "File contains NUL bytes. Save it as UTF-8 text (CSV UTF-8 in Excel) and re-upload."
-JSON_NUL_ERROR = (
+NUL_ERROR = gettext_lazy(
+    "File contains NUL bytes. Save it as UTF-8 text (CSV UTF-8 in Excel) and re-upload."
+)
+JSON_NUL_ERROR = gettext_lazy(
     "A value in the file contains a NUL character (\\u0000). Remove it and upload the file again."
 )
 
@@ -87,9 +92,9 @@ def decode_upload(file_like: IO[bytes], *, nul_error: str = NUL_ERROR) -> str | 
         # utf-8-sig strips the BOM Excel puts in front of the first header.
         text = file_like.read().decode("utf-8-sig")
     except UnicodeDecodeError:
-        return file_error("File is not valid UTF-8.")
+        return file_error(_("File is not valid UTF-8."))
     if "\x00" in text:
-        return file_error(nul_error)
+        return file_error(str(nul_error))
     return text
 
 
@@ -132,13 +137,13 @@ def read_csv(
         reader.fieldnames = fieldnames
         data_rows = list(reader)
     except csv.Error as exc:
-        return file_error(f"File is not valid CSV: {exc}")
+        return file_error(_("File is not valid CSV: %(error)s") % {"error": exc})
 
     # DictReader keeps only the last of repeated columns, and a set would hide the repeat.
     file_errors = []
     dupes = sorted(name for name, count in Counter(fieldnames).items() if count > 1)
     if dupes:
-        file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
+        file_errors.append(_("Duplicate column(s): %(columns)s") % {"columns": ", ".join(dupes)})
     header = set(fieldnames)
     missing = sorted(expected_columns - header)
     extra = sorted(header - expected_columns - optional_columns)
@@ -146,14 +151,17 @@ def read_csv(
         ignored.extend(extra)
         extra = []
     if missing:
-        file_errors.append(f"Missing columns: {', '.join(missing)}")
+        file_errors.append(_("Missing columns: %(columns)s") % {"columns": ", ".join(missing)})
     if extra:
-        file_errors.append(f"Unexpected columns: {', '.join(extra)}")
+        file_errors.append(_("Unexpected columns: %(columns)s") % {"columns": ", ".join(extra)})
     if file_errors:
         return file_error(*file_errors)
 
     if len(data_rows) > MAX_ROWS:
-        return file_error(f"Too many rows ({len(data_rows)}). Max {MAX_ROWS} per import.")
+        return file_error(
+            _("Too many rows (%(count)s). Max %(max)s per import.")
+            % {"count": len(data_rows), "max": MAX_ROWS}
+        )
     return data_rows
 
 
@@ -164,7 +172,7 @@ def summarize(rows: list[ParsedRow]) -> dict:
 
 def check_length(value: str, field_name: str, max_len: int, errors: dict) -> None:
     if len(value) > max_len:
-        errors[field_name] = f"Too long (max {max_len} characters)."
+        errors[field_name] = _("Too long (max %(max)s characters).") % {"max": max_len}
 
 
 def validate_organizations_cell(text: str, errors: dict, data: dict) -> None:
@@ -182,10 +190,10 @@ def validate_regions_cell(text: str, errors: dict, data: dict) -> None:
         regions = parse_regions(text)
         validate_regions(regions)
     except ValueError as exc:
-        errors["regions"] = (
-            f"Not an RCJ region: {exc.args[0]!r}. Use region names or codes separated by "
+        errors["regions"] = _(
+            "Not an RCJ region: %(region)s. Use region names or codes separated by "
             '";", e.g. Germany; new-zealand.'
-        )
+        ) % {"region": repr(exc.args[0])}
     except ValidationError as exc:
         errors["regions"] = exc.messages[0]
     else:
@@ -198,19 +206,20 @@ def failure_reason(exc: Exception, duplicate_reason: str) -> str:
         return duplicate_reason
     if isinstance(exc, ValidationError):
         raw_messages = exc.messages
-        if any(
-            "Constraint" in m or "UNIQUE constraint" in m or "unique" in m for m in raw_messages
-        ):
+        # Django's own message about a constraint, in the reader's language.
+        violated = str(BaseConstraint.default_violation_error_message).partition("%(name)s")[0]
+        marks = ("Constraint", "unique", violated)  # not translated: what the database says
+        if any(mark in message for message in raw_messages for mark in marks):
             return duplicate_reason
-        return "; ".join(raw_messages[:3]) or "invalid row data"
-    return "An unexpected error occurred while saving."
+        return "; ".join(raw_messages[:3]) or _("invalid row data")
+    return _("An unexpected error occurred while saving.")
 
 
 def validate_upload_size(uploaded_file, max_bytes: int = MAX_UPLOAD_BYTES):
     """Reject uploads over ``max_bytes`` (1 MB by default)."""
     if uploaded_file is not None and uploaded_file.size > max_bytes:
         raise ValidationError(
-            "File too large (max 1 MB). Got %(size)s bytes.",
+            _("File too large (max 1 MB). Got %(size)s bytes."),
             params={"size": uploaded_file.size},
         )
     return uploaded_file

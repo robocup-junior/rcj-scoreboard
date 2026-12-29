@@ -1,20 +1,23 @@
 {% extends "tournament/_base_confirm.html" %}
+{% load i18n %}
 
 {# Archive / unarchive confirm; posts the target state (see TournamentArchiveView). #}
 
-{% block confirm_heading %}{% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %} {{ tournament.name }}?{% endblock %}
+{% block confirm_heading %}{% if tournament.is_archived %}{% blocktranslate trimmed with tournament=tournament.name %}Unarchive {{ tournament }}?{% endblocktranslate %}{% else %}{% blocktranslate trimmed with tournament=tournament.name %}Archive {{ tournament }}?{% endblocktranslate %}{% endif %}{% endblock %}
 
 {# "Delete kept data": an archive made while the site switch archive_deletes_data was off kept these (#692). #}
 {% block confirm_lead %}
   {% with kept_text=kept.listing %}
     {% if tournament.is_archived and deletes_data and kept_text %}
       <div class="alert alert-danger" id="archive-delete-kept">
-        <p>This tournament was archived while deleting personal data was switched off on this
-        server. It still holds {{ kept_text }}. Deleting them cannot be undone.</p>
-        {% if archive_enquiries %}{% include "tournament/_archive_enquiries.html" with label="Enquiries that Delete kept data deletes" %}{% endif %}
+        <p>{% blocktranslate trimmed %}
+        This tournament was archived while deleting personal data was switched off on this
+        server. It still holds {{ kept_text }}. Deleting them cannot be undone.
+        {% endblocktranslate %}</p>
+        {% if archive_enquiries %}{% include "tournament/_archive_enquiries.html" with label=_("Enquiries that Delete kept data deletes") %}{% endif %}
         <form method="post" action="{% url 'tournament:archive_delete_kept' slug=tournament.slug %}">
           {% csrf_token %}
-          <button type="submit" class="btn btn-danger">Delete kept data</button>
+          <button type="submit" class="btn btn-danger">{% translate "Delete kept data" %}</button>
         </form>
       </div>
     {% endif %}
@@ -23,61 +26,114 @@
 
 {% block confirm_warning %}
   {% if tournament.is_archived %}
-    Unarchiving re-enables every edit: results, schedule, teams and settings.
+    {% translate "Unarchiving re-enables every edit: results, schedule, teams and settings." %}
   {% else %}
+    {% blocktranslate trimmed %}
     Archiving makes the tournament read-only. Results, schedule, teams and
     settings can no longer be changed, and the referee app stops accepting
     results, until an organizer unarchives it. Notification emails that are
     still queued are dropped, and nothing more is sent.
+    {% endblocktranslate %}
     {% if not deletes_data %}
       {% with kept_text=kept.listing %}
-        <strong id="archive-deletes-nothing">Deleting personal data is switched off on this
-        server, so archiving deletes nothing.{% if kept_text %} It keeps {{ kept_text }}.{% endif %}</strong>
+        <strong id="archive-deletes-nothing">{% translate "Deleting personal data is switched off on this server, so archiving deletes nothing." %}{% if kept_text %} {% blocktranslate trimmed %}It keeps {{ kept_text }}.{% endblocktranslate %}{% endif %}</strong>
       {% endwith %}
     {% else %}
     {% if purge_count %}
-      <strong>Archiving deletes the Discord handles and phone numbers of
-      {{ purge_count }} contact{{ purge_count|pluralize }} who didn't opt in to keep them.
-      Unarchiving does not bring them back.</strong>
+      <strong>{% blocktranslate trimmed count count=purge_count %}
+      Archiving deletes the Discord handles and phone numbers of
+      {{ count }} contact who didn't opt in to keep them.
+      Unarchiving does not bring them back.
+      {% plural %}
+      Archiving deletes the Discord handles and phone numbers of
+      {{ count }} contacts who didn't opt in to keep them.
+      Unarchiving does not bring them back.
+      {% endblocktranslate %}</strong>
     {% endif %}
     {% if blank_count %}
-      <strong id="archive-blank-count">Archiving blanks the personal details of {{ blank_count }}
-      volunteer{{ blank_count|pluralize }} who didn't tick "Retain my data": contact address,
+      <strong id="archive-blank-count">{% blocktranslate trimmed count count=blank_count %}
+      Archiving blanks the personal details of {{ count }}
+      volunteer who didn't tick "Retain my data": contact address,
       gender, age, country, languages, application answers, availability and qualifications.
-      Names, roles and match records stay. Unarchiving does not bring them back.</strong>
+      Names, roles and match records stay. Unarchiving does not bring them back.
+      {% plural %}
+      Archiving blanks the personal details of {{ count }}
+      volunteers who didn't tick "Retain my data": contact address,
+      gender, age, country, languages, application answers, availability and qualifications.
+      Names, roles and match records stay. Unarchiving does not bring them back.
+      {% endblocktranslate %}</strong>
     {% endif %}
     {% if draft_count %}
-      <strong id="archive-draft-count">Archiving deletes {{ draft_count }} unsent volunteer
-      application draft{{ draft_count|pluralize }}, also one with "Retain my data" ticked: a
-      draft was never sent. Unarchiving does not bring them back.</strong>
+      <strong id="archive-draft-count">{% blocktranslate trimmed count count=draft_count %}
+      Archiving deletes {{ count }} unsent volunteer
+      application draft, also one with "Retain my data" ticked: a
+      draft was never sent. Unarchiving does not bring them back.
+      {% plural %}
+      Archiving deletes {{ count }} unsent volunteer
+      application drafts, also one with "Retain my data" ticked: a
+      draft was never sent. Unarchiving does not bring them back.
+      {% endblocktranslate %}</strong>
     {% endif %}
     {% if proof_count %}
-      <strong id="archive-proof-count">Archiving deletes the proof of travel of {{ proof_count }}
-      volunteer{{ proof_count|pluralize }}, also one with "Retain my data" ticked. Unarchiving
-      does not bring it back.</strong>
+      <strong id="archive-proof-count">{% blocktranslate trimmed count count=proof_count %}
+      Archiving deletes the proof of travel of {{ count }}
+      volunteer, also one with "Retain my data" ticked. Unarchiving
+      does not bring it back.
+      {% plural %}
+      Archiving deletes the proof of travel of {{ count }}
+      volunteers, also one with "Retain my data" ticked. Unarchiving
+      does not bring it back.
+      {% endblocktranslate %}</strong>
     {% endif %}
     {% if kept.follows %}
-      <strong id="archive-follow-count">Archiving deletes the e-mail addresses of
-      {{ kept.follows }} visitor{{ kept.follows|pluralize }}
-      who follow{{ kept.follows|pluralize:"s," }} teams. Unarchiving does not bring them
-      back.</strong>
+      <strong id="archive-follow-count">{% blocktranslate trimmed count count=kept.follows %}
+      Archiving deletes the e-mail addresses of
+      {{ count }} visitor
+      who follows teams. Unarchiving does not bring them
+      back.
+      {% plural %}
+      Archiving deletes the e-mail addresses of
+      {{ count }} visitors
+      who follow teams. Unarchiving does not bring them
+      back.
+      {% endblocktranslate %}</strong>
     {% endif %}
     {% if archive_enquiries %}
-      <strong id="archive-enquiry-count">Archiving deletes {{ kept.enquiries }}
-      enquir{{ kept.enquiries|pluralize:"y,ies" }} from volunteers who didn't tick "Retain my data".
-      {% if waiting_count %}{{ waiting_count }} of them still wait{{ waiting_count|pluralize:"s," }}
-      for an answer.{% endif %} Unarchiving does not bring them back.</strong>
-      {% include "tournament/_archive_enquiries.html" with label="Enquiries that archiving deletes" %}
+      <strong id="archive-enquiry-count">{% blocktranslate trimmed count count=kept.enquiries %}
+      Archiving deletes {{ count }}
+      enquiry from volunteers who didn't tick "Retain my data".
+      {% plural %}
+      Archiving deletes {{ count }}
+      enquiries from volunteers who didn't tick "Retain my data".
+      {% endblocktranslate %}
+      {% if waiting_count %}{% blocktranslate trimmed count count=waiting_count %}
+      {{ count }} of them still waits for an answer.
+      {% plural %}
+      {{ count }} of them still wait for an answer.
+      {% endblocktranslate %}{% endif %} {% translate "Unarchiving does not bring them back." %}</strong>
+      {% include "tournament/_archive_enquiries.html" with label=_("Enquiries that archiving deletes") %}
     {% endif %}
     {% if kept.mails %}
-      <strong id="archive-mail-count">Archiving deletes {{ kept.mails }}
-      e-mail{{ kept.mails|pluralize }} sent to volunteers who didn't tick "Retain my data".
-      Unarchiving does not bring them back.</strong>
+      <strong id="archive-mail-count">{% blocktranslate trimmed count count=kept.mails %}
+      Archiving deletes {{ count }}
+      e-mail sent to volunteers who didn't tick "Retain my data".
+      Unarchiving does not bring them back.
+      {% plural %}
+      Archiving deletes {{ count }}
+      e-mails sent to volunteers who didn't tick "Retain my data".
+      Unarchiving does not bring them back.
+      {% endblocktranslate %}</strong>
     {% endif %}
     {% if kept.planner %}
-      <strong id="archive-planner-count">Archiving deletes the schedule-mail records of
-      {{ kept.planner }} e-mail address{{ kept.planner|pluralize:"es" }}. Unarchiving does not
-      bring them back.</strong>
+      <strong id="archive-planner-count">{% blocktranslate trimmed count count=kept.planner %}
+      Archiving deletes the schedule-mail records of
+      {{ count }} e-mail address. Unarchiving does not
+      bring them back.
+      {% plural %}
+      Archiving deletes the schedule-mail records of
+      {{ count }} e-mail addresses. Unarchiving does not
+      bring them back.
+      {% endblocktranslate %}</strong>
     {% endif %}
     {% endif %}
   {% endif %}
@@ -89,7 +145,7 @@
 
 {% block confirm_submit %}
   <button type="submit" class="btn btn-primary">
-    {% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %}
+    {% if tournament.is_archived %}{% translate "Unarchive" %}{% else %}{% translate "Archive" context "button" %}{% endif %}
   </button>
 {% endblock %}
 

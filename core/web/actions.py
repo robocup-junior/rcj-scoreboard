@@ -4,9 +4,10 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import NamedTuple
 
 from django.contrib import messages
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
 from django.utils.html import format_html
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
@@ -73,7 +74,7 @@ class ActionPlan:
     @property
     def blocked_reason(self) -> str:
         """Why the submit button is disabled; only read while ``can_run`` is false."""
-        return "Resolve the failing preconditions above to enable this action."
+        return _("Resolve the failing preconditions above to enable this action.")
 
     @property
     def summary(self) -> list[tuple[str, object]]:
@@ -102,22 +103,30 @@ def edit_stage_fix(stage, back_to_name: str) -> dict:
     return fix_link(
         stage,
         "tournament:stage_edit",
-        "Edit stage settings",
+        _("Edit stage settings"),
         back_to=stage_url(stage, back_to_name),
     )
 
 
 def manage_teams_fix(stage) -> dict:
     """Fix link to the stage's Fixtures page (no round-trip: it has its own actions)."""
-    return fix_link(stage, "tournament:entry_list", "Open fixtures")
+    return fix_link(stage, "tournament:entry_list", _("Open fixtures"))
+
+
+_STAGE_TYPES = {
+    "round_robin": gettext_lazy("Round Robin"),
+    "swiss": gettext_lazy("Swiss"),
+    "single_elim": gettext_lazy("Single Elim"),
+}
 
 
 def stage_type_label(stage) -> str:
-    return stage.stage_type.replace("_", " ").title()
+    label = _STAGE_TYPES.get(stage.stage_type)
+    return str(label) if label else stage.stage_type.replace("_", " ").title()
 
 
 def match_count(n: int) -> str:
-    return f"{n} match{pluralize(n, 'es')}"
+    return ngettext("%(count)s match", "%(count)s matches", n) % {"count": n}
 
 
 class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin, TemplateView):
@@ -167,7 +176,9 @@ class StageActionView(CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixi
     def flash_autoplace_link(self, text: str, link_text: str, *, fixtures_url: str = "") -> None:
         """Success flash ending in a "Schedule these matches" link, optionally after a "View fixtures" one."""
         view = (
-            format_html('<a href="{}">View fixtures</a> · ', fixtures_url) if fixtures_url else ""
+            format_html('<a href="{}">{}</a> · ', fixtures_url, _("View fixtures"))
+            if fixtures_url
+            else ""
         )
         messages.success(
             self.request,

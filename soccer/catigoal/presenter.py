@@ -3,6 +3,9 @@
 import datetime
 import zoneinfo
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, ngettext_lazy, pgettext_lazy
+
 from soccer.catigoal.plan import SUMMARY_ROWS
 
 # Feed rows that cannot be imported whatever the host decides. Every other
@@ -10,16 +13,42 @@ from soccer.catigoal.plan import SUMMARY_ROWS
 _CANNOT_KINDS = {"placeholder_dropped", "unknown_stage", "score_not_imported", "event_no_time"}
 
 _KIND_LABELS = {
-    "timezone_missing": "Timezone required (CatiGoal published none)",
-    "timezone_mismatch": "Selected timezone differs from CatiGoal",
-    "country_unresolved": "Country could not be resolved from CatiGoal",
-    "already_scored": "Already scored on CatiGoal (imported as fixtures to play here)",
-    "placeholder_dropped": "Dropped — fixtures with no teams assigned yet",
-    "unknown_stage": "Skipped — stage type could not be recognized",
-    "score_not_imported": "Score not imported (tied knockout)",
-    "event_no_time": "Skipped — an interview entry with no start time",
-    "event_team_unmatched": "Interview imported without its team (no single team of that name)",
-    "field_not_usable": "Field not open to the match's league (imported without a field)",
+    "timezone_missing": gettext_lazy("Timezone required (CatiGoal published none)"),
+    "timezone_mismatch": gettext_lazy("Selected timezone differs from CatiGoal"),
+    "country_unresolved": gettext_lazy("Country could not be resolved from CatiGoal"),
+    "already_scored": gettext_lazy(
+        "Already scored on CatiGoal (imported as fixtures to play here)"
+    ),
+    "placeholder_dropped": gettext_lazy("Dropped — fixtures with no teams assigned yet"),
+    "unknown_stage": gettext_lazy("Skipped — stage type could not be recognized"),
+    "score_not_imported": gettext_lazy("Score not imported (tied knockout)"),
+    "event_no_time": gettext_lazy("Skipped — an interview entry with no start time"),
+    "event_team_unmatched": gettext_lazy(
+        "Interview imported without its team (no single team of that name)"
+    ),
+    "field_not_usable": gettext_lazy(
+        "Field not open to the match's league (imported without a field)"
+    ),
+}
+
+_ROW_LABELS = {
+    "leagues": gettext_lazy("Leagues"),
+    "stages": gettext_lazy("Stages"),
+    "teams": gettext_lazy("Teams"),
+    "fields": gettext_lazy("Fields"),
+    "matches": gettext_lazy("Matches"),
+    "events": gettext_lazy("Events"),
+    "referees": pgettext_lazy("table column", "Referees"),
+}
+
+# What an import overwrites, by the kind of row: "3 teams (A, B, C)".
+_OVERWRITTEN = {
+    "leagues": ngettext_lazy("%(n)s league (%(names)s)", "%(n)s leagues (%(names)s)", "n"),
+    "stages": ngettext_lazy("%(n)s stage (%(names)s)", "%(n)s stages (%(names)s)", "n"),
+    "teams": ngettext_lazy("%(n)s team (%(names)s)", "%(n)s teams (%(names)s)", "n"),
+    "fields": ngettext_lazy("%(n)s field (%(names)s)", "%(n)s fields (%(names)s)", "n"),
+    "matches": ngettext_lazy("%(n)s match (%(names)s)", "%(n)s matches (%(names)s)", "n"),
+    "referees": ngettext_lazy("%(n)s referee (%(names)s)", "%(n)s referees (%(names)s)", "n"),
 }
 
 
@@ -54,15 +83,15 @@ def _utc_offset_label(tz_name, ref_date):
 _MAX_NAMED = 6
 
 
-def _named(label, names):
+def _named(kind, names):
     """'3 teams (A, B, C and 1 more)'; empty when there are none."""
     if not names:
         return ""
     shown = ", ".join(names[:_MAX_NAMED])
     more = len(names) - _MAX_NAMED
-    tail = f" and {more} more" if more > 0 else ""
-    noun = label if len(names) != 1 else label.rstrip("s")
-    return f"{len(names)} {noun} ({shown}{tail})"
+    if more > 0:
+        shown = _("%(names)s and %(n)s more") % {"names": shown, "n": more}
+    return _OVERWRITTEN[kind] % {"n": len(names), "names": shown}
 
 
 def replace_confirm_text(plan):
@@ -91,12 +120,19 @@ def replace_confirm_text(plan):
         if x.action == "create"
     )
     replaces = (
-        "; ".join(parts) + ". Their current values here are overwritten"
+        _("%(rows)s. Their current values here are overwritten") % {"rows": "; ".join(parts)}
         if parts
-        else "nothing that already exists here"
+        else _("nothing that already exists here")
     )
-    by = "what CatiGoal publishes now" + (
-        f", and {created} new row{'s' if created != 1 else ''} added" if created else ""
+    by = (
+        ngettext(
+            "what CatiGoal publishes now, and %(n)s new row added",
+            "what CatiGoal publishes now, and %(n)s new rows added",
+            created,
+        )
+        % {"n": created}
+        if created
+        else _("what CatiGoal publishes now")
     )
     return {"replaces": replaces, "by": by}
 
@@ -112,7 +148,7 @@ def plan_to_context(plan):
     timezone = t.timezone if t else ""
     return {
         "summary": summary,
-        "summary_rows": [(name.title(), summary[name]) for name in SUMMARY_ROWS],
+        "summary_rows": [(_ROW_LABELS[name], summary[name]) for name in SUMMARY_ROWS],
         "tournament_name": t.name if t else "",
         "tournament_action": t.action.value if t else "",
         "timezone": timezone,
@@ -123,7 +159,7 @@ def plan_to_context(plan):
         "replace_confirm": replace_confirm_text(plan),
         "scored_count": sum(1 for m in plan.matches if m.status == "completed" and not m.is_bye),
         "warning_sections": [
-            ("warning", "Needs your attention before importing", needs_resolution),
-            ("secondary", "Cannot be imported (left out)", cannot_import),
+            ("warning", _("Needs your attention before importing"), needs_resolution),
+            ("secondary", _("Cannot be imported (left out)"), cannot_import),
         ],
     }

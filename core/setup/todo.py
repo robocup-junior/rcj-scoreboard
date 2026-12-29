@@ -21,6 +21,9 @@ from zoneinfo import ZoneInfo
 
 from django.db.models import Count
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext, pgettext_lazy
 
 from core.models import League, Stage, Team, TodoDismissal, Tournament
 from core.roles import Cap
@@ -45,12 +48,12 @@ class Urgency(IntEnum):
 
 
 URGENCY_LABELS = {
-    Urgency.OVERDUE: "Overdue",
-    Urgency.NOW: "Now",
-    Urgency.TODAY: "Today",
-    Urgency.DURING_EVENT: "During the tournament",
-    Urgency.BEFORE_EVENT: "Before the tournament",
-    Urgency.NO_DATE: "No date",
+    Urgency.OVERDUE: pgettext_lazy("when to-dos are due", "Overdue"),
+    Urgency.NOW: pgettext_lazy("when to-dos are due", "Now"),
+    Urgency.TODAY: pgettext_lazy("when to-dos are due", "Today"),
+    Urgency.DURING_EVENT: pgettext_lazy("when to-dos are due", "During the tournament"),
+    Urgency.BEFORE_EVENT: pgettext_lazy("when to-dos are due", "Before the tournament"),
+    Urgency.NO_DATE: pgettext_lazy("when to-dos are due", "No date"),
 }
 
 
@@ -131,8 +134,8 @@ class TodoItem:
         ]
         for sport in self.sports:
             label = League.Type(sport).label
-            tags.append((label, f"Every {label} league"))
-        return tags or [("Whole tournament", "")]
+            tags.append((label, _("Every %(sport)s league") % {"sport": label}))
+        return tags or [(_("Whole tournament"), "")]
 
     @property
     def state(self) -> str:
@@ -142,11 +145,15 @@ class TodoItem:
 
     @property
     def state_label(self) -> str:
-        return {State.OPEN: "To do", State.DONE: "Done", State.DISMISSED: "Dismissed"}[self.state]
+        return {
+            State.OPEN: pgettext("to-do", "To do"),
+            State.DONE: pgettext("to-do", "Done"),
+            State.DISMISSED: pgettext("to-do", "Dismissed"),
+        }[self.state]
 
     @property
     def need_label(self) -> str:
-        return "Needed" if self.required else "Optional"
+        return pgettext("to-do", "Needed") if self.required else pgettext("to-do", "Optional")
 
     def urgency(self, now: datetime) -> Urgency:
         if self.due is None:
@@ -488,15 +495,20 @@ class TodoPanel:
 
     @property
     def held_count(self) -> int:
-        return sum(len(rows) for _, rows in self.held_back)
+        return sum(len(rows) for _waits, rows in self.held_back)
 
     @property
     def held_line(self) -> str:
         """ "3 to-dos held back until Swiss is over": one quiet line over the held-back items."""
         n = self.held_count
-        what = [waits or "an earlier step is done" for waits, _ in self.held_back]
-        until = f" until {'; '.join(what)}"
-        return f"{n} to-do{'s' if n != 1 else ''} held back{until}"
+        earlier = pgettext("held back until", "an earlier step is done")
+        what = "; ".join(waits or earlier for waits, _rows in self.held_back)
+        text = ngettext(
+            "%(count)s to-do held back until %(what)s",
+            "%(count)s to-dos held back until %(what)s",
+            n,
+        )
+        return text % {"count": n, "what": what}
 
     @property
     def all_done(self) -> bool:
@@ -511,17 +523,21 @@ def _due_text(item: TodoItem, now: datetime) -> str:
     if item.due is None:
         return ""
     local, today = item.due.astimezone(item.tz), now.astimezone(item.tz).date()
+    day = date_format(local, pgettext("date format", "D j M"))
     if local.date() < today:
-        return f"overdue since {local:%a} {local.day} {local:%b}"
+        return _("overdue since %(day)s") % {"day": day}
     if local.date() == today:
         if local.time() == time.min:
-            return "overdue since today" if local < now.astimezone(item.tz) else "due today"
+            overdue = local < now.astimezone(item.tz)
+            return _("overdue since today") if overdue else _("due today")
+        clock = {"time": f"{local:%H:%M %Z}"}
         if local < now.astimezone(item.tz):
-            return f"overdue since today {local:%H:%M %Z}"
-        return f"due today {local:%H:%M %Z}"
+            return _("overdue since today %(time)s") % clock
+        return _("due today %(time)s") % clock
     if local.time() == time.min:
-        return f"due {local:%a} {local.day} {local:%b}"
-    return f"due {local:%a} {local.day} {local:%b %H:%M %Z}"
+        return _("due %(when)s") % {"when": day}
+    when = date_format(local, pgettext("date format", "D j M H:i T"))
+    return _("due %(when)s") % {"when": when}
 
 
 def _group_order(items: list[TodoItem]) -> list[TodoItem]:

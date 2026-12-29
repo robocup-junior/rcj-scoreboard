@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 
+from django.utils.translation import pgettext
+
 from documents.scoring import (
     counting_documents,
     is_scored,
@@ -44,6 +46,11 @@ class Part:
     item: object = None
 
     @property
+    def shown(self) -> str:
+        """The label in the reader's language: only the gameplay part is named by us."""
+        return pgettext("scoring part", "Gameplay") if self.kind == GAMEPLAY else self.label
+
+    @property
     def judged(self) -> bool:
         """Whether the part is filled in by judges (a document or an interview)."""
         return self.kind in (DOCUMENT, INTERVIEW)
@@ -59,6 +66,10 @@ def counting_interviews(league) -> list[Interview]:
         .order_by("pk")
         if sum((question_top(q) for q in rubric_questions(interview)), Decimal(0)) > 0
     ]
+
+
+def _unnamed(document) -> str:
+    return f"Document {document.pk}"  # not translated: a node stores it
 
 
 def parts_of(league) -> list[Part]:
@@ -78,9 +89,9 @@ def parts_of(league) -> list[Part]:
             for stage in stages_of(league)
         ]
     else:
-        parts = [Part(GAMEPLAY_KEY, "Gameplay", GAMEPLAY)]
+        parts = [Part(GAMEPLAY_KEY, "Gameplay", GAMEPLAY)]  # not translated: a node stores it
     parts += [
-        Part(f"document:{d.pk}", d.name or f"Document {d.pk}", DOCUMENT, item=d)
+        Part(f"document:{d.pk}", d.name or _unnamed(d), DOCUMENT, item=d)
         for d in counting_documents(league)
     ]
     parts += [

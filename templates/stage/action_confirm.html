@@ -1,4 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 {# Confirm page for core.web.actions.StageActionView; pages add content via the two extra blocks. #}
 
 {% block topbar_crumbs_extra %}
@@ -20,7 +21,7 @@
   {% include "stage/_fill_confirm.html" %}
 
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Summary</div></div>
+    <div class="panel-head"><div class="panel-title">{% translate "Summary" %}</div></div>
     <dl class="summary-dl" style="padding:12px 18px">
       {% for label, value in plan.summary %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     </dl>
@@ -30,7 +31,7 @@
 
   {% if plan.preconditions %}
     <div class="panel">
-      <div class="panel-head"><div class="panel-title">Preconditions</div></div>
+      <div class="panel-head"><div class="panel-title">{% translate "Preconditions" %}</div></div>
       <table class="table table-sm table-borderless">
         <tbody>
           {% for p in plan.preconditions %}
@@ -45,7 +46,7 @@
                 {% if p.detail %}<div class="muted">{{ p.detail }}</div>{% endif %}
                 {% if p.fix_url and p.fix_label %}
                   {% if p.fix_cap and p.fix_cap not in caps %}
-                    <div class="muted">Ask an organizer to {{ p.fix_label|lower }}.</div>
+                    <div class="muted">{% include "stage/_ask_organizer.html" with action=p.fix_label only %}</div>
                   {% else %}
                     <div><a href="{{ p.fix_url }}">{{ p.fix_label }} →</a></div>
                   {% endif %}

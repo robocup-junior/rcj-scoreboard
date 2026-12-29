@@ -19,11 +19,11 @@ from django.utils.translation import gettext, gettext_lazy, pgettext
 from core.models import tournament_tz
 
 #: Anywhere on Earth: UTC-12.
-AOE = timezone(timedelta(hours=-12), "AoE")
-AOE_LABEL = "AoE"
+AOE = timezone(timedelta(hours=-12), "AoE")  # not translated
+AOE_LABEL = "AoE"  # not translated
 AOE_VALUE = "aoe"
 #: The AoE entry of every zone list: ``(value, label)``.
-AOE_CHOICE = (AOE_VALUE, "Anywhere on Earth (UTC-12)")
+AOE_CHOICE = (AOE_VALUE, gettext_lazy("Anywhere on Earth (UTC-12)"))
 #: The tooltip of an AoE deadline; the page script adds the viewer's own reading to it.
 AOE_HELP = gettext_lazy(
     "AoE is Anywhere on Earth (UTC-12): the deadline passes once every place on Earth has "
@@ -57,7 +57,7 @@ def zone_label(zone, tournament) -> str:
 
 def tournament_zone_choice(tournament) -> tuple[str, str]:
     own = tournament_tz(tournament).key
-    return (own, f"Tournament zone ({own})")
+    return (own, gettext("Tournament zone (%(zone)s)") % {"zone": own})
 
 
 def zone_choices(tournament) -> list[tuple[str, str]]:
@@ -77,9 +77,8 @@ def zone_regions(skip="") -> list[tuple[str, list[tuple[str, str]]]]:
     regions: dict[str, list[tuple[str, str]]] = {}
     for name in _all_zones():
         if name != skip:
-            regions.setdefault(name.split("/")[0] if "/" in name else "Other", []).append(
-                (name, name)
-            )
+            region = name.split("/")[0] if "/" in name else gettext("Other")
+            regions.setdefault(region, []).append((name, name))
     return list(regions.items())
 
 
@@ -157,14 +156,14 @@ def deadline_shortcuts(tournament) -> list[dict]:
     return [
         {
             "key": "first_day",
-            "label": "First day of the tournament",
+            "label": gettext("First day of the tournament"),
             "value": f"{first_day:%Y-%m-%d}T23:59",
             "zone": "aoe",
             "past": past(first_day),
         },
         {
             "key": "three_weeks_before",
-            "label": "Three weeks before",
+            "label": gettext("Three weeks before"),
             "value": f"{three_weeks_before:%Y-%m-%d}T23:59",
             "zone": "aoe",
             "past": past(three_weeks_before),

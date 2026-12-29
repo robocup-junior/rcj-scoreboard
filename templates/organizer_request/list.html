@@ -1,20 +1,22 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Tournament Requests · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Tournament Requests" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a><span class="sep">/</span><span class="cur">Tournament requests</span>
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% translate "Tournament requests" %}</span>
 {% endblock %}
 
 {% block content %}
+{% translate "j M Y" context "date format" as day_format %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">organize</div>
-    <h1>Tournament requests</h1>
+    <div class="eyebrow">{% translate "organize" %}</div>
+    <h1>{% translate "Tournament requests" %}</h1>
   </div>
   {% if can_request %}
     <div class="main-head-actions">
-      <a class="btn btn-primary" href="{% url 'core:organizer_request_create' %}">+ New request</a>
+      <a class="btn btn-primary" href="{% url 'core:organizer_request_create' %}">+ {% translate "New request" %}</a>
     </div>
   {% endif %}
 </div>
@@ -22,16 +24,16 @@
 {% if to_review %}
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Awaiting your review <span class="muted">· {{ to_review|length }}</span></div>
+      <div class="panel-title">{% translate "Awaiting your review" %} <span class="muted">· {{ to_review|length }}</span></div>
     </div>
-    <table class="table table-sm table-borderless linked-rows" aria-label="Requests awaiting your review">
-      <thead><tr><th>Tournament</th><th>Region</th><th>Dates</th><th>Requested by</th></tr></thead>
+    <table class="table table-sm table-borderless linked-rows" aria-label="{% translate "Requests awaiting your review" %}">
+      <thead><tr><th>{% translate "Tournament" %}</th><th>{% translate "Region" %}</th><th>{% translate "Dates" %}</th><th>{% translate "Requested by" %}</th></tr></thead>
       <tbody>
         {% for r in to_review %}
           <tr data-href="{% url 'core:organizer_request_review' pk=r.pk %}">
             <td><a class="row-link" href="{% url 'core:organizer_request_review' pk=r.pk %}">{{ r.name }}</a></td>
             <td>{{ r.get_region_display }}</td>
-            <td class="mono">{{ r.start_date|date:"j M Y" }} → {{ r.end_date|date:"j M Y" }}</td>
+            <td class="mono">{{ r.start_date|date:day_format }} → {{ r.end_date|date:day_format }}</td>
             <td>{{ r.requester.email }}</td>
           </tr>
         {% endfor %}
@@ -42,11 +44,11 @@
 
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Your requests <span class="muted">· {{ mine|length }}</span></div>
+    <div class="panel-title">{% translate "Your requests" %} <span class="muted">· {{ mine|length }}</span></div>
   </div>
   {% if mine %}
-    <table class="table table-sm table-borderless" aria-label="Your requests">
-      <thead><tr><th>Tournament</th><th>Region</th><th>Dates</th><th>Status</th></tr></thead>
+    <table class="table table-sm table-borderless" aria-label="{% translate "Your requests" %}">
+      <thead><tr><th>{% translate "Tournament" %}</th><th>{% translate "Region" %}</th><th>{% translate "Dates" %}</th><th>{% translate "Status" %}</th></tr></thead>
       <tbody>
         {% for r in mine %}
           <tr>
@@ -58,11 +60,11 @@
               {% endif %}
             </td>
             <td>{{ r.get_region_display }}</td>
-            <td class="mono">{{ r.start_date|date:"j M Y" }} → {{ r.end_date|date:"j M Y" }}</td>
+            <td class="mono">{{ r.start_date|date:day_format }} → {{ r.end_date|date:day_format }}</td>
             <td>
-              {% if r.status == "approved" %}<span class="pill ok">approved</span>
-              {% elif r.status == "declined" %}<span class="pill danger">declined</span>
-              {% else %}<span class="pill warn">pending</span>{% endif %}
+              {% if r.status == "approved" %}<span class="pill ok">{% translate "approved" %}</span>
+              {% elif r.status == "declined" %}<span class="pill danger">{% translate "declined" %}</span>
+              {% else %}<span class="pill warn">{% translate "pending" %}</span>{% endif %}
             </td>
           </tr>
         {% endfor %}
@@ -70,8 +72,8 @@
     </table>
   {% else %}
     <div class="panel-empty">
-      You have not requested a tournament yet.
-      {% if can_request %}<a href="{% url 'core:organizer_request_create' %}">Request one</a>.{% endif %}
+      {% translate "You have not requested a tournament yet." %}
+      {% if can_request %}<a href="{% url 'core:organizer_request_create' %}">{% translate "Request one" %}</a>.{% endif %}
     </div>
   {% endif %}
 </div>

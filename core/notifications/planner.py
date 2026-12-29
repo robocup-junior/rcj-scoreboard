@@ -36,7 +36,8 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.dateparse import parse_datetime
-from django.utils.translation import gettext
+from django.utils.text import format_lazy
+from django.utils.translation import gettext, gettext_lazy
 
 from core.archive import TournamentArchived, lock_tournament
 from core.i18n import content
@@ -125,7 +126,8 @@ class RecipientPlan:
     delete: list[NotifiedItemState] = field(default_factory=list)
     # Dry runs retain changes before reminder and notice simulation consumes them.
     pending_changes: list[NotifiedItemState] = field(default_factory=list)
-    #: What the lookup shows: item key -> short status text.
+    #: What the lookup shows: item key -> short status text. These and ``held`` are lazy: the
+    #: plan is made in the recipient's language, but an organizer reads them.
     notes: dict[str, str] = field(default_factory=dict)
     held: str = ""  # why pending changes were not sent yet, for the lookup
     #: When held change notices are released (end of the batching window); ``None`` when not
@@ -371,10 +373,14 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
     for key, item in live.items():
         st = states[key]
         if item.start is None or item.cancelled:
-            plan.notes[key] = "no reminder: " + ("cancelled" if item.cancelled else "no time yet")
+            plan.notes[key] = (
+                gettext_lazy("no reminder: cancelled")
+                if item.cancelled
+                else gettext_lazy("no reminder: no time yet")
+            )
             continue
         if not want_reminders:
-            plan.notes[key] = "no reminder: reminders are off"
+            plan.notes[key] = gettext_lazy("no reminder: reminders are off")
             continue
         points = reminder_points(item, ctx.rules)
         stamp = item.start.isoformat()
@@ -402,9 +408,14 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
             ]
         if not due:
             if later:
-                plan.notes[key] = f"reminder due at {staff_when(min(later), tz)}"
+                plan.notes[key] = format_lazy(
+                    gettext_lazy("reminder due at {when}"), when=staff_when(min(later), tz)
+                )
             else:
-                plan.notes[key] = f"reminder already sent for {staff_when(item.start, tz)}"
+                plan.notes[key] = format_lazy(
+                    gettext_lazy("reminder already sent for {when}"),
+                    when=staff_when(item.start, tz),
+                )
             continue
         # Reminders that fell due together (a late plan, a skipped pass) go out as one: the
         # closest to the start, so nobody gets "1 day before" an hour before.
@@ -440,7 +451,9 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
         sent |= {k for k, _ in due}
         st.reminded_points = {"start": stamp, "sent": sorted(sent)}
         st.reminded_for = item.start
-        plan.notes[key] = f"reminder queued for {staff_when(item.start, tz)}"
+        plan.notes[key] = format_lazy(
+            gettext_lazy("reminder queued for {when}"), when=staff_when(item.start, tz)
+        )
 
     # 4. change notices
     pending = [st for st in states.values() if st.pending_since]
@@ -451,7 +464,7 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
                 del states[st.item_key]
             else:
                 st.notified_fp, st.pending_since = st.current_fp, None
-        plan.held = "change notices are off for this person or tournament"
+        plan.held = gettext_lazy("change notices are off for this person or tournament")
     elif pending:
         oldest = min(st.pending_since for st in pending)
 
@@ -467,13 +480,16 @@ def _plan(ctx, aud, states, is_new, now, teams_by_id) -> RecipientPlan:
 
         is_urgent = any(urgent(st) for st in pending)
         if not is_urgent and now < oldest + batch:
-            plan.held = f"collecting changes until {staff_when(oldest + batch, tz)}"
+            plan.held = format_lazy(
+                gettext_lazy("collecting changes until {when}"),
+                when=staff_when(oldest + batch, tz),
+            )
             plan.held_until = oldest + batch
         elif (
             ctx.changes_last_hour.get(aud.email, 0)
             >= settings.NOTIFY_CHANGES_PER_RECIPIENT_PER_HOUR
         ):
-            plan.held = "change notices per hour reached: held for the next window"
+            plan.held = gettext_lazy("change notices per hour reached: held for the next window")
         else:
             ordered_pending = sorted(pending, key=lambda s: s.item_key)
             lines, scopes, changes = [], [], []

@@ -1,40 +1,41 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz role_marks %}
-{% block title %}Referee Plan Preview · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
+{% load i18n tz role_marks %}
+{% block title %}{% translate "Referee Plan Preview" %} · {{ tournament.name }} · RCJ Scoreboard{% endblock %}
 {% block tournament_content %}
-<p><a href="{% url 'soccer:referee_plan' slug=tournament.slug %}">&larr; Referee plan</a></p>
-<h2 class="h4 mb-3">Plan preview · {{ draft.get_mode_display }}</h2>
+<p><a href="{% url 'soccer:referee_plan' slug=tournament.slug %}">&larr; {% translate "Referee plan" %}</a></p>
+<h2 class="h4 mb-3">{% translate "Plan preview" %} · {{ draft.get_mode_display }}</h2>
 
 {% if not found %}
-  <div class="alert alert-danger" role="alert">No plan was found in time (solver: {{ draft.solver_status }}). Try a smaller scope.</div>
+  <div class="alert alert-danger" role="alert">{% blocktranslate trimmed with status=draft.solver_status %}No plan was found in time (solver: {{ status }}). Try a smaller scope.{% endblocktranslate %}</div>
 {% else %}
-  <p class="text-muted">{% if optimal %}Best plan found.{% else %}Best plan found within the time limit.{% endif %} Nothing is written until you apply.</p>
-  {% for warning in draft.result.warnings %}<div class="alert alert-warning py-2">{{ warning }}</div>{% endfor %}
+  <p class="text-muted">{% if optimal %}{% translate "Best plan found." %}{% else %}{% translate "Best plan found within the time limit." %}{% endif %} {% translate "Nothing is written until you apply." %}</p>
+  {% for warning in warnings %}<div class="alert alert-warning py-2">{{ warning }}</div>{% endfor %}
   {% if draft.result.understaffed %}
     <div class="alert alert-warning" role="alert">
-      <strong>Understaffed ({{ draft.result.understaffed|length }}):</strong>
-      {% for row in draft.result.understaffed %}{{ row.code }} {{ row.have }} of {{ row.need }}{% if not forloop.last %}; {% endif %}{% endfor %}.
-      They are still planned, with the referees who can take them.
+      <strong>{% blocktranslate trimmed with n=draft.result.understaffed|length %}Understaffed ({{ n }}):{% endblocktranslate %}</strong>
+      {% for row in draft.result.understaffed %}{% blocktranslate trimmed with match=row.code have=row.have need=row.need %}{{ match }} {{ have }} of {{ need }}{% endblocktranslate %}{% if not forloop.last %}; {% endif %}{% endfor %}.
+      {% translate "They are still planned, with the referees who can take them." %}
     </div>
   {% endif %}
 
   <form method="post" action="{% url 'soccer:referee_plan_apply' slug=tournament.slug draft_pk=draft.pk %}">
     {% csrf_token %}
     {% if changes %}
+      {% translate "D j M H:i T" context "date format" as when_format %}
       <div class="table-responsive">
-      <table class="table table-sm align-middle" aria-label="Proposed changes">
-        <thead><tr><th scope="col">Apply</th><th scope="col">Match</th><th scope="col">Importance</th><th scope="col">Now</th><th scope="col">Proposed</th></tr></thead>
+      <table class="table table-sm align-middle" aria-label="{% translate "Proposed changes" %}">
+        <thead><tr><th scope="col">{% translate "Apply" context "button" %}</th><th scope="col">{% translate "Match" %}</th><th scope="col">{% translate "Importance" %}</th><th scope="col">{% translate "Now" %}</th><th scope="col">{% translate "Proposed" %}</th></tr></thead>
         <tbody>
           {% for pk, row in changes %}
             <tr>
-              <td><input class="form-check-input" type="checkbox" name="match" value="{{ pk }}" id="m{{ pk }}" checked aria-label="Apply {{ row.code }}"></td>
-              <td class="font-monospace">{{ row.code }}<div class="small text-muted">{% timezone tournament.timezone %}{{ row.starts|date:"D j M H:i T" }}{% endtimezone %}</div></td>
+              <td><input class="form-check-input" type="checkbox" name="match" value="{{ pk }}" id="m{{ pk }}" checked aria-label="{% blocktranslate trimmed with match=row.code %}Apply {{ match }}{% endblocktranslate %}"></td>
+              <td class="font-monospace">{{ row.code }}<div class="small text-muted">{% timezone tournament.timezone %}{{ row.starts|date:when_format }}{% endtimezone %}</div></td>
               <td>{{ row.importance }} <span class="small text-muted">{{ row.why }}</span></td>
-              <td>{% for r in row.current %}<div>{{ r.name }}{% role_mark_of_referee r.referee %} <span class="small text-muted">{{ r.role }}</span>{% if r.pinned %} <span class="badge text-bg-secondary">Pinned</span>{% endif %}</div>{% empty %}<span class="text-muted">None</span>{% endfor %}</td>
+              <td>{% for r in row.current %}<div>{{ r.name }}{% role_mark_of_referee r.referee %} <span class="small text-muted">{{ r.role }}</span>{% if r.pinned %} <span class="badge text-bg-secondary">{% translate "Pinned" context "referee assignment" %}</span>{% endif %}</div>{% empty %}<span class="text-muted">{% translate "None" context "referees" %}</span>{% endfor %}</td>
               <td>
                 {% for r in row.proposed %}<div>{{ r.name }}{% role_mark_of_referee r.referee %} <span class="small text-muted">{{ r.role }}</span></div>{% endfor %}
-                {% if row.remove %}<div class="small text-danger">{{ row.remove|length }} assigned referee{{ row.remove|length|pluralize }} that {{ row.remove|length|pluralize:"is,are" }} not pinned will be moved away</div>{% endif %}
-                {% if row.short %}<div class="small text-warning">Understaffed: {{ row.short.0 }} of {{ row.short.1 }}</div>{% endif %}
+                {% if row.remove %}<div class="small text-danger">{% blocktranslate trimmed count n=row.remove|length %}{{ n }} assigned referee that is not pinned will be moved away{% plural %}{{ n }} assigned referees that are not pinned will be moved away{% endblocktranslate %}</div>{% endif %}
+                {% if row.short %}<div class="small text-warning">{% blocktranslate trimmed with have=row.short.0 need=row.short.1 %}Understaffed: {{ have }} of {{ need }}{% endblocktranslate %}</div>{% endif %}
               </td>
             </tr>
           {% endfor %}
@@ -42,29 +43,29 @@
       </table>
       </div>
       {% if moves %}
-        {% include "soccer/_warning_confirm.html" with part="banner" errors=moves_lines needs_confirm=True level="amber" verb_phrase="apply it" change_phrase="Untick the matches you do not want to change" %}
+        {% include "soccer/_warning_confirm.html" with part="banner" errors=moves_lines needs_confirm=True level="amber" advice=_("Untick the matches you do not want to change, or apply it anyway (the confirmation is logged).") %}
       {% endif %}
       {% if not moves %}
-        <button type="submit" class="btn btn-primary">Apply selected</button>
-        <button type="submit" name="all" value="1" class="btn btn-outline-primary">Apply all</button>
+        <button type="submit" class="btn btn-primary">{% translate "Apply selected" %}</button>
+        <button type="submit" name="all" value="1" class="btn btn-outline-primary">{% translate "Apply all" %}</button>
       {% else %}
-        {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_moves" value="on" verb="Apply selected" %}
-        {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_all" value="1" verb="Apply all" %}
+        {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_moves" value="on" label=_("Apply selected anyway") %}
+        {% include "soccer/_warning_confirm.html" with part="buttons" level="amber" name="confirm_all" value="1" label=_("Apply all anyway") %}
       {% endif %}
     {% else %}
-      <p>The plan changes nothing: every match already has what the plan would give it.</p>
+      <p>{% translate "The plan changes nothing: every match already has what the plan would give it." %}</p>
     {% endif %}
   </form>
 
-  <h3 class="h5 mt-4">Per referee</h3>
-  <table class="table table-sm" aria-label="Matches per referee">
-    <thead><tr><th scope="col">Referee</th><th scope="col">Experience</th><th scope="col">Matches in this plan</th></tr></thead>
+  <h3 class="h5 mt-4">{% translate "Per referee" %}</h3>
+  <table class="table table-sm" aria-label="{% translate "Matches per referee" %}">
+    <thead><tr><th scope="col">{% translate "Referee" %}</th><th scope="col">{% translate "Experience" %}</th><th scope="col">{% translate "Matches in this plan" %}</th></tr></thead>
     <tbody>{% for r in referees %}<tr><td>{{ r.name }}{% role_mark_of_referee r.referee %}</td><td>{{ r.grade|default:"-" }}</td><td>{{ r.matches }}</td></tr>{% endfor %}</tbody>
   </table>
 
   {% if unchanged %}
-    <details class="mt-3"><summary>{{ unchanged|length }} match{{ unchanged|length|pluralize:"es" }} unchanged</summary>
-      <ul>{% for pk, row in unchanged %}<li>{{ row.code }}: {% for r in row.proposed %}{{ r.name }}{% role_mark_of_referee r.referee %}{% if not forloop.last %}, {% endif %}{% empty %}no referees{% endfor %}</li>{% endfor %}</ul>
+    <details class="mt-3"><summary>{% blocktranslate trimmed count n=unchanged|length %}{{ n }} match unchanged{% plural %}{{ n }} matches unchanged{% endblocktranslate %}</summary>
+      <ul>{% for pk, row in unchanged %}<li>{{ row.code }}: {% for r in row.proposed %}{{ r.name }}{% role_mark_of_referee r.referee %}{% if not forloop.last %}, {% endif %}{% empty %}{% translate "no referees" %}{% endfor %}</li>{% endfor %}</ul>
     </details>
   {% endif %}
 {% endif %}

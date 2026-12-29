@@ -1,9 +1,9 @@
-{# The Everyone page's actions, at the end of its filter bar: the layout switch, then the buttons. #}
+{% load i18n %}{# The Everyone page's actions, at the end of its filter bar: the layout switch, then the buttons. #}
 {# Table and Grid show the same filtered rows. #}
 {% include "people/_layout_switch.html" %}
-<a class="btn btn-outline-secondary btn-sm" href="{% querystring badges='1' %}">Print badges</a>
-<a class="btn btn-primary btn-sm" href="{{ create_url }}">Add person</a>
+<a class="btn btn-outline-secondary btn-sm" href="{% querystring badges='1' %}">{% translate "Print badges" %}</a>
+<a class="btn btn-primary btn-sm" href="{{ create_url }}">{% translate "Add person" %}</a>
 {% if is_host %}
   <a class="btn btn-outline-secondary btn-sm"
-     href="{% url 'tournament:people_import' slug=tournament.slug %}">Import CSV</a>
+     href="{% url 'tournament:people_import' slug=tournament.slug %}">{% translate "Import CSV" %}</a>
 {% endif %}

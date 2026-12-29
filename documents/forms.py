@@ -3,7 +3,8 @@
 import json
 
 from django import forms
-from django.utils.translation import gettext
+from django.utils.translation import gettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.concurrency import ModelForm
 from core.forms import PICTURE_EXTENSIONS
@@ -37,15 +38,15 @@ class ReviewAssignmentForm(forms.Form):
 
     reviewer = forms.ModelMultipleChoiceField(
         queryset=Reviewer.objects.none(),
-        widget=PickList(rows=6, noun="reviewers selected"),
-        label="Reviewers",
+        widget=PickList(rows=6, noun=pgettext_lazy("after a number", "reviewers selected")),
+        label=_("Reviewers"),
     )
     team = forms.ModelMultipleChoiceField(
         queryset=Team.objects.none(),
         required=False,
-        widget=PickList(rows=6, noun="teams selected"),
-        label="Teams",
-        help_text="None ticked: every team.",
+        widget=PickList(rows=6, noun=pgettext_lazy("after a number", "teams selected")),
+        label=_("Teams"),
+        help_text=_("None ticked: every team."),
     )
 
     def __init__(self, *args, config, **kwargs):
@@ -73,13 +74,14 @@ class CabinetFileUploadForm(forms.Form):
     #: storage/memory footprint on shared hosting.
     MAX_FILE_BYTES = 100 * 1024 * 1024
 
-    file = forms.FileField()
+    file = forms.FileField(label=_("File"))
 
     def clean_file(self):
         upload = self.cleaned_data["file"]
         if upload.size > self.MAX_FILE_BYTES:
             raise forms.ValidationError(
-                f"File is too large (max {self.MAX_FILE_BYTES // (1024 * 1024)} MB)."
+                gettext("File is too large (max %(size)s MB).")
+                % {"size": self.MAX_FILE_BYTES // (1024 * 1024)}
             )
         return upload
 
@@ -134,37 +136,47 @@ class _SettingsForm(ModelForm):
             "counts_toward_ranking",
             "max_length",
         )
+        labels = {
+            "requirement": _("Requirement"),
+            "late_policy": _("Late policy"),
+            "late_penalty_percent": _("Late penalty percent"),
+            "counts_toward_ranking": _("Counts toward ranking"),
+            "max_length": _("Max total length"),
+            "default_deadline": _("Default deadline"),
+            "audience": _("For"),
+            "year": _("Year"),
+        }
         widgets = {
-            "requirement": PickList(single=True, label="Requirement"),
-            "late_policy": PickList(single=True, label="Late policy"),
+            "requirement": PickList(single=True, label=_("Requirement")),
+            "late_policy": PickList(single=True, label=_("Late policy")),
         }
 
     name = forms.CharField(
         max_length=120,
-        label="Name",
-        help_text="What teams and organizers see for this document.",
+        label=_("Name"),
+        help_text=_("What teams and organizers see for this document."),
     )
     description = forms.CharField(
         required=False,
-        label="Description",
+        label=_("Description"),
         widget=forms.Textarea(attrs={"rows": 6, "data-rich-text": "1"}),
-        help_text="What teams read above the upload box.",
+        help_text=_("What teams read above the upload box."),
     )
     deadline_zone = forms.ChoiceField(
-        label="Deadline zone",
+        label=_("Deadline zone"),
         required=False,
         choices=[AOE_CHOICE],
         initial=AOE_VALUE,
-        widget=PickList(single=True, rows=8, label="Deadline zone"),
-        help_text=(
+        widget=PickList(single=True, rows=8, label=_("Deadline zone")),
+        help_text=_(
             "The deadline is read in this zone. Anywhere on Earth is the last place where the "
             "day ends: 23:59 there is met by every team while it is still that day somewhere."
         ),
     )
     unscored = forms.BooleanField(
         required=False,
-        label="Unscored submission",
-        help_text=(
+        label=_("Unscored submission"),
+        help_text=_(
             "Collected and reviewed, but gives no number and is left out of the ranking and "
             "its total. The page only shows whether it was reviewed."
         ),
@@ -172,7 +184,8 @@ class _SettingsForm(ModelForm):
     blocks_json = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={"rows": 20, "class": "font-monospace", "spellcheck": "false"}),
-        label="Blocks (JSON)",
+        label=_("Blocks (JSON)"),
+        # Not on the page: the block builder has its own hint.
         help_text=(
             'A JSON array of blocks: [{"block_id": "...", "title": "...", '
             '"questions": [{"question_id": "...", "type": "input|choice|'
@@ -191,9 +204,10 @@ class _SettingsForm(ModelForm):
         self.fields["description"].initial = instance.description
         self.fields["unscored"].initial = self._is_unscored()
         self.fields["blocks_json"].initial = json.dumps(instance.blocks, indent=2)
-        self.fields["counts_toward_ranking"].help_text = "Ignored while the submission is unscored."
-        self.fields["max_length"].label = "Max total length"
-        self.fields["max_length"].help_text = (
+        self.fields["counts_toward_ranking"].help_text = gettext(
+            "Ignored while the submission is unscored."
+        )
+        self.fields["max_length"].help_text = gettext(
             "Most characters a team may write in all text answers together. Blank for no "
             "limit. A question can also have its own limit."
         )
@@ -211,7 +225,7 @@ class _SettingsForm(ModelForm):
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
         if not name:
-            raise forms.ValidationError("Give it a name.")
+            raise forms.ValidationError(gettext("Give it a name."))
         return name
 
     def clean_description(self):
@@ -222,7 +236,9 @@ class _SettingsForm(ModelForm):
         try:
             blocks = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise forms.ValidationError(f"Invalid JSON: {exc}") from exc
+            raise forms.ValidationError(
+                gettext("Invalid JSON: %(error)s") % {"error": exc}
+            ) from exc
         errors = validate_blocks_shape(blocks)
         if errors:
             raise forms.ValidationError(errors)
@@ -262,9 +278,9 @@ class DocumentForm(_SettingsForm):
         instance = self.instance
         self.fields["default_deadline"].required = False
         localize_datetime_fields(self, tournament, "default_deadline")
-        self.fields["name"].help_text += " Unique within the league."
+        self.fields["name"].help_text += " " + gettext("Unique within the league.")
         self.fields["description"].widget.attrs["data-cabinet-picker"] = "1"
-        self.fields["description"].help_text += " Attach a file from the Cabinet."
+        self.fields["description"].help_text += " " + gettext("Attach a file from the Cabinet.")
         self.fields["deadline_zone"].choices = zone_groups(tournament)
         # A document with no deadline yet starts on AoE; one saved in the tournament zone (blank)
         # keeps it; any other keeps the zone it was set in.
@@ -278,7 +294,9 @@ class DocumentForm(_SettingsForm):
             tz = zone_tz(zone, tournament)
             self.fields["default_deadline"].tournament_timezone = tz
             label = AOE_CHOICE[1] if zone == AOE_VALUE else zone
-            self.fields["default_deadline"].help_text = f"Time zone: {label}."
+            self.fields["default_deadline"].help_text = gettext("Time zone: %(zone)s.") % {
+                "zone": label
+            }
 
     def token_values(self, obj):
         from documents.rubric import rubric_seed
@@ -296,7 +314,9 @@ class DocumentForm(_SettingsForm):
     def clean_name(self):
         name = super().clean_name()
         if name_taken(self.instance.league, name, exclude_pk=self.instance.pk):
-            raise forms.ValidationError(f"This league already has a document called {name}.")
+            raise forms.ValidationError(
+                gettext("This league already has a document called %(name)s.") % {"name": name}
+            )
         return name
 
     def save(self, commit=True):
@@ -317,6 +337,12 @@ class TeamDocumentForm(ModelForm):
     class Meta:
         model = Submission
         fields = ["enabled", "public", "deadline", "penalty_percent"]
+        labels = {
+            "enabled": _("Enabled"),
+            "public": _("Public"),
+            "deadline": _("Deadline"),
+            "penalty_percent": _("Penalty percent"),
+        }
 
     def __init__(self, *args, tournament, **kwargs):
         super().__init__(*args, **kwargs)
@@ -402,7 +428,7 @@ class DocumentTypeForm(_SettingsForm):
     class Meta(_SettingsForm.Meta):
         model = DocumentType
         fields = (*_SettingsForm.Meta.fields, "deadline_zone", "audience", "year")
-        widgets = {**_SettingsForm.Meta.widgets, "audience": PickList(single=True, label="For")}
+        widgets = {**_SettingsForm.Meta.widgets, "audience": PickList(single=True, label=_("For"))}
 
     def __init__(self, *args, sports=None, **kwargs):
         """``sports``: the league types the caller may file a template under (None = every one,
@@ -411,7 +437,7 @@ class DocumentTypeForm(_SettingsForm):
         self.fields["audience"].choices = audience_choices(sports)
         self.fields["audience"].required = False
         self.fields["deadline_zone"].choices = [
-            ("", "Not set (the tournament's zone)"),
+            ("", gettext("Not set (the tournament's zone)")),
             AOE_CHOICE,
             *zone_regions(),
         ]

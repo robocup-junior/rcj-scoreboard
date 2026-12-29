@@ -30,11 +30,12 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
     """
     if not transaction.get_connection().in_atomic_block:
         raise RuntimeError(
-            "resolve_downstream_placeholders must be called inside transaction.atomic()."
+            "resolve_downstream_placeholders must be called inside "  # not translated: a bug
+            "transaction.atomic()."
         )
     if match.is_bye:
         raise FixtureGenerationError(
-            f"Cannot resolve placeholders from bye feeder {match.code}: "
+            f"Cannot resolve placeholders from bye feeder {match.code}: "  # not translated: logged
             "SE generation does not emit byes as feeders; this call is a bug."
         )
     winner, loser = winner_loser(match)
@@ -52,7 +53,7 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
             return 0
         if winner is None and loser is None and match.status in Match.REPORTED_STATUSES:
             raise FixtureGenerationError(
-                f"Cannot resolve placeholders from feeder {match.code}: "
+                f"Cannot resolve placeholders from feeder {match.code}: "  # not translated: logged
                 f"status={match.status!r} but no winner could be determined "
                 f"(null or tied goals/points), and {', '.join(d.code for d in deps)} "
                 "depend on it. Record a decisive result (e.g. after a shootout)."
@@ -73,7 +74,7 @@ def resolve_downstream_placeholders(match, *, actor=None, unlocked=None):
                 continue
             if dep.status != Match.Status.SCHEDULED:
                 raise FixtureGenerationError(
-                    f"Cannot propagate feeder {match.code} into {dep.code}: "
+                    f"Cannot propagate feeder {match.code} into {dep.code}: "  # not translated
                     f"dependent is {dep.status!r}, not scheduled; reopen it first."
                 )
             unassign_conflicted_referees(dep, placed)

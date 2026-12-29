@@ -1,16 +1,17 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Templates</span>
+  <span class="cur">{% translate "Templates" %}</span>
 {% endblock %}
 
-{% block page_title %}Message Templates · {% endblock %}
-{% block tournament_heading %}Message templates{% endblock %}
+{% block page_title %}{% translate "Message Templates" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Message templates" %}{% endblock %}
 
 {% block tournament_actions %}
-  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Outgoing messages</a>
-  <a class="btn btn-primary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}">New template</a>
+  <a class="btn btn-outline-secondary" href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">{% translate "Outgoing messages" %}</a>
+  <a class="btn btn-primary" href="{% url 'tournament:mail_template_create' slug=tournament.slug %}">{% translate "New template" %}</a>
 {% endblock %}
 
 {% block tournament_content %}
@@ -22,7 +23,7 @@
   <div class="table-wrap">
     <table class="table table-sm table-borderless stack" aria-label="{{ group.label }}">
       <thead>
-        <tr><th>Name</th><th>Subject</th><th>{% if group.key == 'other' %}Saved by{% else %}Scope{% endif %}</th><th style="text-align:right">Actions</th></tr>
+        <tr><th>{% translate "Name" %}</th><th>{% translate "Subject" context "message" %}</th><th>{% if group.key == 'other' %}{% translate "Saved by" %}{% else %}{% translate "Scope" %}{% endif %}</th><th style="text-align:right">{% translate "Actions" %}</th></tr>
       </thead>
       <tbody>
         {% for t in group.templates %}
@@ -30,24 +31,24 @@
             <td class="stack-title">{{ t.name }}</td>
             <td>{{ t.subject }}</td>
             <td>
-              {% if t.is_system %}<span class="pill mute">System (read-only)</span>
+              {% if t.is_system %}<span class="pill mute">{% translate "System (read-only)" %}</span>
               {% elif group.key == 'other' %}{% if t.created_by %}{{ t.created_by.get_full_name|default:t.created_by.email }}{% endif %}
-              {% else %}<span class="pill accent">This tournament</span>{% endif %}
+              {% else %}<span class="pill accent">{% translate "This tournament" %}</span>{% endif %}
             </td>
             <td class="stack-actions" style="text-align:right">
               {% if not t.volunteer_text %}
               <a class="btn btn-sm btn-outline-secondary"
-                 href="{% url 'tournament:mail_compose' slug=tournament.slug %}?template={{ t.pk }}">Use</a>
+                 href="{% url 'tournament:mail_compose' slug=tournament.slug %}?template={{ t.pk }}">{% translate "Use" %}</a>
               {% endif %}
               {% if t.editable %}
                 <a class="btn btn-sm btn-outline-secondary"
-                   href="{% url 'tournament:mail_template_edit' slug=tournament.slug pk=t.pk %}">Edit</a>
+                   href="{% url 'tournament:mail_template_edit' slug=tournament.slug pk=t.pk %}">{% translate "Edit" context "button" %}</a>
                 <form method="post"
                       action="{% url 'tournament:mail_template_delete' slug=tournament.slug pk=t.pk %}"
                       class="d-inline"
-                      {% if t.volunteer_text %}data-confirm="Reset {{ t.name }} to its default text? Your changes to it are lost." data-confirm-label="Reset to the default text"{% else %}data-confirm="Delete the template {{ t.name }}? This cannot be undone." data-confirm-label="Delete the template"{% endif %} data-confirm-danger>
+                      {% if t.volunteer_text %}data-confirm="{% blocktranslate trimmed with name=t.name %}Reset {{ name }} to its default text? Your changes to it are lost.{% endblocktranslate %}" data-confirm-label="{% translate "Reset to the default text" %}"{% else %}data-confirm="{% blocktranslate trimmed with name=t.name %}Delete the template {{ name }}? This cannot be undone.{% endblocktranslate %}" data-confirm-label="{% translate "Delete the template" %}"{% endif %} data-confirm-danger>
                   {% csrf_token %}
-                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                  <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button>
                 </form>
               {% endif %}
             </td>
@@ -58,6 +59,6 @@
   </div>
 </div>
 {% empty %}
-<div class="panel"><div class="panel-empty">No templates yet.</div></div>
+<div class="panel"><div class="panel-empty">{% translate "No templates yet." %}</div></div>
 {% endfor %}
 {% endblock %}

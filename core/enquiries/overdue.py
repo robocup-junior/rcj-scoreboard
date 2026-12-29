@@ -14,7 +14,7 @@ from core.enquiries.models import Enquiry
 from core.models.hours import tournament_tz
 from core.people import response_times
 
-REASON = "The reply was overdue."
+REASON = "The reply was overdue."  # not translated: kept in the change log
 
 
 def release_overdue_assignments(tournament, now) -> int:
@@ -51,7 +51,7 @@ def release_overdue_assignments(tournament, now) -> int:
                 None,
                 f"No longer assigned to {holder.get_full_name() or holder.email}: the reply was "
                 f"due {local:%a} {local.day} {local:%b}, {local:%H:%M %Z}. Anyone who sees this "
-                "enquiry may answer it.",
+                "enquiry may answer it.",  # not translated: kept in the thread
             )
         released += 1
     return released

@@ -1,74 +1,74 @@
 {% extends "ranking/base.html" %}
-{% load ui %}{# The Overall tab of the Soccer Ranking page: the award total in points, and where the hand-entered scores are entered. #}
+{% load i18n ui %}{# The Overall tab of the Soccer Ranking page: the award total in points, and where the hand-entered scores are entered. #}
 
-{% block ranking_title %}Overall{% endblock %}
+{% block ranking_title %}{% translate "Overall" %}{% endblock %}
 
 {% block ranking_content %}
 {% for card in cards %}
 {% with pk=card.league.pk|stringformat:"s" ranking=card.ranking %}
 {% card title=card.league.abbrev subtitle=card.league.name id="rank-overall-"|add:pk collapsible=True remember=True %}
   {% if "tournament.settings" in nav_caps %}{% card_actions %}
-    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">Export PDF</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'tournament:overall_standings_pdf' slug=tournament.slug abbrev=card.league.abbrev %}?next={{ request.get_full_path|urlencode }}">{% translate "Export PDF" %}</a>
   {% endcard_actions %}{% endif %}
-  {% if forloop.first %}<p class="card-intro">The award total in points: gameplay (Table 1) + documents + the interview, sportsmanship and community scores entered here. When the league's interview counts toward the ranking, its score is computed from the interviewers' scores, scaled to the interview maximum; a score entered here overrides it, and clearing it returns to the computed one. Ties go to the better gameplay place. A team with no gameplay place, no scored document or no interview score counts 0 for it and is marked incomplete.</p>{% endif %}
-  {% if not ranking.has_gameplay %}<p class="muted">No stage is finished yet, so no gameplay points are counted.</p>{% endif %}
+  {% if forloop.first %}<p class="card-intro">{% translate "The award total in points: gameplay (Table 1) + documents + the interview, sportsmanship and community scores entered here. When the league's interview counts toward the ranking, its score is computed from the interviewers' scores, scaled to the interview maximum; a score entered here overrides it, and clearing it returns to the computed one. Ties go to the better gameplay place. A team with no gameplay place, no scored document or no interview score counts 0 for it and is marked incomplete." %}</p>{% endif %}
+  {% if not ranking.has_gameplay %}<p class="muted">{% translate "No stage is finished yet, so no gameplay points are counted." %}</p>{% endif %}
   {% if not ranking.defined %}{% include "ranking/_undefined_note.html" with league=card.league graph_url=card.summary.graph_url error=ranking.error %}{% endif %}
-  <form method="post" id="rank-scores-{{ pk }}" data-rank-form aria-label="Scores of {{ card.league.abbrev }}">{% csrf_token %}
+  <form method="post" id="rank-scores-{{ pk }}" data-rank-form aria-label="{% blocktranslate trimmed with league=card.league.abbrev %}Scores of {{ league }}{% endblocktranslate %}">{% csrf_token %}
     <input type="hidden" name="action" value="save_scores">
     <input type="hidden" name="league" value="{{ card.league.pk }}">
-    {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mb-2">Save</button></noscript>{% endif %}
+    {% if not tournament.is_archived %}<noscript><button type="submit" class="btn btn-sm btn-outline-secondary mb-2">{% translate "Save" context "button" %}</button></noscript>{% endif %}
   </form>
   <div class="table-responsive">
-    <table class="table table-sm award-ranking" id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="Overall ranking of {{ card.league.abbrev }}">
+    <table class="table table-sm award-ranking" id="rank-overall-{{ card.league.abbrev|slugify }}" aria-label="{% blocktranslate trimmed with league=card.league.abbrev %}Overall ranking of {{ league }}{% endblocktranslate %}">
       <thead>
         <tr>
-          <th scope="col" class="text-end">#</th><th scope="col">Team</th><th scope="col" class="text-end">Gameplay</th><th scope="col" class="text-end">Documents</th>
+          <th scope="col" class="text-end">#</th><th scope="col">{% translate "Team" %}</th><th scope="col" class="text-end">{% translate "Gameplay" %}</th><th scope="col" class="text-end">{% translate "Documents" %}</th>
           {% for key, label, maximum in card.maxima %}<th scope="col" class="text-end">{{ label }} <span class="muted">/ {{ maximum|floatformat:"-2" }}</span></th>{% endfor %}
-          <th scope="col" class="text-end">Total</th>
+          <th scope="col" class="text-end">{% translate "Total" %}</th>
         </tr>
       </thead>
       <tbody>
         {% for item in card.rows %}
         {% with row=item.row %}
         <tr>
-          <td class="text-end" data-label="Rank">{{ row.rank|default_if_none:"&mdash;" }}</td>
-          <th scope="row" data-label="Team">{{ row.team.name }}</th>
-          <td class="text-end" data-label="Gameplay">{% if row.gameplay is None %}&mdash;{% else %}{{ row.gameplay|floatformat:"-2" }}{% endif %}{% if row.place %} <span class="muted">(place {{ row.place }})</span>{% endif %}{% if row.gameplay_reason %} <span class="pill warn" data-gameplay-overridden>overridden</span>{% endif %}</td>
-          <td class="text-end" data-label="Documents">{% if row.document_points is None %}&mdash;{% else %}{{ row.document_points|floatformat:"-2" }}{% endif %}</td>
+          <td class="text-end" data-label="{% translate "Rank" %}">{{ row.rank|default_if_none:"&mdash;" }}</td>
+          <th scope="row" data-label="{% translate "Team" %}">{{ row.team.name }}</th>
+          <td class="text-end" data-label="{% translate "Gameplay" %}">{% if row.gameplay is None %}&mdash;{% else %}{{ row.gameplay|floatformat:"-2" }}{% endif %}{% if row.place %} <span class="muted">{% blocktranslate trimmed with place=row.place %}(place {{ place }}){% endblocktranslate %}</span>{% endif %}{% if row.gameplay_reason %} <span class="pill warn" data-gameplay-overridden>{% translate "overridden" %}</span>{% endif %}</td>
+          <td class="text-end" data-label="{% translate "Documents" %}">{% if row.document_points is None %}&mdash;{% else %}{{ row.document_points|floatformat:"-2" }}{% endif %}</td>
           {% for cell in item.cells %}
-          <td class="text-end" data-label="{{ cell.key|capfirst }}">
-            {% if item.blocked %}<span class="muted" title="Conflict of interest: {{ item.conflict|join:'; ' }}">{{ cell.saved|default:"&mdash;" }}</span>
+          <td class="text-end" data-label="{{ cell.label }}">
+            {% if item.blocked %}<span class="muted" title="{% blocktranslate trimmed with reasons=item.conflict|join:'; ' %}Conflict of interest: {{ reasons }}{% endblocktranslate %}">{{ cell.saved|default:"&mdash;" }}</span>
             {% else %}
               <input type="hidden" name="orig_{{ row.team.pk }}_{{ cell.key }}" value="{{ cell.saved }}" form="rank-scores-{{ pk }}">
-              <input class="form-control form-control-sm d-inline-block doc-weight" type="number" step="0.01" min="0" max="{{ cell.maximum|floatformat:'-2u' }}" name="{{ cell.name }}" value="{{ cell.saved }}" form="rank-scores-{{ pk }}"{% if tournament.is_archived %} disabled{% endif %} aria-label="{{ cell.key|capfirst }} score of {{ row.team.name }}">
+              <input class="form-control form-control-sm d-inline-block doc-weight" type="number" step="0.01" min="0" max="{{ cell.maximum|floatformat:'-2u' }}" name="{{ cell.name }}" value="{{ cell.saved }}" form="rank-scores-{{ pk }}"{% if tournament.is_archived %} disabled{% endif %} aria-label="{% blocktranslate trimmed with criterion=cell.label team=row.team.name %}{{ criterion }} score of {{ team }}{% endblocktranslate %}">
             {% endif %}
-            {% if cell.computed %}<span class="small text-muted d-block" data-computed>computed {% if cell.computed_value is None %}&mdash;{% else %}{{ cell.computed_value|floatformat:"-2" }}{% endif %}</span>{% endif %}
+            {% if cell.computed %}<span class="small text-muted d-block" data-computed>{% blocktranslate trimmed with value=cell.computed_value|floatformat:"-2"|default:"&mdash;" %}computed {{ value }}{% endblocktranslate %}</span>{% endif %}
           </td>
           {% endfor %}
-          <td class="text-end" data-label="Total"><strong>{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:"-2" }}{% endif %}</strong>
-            {% if row.incomplete %}<span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">incomplete</span>{% endif %}
-            {% if row.overridden %}<span class="pill warn" data-overridden>overridden</span><div class="small text-muted">Computed {% if row.computed_total is None %}&mdash;{% else %}{{ row.computed_total|floatformat:"-2" }}{% endif %}. Reason: {{ row.override_reason }}</div>{% endif %}
+          <td class="text-end" data-label="{% translate "Total" %}"><strong>{% if row.total is None %}&mdash;{% else %}{{ row.total|floatformat:"-2" }}{% endif %}</strong>
+            {% if row.incomplete %}<span class="pill warn" title="{{ row.incomplete|join:', '|capfirst }}">{% translate "incomplete" %}</span>{% endif %}
+            {% if row.overridden %}<span class="pill warn" data-overridden>{% translate "overridden" %}</span><div class="small text-muted">{% blocktranslate trimmed with value=row.computed_total|floatformat:"-2"|default:"&mdash;" reason=row.override_reason %}Computed {{ value }}. Reason: {{ reason }}{% endblocktranslate %}</div>{% endif %}
             {% if not tournament.is_archived %}
-              <details><summary class="small">{% if row.overridden %}Change or reset{% else %}Override{% endif %}</summary>
+              <details><summary class="small">{% if row.overridden %}{% translate "Change or reset" %}{% else %}{% translate "Override" context "button" %}{% endif %}</summary>
                 <form method="post" action="{% url 'soccer:award_ranking_override' slug=tournament.slug abbrev=card.league.abbrev %}" class="d-flex flex-wrap gap-1">
                   {% csrf_token %}<input type="hidden" name="team" value="{{ row.team.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
                   <input type="hidden" name="token" value="{{ item.override_token }}">
-                  <input type="number" step="any" min="0" name="total" aria-label="Total for {{ row.team.name }}" value="{{ row.total|floatformat:'-2u' }}" required>
-                  <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" aria-label="Reason" value="{{ row.override_reason }}" required>
-                  <button class="btn btn-sm" type="submit" name="action" value="set">Override</button>
-                  {% if row.overridden %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>Reset to computed</button>{% endif %}
+                  <input type="number" step="any" min="0" name="total" aria-label="{% blocktranslate trimmed with team=row.team.name %}Total for {{ team }}{% endblocktranslate %}" value="{{ row.total|floatformat:'-2u' }}" required>
+                  <input type="text" name="reason" maxlength="200" placeholder="{% translate "Reason (required)" %}" aria-label="{% translate "Reason" %}" value="{{ row.override_reason }}" required>
+                  <button class="btn btn-sm" type="submit" name="action" value="set">{% translate "Override" context "button" %}</button>
+                  {% if row.overridden %}<button class="btn btn-sm" type="submit" name="action" value="reset" formnovalidate>{% translate "Reset to computed" context "score" %}</button>{% endif %}
                 </form></details>
             {% endif %}
           </td>
         </tr>
         {% endwith %}
         {% empty %}
-        <tr><td colspan="{{ card.maxima|length|add:5 }}" class="muted">This league has no teams.</td></tr>
+        <tr><td colspan="{{ card.maxima|length|add:5 }}" class="muted">{% translate "This league has no teams." %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="muted small mb-3" data-tie-rule>Ties: better gameplay place. A team that is incomplete or has a total of 0 has no rank.</p>
+  <p class="muted small mb-3" data-tie-rule>{% translate "Ties: better gameplay place. A team that is incomplete or has a total of 0 has no rank." %}</p>
   {% include "ranking/_overall_summary.html" with summary=card.summary %}
 {% endcard %}
 {% endwith %}

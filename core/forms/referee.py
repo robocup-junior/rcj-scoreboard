@@ -1,5 +1,7 @@
 from django import forms
-from django.utils.translation import gettext_lazy
+from django.utils.text import format_lazy
+from django.utils.translation import gettext, ngettext, pgettext_lazy
+from django.utils.translation import gettext_lazy as _
 
 from core.affiliation import (
     OrganizationsField,
@@ -27,16 +29,13 @@ from soccer.referees.assignments import (
 from soccer.referees.experience import suggested_level
 from soccer.referees.past_events import counts_for
 
-CONFLICT_HELP = (
+CONFLICT_EDIT_HELP = _(
     "Teams this referee must not officiate, e.g. their own school's or a relative's team. "
     "Automatic scheduling never picks them for these teams' matches, and assigning them by hand "
-    "asks for a confirmation."
+    "asks for a confirmation. Unticking a team removes its conflict and deletes its reason too."
 )
-CONFLICT_EDIT_HELP = (
-    f"{CONFLICT_HELP} Unticking a team removes its conflict and deletes its reason too."
-)
-REASON_HELP = "Optional. Only organizers and admins see this. Don't enter health or ID data."
-REASON_RECORDED = "reason recorded"
+REASON_HELP = _("Optional. Only organizers and admins see this. Don't enter health or ID data.")
+REASON_RECORDED = _("reason recorded")
 
 # The confirm step's checkbox: its value lists the match pks the user saw (see
 # ``referee/_unassign_confirm.html``), so a match assigned since then asks again.
@@ -83,9 +82,7 @@ class ConflictTeamsField(forms.TypedMultipleChoiceField):
     :func:`conflict_team_choices`); the search label offers schools only then."""
 
     def __init__(self, *, schools=True, **kwargs):
-        search_label = gettext_lazy("Find a team")
-        if schools:
-            search_label = "Find a team or school"  # not translated
+        search_label = _("Find a team or school") if schools else _("Find a team")
         super().__init__(coerce=int, widget=PickList(search_label=search_label), **kwargs)
         self.also_valid: frozenset[str] = frozenset()
 
@@ -151,17 +148,17 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
 
     leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=PickList(noun="leagues selected"),
+        widget=PickList(noun=pgettext_lazy("after a number", "leagues selected")),
         required=False,
-        label="Can referee",
-        help_text="Leagues this referee may officiate.",
+        label=_("Can referee"),
+        help_text=_("Leagues this referee may officiate."),
     )
     wanted_leagues = forms.ModelMultipleChoiceField(
         queryset=League.objects.none(),
-        widget=PickList(noun="leagues selected"),
+        widget=PickList(noun=pgettext_lazy("after a number", "leagues selected")),
         required=False,
-        label="Wants to referee",
-        help_text=(
+        label=_("Wants to referee"),
+        help_text=_(
             "Leagues they would like to referee, a subset of the ones above (ticking one here "
             "also ticks it above). The planner prefers these and uses the others only when it "
             "has to."
@@ -172,23 +169,26 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
 
     notify = forms.BooleanField(
         required=False,
-        label="Schedule emails",
+        label=_("Schedule emails"),
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
     notify_consent = forms.BooleanField(
         required=False,
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
-        label="The referee agreed to receive schedule emails",
-        help_text="Needs the sign-in email above. The referee can switch the emails off themselves.",
+        label=_("The referee agreed to receive schedule emails"),
+        help_text=_(
+            "Needs the sign-in email above. The referee can switch the emails off themselves."
+        ),
     )
 
     conflict_teams = conflict_teams_field(
-        required=False, label="Teams they must not referee", help_text=CONFLICT_EDIT_HELP
+        required=False, label=_("Teams they must not referee"), help_text=CONFLICT_EDIT_HELP
     )
 
     class Meta:
         model = Referee
         fields = ["active", "experience_level", "past_events", "organizations"]
+        labels = {"active": _("Active"), "experience_level": _("Experience level")}
         widgets = {"active": forms.CheckboxInput(attrs={"class": "form-check-input"})}
 
     def __init__(self, *args, tournament, recorded_by=None, **kwargs):
@@ -208,17 +208,23 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
             suggested = suggested_level(ticked)
             if suggested is not None:
                 self.initial["experience_level"] = suggested
-                self.fields["experience_level"].help_text += (
-                    f" Prefilled with {suggested} from the {ticked} past tournaments they "
-                    "ticked; change it freely."
-                )
+                prefilled = ngettext(
+                    "Prefilled with %(level)s from the %(n)s past tournament they "
+                    "ticked; change it freely.",
+                    "Prefilled with %(level)s from the %(n)s past tournaments they "
+                    "ticked; change it freely.",
+                    ticked,
+                ) % {"level": suggested, "n": ticked}
+                field = self.fields["experience_level"]
+                field.help_text = f"{field.help_text} {prefilled}"
         self._had_past_events = self.instance.past_events is not None
         counts = counts_for(self.instance)
         self.fields["past_events"].widget.attrs["title"] = counts.hover
         if self.instance.past_events is None and counts.suggested is not None:
             self.initial["past_events"] = counts.suggested
         self.fields["past_events"].help_text = (
-            f"Prefilled from our records and the volunteer's ticks: {counts.hover}."
+            gettext("Prefilled from our records and the volunteer's ticks: %(counts)s.")
+            % {"counts": counts.hover}
             if counts.suggested is not None
             else self.fields["past_events"].help_text
         )
@@ -268,13 +274,13 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
         if not cleaned.get("notify"):
             return
         if not self.email:
-            self.add_error("notify", "Schedule emails need the referee's sign-in email.")
+            self.add_error("notify", _("Schedule emails need the referee's sign-in email."))
         elif not optin.has_active_optin(self._tournament, self.email) and not cleaned.get(
             "notify_consent"
         ):
             self.add_error(
                 "notify_consent",
-                "Tick that the referee agreed before switching schedule emails on.",
+                _("Tick that the referee agreed before switching schedule emails on."),
             )
 
     def record_notification_choice(self, referee):
@@ -289,7 +295,7 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
             self.email,
             notify=notify,
             recorded_by=self.recorded_by,
-            note="Agreed to receive schedule emails (ticked on the referee card)",
+            note="Agreed to receive schedule emails (ticked on the referee card)",  # not translated
         )
 
     def clean(self):
@@ -314,17 +320,21 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
                 self.add_error(
                     "leagues",
                     forms.ValidationError(
-                        "Cannot remove eligibility for %(leagues)s: this "
-                        "referee is still assigned to matches there. "
-                        "Reassign those matches first.",
+                        _(
+                            "Cannot remove eligibility for %(leagues)s: this "
+                            "referee is still assigned to matches there. "
+                            "Reassign those matches first."
+                        ),
                         params={"leagues": ", ".join(blocked)},
                     ),
                 )
         if self.instance.active and cleaned.get("active") is False and assignments.exists():
             self.add_error(
                 "active",
-                "Cannot deactivate: this referee is still assigned to "
-                "matches. Reassign those matches first.",
+                _(
+                    "Cannot deactivate: this referee is still assigned to "
+                    "matches. Reassign those matches first."
+                ),
             )
         return cleaned
 
@@ -388,6 +398,7 @@ class RefereeCardForm(UnassignConfirmMixin, ModelForm):
 def conflict_reason_field(rows):
     return forms.CharField(
         required=False,
+        label=_("Reason"),
         max_length=1000,
         widget=forms.Textarea(attrs={"rows": rows}),
         help_text=REASON_HELP,
@@ -406,14 +417,17 @@ class RefereeImportUploadForm(forms.Form):
     """Validates the upload only; the row cap is enforced by ``parse_referee_file``."""
 
     file = forms.FileField(
-        label="CSV or JSON file",
-        help_text=f"UTF-8 CSV with a header row, or a JSON array. Max 1 MB, {MAX_ROWS} rows.",
+        label=_("CSV or JSON file"),
+        help_text=format_lazy(
+            _("UTF-8 CSV with a header row, or a JSON array. Max 1 MB, {rows} rows."),
+            rows=MAX_ROWS,
+        ),
     )
 
     def clean_file(self):
         f = self.cleaned_data["file"]
         if not f.name.lower().endswith((".csv", ".json")):
-            raise forms.ValidationError("Upload a CSV or JSON file (.csv or .json).")
+            raise forms.ValidationError(_("Upload a CSV or JSON file (.csv or .json)."))
         return validate_upload_size(f)
 
 
@@ -437,6 +451,11 @@ class RefereePlanSettingsForm(ModelForm):
             "w_stability",
             "time_limit_seconds",
         ]
+        labels = {
+            "experienced_threshold": _("Experienced threshold"),
+            "very_experienced_threshold": _("Very experienced threshold"),
+            "time_limit_seconds": _("Time limit seconds"),
+        }
 
     def clean(self):
         cleaned = super().clean()
@@ -445,6 +464,6 @@ class RefereePlanSettingsForm(ModelForm):
         if low is not None and high is not None and low > high:
             self.add_error(
                 "very_experienced_threshold",
-                "Very experienced cannot start below the experienced level.",
+                _("Very experienced cannot start below the experienced level."),
             )
         return cleaned

@@ -22,6 +22,8 @@ from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.utils.crypto import salted_hmac
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, override
 
 from core.activity.audit import audit_context
 from core.models import PendingToast
@@ -36,8 +38,8 @@ from core.scopes import staff_snapshot
 A = ApplicationDecision.Action
 S = Person.Status
 
-DECIDED = "This application is already decided."
-STALE = "Someone else decided this application in the meantime. Look at it again."
+DECIDED = gettext_lazy("This application is already decided.")
+STALE = gettext_lazy("Someone else decided this application in the meantime. Look at it again.")
 
 
 class Refused(Exception):
@@ -138,28 +140,28 @@ def step_name(move) -> str:
 
 def changed_message(person) -> str:
     """Why a decision made on a page older than ``person``'s application did nothing."""
-    return (
-        f"The application from {person.full_name} changed while your page was open, so nothing "
-        "was done. Look at it again."
-    )
+    return _(
+        "The application from %(name)s changed while your page was open, so nothing was done. "
+        "Look at it again."
+    ) % {"name": person.full_name}
 
 
 def rights_changed_message(person) -> str:
     """Why a decision did nothing when what the decider may do with ``person``'s application
     changed while their page was open: an approver group, their roles or the peer switch."""
-    return (
-        f"What you may do with the application from {person.full_name} changed while your page "
-        "was open (your approver group, your roles or peer approval), so nothing was done. "
-        "Look at it again."
-    )
+    return _(
+        "What you may do with the application from %(name)s changed while your page was open "
+        "(your approver group, your roles or peer approval), so nothing was done. Look at it "
+        "again."
+    ) % {"name": person.full_name}
 
 
 def offer_changed_message(person) -> str:
     """Why a decision did nothing when a role it ticked is no longer offered to the decider."""
-    return (
-        f"A role you ticked for {person.full_name} is no longer one you can give, so nothing "
-        "was done. Look at it again."
-    )
+    return _(
+        "A role you ticked for %(name)s is no longer one you can give, so nothing was done. "
+        "Look at it again."
+    ) % {"name": person.full_name}
 
 
 @dataclass(frozen=True)
@@ -215,15 +217,15 @@ def plan(
 
     if action == A.HOLD_EXPIRED:
         if status != S.HELD or person.hold_until is None or now < person.hold_until:
-            raise Refused("The hold has not run out yet.")
+            raise Refused(_("The hold has not run out yet."))
         return to(S.APPROVED)
 
     if peer:
         if action != A.PEER_APPROVE or status != S.APPLIED:
-            raise Refused("Volunteers may only approve a waiting application.")
+            raise Refused(_("Volunteers may only approve a waiting application."))
         return to(S.APPROVED)
     if action == A.PEER_APPROVE or not sides:
-        raise Refused("Only the approvers can decide this application.")
+        raise Refused(_("Only the approvers can decide this application."))
     hold = now + timedelta(hours=hold_hours)
 
     # The next hold check accepts these roles. A late confirmation must not replace them.
@@ -235,7 +237,7 @@ def plan(
         and runs_out is not None
         and runs_out()
     ):
-        raise Refused("The hold has run out. The next hold check will accept the application.")
+        raise Refused(_("The hold has run out. The next hold check will accept the application."))
 
     if action == A.APPROVE:
         if status == S.APPLIED:
@@ -250,9 +252,9 @@ def plan(
             return to(S.APPROVED, step=A.CONFIRM)
         side = _pick(sides - {held})
         if not side:
-            raise Refused("Only a volunteer of the other side can confirm it.")
+            raise Refused(_("Only a volunteer of the other side can confirm it."))
         if same_user:
-            raise Refused("The volunteer who approved it cannot confirm it.")
+            raise Refused(_("The volunteer who approved it cannot confirm it."))
         return to(S.APPROVED, side=side, step=A.CONFIRM)
 
     if action == A.VETO:
@@ -263,14 +265,14 @@ def plan(
 
     if action == A.LIFT_VETO:
         if status != S.DECLINED:
-            raise Refused("Only a declined application can have its veto lifted.")
+            raise Refused(_("Only a declined application can have its veto lifted."))
         if international and vetoed and vetoed not in sides:
-            raise Refused("Only the side that vetoed it can lift the veto.")
+            raise Refused(_("Only the side that vetoed it can lift the veto."))
         if held:
             return to(S.HELD, held, hold_until=hold, side=vetoed)
         return to(S.APPLIED, side=vetoed)
 
-    raise Refused("Unknown decision.")
+    raise Refused(_("Unknown decision."))
 
 
 def record(person, move: Move, *, actor, warnings=(), roles=()) -> ApplicationDecision:
@@ -333,11 +335,12 @@ class Outcome:
 
 
 def decision_toast_text(tournament, status, *, referee=True) -> str:
-    """The applicant's toast for a decision; their status page matches on it to consume it."""
+    """The applicant's toast for a decision; their status page matches on it to consume it, so
+    it is stored in English."""
     if status == S.APPROVED:
         role = "referee" if referee else "volunteer"
-        return f"You are now a {role} at {tournament.name}."
-    return f"Your request to volunteer at {tournament.name} was declined."
+        return f"You are now a {role} at {tournament.name}."  # not translated
+    return f"Your request to volunteer at {tournament.name} was declined."  # not translated
 
 
 def decide(
@@ -360,26 +363,37 @@ def decide(
     if starts_hold:
         if not roles:
             raise Refused(
-                "Tick at least one role: the ticked roles are given if the hold runs out."
+                _("Tick at least one role: the ticked roles are given if the hold runs out.")
             )
         warnings = role_warnings(person, roles)
     # ``record`` refuses a move planned from a state that is gone, so it runs before anything
     # else is written: a double click or a second decider changes nothing.
     decision = record(
-        person, move, actor=actor, warnings=warnings, roles=roles if starts_hold else ()
+        person,
+        move,
+        actor=actor,
+        warnings=_stored_warnings(person, roles) if warnings else (),
+        roles=roles if starts_hold else (),
     )
     if person.status != S.APPROVED:
         return Outcome(decision, warnings=warnings)
     expired = move.action == A.HOLD_EXPIRED
-    reason = "volunteer application hold ran out" if expired else "volunteer application approved"
+    what = "hold ran out" if expired else "approved"  # not translated
+    reason = f"volunteer application {what}"  # not translated
     newly, referee = _accept(
         person, roles, by=actor, hold=hold, sees_answers=sees_answers, reason=reason
     )
     warnings = role_warnings(person, newly) if warns else []
     if warnings:
-        decision.warnings = warnings
+        decision.warnings = _stored_warnings(person, newly)
         decision.save(update_fields=["warnings"])
     return Outcome(decision, newly, warnings, referee)
+
+
+def _stored_warnings(person, roles) -> list[str]:
+    """The roles' warnings as the decision log keeps them: in English, whoever decides."""
+    with override("en"):
+        return role_warnings(person, roles)
 
 
 def _accept(person, roles, *, by, hold, sees_answers, reason) -> tuple[list[Role], bool]:

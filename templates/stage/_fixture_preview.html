@@ -1,3 +1,4 @@
+{% load i18n %}
 {# The pairings Generate would create, with hand edits (#375). Needs ``plan.preview``. #}
 {# Every control carries form="action-confirm-form": Generate posts the same fields that #}
 {# "Update preview" sends as a GET. Without JavaScript each seat is a select. #}
@@ -12,33 +13,35 @@
 
   <div class="panel" id="fixture-preview" data-fixture-preview>
     <div class="panel-head">
-      <div class="panel-title">Pairings · {{ preview.proposal.match_count }} match{{ preview.proposal.match_count|pluralize:"es" }}</div>
+      <div class="panel-title">{% translate "Pairings" %} · {% blocktranslate count n=preview.proposal.match_count %}{{ n }} match{% plural %}{{ n }} matches{% endblocktranslate %}</div>
     </div>
     <p class="form-actions-help" style="padding:0 18px">
-      Swap teams between pairings, bench a team or bring one in from {{ league.abbrev }}, then
+      {% blocktranslate trimmed with league=league.abbrev %}
+      Swap teams between pairings, bench a team or bring one in from {{ league }}, then
       <strong>Update preview</strong>. Nothing is saved until you generate.
+      {% endblocktranslate %}
     </p>
     <div class="table-wrap">
       <table class="table table-sm align-middle">
         <thead>
           <tr>
-            <th scope="col">Match</th>
-            <th scope="col">Section</th>
-            <th scope="col">Home</th>
-            <th scope="col">Away</th>
-            {% if preview.proposal.fills_count %}<th scope="col">Planned slot</th>{% endif %}
+            <th scope="col">{% translate "Match" %}</th>
+            <th scope="col">{% translate "Section" context "round or group" %}</th>
+            <th scope="col">{% translate "Home" context "match side" %}</th>
+            <th scope="col">{% translate "Away" context "match side" %}</th>
+            {% if preview.proposal.fills_count %}<th scope="col">{% translate "Planned slot" %}</th>{% endif %}
           </tr>
         </thead>
         <tbody>
           {% for row in preview.rows %}
             <tr{% if row.is_bye %} class="muted"{% endif %}>
               <td class="mono">{{ row.code }}</td>
-              <td>{{ row.section }}{% if row.group %} · group {{ row.group }}{% endif %}</td>
+              <td>{{ row.section }}{% if row.group %} · {% blocktranslate with number=row.group %}group {{ number }}{% endblocktranslate %}{% endif %}</td>
               <td>
                 {% if row.home_seat %}
                   {% include "stage/_seat_select.html" with seat=row.home_seat current=row.home_id preview=preview side="home" %}
                 {% else %}{{ row.home }}{% endif %}
-                {% if row.is_bye %}<span class="pill mute">bye</span>{% endif %}
+                {% if row.is_bye %}<span class="pill mute">{% translate "bye" context "no opponent" %}</span>{% endif %}
               </td>
               <td>
                 {% if row.is_bye %}—
@@ -51,8 +54,8 @@
               </td>
               {% if preview.proposal.fills_count %}
                 <td>
-                  {% if row.fills %}{{ row.keeps|default:"planned, no time yet" }}
-                  {% elif not row.is_bye %}<span class="muted">new, no time yet</span>{% endif %}
+                  {% if row.fills %}{{ row.keeps|default:_("planned, no time yet") }}
+                  {% elif not row.is_bye %}<span class="muted">{% translate "new, no time yet" %}</span>{% endif %}
                 </td>
               {% endif %}
             </tr>
@@ -62,34 +65,40 @@
     </div>
     <div class="inline-actions" style="padding:0 18px 14px">
       <button type="submit" class="btn" formmethod="get" formaction="{{ page_url }}"
-              form="action-confirm-form" id="update-preview">Update preview</button>
-      <a class="btn btn-outline-secondary" href="{{ page_url }}">Reset pairings</a>
+              form="action-confirm-form" id="update-preview">{% translate "Update preview" %}</button>
+      <a class="btn btn-outline-secondary" href="{{ page_url }}">{% translate "Reset pairings" %}</a>
       <span id="fixture-preview-status" class="form-actions-help" role="status" aria-live="polite"></span>
     </div>
     {% if preview.proposal.fills_count %}
       <p class="muted">
-        {{ preview.proposal.fills_count }} planned row{{ preview.proposal.fills_count|pluralize }}
-        {{ preview.proposal.fills_count|pluralize:"is,are" }} filled with these pairings and keep their time, field and referees.
+        {% blocktranslate trimmed count n=preview.proposal.fills_count %}
+        {{ n }} planned row is filled with these pairings and keeps its time, field and referees.
+        {% plural %}
+        {{ n }} planned rows are filled with these pairings and keep their time, field and referees.
+        {% endblocktranslate %}
       </p>
     {% endif %}
     {% if preview.proposal.dropped %}
       <p class="muted" id="fixture-preview-dropped">
-        Planned rows not needed, deleted on Generate: {{ preview.proposal.dropped_notes|join:"; " }}.
+        {% blocktranslate with rows=preview.proposal.dropped_notes|join:"; " %}Planned rows not needed, deleted on Generate: {{ rows }}.{% endblocktranslate %}
       </p>
     {% endif %}
     {% if preview.proposal.later_rounds %}
       <p class="muted">
-        {{ preview.proposal.later_rounds }} later round{{ preview.proposal.later_rounds|pluralize }}
-        will be planned ahead as pairing-pending rows, ready to schedule.
+        {% blocktranslate trimmed count n=preview.proposal.later_rounds %}
+        {{ n }} later round will be planned ahead as pairing-pending rows, ready to schedule.
+        {% plural %}
+        {{ n }} later rounds will be planned ahead as pairing-pending rows, ready to schedule.
+        {% endblocktranslate %}
       </p>
     {% endif %}
   </div>
 
   <div class="panel" id="fixture-roster">
-    <div class="panel-head"><div class="panel-title">Teams in this {% if stage.stage_type == "swiss" %}round{% else %}stage{% endif %}</div></div>
+    <div class="panel-head"><div class="panel-title">{% if stage.stage_type == "swiss" %}{% translate "Teams in this round" %}{% else %}{% translate "Teams in this stage" %}{% endif %}</div></div>
     <div style="padding:0 18px 14px">
-      <fieldset data-picklist data-noun="benched">
-        <legend class="form-actions-help">Bench (tick to leave a team out)</legend>
+      <fieldset data-picklist data-noun="{% translate "benched" context "after a number" %}">
+        <legend class="form-actions-help">{% translate "Bench (tick to leave a team out)" %}</legend>
         {% for team, benched in preview.bench_rows %}
           <label data-pl-row style="display:inline-block;margin:0 14px 4px 0">
             <input type="checkbox" name="bench" value="{{ team.pk }}" form="action-confirm-form"
@@ -98,8 +107,8 @@
         {% endfor %}
       </fieldset>
       {% if preview.bring_candidates %}
-        <div class="form-actions-help" style="margin-top:10px">Bring in from {{ league.abbrev }} (tick any number)</div>
-        <div id="bring-select" class="picklist" data-picklist data-noun="brought in" style="--pl-rows:6">
+        <div class="form-actions-help" style="margin-top:10px">{% blocktranslate with league=league.abbrev %}Bring in from {{ league }} (tick any number){% endblocktranslate %}</div>
+        <div id="bring-select" class="picklist" data-picklist data-noun="{% translate "brought in" context "after a number" %}" style="--pl-rows:6">
           <div class="pl-scroll" data-pl-scroll>
             {% for team in preview.bring_candidates %}
               <label class="form-check pl-row" data-pl-row><input type="checkbox" class="form-check-input" name="bring" value="{{ team.pk }}"
@@ -109,7 +118,7 @@
         </div>
       {% endif %}
       {% if stage.stage_type == "swiss" and plan.current_round_index %}
-        <p class="form-actions-help">Benching a team in a running Swiss stage withdraws it; a team brought in starts from zero points.</p>
+        <p class="form-actions-help">{% translate "Benching a team in a running Swiss stage withdraws it; a team brought in starts from zero points." %}</p>
       {% endif %}
     </div>
   </div>

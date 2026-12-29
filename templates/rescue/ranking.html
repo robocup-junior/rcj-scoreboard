@@ -1,33 +1,37 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load i18n ui %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Ranking</span>
+  <span class="cur">{% translate "Ranking" context "page title" %}</span>
 {% endblock %}
 
-{% block tournament_heading %}{{ stage.name }} &middot; Ranking{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; {% translate "Ranking" context "page title" %}{% endblock %}
 
 {% block tournament_actions %}
   {% include "standings_pdf/_stage_link.html" %}
-  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">All standings</a>
-  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">Print</a>
+  <a class="btn btn-outline-secondary" href="{% url 'soccer:league_standings' slug=tournament.slug abbrev=league.abbrev %}">{% translate "All standings" %}</a>
+  <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_ranking_print' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" target="_blank" rel="noopener">{% translate "Print" context "button" %}</a>
 {% endblock %}
 
 {% block tournament_content %}
 {% if "league.configure" in caps %}
+{% url 'rescue:ranking_runs' slug=tournament.slug as runs_url %}
+{% url 'rescue:ranking_graph' slug=tournament.slug as graph_url %}
 <p class="muted">
+  {% blocktranslate trimmed %}
   How runs count (best N, sum or normalized mean) and which rounds and the Overall ranking are public
-  are set on the <a href="{% url 'rescue:ranking_runs' slug=tournament.slug %}?sport=rescue">Ranking page</a>;
+  are set on the <a href="{{ runs_url }}?sport=rescue">Ranking page</a>;
   the weight of this stage in the Overall ranking is set in the league's
-  <a href="{% url 'rescue:ranking_graph' slug=tournament.slug %}">scoring graph</a>.
+  <a href="{{ graph_url }}">scoring graph</a>.
+  {% endblocktranslate %}
 </p>
 {% endif %}
 
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">Standings <span class="muted">&middot; {{ mode_label }}, best {{ best_n }}</span></div>
-    <span class="pill mute">Internal, never public</span>
+    <div class="panel-title">{% translate "Standings" %} <span class="muted">&middot; {% blocktranslate with mode=mode_label %}{{ mode }}, best {{ best_n }}{% endblocktranslate %}</span></div>
+    <span class="pill mute">{% translate "Internal, never public" %}</span>
   </div>
   {% include "rescue/_ranking_table.html" %}
 </div>

@@ -17,7 +17,9 @@ class StandingsTemplate(models.Model):
     # SHA-256 of the rendered page: Activity shows a replaced sheet, and the editor sends the one
     # it showed so a placement never lands on artwork its host did not see.
     digest = models.CharField(max_length=64)
-    box = models.JSONField(help_text="Left, top, width and height in percent of the page.")
+    box = models.JSONField(
+        help_text="Left, top, width and height in percent of the page."  # not translated
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

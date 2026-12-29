@@ -1,11 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Changes not saved{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Changes not saved" %}{% endblock %}
 {% block content %}
   {% if error %}
     <div class="alert alert-warning" role="alert">{{ error }} {% include "_stale_form.html" %}</div>
   {% elif refused %}
     <div class="alert alert-warning" role="alert">
-      <h2 class="h6">These runs changed and were left alone</h2>
+      <h2 class="h6">{% translate "These runs changed and were left alone" %}</h2>
       {% include "_stale_form.html" %}
     </div>
     <p>{{ draft }}</p>
@@ -13,11 +14,11 @@
   {% else %}
   {% include "_error_summary.html" %}
   <fieldset disabled>
-    <legend>Your draft</legend>
+    <legend>{% translate "Your draft" %}</legend>
     {% for field in form.visible_fields %}{% if not field.field.is_translation %}{% include "tournament/_form_field.html" %}{% endif %}{% endfor %}
     {% for language in form.translation_languages %}
       <fieldset>
-        <legend class="h6">Translations: <span lang="{{ language.code }}">{{ language.name }}</span></legend>
+        <legend class="h6">{% blocktranslate trimmed with code=language.code name=language.name %}Translations: <span lang="{{ code }}">{{ name }}</span>{% endblocktranslate %}</legend>
         {% for row in language.rows %}
           {% include "tournament/_form_field.html" with field=row.field %}
           {% if row.outdated %}{% include "tournament/_form_field.html" with field=row.outdated %}{% endif %}

@@ -4,6 +4,8 @@ from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.html import format_html
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView
 
 from core.fields import types as field_types
@@ -84,13 +86,13 @@ class FieldTypesView(TournamentLockedPostMixin, _TypesAccess, TemplateView):
                 ),
                 status=400,
             )
-        messages.success(request, "Saved the field types." if changed else "Nothing changed.")
+        messages.success(request, _("Saved the field types.") if changed else _("Nothing changed."))
         return redirect("tournament:field_types", slug=self.tournament.slug)
 
 
 class FieldTypeDeleteView(_TypesAccess, ReassignDeleteView):
-    page_title = "Field types"
-    tournament_heading = "Field types"
+    page_title = gettext_lazy("Field types")
+    tournament_heading = gettext_lazy("Field types")
     list_url_name = "tournament:field_types"
     error_cls = field_types.FieldTypeError
 
@@ -100,7 +102,8 @@ class FieldTypeDeleteView(_TypesAccess, ReassignDeleteView):
     def get(self, request, *args, **kwargs):
         row = self.get_item()
         if row.code in field_types.BUILT_IN:
-            messages.error(request, f"{row.name} is built in and cannot be deleted.")
+            text = _("%(name)s is built in and cannot be deleted.") % {"name": row.name}
+            messages.error(request, text)
             return redirect("tournament:field_types", slug=self.tournament.slug)
         return super().get(request, *args, **kwargs)
 
@@ -108,20 +111,31 @@ class FieldTypeDeleteView(_TypesAccess, ReassignDeleteView):
         use = field_types.use_of(item)
         lead = (
             format_html(
-                "<strong>{}</strong> use this type. Choose where {}: they are changed to that type, "
-                "nothing else about them changes.",
-                use.sentence(),
-                "it goes" if use.total == 1 else "they go",
+                ngettext(
+                    "<strong>{use}</strong> use this type. Choose where it goes: they are changed "
+                    "to that type, nothing else about them changes.",
+                    "<strong>{use}</strong> use this type. Choose where they go: they are changed "
+                    "to that type, nothing else about them changes.",
+                    use.total,
+                ),
+                use=use.sentence(),
             )
             if use
-            else "No field or league uses this type."
+            else _("No field or league uses this type.")
         )
         warning = (
-            "The type goes for good. Fields and leagues that used it move to the type you choose"
-            + (" (they are listed in the activity log)." if use else ".")
+            _(
+                "The type goes for good. Fields and leagues that used it move to the type you "
+                "choose (they are listed in the activity log)."
+            )
+            if use
+            else _(
+                "The type goes for good. Fields and leagues that used it move to the type you "
+                "choose."
+            )
         )
         return {
-            "confirm_heading": f"Delete the field type {item.name}",
+            "confirm_heading": _("Delete the field type %(name)s") % {"name": item.name},
             "lead_html": lead,
             "warning_text": warning,
             "in_use": bool(use),
@@ -131,5 +145,9 @@ class FieldTypeDeleteView(_TypesAccess, ReassignDeleteView):
     def perform_delete(self, item, move_to):
         moved = field_types.delete_type(item, move_to=move_to)
         dest = dict(field_types.label_map(self.tournament)).get(move_to, move_to)
-        suffix = f"; moved {moved} to {dest}." if moved else "."
-        return moved, f"Deleted the field type {item.name}{suffix}"
+        text = (
+            _("Deleted the field type %(name)s; moved %(count)s to %(target)s.")
+            if moved
+            else _("Deleted the field type %(name)s.")
+        )
+        return moved, text % {"name": item.name, "count": moved, "target": dest}

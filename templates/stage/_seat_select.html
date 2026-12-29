@@ -1,5 +1,5 @@
-<select name="seat-{{ seat }}" form="action-confirm-form" class="seat-select"
-        aria-label="{{ side|title }} team of {{ seat }}">
+{% load i18n %}<select name="seat-{{ seat }}" form="action-confirm-form" class="seat-select"
+        aria-label="{% if side == "home" %}{% blocktranslate %}Home team of {{ seat }}{% endblocktranslate %}{% else %}{% blocktranslate %}Away team of {{ seat }}{% endblocktranslate %}{% endif %}">
   {% for team in preview.roster_teams %}
     <option value="{{ team.pk }}" {% if team.pk == current %}selected{% endif %}>{{ team.name }}</option>
   {% endfor %}

@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% load static %}
+{% load i18n static %}
 
-{% block title %}Review match note — {{ match.label }} · {{ tournament.name }}{% endblock %}
+{% block title %}{% translate "Review match note" %} — {{ match.label }} · {{ tournament.name }}{% endblock %}
 
 {% block topbar_crumbs %}
-  {% include "_crumbs.html" with current="Review match note" %}
+  {% include "_crumbs.html" with current=_("Review match note") %}
 {% endblock %}
 
 {% block content %}
 <div class="container py-3">
   {% include "soccer/_match_edit_meta.html" %}
   {% url 'soccer:match_edit' slug=tournament.slug number=match.number as cancel_url %}
-  {% include "inspection/_note_review.html" with occasion=match comment_title="Match comment" marked_label="Marked by the referee" %}
+  {% include "inspection/_note_review.html" with occasion=match comment_title=_("Match comment") marked_label=_("Marked by the referee") %}
 </div>
 {% endblock %}

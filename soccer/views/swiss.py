@@ -7,7 +7,8 @@ from typing import NamedTuple
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.shortcuts import redirect
-from django.template.defaultfilters import pluralize
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 
 from core.models import StageRound
 from core.web.actions import (
@@ -48,7 +49,7 @@ from soccer.views.fixtures import generated_match_count
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["StageNextRoundView", "build_next_round_plan"]
+__all__ = ["StageNextRoundView", "build_next_round_plan"]  # not translated
 
 
 class _StandingsLine(NamedTuple):
@@ -81,15 +82,19 @@ class NextRoundPlan(ActionPlan):
     @property
     def summary(self):
         return [
-            ("Stage", f"{self.stage_name} · Swiss"),
+            (_("Stage"), _("%(stage)s · Swiss") % {"stage": self.stage_name}),
             (
-                "Current round",
-                f"{self.current_round_index or '—'} of {self.swiss_rounds_max or '?'}",
+                _("Current round"),
+                _("%(round)s of %(total)s")
+                % {
+                    "round": self.current_round_index or "—",
+                    "total": self.swiss_rounds_max or "?",
+                },
             ),
-            ("Target round", self.target_round_index),
-            ("Active teams", self.active_entry_count),
+            (_("Target round"), self.target_round_index),
+            (_("Active teams"), self.active_entry_count),
             (
-                "Matches to create",
+                _("Matches to create"),
                 self.preview.proposal.match_count if self.preview else self.predicted_match_count,
             ),
         ]
@@ -102,28 +107,39 @@ def _previous_round_check(stage, target_round_index, checks):
     prev = previous_round_status(stage, target_round_index)
     if prev.state == "none":
         return  # "Round 1 has been generated" already covers it.
-    label = "Previous round complete"
+    label = _("Previous round complete")
     if prev.state == "empty":
         checks.fail(
             label,
-            f"Round {prev.previous_index} has no matches; the round row appears to be "
-            f"hand-created. Ask the site administrators to fix this round.",
+            _(
+                "Round %(round)s has no matches; the round row appears to be "
+                "hand-created. Ask the site administrators to fix this round."
+            )
+            % {"round": prev.previous_index},
         )
     elif prev.state == "incomplete":
         checks.fail(
             label,
-            f"Round {prev.previous_index} has {prev.outstanding} scheduled "
-            f"match{pluralize(prev.outstanding, 'es')} outstanding.",
-            **fix_link(stage, "soccer:stage_progress", "Open stage progress"),
+            ngettext(
+                "Round %(round)s has %(count)s scheduled match outstanding.",
+                "Round %(round)s has %(count)s scheduled matches outstanding.",
+                prev.outstanding,
+            )
+            % {"round": prev.previous_index, "count": prev.outstanding},
+            **fix_link(stage, "soccer:stage_progress", _("Open stage progress")),
         )
     elif prev.withdrawn_open:
         n = prev.withdrawn_open
         checks.ok(
             label,
-            f"{n} match{pluralize(n, 'es')} of withdrawn teams in round {prev.previous_index} "
-            f"{pluralize(n, 'is,are')} still open; {pluralize(n, 'it stays,they stay')} on the "
-            "to-do list until you forfeit or reschedule "
-            f"{pluralize(n, 'it,them')}.",
+            ngettext(
+                "%(count)s match of withdrawn teams in round %(round)s is still open; it stays on "
+                "the to-do list until you forfeit or reschedule it.",
+                "%(count)s matches of withdrawn teams in round %(round)s are still open; they stay "
+                "on the to-do list until you forfeit or reschedule them.",
+                n,
+            )
+            % {"count": n, "round": prev.previous_index},
         )
     else:
         checks.ok(label)
@@ -157,31 +173,32 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
 
     checks = Checklist()
     if edit_error or roster_error:
-        checks.fail("Edits", edit_error or roster_error)
+        checks.fail(_("Edits"), edit_error or roster_error)
     checks.check(
         stage.stage_type == STAGE_TYPE_SWISS,
-        "Stage is Swiss",
-        fail_detail="This action only applies to Swiss stages.",
+        _("Stage is Swiss"),
+        fail_detail=_("This action only applies to Swiss stages."),
     )
     checks.check(
         rounds_max is not None,
-        "Number of Swiss rounds",
-        f"{rounds_max} rounds planned.",
-        "Set how many Swiss rounds the stage should run — edit the stage to choose a number.",
+        _("Number of Swiss rounds"),
+        ngettext("%(count)s round planned.", "%(count)s rounds planned.", rounds_max or 0)
+        % {"count": rounds_max},
+        _("Set how many Swiss rounds the stage should run — edit the stage to choose a number."),
         **edit_stage_fix(stage, _CONFIRM_URL_NAME),
     )
     checks.check(
         active >= 2,
-        "At least 2 active teams",
-        f"{active} active",
-        "Swiss needs 2+ active teams.",
+        _("At least 2 active teams"),
+        _("%(count)s active") % {"count": active},
+        _("Swiss needs 2+ active teams."),
         **manage_teams_fix(stage),
     )
     checks.check(
         current >= 1,
-        "Round 1 has been generated",
-        fail_detail="Generate round 1 from Fixtures first.",
-        **fix_link(stage, "tournament:stage_generate_fixtures_confirm", "Generate round 1"),
+        _("Round 1 has been generated"),
+        fail_detail=_("Generate round 1 from Fixtures first."),
+        **fix_link(stage, "tournament:stage_generate_fixtures_confirm", _("Generate round 1")),
     )
     _previous_round_check(stage, target, checks)
     if rounds_max is not None:
@@ -190,23 +207,27 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
         can_raise = active >= 2 and rounds_max < max_rounds_for(active)
         checks.check(
             target <= rounds_max,
-            "Within max rounds",
-            f"Generating round {target} of {rounds_max}.",
-            f"Round {target} exceeds configured max of {rounds_max}."
+            _("Within max rounds"),
+            _("Generating round %(round)s of %(total)s.") % {"round": target, "total": rounds_max},
+            _("Round %(round)s exceeds configured max of %(total)s.")
+            % {"round": target, "total": rounds_max}
             if can_raise or active < 2
-            else (
-                f"This stage has already played the most Swiss rounds its current "
-                f"{active} teams allow ({max_rounds_for(active)})."
-            ),
+            else _(
+                "This stage has already played the most Swiss rounds its current "
+                "%(teams)s teams allow (%(total)s)."
+            )
+            % {"teams": active, "total": max_rounds_for(active)},
             **(edit_stage_fix(stage, _CONFIRM_URL_NAME) if can_raise else {}),
         )
     if needs_bye:
         # The bye alert already names the recipient; this row only says one exists.
         checks.check(
             bye is not None,
-            "Bye candidate available",
-            "An eligible bye recipient is available.",
-            "Every active team has already received a bye; finish the stage early or drop a team.",
+            _("Bye candidate available"),
+            _("An eligible bye recipient is available."),
+            _(
+                "Every active team has already received a bye; finish the stage early or drop a team."
+            ),
             **manage_teams_fix(stage),
         )
 
@@ -231,7 +252,7 @@ def build_next_round_plan(stage, edits=None, edit_error="") -> NextRoundPlan:
 
 class StageNextRoundView(StageActionView):
     template_name = "stage/swiss_next_round_confirm.html"
-    title = "Generate next round"
+    title = gettext_lazy("Generate next round")
     cancel_url_name = "soccer:stage_progress"
     post_url_name = "tournament:stage_next_round"
     page_url_name = "tournament:stage_next_round_confirm"
@@ -245,7 +266,7 @@ class StageNextRoundView(StageActionView):
         return build_next_round_plan(self.stage, edits, error)
 
     def get_submit_label(self, plan):
-        return f"Generate round {plan.target_round_index}"
+        return _("Generate round %(round)s") % {"round": plan.target_round_index}
 
     def post(self, request, *args, **kwargs):
         stage = self.stage
@@ -254,7 +275,7 @@ class StageNextRoundView(StageActionView):
         if not plan.can_run:
             # The disabled button is advisory; direct POSTs must still be refused.
             return self.render_error(
-                "Submission blocked: see the failing precondition below.", plan=plan
+                _("Submission blocked: see the failing precondition below."), plan=plan
             )
         try:
             round_ = generate_swiss_round(
@@ -266,7 +287,7 @@ class StageNextRoundView(StageActionView):
             )
         except FillNeedsConfirmation as exc:
             return self.render_error(
-                "Nothing was generated.", plan=plan, fill_confirm=fill_confirm_context(exc)
+                _("Nothing was generated."), plan=plan, fill_confirm=fill_confirm_context(exc)
             )
         except ValidationError as exc:
             # A plain ValidationError (not the domain FixtureGenerationError) is a
@@ -290,30 +311,42 @@ class StageNextRoundView(StageActionView):
                 exc_info=True,
             )
             return self.render_error(
-                "A database integrity error occurred while generating the round. The stage "
-                "state appears corrupted; please ask the site administrators to look at this stage before "
-                "retrying."
+                _(
+                    "A database integrity error occurred while generating the round. The stage "
+                    "state appears corrupted; please ask the site administrators to look at this stage before "
+                    "retrying."
+                )
             )
         # The written rows include the bye row; the host counts the matches in the table.
         byes = round_.matches.filter(is_bye=True).count()
         played = max(0, generated_match_count(round_) - byes)
-        message = f"Generated round {round_.index} with {match_count(played)}"
-        message += f" and {byes} bye{pluralize(byes)}." if byes else "."
+        values = {"round": round_.index, "matches": match_count(played), "count": byes}
+        if byes:
+            message = ngettext(
+                "Generated round %(round)s with %(matches)s and %(count)s bye.",
+                "Generated round %(round)s with %(matches)s and %(count)s byes.",
+                byes,
+            )
+        else:
+            message = _("Generated round %(round)s with %(matches)s.")
+        message %= values
         if deleted := getattr(round_, DELETED_ROW_COUNT_ATTR, 0):
-            message += (
-                f" {deleted} planned match{pluralize(deleted, 'es')} no longer needed "
-                f"{pluralize(deleted, 'was,were')} deleted."
-            )
+            message += " " + ngettext(
+                "%(count)s planned match no longer needed was deleted.",
+                "%(count)s planned matches no longer needed were deleted.",
+                deleted,
+            ) % {"count": deleted}
         if unassigned := getattr(round_, UNASSIGNED_REFEREE_COUNT_ATTR, 0):
-            message += (
-                f" {unassigned} referee{pluralize(unassigned)} "
-                f"{pluralize(unassigned, 'was,were')} unassigned (conflict of interest "
-                f"with a paired team); those matches need a referee."
-            )
+            message += " " + ngettext(
+                "%(count)s referee was unassigned (conflict of interest with a paired team); "
+                "those matches need a referee.",
+                "%(count)s referees were unassigned (conflict of interest with a paired team); "
+                "those matches need a referee.",
+                unassigned,
+            ) % {"count": unassigned}
         if needs_slot := getattr(round_, NEEDS_SLOT_COUNT_ATTR, 0):
-            message += (
-                f" {needs_slot} pairing{pluralize(needs_slot)} need{pluralize(needs_slot, 's,')} "
-                "a slot."
-            )
-        self.flash_autoplace_link(message, "Schedule these matches.")
+            message += " " + ngettext(
+                "%(count)s pairing needs a slot.", "%(count)s pairings need a slot.", needs_slot
+            ) % {"count": needs_slot}
+        self.flash_autoplace_link(message, _("Schedule these matches."))
         return redirect(self.url("soccer:stage_progress"))

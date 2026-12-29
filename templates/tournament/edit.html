@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static ui %}
+{% load i18n static ui %}
 {% comment %}
   Tournament settings: the same cards as the create page (tournament/_settings_fields.html), the
   Save bar sticky at the bottom (_page_actions.html), and Archive / Delete last, away from Save.
@@ -17,32 +17,32 @@
 </form>
 
 <div class="settings-danger">
-{% card title="Tournament export" id="settings-export" heading=2 %}
+{% card title=_("Tournament export") id="settings-export" heading=2 %}
   <div class="settings-danger-row">
     <div class="settings-danger-text">
-      <strong>Download standings and tournament records</strong>
-      <span>Keep this copy private. It includes internal results, referee names, team hand-ins, reviews and the activity history.</span>
+      <strong>{% translate "Download standings and tournament records" %}</strong>
+      <span>{% translate "Keep this copy private. It includes internal results, referee names, team hand-ins, reviews and the activity history." %}</span>
     </div>
-    <a class="btn" href="{% url 'tournament:export' slug=tournament.slug %}" download>Download ZIP</a>
+    <a class="btn" href="{% url 'tournament:export' slug=tournament.slug %}" download>{% translate "Download ZIP" %}</a>
   </div>
 {% endcard %}
 </div>
 
 <div class="settings-danger">
-{% card title="Archive or delete" id="settings-danger" heading=2 %}
+{% card title=_("Archive or delete") id="settings-danger" heading=2 %}
   <div class="settings-danger-row">
     <div class="settings-danger-text">
-      <strong>{% if tournament.is_archived %}Unarchive{% else %}Archive{% endif %} this tournament</strong>
-      <span>{% if tournament.is_archived %}Makes it editable again.{% else %}Keeps everything, read-only. You can unarchive it later.{% endif %}</span>
+      <strong>{% if tournament.is_archived %}{% translate "Unarchive this tournament" %}{% else %}{% translate "Archive this tournament" %}{% endif %}</strong>
+      <span>{% if tournament.is_archived %}{% translate "Makes it editable again." %}{% else %}{% translate "Keeps everything, read-only. You can unarchive it later." %}{% endif %}</span>
     </div>
-    <a class="btn btn-outline-warning" href="{% url 'tournament:archive' slug=tournament.slug %}">{% if tournament.is_archived %}Unarchive…{% else %}Archive…{% endif %}</a>
+    <a class="btn btn-outline-warning" href="{% url 'tournament:archive' slug=tournament.slug %}">{% if tournament.is_archived %}{% translate "Unarchive…" %}{% else %}{% translate "Archive…" %}{% endif %}</a>
   </div>
   <div class="settings-danger-row">
     <div class="settings-danger-text">
-      <strong>Delete this tournament</strong>
-      <span>Removes its leagues, teams, people and results for good.</span>
+      <strong>{% translate "Delete this tournament" %}</strong>
+      <span>{% translate "Removes its leagues, teams, people and results for good." %}</span>
     </div>
-    <a class="btn btn-outline-danger" href="{% url 'tournament:delete' slug=tournament.slug %}">Delete…</a>
+    <a class="btn btn-outline-danger" href="{% url 'tournament:delete' slug=tournament.slug %}">{% translate "Delete…" %}</a>
   </div>
 {% endcard %}
 </div>

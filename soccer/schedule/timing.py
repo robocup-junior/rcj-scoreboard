@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from django.db.models import DateTimeField, ExpressionWrapper, F
 from django.db.models.functions import Coalesce
+from django.utils.translation import gettext as _
 
 from core.models import Stage
 from soccer.models import Match, ScheduleTemplate, SoccerStageConfig
@@ -105,7 +106,7 @@ def referees_per_match_for(stage: Stage) -> tuple[int, str]:
         return stage.league.tournament.schedule_template.referees_per_match, "tournament"
     except ScheduleTemplate.DoesNotExist as exc:
         raise ValueError(
-            "Tournament has no ScheduleTemplate; cannot schedule automatically."
+            _("Tournament has no ScheduleTemplate; cannot schedule automatically.")
         ) from exc
 
 

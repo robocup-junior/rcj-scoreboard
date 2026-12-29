@@ -1,8 +1,9 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Fixtures</a>
+  <a href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Fixtures" %}</a>
   <span class="sep">/</span>
   <span class="cur">{{ action_label }}</span>
 {% endblock %}
@@ -13,11 +14,14 @@
 {% block tournament_content %}
 <div class="panel" style="padding:16px 20px">
   {% if league_source %}
-    <p>Teams come from the {{ league.abbrev }} team list. Resetting adds the teams that are
-      missing and re-activates withdrawn entries. Groups and seeds you set are kept.</p>
+    <p>{% blocktranslate trimmed with league=league.abbrev %}
+      Teams come from the {{ league }} team list. Resetting adds the teams that are
+      missing and re-activates withdrawn entries. Groups and seeds you set are kept.
+    {% endblocktranslate %}</p>
   {% else %}
-    <p>Teams come from <strong>{{ source.name }}</strong>, seeded by its ranking. Resetting
-      replaces this stage's entries with the qualifying teams.</p>
+    <p>{% blocktranslate trimmed with stage=source.name %}
+      Teams come from <strong>{{ stage }}</strong>, seeded by its ranking. Resetting replaces this stage's entries with the qualifying teams.
+    {% endblocktranslate %}</p>
   {% endif %}
 
   {% include "stage_entry/_reset_diff.html" %}
@@ -26,11 +30,11 @@
         action="{% url 'tournament:entry_populate_from_source' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">
     {% csrf_token %}
     {% if plan %}
-      <p class="form-actions-help">The qualifying teams are ticked; untick any and tick any other team. The lists above show the ticked default.</p>
+      <p class="form-actions-help">{% translate "The qualifying teams are ticked; untick any and tick any other team. The lists above show the ticked default." %}</p>
       {% include "soccer/advance/_picks.html" with plan=plan source=source %}
     {% endif %}
     <button type="submit" class="btn btn-primary">{{ action_label }}</button>
-    <a class="btn" href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
+    <a class="btn" href="{% url 'tournament:entry_list' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Cancel" context "button" %}</a>
   </form>
 </div>
 {% endblock %}

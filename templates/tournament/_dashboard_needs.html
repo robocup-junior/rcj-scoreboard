@@ -1,35 +1,40 @@
-{% load ui %}{% comment %}
+{% load i18n ui %}{% comment %}
   "Needs you" (core.dashboard.needs): one line each for waiting applications, the open setup
   wizard and the archive reminder, then the most urgent needed to-dos; the full list is below.
 {% endcomment %}
 <div class="dash-needs">
-  {% card title="Needs you" id="needs" heading=2 flush=True %}
-    {% card_pills %}{% if needs.needed %}<span class="pill warn">{{ needs.needed }} needed</span>{% endif %}{% endcard_pills %}
+  {% card title=_("Needs you") id="needs" heading=2 flush=True %}
+    {% card_pills %}{% if needs.needed %}<span class="pill warn">{% blocktranslate trimmed with count=needs.needed %}{{ count }} needed{% endblocktranslate %}</span>{% endif %}{% endcard_pills %}
     <ul class="dash-needs-list">
       {% if applications_waiting %}
         <li data-applications-waiting>
-          <a href="{% url 'tournament:applications' slug=tournament.slug %}">{{ applications_waiting }} volunteer application{{ applications_waiting|pluralize }} waiting</a>
+          <a href="{% url 'tournament:applications' slug=tournament.slug %}">{% blocktranslate trimmed count count=applications_waiting %}{{ count }} volunteer application waiting{% plural %}{{ count }} volunteer applications waiting{% endblocktranslate %}</a>
         </li>
       {% elif decidable_requests %}
         <li data-applications-waiting>
-          <a href="#decide">{{ decidable_requests|length }} volunteer application{{ decidable_requests|length|pluralize }} waiting</a>
+          <a href="#decide">{% blocktranslate trimmed count count=decidable_requests|length %}{{ count }} volunteer application waiting{% plural %}{{ count }} volunteer applications waiting{% endblocktranslate %}</a>
         </li>
       {% endif %}
       {% if wizard_open and not tournament.is_archived %}
         <li id="wizard-banner">
-          <span><strong>Setup wizard incomplete</strong>: {{ wizard_open }} setup step{{ wizard_open|pluralize }} still open (skipped steps count)</span>
+          <span>{% blocktranslate trimmed count count=wizard_open %}
+            <strong>Setup wizard incomplete</strong>: {{ count }} setup step still open (skipped steps count)
+            {% plural %}
+            <strong>Setup wizard incomplete</strong>: {{ count }} setup steps still open (skipped steps count)
+          {% endblocktranslate %}</span>
           <form method="post" action="{% url 'tournament:setup_move' slug=tournament.slug %}">
             {% csrf_token %}
             <input type="hidden" name="action" value="open">
-            <button type="submit" class="btn btn-sm btn-primary">Go back to Setup Wizard</button>
+            <button type="submit" class="btn btn-sm btn-primary">{% translate "Go back to Setup Wizard" %}</button>
           </form>
         </li>
       {% endif %}
       {% if dates_in_past and not tournament.is_archived and "tournament.settings" in caps %}
         {# The daily approval digest goes on until the tournament is archived. #}
         <li data-archive-reminder>
-          <span>This tournament ended on {{ tournament.end_date|date:"j F Y" }}. Archive it to stop daily approval digests.</span>
-          <a class="btn btn-sm" href="{% url 'tournament:archive' slug=tournament.slug %}">Archive…</a>
+          {% translate "j F Y" context "date format" as end_format %}
+          <span>{% blocktranslate trimmed with day=tournament.end_date|date:end_format %}This tournament ended on {{ day }}. Archive it to stop daily approval digests.{% endblocktranslate %}</span>
+          <a class="btn btn-sm" href="{% url 'tournament:archive' slug=tournament.slug %}">{% translate "Archive…" %}</a>
         </li>
       {% endif %}
       {% for row in needs.rows %}
@@ -43,12 +48,12 @@
       {% endfor %}
       {% if not needs.rows and not applications_waiting and not decidable_requests %}{% if not wizard_open or tournament.is_archived %}
         {% if not dates_in_past or tournament.is_archived or "tournament.settings" not in caps %}
-          <li class="muted">Nothing needs you right now.</li>
+          <li class="muted">{% translate "Nothing needs you right now." %}</li>
         {% endif %}
       {% endif %}{% endif %}
     </ul>
     {% if todo_panel %}
-      <p class="dash-more"><a href="#todo-dashboard" data-open-todos>All {% if needs.open %}{{ needs.open }} {% endif %}to-do{{ needs.open|pluralize }}</a></p>
+      <p class="dash-more"><a href="#todo-dashboard" data-open-todos>{% if needs.open %}{% blocktranslate trimmed count count=needs.open %}All {{ count }} to-do{% plural %}All {{ count }} to-dos{% endblocktranslate %}{% else %}{% translate "All to-dos" %}{% endif %}</a></p>
     {% endif %}
   {% endcard %}
 </div>

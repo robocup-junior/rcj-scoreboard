@@ -6,11 +6,10 @@ import datetime
 import re
 import zoneinfo
 
+from django.utils.translation import gettext as _
+
 from core.people.availability import format_window, time_exists
 
-_WINDOW_FORMAT = (
-    'Expected "YYYY-MM-DD HH:MM-HH:MM" or "YYYY-MM-DD HH:MM - YYYY-MM-DD HH:MM", separated by ";"'
-)
 _DATE = r"(\d{4}-\d{2}-\d{2})"
 _TIME = r"(\d{1,2}:\d{2})"
 _SAME_DAY_WINDOW = re.compile(rf"{_DATE}\s+{_TIME}\s*-\s*{_TIME}")
@@ -39,7 +38,8 @@ def _moment(date_text: str, time_text: str, tz: zoneinfo.ZoneInfo) -> datetime.d
     at = datetime.time(int(hour), int(minute))
     if not time_exists(day, at, tz):
         raise _NonexistentTime(
-            f'"{date_text} {at:%H:%M}" doesn\'t exist in {tz.key} (clocks change)'
+            _('"%(time)s" doesn\'t exist in %(zone)s (clocks change)')
+            % {"time": f"{date_text} {at:%H:%M}", "zone": tz.key}
         )
     return datetime.datetime.combine(day, at, tzinfo=tz)
 
@@ -63,20 +63,33 @@ def parse_windows(
             else:
                 raise ValueError(item)
         except _NonexistentTime as exc:
-            raise ValueError(f'Window "{item}": {exc}.') from None
+            raise ValueError(
+                _('Window "%(window)s": %(problem)s.') % {"window": item, "problem": exc}
+            ) from None
         except ValueError:
             if hint := _midnight_hint(item):
                 raise ValueError(
-                    f'Window "{item}" uses 24:00. Write midnight as 00:00 of the next day: '
-                    f'"{hint}".'
+                    _(
+                        'Window "%(window)s" uses 24:00. Write midnight as 00:00 of the next day: '
+                        '"%(hint)s".'
+                    )
+                    % {"window": item, "hint": hint}
                 ) from None
-            raise ValueError(f'Cannot read window "{item}". {_WINDOW_FORMAT}.') from None
+            raise ValueError(
+                _(
+                    'Cannot read window "%(window)s". Expected "YYYY-MM-DD HH:MM-HH:MM" or '
+                    '"YYYY-MM-DD HH:MM - YYYY-MM-DD HH:MM", separated by ";".'
+                )
+                % {"window": item}
+            ) from None
         # Aware datetimes sharing one tzinfo compare by wall clock; compare real instants.
         start_utc, end_utc = start.astimezone(datetime.UTC), end.astimezone(datetime.UTC)
         if end_utc < start_utc:
-            raise ValueError(f'Window "{item}" ends before it starts.')
+            raise ValueError(_('Window "%(window)s" ends before it starts.') % {"window": item})
         if end_utc == start_utc:
-            raise ValueError(f'Window "{item}" starts and ends at the same time.')
+            raise ValueError(
+                _('Window "%(window)s" starts and ends at the same time.') % {"window": item}
+            )
         windows.append((start, end))
     return windows
 
@@ -127,13 +140,16 @@ def window_warning(name: str, windows, tz) -> str | None:
         overlap = any(
             later[0] < max(end for _, end in group[:i]) for i, later in enumerate(group) if i
         )
-        shown = " and ".join(format_window(start, end, tz) for start, end in group)
+        windows_and = f" {_('and')} "
+        shown = windows_and.join(format_window(start, end, tz) for start, end in group)
         merged = format_window(group[0][0], max(end for _, end in group), tz)
-        parts.append(
-            f'{shown} {"overlap" if overlap else "meet"}; write "{merged}" '
-            "if that is one stretch of time"
+        text = (
+            _('%(windows)s overlap; write "%(merged)s" if that is one stretch of time')
+            if overlap
+            else _('%(windows)s meet; write "%(merged)s" if that is one stretch of time')
         )
-    return (
-        f"{name}: {'. '.join(parts)}. They are kept as separate windows, and automatic scheduling "
+        parts.append(text % {"windows": shown, "merged": merged})
+    return _(
+        "%(name)s: %(clashes)s. They are kept as separate windows, and automatic scheduling "
         "only assigns a match that fits inside one window."
-    )
+    ) % {"name": name, "clashes": ". ".join(parts)}

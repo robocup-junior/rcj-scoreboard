@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import logging
 
+from django.utils.translation import get_language
+from django.utils.translation import gettext as _
+
 from core.rule_graph import model
 from core.rule_graph.check import errors
-from core.rule_graph.dryrun import CANNOT_SCORE, graph_problems
+from core.rule_graph.dryrun import graph_problems
 from core.rule_graph.evaluate import NodeError, evaluate
 from core.rule_graph.model import content_hash
 from core.rule_graph.nodes import RuleError
@@ -47,27 +50,28 @@ class RulesCannotScore(NoRuleSet):
     """The stage's rules are readable, but a node cannot score this run; ``reason`` says why."""
 
     def __init__(self, stage, reason):
-        super().__init__(f"{stage}: the rules cannot score this run ({reason}).")
+        super().__init__(
+            _("%(stage)s: the rules cannot score this run (%(reason)s).")
+            % {"stage": stage, "reason": reason}
+        )
         self.reason = str(reason)
 
 
-_VERDICTS: dict[str, str | None] = {}
+_VERDICTS: dict[tuple[str | None, str], str | None] = {}
 
 
 def unusable_reason(definition) -> str | None:
     """Why ``definition`` cannot score runs (its first check error or dry-run problem, as a
     sentence without the final full stop), or None when it can; notes never count. A rule set made
     with New has no links yet and scores every run 0, so nothing may link or score with it before
-    the editor's own checks pass. Remembered by content hash: the dry run is bounded, not free."""
-    digest = content_hash(definition)
-    if digest not in _VERDICTS:
+    the editor's own checks pass. Remembered by language and content hash: the dry run is bounded, not free."""
+    key = (get_language(), content_hash(definition))
+    if key not in _VERDICTS:
         if len(_VERDICTS) >= 64:
             _VERDICTS.clear()
         found = errors(graph_problems(definition))
-        _VERDICTS[digest] = (
-            found[0].message.removeprefix(CANNOT_SCORE).rstrip(".") if found else None
-        )
-    return _VERDICTS[digest]
+        _VERDICTS[key] = (found[0].reason or found[0].message).rstrip(".") if found else None
+    return _VERDICTS[key]
 
 
 def time_limits(stage_ids) -> dict[int, int | None]:
@@ -142,7 +146,7 @@ def rule_set_for(stage) -> RescueRuleSet:
     read (an old-format row)."""
     link = RescueStageRules.objects.select_related("rule_set").filter(stage=stage).first()
     if link is None:
-        raise NoRuleSet(f"{stage} has no rule set.")
+        raise NoRuleSet(f"{stage} has no rule set.")  # not translated
     try:
         model.read(link.rule_set.definition)
     except model.GraphFormatError as error:
@@ -256,7 +260,7 @@ def stored_payload(run) -> dict | None:
     log = run.judge_log or {}
     if log.get("manual_entry"):
         return {k: log[k] for k in ("score", "minutes", "seconds")}
-    if run.stage.stage_type != RESCUE_STAGE_TYPE_SIMULATION and "LoPs" in log:
+    if run.stage.stage_type != RESCUE_STAGE_TYPE_SIMULATION and line.LOPS in log:
         return log
     return None
 

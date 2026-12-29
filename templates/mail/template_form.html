@@ -1,15 +1,15 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static %}
+{% load i18n static %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Templates</a>
+  <a href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">{% translate "Templates" %}</a>
   <span class="sep">/</span>
-  <span class="cur">{% if mail_template %}Edit{% else %}New{% endif %}</span>
+  <span class="cur">{% if mail_template %}{% translate "Edit" %}{% else %}{% translate "New" %}{% endif %}</span>
 {% endblock %}
 
-{% block page_title %}{% if mail_template %}Edit Template{% else %}New Template{% endif %} · {% endblock %}
-{% block tournament_heading %}{% if mail_template %}Edit template{% else %}New template{% endif %}{% endblock %}
+{% block page_title %}{% if mail_template %}{% translate "Edit Template" %}{% else %}{% translate "New Template" %}{% endif %} · {% endblock %}
+{% block tournament_heading %}{% if mail_template %}{% translate "Edit template" %}{% else %}{% translate "New template" %}{% endif %}{% endblock %}
 
 {% block tournament_content %}
 <div class="panel">
@@ -21,9 +21,9 @@
     {% endfor %}
     {% include "_translations.html" %}
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Save</button>
+      <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
       <a class="btn btn-outline-secondary"
-         href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">Cancel</a>
+         href="{% url 'tournament:mail_template_list' slug=tournament.slug %}">{% translate "Cancel" context "button" %}</a>
     </div>
   </form>
 </div>

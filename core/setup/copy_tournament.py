@@ -38,6 +38,8 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from django.core.files.base import File
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext_lazy
 
 from core import audience, audience_readers
 from core.badges import kinds as badge_kinds
@@ -86,8 +88,55 @@ from soccer.models import (
 _SKIP = {"id", "pk", "created_at", "updated_at"}
 
 
+#: What ``CopyReport`` counts, in words, by the key it is added under.
+_COPIED = {
+    "field types": ngettext_lazy("%(count)s field type", "%(count)s field types", "count"),
+    "leagues": ngettext_lazy("%(count)s league", "%(count)s leagues", "count"),
+    "stages": ngettext_lazy("%(count)s stage", "%(count)s stages", "count"),
+    "rescue rounds": ngettext_lazy("%(count)s rescue round", "%(count)s rescue rounds", "count"),
+    "rescue fields": ngettext_lazy("%(count)s rescue field", "%(count)s rescue fields", "count"),
+    "rooms": ngettext_lazy("%(count)s room", "%(count)s rooms", "count"),
+    "fields": ngettext_lazy("%(count)s field", "%(count)s fields", "count"),
+    "field hours": ngettext_lazy("%(count)s field hours", "%(count)s field hours", "count"),
+    "avoid items": ngettext_lazy(
+        "%(count)s Avoid calendar item", "%(count)s Avoid calendar items", "count"
+    ),
+    "inspection profiles": ngettext_lazy(
+        "%(count)s inspection profile", "%(count)s inspection profiles", "count"
+    ),
+    "checklists": ngettext_lazy("%(count)s checklist", "%(count)s checklists", "count"),
+    "inspection points": ngettext_lazy(
+        "%(count)s inspection point", "%(count)s inspection points", "count"
+    ),
+    "interview templates": ngettext_lazy(
+        "%(count)s interview template", "%(count)s interview templates", "count"
+    ),
+    "interviews": ngettext_lazy("%(count)s interview", "%(count)s interviews", "count"),
+    "message text": ngettext_lazy("%(count)s message text", "%(count)s message texts", "count"),
+    "privacy notice": ngettext_lazy(
+        "%(count)s privacy notice", "%(count)s privacy notices", "count"
+    ),
+    "check-in points": ngettext_lazy(
+        "%(count)s check-in point", "%(count)s check-in points", "count"
+    ),
+    "badge kinds": ngettext_lazy("%(count)s badge kind", "%(count)s badge kinds", "count"),
+    "standings template": ngettext_lazy(
+        "%(count)s standings template", "%(count)s standings templates", "count"
+    ),
+    "roles": ngettext_lazy("%(count)s role", "%(count)s roles", "count"),
+    "accommodation blocks": ngettext_lazy(
+        "%(count)s accommodation block", "%(count)s accommodation blocks", "count"
+    ),
+    "qualifications": ngettext_lazy("%(count)s qualification", "%(count)s qualifications", "count"),
+    "role requirements": ngettext_lazy(
+        "%(count)s role requirement", "%(count)s role requirements", "count"
+    ),
+}
+
+
 @dataclass
 class CopyReport:
+    #: By a key of ``_COPIED``.
     counts: dict[str, int] = field(default_factory=dict)
     dropped: list[str] = field(default_factory=list)
 
@@ -95,10 +144,10 @@ class CopyReport:
         self.counts[what] = self.counts.get(what, 0) + n
 
     def summary(self) -> str:
-        made = ", ".join(f"{n} {what}" for what, n in self.counts.items() if n) or "nothing"
-        text = f"Copied {made}."
+        made = ", ".join(_COPIED[what] % {"count": n} for what, n in self.counts.items() if n)
+        text = _("Copied %(what)s.") % {"what": made} if made else _("Copied nothing.")
         if self.dropped:
-            text += " Not copied: " + "; ".join(self.dropped) + "."
+            text += " " + _("Not copied: %(what)s.") % {"what": "; ".join(self.dropped)}
         return text
 
 
@@ -271,7 +320,7 @@ def _copy_rescue(source, target, leagues, report) -> None:
         copy = leagues[config.league_id]
         provision_rescue_league(copy, config.subleague)
         # The stages added from the league page (the Technical Challenge) come along too.
-        for stage in config.league.stages.filter(stage_type__in=[t for t, _ in ADDABLE_STAGES]):
+        for stage in config.league.stages.filter(stage_type__in=[t for t, _name in ADDABLE_STAGES]):
             if not copy.stages.filter(name=stage.name).exists():
                 Stage.objects.create(
                     league=copy,
@@ -336,7 +385,10 @@ def _copy_tables(source, target, leagues, shift, report) -> dict:
             if date is not None:
                 FieldHoursDay.objects.get_or_create(field=copy, date=date)
     if dropped:
-        report.dropped.append(f"{dropped} field window(s) on days the new tournament does not have")
+        report.dropped.append(
+            _("%(count)s field window(s) on days the new tournament does not have")
+            % {"count": dropped}
+        )
     return tables
 
 
@@ -420,17 +472,21 @@ def _copy_blocks(source, target, leagues, tables, shift, report) -> None:
         )
         copy.leagues.set(columns["league_ids"])
         copy.fields.set([tables[pk] for pk in event.field_ids if pk in tables])
-        report.add("Avoid calendar items")
+        report.add("avoid items")
     if dropped:
         report.dropped.append(
-            f"{dropped} calendar item block(s) on days the new tournament does not have"
+            _("%(count)s calendar item block(s) on days the new tournament does not have")
+            % {"count": dropped}
         )
     if dropped_leagues:
         report.dropped.append(
-            f"{dropped_leagues} calendar item block(s) of leagues that are not copied"
+            _("%(count)s calendar item block(s) of leagues that are not copied")
+            % {"count": dropped_leagues}
         )
     if dropped_people:
-        report.dropped.append(f"{dropped_people} calendar item block(s) with only named people")
+        report.dropped.append(
+            _("%(count)s calendar item block(s) with only named people") % {"count": dropped_people}
+        )
 
 
 def _copy_inspection(source, target, leagues, report) -> None:
@@ -555,7 +611,9 @@ def _copy_badge_kinds(source, target, report) -> None:
             if copy.artwork:
                 copy.artwork.delete(save=False)
             copy.artwork = copy.artwork_original = copy.artwork_name = ""
-            report.dropped.append(f"the artwork of the badge kind {kind.name} (file missing)")
+            report.dropped.append(
+                _("the artwork of the badge kind %(name)s (file missing)") % {"name": kind.name}
+            )
         copies.append(copy)
     _save_kinds(copies, holders, report)
 
@@ -589,7 +647,9 @@ def _save_kinds(copies, holders, report) -> None:
             save(pending[holder], park)
             pending[holder].name = name
         else:
-            report.dropped.append(f"the badge kind {pending.pop(key).name} (name taken)")
+            report.dropped.append(
+                _("the badge kind %(name)s (name taken)") % {"name": pending.pop(key).name}
+            )
 
 
 def _copy_standings_template(source, target, report) -> None:
@@ -606,7 +666,7 @@ def _copy_standings_template(source, target, report) -> None:
     ):
         if copy.background:
             copy.background.delete(save=False)
-        report.dropped.append("the standings template (file missing)")
+        report.dropped.append(_("the standings template (file missing)"))
         return
     copy.save()
     report.add("standings template")
@@ -720,7 +780,7 @@ def _copy_qualifications(source, target, roles, report) -> None:
             report.add("qualifications")
     requirements = RoleRequirement.objects.filter(role__tournament=source).order_by("pk")
     for requirement in requirements:
-        _, created = RoleRequirement.objects.get_or_create(
+        _row, created = RoleRequirement.objects.get_or_create(
             role=roles[requirement.role_id],
             qualification=qualifications[requirement.qualification_id],
             defaults={"minimum": requirement.minimum},

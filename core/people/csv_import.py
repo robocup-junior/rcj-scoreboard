@@ -13,6 +13,7 @@ from typing import IO
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower
+from django.utils.translation import gettext as _
 
 from core.csv_io import (
     COUNTRY_CODES as _COUNTRY_CODES,
@@ -35,6 +36,7 @@ from core.csv_io import (
 from core.csv_safe import csv_safe, csv_unsafe
 from core.models import Person
 from core.people.models import REFEREE_WISH
+from core.people.names import shown_role_name
 from core.people.role_tokens import DEACTIVATED, role_names
 from core.people.service import (
     BUILTIN_BY_LABEL,
@@ -86,7 +88,7 @@ def _split_role(entry: str) -> tuple[str, str]:
     """``Rescue · Maze Judge`` -> ``("Rescue", "Maze Judge")``; unqualified -> ``("", entry)``."""
     for qualifier in _ROLE_QUALIFIERS:
         if qualifier in entry:
-            head, _, tail = entry.partition(qualifier)
+            head, _sign, tail = entry.partition(qualifier)
             return head.strip(), tail.strip()
     return "", entry.strip()
 
@@ -182,9 +184,9 @@ class _Catalog:
             return ""
         pk, is_active = account
         if pk in self.linked_users:
-            return LINKED_ELSEWHERE.format(email=email)
+            return LINKED_ELSEWHERE % {"email": email}
         if not is_active and any((pk, key) not in self.staff_grants for key in role_keys):
-            return DEACTIVATED.format(email=email)
+            return DEACTIVATED % {"email": email}
         return ""
 
     def new_grants(self, email: str, role_keys) -> list[str]:
@@ -200,9 +202,12 @@ def _match_choice(value: str, choices, field_name: str, errors: dict) -> str:
         return ""
     wanted = value.lower()
     for choice in choices:
-        if wanted in (choice.value.lower(), choice.label.lower()):
+        if wanted == choice.value:  # the labels are translated; in English they are the values
             return choice.value
-    errors[field_name] = f"Not one of {' / '.join(choices.values)}: {value!r}"
+    errors[field_name] = _("Not one of %(choices)s: %(value)s") % {
+        "choices": " / ".join(choices.values),
+        "value": repr(value),
+    }
     return ""
 
 
@@ -218,16 +223,22 @@ def _resolve_events(entries, events, errors) -> list[int]:
         if found is None:
             errors.setdefault(
                 "experience",
-                f"Unknown past tournament: {entry!r}. Add it under Volunteers → Setup first.",
+                _("Unknown past tournament: %(entry)s. Add it under Volunteers → Setup first.")
+                % {"entry": repr(entry)},
             )
         elif found is _AMBIGUOUS:
             errors.setdefault(
                 "experience",
-                f"Ambiguous past tournament: {entry!r} matches more than one entry; "
-                "qualify it or rename one of them.",
+                _(
+                    "Ambiguous past tournament: %(entry)s matches more than one entry; qualify it "
+                    "or rename one of them."
+                )
+                % {"entry": repr(entry)},
             )
         elif found in pks:
-            errors.setdefault("experience", f"Repeated past tournament: {entry!r}.")
+            errors.setdefault(
+                "experience", _("Repeated past tournament: %(entry)s.") % {"entry": repr(entry)}
+            )
         else:
             pks.append(found)
     return pks
@@ -252,17 +263,19 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         return {"pk": None, "builtin": key, "league_pk": None, "name": catalog.role_names[key]}
     league_name, role_name = _split_role(entry)
     if not role_name:
-        return f"Missing role name in {entry!r}."
+        return _("Missing role name in %(entry)s.") % {"entry": repr(entry)}
     league_pk = None
     if league_name:
         league_pk = catalog.leagues.get(league_name.lower())
         if league_pk is None:
-            return (
-                f"Unknown league {league_name!r} in {entry!r}. "
-                "Add the league to the tournament first."
-            )
+            return _(
+                "Unknown league %(league)s in %(entry)s. Add the league to the tournament first."
+            ) % {"league": repr(league_name), "entry": repr(entry)}
         if league_pk is _AMBIGUOUS:
-            return f"Ambiguous league {league_name!r} in {entry!r}."
+            return _("Ambiguous league %(league)s in %(entry)s.") % {
+                "league": repr(league_name),
+                "entry": repr(entry),
+            }
 
     existing = catalog.roles.get(_role_key(league_name, role_name).lower())
     if existing is None and not league_name:
@@ -272,16 +285,16 @@ def _resolve_role(entry: str, catalog: _Catalog) -> dict | str:
         elif labelled is not None:
             existing, league_pk, role_name = labelled
     if existing is _AMBIGUOUS:
-        return (
-            f"Ambiguous role: {entry!r} matches roles in more than one league; "
-            "write it as 'League · Role'."
-        )
+        return _(
+            "Ambiguous role: %(entry)s matches roles in more than one league; write it as "
+            "'League · Role'."
+        ) % {"entry": repr(entry)}
     # Built-in roles exist in every tournament, so this is "League · Rescue judge":
     # creating that would be a custom role that looks the same and does nothing.
     if existing is None and role_name.lower() in catalog.builtin_names:
         builtin = catalog.builtin_keys.get(role_name.lower())
         name = catalog.role_names[builtin] if builtin else role_name
-        return f"{name!r} is a built-in role: write it without a league."
+        return _("%(role)s is a built-in role: write it without a league.") % {"role": repr(name)}
     return {"pk": existing, "builtin": "", "league_pk": league_pk, "name": role_name}
 
 
@@ -291,10 +304,10 @@ def _parse_age(value: str, errors: dict) -> int | None:
     try:
         age = int(value)
     except ValueError:
-        errors["age"] = f"Not a whole number: {value!r}"
+        errors["age"] = _("Not a whole number: %(value)s") % {"value": repr(value)}
         return None
     if not 10 <= age <= 120:
-        errors["age"] = "Age must be between 10 and 120."
+        errors["age"] = _("Age must be between 10 and 120.")
         return None
     return age
 
@@ -307,7 +320,9 @@ def _resolve_roles(entries, catalog, errors) -> list[dict]:
         if isinstance(spec, str):
             errors.setdefault("assigned_roles", spec)
         elif spec_key(spec) in seen:
-            errors.setdefault("assigned_roles", f"Repeated role: {entry!r}.")
+            errors.setdefault(
+                "assigned_roles", _("Repeated role: %(entry)s.") % {"entry": repr(entry)}
+            )
         else:
             seen.add(spec_key(spec))
             specs.append(spec)
@@ -321,29 +336,31 @@ def _parse_row(raw: dict, row_number: int, catalog: _Catalog) -> ParsedRow:
         return csv_unsafe((raw.get(key) or "").strip())
 
     if any((extra or "").strip() for extra in raw.get(_EXTRA_CELLS_KEY) or []):
-        errors["__all__"] = "Row has extra cells beyond the header columns."
+        errors["__all__"] = _("Row has extra cells beyond the header columns.")
 
     external_id = cell("id")
     _check_length(external_id, "id", 64, errors)
 
     first_name, last_name = cell("first_name"), cell("last_name")
     if not first_name:
-        errors["first_name"] = "Required."
+        errors["first_name"] = _("Required.")
     if not last_name:
-        errors["last_name"] = "Required."
+        errors["last_name"] = _("Required.")
 
     email = cell("email").lower()
     if email:
         try:
             _email_validator(email)
         except ValidationError:
-            errors["email"] = f"Not a valid email: {email!r}"
+            errors["email"] = _("Not a valid email: %(value)s") % {"value": repr(email)}
 
     age = _parse_age(cell("age"), errors)
 
     country = cell("country").upper()
     if country and country not in _COUNTRY_CODES:
-        errors["country"] = f"Not a valid ISO-2 country code: {cell('country')!r}"
+        errors["country"] = _("Not a valid ISO-2 country code: %(value)s") % {
+            "value": repr(cell("country"))
+        }
         country = ""
 
     notes = cell("notes")
@@ -388,9 +405,9 @@ def _check_staff_account(row: ParsedRow, catalog: _Catalog) -> None:
     email = row.data["email"]
     refused = set(staff_keys) - catalog.grantable if catalog.grantable is not None else set()
     if refused:
-        problem = refused_message(catalog.role_names[key] for key in refused)
+        problem = refused_message(shown_role_name(catalog.role_names[key]) for key in refused)
     elif not email:
-        problem = "Staff roles are given to a sign-in account, which needs an email address."
+        problem = _("Staff roles are given to a sign-in account, which needs an email address.")
     else:
         problem = catalog.staff_account_problem(email, staff_keys)
     if problem:
@@ -416,7 +433,10 @@ def _classify(row: ParsedRow, catalog: _Catalog) -> None:
             row.action = "error"
             row.errors.setdefault(
                 "last_name",
-                "Several volunteers already share this name; add an id or email to say which one.",
+                _(
+                    "Several volunteers already share this name; add an id or email to say which "
+                    "one."
+                ),
             )
             return
         row.existing_pk = found
@@ -425,7 +445,7 @@ def _classify(row: ParsedRow, catalog: _Catalog) -> None:
     if email_owner is not None and email_owner != row.existing_pk:
         row.action = "error"
         row.errors.setdefault(
-            "email", "Another volunteer in this tournament already uses that email address."
+            "email", _("Another volunteer in this tournament already uses that email address.")
         )
     if row.existing_pk is not None and row.action == "create":
         row.action = "update"
@@ -479,7 +499,9 @@ def _flag_file_duplicates(rows: list[ParsedRow]) -> None:
         for row in dup_rows:
             others = ", ".join(str(r.row_number) for r in dup_rows if r is not row)
             row.action = "error"
-            row.errors["first_name"] = f"Same person as row(s) {others} in this file."
+            row.errors["first_name"] = _("Same person as row(s) %(rows)s in this file.") % {
+                "rows": others
+            }
 
 
 def parse_volunteers_csv(
@@ -548,8 +570,8 @@ def csv_template(tournament) -> str:
     event = tournament.volunteer_events.first()
     example = {
         "id": "42",
-        "first_name": "Ada",
-        "last_name": "Lovelace",
+        "first_name": "Ada",  # not translated
+        "last_name": "Lovelace",  # not translated
         "email": "ada@example.org",
         "gender": "female",
         "age": "31",
@@ -557,11 +579,11 @@ def csv_template(tournament) -> str:
         "english_proficiency": "fluent",
         # Host-typed names: made spreadsheet-safe below like every non-literal cell.
         "experience": csv_safe(event) if event else "",
-        "preferences": "Maze judge first, otherwise referee",
-        "assigned_roles": csv_safe(f"{league.name} · Maze Judge")
+        "preferences": "Maze judge first, otherwise referee",  # not translated
+        "assigned_roles": csv_safe(f"{league.name} · Maze Judge")  # not translated
         if league
-        else "Registration Desk",
-        "notes": "Available from Friday",
+        else "Registration Desk",  # not translated
+        "notes": "Available from Friday",  # not translated
     }
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")

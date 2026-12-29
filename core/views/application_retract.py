@@ -96,9 +96,11 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
 
 def _tell(person) -> None:
     """The organizers and the committees of the person's sports hear of the request, once each.
-    The reason stays on the person (organizers only), never in the toast."""
+    The reason stays on the person (organizers only), never in the toast. In English: others
+    read it."""
     text = (
-        f"{person.full_name} asked to retract their application to {person.tournament.name}. "
+        f"{person.full_name} asked to retract "  # not translated
+        f"their application to {person.tournament.name}. "
         "See their page under Volunteer applications."
     )
     PendingToast.objects.bulk_create(
@@ -136,7 +138,9 @@ class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, Templ
         person = self.person
         name, user = person.full_name, person.user
         try:
-            with audit_context(additional_data={"reason": "an organizer deleted the application"}):
+            with audit_context(
+                additional_data={"reason": "an organizer deleted the application"}  # not translated
+            ):  # not translated
                 delete_application(
                     person,
                     kind=form.cleaned_data["kind"],
@@ -150,9 +154,10 @@ class ApplicationDeleteView(TournamentLockedPostMixin, _PersonScopedMixin, Templ
             PendingToast.objects.create(
                 recipient=user,
                 level=PendingToast.Level.INFO,
-                text=f"The organizers deleted your application to {self.tournament.name}.",
+                text="The organizers deleted your application "  # not translated
+                f"to {self.tournament.name}.",
             )
-        messages.success(request, f"Deleted the application of {name}.")
+        messages.success(request, _("Deleted the application of %(name)s.") % {"name": name})
         return redirect(self.url("tournament:people"))
 
 

@@ -17,6 +17,9 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -182,20 +185,20 @@ class CalendarGridSizeView(CapabilityRequiredMixin, View):
         try:
             body = json.loads(request.body or b"{}")
         except ValueError:
-            return JsonResponse({"error": "Not JSON."}, status=400)
+            return JsonResponse({"error": _("Not JSON.")}, status=400)
         if not isinstance(body, dict):
-            return JsonResponse({"error": "Not an object."}, status=400)
+            return JsonResponse({"error": _("Not an object.")}, status=400)
         sides = {
             k: v
             for k, v in body.items()
             if k in ("w", "h") and isinstance(v, (int, float)) and not isinstance(v, bool)
         }
         if not all(math.isfinite(v) for v in sides.values()):
-            return JsonResponse({"error": "Sizes are numbers of pixels."}, status=400)
+            return JsonResponse({"error": _("Sizes are numbers of pixels.")}, status=400)
         size = {k: max(200, min(int(v), 20000)) for k, v in sides.items()}
         key = GRID_SIZE_KEYS.get(request.GET.get("page", "calendar"))
         if key is None:
-            return JsonResponse({"error": "Unknown page."}, status=400)
+            return JsonResponse({"error": _("Unknown page.")}, status=400)
         identity = {"user": request.user, "tournament": self.tournament, "key": key}
         if size:
             UserPreference.objects.update_or_create(**identity, defaults={"value": size})
@@ -218,7 +221,7 @@ class _PaintWriter(View):
         back = safe_next_url(request) or reverse(
             "tournament:calendar", kwargs={"slug": self.tournament.slug}
         )
-        wants_json = "application/json" in request.headers.get("Accept", "")
+        wants_json = "application/json" in request.headers.get("Accept", "")  # not translated
         if not form.is_valid():
             errors = [f"{name}: {e}" for name, errs in form.errors.items() for e in errs]
             return self._refuse(request, back, errors, 400, wants_json)
@@ -232,7 +235,7 @@ class _PaintWriter(View):
             raise Http404
         for field in fields:
             if not may_write_field(self.staff, field, self.tournament):
-                raise PermissionDenied("You may not change this field's times.")
+                raise PermissionDenied(_("You may not change this field's times."))
         hours = TournamentHours(self.tournament, fields)
         stale = [
             f.name
@@ -244,8 +247,11 @@ class _PaintWriter(View):
                 request,
                 back,
                 [
-                    f"The hours of {', '.join(stale)} changed since you loaded the page. "
-                    "Nothing was saved."
+                    _(
+                        "The hours of %(fields)s changed since you loaded the page. "
+                        "Nothing was saved."
+                    )
+                    % {"fields": ", ".join(stale)}
                 ],
                 409,
                 wants_json,
@@ -254,7 +260,7 @@ class _PaintWriter(View):
         before = {f.pk: {day: self._decided_windows(hours, f, day) for day in days} for f in fields}
         if data["mode"] == RESTORE:
             self._restore(fields, data["snapshot"])
-            message = "Put the earlier hours back."
+            message = _("Put the earlier hours back.")
         else:
             # A day that is not decided yet is marked and gets the default hours as rows first,
             # so the painted change is applied to what the table showed (one audit batch).
@@ -298,9 +304,14 @@ class _PaintWriter(View):
         if stranded:
             messages.warning(
                 request,
-                f"{stranded} {'match or run' if stranded == 1 else 'matches or runs'} now sit "
-                "outside the Hours of their field. They stay where they are; move them or add "
-                "the time back.",
+                ngettext(
+                    "%(n)s match or run now sit outside the Hours of their field. They stay where "
+                    "they are; move them or add the time back.",
+                    "%(n)s matches or runs now sit outside the Hours of their field. They stay "
+                    "where they are; move them or add the time back.",
+                    stranded,
+                )
+                % {"n": stranded},
             )
         return redirect(back)
 
@@ -359,18 +370,29 @@ class _PaintWriter(View):
 
     def _message(self, fields, data) -> str:
         """ "Table 3, Table 4: closed 12:00-13:00 on Sat" (the undo toast's text)."""
-        names = ", ".join(f.name for f in fields)
-        verb = "open" if data["mode"] == "available" else "closed"
+        is_open = data["mode"] == "available"
         every = {d.isoformat() for d in data["dates"]} >= set(
             (self.tournament.start_date + datetime.timedelta(days=n)).isoformat()
             for n in range((self.tournament.end_date - self.tournament.start_date).days + 1)
         )
-        days = (
-            "every day"
-            if every and len(data["dates"]) > 1
-            else "on " + ", ".join(f"{d:%a}" for d in data["dates"])
-        )
-        return f"{names}: {verb} {data['start']:%H:%M}\u2013{data['end']:%H:%M} {days}"
+        if every and len(data["dates"]) > 1:
+            text = (
+                _("%(fields)s: open %(hours)s every day")
+                if is_open
+                else _("%(fields)s: closed %(hours)s every day")
+            )
+        else:
+            text = (
+                _("%(fields)s: open %(hours)s on %(days)s")
+                if is_open
+                else _("%(fields)s: closed %(hours)s on %(days)s")
+            )
+        weekday = pgettext("date format", "D")
+        return text % {
+            "fields": ", ".join(f.name for f in fields),
+            "hours": f"{data['start']:%H:%M}\u2013{data['end']:%H:%M}",
+            "days": ", ".join(date_format(d, weekday) for d in data["dates"]),
+        }
 
     def _stranded_from(self, fields) -> dict:
         """``{table id: {"count", "since"}}``: where the matches that no longer fit begin (local ISO

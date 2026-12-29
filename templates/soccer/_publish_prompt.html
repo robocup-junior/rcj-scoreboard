@@ -5,15 +5,15 @@
   question. The match stays internal if the answer is no.
 {% endcomment %}
 {% if prompts %}
-{% load static %}
+{% load i18n static %}
 <section id="publish-prompt" class="alert alert-warning" aria-labelledby="publish-prompt-title">
-  <h2 class="h5" id="publish-prompt-title">Publish {{ prompts|length|yesno:"this one,these" }} too?</h2>
-  <p>Everything else in this round is published. {% if prompts|length == 1 %}Publish this one too?{% else %}Publish these {{ prompts|length }} too?{% endif %}</p>
-  <ul>{% for m in prompts|slice:":8" %}<li>{{ m.home_label }} vs {{ m.away_label }}</li>{% endfor %}{% if prompts|length > 8 %}<li>and {{ prompts|length|add:"-8" }} more</li>{% endif %}</ul>
+  <h2 class="h5" id="publish-prompt-title">{% if prompts|length == 1 %}{% translate "Publish this one too?" %}{% else %}{% translate "Publish these too?" %}{% endif %}</h2>
+  <p>{% translate "Everything else in this round is published." %} {% if prompts|length == 1 %}{% translate "Publish this one too?" %}{% else %}{% blocktranslate with n=prompts|length %}Publish these {{ n }} too?{% endblocktranslate %}{% endif %}</p>
+  <ul>{% for m in prompts|slice:":8" %}<li>{% blocktranslate with home=m.home_label away=m.away_label %}{{ home }} vs {{ away }}{% endblocktranslate %}</li>{% endfor %}{% if prompts|length > 8 %}<li>{% blocktranslate with n=prompts|length|add:"-8" %}and {{ n }} more{% endblocktranslate %}</li>{% endif %}</ul>
   <form method="post" action="{% url 'soccer:stage_publish' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}" class="d-flex gap-2">
     {% csrf_token %}
-    <button type="submit" name="action" value="prompt_yes" class="btn btn-primary">Yes, publish</button>
-    <button type="submit" name="action" value="prompt_no" class="btn btn-outline-secondary">No, keep internal</button>
+    <button type="submit" name="action" value="prompt_yes" class="btn btn-primary">{% translate "Yes, publish" %}</button>
+    <button type="submit" name="action" value="prompt_no" class="btn btn-outline-secondary">{% translate "No, keep internal" %}</button>
   </form>
 </section>
 <script src="{% static 'js/publish_prompt.js' %}" defer></script>

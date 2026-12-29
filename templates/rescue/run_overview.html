@@ -1,35 +1,35 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load static tz ui picklist_tags %}
+{% load i18n static tz ui picklist_tags %}
 {# The Rescue stage's Runs page (rescue.views.schedule.RescueRunsView): the stage's rounds, the schedule (Generate or Import CSV; the proposed runs on the small calendar, static/js/plan_preview.js lets the host drag them and checks them again, Save writes them) and the runs list with its saved filter bar and bulk actions. #}
-{% block page_title %}Runs · {{ stage.name }} · {% endblock %}
-{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">Runs</span>{% endblock %}
-{% block tournament_heading %}{{ stage.name }} &middot; Runs{% endblock %}
+{% block page_title %}{% translate "Runs" %} · {{ stage.name }} · {% endblock %}
+{% block topbar_crumbs_extra %}<span class="sep">/</span><span class="cur">{% translate "Runs" %}</span>{% endblock %}
+{% block tournament_heading %}{{ stage.name }} &middot; {% translate "Runs" %}{% endblock %}
 
 {% block tournament_content %}
 <link rel="stylesheet" media="print" href="{% static 'css/rescue-print.css' %}">
 {% include "_error_summary.html" with form=rounds_form %}
-{% card title="Rounds" count=rounds|length id="rounds" flush=True %}
-  <p class="card-intro">A round is a time slot of this stage in which each team runs once; every round has its own run length. The run length is a team's whole slot on the field (not the scoring time from the rules): a round's runs follow back to back. Other stages have their own rounds.</p>
+{% card title=_("Rounds") count=rounds|length id="rounds" flush=True %}
+  <p class="card-intro">{% translate "A round is a time slot of this stage in which each team runs once; every round has its own run length. The run length is a team's whole slot on the field (not the scoring time from the rules): a round's runs follow back to back. Other stages have their own rounds." %}</p>
   {% if rounds %}
   <div class="table-wrap">
-    <table class="table table-sm table-borderless stack" aria-label="Rounds">
-      <thead><tr><th scope="col">Round</th><th scope="col">Run length</th><th scope="col" class="text-end">Runs</th>{% if can_edit %}<th scope="col" class="d-print-none"><span class="visually-hidden">Actions</span></th>{% endif %}</tr></thead>
+    <table class="table table-sm table-borderless stack" aria-label="{% translate "Rounds" %}">
+      <thead><tr><th scope="col">{% translate "Round" %}</th><th scope="col">{% translate "Run length" %}</th><th scope="col" class="text-end">{% translate "Runs" %}</th>{% if can_edit %}<th scope="col" class="d-print-none"><span class="visually-hidden">{% translate "Actions" %}</span></th>{% endif %}</tr></thead>
       <tbody>
       {% for round in rounds %}
         <tr>
           {% if can_edit %}
-          <th scope="row" class="stack-title"><form id="round-{{ round.pk }}" method="post" novalidate data-checks>{% csrf_token %}<input type="hidden" name="token" value="{{ round.edit_token }}"><input type="hidden" name="action" value="edit_round"><input type="hidden" name="round" value="{{ round.pk }}"></form><input class="form-control form-control-sm" name="name" value="{{ round.name }}" maxlength="80" {% for name, value in round_attrs.name.items %}{{ name }}="{{ value }}" {% endfor %}form="round-{{ round.pk }}" aria-label="Name of {{ round.name }}" style="max-width:14rem"></th>
-          <td data-label="Run length"><span class="d-inline-flex align-items-center gap-1"><input class="form-control form-control-sm" type="number" {% for name, value in round_attrs.slot_minutes.items %}{{ name }}="{{ value }}" {% endfor %}name="slot_minutes" value="{{ round.slot_minutes }}" required form="round-{{ round.pk }}" aria-label="Run length of {{ round.name }} in minutes" style="width:5.5rem"> min</span></td>
+          <th scope="row" class="stack-title"><form id="round-{{ round.pk }}" method="post" novalidate data-checks>{% csrf_token %}<input type="hidden" name="token" value="{{ round.edit_token }}"><input type="hidden" name="action" value="edit_round"><input type="hidden" name="round" value="{{ round.pk }}"></form><input class="form-control form-control-sm" name="name" value="{{ round.name }}" maxlength="80" {% for name, value in round_attrs.name.items %}{{ name }}="{{ value }}" {% endfor %}form="round-{{ round.pk }}" aria-label="{% blocktranslate with name=round.name %}Name of {{ name }}{% endblocktranslate %}" style="max-width:14rem"></th>
+          <td data-label="{% translate "Run length" %}"><span class="d-inline-flex align-items-center gap-1"><input class="form-control form-control-sm" type="number" {% for name, value in round_attrs.slot_minutes.items %}{{ name }}="{{ value }}" {% endfor %}name="slot_minutes" value="{{ round.slot_minutes }}" required form="round-{{ round.pk }}" aria-label="{% blocktranslate with name=round.name %}Run length of {{ name }} in minutes{% endblocktranslate %}" style="width:5.5rem"> {% translate "min" context "unit" %}</span></td>
           {% else %}
           <th scope="row" class="stack-title">{{ round.name }}</th>
-          <td data-label="Run length">{{ round.slot_minutes }} min</td>
+          <td data-label="{% translate "Run length" %}">{% blocktranslate with n=round.slot_minutes %}{{ n }} min{% endblocktranslate %}</td>
           {% endif %}
-          <td data-label="Runs" class="text-end mono">{{ round.run_count }}</td>
+          <td data-label="{% translate "Runs" %}" class="text-end mono">{{ round.run_count }}</td>
           {% if can_edit %}
           <td class="stack-actions text-end text-nowrap">
-            <button type="submit" class="btn btn-sm btn-outline-secondary" form="round-{{ round.pk }}">Save</button>
-            {% if round.run_count %}<button type="button" class="btn btn-sm btn-outline-danger" disabled title="Rounds with runs are not deleted">Delete</button>
-            {% else %}<form method="post" class="d-inline" data-confirm="Delete round {{ round.name }}?" data-confirm-label="Delete" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="delete_round"><input type="hidden" name="round" value="{{ round.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger">Delete</button></form>{% endif %}
+            <button type="submit" class="btn btn-sm btn-outline-secondary" form="round-{{ round.pk }}">{% translate "Save" context "button" %}</button>
+            {% if round.run_count %}<button type="button" class="btn btn-sm btn-outline-danger" disabled title="{% translate "Rounds with runs are not deleted" %}">{% translate "Delete" context "button" %}</button>
+            {% else %}<form method="post" class="d-inline" data-confirm="{% blocktranslate with name=round.name %}Delete round {{ name }}?{% endblocktranslate %}" data-confirm-label="{% translate "Delete" context "button" %}" data-confirm-danger>{% csrf_token %}<input type="hidden" name="action" value="delete_round"><input type="hidden" name="round" value="{{ round.pk }}"><button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button></form>{% endif %}
           </td>
           {% endif %}
         </tr>
@@ -37,31 +37,31 @@
       </tbody>
     </table>
   </div>
-  {% else %}{% card_empty "No rounds yet: add them to schedule runs." %}{% endif %}
+  {% else %}{% card_empty _("No rounds yet: add them to schedule runs.") %}{% endif %}
   {% if can_edit %}
-  <form method="post" class="panel-body d-flex flex-wrap gap-2 align-items-end" aria-label="Add rounds" novalidate data-checks>{% csrf_token %}
+  <form method="post" class="panel-body d-flex flex-wrap gap-2 align-items-end" aria-label="{% translate "Add rounds" %}" novalidate data-checks>{% csrf_token %}
     <input type="hidden" name="action" value="add_rounds">
     <div><label class="form-label" for="{{ rounds_form.count.id_for_label }}">{{ rounds_form.count.label }}</label>{{ rounds_form.count }}</div>
     <div><label class="form-label" for="{{ rounds_form.slot_minutes.id_for_label }}">{{ rounds_form.slot_minutes.label }}</label>{{ rounds_form.slot_minutes }}</div>
-    <button type="submit" class="btn btn-outline-secondary">Add rounds</button>
+    <button type="submit" class="btn btn-outline-secondary">{% translate "Add rounds" %}</button>
   </form>
   {% endif %}
 {% endcard %}
 
 {% if can_edit %}
-{% card title="Schedule runs" id="schedule" %}
-  {% page_tabs schedule_tabs label="Schedule runs" mode="panels" %}
+{% card title=_("Schedule runs") id="schedule" %}
+  {% page_tabs schedule_tabs label=_("Schedule runs") mode="panels" %}
   <div data-tab-generate{% if tab != "generate" %} hidden{% endif %}>
-    <p class="card-intro">Every team runs once per round; the fields run side by side. Scrambled rotates the teams over the fields and maps, so each team plays each map once; Fixed map gives a round one map on every field.{% if has_maps %} Pick as many maps as rounds.{% endif %} Runs skip Avoid calendar items, the fields' closed hours and the teams' other calendar items. Nothing is saved until you press Save under the preview.</p>
+    <p class="card-intro">{% translate "Every team runs once per round; the fields run side by side. Scrambled rotates the teams over the fields and maps, so each team plays each map once; Fixed map gives a round one map on every field." %}{% if has_maps %} {% translate "Pick as many maps as rounds." %}{% endif %} {% translate "Runs skip Avoid calendar items, the fields' closed hours and the teams' other calendar items. Nothing is saved until you press Save under the preview." %}</p>
     <form method="post" novalidate data-checks>{% csrf_token %}
       <input type="hidden" name="action" value="generate">
       {% include "_error_summary.html" with form=generator_form %}
       <div class="row g-3 row-cols-1 row-cols-md-2 row-cols-lg-{% if has_maps %}5{% else %}4{% endif %}">{# every list as wide as the others #}
-        <div class="col"><div data-check="picked" data-check-name="teams" data-check-message="Pick at least one team."><span class="form-label d-block">Teams</span>{{ generator_form.teams }}</div></div>
-        <div class="col"><div data-check="picked" data-check-name="rounds" data-check-message="Pick at least one round."><span class="form-label d-block">Rounds</span>{{ generator_form.rounds }}</div>{% if not rounds %}<div class="doc-hint">Add rounds above first.</div>{% endif %}</div>
-        <div class="col"><div data-check="picked" data-check-name="fields_" data-check-message="Pick at least one field."><span class="form-label d-block">Fields</span>{{ generator_form.fields_ }}</div></div>
-        {% if has_maps %}<div class="col"><div data-check="picked" data-check-name="maps" data-check-message="Pick at least one map."><span class="form-label d-block">Maps</span>{{ generator_form.maps }}</div>{% if not map_names %}<div class="doc-hint"><a href="{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Create maps</a> first.</div>{% endif %}</div>{% endif %}
-        <div class="col"><span class="form-label d-block">Judges</span>{{ generator_form.judges }}<div class="form-text">{{ generator_form.judges.help_text }}</div></div>
+        <div class="col"><div data-check="picked" data-check-name="teams" data-check-message="{% translate "Pick at least one team." %}"><span class="form-label d-block">{% translate "Teams" %}</span>{{ generator_form.teams }}</div></div>
+        <div class="col"><div data-check="picked" data-check-name="rounds" data-check-message="{% translate "Pick at least one round." %}"><span class="form-label d-block">{% translate "Rounds" %}</span>{{ generator_form.rounds }}</div>{% if not rounds %}<div class="doc-hint">{% translate "Add rounds above first." %}</div>{% endif %}</div>
+        <div class="col"><div data-check="picked" data-check-name="fields_" data-check-message="{% translate "Pick at least one field." %}"><span class="form-label d-block">{% translate "Fields" %}</span>{{ generator_form.fields_ }}</div></div>
+        {% if has_maps %}<div class="col"><div data-check="picked" data-check-name="maps" data-check-message="{% translate "Pick at least one map." %}"><span class="form-label d-block">{% translate "Maps" %}</span>{{ generator_form.maps }}</div>{% if not map_names %}{% url 'rescue:stage_maps' slug=tournament.slug abbrev=league.abbrev pk=stage.pk as maps_url %}<div class="doc-hint">{% blocktranslate %}<a href="{{ maps_url }}">Create maps</a> first.{% endblocktranslate %}</div>{% endif %}</div>{% endif %}
+        <div class="col"><span class="form-label d-block">{% translate "Judges" %}</span>{{ generator_form.judges }}<div class="form-text">{{ generator_form.judges.help_text }}</div></div>
       </div>
       <div class="row g-3 mt-1 row-cols-1 row-cols-md-2 row-cols-lg-4">
         <div class="col">{% include "tournament/_form_field.html" with field=generator_form.start_time %}</div>
@@ -69,38 +69,38 @@
         {% if has_maps %}<div class="col" data-map-change{% if not generator_form.asks_map_change %} hidden{% endif %}>{% include "tournament/_form_field.html" with field=generator_form.map_change_minutes %}</div>{% endif %}
         <div class="col">{% include "tournament/_form_field.html" with field=generator_form.schedule_mode %}</div>
       </div>
-      <button type="submit" class="btn btn-primary">Preview</button>
+      <button type="submit" class="btn btn-primary">{% translate "Preview" context "button" %}</button>
     </form>
     {% if has_maps or can_set_status %}<script src="{% static 'js/rescue_runs.js' %}" defer></script>{% endif %}
   </div>
   <div data-tab-csv{% if tab != "csv" %} hidden{% endif %}>
-    <p class="card-intro">A CSV with the columns <code>Round,Team,{% if has_maps %}Map,{% endif %}Field,StartTime,NormalizationGroupId</code> (StartTime as <code>YYYY-MM-DDTHH:MM</code>), using the names of this stage's rounds{% if has_maps %} and maps{% endif %} and the tournament's rescue fields. It is previewed like a generated schedule.</p>
+    <p class="card-intro">{% if has_maps %}{% blocktranslate %}A CSV with the columns <code>Round,Team,Map,Field,StartTime,NormalizationGroupId</code> (StartTime as <code>YYYY-MM-DDTHH:MM</code>), using the names of this stage's rounds and maps and the tournament's rescue fields.{% endblocktranslate %}{% else %}{% blocktranslate %}A CSV with the columns <code>Round,Team,Field,StartTime,NormalizationGroupId</code> (StartTime as <code>YYYY-MM-DDTHH:MM</code>), using the names of this stage's rounds and the tournament's rescue fields.{% endblocktranslate %}{% endif %} {% translate "It is previewed like a generated schedule." %}</p>
     <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end" novalidate>{% csrf_token %}
       <input type="hidden" name="action" value="import_csv">
       <div>{% include "tournament/_form_field.html" with field=csv_form.file %}</div>
-      <button type="submit" class="btn btn-outline-secondary mb-3">Upload and preview</button>
+      <button type="submit" class="btn btn-outline-secondary mb-3">{% translate "Upload and preview" %}</button>
     </form>
   </div>
 {% endcard %}
 {% endif %}
 
 {% if planned %}
-{% card title="Proposed runs" count=planned|length id="proposed" %}
-  <p class="card-intro">Drawn dashed on the calendar next to everything else on those days. Drag a run to another time or field; the checks follow. Nothing is saved until you press Save.</p>
+{% card title=_("Proposed runs") count=planned|length id="proposed" %}
+  <p class="card-intro">{% translate "Drawn dashed on the calendar next to everything else on those days. Drag a run to another time or field; the checks follow. Nothing is saved until you press Save." %}</p>
   <div class="plan-cal">{% include "calendar/_mini.html" %}</div>
-  <p class="small muted mb-2" data-plan-status role="status">{% if warned %}{{ warned }} of {{ planned|length }} with warnings.{% else %}Checked: no warnings.{% endif %}</p>
+  <p class="small muted mb-2" data-plan-status role="status">{% if warned %}{% blocktranslate with total=planned|length %}{{ warned }} of {{ total }} with warnings.{% endblocktranslate %}{% else %}{% translate "Checked: no warnings." %}{% endif %}</p>
   <div class="table-wrap">
-    <table class="table table-sm stack" aria-label="Proposed runs">
-      <thead><tr><th scope="col">Time</th><th scope="col">Field</th><th scope="col">Run</th>{% if has_maps %}<th scope="col">Map</th>{% endif %}<th scope="col">Judge</th><th scope="col">Checks</th></tr></thead>
+    <table class="table table-sm stack" aria-label="{% translate "Proposed runs" %}">
+      <thead><tr><th scope="col">{% translate "Time" %}</th><th scope="col">{% translate "Field" %}</th><th scope="col">{% translate "Run" %}</th>{% if has_maps %}<th scope="col">{% translate "Map" %}</th>{% endif %}<th scope="col">{% translate "Judge" %}</th><th scope="col">{% translate "Checks" %}</th></tr></thead>
       <tbody>
       {% for p, item in planned %}
         <tr data-slot="{{ forloop.counter0 }}">
-          <td data-label="Time" data-slot-when>{{ item.when }}</td>
-          <td data-label="Field" data-slot-where>{{ item.where }}</td>
-          <th scope="row" data-label="Run">{{ item.label }}</th>
-          {% if has_maps %}<td data-label="Map">{{ p.map.name }}</td>{% endif %}
-          <td data-label="Judge" data-slot-field="judge">{% with n=forloop.counter0|stringformat:"s" %}{% picklist "judge-"|add:n judges selected=item.judge single=True label="Judge of "|add:item.label id="slot-judge-"|add:n rows=4 %}{% endwith %}</td>
-          <td data-label="Checks" data-slot-checks>{% for r in item.reasons %}<div class="doc-hint">{{ r }}</div>{% empty %}<span class="muted">No warnings</span>{% endfor %}</td>
+          <td data-label="{% translate "Time" %}" data-slot-when>{{ item.when }}</td>
+          <td data-label="{% translate "Field" %}" data-slot-where>{{ item.where }}</td>
+          <th scope="row" data-label="{% translate "Run" %}">{{ item.label }}</th>
+          {% if has_maps %}<td data-label="{% translate "Map" %}">{{ p.map.name }}</td>{% endif %}
+          <td data-label="{% translate "Judge" %}" data-slot-field="judge">{% with n=forloop.counter0|stringformat:"s" %}{% blocktranslate with run=item.label asvar judge_label %}Judge of {{ run }}{% endblocktranslate %}{% picklist "judge-"|add:n judges selected=item.judge single=True label=judge_label id="slot-judge-"|add:n rows=4 %}{% endwith %}</td>
+          <td data-label="{% translate "Checks" %}" data-slot-checks>{% for r in item.reasons %}<div class="doc-hint">{{ r }}</div>{% empty %}<span class="muted">{% translate "No warnings" %}</span>{% endfor %}</td>
         </tr>
       {% endfor %}
       </tbody>
@@ -112,55 +112,56 @@
     <input type="hidden" name="source" value="{{ source }}">
     <input type="hidden" name="items" value="{{ items_json }}">
     <input type="hidden" name="plan_state" value="{{ plan_state }}">
-    <button type="submit" class="btn btn-primary" data-submit-once>Save</button>
-    <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>
-    <span class="muted">Saves these runs{% if source == "csv" %} from the CSV{% endif %} with their judges; the warnings stay visible on the calendar.</span>
+    <button type="submit" class="btn btn-primary" data-submit-once>{% translate "Save" context "button" %}</button>
+    <a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Cancel" context "button" %}</a>
+    <span class="muted">{% if source == "csv" %}{% translate "Saves these runs from the CSV with their judges; the warnings stay visible on the calendar." %}{% else %}{% translate "Saves these runs with their judges; the warnings stay visible on the calendar." %}{% endif %}</span>
   </form>
   {% endif %}
 {% endcard %}
 {{ plan_data|json_script:"plan-data" }}<script src="{% static 'js/plan_preview.js' %}" defer></script>
 {% endif %}
 
-{% card title="Runs" id="runs" flush=True %}
-  <p class="d-none d-print-block">{{ tournament.name }} · {{ league.abbrev }} · {{ stage.name }} · {{ count_label }}{% if page.paginator.num_pages > 1 %} · Page {{ page.number }} of {{ page.paginator.num_pages }}{% endif %}</p>
+{% card title=_("Runs") id="runs" flush=True %}
+  <p class="d-none d-print-block">{{ tournament.name }} · {{ league.abbrev }} · {{ stage.name }} · {{ count_label }}{% if page.paginator.num_pages > 1 %} · {% blocktranslate with number=page.number total=page.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}{% endif %}</p>
   {% if planned %}
     {# A filter or a page link reloads by GET, which has no preview: while one is open they wait, and the list is every run (first page). #}
-    <p class="panel-body muted mb-0">The filters and the paging wait while a preview is open: save or cancel it first. Until then the list shows the first {{ page.paginator.per_page }} runs, unfiltered.</p>
+    <p class="panel-body muted mb-0">{% blocktranslate with n=page.paginator.per_page %}The filters and the paging wait while a preview is open: save or cancel it first. Until then the list shows the first {{ n }} runs, unfiltered.{% endblocktranslate %}</p>
   {% else %}
     {% include "_saved_filter_bar.html" with controls="rescue/_run_filter_controls.html" bar_actions="rescue/_run_actions.html" live=1 %}
   {% endif %}
   {% if runs %}
   <div class="table-wrap">
-    <table class="table table-sm stack" aria-label="Runs">
+    <table class="table table-sm stack" aria-label="{% translate "Runs" %}">
       <thead>
         <tr>
-          {% if can_edit %}<th scope="col" class="d-print-none"><input type="checkbox" data-select-rows="run_id" aria-label="Tick every run shown"></th>{% endif %}
-          <th scope="col" class="text-end">Run</th>
-          <th scope="col">Start <span class="muted">({{ tournament.timezone }})</span></th><th scope="col">Round</th><th scope="col">Team</th><th scope="col">Field</th><th scope="col">Judge</th>{% if has_maps %}<th scope="col">Map</th>{% endif %}
-          <th scope="col" class="text-end">Score</th><th scope="col" class="text-end">Adj.</th><th scope="col" class="text-end">Time</th><th scope="col">Status</th>
-          <th scope="col" class="d-print-none"><span class="visually-hidden">Actions</span></th>
+          {% if can_edit %}<th scope="col" class="d-print-none"><input type="checkbox" data-select-rows="run_id" aria-label="{% translate "Tick every run shown" %}"></th>{% endif %}
+          <th scope="col" class="text-end">{% translate "Run" %}</th>
+          <th scope="col">{% translate "Start" %} <span class="muted">({{ tournament.timezone }})</span></th><th scope="col">{% translate "Round" %}</th><th scope="col">{% translate "Team" %}</th><th scope="col">{% translate "Field" %}</th><th scope="col">{% translate "Judge" %}</th>{% if has_maps %}<th scope="col">{% translate "Map" %}</th>{% endif %}
+          <th scope="col" class="text-end">{% translate "Score" %}</th><th scope="col" class="text-end">{% translate "Adj." %}</th><th scope="col" class="text-end">{% translate "Time" context "run" %}</th><th scope="col">{% translate "Status" %}</th>
+          <th scope="col" class="d-print-none"><span class="visually-hidden">{% translate "Actions" %}</span></th>
         </tr>
       </thead>
       <tbody>
+        {% translate "D j M H:i" context "date format" as start_format %}
         {% for run in runs %}
           <tr>
-            {% if can_edit %}<td class="d-print-none"><input type="checkbox" name="run_id" value="{{ run.pk }}" form="runs-bulk" data-wipes="{{ run.wipes }}" aria-label="Tick {% if run.round %}{{ run.round.name }} {% endif %}{% if run.team %}{{ run.team.name }}{% else %}the run without a team{% endif %}"><input type="hidden" name="version_{{ run.pk }}" value="{{ run.version }}" form="runs-bulk"></td>{% endif %}
-            <td data-label="Run" class="text-end mono">{{ run.reference }}</td>
-            <td data-label="Start">{% if run.start_time %}{% timezone tournament.timezone %}{{ run.start_time|date:"D j M H:i" }}{% endtimezone %}{% else %}<span class="muted">No time yet</span>{% endif %}</td>
-            <td data-label="Round">{% if run.round %}{{ run.round.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
-            <th scope="row" data-label="Team"><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% if run.team %}{{ run.team.name }}{% else %}No team{% endif %}</a></th>
-            <td data-label="Field">{{ run.field.name }}</td>
-            <td data-label="Judge">{% if run.judges %}{{ run.judges }}{% if run.judge_busy %} <span class="pill warn" title="The judge is on another run at the same time">judge busy</span>{% endif %}{% else %}<span class="pill warn">no judge</span>{% endif %}</td>
-            {% if has_maps %}<td data-label="Map">{{ run.map.name }}</td>{% endif %}
-            <td data-label="Score" class="text-end mono">{{ run.score }}</td>
-            <td data-label="Adj." class="text-end mono">{{ run.adjustment }}%</td>
-            <td data-label="Time" class="text-end mono">{{ run.time_display }}</td>
-            <td data-label="Status"><span class="pill {{ run.status_pill }}">{{ run.get_status_display }}</span>{% if run.rescored %} <span class="pill warn" title="{{ run.rescored.reason }}">Re-scored after signing</span>{% endif %}{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{{ run.inspection_pill }}</span>{% endif %}</td>
+            {% if can_edit %}<td class="d-print-none"><input type="checkbox" name="run_id" value="{{ run.pk }}" form="runs-bulk" data-wipes="{{ run.wipes }}" aria-label="{% if run.round and run.team %}{% blocktranslate with round=run.round.name team=run.team.name %}Tick {{ round }} {{ team }}{% endblocktranslate %}{% elif run.team %}{% blocktranslate with team=run.team.name %}Tick {{ team }}{% endblocktranslate %}{% elif run.round %}{% blocktranslate with round=run.round.name %}Tick {{ round }} the run without a team{% endblocktranslate %}{% else %}{% translate "Tick the run without a team" %}{% endif %}"><input type="hidden" name="version_{{ run.pk }}" value="{{ run.version }}" form="runs-bulk"></td>{% endif %}
+            <td data-label="{% translate "Run" %}" class="text-end mono">{{ run.reference }}</td>
+            <td data-label="{% translate "Start" %}">{% if run.start_time %}{% timezone tournament.timezone %}{{ run.start_time|date:start_format }}{% endtimezone %}{% else %}<span class="muted">{% translate "No time yet" %}</span>{% endif %}</td>
+            <td data-label="{% translate "Round" %}">{% if run.round %}{{ run.round.name }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+            <th scope="row" data-label="{% translate "Team" %}"><a href="{% url 'rescue:stage_run' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% if run.team %}{{ run.team.name }}{% else %}{% translate "No team" %}{% endif %}</a></th>
+            <td data-label="{% translate "Field" %}">{{ run.field.name }}</td>
+            <td data-label="{% translate "Judge" %}">{% if run.judges %}{{ run.judges }}{% if run.judge_busy %} <span class="pill warn" title="{% translate "The judge is on another run at the same time" %}">{% translate "judge busy" %}</span>{% endif %}{% else %}<span class="pill warn">{% translate "no judge" %}</span>{% endif %}</td>
+            {% if has_maps %}<td data-label="{% translate "Map" %}">{{ run.map.name }}</td>{% endif %}
+            <td data-label="{% translate "Score" %}" class="text-end mono">{{ run.score }}</td>
+            <td data-label="{% translate "Adj." %}" class="text-end mono">{{ run.adjustment }}%</td>
+            <td data-label="{% translate "Time" context "run" %}" class="text-end mono">{{ run.time_display }}</td>
+            <td data-label="{% translate "Status" %}"><span class="pill {{ run.status_pill }}">{{ run.get_status_display }}</span>{% if run.rescored %} <span class="pill warn" title="{{ run.rescored.reason }}">{% translate "Re-scored after signing" %}</span>{% endif %}{% if run.inspection_pill %} <span class="pill {% if run.inspection_pill == 'blocked' %}danger{% else %}warn{% endif %}">{% if run.inspection_pill == 'blocked' %}{% translate "blocked" context "inspection" %}{% else %}{% translate "not inspected" context "inspection" %}{% endif %}</span>{% endif %}</td>
             <td class="stack-actions text-nowrap d-print-none">
-              <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Edit</a>
-              {% if stage.stage_type == "line" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
-              {% elif stage.stage_type == "maze" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_maze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>
-              {% elif stage.stage_type == "simulation" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_simulation' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">Judge</a>{% endif %}
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_edit' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% translate "Edit" context "button" %}</a>
+              {% if stage.stage_type == "line" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_line' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% translate "Judge" context "button" %}</a>
+              {% elif stage.stage_type == "maze" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_maze' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% translate "Judge" context "button" %}</a>
+              {% elif stage.stage_type == "simulation" %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'rescue:stage_run_judge_simulation' slug=tournament.slug abbrev=league.abbrev pk=stage.pk run_pk=run.pk %}">{% translate "Judge" context "button" %}</a>{% endif %}
             </td>
           </tr>
         {% endfor %}
@@ -169,34 +170,34 @@
   </div>
   {% if can_edit %}
   <noscript><style>[data-bulk-bar][hidden] { display: flex !important; } [data-bulk-hint] { display: none; }</style></noscript>
-  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="run_id">Tick runs to change them.</p>
-  <form id="runs-bulk" method="post" class="bulk-bar" role="region" aria-label="Actions for the ticked runs" data-bulk-bar="run_id" data-checks hidden>{% csrf_token %}
+  <p class="panel-body muted mb-0 bulk-hint" data-bulk-hint="run_id">{% translate "Tick runs to change them." %}</p>
+  <form id="runs-bulk" method="post" class="bulk-bar" role="region" aria-label="{% translate "Actions for the ticked runs" %}" data-bulk-bar="run_id" data-checks hidden>{% csrf_token %}
     <div class="bulk-sel">
-      <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>0 selected</strong>
-      <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>Unselect all</button>
+      <strong class="bulk-count" role="status" aria-live="polite" data-bulk-count>{% blocktranslate with n=0 %}{{ n }} selected{% endblocktranslate %}</strong>
+      <button type="button" class="btn btn-field btn-outline-secondary" data-bulk-clear>{% translate "Unselect all" %}</button>
     </div>
     <div class="bulk-pair">
-      <div class="bulk-field"><div data-check="picked" data-check-name="judge" data-check-for="assign_judge" data-check-message="Pick a judge, or Nobody yet, to assign.">{# selected="-" matches no row. Without it the list ticks its "Nobody yet" row, and an untouched bar would assign nobody; with it nothing is ticked until a pick is made #}{% picklist "judge" judges selected="-" single=True empty="Pick a judge" label="Judge for the ticked runs" id="bulk-judge" rows=4 %}</div></div>
-      <button type="submit" class="btn btn-field btn-primary" name="action" value="assign_judge" data-check-dim>Assign judge</button>
+      <div class="bulk-field"><div data-check="picked" data-check-name="judge" data-check-for="assign_judge" data-check-message="{% translate "Pick a judge, or Nobody yet, to assign." %}">{# selected="-" matches no row. Without it the list ticks its "Nobody yet" row, and an untouched bar would assign nobody; with it nothing is ticked until a pick is made #}{% picklist "judge" judges selected="-" single=True empty=_("Pick a judge") label=_("Judge for the ticked runs") id="bulk-judge" rows=4 %}</div></div>
+      <button type="submit" class="btn btn-field btn-primary" name="action" value="assign_judge" data-check-dim>{% translate "Assign judge" %}</button>
     </div>
     {% if can_set_status %}
     <div class="bulk-pair">
-      <div class="bulk-field"><div data-check="picked" data-check-name="status" data-check-for="set_status" data-check-message="Pick the status to set.">{% picklist "status" bulk_status_choices single=True empty="Pick a status" label="Status for the ticked runs" id="bulk-status" %}</div></div>
-      <button type="submit" class="btn btn-field btn-primary" name="action" value="set_status" data-bulk-status-button data-check-dim>Set status</button>
+      <div class="bulk-field"><div data-check="picked" data-check-name="status" data-check-for="set_status" data-check-message="{% translate "Pick the status to set." %}">{% picklist "status" bulk_status_choices single=True empty=_("Pick a status") label=_("Status for the ticked runs") id="bulk-status" %}</div></div>
+      <button type="submit" class="btn btn-field btn-primary" name="action" value="set_status" data-bulk-status-button data-check-dim>{% translate "Set status" %}</button>
     </div>
     {% endif %}
-    {% if can_rescore %}<button type="submit" class="btn btn-field btn-outline-secondary" name="action" value="rescore">Re-score…</button>{% endif %}
-    <button type="submit" class="btn btn-field btn-outline-danger bulk-delete" name="action" value="delete" data-confirm-button="Delete the ticked runs? Played runs are kept." data-confirm-label="Delete" data-confirm-danger>Delete</button>
+    {% if can_rescore %}<button type="submit" class="btn btn-field btn-outline-secondary" name="action" value="rescore">{% translate "Re-score…" %}</button>{% endif %}
+    <button type="submit" class="btn btn-field btn-outline-danger bulk-delete" name="action" value="delete" data-confirm-button="{% translate "Delete the ticked runs? Played runs are kept." %}" data-confirm-label="{% translate "Delete" context "button" %}" data-confirm-danger>{% translate "Delete" context "button" %}</button>
   </form>
   {% endif %}
   {% if page.paginator.num_pages > 1 and not planned %}
     <div class="panel-body d-flex gap-2 align-items-center d-print-none">
-      {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.previous_page_number }}">&larr; Previous</a>{% endif %}
-      <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.next_page_number }}">Next &rarr;</a>{% endif %}
+      {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.previous_page_number }}">&larr; {% translate "Previous" context "page" %}</a>{% endif %}
+      <span class="muted">{% blocktranslate with number=page.number total=page.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}</span>
+      {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.next_page_number }}">{% translate "Next" context "page" %} &rarr;</a>{% endif %}
     </div>
   {% endif %}
-  {% else %}{% card_empty "No runs match these filters." %}{% endif %}
+  {% else %}{% card_empty _("No runs match these filters.") %}{% endif %}
 {% endcard %}
 <script src="{% static 'js/editor_tabs.js' %}"></script>
 {% endblock %}

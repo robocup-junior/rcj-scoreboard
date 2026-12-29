@@ -11,10 +11,12 @@ from auditlog.models import LogEntry
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from prometheus_client import Histogram
 
 from core.activity.audit import created_changes, log_bulk, updated_changes
 from core.archive import TournamentArchived, lock_tournament
+from core.calendar.hours import day_label
 from core.models import PersonAvailability, Stage, User
 from soccer.fixtures.common import actor_context
 from soccer.importance import ImportanceContext, match_importance
@@ -59,7 +61,8 @@ from soccer.schedule.timing import effective_match_duration, referees_per_match_
 
 logger = logging.getLogger(__name__)
 AUTOPLACE_DURATION = Histogram(
-    "rcj_autoplace_duration_seconds", "Soccer stage auto-placement time, excluding previews."
+    "rcj_autoplace_duration_seconds",
+    "Soccer stage auto-placement time, excluding previews.",  # not translated
 )
 
 
@@ -71,7 +74,7 @@ def _steer_for_lunch(match, slot, state, not_before, *, allow_soft=False, refere
     if _keeps_lunch(match, slot[0], state):
         return slot
     probe = slot
-    for _ in range(2):
+    for _pass in range(2):
         later = _earliest_slot(
             match,
             state,
@@ -206,7 +209,7 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match, *
     """
     duration = effective_match_duration(match)
     kept = [(row.referee, row.role) for row in match.match_referees.all()]
-    kept_ids = {ref.pk for ref, _ in kept}
+    kept_ids = {ref.pk for ref, _role in kept}
     eligible = [
         ref
         for ref in state.active_referees
@@ -238,7 +241,7 @@ def _pick_referees(match, start, state: SchedulingState, n_referees_per_match, *
     # Most experienced leads (unrated last); ``sorted`` is stable, so ties keep pick order.
     main = (
         None
-        if any(role == MatchReferee.Role.MAIN for _, role in kept)
+        if any(role == MatchReferee.Role.MAIN for _ref, role in kept)
         else min(
             picked,
             key=lambda r: (r.experience_level is None, -(r.experience_level or 0)),
@@ -295,8 +298,12 @@ def _unplaced_without_slot(match, state, not_before, *, referees=(), allow_soft=
             "field_id": pitch.pk,
             "field_name": pitch.name,
             "events": names,
-            "message": f"only fits during a calendar item: {', '.join(names) or 'an unnamed calendar item'} "
-            f"({start:%H:%M %Z} on {pitch.name})",
+            "message": _("only fits during a calendar item: %(events)s (%(time)s on %(field)s)")
+            % {
+                "events": ", ".join(names) or _("an unnamed calendar item"),
+                "time": f"{start:%H:%M %Z}",
+                "field": pitch.name,
+            },
         },
     )
 
@@ -345,8 +352,11 @@ def _attempt_match(
                 "field_id": without_rest[1].pk,
                 "field_name": without_rest[1].name,
                 "not_before_iso": not_before.isoformat() if not_before else "",
-                "message": f"{registry.get(registry.TEAM_REST).only_fits} "
-                f"({without_rest[0]:%H:%M %Z} on {without_rest[1].name})",
+                "message": _(
+                    "only fits if a team is dangerously close to its other match "
+                    "(%(time)s on %(field)s)"
+                )
+                % {"time": f"{without_rest[0]:%H:%M %Z}", "field": without_rest[1].name},
             },
         )
     start, field = _steer_for_lunch(
@@ -404,7 +414,7 @@ def _attempt_match(
         assignments=assignments,
         required=n_referees_per_match,
         warnings=tuple(
-            f"scheduled in a Try to avoid calendar item: {name}"
+            _("scheduled in a Try to avoid calendar item: %(name)s") % {"name": name}
             for name in dict.fromkeys(warning_names)
         ),
     )
@@ -480,7 +490,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
                     outcome = Unplaced(
                         match=match,
                         reason=UnplacedReason.WAITS_FOR_SCHEDULE,
-                        detail={"message": f"waits for {waits} to be scheduled"},
+                        detail={"message": waits},
                     )
                 else:
                     outcome = None
@@ -533,7 +543,7 @@ def _fill(stage, n_referees_per_match, mode, persist, round_index=None) -> Autop
             report.unplaced = [u for u in report.unplaced if u.match.pk not in retry]
             run_pass([m for m in pending if m.pk in retry], allow_soft=True)
     report.lunch_missed = _lunch_missed(report, state)
-    used = {ref.pk: ref for placed in report.placed for ref, _ in placed.assignments}
+    used = {ref.pk: ref for placed in report.placed for ref, _role in placed.assignments}
     report.referee_loads = sorted(
         ((str(ref), len(state.ref_occupancy.get(pk, ()))) for pk, ref in used.items()),
         key=lambda item: (-item[1], item[0]),
@@ -549,7 +559,8 @@ def _event_overlaps(match, outcome, state) -> list[str]:
         f"{match.code}: "
         + registry.sentence(
             registry.TEAM_EVENT_OVERLAP,
-            what=f"Lunch ({s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M %Z})",
+            what=_("Lunch (%(time)s)")
+            % {"time": f"{s.astimezone(tz):%H:%M}-{e.astimezone(tz):%H:%M %Z}"},
         )
         for s, e in lunch_overlaps(match, outcome.start, state)
     ]
@@ -568,8 +579,16 @@ def _event_notes(match, outcome, state, not_before, *, allow_soft) -> list[str]:
             names = _event_names_at(match, state, free[0], free[1])
             if names:
                 notes.append(
-                    f"{match.code} kept clear of {', '.join(names)} "
-                    f"(would have started {free[0].astimezone(tz):%H:%M %Z} on {free[1].name})"
+                    _(
+                        "%(match)s kept clear of %(events)s "
+                        "(would have started %(time)s on %(field)s)"
+                    )
+                    % {
+                        "match": match.code,
+                        "events": ", ".join(names),
+                        "time": f"{free[0].astimezone(tz):%H:%M %Z}",
+                        "field": free[1].name,
+                    }
                 )
     return notes
 
@@ -597,7 +616,10 @@ def _lunch_missed(report, state) -> list[str]:
             (("team", match_team.pk), match_team.name, _TeamBusy(state))
             for match_team in (placed.match.home_team, placed.match.away_team)
             if match_team is not None
-        ] + [(("referee", ref.pk), str(ref), state.ref_occupancy) for ref, _ in placed.assignments]
+        ] + [
+            (("referee", ref.pk), str(ref), state.ref_occupancy)
+            for ref, _role in placed.assignments
+        ]
         for (kind, pk), name, occupancy in people:
             seen[(kind, pk, day)] = (
                 name,
@@ -613,12 +635,12 @@ def _lunch_missed(report, state) -> list[str]:
         lunch = assess(busy, window, slot)
         if lunch.has_lunch:
             continue
-        how = (
-            "lunch is free only outside the window"
+        text = (
+            _("%(name)s on %(day)s: lunch is free only outside the window")
             if lunch.level == 2
-            else "no free slot at all around lunch"
+            else _("%(name)s on %(day)s: no free slot at all around lunch")
         )
-        missed.append(f"{name} on {day:%a %-d %b}: {how}")
+        missed.append(text % {"name": name, "day": day_label(day)})
     return missed
 
 
@@ -684,16 +706,17 @@ def _validate_inputs(stage, n_referees_per_match):
         template = tournament.schedule_template
     except ScheduleTemplate.DoesNotExist as exc:
         raise ValueError(
-            f"tournament {tournament.pk} has no ScheduleTemplate; cannot schedule automatically."
+            _("tournament %(id)s has no ScheduleTemplate; cannot schedule automatically.")
+            % {"id": tournament.pk}
         ) from exc
     if not template.autoplace_enabled:
-        raise ValueError("autoplace_enabled is False for this tournament's schedule template")
+        raise ValueError(_("autoplace_enabled is False for this tournament's schedule template"))
     try:
         zoneinfo.ZoneInfo(tournament.timezone)
     except zoneinfo.ZoneInfoNotFoundError as exc:
         raise ValueError(
-            f"tournament {tournament.pk} has invalid timezone "
-            f"{tournament.timezone!r}; cannot schedule automatically."
+            _("tournament %(id)s has invalid timezone %(zone)s; cannot schedule automatically.")
+            % {"id": tournament.pk, "zone": repr(tournament.timezone)}
         ) from exc
 
 

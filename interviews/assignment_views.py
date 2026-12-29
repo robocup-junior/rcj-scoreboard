@@ -6,6 +6,8 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import TemplateView
 
 from core.activity.audit import audit_context
@@ -21,6 +23,25 @@ from interviews.nav import ASSIGNMENTS_LIST
 
 def _name(user) -> str:
     return user.get_full_name() or user.email
+
+
+def short_text(count: int, need: int) -> str:
+    """How many teams have fewer than ``need`` interviewers: a plural for each number."""
+    if need == 1:
+        return ngettext(
+            "%(count)s team has fewer than %(need)s interviewer: %(teams)s. Give more people "
+            "the Interviewer role, or assign by hand.",
+            "%(count)s teams have fewer than %(need)s interviewer: %(teams)s. Give more people "
+            "the Interviewer role, or assign by hand.",
+            count,
+        )
+    return ngettext(
+        "%(count)s team has fewer than %(need)s interviewers: %(teams)s. Give more people "
+        "the Interviewer role, or assign by hand.",
+        "%(count)s teams have fewer than %(need)s interviewers: %(teams)s. Give more people "
+        "the Interviewer role, or assign by hand.",
+        count,
+    )
 
 
 class AssignmentsView(
@@ -96,17 +117,21 @@ class AssignmentsView(
         created = apply_proposal(interview, proposal)
         abbrev = interview.league.abbrev
         messages.success(
-            request, f"Assigned {created} interviewer{'s' if created != 1 else ''} in {abbrev}."
+            request,
+            ngettext(
+                "Assigned %(count)s interviewer in %(league)s.",
+                "Assigned %(count)s interviewers in %(league)s.",
+                created,
+            )
+            % {"count": created, "league": abbrev},
         )
         if proposal.short:
-            many = len(proposal.short) != 1
             need = interview.interviewers_per_team
             names = ", ".join(team.name for team in proposal.short)
             messages.warning(
                 request,
-                f"{len(proposal.short)} team{'s' if many else ''} {'have' if many else 'has'} "
-                f"fewer than {need} interviewer{'s' if need != 1 else ''}: {names}. Give more "
-                "people the Interviewer role, or assign by hand.",
+                short_text(len(proposal.short), need)
+                % {"count": len(proposal.short), "need": need, "teams": names},
             )
         return self.back(interview)
 
@@ -124,7 +149,12 @@ class AssignmentsView(
         confirm = request.POST.get("confirm_conflict") == "1"
         conflicts = {user.pk: conflict_reasons(user, league, teams) for user in users}
         unconfirmed = [
-            f"{_name(user)} has a conflict of interest with {team.name} ({'; '.join(reasons)})"
+            _("%(person)s has a conflict of interest with %(team)s (%(reasons)s)")
+            % {
+                "person": _name(user),
+                "team": team.name,
+                "reasons": "; ".join(str(reason) for reason in reasons),
+            }
             for user in users
             for team in teams
             if (reasons := conflicts[user.pk].get(team.pk))
@@ -132,8 +162,11 @@ class AssignmentsView(
         if unconfirmed and not confirm:
             messages.warning(
                 request,
-                "; ".join(unconfirmed) + ". Nothing was assigned. Tick the confirmation to "
-                "assign them anyway.",
+                _(
+                    "%(conflicts)s. Nothing was assigned. Tick the confirmation to assign them "
+                    "anyway."
+                )
+                % {"conflicts": "; ".join(unconfirmed)},
             )
             return self.back(interview)
         created = 0
@@ -157,7 +190,13 @@ class AssignmentsView(
                             row.save(update_fields=["conflict_confirmed"])
                     created += new
         messages.success(
-            request, f"Added {created} assignment{'s' if created != 1 else ''} in {league.abbrev}."
+            request,
+            ngettext(
+                "Added %(count)s assignment in %(league)s.",
+                "Added %(count)s assignments in %(league)s.",
+                created,
+            )
+            % {"count": created, "league": league.abbrev},
         )
         return self.back(interview)
 
@@ -170,7 +209,10 @@ class AssignmentsView(
         row.delete()
         messages.success(
             request,
-            f"{_name(row.interviewer)} no longer interviews {row.team.name}. A score they gave "
-            "stays stored but no longer counts.",
+            _(
+                "%(person)s no longer interviews %(team)s. A score they gave stays stored but no "
+                "longer counts."
+            )
+            % {"person": _name(row.interviewer), "team": row.team.name},
         )
         return self.back(interview)

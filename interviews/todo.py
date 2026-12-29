@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 from django.db.models import Exists, OuterRef
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from core.models import League, Team
 from core.people.service import held_permissions
@@ -96,14 +98,31 @@ def items(league: League, ctx: TodoContext) -> list[TodoItem]:
                 key=f"interviews:{league.league_type}:no_interviewers",
                 league=None,
                 cap_sport=league.league_type,
-                title=f"No interviewers for {league.get_league_type_display().lower()}",
-                hint="Give someone the Interviewer role under People.",
+                title=_("No interviewers for rescue")
+                if league.league_type == League.Type.RESCUE
+                else _("No interviewers for soccer"),
+                hint=_("Give someone the Interviewer role under People."),
                 url=reverse("interviews:hub", kwargs={"slug": slug}) + sport,
                 step="interview_interviewers",
                 **common,
             )
         )
     return out
+
+
+def _short_title(count: int, need: int) -> str:
+    """How many teams have fewer than ``need`` interviewers: a plural for each number."""
+    if need == 1:
+        return ngettext(
+            "%(count)s %(interview)s team has fewer than %(need)s interviewer",
+            "%(count)s %(interview)s teams have fewer than %(need)s interviewer",
+            count,
+        )
+    return ngettext(
+        "%(count)s %(interview)s team has fewer than %(need)s interviewers",
+        "%(count)s %(interview)s teams have fewer than %(need)s interviewers",
+        count,
+    )
 
 
 def _interview_items(ctx, league, data, several, common, slug, sport) -> list[TodoItem]:
@@ -115,8 +134,8 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
             ctx.item(
                 key=f"league:{league.pk}:interview_rubric{suffix}",
                 league=league,
-                title=f"The {label} interview has no rubric",
-                hint="Interviewers need a rubric to score the teams.",
+                title=_("The %(interview)s interview has no rubric") % {"interview": label},
+                hint=_("Interviewers need a rubric to score the teams."),
                 url=reverse(
                     "interviews:interview_edit", kwargs={"slug": slug, "pk": data.interview.pk}
                 ),
@@ -125,18 +144,14 @@ def _interview_items(ctx, league, data, several, common, slug, sport) -> list[To
             )
         )
     if data.interviewers and data.short:
-        many = data.short != 1
         need = data.interview.interviewers_per_team
         out.append(
             ctx.item(
                 key=f"league:{league.pk}:interview_short{suffix}",
                 league=league,
-                title=(
-                    f"{data.short} {label} team{'s' if many else ''} "
-                    f"{'have' if many else 'has'} fewer than {need} interviewer"
-                    f"{'s' if need != 1 else ''}"
-                ),
-                hint="Assign interviewers on the Interviewers tab.",
+                title=_short_title(data.short, need)
+                % {"count": data.short, "interview": label, "need": need},
+                hint=_("Assign interviewers on the Interviewers tab."),
                 url=reverse("interviews:assignments", kwargs={"slug": slug}) + sport,
                 step="interview_assign",
                 **common,

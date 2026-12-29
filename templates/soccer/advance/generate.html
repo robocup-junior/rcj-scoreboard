@@ -1,25 +1,26 @@
 {% extends "stage/action_confirm.html" %}
+{% load i18n %}
 
 {% block tournament_heading %}
   <span class="lg-code">{{ league.abbrev }}</span>
-  Advance · <span class="mono">{{ stage.name }}</span>
+  {% translate "Advance" context "to the next stage" %} · <span class="mono">{{ stage.name }}</span>
 {% endblock %}
 
 {% block above_summary %}
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Generate · {{ stage.name }}</div></div>
+    <div class="panel-head"><div class="panel-title">{% translate "Generate" context "button" %} · {{ stage.name }}</div></div>
     {% include "soccer/advance/_steps.html" %}
     <p class="form-actions-help" style="padding:10px 18px 14px">
-      Step 4 of 5. This creates the matches below. You can still go back and change things.
+      {% translate "Step 4 of 5. This creates the matches below. You can still go back and change things." %}
     </p>
   </div>
 {% endblock %}
 
 {% block before_preconditions %}
   <div class="alert alert-warning" role="alert" style="margin:0 0 14px">
-    <strong>This locks the team list.</strong>
-    To change teams or seeds afterwards you will need to delete all matches of this stage.
-    One match's teams can be changed on its match page.
+    <strong>{% translate "This locks the team list." %}</strong>
+    {% translate "To change teams or seeds afterwards you will need to delete all matches of this stage." %}
+    {% translate "One match's teams can be changed on its match page." %}
   </div>
 {% endblock %}
 
@@ -31,20 +32,20 @@
     {% endfor %}
     <div class="panel" id="advance-generate-pairings">
       <div class="panel-head">
-        <div class="panel-title">{{ plan.preview.proposal.match_count }} match{{ plan.preview.proposal.match_count|pluralize:"es" }}</div>
+        <div class="panel-title">{% blocktranslate count n=plan.preview.proposal.match_count %}{{ n }} match{% plural %}{{ n }} matches{% endblocktranslate %}</div>
       </div>
       <div class="table-wrap">
         <table class="table table-sm align-middle">
           <thead>
-            <tr><th scope="col">Match</th><th scope="col">Section</th><th scope="col">Home</th><th scope="col">Away</th></tr>
+            <tr><th scope="col">{% translate "Match" %}</th><th scope="col">{% translate "Section" context "round or group" %}</th><th scope="col">{% translate "Home" context "match side" %}</th><th scope="col">{% translate "Away" context "match side" %}</th></tr>
           </thead>
           <tbody>
             {% for row in plan.preview.rows %}
               <tr{% if row.is_bye %} class="muted"{% endif %}>
                 <td class="mono">{{ row.code }}</td>
-                <td>{{ row.section }}{% if row.group %} · group {{ row.group }}{% endif %}</td>
+                <td>{{ row.section }}{% if row.group %} · {% blocktranslate with number=row.group %}group {{ number }}{% endblocktranslate %}{% endif %}</td>
                 <td>{{ row.home }}</td>
-                <td>{% if row.is_bye %}bye{% else %}{{ row.away }}{% endif %}</td>
+                <td>{% if row.is_bye %}{% translate "bye" context "no opponent" %}{% else %}{{ row.away }}{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -56,8 +57,8 @@
 
 {% block page_actions %}
   {% if plan.can_run %}
-    {% include "_page_actions.html" with back_url=back_url back_label="Back: Pairings" primary_label="Generate the matches" form_id="action-confirm-form" %}
+    {% include "_page_actions.html" with back_url=back_url back_label=_("Back: Pairings") primary_label=_("Generate the matches") form_id="action-confirm-form" %}
   {% else %}
-    {% include "_page_actions.html" with back_url=back_url back_label="Back: Pairings" primary_label="Generate the matches" primary_disabled=True status=plan.blocked_reason status_id="form-actions-help" %}
+    {% include "_page_actions.html" with back_url=back_url back_label=_("Back: Pairings") primary_label=_("Generate the matches") primary_disabled=True status=plan.blocked_reason status_id="form-actions-help" %}
   {% endif %}
 {% endblock %}

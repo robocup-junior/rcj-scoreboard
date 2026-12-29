@@ -8,6 +8,8 @@ preview and confirm safe.
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views import View
 from django.views.generic import FormView
 
@@ -60,9 +62,12 @@ def _blocking_warning(plan, params):
     """
     kinds = {w.kind for w in plan.warnings}
     if "country_unresolved" in kinds and not params.default_country:
-        return ("default_country", "Some teams have no resolvable country; pick a default country.")
+        return (
+            "default_country",
+            _("Some teams have no resolvable country; pick a default country."),
+        )
     if "timezone_missing" in kinds and not params.timezone:
-        return ("timezone", "CatiGoal published no timezone for this tournament; choose one.")
+        return ("timezone", _("CatiGoal published no timezone for this tournament; choose one."))
     return None
 
 
@@ -73,20 +78,26 @@ def _events_note(result) -> str:
     made, changed = result.created.get("events", 0), result.updated.get("events", 0)
     if not (made or changed):
         return ""
-    note = f" Non-match calendar items: {made} new, {changed} updated (drafts, nobody is told yet)."
+    note = _(
+        "Non-match calendar items: %(made)s new, %(changed)s updated (drafts, nobody is told yet)."
+    ) % {"made": made, "changed": changed}
     if rooms := result.new_locations:
-        noun = "location" if len(rooms) == 1 else "locations"
-        note += f" Added {len(rooms)} new {noun}: {', '.join(rooms)}."
-    return note
-
-
-INTERVIEWS_INTERNAL = "Imported interviews are internal. Check them, then publish them by hand."
+        added = ngettext(
+            "Added %(n)s new location: %(names)s.",
+            "Added %(n)s new locations: %(names)s.",
+            len(rooms),
+        ) % {"n": len(rooms), "names": ", ".join(rooms)}
+        note += f" {added}"
+    return f" {note}"
 
 
 def _interviews_notice(request, result):
     """C-PUB-3: interviews are imported as internal drafts; say so after the import."""
     if result.created.get("events", 0) or result.updated.get("events", 0):
-        messages.info(request, INTERVIEWS_INTERNAL)
+        messages.info(
+            request,
+            _("Imported interviews are internal. Check them, then publish them by hand."),
+        )
 
 
 def _report_field_warnings(request, plan, result):
@@ -101,7 +112,9 @@ def _report_field_warnings(request, plan, result):
         return
     shown = " ".join(w.message for w in warnings[:_MAX_WARNINGS_SHOWN])
     more = len(warnings) - _MAX_WARNINGS_SHOWN
-    messages.warning(request, shown + (f" (and {more} more)" if more > 0 else ""))
+    if more > 0:
+        shown = _("%(items)s (and %(n)s more)") % {"items": shown, "n": more}
+    messages.warning(request, shown)
 
 
 def _build_params(data, raw_slug, region_slug):
@@ -135,7 +148,10 @@ class CatigoalImportPreviewView(RegionAdminRequiredMixin, FailedSaveStatusMixin,
         try:
             plan, snapshot = _plan(raw_slug, params)
         except CatigoalError as exc:
-            form.add_error("slug", f"Could not fetch the CatiGoal feed: {exc}")
+            form.add_error(
+                "slug",
+                _("Could not fetch the CatiGoal feed: %(problem)s") % {"problem": exc},
+            )
             return self.form_invalid(form)
         blocker = _blocking_warning(plan, params)
         if blocker:
@@ -169,19 +185,21 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         stash = request.session.get(SESSION_KEY)
         if not stash:
-            return _restart(request, "Import session expired; please start again.")
+            return _restart(request, _("Import session expired; please start again."))
         # One stash per session: a stale preview tab must not confirm a newer preview.
         posted_slug = request.POST.get("preview_slug")
         if posted_slug is not None and posted_slug != stash["raw_slug"]:
             return _restart(
-                request, "This preview is out of date (a newer import was previewed). Start again."
+                request,
+                _("This preview is out of date (a newer import was previewed). Start again."),
             )
         region = stash["region_slug"]
         if region not in REGIONS:
             raise PermissionDenied
         if not can_create_tournament_in_region(request.user, region):
             raise RegionAdminDenied(
-                f"Only region admins of {REGIONS[region].name} and site admins can import there."
+                _("Only region admins of %(region)s and site admins can import there.")
+                % {"region": REGIONS[region].name}
             )
 
         raw_slug = stash["raw_slug"]
@@ -189,16 +207,20 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
         try:
             plan, snapshot = _plan(raw_slug, params)
         except CatigoalError as exc:
-            return _restart(request, f"Could not fetch the CatiGoal feed: {exc}")
+            return _restart(
+                request, _("Could not fetch the CatiGoal feed: %(problem)s") % {"problem": exc}
+            )
         if snapshot.has_non_catigoal_matches and not params.replace_imported:
             return _restart(
                 request,
-                "This tournament has local non-CatiGoal matches; enable the "
-                "merge option and try again.",
+                _(
+                    "This tournament has local non-CatiGoal matches; enable the "
+                    "merge option and try again."
+                ),
             )
         blocker = _blocking_warning(plan, params)
         if blocker:
-            return _restart(request, f"{blocker[1]} Start the import again.")
+            return _restart(request, f"{blocker[1]} {_('Start the import again.')}")
         try:
             with import_context("catigoal"):
                 result = commit_plan(plan, params, actor=request.user)
@@ -206,11 +228,13 @@ class CatigoalImportConfirmView(RegionAdminRequiredMixin, View):
             return _restart(request, str(exc))
         request.session.pop(SESSION_KEY, None)
 
-        messages.success(
-            request,
-            f"Imported {result.created.get('matches', 0)} new match(es) from "
-            f"CatiGoal ({raw_slug})." + _events_note(result),
-        )
+        made = result.created.get("matches", 0)
+        imported = ngettext(
+            "Imported %(n)s new match(es) from CatiGoal (%(slug)s).",
+            "Imported %(n)s new match(es) from CatiGoal (%(slug)s).",
+            made,
+        ) % {"n": made, "slug": raw_slug}
+        messages.success(request, imported + _events_note(result))
         _report_field_warnings(request, plan, result)
         _interviews_notice(request, result)
         # The committer resolves by CatiGoal identity, so a renamed tournament keeps its slug.
@@ -233,7 +257,7 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
         cat = (tournament.external_ref or {}).get("catigoal") or {}
         slug = cat.get("slug")
         if not slug:
-            messages.error(request, "This tournament was not imported from CatiGoal.")
+            messages.error(request, _("This tournament was not imported from CatiGoal."))
             return dashboard
 
         soccer_league = (
@@ -257,11 +281,13 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
             replace_imported=True,
         )
         try:
-            plan, _ = _plan(slug, params)
+            plan = _plan(slug, params)[0]
             with import_context("catigoal_refresh"):
                 result = commit_plan(plan, params, actor=request.user)
         except CatigoalError as exc:
-            messages.error(request, f"Could not refresh from CatiGoal: {exc}")
+            messages.error(
+                request, _("Could not refresh from CatiGoal: %(problem)s") % {"problem": exc}
+            )
             return dashboard
         except ImportConflict as exc:
             messages.error(request, str(exc))
@@ -269,10 +295,17 @@ class CatigoalRefreshView(CapabilityRequiredMixin, View):
 
         messages.success(
             request,
-            f"Refreshed from CatiGoal ({slug}): "
-            f"{result.created.get('matches', 0)} new, "
-            f"{result.updated.get('matches', 0)} updated, "
-            f"{result.skipped.get('matches', 0)} unchanged." + _events_note(result),
+            _(
+                "Refreshed from CatiGoal (%(slug)s): %(made)s new, %(changed)s updated, "
+                "%(same)s unchanged."
+            )
+            % {
+                "slug": slug,
+                "made": result.created.get("matches", 0),
+                "changed": result.updated.get("matches", 0),
+                "same": result.skipped.get("matches", 0),
+            }
+            + _events_note(result),
         )
         _report_field_warnings(request, plan, result)
         _interviews_notice(request, result)

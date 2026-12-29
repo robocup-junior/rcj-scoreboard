@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from core.activity.audit import audit_context
 from core.people.seats import user_names
@@ -100,6 +101,10 @@ def _corrected_by_hand(run) -> bool:
     )
 
 
+def _cannot_score(reason) -> str:
+    return _("The rules cannot score this run: %(reason)s") % {"reason": reason}
+
+
 def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) -> list[Row]:
     """What re-scoring would do, per run that is listed.
 
@@ -125,26 +130,26 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
     for run in runs:
         if run.status == RescueRun.Status.NO_SHOW:
             if on_purpose:
-                rows.append(Row(run, None, "No show: kept"))
+                rows.append(Row(run, None, _("No show: kept")))
             continue
         log = run.judge_log or {}
         v2 = judge_log.is_v2(log)
         payload = log if v2 else stored_payload(run)
         if payload is None:
             if run.score or run.time_seconds:
-                rows.append(Row(run, None, "No judge log: scored by hand or imported"))
+                rows.append(Row(run, None, _("No judge log: scored by hand or imported")))
             continue
         stale = not (run.rule_version_id and run.rule_version.content_hash == current)
         if not stale and not on_purpose:
             continue
         if run.status == RescueRun.Status.SIGNED and not include_signed:
-            rows.append(Row(run, None, "Signed: kept unless signed runs are included"))
+            rows.append(Row(run, None, _("Signed: kept unless signed runs are included")))
             continue
         if not include_signed and _corrected_by_hand(run):
-            rows.append(Row(run, None, "Score corrected by hand: kept"))
+            rows.append(Row(run, None, _("Score corrected by hand: kept")))
             continue
         if unusable:
-            rows.append(Row(run, None, f"The rules cannot score this run: {unusable}"))
+            rows.append(Row(run, None, _cannot_score(unusable)))
             continue
         if maps and run.map_id in maps:
             run.map = maps[run.map_id]
@@ -155,11 +160,11 @@ def plan(stage, *, run_ids=None, judged=False, include_signed=False, maps=None) 
                 else compute(run, payload, rule_set.definition, stored=True)
             )
         except InvalidJudgeLog:
-            rows.append(Row(run, None, "Its judge log no longer fits the map"))
+            rows.append(Row(run, None, _("Its judge log no longer fits the map")))
         except RulesCannotScore as error:
-            rows.append(Row(run, None, f"The rules cannot score this run: {error.reason}"))
+            rows.append(Row(run, None, _cannot_score(error.reason)))
         except NoRuleSet:
-            rows.append(Row(run, None, "The rules cannot score this run"))
+            rows.append(Row(run, None, _("The rules cannot score this run")))
         else:
             new.pop("rule_version", None)  # :func:`apply` stores the current version
             rows.append(Row(run, new, stale=stale))

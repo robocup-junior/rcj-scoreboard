@@ -13,6 +13,8 @@ from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from core.models import League
 from core.roles import Cap
@@ -156,12 +158,16 @@ def _free_name(tournament, name: str, sport: str | None = None) -> str:
     or, for a library row (``tournament`` empty), in its sport (the database's rule)."""
     name = " ".join((name or "").split())
     if not name:
-        raise ValueError("Give the checklist a name.")
+        raise ValueError(_("Give the checklist a name."))
     if len(name) > ChecklistTemplate._meta.get_field("name").max_length:
-        raise ValueError("That name is too long.")
+        raise ValueError(_("That name is too long."))
     if _name_taken(tournament, name, sport):
-        owner = "The tournament" if tournament is not None else "The library"
-        raise ValueError(f"{owner} already has a checklist called {name}.")
+        text = (
+            _("The tournament already has a checklist called %(name)s.")
+            if tournament is not None
+            else _("The library already has a checklist called %(name)s.")
+        )
+        raise ValueError(text % {"name": name})
     return name
 
 
@@ -212,7 +218,7 @@ def create_checklist(tournament, *, name, sport, copy_of=None):
     if copy_of is not None:
         return copy_checklist(copy_of, tournament, name, sport=sport)
     if sport not in League.Type.values:
-        raise ValueError("Choose what the league plays.")
+        raise ValueError(_("Choose what the league plays."))
     return ChecklistTemplate.objects.create(tournament=tournament, name=name, sport=sport)
 
 
@@ -266,7 +272,7 @@ def update_from_library(copy: ChecklistTemplate) -> None:
     """Replace the items of the tournament copy with its library row's current items."""
     site = copy.source
     if site is None:
-        raise ValueError("This checklist was not copied from the library.")
+        raise ValueError("This checklist was not copied from the library.")  # not translated
     row_fields = copy_row_fields(site)
     for name, value in row_fields.items():
         setattr(copy, name, value)
@@ -310,9 +316,9 @@ def _item_key(checklist, label: str) -> str:
 
 
 ADDABLE_KINDS = (
-    (ChecklistItem.Kind.BOOL, "Yes / no"),
-    (ChecklistItem.Kind.NUMBER, "Number"),
-    (ChecklistItem.Kind.NOTICE, "Notice for the team"),
+    (ChecklistItem.Kind.BOOL, gettext_lazy("Yes / no")),
+    (ChecklistItem.Kind.NUMBER, gettext_lazy("Number")),
+    (ChecklistItem.Kind.NOTICE, gettext_lazy("Notice for the team")),
 )
 
 
@@ -320,9 +326,9 @@ ADDABLE_KINDS = (
 def add_item(checklist, *, label, kind, unit="", limit=None, rule="") -> ChecklistItem:
     label = " ".join((label or "").split())
     if not label:
-        raise ValueError("Enter the text of the item.")
+        raise ValueError(_("Enter the text of the item."))
     if kind not in {k for k, _ in ADDABLE_KINDS}:
-        raise ValueError("Pick the kind of item.")
+        raise ValueError(_("Pick the kind of item."))
     last = checklist.items.order_by("-position").values_list("position", flat=True).first()
     return ChecklistItem.objects.create(
         checklist=checklist,
@@ -340,7 +346,7 @@ def add_item(checklist, *, label, kind, unit="", limit=None, rule="") -> Checkli
 def update_item(item, *, label, rule, unit, limit, active) -> ChecklistItem:
     label = " ".join((label or "").split())
     if not label:
-        raise ValueError("Enter the text of the item.")
+        raise ValueError(_("Enter the text of the item."))
     item.label = label[:200]
     item.active = active
     if item.kind != ChecklistItem.Kind.NOTICE:
@@ -359,7 +365,7 @@ def parse_limit(raw) -> float | None:
     try:
         return float(Decimal(raw))
     except InvalidOperation:
-        raise ValueError("A limit is a number.") from None
+        raise ValueError(_("A limit is a number.")) from None
 
 
 def configures(staff, sport: str) -> bool:
@@ -445,7 +451,7 @@ def delete_in_use(
             (c for c in replacement_choices(checklist) if c.pk == replacement_id), None
         )
         if replacement is None:
-            raise PointError("Pick a checklist.")
+            raise PointError(_("Pick a checklist."))
     try:
         for point in using:
             if replacement is None:
@@ -453,7 +459,7 @@ def delete_in_use(
             else:
                 set_checklist(point, replacement.pk)
     except ValidationError:
-        raise PointError("Pick a checklist.") from None
+        raise PointError(_("Pick a checklist.")) from None
     archive_checklist(checklist)
     if replacement is not None:
         return len(leagues), replacement

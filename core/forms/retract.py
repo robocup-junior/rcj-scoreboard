@@ -28,12 +28,12 @@ class ApplicationDeleteForm(forms.Form):
     """The organizer's confirm: why the application goes, and the reason kept with it."""
 
     kind = forms.ChoiceField(
-        label="Why it is deleted",
+        label=_("Why it is deleted"),
         choices=ApplicationMarker.Kind.choices,
         initial=ApplicationMarker.Kind.RETRACTED,
         widget=forms.RadioSelect,
     )
     reason = _reason_field(
-        "Reason",
-        "Kept with their name, e-mail and the date; only this tournament's organizers see it.",
+        _("Reason"),
+        _("Kept with their name, e-mail and the date; only this tournament's organizers see it."),
     )

@@ -49,7 +49,7 @@
         <div class="topbar-spacer"></div>
         {% if mail_test_mode %}
           <span class="pill danger" id="test-mode-strip" role="status"
-                translate="no" title="This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1."><span class="test-mode-long">Sending notifications &amp; e-mails disabled</span><span class="test-mode-short" aria-hidden="true">Test mode</span></span>
+                title="{% translate "This server is set up for testing: messages are marked as sent but never delivered. A server setting controls it: production sets the environment variable RCJ_PRODUCTION=1." %}"><span class="test-mode-long">{{ _("Sending notifications & e-mails disabled")|force_escape }}</span><span class="test-mode-short" aria-hidden="true">{% translate "Test mode" %}</span></span>
         {% endif %}
 
         {% block topbar_extra %}
@@ -71,7 +71,7 @@
           {% block topbar_jump %}
             {% if nav_show_results_desk or nav_jump_runs %}
               {% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug as jump_url %}
-              <form class="kbar" role="search" translate="no" aria-label="Jump to {{ nav_jump_target }}" method="get"
+              <form class="kbar" role="search" aria-label="{{ nav_jump_words.title }}" method="get"
                     action="{{ jump_url }}"
                     {% if nav_show_results_desk and nav_jump_runs %}data-popup-url="{{ jump_url }}?popup=1&amp;code=__CODE__" data-jump-target="{{ nav_jump_target }}"
                     {% elif nav_show_results_desk %}data-popup-url="{% url 'soccer:match_entry_row' slug=current_tournament_slug ref='__CODE__' %}"{% endif %}>
@@ -79,12 +79,12 @@
                 {% if request.method == "GET" %}
                   <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 {% endif %}
-                <span class="kbar-prefix" aria-hidden="true">Jump to</span>
-                <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
-                       aria-label="{{ nav_jump_target|capfirst }} number{% if nav_jump_runs %} or code{% endif %}" required data-kbar-input>
+                <span class="kbar-prefix" aria-hidden="true">{% translate "Jump to" %}</span>
+                <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_words.placeholder }}"
+                       aria-label="{{ nav_jump_words.label }}" required data-kbar-input>
                 {# kbar.js fills in the platform's shortcut (Ctrl K or ⌘K) and shows it. #}
                 <kbd class="kbar-hint" data-kbar-hint hidden></kbd>
-                <button type="submit">Go</button>
+                <button type="submit">{% translate "Go" context "button" %}</button>
               </form>
             {% endif %}
           {% endblock %}
@@ -115,13 +115,13 @@
         <aside class="sidebar" id="app-sidebar" tabindex="-1" aria-label="{% translate "Primary navigation" %}">
           {% if nav_jump_runs %}
             {# The top bar has no room for Jump to on phones. #}
-            <form class="kbar side-jump" role="search" translate="no" aria-label="Jump to {{ nav_jump_target }}" method="get"
+            <form class="kbar side-jump" role="search" aria-label="{{ nav_jump_words.title }}" method="get"
                   action="{% url 'soccer:dashboard_jump_to_match' slug=current_tournament_slug %}">
               {% if request.method == "GET" %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% endif %}
-              <span class="kbar-prefix" aria-hidden="true">Jump to</span>
-              <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_target }} #"
-                     aria-label="{{ nav_jump_target|capfirst }} number or code" required>
-              <button type="submit">Go</button>
+              <span class="kbar-prefix" aria-hidden="true">{% translate "Jump to" %}</span>
+              <input name="code" type="text" autocomplete="off" placeholder="{{ nav_jump_words.placeholder }}"
+                     aria-label="{{ nav_jump_words.label }}" required>
+              <button type="submit">{% translate "Go" context "button" %}</button>
             </form>
           {% endif %}
           <div class="side-scroll">

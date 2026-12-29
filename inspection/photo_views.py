@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext as _
 from django.views import View
 
 from core.ids import parse_pk
@@ -41,7 +42,7 @@ class PhotoUploadView(TournamentLockedPostMixin, TeamInspectionMixin, View):
     def fail(self, message, robot=None):
         if _wants_json(self.request):
             return JsonResponse({"ok": False, "error": message}, status=400)
-        messages.error(self.request, f"Could not upload photo: {message}")
+        messages.error(self.request, _("Could not upload photo: %(reason)s") % {"reason": message})
         return self.redirect_to_team(robot)
 
     def post(self, request, *args, **kwargs):
@@ -71,7 +72,7 @@ class PhotoUploadView(TournamentLockedPostMixin, TeamInspectionMixin, View):
             asked = asked_plan.keys
             is_other = photo.slot == Photo.SLOT_OTHER
             if not is_other and photo.slot not in asked and photo.slot not in self.plan.keys:
-                return self.fail("that photo is not asked for on this team's checklists.", robot)
+                return self.fail(_("that photo is not asked for on this team's checklists."), robot)
             photo.robot = robot
             photo.inspection = recorded if is_other or photo.slot in asked else None
         else:
@@ -86,18 +87,22 @@ class PhotoUploadView(TournamentLockedPostMixin, TeamInspectionMixin, View):
             photo.save()
             number = numbered([photo], robot)[0].number if robot is not None else None
         if robot is None:
-            saved = "Team photo saved"
+            saved = _("Team photo saved")
         elif is_other:
-            saved = f"Photo {number} saved"
+            saved = _("Photo %(number)s saved") % {"number": number}
         else:
             label = self.shown_label(photo.slot, occasion, request.POST.get("point"), asked_plan)
-            saved = f"{label} saved" if label.lower().endswith("photo") else f"{label} photo saved"
-        reduced = (
-            f" (a reduced copy: the original was over {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)"
-            if request.POST.get("reduced")
-            else ""
-        )
-        message = f"{saved}{reduced}."
+            saved = (
+                _("%(label)s saved")
+                if label.lower().endswith("photo")
+                else _("%(label)s photo saved")
+            ) % {"label": label}
+        message = f"{saved}."
+        if request.POST.get("reduced"):
+            message = _("%(saved)s (a reduced copy: the original was over %(size)s MB).") % {
+                "saved": saved,
+                "size": ROBOT_PHOTO_MAX_BYTES // (1024 * 1024),
+            }
         if _wants_json(request):
             return JsonResponse(
                 {
@@ -143,7 +148,7 @@ class PhotoServeView(_PhotoMixin, View):
             response["X-Content-Type-Options"] = "nosniff"
             return response
         except FileNotFoundError as exc:
-            raise Http404("Photo file is missing from storage.") from exc
+            raise Http404("Photo file is missing from storage.") from exc  # not translated
 
 
 class PhotoDeleteView(TournamentLockedPostMixin, _PhotoMixin, View):
@@ -152,5 +157,5 @@ class PhotoDeleteView(TournamentLockedPostMixin, _PhotoMixin, View):
         photo = self.photo()
         robot = photo.robot
         photo.delete()
-        messages.success(request, "Photo deleted.")
+        messages.success(request, _("Photo deleted."))
         return self.redirect_to_team(robot)

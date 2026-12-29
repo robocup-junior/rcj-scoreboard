@@ -11,6 +11,8 @@ from django.db.models import Count
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.generic import TemplateView
 
 from core.ids import parse_pk
@@ -39,13 +41,18 @@ def create_graph(request) -> ScoringGraph | None:
     name = " ".join((request.POST.get("name") or "").split())[: library.NAME_MAX]
     key = request.POST.get("catalog")
     if not name or key not in dict(CATALOG_CHOICES):
-        messages.error(request, "Give the new scoring graph a name and a league.")
+        messages.error(request, _("Give the new scoring graph a name and a league."))
         return None
     if library_rows().filter(name=name).exists():
-        messages.error(request, f"There is already a scoring graph called {name}.")
+        messages.error(
+            request, _("There is already a scoring graph called %(name)s.") % {"name": name}
+        )
         return None
     if name in library.bundled_names():
-        messages.error(request, f"{name} is a bundled graph's name. Choose another name.")
+        messages.error(
+            request,
+            _("%(name)s is a bundled graph's name. Choose another name.") % {"name": name},
+        )
         return None
     definition = bundled.default_definition(key)
     definition["name"] = name
@@ -55,7 +62,7 @@ def create_graph(request) -> ScoringGraph | None:
         year=datetime.date.today().year,
         definition=definition,
     )
-    messages.success(request, f"Created the scoring graph {row.name}.")
+    messages.success(request, _("Created the scoring graph %(name)s.") % {"name": row.name})
     return row
 
 
@@ -66,7 +73,7 @@ class SiteGraphsView(SiteLibraryListMixin, TemplateView):
     list_key = SITE_SCORING_GRAPHS_LIST
     noun = "scoring graph"
     category_param = "catalog"
-    category_label = "League"
+    category_label = gettext_lazy("League")
     category_field = "league_kind"
     category_multi = True
 
@@ -104,22 +111,25 @@ class SiteGraphsView(SiteLibraryListMixin, TemplateView):
                 return redirect("documents:scoring_library_edit", pk=row.pk)
         elif action == "load":
             written = library.load_bundled()
-            messages.success(request, f"Loaded the bundled graphs ({written} added or updated).")
+            messages.success(
+                request,
+                _("Loaded the bundled graphs (%(count)s added or updated).") % {"count": written},
+            )
         elif action == "delete":
             row = get_object_or_404(library_rows(), pk=parse_pk(request.POST.get("graph")) or 0)
             copies = library.delete_row(row)
-            messages.success(
-                request,
-                f"Deleted {row.name}."
-                + (
-                    f" {copies} league graph{'' if copies == 1 else 's'} made from it "
-                    f"keep{'s' if copies == 1 else ''} their rules."
-                    if copies
-                    else ""
-                ),
+            text = (
+                ngettext(
+                    "Deleted %(name)s. %(count)s league graph made from it keeps their rules.",
+                    "Deleted %(name)s. %(count)s league graphs made from it keep their rules.",
+                    copies,
+                )
+                if copies
+                else _("Deleted %(name)s.")
             )
+            messages.success(request, text % {"name": row.name, "count": copies})
         else:
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest("Unknown action.")  # not translated: no page posts one
         return redirect("documents:scoring_library")
 
 

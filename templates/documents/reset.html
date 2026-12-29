@@ -1,19 +1,20 @@
 {% extends "tournament/_base_tournament.html" %}
+{% load i18n %}
 
 {% block topbar_crumbs_extra %}
   <span class="sep">/</span>
-  <span class="cur">Update {{ config.name }}</span>
+  <span class="cur">{% blocktranslate with name=config.name %}Update {{ name }}{% endblocktranslate %}</span>
 {% endblock %}
 
-{% block tournament_heading %}Update {{ config.name }} from its template &middot; {{ league.abbrev }}{% endblock %}
+{% block tournament_heading %}{% blocktranslate with name=config.name %}Update {{ name }} from its template{% endblocktranslate %} &middot; {{ league.abbrev }}{% endblock %}
 
 {% block tournament_content %}
 <div class="alert alert-danger" role="alert">
-  <p class="mb-1"><strong>You are about to update {{ config.name }} in {{ league.abbrev }} from the {{ type_name }} template.</strong> It becomes the template as it is now:</p>
+  <p class="mb-1">{% blocktranslate with name=config.name league=league.abbrev template=type_name %}<strong>You are about to update {{ name }} in {{ league }} from the {{ template }} template.</strong> It becomes the template as it is now:{% endblocktranslate %}</p>
   {% include "documents/_update_replaces.html" %}
 </div>
 <form method="post">{% csrf_token %}
-  <button type="submit" class="btn btn-danger">Update from template</button>
-  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">Cancel</a>
+  <button type="submit" class="btn btn-danger">{% translate "Update from template" %}</button>
+  <a href="{{ cancel_url }}" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
 </form>
 {% endblock %}

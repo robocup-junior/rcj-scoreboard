@@ -6,8 +6,67 @@ Without any, the person's page and the delete page ask first, naming what goes w
 to the person's page. CSV imports and the other service callers do not ask."""
 
 from django.core.exceptions import ValidationError
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, ngettext_lazy
 
 from core.people.models import RoleAssignment
+
+# Why a referee stays, by what is refused (:func:`check_referee_free`'s ``blocked``).
+_DELETE = "they cannot be deleted"  # not translated
+_TAKE_ROLE = "the referee role cannot be taken away"  # not translated
+_TAKE_ROLES = "their referee roles cannot be taken away"  # not translated
+_KEPT_BY_MATCHES = {
+    _DELETE: ngettext_lazy(
+        "%(name)s is the referee of %(n)s match(es), played or still to play (%(list)s), so "
+        "they cannot be deleted: the referee keeps their matches.",
+        "%(name)s is the referee of %(n)s match(es), played or still to play (%(list)s), so "
+        "they cannot be deleted: the referee keeps their matches.",
+        "n",
+    ),
+    _TAKE_ROLE: ngettext_lazy(
+        "%(name)s is the referee of %(n)s match(es), played or still to play (%(list)s), so "
+        "the referee role cannot be taken away: the referee keeps their matches.",
+        "%(name)s is the referee of %(n)s match(es), played or still to play (%(list)s), so "
+        "the referee role cannot be taken away: the referee keeps their matches.",
+        "n",
+    ),
+    _TAKE_ROLES: ngettext_lazy(
+        "%(name)s is the referee of %(n)s match(es), played or still to play (%(list)s), so "
+        "their referee roles cannot be taken away: the referee keeps their matches.",
+        "%(name)s is the referee of %(n)s match(es), played or still to play (%(list)s), so "
+        "their referee roles cannot be taken away: the referee keeps their matches.",
+        "n",
+    ),
+}
+_KEPT_BY_ITEMS = {
+    _DELETE: ngettext_lazy(
+        "%(name)s is the referee of %(n)s calendar item(s) (%(list)s), so they cannot be "
+        "deleted: take them off the item(s) first, or set them inactive in the Referee card of "
+        "their page.",
+        "%(name)s is the referee of %(n)s calendar item(s) (%(list)s), so they cannot be "
+        "deleted: take them off the item(s) first, or set them inactive in the Referee card of "
+        "their page.",
+        "n",
+    ),
+    _TAKE_ROLE: ngettext_lazy(
+        "%(name)s is the referee of %(n)s calendar item(s) (%(list)s), so the referee role "
+        "cannot be taken away: take them off the item(s) first, or set them inactive in the "
+        "Referee card of their page.",
+        "%(name)s is the referee of %(n)s calendar item(s) (%(list)s), so the referee role "
+        "cannot be taken away: take them off the item(s) first, or set them inactive in the "
+        "Referee card of their page.",
+        "n",
+    ),
+    _TAKE_ROLES: ngettext_lazy(
+        "%(name)s is the referee of %(n)s calendar item(s) (%(list)s), so their referee roles "
+        "cannot be taken away: take them off the item(s) first, or set them inactive in the "
+        "Referee card of their page.",
+        "%(name)s is the referee of %(n)s calendar item(s) (%(list)s), so their referee roles "
+        "cannot be taken away: take them off the item(s) first, or set them inactive in the "
+        "Referee card of their page.",
+        "n",
+    ),
+}
 
 
 def referee_loss(person, tokens, *, shown, scope=None) -> str | None:
@@ -30,18 +89,23 @@ def referee_loss(person, tokens, *, shown, scope=None) -> str | None:
         taken &= set(scope)
     if not held or held - taken:
         return None
-    return _loss_sentence(person, referee, "Taking away the referee role deletes")
+    return _(
+        "Taking away the referee role deletes %(name)s's referee record: their %(leagues)s, "
+        "%(conflicts)s, experience level, past tournaments, organizations and calendar feed link."
+    ) % _lost(person, referee)
 
 
-def _loss_sentence(person, referee, action) -> str:
+def _lost(person, referee) -> dict[str, str]:
+    """What the two sentences about a deleted referee record name."""
     leagues = referee.league_eligibilities.count()
     conflicts = referee.conflicts.count()
-    return (
-        f"{action} {person.full_name}'s referee record: their "
-        f"{leagues} referee league{'s' if leagues != 1 else ''}, {conflicts} team "
-        f"conflict{'s' if conflicts != 1 else ''}, experience level, past tournaments, organizations "
-        "and calendar feed link."
-    )
+    return {
+        "name": person.full_name,
+        "leagues": ngettext("%(n)s referee league", "%(n)s referee leagues", leagues)
+        % {"n": leagues},
+        "conflicts": ngettext("%(n)s team conflict", "%(n)s team conflicts", conflicts)
+        % {"n": conflicts},
+    }
 
 
 def _check_referee_roles_free(person) -> None:
@@ -72,7 +136,8 @@ def refuse_referee_loss(person, tokens, *, shown) -> None:
     if loss := referee_loss(person, tokens, shown=shown):
         _check_referee_roles_free(person)
         raise ValidationError(
-            f"{loss} Do it on {person.full_name}'s page, which asks you to confirm."
+            f"{loss} "
+            + _("Do it on %(name)s's page, which asks you to confirm.") % {"name": person.full_name}
         )
 
 
@@ -80,7 +145,7 @@ def referee_delete_refusal(person) -> str | None:
     """Why deleting ``person`` is refused: the refusal for taking away all their referee roles
     (a match or a calendar-item seat); None when it is not."""
     try:
-        check_referee_free(person, "they cannot be deleted")
+        check_referee_free(person, _DELETE)
     except ValidationError as error:
         return error.messages[0]
     return None
@@ -94,13 +159,16 @@ def referee_delete_loss(person) -> str | None:
     referee = Referee.objects.filter(person=person).first()
     if referee is None:
         return None
-    return _loss_sentence(person, referee, "Deleting them deletes")
+    return _(
+        "Deleting them deletes %(name)s's referee record: their %(leagues)s, %(conflicts)s, "
+        "experience level, past tournaments, organizations and calendar feed link."
+    ) % _lost(person, referee)
 
 
 def check_referee_free(person, blocked: str) -> None:
     """``ValidationError`` while ``person``'s referee has a match (played or still to play) or a
-    calendar-item seat: the record keeps them. ``blocked`` says what is refused, as the clause
-    after "so" ("they cannot be deleted"); without any, the record may go, and its leagues,
+    calendar-item seat: the record keeps them. ``blocked`` says what is refused, as a key of the
+    sentences above ("they cannot be deleted"); without any, the record may go, and its leagues,
     conflicts and calendar feed link with it."""
     from core.team_events.models import TeamEventReferee
     from soccer.models import Match
@@ -110,10 +178,17 @@ def check_referee_free(person, blocked: str) -> None:
     )
     if matches:
         raise ValidationError(
-            f"{person.full_name} is the referee of {len(matches)} match(es), played or still to "
-            f"play ({_first_few(str(match) for match in matches)}), so {blocked}: the referee "
-            "keeps their matches. Matches not yet played can be unassigned first; to stop "
-            "scheduling them, set them inactive in the Referee card of their page."
+            _KEPT_BY_MATCHES[blocked]
+            % {
+                "name": person.full_name,
+                "n": len(matches),
+                "list": _first_few(str(match) for match in matches),
+            }
+            + " "
+            + _(
+                "Matches not yet played can be unassigned first; to stop scheduling them, set "
+                "them inactive in the Referee card of their page."
+            )
         )
     items = list(
         TeamEventReferee.objects.filter(referee__person=person)
@@ -122,14 +197,14 @@ def check_referee_free(person, blocked: str) -> None:
     )
     if items:
         raise ValidationError(
-            f"{person.full_name} is the referee of {len(items)} calendar item(s) "
-            f"({_first_few(items)}), so {blocked}: take them off the item(s) first, or set them "
-            "inactive in the Referee card of their page."
+            _KEPT_BY_ITEMS[blocked]
+            % {"name": person.full_name, "n": len(items), "list": _first_few(items)}
         )
 
 
 def _first_few(names, limit=5) -> str:
     names = list(names)
-    return ", ".join(names[:limit]) + (
-        f" and {len(names) - limit} more" if len(names) > limit else ""
-    )
+    shown = ", ".join(names[:limit])
+    if len(names) <= limit:
+        return shown
+    return _("%(names)s and %(n)s more") % {"names": shown, "n": len(names) - limit}

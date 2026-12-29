@@ -89,7 +89,7 @@ def _render(delivery: OutboundEmail, tracking_token: str | None) -> Rendered:
     headers = {}
     if manage_url:
         headers["List-Unsubscribe"] = f"<{manage_url}>"
-        headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+        headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"  # not translated
     reply_to = getattr(getattr(delivery.tournament, "notification_settings", None), "reply_to", "")
     if reply_to:
         headers["Reply-To"] = reply_to

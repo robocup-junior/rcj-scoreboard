@@ -7,12 +7,14 @@ from functools import cached_property
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect
+from django.utils.translation import gettext as _
 from django.views.generic.edit import UpdateView
 
 from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.people.applications import person_in_scope, scope_sports, shown_wishes, wishes_changed
 from core.people.consent import consent_record
 from core.people.models import Person, Role
+from core.people.names import shown_role_label
 from core.people.referee_answers import keep_decided, may_see_answers
 from core.people.retract import application_email, markers_by_email, retractable
 from core.people.role_rules import role_warnings
@@ -76,7 +78,7 @@ class PersonUpdateView(
         return self.person_sport
 
     def get_form_title(self):
-        return f"Edit person: {self.object.full_name}"
+        return _("Edit person: %(name)s") % {"name": self.object.full_name}
 
     def back_url(self) -> str:
         if self.person_sport:
@@ -95,7 +97,11 @@ class PersonUpdateView(
         self.finish_referee()
         if form.unassigned:
             codes = ", ".join(match.code for match in form.unassigned)
-            messages.info(self.request, f"Unassigned {self.object.full_name} from {codes}.")
+            messages.info(
+                self.request,
+                _("Unassigned %(name)s from %(matches)s.")
+                % {"name": self.object.full_name, "matches": codes},
+            )
         self.show_warnings(form)
         return redirect(self.get_success_url())
 
@@ -112,12 +118,18 @@ class PersonUpdateView(
             self.__dict__.pop(name, None)
         if "mark_note_read" in request.POST:
             if read_note(self.person, self.shown()):
-                messages.success(request, f"Marked the note from {self.person.full_name} as read.")
+                messages.success(
+                    request,
+                    _("Marked the note from %(name)s as read.") % {"name": self.person.full_name},
+                )
             else:
                 messages.warning(
                     request,
-                    f"{self.person.full_name} sent the note again while you had the page open: "
-                    "read it now and mark it as read.",
+                    _(
+                        "%(name)s sent the note again while you had the page open: read it now "
+                        "and mark it as read."
+                    )
+                    % {"name": self.person.full_name},
                 )
             return redirect(self.get_success_url())
         return PersonRefereeCardMixin.post(self, request, *args, **kwargs)
@@ -180,7 +192,9 @@ class PersonUpdateView(
                 for wish in wishes
             ],
             requested_roles=(
-                [role.label for role in person.join_link.roles.all()] if person.join_link_id else []
+                [shown_role_label(role, self.tournament) for role in person.join_link.roles.all()]
+                if person.join_link_id
+                else []
             ),
             is_referee=Referee.objects.filter(person=person).first(),
             consent=consent_record(person),

@@ -1,23 +1,23 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load tz form_extras %}
-{% block page_title %}Activity · {% endblock %}
-{% block tournament_heading %}Activity{% endblock %}
+{% load i18n tz form_extras %}
+{% block page_title %}{% translate "Activity" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Activity" %}{% endblock %}
 
 {% block tournament_actions %}
   <a class="btn btn-outline-secondary btn-sm"
-     href="{% url 'tournament:activity_csv' slug=tournament.slug %}{% if query %}?{{ query }}{% endif %}">Download CSV</a>
+     href="{% url 'tournament:activity_csv' slug=tournament.slug %}{% if query %}?{{ query }}{% endif %}">{% translate "Download CSV" %}</a>
 {% endblock %}
 
 {% block tournament_content %}
 <p class="activity-quick">
   <a class="btn btn-sm {% if gameplay_only %}btn-primary{% else %}btn-outline-secondary{% endif %}"
-     href="?cat=gameplay">Gameplay only</a>
+     href="?cat=gameplay">{% translate "Gameplay only" %}</a>
 </p>
 {% if filter.category_ignored %}
-  <p class="small text-muted">Showing every line about the chosen team, referee or match, whatever its category.</p>
+  <p class="small text-muted">{% translate "Showing every line about the chosen team, referee or match, whatever its category." %}</p>
 {% endif %}
 {% if unindexed %}
-  <p class="small text-muted" role="note">Some older entries are not yet indexed, so the league, team, referee, field, match and category filters may miss them. An organizer with server access runs <code>manage.py backfill_activity_tags --apply</code>.</p>
+  <p class="small text-muted" role="note">{% blocktranslate trimmed %}Some older entries are not yet indexed, so the league, team, referee, field, match and category filters may miss them. An organizer with server access runs <code>manage.py backfill_activity_tags --apply</code>.{% endblocktranslate %}</p>
 {% endif %}
 {% include "_saved_filter_bar.html" with controls="activity/_filter_controls.html" %}
 
@@ -26,36 +26,37 @@
   <table class="table table-sm align-middle stack">
     <thead>
       <tr>
-        <th scope="col">When</th>
-        <th scope="col">Who</th>
-        <th scope="col">What</th>
-        <th scope="col">Change</th>
-        <th scope="col">Before</th>
-        <th scope="col">After</th>
+        <th scope="col">{% translate "When" %}</th>
+        <th scope="col">{% translate "Who" %}</th>
+        <th scope="col">{% translate "What" %}</th>
+        <th scope="col">{% translate "Change" context "activity" %}</th>
+        <th scope="col">{% translate "Before" %}</th>
+        <th scope="col">{% translate "After" %}</th>
       </tr>
     </thead>
     <tbody>
       {% timezone tournament.timezone %}
+      {% translate "D j M H:i T" context "date format" as when_format %}
       {% for row in rows %}
         <tr>
-          <td class="mono text-nowrap" data-label="When">{{ row.entry.timestamp|date:"D j M H:i T" }}</td>
-          <td data-label="Who">{{ row.who }}</td>
+          <td class="mono text-nowrap" data-label="{% translate "When" %}">{{ row.entry.timestamp|date:when_format }}</td>
+          <td data-label="{% translate "Who" %}">{{ row.who }}</td>
           <td class="stack-title">{{ row.kind|capfirst }} <span>{{ row.entry.object_repr }}</span> <span class="pill {{ row.action.1 }}">{{ row.action.0 }}</span>{% if row.removed_with %} <span class="small text-muted text-nowrap">{{ row.removed_with }}</span>{% endif %}</td>
-          <td data-label="Change"><span class="activity-change">
+          <td data-label="{% translate "Change" context "activity" %}"><span class="activity-change">
             {% if row.digests|length > 1 %}
-              <details class="row-disclosure" data-digest-run><summary>{{ digest_label }}, {{ row.digests|length }} times</summary>{% for entry in row.digests %}<span class="mono text-nowrap">{{ entry.timestamp|date:"D j M H:i T" }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</details>
+              <details class="row-disclosure" data-digest-run><summary>{% blocktranslate trimmed with label=digest_label n=row.digests|length %}{{ label }}, {{ n }} times{% endblocktranslate %}</summary>{% for entry in row.digests %}<span class="mono text-nowrap">{{ entry.timestamp|date:when_format }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</details>
             {% elif row.digests %}
               {{ digest_label }}
             {% elif row.entry.action == 1 and row.changes %}
-              {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} changed (long text)</summary><div>Before: <span class="diff-old">{{ old }}</span></div><div>After: <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old|artwork_link:artwork_tournament }}</span> → <span class="diff-new">{{ new|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
+              {% for field, old, new in row.changes %}{% if old|length > 120 or new|length > 120 %}<details class="row-disclosure long-change"><summary>{% blocktranslate trimmed %}{{ field }} changed (long text){% endblocktranslate %}</summary><div>{% translate "Before:" %} <span class="diff-old">{{ old }}</span></div><div>{% translate "After:" %} <span class="diff-new">{{ new }}</span></div></details>{% else %}{{ field }} <span class="diff-old">{{ old|artwork_link:artwork_tournament }}</span> → <span class="diff-new">{{ new|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
             {% elif row.summary %}
-              {% for field, value in row.summary %}{% if value|length > 120 %}<details class="row-disclosure long-change"><summary>{{ field }} (long text)</summary><span class="diff-new">{{ value }}</span></details>{% else %}{{ field }} <span class="diff-new">{{ value|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{{ row.more }} more</span>{% endif %}
+              {% for field, value in row.summary %}{% if value|length > 120 %}<details class="row-disclosure long-change"><summary>{% blocktranslate trimmed %}{{ field }} (long text){% endblocktranslate %}</summary><span class="diff-new">{{ value }}</span></details>{% else %}{{ field }} <span class="diff-new">{{ value|artwork_link:artwork_tournament }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% if row.more %} <span class="text-muted">+{% blocktranslate trimmed count count=row.more %}{{ count }} more{% plural %}{{ count }} more{% endblocktranslate %}</span>{% endif %}
             {% else %}
               <span class="text-muted">&mdash;</span>
             {% endif %}
           </span></td>
-          {% include "activity/_record_cell.html" with record=row.before title="Before" %}
-          {% include "activity/_record_cell.html" with record=row.after title="After" %}
+          {% include "activity/_record_cell.html" with record=row.before title=_("Before") %}
+          {% include "activity/_record_cell.html" with record=row.after title=_("After") %}
         </tr>
       {% endfor %}
       {% endtimezone %}
@@ -63,15 +64,15 @@
   </table>
   </div>
   <p class="small text-muted">
-    Showing {{ page_obj.start_index }}&ndash;{{ page_obj.end_index }} of {{ paginator.count }}
+    {% blocktranslate trimmed with first=page_obj.start_index last=page_obj.end_index total=paginator.count %}Showing {{ first }}&ndash;{{ last }} of {{ total }}{% endblocktranslate %}
     {% if page_obj.has_previous %}
-      &middot; <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">&larr; Newer</a>
+      &middot; <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">&larr; {% translate "Newer" %}</a>
     {% endif %}
     {% if page_obj.has_next %}
-      &middot; <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Older &rarr;</a>
+      &middot; <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">{% translate "Older" %} &rarr;</a>
     {% endif %}
   </p>
 {% else %}
-  <p class="text-muted">No activity matches.</p>
+  <p class="text-muted">{% translate "No activity matches." %}</p>
 {% endif %}
 {% endblock %}

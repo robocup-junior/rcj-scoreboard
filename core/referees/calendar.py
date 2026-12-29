@@ -23,10 +23,13 @@ import itertools
 import zoneinfo
 from decimal import Decimal
 
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext
+
 EXPERIENCE_CHOICES = [
-    ("any", "Any"),
-    ("experienced", "Experienced"),
-    ("very", "Very experienced"),
+    ("any", gettext_lazy("Any")),
+    ("experienced", gettext_lazy("Experienced")),
+    ("very", gettext_lazy("Very experienced")),
 ]
 MODE_PER, MODE_COUNT = "per", "count"
 #: The column of items with an empty seat.
@@ -113,7 +116,7 @@ def referee_choices(tournament) -> list:
         if league.pk in by_league
     ]
     if nowhere:
-        groups.append((PickGroup("No league"), [(r.pk, rname(r)) for r in nowhere]))
+        groups.append((PickGroup(_("No league")), [(r.pk, rname(r)) for r in nowhere]))
     return groups
 
 
@@ -245,11 +248,14 @@ def _group(role: str) -> tuple[int, str, str]:
     from core.people import seats as people
 
     if role == people.REFEREE:
-        return (0, "referee", "Referees")
+        return (0, "referee", pgettext("table column", "Referees"))
     if role == people.JUDGE:
-        return (1, "judge", "Judges")
+        return (1, "judge", _("Judges"))
     label = people.role_label(role)
-    return (2, f"role:{role}", label if not role or label.endswith("s") else f"{label}s")
+    if role and not label.endswith("s"):
+        # The plural of a role's name: English adds the "s", other languages leave the name.
+        label = pgettext("several people of one role", "%(role)ss") % {"role": label}
+    return (2, f"role:{role}", label)
 
 
 def build_data(
@@ -296,7 +302,7 @@ def build_data(
                 shifts_by_day.setdefault(m["day"], {}).setdefault(rid, []).append(
                     (m["start"], m["start"] + m["dur"])
                 )
-        out["tables"] = [column(-1, "Available", "count", "Referees")]
+        out["tables"] = [column(-1, _("Available"), "count", pgettext("table column", "Referees"))]
         out["matches"] = []
         events = []
         for day in days:
@@ -338,7 +344,7 @@ def build_data(
                 f"referee:{r.pk}",
                 rname(r),
                 "referee",
-                "Referees",
+                pgettext("table column", "Referees"),
                 leagues=[e.league_id for e in r.league_eligibilities.all()],
                 windows={
                     d.isoformat(): [
@@ -349,7 +355,7 @@ def build_data(
                 paint=r.pk if may_paint else None,
             ),
             "digest": digest(r),
-            "roles": ["Referee"],
+            "roles": [_("Referee")],
         }
     # A referee with an account is one person: their seats as that account (a run's judge, an
     # item's interviewer) go in the referee's column, so a double booking sits side by side.
@@ -413,7 +419,7 @@ def build_data(
             rest.append(event)
     if missing:
         columns[MISSING] = {
-            **column(MISSING, "Missing people", MISSING, "Not staffed"),
+            **column(MISSING, _("Missing people"), MISSING, _("Not staffed")),
             "roles": [],
         }
         for item in missing:
@@ -445,9 +451,10 @@ def _shift_problem(referee, match, tz) -> str:
 def _block_event(day, block, index, per_url="") -> dict:
     """A count block as a calendar item holding the one column of its day. Hovering lists "15
     available · 2 on a shift: <names>"; clicking opens the Per referee view of those referees."""
-    title = f"{block['count']} available"
-    if block["on_shift"]:
-        title += f" · {len(block['on_shift'])} on a shift: {', '.join(block['on_shift'])}"
+    title = _("%(n)s available") % {"n": block["count"]}
+    if busy := block["on_shift"]:
+        on_shift = _("%(n)s on a shift: %(names)s") % {"n": len(busy), "names": ", ".join(busy)}
+        title += f" · {on_shift}"
     url = None
     if per_url and block["ids"]:
         url = per_url + "".join(f"&referee={pk}" for pk in block["ids"])

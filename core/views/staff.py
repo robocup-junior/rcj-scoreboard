@@ -7,13 +7,14 @@ Roles page; the applications are the Volunteer applications page (``core.views.a
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView, View
 
 from core.archive import lock_tournament
 from core.forms.join import JoinLinkForm, JoinSettingsForm
 from core.mixins import CapabilityRequiredMixin
 from core.models import JoinLink, TodoDismissal
-from core.people.applications import SENTENCES, WAITING, _role_names, join_summary, link_sports
+from core.people.applications import WAITING, _role_names, join_summary, link_sports, sentences
 from core.people.join_links import ensure_default_join_links
 from core.people.slot_manager import NoJoinLinksMixin
 from core.roles import Cap
@@ -52,7 +53,7 @@ class JoinLinksView(CapabilityRequiredMixin, NoJoinLinksMixin, TemplateView):
             ).exists()
         )
         model = {
-            "sentences": SENTENCES,
+            "sentences": sentences(),
             "is_public": tournament.is_public,
             "is_archived": tournament.is_archived,
             # Switches set on Volunteer applications, Settings, not on this page.
@@ -143,7 +144,7 @@ class JoinSettingsView(CapabilityRequiredMixin, View):
             for name in names:
                 setattr(tournament, name, name in request.POST)
             tournament.save(update_fields=[*names, "updated_at"])
-        messages.success(request, "Saved how people join.")
+        messages.success(request, _("Saved how people join."))
         return redirect(safe_next_url(request) or self.url("tournament:join_links"))
 
 
@@ -163,7 +164,7 @@ class JoinWarningDoneView(CapabilityRequiredMixin, View):
             tournament, list(tournament.join_links.prefetch_related("roles__league"))
         )
         if request.POST.get("key") != summary["dismissed_key"] or not summary["warning"]:
-            messages.info(request, "That warning has changed. Check it again.")
+            messages.info(request, _("That warning has changed. Check it again."))
         else:
             TodoDismissal.objects.get_or_create(
                 tournament=tournament,
@@ -171,6 +172,6 @@ class JoinWarningDoneView(CapabilityRequiredMixin, View):
                 defaults={"dismissed_by": request.user},
             )
             messages.success(
-                request, "Marked as done. It comes back if the switches or links change."
+                request, _("Marked as done. It comes back if the switches or links change.")
             )
         return redirect(safe_next_url(request) or self.url("tournament:join_links"))

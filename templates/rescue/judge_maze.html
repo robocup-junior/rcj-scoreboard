@@ -1,5 +1,5 @@
 {% extends "rescue/_judge_base.html" %}
-{% load static %}
+{% load i18n static %}
 
 {% block judge_form %}
 {{ map_definition|json_script:"map-definition-data" }}
@@ -9,28 +9,28 @@
 
     <div class="row g-3 mb-3">
       <div class="col-md-3">
-        <label class="form-label">Lack-of-Progress (LoP) count</label>
+        <label class="form-label">{% translate "Lack-of-Progress (LoP) count" %}</label>
         <input type="number" min="0" class="form-control" data-lops-input>
       </div>
       <div class="col-md-3">
-        <label class="form-label">Misidentification count</label>
+        <label class="form-label">{% translate "Misidentification count" %}</label>
         <input type="number" min="0" class="form-control" data-misidentification-input>
       </div>
       <div class="col-md-3 d-flex align-items-end">
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="exitBonus" data-exit-bonus>
-          <label class="form-check-label" for="exitBonus">Exit bonus (robot exited the maze)</label>
+          <label class="form-check-label" for="exitBonus">{% translate "Exit bonus (robot exited the maze)" %}</label>
         </div>
       </div>
     </div>
 
     <div class="table-wrap mb-3">
-      <table class="table table-sm" aria-label="Tile-by-tile scoring">
+      <table class="table table-sm" aria-label="{% translate "Tile-by-tile scoring" %}">
         <thead>
           <tr>
-            <th>Tile</th>
-            <th>Terrain</th>
-            <th>Victims</th>
+            <th>{% translate "Tile" %}</th>
+            <th>{% translate "Terrain" %}</th>
+            <th>{% translate "Victims" %}</th>
           </tr>
         </thead>
         <tbody data-tiles-body></tbody>
@@ -42,8 +42,8 @@
       <input type="hidden" name="version" value="{{ run.version }}">
       <input type="hidden" name="judge_log_json" data-judge-log-input>
       <div class="d-flex gap-2">
-        <button type="submit" class="btn btn-primary">Finish &amp; Save</button>
-        {% if can_list %}<a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">Cancel</a>{% endif %}
+        <button type="submit" class="btn btn-primary">{% translate "Finish &amp; Save" %}</button>
+        {% if can_list %}<a class="btn btn-outline-secondary" href="{% url 'rescue:stage_runs' slug=tournament.slug abbrev=league.abbrev pk=stage.pk %}">{% translate "Cancel" context "button" %}</a>{% endif %}
       </div>
     </form>
   </div>

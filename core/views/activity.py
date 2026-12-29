@@ -8,11 +8,14 @@ from zoneinfo import ZoneInfo
 
 from auditlog.models import LogEntry
 from django.http import StreamingHttpResponse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.http import content_disposition_header
 from django.utils.text import capfirst
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 from django.views.generic import ListView, View
 
+from core.activity.kinds import kind_name
 from core.activity.page import (
     ACTIONS,
     CATEGORY_LABELS,
@@ -23,6 +26,7 @@ from core.activity.page import (
     ActivityFilter,
     activity_queryset,
     change_rows,
+    event_label,
     filter_choices,
     is_digest_entry,
     removed_with_label,
@@ -58,6 +62,16 @@ CSV_COLUMNS = [
 
 def _action(entry) -> tuple[str, str]:
     return ACTIONS.get(entry.action, (entry.get_action_display(), "mute"))
+
+
+def _deleted(name: str, pk) -> str:
+    """How a filter names something that is gone: ``name`` is the filter's GET name."""
+    return {
+        "league": _("Deleted league (%(id)s)"),
+        "team": _("Deleted team (%(id)s)"),
+        "referee": _("Deleted referee (%(id)s)"),
+        "field": _("Deleted field (%(id)s)"),
+    }[name] % {"id": pk}
 
 
 class Echo:
@@ -123,7 +137,7 @@ class ActivityListView(_ActivityMixin, ListView):
                     "entry": entry,
                     "who": who_label(entry),
                     "action": _action(entry),
-                    "kind": entry.content_type.name,
+                    "kind": kind_name(entry.content_type),
                     "removed_with": removed_with_label(entry),
                     "changes": changes,
                     "summary": values[:SUMMARY_FIELDS],
@@ -140,17 +154,20 @@ class ActivityListView(_ActivityMixin, ListView):
             "referees": [(r.pk, str(r)) for r in choices["referees"]],
             "fields": [(f.pk, f.name) for f in choices["fields"]],
             "event": [
-                ("", "Any event"),
-                ("Action", choices["actions"]),
-                *([("Named events", choices["events"])] if choices["events"] else []),
+                ("", _("Any event")),
+                (_("Action"), choices["actions"]),
+                *([(_("Named events"), choices["events"])] if choices["events"] else []),
             ],
-            "source": [("", "Any source"), *choices["sources"]],
-            "who": [("", "Anyone"), *((a.pk, a.email) for a in choices["actors"])],
-            "what": [("", "Everything"), *((pk, capfirst(name)) for pk, name in choices["kinds"])],
+            "source": [("", _("Any source")), *choices["sources"]],
+            "who": [("", _("Anyone")), *((a.pk, a.email) for a in choices["actors"])],
+            "what": [
+                ("", _("Everything")),
+                *((pk, capfirst(name)) for pk, name in choices["kinds"]),
+            ],
         }
         live = {
             "leagues": {x.pk for x in choices["leagues"]},
-            "teams": {t.pk for _, teams in choices["teams"] for t in teams},
+            "teams": {t.pk for _league, teams in choices["teams"] for t in teams},
             "referees": {x.pk for x in choices["referees"]},
             "fields": {x.pk for x in choices["fields"]},
         }
@@ -160,12 +177,10 @@ class ActivityListView(_ActivityMixin, ListView):
             ("referees", flt.referees),
             ("fields", flt.fields),
         ):
-            deleted = [
-                (pk, f"Deleted {name[:-1]} ({pk})") for pk in selected if pk not in live[name]
-            ]
+            deleted = [(pk, _deleted(name[:-1], pk)) for pk in selected if pk not in live[name]]
             if deleted:
                 if name == "teams":
-                    pick[name].append(("Deleted teams", deleted))
+                    pick[name].append((_("Deleted teams"), deleted))
                 else:
                     pick[name].extend(deleted)
         ctx.update(
@@ -190,26 +205,27 @@ class ActivityListView(_ActivityMixin, ListView):
     def _count_label(self, shown: int, flt: ActivityFilter) -> str:
         """ "311 entries", or "9 of 311 entries" when filtered (one more query then)."""
         if not flt.query_params():
-            return f"{shown} {'entry' if shown == 1 else 'entries'}"
+            return ngettext("%(count)s entry", "%(count)s entries", shown) % {"count": shown}
         total = activity_queryset(self.tournament, ActivityFilter()).count()
-        return f"{shown} of {total} {'entry' if total == 1 else 'entries'}"
+        text = ngettext("%(shown)s of %(total)s entry", "%(shown)s of %(total)s entries", total)
+        return text % {"shown": shown, "total": total}
 
     def _active_chips(self, flt: ActivityFilter, choices: dict) -> dict:
         """field -> (label, text, raw) for ``filter_chips``; texts come from the choices."""
         raw = flt.query_params()
         names = {
-            "who": ("Who", {a.pk: a.email for a in choices["actors"]}, flt.actor_id),
-            "what": ("What", {pk: name.capitalize() for pk, name in choices["kinds"]}, flt.kind),
+            "who": (_("Who"), {a.pk: a.email for a in choices["actors"]}, flt.actor_id),
+            "what": (_("What"), {pk: capfirst(name) for pk, name in choices["kinds"]}, flt.kind),
         }
         multi = {
-            "league": ("League", {x.pk: x.abbrev for x in choices["leagues"]}, flt.leagues),
+            "league": (_("League"), {x.pk: x.abbrev for x in choices["leagues"]}, flt.leagues),
             "team": (
-                "Team",
-                {t.pk: t.name for _, teams in choices["teams"] for t in teams},
+                _("Team"),
+                {t.pk: t.name for _league, teams in choices["teams"] for t in teams},
                 flt.teams,
             ),
-            "referee": ("Referee", {r.pk: str(r) for r in choices["referees"]}, flt.referees),
-            "field": ("Field", {f.pk: f.name for f in choices["fields"]}, flt.fields),
+            "referee": (_("Referee"), {r.pk: str(r) for r in choices["referees"]}, flt.referees),
+            "field": (_("Field"), {f.pk: f.name for f in choices["fields"]}, flt.fields),
         }
         active = {}
         for name, (label, texts, value) in names.items():
@@ -219,22 +235,22 @@ class ActivityListView(_ActivityMixin, ListView):
             if values:
                 active[name] = (
                     label,
-                    [(str(v), texts.get(v, f"Deleted {label.lower()} ({v})")) for v in values],
+                    [(str(v), texts.get(v) or _deleted(name, v)) for v in values],
                     raw[name],
                 )
         if flt.date_from:
-            active["from"] = ("From", str(flt.date_from), raw["from"])
+            active["from"] = (_("From"), str(flt.date_from), raw["from"])
         if flt.date_to:
-            active["to"] = ("To", str(flt.date_to), raw["to"])
+            active["to"] = (_("To"), str(flt.date_to), raw["to"])
         if flt.match:
-            active["match"] = ("Match", flt.match, flt.match)
+            active["match"] = (_("Match"), flt.match, flt.match)
         if flt.source:
-            active["source"] = ("Source", SOURCE_LABELS[flt.source], flt.source)
+            active["source"] = (_("Source"), SOURCE_LABELS[flt.source], flt.source)
         if flt.event:
-            active["event"] = ("Event", flt.event.replace("_", " ").capitalize(), flt.event)
+            active["event"] = (_("Event"), event_label(flt.event), flt.event)
         if flt.categories:
             active["cat"] = (
-                "Category",
+                _("Category"),
                 [(c, CATEGORY_LABELS[c]) for c in flt.categories],
                 raw["cat"],
             )
@@ -257,7 +273,17 @@ class ActivityCsvView(_ActivityMixin, View):
                         _csv_row(entry, states.get(entry.pk), fk_names, tz, names)
                     )
 
-        response = StreamingHttpResponse(lines(), content_type="text/csv; charset=utf-8")
+        def in_english():
+            # The file is the same for every reader, and it is written after the view returned.
+            rows = lines()
+            while True:
+                with translation.override("en"):
+                    row = next(rows, None)
+                if row is None:
+                    return
+                yield row
+
+        response = StreamingHttpResponse(in_english(), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"activity-{self.tournament.slug}.csv"
         )

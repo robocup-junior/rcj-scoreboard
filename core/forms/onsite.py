@@ -4,6 +4,7 @@ tournament: no day to pick)."""
 import datetime
 
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from core.calendar.hours import day_label, tournament_days
 from core.concurrency import ModelForm
@@ -16,14 +17,15 @@ class CheckinPointForm(ModelForm):
         required=False,
         coerce=datetime.date.fromisoformat,
         empty_value=None,
-        label="Day",
-        help_text="For a point checked in once: the day it is on. Any day: empty.",
-        widget=PickList(single=True, label="Day"),
+        label=_("Day"),
+        help_text=_("For a point checked in once: the day it is on. Any day: empty."),
+        widget=PickList(single=True, label=_("Day")),
     )
 
     class Meta:
         model = CheckinPoint
         fields = ("name", "daily", "day")
+        labels = {"name": _("Name")}
 
     def __init__(self, *args, points, tournament=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -33,7 +35,7 @@ class CheckinPointForm(ModelForm):
             del self.fields["day"]
         else:
             self.fields["day"].choices = [
-                ("", "Any day"),
+                ("", _("Any day")),
                 *((day.isoformat(), day_label(day)) for day in tournament_days(tournament)),
             ]
             if self.instance.day:
@@ -45,7 +47,9 @@ class CheckinPointForm(ModelForm):
         name = self.cleaned_data["name"].strip()
         others = self.points.exclude(pk=self.instance.pk)
         if others.filter(name__iexact=name).exists():
-            raise forms.ValidationError(f"There is a point named {name} already.")
+            raise forms.ValidationError(
+                _("There is a point named %(name)s already.") % {"name": name}
+            )
         return name
 
     def clean(self):
@@ -55,6 +59,7 @@ class CheckinPointForm(ModelForm):
         moved = {"daily", "day"} & set(self.changed_data)
         if moved and not self.errors and self.instance.pk and self.instance.checkins.exists():
             raise forms.ValidationError(
-                f"{self.instance.name} has check-ins, so it keeps its days. Add a new point instead."
+                _("%(name)s has check-ins, so it keeps its days. Add a new point instead.")
+                % {"name": self.instance.name}
             )
         return cleaned

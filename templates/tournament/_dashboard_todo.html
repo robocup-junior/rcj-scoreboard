@@ -1,4 +1,4 @@
-{% load ui static %}{% comment %}
+{% load i18n ui static %}{% comment %}
   The dashboard's to-dos: every league's in one list, each row tagged with the leagues it counts for.
   Above it, the filter (League, the tournament-wide switch and, while the viewer has a volunteer to-do
   or it is on, Show; saved per user). The card is folded unless a filter is on ("Needs you" above
@@ -8,24 +8,27 @@
 {% endcomment %}
 {% if todo_panel %}
   {% if dates_in_past and not tournament.is_archived %}
+    {% translate "j M Y" context "date format" as past_format %}
     <p class="form-text" role="note" data-dates-in-past>
-      This tournament's dates are in the past ({{ tournament.start_date|date:"j M Y" }} to {{ tournament.end_date|date:"j M Y" }}), so dated to-dos show as overdue.
-      {% if "tournament.settings" in caps %}<a href="{% url 'tournament:edit' slug=tournament.slug %}">Change the dates</a> to plan a new one.{% else %}Ask an organizer to change the dates to plan a new one.{% endif %}
+      {% blocktranslate trimmed with start=tournament.start_date|date:past_format end=tournament.end_date|date:past_format %}
+      This tournament's dates are in the past ({{ start }} to {{ end }}), so dated to-dos show as overdue.
+      {% endblocktranslate %}
+      {% if "tournament.settings" in caps %}{% url 'tournament:edit' slug=tournament.slug as edit_url %}{% blocktranslate trimmed %}<a href="{{ edit_url }}">Change the dates</a> to plan a new one.{% endblocktranslate %}{% else %}{% translate "Ask an organizer to change the dates to plan a new one." %}{% endif %}
     </p>
   {% endif %}
   <div id="todo-dashboard">
     {% include "_saved_filter_bar.html" with state=todo_filter.state chips=todo_filter.chips count_label=todo_filter.count_label controls="tournament/_todo_filter_controls.html" live=1 %}
     {% if todo_filter.every_note %}
-      <p class="form-text" data-todo-every>"All volunteer to-dos" shows every volunteer to-do, whatever leagues are ticked and whether "Show tournament-wide to-dos" is on.</p>
+      <p class="form-text" data-todo-every>{% blocktranslate trimmed %}"All volunteer to-dos" shows every volunteer to-do, whatever leagues are ticked and whether "Show tournament-wide to-dos" is on.{% endblocktranslate %}</p>
     {% endif %}
-    {% card title="To-dos" id="todo-all" heading=2 collapsible=True collapsed=todo_filter.collapsed remember=True %}
+    {% card title=_("To-dos") id="todo-all" heading=2 collapsible=True collapsed=todo_filter.collapsed remember=True %}
       {% card_pills %}
-        {% if todo_panel.needed_count %}<span class="pill warn">{{ todo_panel.needed_count }} needed</span>{% endif %}
-        <span class="pill mute">{{ todo_panel.open_count }} open</span>
-        {% if tournament.is_archived %}<span class="pill mute">Archived: read-only</span>{% endif %}
+        {% if todo_panel.needed_count %}<span class="pill warn">{% blocktranslate trimmed with count=todo_panel.needed_count %}{{ count }} needed{% endblocktranslate %}</span>{% endif %}
+        <span class="pill mute">{% blocktranslate trimmed with count=todo_panel.open_count %}{{ count }} open{% endblocktranslate %}</span>
+        {% if tournament.is_archived %}<span class="pill mute">{% translate "Archived: read-only" %}</span>{% endif %}
       {% endcard_pills %}
       {% if todo_panel.empty %}
-        <p class="form-text" data-todo-none>No open to-dos match this filter.</p>
+        <p class="form-text" data-todo-none>{% translate "No open to-dos match this filter." %}</p>
       {% else %}
         {% include "todo/_list.html" with panel=todo_panel next_url=request.get_full_path league_tags=True %}
       {% endif %}

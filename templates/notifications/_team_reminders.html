@@ -1,4 +1,4 @@
-{% load static %}
+{% load i18n static %}
 {% comment %}
   A team's own match reminders (S16, S26): one form, used on the team page now and by the
   registration flow later. Context: team, reminder_own, reminder_rows, reminder_floor,
@@ -8,12 +8,12 @@
   {% csrf_token %}
   <input type="hidden" name="token" value="{{ reminder_token }}">
   <p class="text-muted mb-1" id="reminder-source">{{ reminder_source }}</p>
-  {% if reminder_floor %}<p class="text-muted mb-2" id="reminder-floor">The tournament always sends at least {{ reminder_floor|join:", " }} before; those cannot be taken off here.</p>{% endif %}
-  {% include "notifications/_reminder_rows.html" with name="own" rows=reminder_rows units=reminder_units label="Your match reminders" %}
+  {% if reminder_floor %}<p class="text-muted mb-2" id="reminder-floor">{% blocktranslate trimmed with times=reminder_floor|join:", " %}The tournament always sends at least {{ times }} before; those cannot be taken off here.{% endblocktranslate %}</p>{% endif %}
+  {% include "notifications/_reminder_rows.html" with name="own" rows=reminder_rows units=reminder_units label=_("Your match reminders") %}
   <div class="mt-2">
-    <button type="submit" class="btn btn-sm btn-primary">Save</button>
-    {% if reminder_own %}<button type="submit" class="btn btn-sm" name="action" value="default">Back to {{ reminder_back_label }}</button>
-    <span class="text-muted" id="reminder-back-text">Replaces this team's own list ({{ reminder_own_text }} before) with {{ reminder_back_label }}: {{ reminder_back_text }}.</span>{% endif %}
+    <button type="submit" class="btn btn-sm btn-primary">{% translate "Save" context "button" %}</button>
+    {% if reminder_own %}<button type="submit" class="btn btn-sm" name="action" value="default">{% blocktranslate trimmed with label=reminder_back_label %}Back to {{ label }}{% endblocktranslate %}</button>
+    <span class="text-muted" id="reminder-back-text">{% blocktranslate trimmed with own=reminder_own_text label=reminder_back_label times=reminder_back_text %}Replaces this team's own list ({{ own }} before) with {{ label }}: {{ times }}.{% endblocktranslate %}</span>{% endif %}
   </div>
 </form>
 <script src="{% static 'js/reminder_rows.js' %}" defer></script>

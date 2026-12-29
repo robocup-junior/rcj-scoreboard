@@ -25,35 +25,19 @@ from rescue.rules.service import NoRuleSet, rule_set_for, unusable_reason, wante
 
 
 def _stage_rules(stage):
-    """``(rule_set, layout, graph, why)``: the stage's rule set with the layout in force and graph, or
-    all three None and a plain sentence when it has none or cannot score."""
+    """``(rule_set, layout, graph)``: the stage's rule set with the layout in force and graph, or all
+    three None when it has none or cannot score."""
     try:
         rule_set = rule_set_for(stage)
     except NoRuleSet:
-        return (
-            None,
-            None,
-            None,
-            "This stage has no rule set yet, so the element types are the standard ones.",
-        )
-    reason = unusable_reason(rule_set.definition)
-    if reason:
-        return (
-            None,
-            None,
-            None,
-            f"The rules of this stage can't score yet ({reason}), so the element types are the standard ones.",
-        )
+        return None, None, None
+    if unusable_reason(rule_set.definition):
+        return None, None, None
     try:
         layout = rule_set.effective_layout()
     except layout_model.LayoutFormatError:
-        return (
-            None,
-            None,
-            None,
-            "The judge screen of this stage's rules can't be read, so the element types are the standard ones.",
-        )
-    return rule_set, layout, rule_set.definition, ""
+        return None, None, None
+    return rule_set, layout, rule_set.definition
 
 
 def _cards(stage, taps, problems, maximum=None):
@@ -117,7 +101,7 @@ def _line_cards(stage, document, rule_set, layout, graph):
 
 def map_cards(stage, document, kind) -> dict:
     """The cards of the map ``document`` of league ``kind``."""
-    rule_set, layout, graph, _why = _stage_rules(stage)
+    rule_set, layout, graph = _stage_rules(stage)
     cards = _maze_cards if kind == MAZE else _line_cards
     return cards(stage, document, rule_set, layout, graph)
 
@@ -243,7 +227,7 @@ def _page_document(document: dict, library: dict) -> dict:
 def maze_builder_context(stage, document, *, map_row, locked) -> dict:
     """Context of the Maze builder page for its map ``document``: the document and environment the
     browser draws from and the cards."""
-    rule_set, layout, graph, _why = _stage_rules(stage)
+    rule_set, layout, graph = _stage_rules(stage)
     cards = _maze_cards(stage, document, rule_set, layout, graph)
     library = _library(stage, document)
     page = _page_document(document, library)
@@ -274,7 +258,7 @@ def line_builder_context(stage, document, *, map_row, locked, user) -> dict:
     set (the stage's own tiles with a label filter that starts on the label the stage loaded them
     with, the notes of the links the rules have no input for and of tiles to relink, the link to
     the tile library for a site admin). The rules never pick a tile."""
-    rule_set, layout, graph, _why = _stage_rules(stage)
+    rule_set, layout, graph = _stage_rules(stage)
     cards = _line_cards(stage, document, rule_set, layout, graph)
     library = _library(stage, document)
     page = _page_document(document, library)
@@ -330,7 +314,7 @@ def public_builder_context(kind: str) -> dict:
     """Context of the public builder page of league ``kind`` (``/service/``): the Maze or Line
     builder's with no rule set, no tournament and nothing saved on the server. A fresh map starts
     with the site library's types; the types a visitor makes live in the map in the browser."""
-    document = map_format.empty(kind, name="My map")
+    document = map_format.empty(kind, name="My map")  # not translated: a name in a map file
     library = _public_library(kind)
     page = _page_document(document, library)
     environment = {

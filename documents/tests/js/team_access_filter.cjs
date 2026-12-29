@@ -12,7 +12,7 @@ const rows = [el({'data-search': 'alpha rescue'}), el({'data-search': 'beta resc
 const count = el(), empty = el();
 const ids = {'filter-q': search, 'team-filter-count': count, 'team-filter-empty': empty};
 global.document = {getElementById: id => ids[id], querySelector: () => count, querySelectorAll: () => rows};
-vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, '../../../static/js/team_access_filter.js'), 'utf8'));
+for (const name of ['i18n', 'team_access_filter']) vm.runInThisContext(fs.readFileSync(path.resolve(__dirname, `../../../static/js/${name}.js`), 'utf8'));
 const initial = rows.map(row => row.hidden);
 const initialCount = count.textContent;
 search.value = '';

@@ -11,6 +11,7 @@ from __future__ import annotations
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils.text import slugify
+from django.utils.translation import gettext as _
 
 from core.activity.audit import created_changes, log_bulk, not_yet_logged, seed_context
 
@@ -77,7 +78,10 @@ def clean_vocab_name(
     if not cleaned:
         raise error_cls(blank_msg)
     if len(cleaned) > max_length:
-        raise error_cls(too_long_msg or f"The name is too long ({max_length} characters at most).")
+        raise error_cls(
+            too_long_msg
+            or _("The name is too long (%(max)s characters at most).") % {"max": max_length}
+        )
     for forbidden, msg in reserved:
         if cleaned.casefold() == forbidden.casefold():
             raise error_cls(msg)

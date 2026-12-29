@@ -14,6 +14,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import content_disposition_header
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView, View
 
 from core.activity.audit import import_context
@@ -158,7 +159,7 @@ class RescueMapDeleteView(CapabilityRequiredMixin, StageScopedMixin, View):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
         if _map_has_locked_runs(map_):
-            messages.error(request, "Maps cannot be deleted after a run has started.")
+            messages.error(request, _("Maps cannot be deleted after a run has started."))
             return redirect(
                 "rescue:stage_maps",
                 slug=self.tournament.slug,
@@ -168,9 +169,9 @@ class RescueMapDeleteView(CapabilityRequiredMixin, StageScopedMixin, View):
         try:
             map_.delete()
         except ProtectedError:
-            messages.error(request, "Maps used by a run cannot be deleted.")
+            messages.error(request, _("Maps used by a run cannot be deleted."))
         else:
-            messages.success(request, "Map deleted.")
+            messages.success(request, _("Map deleted."))
         return redirect(
             "rescue:stage_maps", slug=self.tournament.slug, abbrev=stage.league.abbrev, pk=stage.pk
         )
@@ -218,14 +219,14 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         if _map_has_locked_runs(map_):
             if request.POST.get("action") == "duplicate":  # the saved map, never what is on screen
                 return self._duplicate(request, stage, map_)
-            messages.error(request, "Maps cannot be edited after a run has started.")
+            messages.error(request, _("Maps cannot be edited after a run has started."))
             return back_to_editor
         form = self._form(stage, request.POST, instance=map_)
         if form.is_valid():
             if request.POST.get("action") == "duplicate":
                 return self._duplicate(request, stage, form.save(commit=False))
             form.save()
-            messages.success(request, "Map saved.")
+            messages.success(request, _("Map saved."))
             return back_to_editor
         return render(
             request,
@@ -241,7 +242,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         source.name = _unique_map_name(stage, f"{source.name} copy")
         source.is_finished, source.course_check = False, {}  # a copy is checked on its own (D95)
         source.save()
-        messages.success(request, "Map duplicated.")
+        messages.success(request, _("Map duplicated."))
         return redirect(
             "rescue:stage_map_editor",
             slug=self.tournament.slug,
@@ -258,7 +259,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         except map_format.MapFormatError as exc:
             return HttpResponse(str(exc), status=400)
         except ValueError, TypeError, ValidationError:
-            return HttpResponse("The map on screen could not be read.", status=400)
+            return HttpResponse(_("The map on screen could not be read."), status=400)
         return render(request, "rescue/_map_elements_cards.html", {"cards": cards})
 
     def _context(self, stage, map_, form):
@@ -342,7 +343,7 @@ class RescueMapPngView(CapabilityRequiredMixin, StageScopedMixin, View):
         except ValueError:
             raise Http404 from None
         if not 0 <= floor < document["size"]["floors"]:
-            raise Http404("This map has no such floor.")
+            raise Http404("This map has no such floor.")  # not translated
         renderer = render_maze_map_png if _is_maze_stage(stage) else render_line_map_png
         buffer = io.BytesIO()
         renderer(document, floor=floor).save(buffer, format="PNG")
@@ -366,7 +367,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
             RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
         )
         if _map_has_locked_runs(map_):
-            messages.error(request, "Maps cannot be imported after a run has started.")
+            messages.error(request, _("Maps cannot be imported after a run has started."))
         else:
             form = RescueMapImportForm(request.POST, request.FILES, instance=map_)
             if not form.is_valid():
@@ -376,7 +377,7 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
                         "crud/conflict.html",
                         {
                             "error": " ".join(form.non_field_errors()),
-                            "settings": {"File to import": request.FILES["file"].name}
+                            "settings": {_("File to import"): request.FILES["file"].name}
                             if "file" in request.FILES
                             else {},
                             "latest_url": _editor_url(self.tournament, stage, map_),
@@ -384,7 +385,9 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
                         status=409,
                     )
                 messages.error(
-                    request, f"Could not import that file. {' '.join(form.errors.get('file', []))}"
+                    request,
+                    _("Could not import that file. %(reason)s")
+                    % {"reason": " ".join(form.errors.get("file", []))},
                 )
             else:
                 self._import(request, stage, map_, form.cleaned_data["file"])
@@ -397,8 +400,11 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
             if unique_name != imported_name:
                 messages.info(
                     request,
-                    f'A map named "{imported_name}" already exists in this stage; '
-                    f'imported as "{unique_name}".',
+                    _(
+                        'A map named "%(name)s" already exists in this stage; '
+                        'imported as "%(new_name)s".'
+                    )
+                    % {"name": imported_name, "new_name": unique_name},
                 )
             imported_name = unique_name
         size = document["size"]
@@ -413,9 +419,12 @@ class RescueMapImportView(CapabilityRequiredMixin, StageScopedMixin, View):
             with import_context("rescue_map_json"), transaction.atomic():
                 map_.save()
         except IntegrityError:
-            messages.error(request, f'A map named "{imported_name}" already exists in this stage.')
+            messages.error(
+                request,
+                _('A map named "%(name)s" already exists in this stage.') % {"name": imported_name},
+            )
         else:
-            messages.success(request, "Map imported.")
+            messages.success(request, _("Map imported."))
 
 
 class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
@@ -445,14 +454,14 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
         back_to_editor = redirect(_editor_url(self.tournament, stage, map_))
         new_name = (request.POST.get("name") or "").strip()
         if not new_name:
-            messages.error(request, "Enter a name for the new map.")
+            messages.error(request, _("Enter a name for the new map."))
             return back_to_editor
         try:
             target_stage = Stage.objects.select_related("league", "league__tournament").get(
                 pk=request.POST.get("target_stage")
             )
         except Stage.DoesNotExist, ValueError, TypeError:
-            messages.error(request, "Choose a target tournament/league/stage.")
+            messages.error(request, _("Choose a target tournament/league/stage."))
             return back_to_editor
         # Permission check first (403), independent of eligibility (which
         # would also reject a locked/wrong-type stage the caller *can*
@@ -464,8 +473,10 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             .exists()
         ):
             raise PermissionDenied(
-                "Only hosts of the target tournament, its region admins "
-                "and site admins can save maps there."
+                _(
+                    "Only hosts of the target tournament, its region admins "
+                    "and site admins can save maps there."
+                )
             )
         if (
             not _eligible_save_as_stages(request.user, stage.stage_type)
@@ -474,8 +485,10 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
         ):
             messages.error(
                 request,
-                "That stage can't receive a copy right now "
-                "(wrong map type, or it already has runs).",
+                _(
+                    "That stage can't receive a copy right now "
+                    "(wrong map type, or it already has runs)."
+                ),
             )
             return back_to_editor
         new_map = RescueMap.objects.create(
@@ -488,7 +501,11 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             dead_victims=map_.dead_victims,
             definition=copy.deepcopy(map_.definition),
         )
-        messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
+        messages.success(
+            request,
+            _('Saved a copy as "%(name)s" in %(stage)s.')
+            % {"name": new_map.name, "stage": target_stage},
+        )
         return redirect(
             "rescue:stage_map_editor",
             slug=target_stage.league.tournament.slug,
@@ -520,7 +537,7 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
             raise Http404
         paper = request.GET.get("paper", "a4")
         if paper not in maps_pdf.PAPERS:
-            raise Http404("Unknown paper.")
+            raise Http404("Unknown paper.")  # not translated
         maze = _is_maze_stage(stage)
         renderer = render_maze_map_png if maze else render_line_map_png
         pitch = MAZE_PITCH_PX if maze else LINE_PITCH_PX
@@ -531,8 +548,8 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
             tiles = (document["size"]["width"] * 300, document["size"]["length"] * 300)
             detail = maps_pdf.detail_for(maps_pdf.fit(*tiles, paper).tile_mm)
             notes = [
-                "" if map_.is_finished else "Draft",
-                "Ground floor only" if document["size"]["floors"] > 1 else "",
+                "" if map_.is_finished else "Draft",  # not translated: printed
+                "Ground floor only" if document["size"]["floors"] > 1 else "",  # not translated
             ]
             pages.append(
                 maps_pdf.Page(

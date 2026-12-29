@@ -17,10 +17,12 @@ from dataclasses import dataclass
 from auditlog.models import LogEntry
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.utils.translation import gettext_lazy as _
 
 from core.activity.audit import audit_context, created_changes, log_bulk
 from core.mail.volunteer_texts import address, notify_grant
 from core.people.models import Role
+from core.people.names import shown_role_name
 from core.people.qualification_service import ensure_builtin_qualifications
 from core.people.role_tokens import role_names
 from core.people.service import (
@@ -151,7 +153,7 @@ class RoleTick:
     reason: str = ""
 
 
-NOT_HELD_REASON = "You can only give roles you hold yourself."
+NOT_HELD_REASON = _("You can only give roles you hold yourself.")
 
 
 def role_ticks(
@@ -178,7 +180,7 @@ def role_ticks(
     return [
         RoleTick(
             key=role.key,
-            label=names[key],
+            label=shown_role_name(names[key]),
             summary=role.summary,
             checked=key in ticked and key in allowed,
             disabled=key not in allowed,

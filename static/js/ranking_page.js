@@ -29,7 +29,7 @@
     link.href = window.location.href;
     link.target = "_blank";
     link.rel = "noopener";
-    link.textContent = "Open latest version in a new tab";
+    link.textContent = gettext("Open latest version in a new tab");
     var warning = document.createElement("div");
     warning.className = "alert alert-danger";
     warning.setAttribute("role", "alert");
@@ -59,7 +59,7 @@
       });
       data = await response.json();
     } catch (error) {
-      window.rcj.toast("Could not save.", { level: "error" });
+      window.rcj.toast(gettext("Could not save."), { level: "error" });
       return;
     } finally {
       saving.delete(form);
@@ -70,7 +70,7 @@
       if (data.stale) conflict(form, data.error);
       else if (response.status === 400 && edited) {
         if (!timers.has(form)) save(form);
-      } else window.rcj.toast(data.error || "Could not save.", { level: "error" });
+      } else window.rcj.toast(data.error || gettext("Could not save."), { level: "error" });
       return;
     }
     Object.entries(data.tokens || {}).forEach(function (pair) {
@@ -83,7 +83,7 @@
       return;
     }
     dirty.delete(form);
-    window.rcj.toast(data.message || "Saved", { level: "success" });
+    window.rcj.toast(data.message || gettext("Saved"), { level: "success" });
     if (canRedraw()) window.rcj.refresh(canRedraw);
   }
 

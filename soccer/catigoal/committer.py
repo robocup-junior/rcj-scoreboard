@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from auditlog.models import LogEntry
 from django.db import transaction
 from django.utils import timezone as djtz
+from django.utils.translation import gettext as _
 
 from core.activity.audit import created_changes, log_bulk, log_change, updated_changes
 from core.archive import TournamentArchived, lock_tournament
@@ -130,8 +131,11 @@ def _resolve_tournament(plan, params, actor, cat_slug):
     if tournament is None:
         if Tournament.objects.filter(slug=pt.slug).exists():
             raise ImportConflict(
-                f"A tournament with slug {pt.slug!r} already exists and is not a "
-                f"CatiGoal import of {cat_slug!r}; refusing to merge into it."
+                _(
+                    "A tournament with slug %(slug)s already exists and is not a CatiGoal import "
+                    "of %(code)s; refusing to merge into it."
+                )
+                % {"slug": repr(pt.slug), "code": repr(cat_slug)}
             )
         tournament = Tournament.objects.create(
             slug=pt.slug,
@@ -153,15 +157,19 @@ def _resolve_tournament(plan, params, actor, cat_slug):
             )
     elif tournament.region != params.region_slug:
         raise ImportConflict(
-            f"CatiGoal tournament {cat_slug!r} already exists in a different "
-            f"region; re-import it from that region."
+            _(
+                "CatiGoal tournament %(code)s already exists in a different region; re-import it "
+                "from that region."
+            )
+            % {"code": repr(cat_slug)}
         )
     # Checked under the row lock: the CLI and both web entry points all land here.
     try:
         tournament = lock_tournament(tournament.pk)
     except TournamentArchived as exc:
         raise ImportConflict(
-            f"Tournament {tournament.slug!r} is archived and read-only; unarchive it first."
+            _("Tournament %(slug)s is archived and read-only; unarchive it first.")
+            % {"slug": repr(tournament.slug)}
         ) from exc
 
     update_fields = []
@@ -218,14 +226,15 @@ def _sync_stages(plan, league_by_abbrev):
         if stage.league_app != SOCCER_LEAGUE_APP:
             # bulk_create skips Match.clean, which keeps matches on soccer stages.
             raise ImportConflict(
-                f"Stage {ps.name!r} of league {lg.abbrev!r} is not a soccer stage."
+                _("Stage %(stage)s of league %(league)s is not a soccer stage.")
+                % {"stage": repr(ps.name), "league": repr(lg.abbrev)}
             )
         taken.add(stage.order)
         stage_by_key[ps.key] = stage
         _ensure_soccer_config(stage, ps)
         if ps.stage_type == SWISS:
             for idx in ps.stage_round_indexes:
-                sr, _ = StageRound.objects.get_or_create(
+                sr, _created = StageRound.objects.get_or_create(
                     stage=stage, index=idx, defaults={"paired_at": djtz.now()}
                 )
                 round_by_stage_idx[(stage.pk, idx)] = sr
@@ -321,8 +330,11 @@ def commit_plan(plan, params, *, actor):
         if not created and lg.league_type != League.Type.SOCCER:
             # league_type is fixed at creation: converting would orphan the other app's stages.
             raise ImportConflict(
-                f"League {abbrev_upper!r} already exists as a {lg.get_league_type_display()} "
-                f"league; refusing to import CatiGoal soccer data into it."
+                _(
+                    "League %(league)s already exists as a %(sport)s league; refusing to import "
+                    "CatiGoal soccer data into it."
+                )
+                % {"league": repr(abbrev_upper), "sport": lg.get_league_type_display()}
             )
         if not created and (
             lg.points_win is None or lg.points_draw is None or lg.points_loss is None
@@ -336,7 +348,7 @@ def commit_plan(plan, params, *, actor):
 
     team_by_cid = {}
     for pt in plan.teams:
-        team_by_cid[pt.catigoal_id], _ = Team.objects.get_or_create(
+        team_by_cid[pt.catigoal_id], _created = Team.objects.get_or_create(
             league=league_by_abbrev[pt.league_abbrev],
             external_ref__catigoal__id=pt.catigoal_id,
             defaults=dict(
@@ -356,11 +368,17 @@ def commit_plan(plan, params, *, actor):
         )
         if clash is not None:
             raise ImportConflict(
-                f"The field {pv.name!r} has the name of a location in "
-                f"{clash.get_group_display()}; rename that location on {clash.rename_page} "
-                "and import again."
+                _(
+                    "The field %(field)s has the name of a location in %(group)s; rename that "
+                    "location on %(page)s and import again."
+                )
+                % {
+                    "field": repr(pv.name),
+                    "group": clash.get_group_display(),
+                    "page": clash.rename_page,
+                }
             )
-        field_by_name[pv.name], _ = Field.objects.get_or_create(
+        field_by_name[pv.name], _created = Field.objects.get_or_create(
             tournament=tournament,
             name=pv.name,
             group=Field.Group.SOCCER,
@@ -487,8 +505,11 @@ def commit_plan(plan, params, *, actor):
         held = RescueRun.first_code_held(tournament.pk, [m.code for m in new_objs])
         if held is not None:
             raise ImportConflict(
-                f"Match code {held!r} is held by a Rescue run of this tournament; "
-                "rename the league and import again."
+                _(
+                    "Match code %(match)s is held by a Rescue run of this tournament; rename the "
+                    "league and import again."
+                )
+                % {"match": repr(held)}
             )
         assign_numbers(new_objs, tournament.pk)
     Match.objects.bulk_create(new_objs, batch_size=500)
@@ -555,8 +576,11 @@ def _sync_events(plan, tournament, team_by_cid, cat_slug, warnings):
             warnings.append(
                 ImportWarning(
                     "event_hand_edited",
-                    f"Calendar item {pe.name!r} (CatiGoal entry {pe.number}) was edited here since the "
-                    "last import, so the feed's change was not applied.",
+                    _(
+                        "Calendar item %(name)s (CatiGoal entry %(number)s) was edited here since "
+                        "the last import, so the feed's change was not applied."
+                    )
+                    % {"name": repr(pe.name), "number": pe.number},
                 )
             )
     return counts

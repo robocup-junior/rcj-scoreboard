@@ -17,6 +17,8 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.http import content_disposition_header
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext, pgettext_lazy
 from django.views.generic import FormView, TemplateView, View
 
 from core.mixins import SiteAdminRequiredMixin
@@ -41,6 +43,15 @@ from rescue.models import RescueTileDesign
 SPEC_KEY = "rescue_tiles_site"
 KINDS = dict(RescueTileDesign.Kind.choices)
 LABEL_MAX = 120
+COLOUR_NAMES = {
+    "black": gettext_lazy("Black"),
+    "green": gettext_lazy("Green"),
+    "silver": gettext_lazy("Silver"),
+    "red": gettext_lazy("Red"),
+    "white": gettext_lazy("White"),
+    "blue": gettext_lazy("Blue"),
+    "yellow": gettext_lazy("Yellow"),
+}
 
 
 def preview_svg(design: RescueTileDesign):
@@ -77,17 +88,26 @@ def relabel_response(request, designs, *, redirect_to):
     action = request.POST.get("action")
     label = clean_label(request.POST.get("existing_label") or request.POST.get("label"))
     if not designs:
-        messages.error(request, "Tick the tiles to change first.")
+        messages.error(request, _("Tick the tiles to change first."))
     elif not label:
-        messages.error(request, "Type the label first.")
+        messages.error(request, _("Type the label first."))
     else:
         add = action == "label_add"
         changed = library.relabel(designs, label, add=add)
-        messages.success(
-            request,
-            f"{'Added' if add else 'Removed'} the label {label} "
-            f"{'to' if add else 'from'} {changed} tile{'s' if changed != 1 else ''}.",
+        text = (
+            ngettext(
+                "Added the label %(label)s to %(count)s tile.",
+                "Added the label %(label)s to %(count)s tiles.",
+                changed,
+            )
+            if add
+            else ngettext(
+                "Removed the label %(label)s from %(count)s tile.",
+                "Removed the label %(label)s from %(count)s tiles.",
+                changed,
+            )
         )
+        messages.success(request, text % {"label": label, "count": changed})
     return redirect(redirect_to)
 
 
@@ -123,7 +143,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
                 shown=len(rows),
                 total=everything.count(),
                 noun="tile",
-                choices=(("kind", "Kind", KINDS), ("label", "Label", labels)),
+                choices=(("kind", _("Kind"), KINDS), ("label", pgettext("tile", "Label"), labels)),
             ),
         )
 
@@ -136,7 +156,7 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         if action == "delete":
             return self.delete_tiles(request)
         if action != "load":
-            return HttpResponseBadRequest("Unknown action.")
+            return HttpResponseBadRequest("Unknown action.")  # not translated
         messages.success(request, library.load_bundled().message())
         return redirect("rescue_tiles:library")
 
@@ -146,22 +166,22 @@ class TileLibraryView(SiteAdminRequiredMixin, TemplateView):
         ids = [v for v in request.POST.getlist("tiles") if v.isdigit()]
         designs = list(library.library_rows().filter(pk__in=ids))
         if not designs:
-            messages.error(request, "Tick the tiles to delete first.")
+            messages.error(request, _("Tick the tiles to delete first."))
             return redirect("rescue_tiles:library")
         kept = [d.name for d in designs if d.builtin]
         gone = [d for d in designs if not d.builtin]
         for d in gone:
             d.delete()
         if gone:
-            messages.success(
-                request,
-                f"Deleted {len(gone)} tile{'s' if len(gone) != 1 else ''}"
-                + (f" ({gone[0].name})." if len(gone) == 1 else "."),
+            text = ngettext(
+                "Deleted %(count)s tile (%(name)s).", "Deleted %(count)s tiles.", len(gone)
             )
+            messages.success(request, text % {"count": len(gone), "name": gone[0].name})
         if kept:
             messages.error(
                 request,
-                f"Kept {', '.join(kept)}: shipped with the app, it cannot be deleted.",
+                _("Kept %(names)s: shipped with the app, it cannot be deleted.")
+                % {"names": ", ".join(kept)},
             )
         return redirect("rescue_tiles:library")
 
@@ -174,20 +194,32 @@ class DesignForm(forms.Form):
     name = forms.CharField(max_length=RescueTileDesign._meta.get_field("name").max_length)
     labels = forms.MultipleChoiceField(
         required=False,
-        widget=PickList(rows=6, noun="labels selected", label="Labels"),
-        help_text="What the tile lists are filtered by. The rules never pick a tile: a stage's "
-        "builder shows the tiles of the labels you filter on.",
+        widget=PickList(
+            rows=6,
+            noun=pgettext_lazy("after a number", "labels selected"),
+            label=gettext_lazy("Labels"),
+        ),
+        help_text=gettext_lazy(
+            "What the tile lists are filtered by. The rules never pick a tile: a stage's "
+            "builder shows the tiles of the labels you filter on."
+        ),
     )
     new_labels = forms.CharField(
         required=False,
-        label="New labels",
-        help_text="Labels that are not in the list yet, separated by commas.",
+        label=gettext_lazy("New labels"),
+        help_text=gettext_lazy("Labels that are not in the list yet, separated by commas."),
         widget=forms.TextInput(attrs={"class": "form-control"}),
     )
     link_inputs = forms.MultipleChoiceField(
         required=False,
-        widget=PickList(rows=6, noun="links selected", label="Links"),
-        help_text="The rule set inputs this tile counts for (a gap, an intersection, ...).",
+        widget=PickList(
+            rows=6,
+            noun=pgettext_lazy("after a number", "links selected"),
+            label=pgettext_lazy("to the rules", "Links"),
+        ),
+        help_text=gettext_lazy(
+            "The rule set inputs this tile counts for (a gap, an intersection, ...)."
+        ),
     )
 
     def __init__(self, design: RescueTileDesign, *args, **kwargs):
@@ -217,8 +249,8 @@ class DesignForm(forms.Form):
         self.count_fields = []
         for c in choices:
             self.fields[f"count_{c['id']}"] = forms.IntegerField(
-                label=f"{c['name']} on this tile",
-                help_text="How many times it is on the tile; usually 1.",
+                label=_("%(name)s on this tile") % {"name": c["name"]},
+                help_text=_("How many times it is on the tile; usually 1."),
                 required=False,
                 min_value=1,
                 max_value=sets.MAX_COUNT,
@@ -236,15 +268,19 @@ class DesignForm(forms.Form):
         name = self.cleaned_data["name"].strip()
         taken = self.siblings().filter(name__iexact=name).exclude(pk=self.design.pk)
         if taken.exists():
-            where = "This stage already has" if self.design.stage_id else "The library already has"
-            raise forms.ValidationError(f"{where} a tile named {name}.")
+            message = (
+                _("This stage already has a tile named %(name)s.")
+                if self.design.stage_id
+                else _("The library already has a tile named %(name)s.")
+            )
+            raise forms.ValidationError(message % {"name": name})
         return name
 
     def clean_shapes(self):
         try:
             return drawing.canonical_shapes(json.loads(self.cleaned_data["shapes"] or "null"))
         except json.JSONDecodeError:
-            raise forms.ValidationError("The drawing is not readable; draw it again.") from None
+            raise forms.ValidationError(_("The drawing is not readable; draw it again.")) from None
         except drawing.DrawingError as error:
             raise forms.ValidationError(str(error)) from error
 
@@ -308,7 +344,7 @@ class DesignFormPage:
             design=design,
             svg=preview_svg(design) if design.pk else "",
             preview_url=self.preview_url(),
-            colours=drawing.COLOURS,
+            colours={COLOUR_NAMES[name]: colour for name, colour in drawing.COLOURS.items()},
             back_url=self.back_url(),
             lost=[
                 f"{sets.input_name(k['input'])}"
@@ -325,7 +361,7 @@ class DesignFormPage:
             for message in error.messages:
                 form.add_error(None, message)
             return self.form_invalid(form)
-        messages.success(self.request, f"Saved {form.design.name}.")
+        messages.success(self.request, _("Saved %(name)s.") % {"name": form.design.name})
         return redirect(self.back_url())
 
 
@@ -336,7 +372,7 @@ def preview_response(request):
         body = json.loads(request.body)
         shapes = drawing.canonical_shapes(body["shapes"])
     except (ValueError, KeyError, TypeError, drawing.DrawingError) as error:
-        message = str(error) if isinstance(error, drawing.DrawingError) else "Not a drawing."
+        message = str(error) if isinstance(error, drawing.DrawingError) else _("Not a drawing.")
         return JsonResponse({"error": message}, status=400)
     design = {"kind": "drawing", "shapes": shapes, "role": body.get("role", "normal")}
     return JsonResponse(

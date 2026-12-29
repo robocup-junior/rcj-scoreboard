@@ -35,14 +35,16 @@ def _resolve_principal(user_or_token) -> User | None:
     if isinstance(user_or_token, User):
         return user_or_token if user_or_token.is_active else None
     # Loud on purpose: an unknown principal type must never be treated as "no access".
-    raise NotImplementedError(f"Unsupported principal type {type(user_or_token).__name__}")
+    kind = type(user_or_token).__name__
+    raise NotImplementedError(f"Unsupported principal type {kind}")  # not translated
 
 
 def _admin_regions(user):
     return RegionAdmin.objects.filter(user=user).values("region")
 
 
-TEAM_CONTACT_ROLE = "Team contact"  # the pill label of a team contact link
+# The labels below are keys: the pages show them through ``core.web.landing``.
+TEAM_CONTACT_ROLE = "Team contact"  # not translated
 
 
 def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
@@ -57,7 +59,7 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
             TournamentMembership.objects.filter(
                 user=user, role=TournamentMembership.Role.HOST
             ).values(tid=F("tournament")),
-            "Host",
+            "Host",  # not translated
         ),
         (
             held_permissions(person__user=user).values(
@@ -65,12 +67,15 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
             ),
             None,
         ),
-        (Reviewer.objects.filter(user=user).values(tid=F("league__tournament")), "Reviewer"),
+        (
+            Reviewer.objects.filter(user=user).values(tid=F("league__tournament")),
+            "Reviewer",  # not translated
+        ),
         (
             Referee.objects.filter(person__user=user, person__status=Person.Status.APPROVED).values(
                 tid=F("tournament")
             ),
-            "Referee",
+            "Referee",  # not translated
         ),
         # An approved person who is no referee and holds a role giving no permission (other
         # roles they hold do not take that away) or no role giving one.
@@ -81,13 +86,13 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
                 | ~Q(assignments__role__permission__gt="")
             )
             .values(tid=F("tournament")),
-            "Volunteer",
+            "Volunteer",  # not translated
         ),
         (
             Person.objects.filter(
                 user=user, status__in=(Person.Status.APPLIED, Person.Status.HELD)
             ).values(tid=F("tournament")),
-            "Request pending",
+            "Request pending",  # not translated
         ),
     ]
     if user.email:
@@ -159,7 +164,7 @@ def has_link_beyond_roles(user_or_token, tournament_pk: int) -> bool:
         return False
     other = Q()
     for rows, label in _own_sources(user):
-        if label not in (None, "Host", "Reviewer"):
+        if label not in (None, "Host", "Reviewer"):  # not translated
             other |= Q(pk__in=rows.values("tid"))
     return Tournament.objects.filter(other, pk=tournament_pk).exists()
 
@@ -169,7 +174,7 @@ def _grant_label(role_key: str) -> str:
     if role is None:
         return role_key
     if role_key in REVIEWER_ROLE_KEYS:
-        return "Reviewer"
+        return "Reviewer"  # not translated
     return role.label if role.committee else role.display_label
 
 

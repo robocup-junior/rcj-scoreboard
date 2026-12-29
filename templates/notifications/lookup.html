@@ -1,40 +1,42 @@
 {% extends "tournament/_base_tournament.html" %}
-{% block page_title %}Notifications · Why Wasn't I Notified? · {% endblock %}
-{% block tournament_heading %}Notifications &middot; why wasn't I notified?{% endblock %}
+{% load i18n %}
+{% block page_title %}{% translate "Notifications · Why Wasn't I Notified?" %} · {% endblock %}
+{% block tournament_heading %}{% translate "Notifications &middot; why wasn't I notified?" %}{% endblock %}
 {% block tournament_content %}
 <form method="get" class="d-flex gap-2 mb-3">
-  <input class="form-control" type="email" name="email" value="{{ email }}" placeholder="Address to check" aria-label="Address to check">
-  <button class="btn btn-primary" type="submit">Check</button>
+  <input class="form-control" type="email" name="email" value="{{ email }}" placeholder="{% translate "Address to check" %}" aria-label="{% translate "Address to check" %}">
+  <button class="btn btn-primary" type="submit">{% translate "Check" %}</button>
 </form>
-{% if not sending_on %}<div class="alert alert-warning" id="sending-off">Sending is switched off, so nothing is being sent. Queued messages wait.</div>
-{% elif notifier_stale %}<div class="alert alert-warning">The notifier is not running, so nothing is being sent. Queued messages wait.</div>{% endif %}
+{% if not sending_on %}<div class="alert alert-warning" id="sending-off">{% translate "Sending is switched off, so nothing is being sent. Queued messages wait." %}</div>
+{% elif notifier_stale %}<div class="alert alert-warning">{% translate "The notifier is not running, so nothing is being sent. Queued messages wait." %}</div>{% endif %}
 {% if email %}
+  {% translate "j M Y H:i T" context "date format" as when_format %}
   <div class="panel mb-3"><div class="panel-body">
-    <p class="mb-1"><strong>Roles:</strong>
-      {% for t in teams %}contact of {{ t.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
-      {% for r in referees %}referee {{ r.person.full_name }}{% endfor %}
-      {% for f in follows %}follower of {{ f.team.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
-      {% if not teams and not referees and not follows %}none found{% endif %}</p>
-    <p class="mb-1"><strong>Consent:</strong>
-      {% if not can_view_consent %}outside your scope{% elif optin %}{% if optin.active %}opted in{% else %}opted out{% endif %} ({{ optin.get_source_display }}{% if optin.recorded_by %}, recorded by {{ optin.recorded_by.email }}{% endif %}, {{ optin.opted_in_at|date:"j M Y H:i T" }}){% if optin.consent_note %}: {{ optin.consent_note }}{% endif %}{% elif follows %}confirmed public team follow{% else %}no record{% endif %}</p>
-    {% if follows %}<p class="mb-1"><strong>Public follow consent:</strong> {% for f in follows %}confirmed public team follow of {{ f.team.name }} ({{ f.confirmed_at|date:"j M Y H:i T" }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-    {% if preferences %}<p class="mb-0"><strong>Wants:</strong> reminders {{ preferences.reminders|yesno:"yes,no" }}, change notices {{ preferences.changes|yesno:"yes,no" }}</p>{% endif %}
+    <p class="mb-1"><strong>{% translate "Roles:" %}</strong>
+      {% for t in teams %}{% blocktranslate trimmed with team=t.name %}contact of {{ team }}{% endblocktranslate %}{% if not forloop.last %}, {% endif %}{% endfor %}
+      {% for r in referees %}{% blocktranslate trimmed with name=r.person.full_name %}referee {{ name }}{% endblocktranslate %}{% endfor %}
+      {% for f in follows %}{% blocktranslate trimmed with team=f.team.name %}follower of {{ team }}{% endblocktranslate %}{% if not forloop.last %}, {% endif %}{% endfor %}
+      {% if not teams and not referees and not follows %}{% translate "none found" %}{% endif %}</p>
+    <p class="mb-1"><strong>{% translate "Consent:" %}</strong>
+      {% if not can_view_consent %}{% translate "outside your scope" %}{% elif optin %}{% if optin.active %}{% translate "opted in" %}{% else %}{% translate "opted out" %}{% endif %} ({{ optin.get_source_display }}{% if optin.recorded_by %}, {% blocktranslate trimmed with email=optin.recorded_by.email %}recorded by {{ email }}{% endblocktranslate %}{% endif %}, {{ optin.opted_in_at|date:when_format }}){% if optin.consent_note %}: {{ optin.consent_note }}{% endif %}{% elif follows %}{% translate "confirmed public team follow" %}{% else %}{% translate "no record" %}{% endif %}</p>
+    {% if follows %}<p class="mb-1"><strong>{% translate "Public follow consent:" %}</strong> {% for f in follows %}{% blocktranslate trimmed with team=f.team.name %}confirmed public team follow of {{ team }}{% endblocktranslate %} ({{ f.confirmed_at|date:when_format }}){% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if preferences %}<p class="mb-0"><strong>{% translate "Wants:" %}</strong> {% blocktranslate trimmed with reminders=preferences.reminders|yesno:_("yes,no") changes=preferences.changes|yesno:_("yes,no") %}reminders {{ reminders }}, change notices {{ changes }}{% endblocktranslate %}</p>{% endif %}
   </div></div>
   {% for reason in reasons %}<div class="alert alert-warning">{{ reason }}</div>{% endfor %}
-  {% if held %}<div class="alert alert-info">Pending changes are held: {{ held }}.</div>{% endif %}
+  {% if held %}<div class="alert alert-info">{% blocktranslate trimmed with reason=held %}Pending changes are held: {{ reason }}.{% endblocktranslate %}</div>{% endif %}
   {% if rows %}
-  <div class="panel mb-3"><div class="table-wrap"><table class="table table-sm stack" aria-label="Tracked items">
-    <thead><tr><th>Item</th><th>Last told</th><th>Now</th><th>Pending since</th><th>Next</th></tr></thead>
+  <div class="panel mb-3"><div class="table-wrap"><table class="table table-sm stack" aria-label="{% translate "Tracked items" %}">
+    <thead><tr><th>{% translate "Item" %}</th><th>{% translate "Last told" %}</th><th>{% translate "Now" %}</th><th>{% translate "Pending since" %}</th><th>{% translate "Next" %}</th></tr></thead>
     <tbody>{% for r in rows %}<tr>
       <td class="stack-title">{{ r.title }}</td>
-      <td>{% if r.told %}{{ r.told.start|default:"no time" }}, {{ r.told.field|default:"no field" }}{% else %}nothing yet{% endif %}</td>
-      <td>{% if r.now %}{{ r.now.start|default:"no time" }}, {{ r.now.field|default:"no field" }}{% else %}gone{% endif %}</td>
-      <td>{{ r.pending|date:"j M Y H:i T"|default:"" }}</td>
+      <td>{% translate "no time" context "calendar item" as no_time %}{% if r.told %}{{ r.told.start|default:no_time }}, {{ r.told.field|default:_("no field") }}{% else %}{% translate "nothing yet" %}{% endif %}</td>
+      <td>{% if r.now %}{{ r.now.start|default:no_time }}, {{ r.now.field|default:_("no field") }}{% else %}{% translate "gone" %}{% endif %}</td>
+      <td>{{ r.pending|date:when_format|default:"" }}</td>
       <td>{{ r.note }}</td></tr>{% endfor %}</tbody></table></div></div>
   {% endif %}
-  <div class="panel"><div class="panel-head"><div class="panel-title">Last notifications</div></div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">{% translate "Last notifications" %}</div></div>
     {% if deliveries %}<ul class="list-unstyled p-3 mb-0">{% for d in deliveries %}
-      <li>{{ d.created_at|date:"j M Y H:i T" }}: {{ d.get_kind_display }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
-    {% else %}<div class="panel-empty">None.</div>{% endif %}</div>
+      <li>{{ d.created_at|date:when_format }}: {{ d.get_kind_display }}, {{ d.get_status_display }}{% if d.reason %} ({{ d.reason_text }}){% endif %}: {{ d.subject }}</li>{% endfor %}</ul>
+    {% else %}<div class="panel-empty">{% translate "None." %}</div>{% endif %}</div>
 {% endif %}
 {% endblock %}

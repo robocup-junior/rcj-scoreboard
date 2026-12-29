@@ -1,33 +1,37 @@
 {% extends "people/_roles_base.html" %}
+{% load i18n %}
 {% comment %} The tournament's qualifications (core.views.qualifications.QualificationsView). {% endcomment %}
 
-{% block page_title %}Qualifications · Roles · {% endblock %}
+{% block page_title %}{% translate "Qualifications" %} · {% translate "Roles" %} · {% endblock %}
 
 {% block roles_tab %}
+{% url 'tournament:roles' slug=tournament.slug as roles_url %}
 <p class="text-muted">
+  {% blocktranslate trimmed %}
   What a role can ask of the people given it: set a role's minimums on the role's form (Modify or Edit) on the
-  <a href="{% url 'tournament:roles' slug=tournament.slug %}">Roles</a> tab. Giving a role to someone
+  <a href="{{ roles_url }}">Roles</a> tab. Giving a role to someone
   who falls short only shows a warning: people often gain a qualification later, and whoever
   gives the role decides. Each person's values are on their page. Age and English are built in:
   they are the person's own age and English fields.
+  {% endblocktranslate %}
 </p>
 <div class="table-wrap">
   <table class="table table-sm align-middle">
     <thead>
       <tr>
-        <th scope="col">Name</th>
-        <th scope="col">Kind</th>
-        <th scope="col">Levels</th>
-        <th scope="col">Position</th>
-        <th scope="col">People with a value</th>
-        <th scope="col">Roles asking for it</th>
-        <th scope="col" class="text-end">Actions</th>
+        <th scope="col">{% translate "Name" %}</th>
+        <th scope="col">{% translate "Kind" %}</th>
+        <th scope="col">{% translate "Levels" %}</th>
+        <th scope="col">{% translate "Position" %}</th>
+        <th scope="col">{% translate "People with a value" %}</th>
+        <th scope="col">{% translate "Roles asking for it" %}</th>
+        <th scope="col" class="text-end">{% translate "Actions" %}</th>
       </tr>
     </thead>
     <tbody>
       {% for qualification in qualifications %}
       <tr>
-        <td>{{ qualification.name }}{% if qualification.builtin %} <span class="pill ok">built-in</span>{% endif %}</td>
+        <td>{{ qualification.name }}{% if qualification.builtin %} <span class="pill ok">{% translate "built-in" %}</span>{% endif %}</td>
         <td>{{ qualification.get_kind_display }}</td>
         <td>{{ qualification.levels|join:", "|default:"—" }}</td>
         <td>{{ qualification.position }}</td>
@@ -37,9 +41,9 @@
           {% if not qualification.builtin %}
           <span class="row-actions">
             <a class="btn btn-sm btn-outline-secondary"
-               href="{% url 'tournament:qualification_edit' slug=tournament.slug pk=qualification.pk %}">Edit</a>
+               href="{% url 'tournament:qualification_edit' slug=tournament.slug pk=qualification.pk %}">{% translate "Edit" context "button" %}</a>
             <a class="btn btn-sm btn-outline-danger"
-               href="{% url 'tournament:qualification_delete' slug=tournament.slug pk=qualification.pk %}">Delete</a>
+               href="{% url 'tournament:qualification_delete' slug=tournament.slug pk=qualification.pk %}">{% translate "Delete" context "button" %}</a>
           </span>
           {% endif %}
         </td>
@@ -50,6 +54,6 @@
 </div>
 <div class="mt-2">
   <a class="btn btn-primary btn-sm"
-     href="{% url 'tournament:qualification_create' slug=tournament.slug %}">New qualification</a>
+     href="{% url 'tournament:qualification_create' slug=tournament.slug %}">{% translate "New qualification" %}</a>
 </div>
 {% endblock %}

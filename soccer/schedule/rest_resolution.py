@@ -18,6 +18,10 @@ import datetime
 from dataclasses import dataclass
 from itertools import pairwise
 
+from django.utils.translation import get_language, pgettext
+from django.utils.translation import gettext as _
+
+from core.i18n.catalogs import ENGLISH
 from core.models import Team
 from soccer.models import Match
 from soccer.results import standings
@@ -64,7 +68,7 @@ class RestClash:
 def _back_to_back(intervals, gap) -> int:
     """How many times the team's own matches already follow each other with less than ``gap``."""
     ordered = sorted(intervals)
-    return sum(1 for (_, end), (start, _) in pairwise(ordered) if start - end < gap)
+    return sum(1 for (_start, end), (start, _end) in pairwise(ordered) if start - end < gap)
 
 
 def _gaps(intervals, start, end):
@@ -103,6 +107,9 @@ def _hits(match, start, state, standing):
 
 
 def _ordinal(n: int) -> str:
+    """``3rd``, in the page's language (``3.`` in German)."""
+    if get_language() != ENGLISH:
+        return pgettext("place in a ranking", "%(place)s.") % {"place": n}
     suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{suffix}"
 
@@ -111,14 +118,18 @@ def _reasons(hits, template) -> list[str]:
     reasons = []
     for hit in hits:
         minutes = int(hit.gap.total_seconds() // 60)
-        line = f"{hit.team.name}: {minutes} min of rest"
+        parts = [
+            _("%(team)s: %(minutes)s min of rest") % {"team": hit.team.name, "minutes": minutes}
+        ]
         if template.rest_spread_evenly:
-            line += f", {hit.back_to_back} back-to-back so far"
+            parts.append(_("%(count)s back-to-back so far") % {"count": hit.back_to_back})
         if template.rest_prefer_low_stakes and hit.rank is not None:
-            line += f", ranked {_ordinal(hit.rank)} of {hit.of}"
+            parts.append(
+                _("ranked %(place)s of %(total)s") % {"place": _ordinal(hit.rank), "total": hit.of}
+            )
             if hit.distance is not None:
-                line += f", {hit.distance} from the cut"
-        reasons.append(line)
+                parts.append(_("%(distance)s from the cut") % {"distance": hit.distance})
+        reasons.append(", ".join(parts))
     return reasons
 
 
@@ -141,7 +152,7 @@ def _options_for(match, state, template, standing, n_referees, not_before):
     cursor = not_before
     ceiling = _dependency_ceiling(match, state)
     rested_ceiling = _dependency_ceiling(match, state, rest=True)
-    for _ in range(MAX_OPTIONS):
+    for _attempt in range(MAX_OPTIONS):
         slot = _earliest_slot(match, state, not_before=cursor, rest=False)
         if slot is None:
             break
@@ -151,18 +162,27 @@ def _options_for(match, state, template, standing, n_referees, not_before):
         if not_before is not None and start < not_before + rest_gap(match.stage.league):
             # Winner placeholders have no team occupancy yet, but still need feeder rest.
             minutes = int((start - not_before).total_seconds() // 60)
-            reasons.append(f"{minutes} min of rest after the preceding matches")
+            reasons.append(
+                _("%(minutes)s min of rest after the preceding matches") % {"minutes": minutes}
+            )
         if ceiling is not None:
             available = ceiling - start - effective_match_duration(match)
             required = rest_gap(match.stage.league) + ceiling - rested_ceiling
             if available < required:
                 minutes = int(available.total_seconds() // 60)
                 if required == rest_gap(match.stage.league):
-                    reasons.append(f"{minutes} min of rest before the following matches")
+                    reasons.append(
+                        _("%(minutes)s min of rest before the following matches")
+                        % {"minutes": minutes}
+                    )
                 else:
                     needed = int(required.total_seconds() // 60)
                     reasons.append(
-                        f"{minutes} min available for {needed} min of rest before the following matches"
+                        _(
+                            "%(minutes)s min available for %(needed)s min of rest before the "
+                            "following matches"
+                        )
+                        % {"minutes": minutes, "needed": needed}
                     )
         if reasons:
             referees = [ref for ref, _role in _pick_referees(match, start, state, n_referees)]

@@ -3,6 +3,7 @@
 import json
 
 from django import template
+from django.utils.translation import gettext_lazy as _
 
 from documents.deadlines import deadline_html, deadline_shortcuts
 from documents.file_serving import file_kind as _file_kind
@@ -20,12 +21,12 @@ def deadline_label_tag(deadline, config, tournament):
 
 
 _QUESTION_TYPES = [
-    ("input", "Written answer"),
-    ("choice", "Choice (pick one or several)"),
-    ("scale", "Scale (numeric rating)"),
-    ("file", "File upload"),
-    ("url", "Link (http or https)"),
-    ("explanationOnly", "Instructional text only (no answer)"),
+    ("input", _("Written answer")),
+    ("choice", _("Choice (pick one or several)")),
+    ("scale", _("Scale (numeric rating)")),
+    ("file", _("File upload")),
+    ("url", _("Link (http or https)")),
+    ("explanationOnly", _("Instructional text only (no answer)")),
 ]
 
 

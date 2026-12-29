@@ -95,7 +95,7 @@ class RescueFeed:
                 "stageName": run.stage.name,
                 "group": f"{run.stage.league.abbrev} {run.stage.name}",
                 "groupKey": f"run-s{run.stage_id}",
-                "home": run.team.name if run.team_id else "No team",
+                "home": run.team.name if run.team_id else gettext("No team"),
                 "away": "",
                 "homeTeam": run.team_id,
                 "awayTeam": None,

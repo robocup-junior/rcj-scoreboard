@@ -38,11 +38,10 @@
   var MARGIN = 40;
   var DRAG_AFTER = RG.DRAG_AFTER;
   var findNode = RG.findNode;
-  var plural = RG.plural;
   var SPREAD = 14; // how many 30 px steps away from the wanted spot a free one is looked for
-  var KEPT = "The final score node cannot be removed";
-  var HINT = "Drag from an output port (right of a node) to an input port (left of another) to wire them, or press C on a node (or the toolbar's Connect). " +
-    "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.";
+  var KEPT = gettext("The final score node cannot be removed");
+  var HINT = gettext("Drag from an output port (right of a node) to an input port (left of another) to wire them, or press C on a node (or the toolbar's Connect). " +
+    "Click selects (Shift-click adds), double-click or Enter changes, Delete removes. Wheel zooms, drag on empty space pans, Shift-drag selects several.");
   var types = (RG.palette && RG.palette.types) || {};
   var linkTypes = (RG.palette && RG.palette.linkTypes) || {};
   var nodeEls = {};
@@ -60,7 +59,7 @@
   var svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "rg-links");
   svg.setAttribute("role", "group");
-  svg.setAttribute("aria-label", "Links");
+  svg.setAttribute("aria-label", pgettext("rule graph", "Links"));
   var linkLayer = document.createElementNS(SVG_NS, "g");
   var temp = document.createElementNS(SVG_NS, "path");
   temp.setAttribute("class", "rg-wire-temp");
@@ -153,22 +152,20 @@
     button.classList.add(port.max === 1 ? "is-one" : "is-many");
     button.classList.toggle("is-linked", count > 0);
     button.classList.toggle("has-room", room);
-    var says = count ? RG.kinds.words(kinds, " and ") : (port.dir === "in" ? "takes " : "gives ") + RG.kinds.words(kinds);
-    button.setAttribute("aria-label", port.label + ", " + (port.dir === "in" ? "input" : "output") + ", " + says +
-      (port.dir === "in" ? ", " + count + (port.max == null ? "" : " of " + port.max) + " linked" +
-      (room ? "" : ", full") + (unmet ? ", needs more" : "") : ""));
+    button.setAttribute("aria-label", portName(port, kinds, count, room, unmet));
     button.title = port.label + (port.hint ? ": " + port.hint : "");
     var dot = RG.kinds.dot(kinds, port.max !== 1, count > 0);
     button.appendChild(dot);
     button.appendChild(span("rg-port-label", shortLabel(port.label)));
     if (port.shape === "row") {
-      var mark = span("rg-rowmark", "per row");
-      mark.title = "One value for each row of the list";
+      var mark = span("rg-rowmark", gettext("per row"));
+      mark.title = gettext("One value for each row of the list");
       button.appendChild(mark);
     }
     if (unmet) {
       var need = span("rg-need", "\u26A0\uFE0E");
-      need.title = "Needs " + plural(port.min, "link") + " at least";
+      need.title = interpolate(
+        ngettext("Needs %(count)s link at least", "Needs %(count)s links at least", port.min), { count: port.min }, true);
       button.appendChild(need);
     }
     if (room) button.appendChild(span("rg-stem", ""));
@@ -176,17 +173,33 @@
     return button;
   }
 
+  // What a screen reader says for a port: a list of short phrases.
+  function portName(port, kinds, count, room, unmet) {
+    var into = port.dir === "in";
+    var says = [port.label, into ? pgettext("rule graph", "input") : pgettext("rule graph", "output")];
+    if (count) says.push(RG.kinds.words(kinds, true));
+    else says.push(interpolate(into ? gettext("takes %(kinds)s") : gettext("gives %(kinds)s"), { kinds: RG.kinds.words(kinds) }, true));
+    if (into) {
+      says.push(port.max == null
+        ? interpolate(ngettext("%(count)s linked", "%(count)s linked", count), { count: count }, true)
+        : interpolate(gettext("%(count)s of %(limit)s linked"), { count: count, limit: port.max }, true));
+      if (!room) says.push(pgettext("rule graph", "full"));
+      if (unmet) says.push(gettext("needs more"));
+    }
+    return says.join(", ");
+  }
+
   // The row that opens and closes a group of folded ports: "Questions (6) >".
   function foldRow(node, folded) {
-    var group = folded[0].fold;
-    var name = group.charAt(0).toUpperCase() + group.slice(1);
+    var name = node.label || typeInfo(node.type).label;
     var button = document.createElement("button");
     button.type = "button";
     button.className = "rg-fold";
     button.dataset.rgFold = node.id;
     button.setAttribute("aria-expanded", node.open ? "true" : "false");
-    button.textContent = name + " (" + folded.length + ") " + (node.open ? "▾" : "▸");
-    button.title = (node.open ? "Hide the " : "Show the ") + group + " of " + (node.label || typeInfo(node.type).label);
+    button.textContent = interpolate(gettext("Questions (%(count)s)"), { count: folded.length }, true) + " " + (node.open ? "▾" : "▸");
+    button.title = interpolate(node.open ? gettext("Hide the questions of %(name)s") : gettext("Show the questions of %(name)s"),
+      { name: name }, true);
     return button;
   }
 
@@ -198,8 +211,8 @@
     var head = div("rg-node-head");
     head.appendChild(span("rg-node-title", node.label || info.label));
     var sub = (RG.state.typeLines && RG.state.typeLines[node.id]) || info.label;
-    if (found.errors) sub += " · " + plural(found.errors, "problem");
-    else if (found.notes) sub += " · " + plural(found.notes, "note");
+    if (found.errors) sub += " · " + RG.problems(found.errors);
+    else if (found.notes) sub += " · " + interpolate(ngettext("%(count)s note", "%(count)s notes", found.notes), { count: found.notes }, true);
     var kind = div("rg-node-type");
     kind.appendChild(span("rg-node-kind", sub));
     if (line) kind.appendChild(span("rg-node-sum", line));
@@ -224,7 +237,7 @@
     if (fold && !fold.parentNode) el.appendChild(fold);
     var problems = found.errors + found.notes;
     el._label = (node.label || info.label) + ", " + info.label + ", " + (line ? line + ", " : "") +
-      (problems ? plural(problems, "problem") : "no problems");
+      (problems ? RG.problems(problems) : gettext("no problems"));
     el.title = (node.label || info.label) + " · " + sub + (line ? " · " + line : "");
   }
 
@@ -310,7 +323,7 @@
       g.lastChild.setAttribute("d", d);
       g.lastChild.setAttribute("stroke", linkInfo(kind).color);
       g.setAttribute("class", "rg-link" + (bad[link.id] ? " is-invalid" : "") + (/_rows$/.test(kind) ? " is-rows" : ""));
-      g.setAttribute("aria-label", "Link from " + nodeName(link.from.node) + " to " + nodeName(link.to.node));
+      g.setAttribute("aria-label", linkText(gettext("Link from %(first)s to %(second)s"), link.from.node, link.to.node));
     });
     Object.keys(linkEls).forEach(function (id) {
       if (seen[id]) return;
@@ -318,6 +331,11 @@
       delete linkEls[id];
     });
     applySelection();
+  }
+
+  // ``text`` with the names of the two nodes a link joins.
+  function linkText(text, from, to) {
+    return interpolate(text, { first: nodeName(from), second: nodeName(to) }, true);
   }
 
   function nodeName(id) {
@@ -369,7 +387,7 @@
       el.classList.toggle("is-selected", on);
       if (on) el.setAttribute("aria-current", "true");
       else el.removeAttribute("aria-current");
-      el.setAttribute("aria-label", el._label + (on ? ", selected" : ""));
+      el.setAttribute("aria-label", on ? interpolate(gettext("%(name)s, selected"), { name: el._label }, true) : el._label);
     });
     Object.keys(linkEls).forEach(function (id) {
       var on = isSelected("link", id);
@@ -400,8 +418,8 @@
         b.className = "rg-link-x";
         b.textContent = "\u00D7";
         b.tabIndex = -1; // the keyboard has Delete
-        b.title = "Remove this link";
-        b.setAttribute("aria-label", "Remove this link");
+        b.title = gettext("Remove this link");
+        b.setAttribute("aria-label", gettext("Remove this link"));
         b.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
         b.addEventListener("click", function (ev) {
           ev.stopPropagation();
@@ -522,7 +540,9 @@
     RG.history.moved(before);
     RG.update(function (graph) { columns(graph, graph.nodes, function (n) { return boxOf(n).h; }); });
     RG.view.fit(true);
-    say("Put " + plural(RG.state.graph.nodes.length, "node") + " in columns, left to right.");
+    var total = RG.state.graph.nodes.length;
+    say(interpolate(ngettext("Put %(count)s node in columns, left to right.", "Put %(count)s nodes in columns, left to right.", total),
+      { count: total }, true));
   };
 
   RG.addNode = function (type, centre) {
@@ -532,7 +552,7 @@
     var node = {
       id: id,
       type: type,
-      label: spec.label,
+      label: spec.name, // English: the name is stored in the graph
       settings: JSON.parse(JSON.stringify(spec.defaults || {})),
     };
     if (spec.kind === "input") node.binds = "";
@@ -547,7 +567,7 @@
       graph.nodes.push(node);
     });
     RG.select("node", id);
-    say("Added " + spec.label + ".");
+    say(interpolate(gettext("Added %(name)s."), { name: spec.name }, true));
     return id;
   };
 
@@ -611,7 +631,7 @@
       drag.active = true;
       if (drag.kind === "wire") {
         dim(drag.src);
-        say("Release on an input port to wire. Ringed ports take this kind of link.");
+        say(gettext("Release on an input port to wire. Ringed ports take this kind of link."));
       }
     }
     if (drag.kind === "move") {
@@ -683,7 +703,7 @@
       to_port: to.port,
     }).then(function (result) {
       if (!result.ok) {
-        say(result.reason || "That wire is not allowed.", true);
+        say(result.reason || gettext("That wire is not allowed."), true);
         return;
       }
       RG.update(function (graph) {
@@ -694,7 +714,7 @@
           to: { node: to.node, port: to.port },
         });
       });
-      say("Wired " + nodeName(from.node) + " to " + nodeName(to.node) + ".");
+      say(linkText(gettext("Wired %(first)s to %(second)s."), from.node, to.node));
     }).catch(function (error) {
       say(error.message, true);
     });
@@ -705,16 +725,17 @@
     return target.closest ? target.closest("[data-rg-kind]") : null;
   }
 
-  function nameOf(item) {
-    if (item.kind === "node") return nodeName(item.id);
+  function selectedText(item) {
+    if (item.kind === "node") return interpolate(gettext("Selected %(name)s."), { name: nodeName(item.id) }, true);
     var link = RG.state.graph.links.filter(function (l) { return l.id === item.id; })[0];
-    return link ? "link from " + nodeName(link.from.node) + " to " + nodeName(link.to.node) : "link";
+    return link ? linkText(gettext("Selected link from %(first)s to %(second)s."), link.from.node, link.to.node)
+      : gettext("Selected link.");
   }
 
   function announceSelection() {
     var chosen = RG.state.selected;
-    say(!chosen.length ? "Nothing selected." : chosen.length === 1 ? "Selected " + nameOf(chosen[0]) + "." :
-      "Selected " + chosen.length + " items.");
+    say(!chosen.length ? gettext("Nothing selected.") : chosen.length === 1 ? selectedText(chosen[0]) :
+      interpolate(ngettext("Selected %(count)s item.", "Selected %(count)s items.", chosen.length), { count: chosen.length }, true));
   }
 
   canvas.addEventListener("pointerdown", function () { pointerDown = true; }, true);
@@ -843,6 +864,15 @@
     return !!spec && spec.kind === "final";
   }
 
+  // "Removed Sum and 2 links.": ``name`` is the node's when only one went.
+  function removedText(name, nodeCount, linkCount) {
+    var nodes = name || interpolate(ngettext("%(count)s node", "%(count)s nodes", nodeCount), { count: nodeCount }, true);
+    var text = !linkCount ? gettext("Removed %(nodes)s.")
+      : nodeCount ? ngettext("Removed %(nodes)s and %(count)s link.", "Removed %(nodes)s and %(count)s links.", linkCount)
+      : ngettext("Removed %(count)s link.", "Removed %(count)s links.", linkCount);
+    return interpolate(text, { nodes: nodes, count: linkCount }, true);
+  }
+
   function remove(targets) {
     var graph = RG.state.graph;
     var nodes = {};
@@ -874,11 +904,8 @@
     });
     RG.select(null);
     canvas.focus();
-    var parts = [];
-    if (nodeCount) parts.push(name || plural(nodeCount, "node"));
-    if (linkCount) parts.push(plural(linkCount, "link"));
-    var text = "Removed " + parts.join(" and ") + ".";
-    say(kept ? text + " " + KEPT + "." : text);
+    var text = removedText(name, nodeCount, linkCount);
+    say(kept ? text + " " + gettext("The final score node cannot be removed.") : text);
     if (window.rcjToast) {
       window.rcjToast(text, { level: "success", undo: function () {
         // Only what was removed comes back; edits made since stay.
@@ -889,7 +916,7 @@
             if (!present && findNode(g, l.from.node) && findNode(g, l.to.node)) g.links.push(l);
           });
         });
-        say("Put back.");
+        say(gettext("Put back."));
       } });
     }
   }

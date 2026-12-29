@@ -15,6 +15,7 @@ from django.core.exceptions import SuspiciousFileOperation, ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import UploadedFile
 from django.utils.text import get_valid_filename
+from django.utils.translation import gettext as _
 from PIL import Image, ImageOps
 
 #: The app-level upload limit. The reverse proxy allows 25 MB on the photo route (docs/deploy.md).
@@ -41,7 +42,8 @@ def validate_original(upload: UploadedFile) -> None:
     """
     if upload.size > ROBOT_PHOTO_MAX_BYTES:
         raise ValidationError(
-            f"Photo is too large (maximum {ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)} MB)."
+            _("Photo is too large (maximum %(size)s MB).")
+            % {"size": ROBOT_PHOTO_MAX_BYTES // (1024 * 1024)}
         )
     try:
         upload.seek(0)
@@ -49,14 +51,14 @@ def validate_original(upload: UploadedFile) -> None:
             image_format = opened.format
             opened.verify()
     except Image.DecompressionBombError as exc:
-        raise ValidationError("Photo has too many pixels.") from exc
+        raise ValidationError(_("Photo has too many pixels.")) from exc
     except (OSError, ValueError, SyntaxError) as exc:
-        raise ValidationError("Upload a valid image file.") from exc
+        raise ValidationError(_("Upload a valid image file.")) from exc
     finally:
         with suppress(AttributeError, OSError):
             upload.seek(0)
     if image_format not in ROBOT_PHOTO_FORMATS:
-        raise ValidationError("Upload a JPEG, PNG or WebP photo.")
+        raise ValidationError(_("Upload a JPEG, PNG or WebP photo."))
 
 
 def make_thumbnail(upload: UploadedFile) -> ContentFile:
@@ -117,13 +119,13 @@ _JPEG_RST = range(0xD0, 0xD8)
 
 def _strip_jpeg(data: bytes) -> bytes:
     if data[:2] != b"\xff\xd8":
-        raise ValueError("not a JPEG")
+        raise ValueError("not a JPEG")  # not translated
     orientation = _orientation(data)
     kept: list[bytes] = []
     pos, size, saw_end = 2, len(data), False
     while pos < size and not saw_end:
         if data[pos] != 0xFF:
-            raise ValueError("bad JPEG marker")
+            raise ValueError("bad JPEG marker")  # not translated
         while pos < size and data[pos] == 0xFF:
             pos += 1
         marker = data[pos]
@@ -138,7 +140,7 @@ def _strip_jpeg(data: bytes) -> bytes:
         length = struct.unpack(">H", data[pos : pos + 2])[0]
         segment = data[pos + 2 : pos + length]
         if length < 2 or len(segment) != length - 2:
-            raise ValueError("truncated JPEG segment")
+            raise ValueError("truncated JPEG segment")  # not translated
         pos += length
         keep = True
         if marker in (0xFE, 0xE1, 0xED, 0xEF) or 0xE3 <= marker <= 0xEC:
@@ -158,7 +160,7 @@ def _strip_jpeg(data: bytes) -> bytes:
             kept.append(data[pos:end])
             pos = end
     if not saw_end:
-        raise ValueError("JPEG has no end marker")
+        raise ValueError("JPEG has no end marker")  # not translated
     if orientation > 1:
         exif = b"Exif\x00\x00" + _orientation_exif(orientation)
         # After a leading JFIF APP0 when there is one, else directly after SOI.
@@ -182,7 +184,7 @@ def _png_chunk(kind: bytes, body: bytes) -> bytes:
 
 def _strip_png(data: bytes) -> bytes:
     if data[:8] != _PNG_SIGNATURE:
-        raise ValueError("not a PNG")
+        raise ValueError("not a PNG")  # not translated
     orientation = _orientation(data)
     out = [_PNG_SIGNATURE]
     pos, size, saw_end, exif_added = 8, len(data), False, orientation <= 1
@@ -190,7 +192,7 @@ def _strip_png(data: bytes) -> bytes:
         length, kind = struct.unpack(">I4s", data[pos : pos + 8])
         end = pos + 12 + length
         if end > size:
-            raise ValueError("truncated PNG chunk")
+            raise ValueError("truncated PNG chunk")  # not translated
         if kind == b"IDAT" and not exif_added:
             out.append(_png_chunk(b"eXIf", _orientation_exif(orientation)))
             exif_added = True
@@ -199,7 +201,7 @@ def _strip_png(data: bytes) -> bytes:
         saw_end = kind == b"IEND"
         pos = end
     if not saw_end:
-        raise ValueError("PNG has no IEND")
+        raise ValueError("PNG has no IEND")  # not translated
     return b"".join(out)
 
 
@@ -208,7 +210,7 @@ _WEBP_KEEP = frozenset({b"VP8X", b"VP8 ", b"VP8L", b"ALPH", b"ANIM", b"ANMF", b"
 
 def _strip_webp(data: bytes) -> bytes:
     if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
-        raise ValueError("not a WebP")
+        raise ValueError("not a WebP")  # not translated
     orientation = _orientation(data)
     riff_end = min(len(data), 8 + struct.unpack("<I", data[4:8])[0])
     chunks: list[tuple[bytes, bytes]] = []
@@ -217,7 +219,7 @@ def _strip_webp(data: bytes) -> bytes:
         kind, length = struct.unpack("<4sI", data[pos : pos + 8])
         body = data[pos + 8 : pos + 8 + length]
         if len(body) != length:
-            raise ValueError("truncated WebP chunk")
+            raise ValueError("truncated WebP chunk")  # not translated
         if kind in _WEBP_KEEP:
             chunks.append((kind, body))
         pos += 8 + length + (length & 1)
@@ -249,5 +251,5 @@ def strip_metadata(data: bytes) -> bytes:
         if data[:4] == b"RIFF":
             return _strip_webp(data)
     except (struct.error, IndexError) as exc:
-        raise ValueError("malformed image container") from exc
-    raise ValueError("unsupported image format")
+        raise ValueError("malformed image container") from exc  # not translated
+    raise ValueError("unsupported image format")  # not translated

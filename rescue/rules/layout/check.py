@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from django.utils.translation import gettext as _
+
 from core.rule_graph.units import whole
 from rescue.rules.layout.starter import INPUT_TYPES
 
@@ -63,7 +65,12 @@ def check(layout: dict, graph: dict) -> list[Problem]:
         node = nodes.get(node_id)
         if node is None:
             found.append(
-                Problem(NOTE, "input-removed", f"“{node_id}” was removed from the rules.", node_id)
+                Problem(
+                    NOTE,
+                    "input-removed",
+                    _("“%(input)s” was removed from the rules.") % {"input": node_id},
+                    node_id,
+                )
             )
             continue
         found += _check_entry(node, entry)
@@ -76,7 +83,10 @@ def check(layout: dict, graph: dict) -> list[Problem]:
                 Problem(
                     TODO,
                     "input-no-element",
-                    f"“{_label(node)}” needs an element type; until there is one it is 0 for every run.",
+                    _(
+                        "“%(input)s” needs an element type; until there is one it is 0 for every run."
+                    )
+                    % {"input": _label(node)},
                     node_id,
                 )
             )
@@ -85,7 +95,8 @@ def check(layout: dict, graph: dict) -> list[Problem]:
                 Problem(
                     TODO,
                     "input-not-placed",
-                    f"“{_label(node)}” is on no page; it shows under Other inputs.",
+                    _("“%(input)s” is on no page; it shows under Other inputs.")
+                    % {"input": _label(node)},
                     node_id,
                 )
             )
@@ -99,29 +110,48 @@ def _check_entry(node, entry) -> list[Problem]:
     out = []
     if enter not in ENTER[kind]:
         return [
-            Problem(MUST, "input-enter", f"“{_label(node)}” cannot be entered that way.", node_id)
+            Problem(
+                MUST,
+                "input-enter",
+                _("“%(input)s” cannot be entered that way.") % {"input": _label(node)},
+                node_id,
+            )
         ]
     if kind == "list":
         rows = entry.get("rows")
         if rows not in ROWS:
-            return [Problem(MUST, "list-no-rows", f"“{_label(node)}” has no row source.", node_id)]
+            return [
+                Problem(
+                    MUST,
+                    "list-no-rows",
+                    _("“%(input)s” has no row source.") % {"input": _label(node)},
+                    node_id,
+                )
+            ]
         fields = _list_fields(node)
         for key in entry.get("fields", {}):
             if key not in fields:
                 out.append(
-                    Problem(MUST, "list-field", f"“{_label(node)}” has no field “{key}”.", node_id)
+                    Problem(
+                        MUST,
+                        "list-field",
+                        _("“%(input)s” has no field “%(field)s”.")
+                        % {"input": _label(node), "field": key},
+                        node_id,
+                    )
                 )
     return out
 
 
 def _control_target(action, nodes):
+    """``(node, "")``, or ``(None, sentence)`` with the control's name still to fill in."""
     node = nodes.get(action.get("input"))
     if node is None:
-        return None, "its input is not in the rules"
+        return None, _("A rule of “%(control)s”: its input is not in the rules.")
     if node["type"] not in ("count", "capped", "list"):
-        return None, "that input is not a number"
+        return None, _("A rule of “%(control)s”: that input is not a number.")
     if node["type"] == "list" and action.get("field") not in _list_fields(node):
-        return None, "that field is not in the list"
+        return None, _("A rule of “%(control)s”: that field is not in the list.")
     return node, ""
 
 
@@ -135,6 +165,7 @@ def _limits(node, action):
 def _check_controls(layout, nodes) -> list[Problem]:
     out, setters = [], {}
     for cid, control in layout.get("controls", {}).items():
+        name = {"control": control.get("label", cid)}
         if fills := control.get("fills"):
             node = nodes.get(fills.get("input")) if isinstance(fills, dict) else None
             if (
@@ -146,7 +177,7 @@ def _check_controls(layout, nodes) -> list[Problem]:
                     Problem(
                         MUST,
                         "control-fills",
-                        f"“{control.get('label', cid)}” fills a field the rules do not have.",
+                        _("“%(control)s” fills a field the rules do not have.") % name,
                         "",
                     )
                 )
@@ -161,7 +192,7 @@ def _check_controls(layout, nodes) -> list[Problem]:
                         Problem(
                             MUST,
                             "control-target",
-                            f"A rule of “{control.get('label', cid)}”: {why}.",
+                            why % name,
                             action.get("input", ""),
                         )
                     )
@@ -173,7 +204,7 @@ def _check_controls(layout, nodes) -> list[Problem]:
                         Problem(
                             MUST,
                             "control-value",
-                            f"A rule of “{control.get('label', cid)}” needs a whole number.",
+                            _("A rule of “%(control)s” needs a whole number.") % name,
                             node["id"],
                         )
                     )
@@ -184,7 +215,7 @@ def _check_controls(layout, nodes) -> list[Problem]:
                         Problem(
                             MUST,
                             "control-value",
-                            f"A rule of “{control.get('label', cid)}” sets a value outside the limits.",
+                            _("A rule of “%(control)s” sets a value outside the limits.") % name,
                             node["id"],
                         )
                     )
@@ -196,7 +227,7 @@ def _check_controls(layout, nodes) -> list[Problem]:
                 Problem(
                     NOTE,
                     "control-set-twice",
-                    "Two controls set the same input; the later one wins.",
+                    _("Two controls set the same input; the later one wins."),
                     node_id,
                 )
             )

@@ -1,5 +1,7 @@
 """Host standings and the two match lists in the tournament ZIP."""
 
+from django.utils import translation
+
 from core.roles import Cap
 from core.setup.tournament_export import (
     ACCOUNT,
@@ -144,6 +146,12 @@ def _points(title, rows):
 
 
 def tables(league):
+    """The printed tables of ``league``, in English whoever downloads the file."""
+    with translation.override("en"):
+        return list(_tables(league))
+
+
+def _tables(league):
     overall = award_ranking(league)
     yield (
         None,

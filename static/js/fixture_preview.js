@@ -36,14 +36,15 @@
   function onTap(chip) {
     if (selected === chip) {
       clear();
-      announce("Selection cleared.");
+      announce(gettext("Selection cleared."));
       return;
     }
     if (!selected) {
       selected = chip;
       chip.setAttribute("aria-pressed", "true");
       chip.classList.add("is-selected");
-      announce(label(chip._select) + " selected. Choose the team to swap with.");
+      announce(interpolate(
+        gettext("%(team)s selected. Choose the team to swap with."), { team: label(chip._select) }, true));
       return;
     }
     var a = selected._select;
@@ -51,11 +52,13 @@
     var first = a.value;
     a.value = b.value;
     b.value = first;
-    var names = label(a) + " and " + label(b);
+    var names = { first: label(a), second: label(b) };
     refresh(selected);
     refresh(chip);
     clear();
-    announce("Swapped " + names + ". Generate to confirm, or Update preview to re-check warnings.");
+    announce(interpolate(
+      gettext("Swapped %(first)s and %(second)s. Generate to confirm, or Update preview to re-check warnings."),
+      names, true));
   }
 
   root.querySelectorAll("select.seat-select").forEach(function (select) {
@@ -97,7 +100,7 @@
       }
     );
     if (match) match.focus({ preventScroll: true });
-    announce("Preview updated.");
+    announce(gettext("Preview updated."));
   }
   function resubmit(control) {
     try {
@@ -112,7 +115,7 @@
     } catch (e) {
       /* storage can be blocked: the preview still reloads */
     }
-    announce("Updating the preview.");
+    announce(gettext("Updating the preview."));
     if (update && update.form) update.form.requestSubmit(update);
   }
   restore();

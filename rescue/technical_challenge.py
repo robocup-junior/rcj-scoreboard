@@ -40,6 +40,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views.generic import View
 
 from core.concurrency import TokenFormMixin
@@ -83,10 +84,10 @@ class RescueTechnicalChallengeScore(models.Model):
             or self.stage.stage_type != RESCUE_STAGE_TYPE_TECHNICAL_CHALLENGE
         ):
             raise ValidationError(
-                {"stage": "Technical Challenge scores require a Technical challenge stage."}
+                {"stage": _("Technical Challenge scores require a Technical challenge stage.")}
             )
         if self.team_id and self.stage_id and self.team.league_id != self.stage.league_id:
-            raise ValidationError({"team": "Team must belong to the stage's league."})
+            raise ValidationError({"team": _("Team must belong to the stage's league.")})
 
 
 def compute_technical_challenge_scores(stage):
@@ -186,7 +187,7 @@ class RescueTechnicalChallengeScoreView(
                         stage=stage, team=team, defaults={"score": value}
                     )
 
-            messages.success(request, "Technical Challenge scores saved.")
+            messages.success(request, _("Technical Challenge scores saved."))
             return redirect(
                 "rescue:stage_technical_challenge",
                 slug=self.tournament.slug,

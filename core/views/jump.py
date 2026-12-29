@@ -10,7 +10,7 @@ from core.mixins import RoleRequiredMixin
 from core.people.seats import JUDGE
 from core.roles import Cap, Sport
 from core.scopes import leagues_for
-from core.web.nav import jump_target, safe_next_url
+from core.web.nav import JUMP_WORDS, jump_target, safe_next_url
 from rescue.models import RUN_STAGE_TYPES, RescueRun
 from soccer.match_numbers import find_match, parse_number
 
@@ -75,10 +75,7 @@ class JumpView(RoleRequiredMixin, View):
         runs = (self.rescue or self.judge) and (
             not self.soccer or self.tournament.leagues.filter(league_type=Sport.RESCUE).exists()
         )
-        kind = jump_target(matches=self.soccer, runs=runs)
-        if not ref:
-            messages.error(request, f"Enter a {kind} number.")
-        else:
-            messages.error(request, f"There is no {kind} {ref} in this tournament.")
+        words = JUMP_WORDS[jump_target(matches=self.soccer, runs=runs)]
+        messages.error(request, words["missing"] % {"number": ref} if ref else words["empty"])
         fallback = "soccer:results_entry" if self.soccer else "tournament:dashboard"
         return redirect(safe_next_url(request) or self.url(fallback))

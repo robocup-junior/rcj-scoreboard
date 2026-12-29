@@ -13,6 +13,8 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, pgettext_lazy
 
 from core.activity.audit import import_context
 from core.affiliation import region_name
@@ -69,37 +71,37 @@ from soccer.referees.assignments import (
 
 # ``ParsedRow.diff`` keys, in the words the upload guide uses.
 _DIFF_LABELS = {
-    "name": "name",
-    "active": "active",
-    "experience": "experience",
-    "past_events": "past tournaments",
-    "organizations": "organizations",
-    "regions": "regions",
-    "eligible_leagues": "leagues",
-    "available_windows": "available",
-    "cannot_host": "can't referee",
-    "login_email": "sign-in email",
-    "notify_consent": "schedule emails",
+    "name": gettext_lazy("name"),
+    "active": gettext_lazy("active"),
+    "experience": gettext_lazy("experience"),
+    "past_events": gettext_lazy("past tournaments"),
+    "organizations": gettext_lazy("organizations"),
+    "regions": gettext_lazy("regions"),
+    "eligible_leagues": gettext_lazy("leagues"),
+    "available_windows": gettext_lazy("available"),
+    "cannot_host": gettext_lazy("can't referee"),
+    "login_email": gettext_lazy("sign-in email"),
+    "notify_consent": gettext_lazy("schedule emails"),
 }
 # ``ParsedRow.errors`` keys: the file's columns plus the row-level checks.
 _ERROR_LABELS = {
-    "first_name": "First name",
-    "last_name": "Last name",
-    "active": "Active",
-    "experience": "Experience",
-    "past_events": "Past tournaments",
-    "organizations": "Organizations",
-    "regions": "Regions",
-    "eligible_leagues": "Leagues",
-    "available_windows": "Available",
-    "cannot_host": "Can't referee",
-    "login_email": "Sign-in email",
-    "notify_consent": "Notify consent",
-    "name": "Name",
-    "assignments": "Match assignments",
-    "unassign": "Unassigned",
-    "replaced_windows": "Availability replaced",
-    "__all__": "Row",
+    "first_name": gettext_lazy("First name"),
+    "last_name": gettext_lazy("Last name"),
+    "active": gettext_lazy("Active"),
+    "experience": gettext_lazy("Experience"),
+    "past_events": gettext_lazy("Past tournaments"),
+    "organizations": gettext_lazy("Organizations"),
+    "regions": gettext_lazy("Regions"),
+    "eligible_leagues": gettext_lazy("Leagues"),
+    "available_windows": gettext_lazy("Available"),
+    "cannot_host": gettext_lazy("Can't referee"),
+    "login_email": gettext_lazy("Sign-in email"),
+    "notify_consent": gettext_lazy("Notify consent"),
+    "name": gettext_lazy("Name"),
+    "assignments": gettext_lazy("Match assignments"),
+    "unassign": pgettext_lazy("referee import", "Unassigned"),
+    "replaced_windows": gettext_lazy("Availability replaced"),
+    "__all__": gettext_lazy("Row"),
 }
 # ``ParsedRow.data`` key -> the file column that supplies it.
 _COLUMN_OF = {
@@ -119,8 +121,19 @@ def _session_key_for(tournament):
     return f"referee_import:{tournament.pk}"
 
 
+def _labelled(labels, texts) -> list[tuple[str, str]]:
+    """``(label, text)`` pairs as plain strings: the rows are kept in the JSON session."""
+    return [(str(labels[key]), text) for key, text in texts.items()]
+
+
 def _display_rows(rows, tournament) -> list[dict]:
     """JSON-safe preview rows: league codes, team names and windows already spelled out."""
+    counted = set(
+        Referee.objects.filter(
+            pk__in=[row.existing_pk for row in rows if "past_events" in row.diff],
+            past_events__isnull=False,
+        ).values_list("pk", flat=True)
+    )
     tz = zoneinfo.ZoneInfo(tournament.timezone)
     leagues = dict(League.objects.filter(tournament=tournament).values_list("pk", "abbrev"))
     teams = dict(Team.objects.filter(league__tournament=tournament).values_list("pk", "name"))
@@ -147,17 +160,14 @@ def _display_rows(rows, tournament) -> list[dict]:
                 "past_events": data.get("past_events"),
                 "past_events_change": row.diff.get("past_events", ""),
                 # The file would replace a number already stored: ask which one to take.
-                "past_events_ask": bool(row.diff.get("past_events"))
-                and not row.diff["past_events"].startswith("(none)"),
+                "past_events_ask": row.existing_pk in counted,
                 "organizations": data.get("organizations") or [],
                 "organizations_change": row.diff.get("organizations", ""),
                 "regions": [region_name(code) for code in data.get("regions") or []],
                 "regions_change": row.diff.get("regions", ""),
-                "errors": [(_ERROR_LABELS.get(key, key), text) for key, text in row.errors.items()],
-                "warnings": [
-                    (_ERROR_LABELS.get(key, key), text) for key, text in row.warnings.items()
-                ],
-                "changes": [(_DIFF_LABELS[key], text) for key, text in row.diff.items()],
+                "errors": _labelled(_ERROR_LABELS, row.errors),
+                "warnings": _labelled(_ERROR_LABELS, row.warnings),
+                "changes": _labelled(_DIFF_LABELS, row.diff),
             }
         )
     return display
@@ -245,20 +255,24 @@ def template_rows(tournament) -> list[list[str]]:
     # League codes are host-typed; everything else here is a literal or a date.
     return [
         [
-            "Mia",
-            "Schulz",
+            "Mia",  # not translated
+            "Schulz",  # not translated
             "yes",
             "3.5",
             "4",
-            "Gymnasium Nord; Robo Club Zilina",
-            "Slovakia",
+            "Gymnasium Nord; Robo Club Zilina",  # not translated
+            "Slovakia",  # not translated
             csv_safe(", ".join(codes[:2])),
             "; ".join(windows),
             "",
             "",
             "",
         ],
-        ["Tim", "Roth", "yes", "", "", "", "", csv_safe(", ".join(codes[:1])), "", "", "", ""],
+        [
+            *("Tim", "Roth", "yes", "", "", "", ""),  # not translated
+            csv_safe(", ".join(codes[:1])),
+            *("", "", "", ""),
+        ],
     ]
 
 
@@ -289,10 +303,10 @@ class RefereeImportUploadView(_RefereeImportAccessMixin, CsvImportUploadView):
     file_field_name = "file"
     template_name = "referee/import_upload.html"
     preview_template_name = "referee/import_preview.html"
-    submit_label = "Preview import"
+    submit_label = gettext_lazy("Preview import")
 
     def get_form_title(self):
-        return "Import referees"
+        return _("Import referees")
 
     def get_cancel_url(self):
         return self.url("tournament:referee_list")
@@ -377,21 +391,25 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             # Usually Back + Import after a confirm that already went through, so not an error.
             messages.info(
                 request,
-                "Nothing to import — this file was already imported or the preview expired.",
+                _("Nothing to import — this file was already imported or the preview expired."),
             )
             return redirect(self.url("tournament:referee_import"))
         if request.POST.get("preview_id") != stash["preview_id"]:
             # Another tab uploaded a newer file; keep its stash so that preview still works.
             return self.fail(
-                "This preview is out of date because a newer file was uploaded. "
-                "Confirm the latest preview instead."
+                _(
+                    "This preview is out of date because a newer file was uploaded. "
+                    "Confirm the latest preview instead."
+                )
             )
         if stash["timezone"] != self.tournament.timezone:
             # Windows were read as local times in the old zone; saving them would shift them.
             request.session.pop(key)
             return self.fail(
-                "The tournament's time zone changed since this preview. "
-                "Please upload the file again."
+                _(
+                    "The tournament's time zone changed since this preview. "
+                    "Please upload the file again."
+                )
             )
 
         def ask_again(error):
@@ -412,10 +430,10 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             )
 
         if stash["summary"]["update"] and request.POST.get("confirm_overwrite") != "on":
-            return ask_again("Please confirm the overwrite before importing.")
+            return ask_again(_("Please confirm the overwrite before importing."))
         unassigns = stash.get("affiliation_conflicts") or stash.get("team_conflicts")
         if unassigns and request.POST.get("confirm_unassign") != "on":
-            return ask_again("Please confirm the unassignments before importing.")
+            return ask_again(_("Please confirm the unassignments before importing."))
 
         # Popped before any work: every outcome (success or failure) consumes the stash.
         request.session.pop(key)
@@ -430,26 +448,36 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
                 )
         except ImportNeedsConfirmation as exc:
             return self.fail(
-                f"Import refused: {exc} Upload the file again and tick the box to unassign "
-                "them. No rows were committed."
+                _(
+                    "Import refused: %(reason)s Upload the file again and tick the box to "
+                    "unassign them. No rows were committed."
+                )
+                % {"reason": exc}
             )
         except _ImportAborted as exc:
-            return self.fail(f"Import aborted: {exc} No rows were committed.")
+            return self.fail(
+                _("Import aborted: %(reason)s No rows were committed.") % {"reason": exc}
+            )
         except IntegrityError:
             return self.fail(
-                "Import failed: a league, team or referee changed after the preview. "
-                "No rows were committed. Please re-upload your file."
+                _(
+                    "Import failed: a league, team or referee changed after the preview. "
+                    "No rows were committed. Please re-upload your file."
+                )
             )
         send_outbox(self.outbox)
 
         summary = stash["summary"]
         self.log_success(summary)
-        unchanged = summary.get("unchanged", 0)
-        messages.success(
-            request,
-            f"Import complete: {summary['create']} created, {summary['update']} overwritten"
-            f"{f', {unchanged} unchanged' if unchanged else ''}.",
+        text = (
+            _(
+                "Import complete: %(create)s created, %(update)s overwritten, "
+                "%(unchanged)s unchanged."
+            )
+            if summary.get("unchanged")
+            else _("Import complete: %(create)s created, %(update)s overwritten.")
         )
+        messages.success(request, text % summary)
         return redirect(self.url("tournament:referee_list"))
 
     def apply(self, rows, columns, *, confirm_unlink=False):
@@ -480,14 +508,18 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
         for row in updates:
             referee = referees.get(row["existing_pk"])
             if referee is None:
-                raise _ImportAborted(f"{full_name(row['data'])} was deleted after the preview.")
+                raise _ImportAborted(
+                    _("%(name)s was deleted after the preview.") % {"name": full_name(row["data"])}
+                )
             current = current_data(referee)
             data = self.effective_data(row["data"], current, columns)
             problems.extend(assignment_problems(referee, data, current))
         if problems:
             shown = "; ".join(problems[:_MAX_PROBLEMS_SHOWN])
             more = len(problems) - _MAX_PROBLEMS_SHOWN
-            raise _ImportAborted(f"{shown}{f' (and {more} more)' if more > 0 else ''}.")
+            if more > 0:
+                shown = _("%(items)s (and %(n)s more)") % {"items": shown, "n": more}
+            raise _ImportAborted(f"{shown}.")
 
         creates = [row for row in rows if row["action"] == "create"]
         if creates:
@@ -500,8 +532,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             for row in creates:
                 if normalize_name(full_name(row["data"])) in taken:
                     raise _ImportAborted(
-                        f"{full_name(row['data'])} was added after the preview. "
-                        "Please re-upload so it is treated as an overwrite."
+                        _(
+                            "%(name)s was added after the preview. "
+                            "Please re-upload so it is treated as an overwrite."
+                        )
+                        % {"name": full_name(row["data"])}
                     )
 
         for row in rows:
@@ -534,8 +569,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             )
             if relink and person and not may_move_account(self.request.user, person):
                 raise _ImportAborted(
-                    f"{person.full_name} holds roles you cannot give, so only an organizer can "
-                    "change their sign-in email."
+                    _(
+                        "%(name)s holds roles you cannot give, so only an organizer can "
+                        "change their sign-in email."
+                    )
+                    % {"name": person.full_name}
                 )
             by_name = False
             if is_new:
@@ -553,19 +591,29 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
                 kind = ""
             if kind:
                 raise _ImportAborted(
-                    f"{email} was given to someone else here after the preview. Please re-upload."
+                    _(
+                        "%(email)s was given to someone else here after the preview. "
+                        "Please re-upload."
+                    )
+                    % {"email": email}
                 )
             if by_name and email and not may_move_account(self.request.user, person):
                 # They would get this e-mail's account: the same gate as moving one.
                 raise _ImportAborted(
-                    f"{person.full_name} holds roles you cannot give, so only an organizer "
-                    "can give them a sign-in email."
+                    _(
+                        "%(name)s holds roles you cannot give, so only an organizer "
+                        "can give them a sign-in email."
+                    )
+                    % {"name": person.full_name}
                 )
             if is_new and person is not None and not may_move_account(self.request.user, person):
                 # Joining someone makes them a referee: the same gate as moving their account.
                 raise _ImportAborted(
-                    f"{person.full_name} holds roles you cannot give, so only an organizer "
-                    "can make them a referee."
+                    _(
+                        "%(name)s holds roles you cannot give, so only an organizer "
+                        "can make them a referee."
+                    )
+                    % {"name": person.full_name}
                 )
             if person is None:
                 person = Person(
@@ -578,9 +626,12 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             # Unlinking drops their review assignments: the referee form asks first.
             if relink and account is None and review_drop_warning(person):
                 raise _ImportAborted(
-                    f"{person.full_name} reviews documents with their sign-in account, "
-                    "which this row would remove. Change their e-mail on the referee "
-                    "form instead."
+                    _(
+                        "%(name)s reviews documents with their sign-in account, "
+                        "which this row would remove. Change their e-mail on the referee "
+                        "form instead."
+                    )
+                    % {"name": person.full_name}
                 )
             if relink:
                 # An existing account is linked now, otherwise the person is linked at their
@@ -646,7 +697,8 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             email,
             notify=True,
             recorded_by=self.request.user,
-            note="Agreed to receive schedule emails (notify_consent column of the referee CSV)",
+            note="Agreed to receive schedule emails "  # not translated
+            "(notify_consent column of the referee CSV)",
         )
 
     @staticmethod
@@ -661,8 +713,11 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
                     check_window_in_tournament(tournament, start, end)
                 except ValidationError:
                     raise _ImportAborted(
-                        "Tournament dates changed since preview; an availability window for "
-                        f"{full_name(row['data'])} is now outside them. Please re-upload."
+                        _(
+                            "Tournament dates changed since preview; an availability window for "
+                            "%(name)s is now outside them. Please re-upload."
+                        )
+                        % {"name": full_name(row["data"])}
                     ) from None
 
     @staticmethod
@@ -712,9 +767,12 @@ class RefereeImportConfirmView(_RefereeImportAccessMixin, CsvImportConfirmView):
             except UnassignNeedsConfirmation as exc:
                 codes = ", ".join(match.code for match in exc.matches)
                 raise _ImportAborted(
-                    f"{referee.person.full_name} is now also assigned to {codes} "
-                    "with a team the file marks as a conflict (not shown in the preview). "
-                    "Please re-upload."
+                    _(
+                        "%(name)s is now also assigned to %(matches)s "
+                        "with a team the file marks as a conflict (not shown in the preview). "
+                        "Please re-upload."
+                    )
+                    % {"name": referee.person.full_name, "matches": codes}
                 ) from None
 
 

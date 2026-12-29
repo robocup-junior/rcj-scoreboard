@@ -46,18 +46,6 @@ def activate(request):
     translation.activate(chosen(request) or _preferred(request) or ENGLISH)
 
 
-def keep_english(request):
-    """For a view that shows organizers tools that are not translated yet: the whole page in
-    English, not half of it."""
-    request.translated_page = False
-    translation.activate(ENGLISH)
-
-
-def same_language(request) -> dict:
-    """What a page adds to the address of its data, so both come in one language."""
-    return {} if request.translated_page else {"english": "1"}
-
-
 def set_cookie(response, request, code):
     response.set_cookie(
         settings.LANGUAGE_COOKIE_NAME,
@@ -78,7 +66,7 @@ def keep_on_account(request, user):
 
 
 class LanguageMiddleware:
-    """Switches the listed pages to the visitor's language; everything else stays English."""
+    """Switches the pages to the reader's language; files, feeds and data for programs stay English."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -91,12 +79,12 @@ class LanguageMiddleware:
         return response
 
     def process_view(self, request, _view, _args, _kwargs):
-        if request.resolver_match.view_name in pages.VIEWS:
+        if pages.translated(request.resolver_match):
             activate(request)
 
 
 def languages(request):
-    """Context processor: the language menu, on translated pages only."""
+    """Context processor: the language menu."""
     if not getattr(request, "translated_page", False):
         return {}
     current = translation.get_language()

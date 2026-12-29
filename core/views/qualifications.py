@@ -8,6 +8,8 @@ own fields.
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext_lazy
 from django.views.generic import CreateView, TemplateView, UpdateView
 
 from core.forms.qualifications import QualificationForm
@@ -49,7 +51,7 @@ class QualificationsView(_QualificationMixin, RolesTabsMixin, TemplateView):
 class QualificationCreateView(_QualificationMixin, _SetupFormMixin, CreateView):
     form_class = QualificationForm
     template_name = "people/qualification_form.html"
-    submit_label = "Create"
+    submit_label = pgettext_lazy("button", "Create")
 
 
 class QualificationUpdateView(_QualificationMixin, _SetupFormMixin, UpdateView):
@@ -65,10 +67,13 @@ class QualificationUpdateView(_QualificationMixin, _SetupFormMixin, UpdateView):
             held, asked = held_or_asked(self.object, removed)
             if held or asked:
                 confirm = {
-                    "replaces": f"the level(s) {', '.join(removed)}: held by {held} person(s) "
-                    f"and asked for by {asked} role(s)",
-                    "by": "nothing: those values and role minimums are cleared",
-                    "confirm": "Remove and clear them",
+                    "replaces": _(
+                        "the level(s) %(levels)s: held by %(people)s person(s) and asked for by "
+                        "%(roles)s role(s)"
+                    )
+                    % {"levels": ", ".join(removed), "people": held, "roles": asked},
+                    "by": _("nothing: those values and role minimums are cleared"),
+                    "confirm": _("Remove and clear them"),
                 }
                 return self.render_to_response(
                     self.get_context_data(form=form, replace_confirm=confirm)
@@ -79,14 +84,18 @@ class QualificationUpdateView(_QualificationMixin, _SetupFormMixin, UpdateView):
         if cleared:
             messages.warning(
                 self.request,
-                f"{cleared} value(s) and role minimum(s) named a removed level, and were cleared.",
+                _("%(count)s value(s) and role minimum(s) named a removed level, and were cleared.")
+                % {"count": cleared},
             )
         return response
 
 
 class QualificationDeleteView(_QualificationMixin, _SetupDeleteMixin, ConfirmDeleteView):
     def get_confirm_warning(self):
-        return (
-            f"This also deletes the values of {self.object.person_values.count()} person(s) and "
-            f"what {self.object.requirements.count()} role(s) ask for it."
-        )
+        return _(
+            "This also deletes the values of %(people)s person(s) and what %(roles)s role(s) ask "
+            "for it."
+        ) % {
+            "people": self.object.person_values.count(),
+            "roles": self.object.requirements.count(),
+        }

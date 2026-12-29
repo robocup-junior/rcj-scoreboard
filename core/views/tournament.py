@@ -1,7 +1,6 @@
 """Home page plus tournament dashboard / create / edit / delete / archive views."""
 
 from datetime import datetime
-from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.db import IntegrityError, transaction
@@ -9,10 +8,10 @@ from django.db.models import Count, Q
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils import timezone, translation
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
-from django.utils.translation import ngettext
+from django.utils.translation import gettext_lazy, ngettext, pgettext_lazy
 from django.views.generic import TemplateView, View
 from django.views.generic.edit import FormView, UpdateView
 
@@ -25,7 +24,6 @@ from core.dashboard.context import timeline_context
 from core.enquiries.retention import enquiries_to_delete
 from core.forms.schedule_template import ScheduleTemplateForm
 from core.forms.tournament import TournamentCreateForm, TournamentUpdateForm
-from core.i18n import choice
 from core.mixins import (
     CapabilityRequiredMixin,
     PublicOrMemberMixin,
@@ -188,8 +186,6 @@ class PublicCalendarDataView(PublicOrMemberMixin, View):
     the same for every caller; ``?league=<abbrev>`` cuts it to that league's items."""
 
     def get(self, request, *args, **kwargs):
-        if request.GET.get("english"):
-            choice.keep_english(request)  # like the page that shows it
         league = None
         if abbrev := request.GET.get("league"):
             league = get_object_or_404(self.tournament.leagues, abbrev=abbrev.upper())
@@ -221,15 +217,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         # league cards); committee and above keep the workspace.
         public_view = not user.is_authenticated or is_below_committee(self.staff)
         ctx["public_view"] = public_view
-        with translation.override("en"):  # as the page will be, if there is any of it to show
-            ctx["todo_panel"], ctx["todo_filter"] = (
-                self._todo_panel() if self.has_staff_role or not public_view else (None, None)
-            )
-            if user.is_authenticated and Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
-                ctx.update(self._to_decide())
-        if not public_view or ctx["todo_panel"] or ctx.get("decides"):
-            # The workspace, the to-dos and the applications to decide are not translated yet.
-            choice.keep_english(self.request)
+        ctx["todo_panel"], ctx["todo_filter"] = (
+            self._todo_panel() if self.has_staff_role or not public_view else (None, None)
+        )
+        if user.is_authenticated and Cap.TOURNAMENT_SETTINGS not in self.staff.caps():
+            ctx.update(self._to_decide())
         # Committee and hosts reach a team's schedule from the Teams lists and the team page
         # (#384). ``?team=`` still redirects for everyone.
         ctx["schedule_teams"] = (
@@ -246,9 +238,9 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         if public_view:
             ctx.update(self._public_context())
             # The tournament calendar card replaces the "Other calendar items" list (#178).
-            query = urlencode(choice.same_language(self.request))
-            url = self.url("tournament:public_calendar")
-            ctx["public_calendar"] = page_context(self.tournament, f"{url}?{query}".rstrip("?"))
+            ctx["public_calendar"] = page_context(
+                self.tournament, self.url("tournament:public_calendar")
+            )
             if user.is_authenticated:
                 ctx["my_tasks"] = self._my_tasks()
         # A past event (a rerun, or a copy with last year's dates): every dated task is overdue.
@@ -303,8 +295,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
 
     def _to_decide(self) -> dict:
         """Committees and other volunteers who may decide requests see them here, with the steps
-        open to them and the comments: an approval group member has no other page. ``decides``:
-        there is anything of it to show."""
+        open to them and the comments: an approval group member has no other page."""
         user, tournament = self.request.user, self.tournament
         requests = decidable_requests(user, tournament, self.staff)
         mark_rows(self, requests, "waiting")
@@ -315,7 +306,7 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         if may_manage_peers(user, tournament, self.staff):
             found["peer_rows"] = peer_rows(user, tournament)
             found["peer_columns"] = viewer_columns(user, tournament)
-        return {**found, "decides": any(found.values())}
+        return found
 
     def _public_context(self):
         """The hero's status and sport chips, and the league cards with their public page."""
@@ -439,11 +430,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         todo_filter = {
             "value": only,
             "label": labels.get(only, ""),
-            "choices": [("", "All to-dos"), *volunteer_todo.CATEGORIES],
+            "choices": [("", _("All to-dos")), *volunteer_todo.CATEGORIES],
             # The Show control, while the viewer has a volunteer to-do or it is on.
             "categories": bool(only)
             or any(volunteer_todo.is_volunteer_item(item) for item in visible),
-            "league_choices": [(NO_LEAGUE, "No league"), *league_filter_groups(offered)],
+            "league_choices": [(NO_LEAGUE, _("No league")), *league_filter_groups(offered)],
             "league_selected": state.values.get("league", []),
             "wide_on": wide_on,
             # "All volunteer to-dos" passes over the League filter and the switch: say so.
@@ -459,14 +450,14 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
             choices=(
                 (
                     "league",
-                    "League",
+                    _("League"),
                     {
-                        NO_LEAGUE: "No league",
+                        NO_LEAGUE: _("No league"),
                         **{str(league.pk): league_label(league) for league in offered},
                     },
                 ),
-                ("wide", "Whole tournament", {"off": "hidden"}),
-                ("todo", "Show", labels),
+                ("wide", _("Whole tournament"), {"off": _("hidden")}),
+                ("todo", _("Show"), labels),
             ),
         )
         if (panel.empty or panel.all_done) and not state.values:
@@ -505,13 +496,27 @@ def catigoal_refresh_note_for(tournament, slug) -> str:
     overwritable = imported.filter(status=Match.Status.SCHEDULED).count()
     played = imported.exclude(status=Match.Status.SCHEDULED).count()
     own = matches.exclude(external_ref__has_key="catigoal").count()
-    return (
-        f"Refresh from CatiGoal ({slug})? Times, fields and teams of {overwritable} "
-        f"imported match{'es' if overwritable != 1 else ''} that are still scheduled are replaced "
-        f"with the current CatiGoal values. {played} played or closed imported "
-        f"match{'es' if played != 1 else ''} and {own} match{'es' if own != 1 else ''} added here "
-        "are not touched. New CatiGoal matches are added. You see the counts of what changed afterwards."
-    )
+    replaced = ngettext(
+        "Refresh from CatiGoal (%(slug)s)? Times, fields and teams of %(count)s imported match "
+        "that are still scheduled are replaced with the current CatiGoal values.",
+        "Refresh from CatiGoal (%(slug)s)? Times, fields and teams of %(count)s imported matches "
+        "that are still scheduled are replaced with the current CatiGoal values.",
+        overwritable,
+    ) % {"slug": slug, "count": overwritable}
+    kept = _(
+        "%(imported)s and %(own)s are not touched. New CatiGoal matches are added. You see the "
+        "counts of what changed afterwards."
+    ) % {
+        "imported": ngettext(
+            "%(count)s played or closed imported match",
+            "%(count)s played or closed imported matches",
+            played,
+        )
+        % {"count": played},
+        "own": ngettext("%(count)s match added here", "%(count)s matches added here", own)
+        % {"count": own},
+    }
+    return f"{replaced} {kept}"
 
 
 class TournamentVisibilityView(CapabilityRequiredMixin, View):
@@ -529,15 +534,19 @@ class TournamentVisibilityView(CapabilityRequiredMixin, View):
                 tournament.save(update_fields=["is_public", "updated_at"])
         messages.success(
             request,
-            "The tournament is now public: anyone with the link can see it."
+            _("The tournament is now public: anyone with the link can see it.")
             if make_public
-            else "The tournament is now private: only people with a role, team or request at it, "
-            "and admins, can see it.",
+            else _(
+                "The tournament is now private: only people with a role, team or request at it, "
+                "and admins, can see it."
+            ),
         )
         return redirect("tournament:dashboard", slug=self.tournament.slug)
 
 
-SLUG_RACE_MESSAGE = "A tournament with this slug was just created. Try a different slug."
+SLUG_RACE_MESSAGE = gettext_lazy(
+    "A tournament with this slug was just created. Try a different slug."
+)
 
 
 def create_tournament(form: TournamentCreateForm, host) -> Tournament:
@@ -621,15 +630,17 @@ class TournamentUpdateView(
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = TournamentUpdateForm
     template_name = "tournament/edit.html"
-    submit_label = "Save"
+    submit_label = pgettext_lazy("button", "Save")
     integrity_error_field = "slug"
-    integrity_error_message = "A tournament with this slug already exists. Try a different slug."
+    integrity_error_message = gettext_lazy(
+        "A tournament with this slug already exists. Try a different slug."
+    )
 
     def get_object(self, queryset=None):
         return self.tournament
 
     def get_form_title(self):
-        return "Settings"
+        return _("Settings")
 
     def get_success_url(self):
         if wizard.on_step(self.request, self.tournament, "basics"):
@@ -649,7 +660,7 @@ class ScheduleSettingsView(
     required_caps = Cap.TOURNAMENT_SETTINGS
     form_class = ScheduleTemplateForm
     template_name = "tournament/schedule_settings.html"
-    submit_label = "Save"
+    submit_label = pgettext_lazy("button", "Save")
 
     def get_object(self, queryset=None):
         return self.tournament.schedule_template
@@ -664,7 +675,7 @@ class ScheduleSettingsView(
         return response
 
     def get_form_title(self):
-        return "Schedule settings"
+        return _("Schedule settings")
 
     def get_success_url(self):
         return self.get_next_url() or self.url("tournament:dashboard")
@@ -674,9 +685,9 @@ class ScheduleSettingsView(
 class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, ConfirmDeleteView):
     required_caps = Cap.TOURNAMENT_SETTINGS
     confirm_field = "confirm_slug"
-    submit_label = "Confirm delete"
+    submit_label = gettext_lazy("Confirm delete")
     success_url = "/"
-    protected_message = (
+    protected_message = gettext_lazy(
         "This tournament cannot be deleted because it contains teams in stages that "
         "reference teams with protected relationships. Withdraw or remove stage "
         "entries first, or archive the tournament instead."
@@ -689,10 +700,10 @@ class TournamentDeleteView(TournamentLockedPostMixin, CapabilityRequiredMixin, C
         return self.object.slug
 
     def get_confirm_heading(self):
-        return f"Delete {self.object.name}?"
+        return _("Delete %(name)s?") % {"name": self.object.name}
 
     def get_confirm_warning(self):
-        return (
+        return _(
             "Deleting this tournament will also delete all attached leagues, stages, teams, "
             "matches, and memberships. Make sure you have any needed backup before proceeding."
         )
@@ -737,17 +748,18 @@ class TournamentArchiveView(CapabilityRequiredMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         target = {"1": True, "0": False}.get(request.POST.get("archive"))
         if target is None:
-            return HttpResponseBadRequest("Missing archive direction.")
+            return HttpResponseBadRequest(_("Missing archive direction."))
         with transaction.atomic():
             _tournament, purged = archive_tournament(
                 self.tournament.pk, actor=request.user, archived=target
             )
         if not target:
-            message = "Tournament unarchived; editing is enabled again."
-        elif purged is None:
-            message = f"Tournament archived; it is now read-only. {NOTHING_DELETED}"
+            message = _("Tournament unarchived; editing is enabled again.")
         else:
-            message = f"Tournament archived; it is now read-only. {purged.summary()}".rstrip()
+            archived = _("Tournament archived; it is now read-only.")
+            message = (
+                f"{archived} {NOTHING_DELETED if purged is None else purged.summary()}".rstrip()
+            )
         messages.success(request, message)
         return redirect(self.url("tournament:dashboard"))
 
@@ -766,11 +778,13 @@ class TournamentArchiveDeleteKeptView(CapabilityRequiredMixin, View):
             if not tournament.is_archived:
                 messages.error(
                     request,
-                    "Only an archived tournament has kept data to delete; archiving this one "
-                    "deletes it.",
+                    _(
+                        "Only an archived tournament has kept data to delete; archiving this one "
+                        "deletes it."
+                    ),
                 )
             elif (purged := purge_kept_data(tournament, request.user)) is None:
                 messages.error(request, NOTHING_DELETED)
             else:
-                messages.success(request, purged.summary() or "Nothing was left to delete.")
+                messages.success(request, purged.summary() or _("Nothing was left to delete."))
         return redirect(self.url("tournament:archive"))

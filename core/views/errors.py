@@ -48,8 +48,8 @@ def permission_denied(request, exception):
 
 
 def _choose_language(request):
-    """For a page outside ``pages.VIEWS``, or an address that leads nowhere: the middleware chose
-    no language there, but these pages are translated."""
+    """For an address that leads nowhere, or to a file or feed: the middleware chose no language
+    there, but these pages are translated."""
     if not hasattr(request, "translated_page"):
         choice.activate(request)
 

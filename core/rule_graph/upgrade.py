@@ -8,6 +8,8 @@ refused on Save, ``check`` code ``typed-in-input``).
 
 import copy
 
+from django.utils.translation import gettext as _
+
 from core.rule_graph import model
 
 COLUMN = 230
@@ -53,7 +55,7 @@ def typed_in_links(graph: dict) -> tuple[dict, list[str]]:
         pick = {
             "id": pick_id,
             "type": "if",
-            "label": "Typed-in score, else computed",
+            "label": "Typed-in score, else computed",  # not translated: stored
             "settings": {},
             "pos": {"x": pos.get("x", 40) + COLUMN, "y": pos.get("y", 40)},
         }
@@ -78,7 +80,10 @@ def typed_in_links(graph: dict) -> tuple[dict, list[str]]:
             )
         graph["nodes"].append(pick)
         notes.append(
-            f"“{hand.get('label') or hand_id}” no longer takes a link: an If node now picks its "
-            "typed-in score when one was typed, else the number that was wired in."
+            _(
+                "“%(name)s” no longer takes a link: an If node now picks its typed-in score when one "
+                "was typed, else the number that was wired in."
+            )
+            % {"name": hand.get("label") or hand_id}
         )
     return model.read(graph), notes

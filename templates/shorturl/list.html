@@ -1,42 +1,42 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Short Links · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Short Links" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="{% url 'core:home' %}">Home</a>
+  <a href="{% url 'core:home' %}">{% translate "Home" %}</a>
   <span class="sep">/</span>
-  <span class="cur">Short links</span>
+  <span class="cur">{% translate "Short links" %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="page">
   <div class="main-head">
     <div>
-      <h1>Short links</h1>
+      <h1>{% translate "Short links" %}</h1>
       <p class="text-muted">
-        Site-wide URL shortener (superuser-only). Visiting <code>/s/&lt;code&gt;/</code>
-        redirects to the configured target URL.
+        {% blocktranslate trimmed %}Site-wide URL shortener (superuser-only). Visiting <code>/s/&lt;code&gt;/</code> redirects to the configured target URL.{% endblocktranslate %}
       </p>
     </div>
     <div class="main-head-actions">
-      <a class="btn btn-primary" href="{% url 'core:shortlink_create' %}">New short link</a>
+      <a class="btn btn-primary" href="{% url 'core:shortlink_create' %}">{% translate "New short link" %}</a>
     </div>
   </div>
 
   <div class="panel">
     <div class="panel-head">
-      <div class="panel-title">Links <span class="muted">&middot; {{ links|length }}</span></div>
+      <div class="panel-title">{% translate "Links" %} <span class="muted">&middot; {{ links|length }}</span></div>
     </div>
     {% if links %}
       <div class="table-wrap">
-        <table class="table table-sm table-borderless stack" aria-label="Short links">
+        <table class="table table-sm table-borderless stack" aria-label="{% translate "Short links" %}">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Code</th>
-              <th>Target</th>
-              <th class="text-end">Clicks</th>
-              <th style="text-align:right">Actions</th>
+              <th>{% translate "Name" %}</th>
+              <th>{% translate "Code" %}</th>
+              <th>{% translate "Target" %}</th>
+              <th class="text-end">{% translate "Clicks" %}</th>
+              <th style="text-align:right">{% translate "Actions" %}</th>
             </tr>
           </thead>
           <tbody>
@@ -48,21 +48,21 @@
                 <td class="text-end">{{ link.click_count }}</td>
                 <td class="stack-actions shortlink-actions" style="text-align:right">
                   <button type="button" class="btn btn-sm btn-outline-secondary"
-                          data-copy-text="{{ link.short_url }}">Copy</button>
+                          data-copy-text="{{ link.short_url }}">{% translate "Copy" %}</button>
                   <a class="btn btn-sm btn-outline-secondary"
                      href="{% url 'core:shortlink_qr' pk=link.pk fmt='png' %}"
-                     aria-label="Download QR code of {{ link.name }} as PNG">QR PNG</a>
+                     aria-label="{% blocktranslate trimmed with name=link.name %}Download QR code of {{ name }} as PNG{% endblocktranslate %}">{% translate "QR PNG" %}</a>
                   <a class="btn btn-sm btn-outline-secondary"
                      href="{% url 'core:shortlink_qr' pk=link.pk fmt='svg' %}"
-                     aria-label="Download QR code of {{ link.name }} as SVG">QR SVG</a>
+                     aria-label="{% blocktranslate trimmed with name=link.name %}Download QR code of {{ name }} as SVG{% endblocktranslate %}">{% translate "QR SVG" %}</a>
                   <a class="btn btn-sm btn-outline-secondary"
-                     href="{% url 'core:shortlink_edit' pk=link.pk %}">Edit</a>
+                     href="{% url 'core:shortlink_edit' pk=link.pk %}">{% translate "Edit" context "button" %}</a>
                   <form method="post"
                         action="{% url 'core:shortlink_delete' pk=link.pk %}"
                         class="d-inline"
-                        data-confirm="Delete this short link? Anything printed with it stops working." data-confirm-label="Delete the short link" data-confirm-danger>
+                        data-confirm="{% translate "Delete this short link? Anything printed with it stops working." %}" data-confirm-label="{% translate "Delete the short link" %}" data-confirm-danger>
                     {% csrf_token %}
-                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                    <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Delete" context "button" %}</button>
                   </form>
                 </td>
               </tr>
@@ -71,7 +71,7 @@
         </table>
       </div>
     {% else %}
-      <div class="panel-empty">No short links yet.</div>
+      <div class="panel-empty">{% translate "No short links yet." %}</div>
     {% endif %}
   </div>
 </div>

@@ -14,14 +14,15 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.shortcuts import redirect
-from django.template.defaultfilters import pluralize
 from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy, ngettext, pgettext
 from django.views.generic import TemplateView
 
 from core.mixins import CapabilityRequiredMixin, SoccerStageMixin, StageScopedMixin
 from core.models import Team
 from core.roles import Cap
-from core.web.actions import SessionReportMixin, StageActionView, StageReportView
+from core.web.actions import SessionReportMixin, StageActionView, StageReportView, match_count
 from soccer.fixtures import GENERATED_MATCH_COUNT_ATTR, FillNeedsConfirmation, generate_fixtures
 from soccer.fixtures.common import FixtureGenerationError
 from soccer.fixtures.proposal import GeneratedBracket
@@ -64,11 +65,11 @@ _REPORT_PREFIX = "advance_report_"
 
 
 STEPS = (
-    ("teams", "Teams", "soccer:advance_preview"),
-    ("seeding", "Seeding", "soccer:advance_seeding"),
-    ("pairings", "Pairings", "soccer:advance_pairings"),
-    ("generate", "Generate", "soccer:advance_generate"),
-    ("placement", "Scheduling", "soccer:advance_placement"),
+    ("teams", gettext_lazy("Teams"), "soccer:advance_preview"),
+    ("seeding", gettext_lazy("Seeding"), "soccer:advance_seeding"),
+    ("pairings", gettext_lazy("Pairings"), "soccer:advance_pairings"),
+    ("generate", gettext_lazy("Generate"), "soccer:advance_generate"),
+    ("placement", gettext_lazy("Scheduling"), "soccer:advance_placement"),
 )
 
 
@@ -164,7 +165,10 @@ class _SelectionPostMixin:
     confirm_url_name = ""
     confirm_label = ""
     use_cut_token_without_selection = False
-    tie_button_phrase = "Next"
+    tie_text = gettext_lazy(
+        "Some teams are level at the cut line. Start number put the ticked ones ahead. "
+        "Tick the teams you want, or choose to keep this order, then press Next."
+    )
 
     def _carry_context(self, ids: list[int], **extra) -> dict:
         ctx = {
@@ -189,15 +193,17 @@ class _SelectionPostMixin:
             try:
                 selected = [int(v) for v in request.POST.getlist("advance")]
             except ValueError:
-                return None, on_invalid("A ticked team is not a valid team id.")
+                return None, on_invalid(_("A ticked team is not a valid team id."))
         else:
             if self.use_cut_token_without_selection:
                 confirm_cut = _deserialize_cut_snapshot(request.POST.get("confirmed_cut_token"))
                 if plan.snapshot is not None and confirm_cut != plan.snapshot:
                     messages.warning(
                         request,
-                        "Qualification at the cut line was decided by start number. Review the "
-                        "tied teams and click Advance again to confirm.",
+                        _(
+                            "Qualification at the cut line was decided by start number. Review the "
+                            "tied teams and click Advance again to confirm."
+                        ),
                     )
                     return None, redirect(self.url("soccer:advance_preview"))
             selected = plan.suggested_ids
@@ -214,8 +220,7 @@ class _SelectionPostMixin:
         ):
             messages.warning(
                 request,
-                "Some teams are level at the cut line. Start number put the ticked ones ahead. "
-                f"Tick the teams you want, or choose to keep this order, then press {self.tie_button_phrase}.",
+                self.tie_text,
             )
             return None, redirect(self.url("soccer:advance_preview"))
 
@@ -260,10 +265,14 @@ class AdvanceTeamsView(_SelectionPostMixin, _WizardView, TemplateView):
         if saved.changed:
             messages.success(
                 request,
-                f"{saved.count} team{pluralize(saved.count)} selected, seeded by the "
-                f"ranking in {state.source.name}."
+                ngettext(
+                    "%(count)s team selected, seeded by the ranking in %(stage)s.",
+                    "%(count)s teams selected, seeded by the ranking in %(stage)s.",
+                    saved.count,
+                )
+                % {"count": saved.count, "stage": state.source.name}
                 + (
-                    " The seeds you set by hand for the teams that stay are kept."
+                    " " + _("The seeds you set by hand for the teams that stay are kept.")
                     if saved.kept_manual_seeds
                     else ""
                 ),
@@ -274,7 +283,9 @@ class AdvanceTeamsView(_SelectionPostMixin, _WizardView, TemplateView):
 def _seed_list(pairs) -> str:
     shown = ", ".join(f"{name} {seed}" for name, seed in pairs[:10])
     more = len(pairs) - 10
-    return shown + (f", and {more} more" if more > 0 else "")
+    if more <= 0:
+        return shown
+    return _("%(list)s, and %(count)s more") % {"list": shown, "count": more}
 
 
 def _reset_seeds_text(entries, by_rank) -> dict:
@@ -283,11 +294,18 @@ def _reset_seeds_text(entries, by_rank) -> dict:
     changed = [e for e in entries if e.seed != new_seed[e.team_id]]
     return {
         "replaces": (
-            f"the seed numbers of {len(changed)} team{pluralize(len(changed))}, "
-            "including any you set by hand: " + _seed_list([(e.team.name, e.seed) for e in changed])
+            ngettext(
+                "the seed numbers of %(count)s team, including any you set by hand: %(seeds)s",
+                "the seed numbers of %(count)s teams, including any you set by hand: %(seeds)s",
+                len(changed),
+            )
+            % {
+                "count": len(changed),
+                "seeds": _seed_list([(e.team.name, e.seed) for e in changed]),
+            }
         ),
-        "by": "the order of the ranking: "
-        + _seed_list([(e.team.name, new_seed[e.team_id]) for e in changed]),
+        "by": _("the order of the ranking: %(seeds)s")
+        % {"seeds": _seed_list([(e.team.name, new_seed[e.team_id]) for e in changed])},
     }
 
 
@@ -295,27 +313,43 @@ def _teams_change_text(source, current, chosen, names, hand_set) -> dict:
     """What saving the ticked teams does to the stage's current entries."""
     removed = [e for e in current if e.team_id not in chosen]
     added = [names[i] for i in chosen if i not in {e.team_id for e in current}]
-    parts = []
-    if removed:
-        parts.append(
-            f"removes {len(removed)} team{pluralize(len(removed))} "
-            f"({', '.join(e.team.name for e in removed)})"
+    if not removed:
+        change = _("this adds %(added)s (%(new_teams)s)")
+    elif not added:
+        change = ngettext(
+            "this removes %(count)s team (%(teams)s)",
+            "this removes %(count)s teams (%(teams)s)",
+            len(removed),
         )
-    if added:
-        parts.append(f"adds {len(added)} ({', '.join(added)})")
-    seeds = (
-        "The seeds you set by hand for the teams that stay are kept; the others follow "
-        f"the ranking in {source.name}."
-        if hand_set
-        else f"Seeds follow the ranking in {source.name}, so some teams may change seed."
-    )
-    return {
-        "replaces": (
-            f"the {len(current)} team{pluralize(len(current))} now entered "
-            f"({', '.join(e.team.name for e in current)}); this {' and '.join(parts)}"
-        ),
-        "by": f"the {len(chosen)} ticked team{pluralize(len(chosen))}. {seeds}",
+    else:
+        change = ngettext(
+            "this removes %(count)s team (%(teams)s) and adds %(added)s (%(new_teams)s)",
+            "this removes %(count)s teams (%(teams)s) and adds %(added)s (%(new_teams)s)",
+            len(removed),
+        )
+    change %= {
+        "count": len(removed),
+        "teams": ", ".join(e.team.name for e in removed),
+        "added": len(added),
+        "new_teams": ", ".join(added),
     }
+    now = ngettext(
+        "the %(count)s team now entered (%(teams)s)",
+        "the %(count)s teams now entered (%(teams)s)",
+        len(current),
+    ) % {"count": len(current), "teams": ", ".join(e.team.name for e in current)}
+    ticked = ngettext("the %(count)s ticked team.", "the %(count)s ticked teams.", len(chosen)) % {
+        "count": len(chosen)
+    }
+    seeds = (
+        _(
+            "The seeds you set by hand for the teams that stay are kept; the others follow "
+            "the ranking in %(stage)s."
+        )
+        if hand_set
+        else _("Seeds follow the ranking in %(stage)s, so some teams may change seed.")
+    ) % {"stage": source.name}
+    return {"replaces": f"{now}; {change}", "by": f"{ticked} {seeds}"}
 
 
 def _entries_token(entries) -> str:
@@ -335,7 +369,7 @@ class AdvanceSeedingView(_WizardView, TemplateView):
         if redirected:
             return redirected
         if not active_entries(self.stage):
-            messages.info(request, "Choose the teams first.")
+            messages.info(request, _("Choose the teams first."))
             return redirect(self.url("soccer:advance_preview"))
         return super().get(request, *args, **kwargs)
 
@@ -373,7 +407,8 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             # The form was rendered for other entries (another tab, or a Teams step in
             # between): its numbers would renumber the wrong teams.
             messages.error(
-                request, "The teams or their seeds changed since you opened this page. Check them."
+                request,
+                _("The teams or their seeds changed since you opened this page. Check them."),
             )
             return redirect(here)
         try:
@@ -386,10 +421,18 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             messages.error(request, str(exc))
             return redirect(here)
         if request.POST.get("reset"):
-            messages.success(request, "Seeds are back in the order of the ranking.")
+            messages.success(request, _("Seeds are back in the order of the ranking."))
             return redirect(here)
         if changed:
-            messages.success(request, f"Seed numbers saved for {changed} team{pluralize(changed)}.")
+            messages.success(
+                request,
+                ngettext(
+                    "Seed numbers saved for %(count)s team.",
+                    "Seed numbers saved for %(count)s teams.",
+                    changed,
+                )
+                % {"count": changed},
+            )
         return redirect(self.url("soccer:advance_pairings"))
 
     def order_from_post(self, entries) -> list[int]:
@@ -407,11 +450,13 @@ class AdvanceSeedingView(_WizardView, TemplateView):
             except ValueError:
                 number = 0
             if number < 1:
-                raise ValueError(f"The seed of {e.team.name} must be a whole number from 1.")
+                raise ValueError(
+                    _("The seed of %(team)s must be a whole number from 1.") % {"team": e.team.name}
+                )
             moved_down = e.seed is not None and number > e.seed
             tie = 1 if number == e.seed else 2 if moved_down else 0
             keyed.append((number, tie, e.seed or 0, e.pk, e))
-        return [e.team_id for *_, e in sorted(keyed, key=lambda k: k[:4])]
+        return [e.team_id for *_key, e in sorted(keyed, key=lambda k: k[:4])]
 
 
 class AdvanceConfirmView(
@@ -425,9 +470,12 @@ class AdvanceConfirmView(
     session_key_prefix = _REPORT_PREFIX
     required_caps = Cap.SCHEDULE_EDIT
     confirm_url_name = "soccer:advance_confirm"
-    confirm_label = "Yes, replace the teams, seed and generate"
+    confirm_label = gettext_lazy("Yes, replace the teams, seed and generate")
     use_cut_token_without_selection = True
-    tie_button_phrase = "the button again"
+    tie_text = gettext_lazy(
+        "Some teams are level at the cut line. Start number put the ticked ones ahead. "
+        "Tick the teams you want, or choose to keep this order, then press the button again."
+    )
 
     def post(self, request, *args, **kwargs):
         target = self.stage
@@ -474,7 +522,7 @@ class AdvanceConfirmView(
             report.matches = _match_rows(target)
         except FillNeedsConfirmation as exc:
             confirmation = fill_confirm_context(exc)
-            confirmation["saved_state"] = (
+            confirmation["saved_state"] = _(
                 "The team selection is saved. No matches have been generated."
             )
             return self.render_to_response(
@@ -495,7 +543,7 @@ class AdvanceConfirmView(
 
     def _fail(self, report, step, message):
         report.failed_step = step
-        report.failure_message = message
+        report.failure_message = str(message)
         return self._finish(report)
 
     def _finish(self, report):
@@ -513,7 +561,7 @@ def _match_rows(stage) -> list[dict]:
             "code": m.code,
             "section": m.stage_round.index if m.stage_round_id else m.group,
             "home": m.home_label,
-            "away": "bye" if m.is_bye else m.away_label,
+            "away": pgettext("no opponent", "bye") if m.is_bye else m.away_label,
         }
         for m in matches.order_by("sequence")
     ]
@@ -545,7 +593,7 @@ class AdvancePairingsView(_Wizard, StageActionView):
     "Next" carries the hand edits to the Generate step."""
 
     template_name = "soccer/advance/pairings.html"
-    title = "Advance"
+    title = gettext_lazy("Advance")
     step = "pairings"
     post_url_name = "soccer:advance_generate"
     page_url_name = "soccer:advance_pairings"
@@ -557,7 +605,7 @@ class AdvancePairingsView(_Wizard, StageActionView):
         if redirected:
             return redirected
         if not active_entries(self.stage):
-            messages.info(request, "Choose the teams first.")
+            messages.info(request, _("Choose the teams first."))
             return redirect(self.url("soccer:advance_preview"))
         return super().get(request, *args, **kwargs)
 
@@ -575,7 +623,7 @@ class AdvanceGenerateView(_Wizard, StageGenerateFixturesView):
 
     template_name = "soccer/advance/generate.html"
     step = "generate"
-    title = "Advance"
+    title = gettext_lazy("Advance")
     post_url_name = "soccer:advance_generate"
     page_url_name = "soccer:advance_generate"
     cancel_url_name = "soccer:advance_pairings"
@@ -609,11 +657,11 @@ class AdvanceGenerateView(_Wizard, StageGenerateFixturesView):
         # fixtures are written already: if this fails, the source's planned rows can wait.
         with suppress(AutoSeedError):
             discard_source_planned_rounds(self.stage, actor=self.request.user)
-        count = generated_match_count(result)
+        count = match_count(generated_match_count(result))
         notes = result.notes() if isinstance(result, GeneratedBracket) else ""
         messages.success(
             self.request,
-            f"Generated {count} match{pluralize(count, 'es')}." + (f" {notes}" if notes else ""),
+            _("Generated %(matches)s.") % {"matches": count} + (f" {notes}" if notes else ""),
         )
         return redirect(self.url("soccer:advance_placement"))
 
