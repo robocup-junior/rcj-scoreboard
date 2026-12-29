@@ -14,6 +14,7 @@ import uuid
 import zoneinfo
 from collections import defaultdict
 from collections.abc import Iterable
+from dataclasses import replace
 
 from auditlog.models import LogEntry
 from django.db import transaction
@@ -25,7 +26,8 @@ from core.activity.audit import log_change
 from core.archive import lock_tournament
 from core.calendar.hours import move_text
 from core.models import Field, Team, Tournament
-from core.team_events.models import VENUE_KINDS, TeamEvent
+from core.team_events.categories import default_scheduling
+from core.team_events.models import INFO, VENUE_KINDS, TeamEvent
 from core.team_events.overlaps import _clash, overlap_warnings, summarise
 from core.team_events.service import (
     AVOID_BAND,
@@ -197,7 +199,8 @@ def table_warnings(data) -> list[EventWarning]:
     return []
 
 
-def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
+def _probe(tournament, data, *, key=None, exclude_pk=None, team_rows=None) -> Probe:
+    """``team_rows``: the tournament's ``_team_rows``, when the caller has read them."""
     ids = set()
     referees, users = (), ()
     counts = data.get("kind") not in VENUE_KINDS and data.get("scheduling") != "info"
@@ -205,13 +208,14 @@ def _probe(tournament, data, *, key=None, exclude_pk=None) -> Probe:
     if a is not None:
         if counts:
             d = _directory_of(tournament, data)
-            ids = audience_readers.team_ids_in(a, _team_rows([tournament.pk]), tournament.pk)
+            rows = _team_rows([tournament.pk]) if team_rows is None else team_rows
+            ids = audience_readers.team_ids_in(a, rows, tournament.pk)
             referees = audience_readers.referee_ids(a, d, tournament)
             users = audience_readers.user_ids(a, d, tournament)
     else:
         if counts:
             ids = scope_team_ids(
-                _team_rows([tournament.pk]),
+                _team_rows([tournament.pk]) if team_rows is None else team_rows,
                 disciplines=data.get("disciplines", ()),
                 league_ids=[league.pk for league in data.get("leagues", ())],
                 team_ids=[team.pk for team in data.get("teams", ())],
@@ -324,17 +328,20 @@ def transition_of(tournament) -> datetime.timedelta:
     return datetime.timedelta(minutes=minutes)
 
 
-def band_warnings(tournament, items: list[dict], league_ids_of) -> dict[object, list[EventWarning]]:
+def band_warnings(
+    tournament, items: list[dict], league_ids_of, *, without=frozenset()
+) -> dict[object, list[EventWarning]]:
     """``{key: warnings}``: an item inside an Avoid period (red) or a Try to avoid period (amber)
     that applies to a league of the item. ``items`` carry ``key``, ``starts_at``, ``ends_at``;
-    ``league_ids_of(item)`` the leagues it is for."""
+    ``league_ids_of(item)`` the leagues it is for. ``without``: pks of periods that do not count."""
     from core.team_events.models import AVOID, TRY_TO_AVOID
 
     bands = [
-        (AVOID_BAND, "Avoid period", e, lg) for e, lg in labelled_events(tournament, AVOID)
+        (AVOID_BAND, "Avoid period", e, lg)
+        for e, lg in labelled_events(tournament, AVOID, without=without)
     ] + [
         (TRY_BAND, "Try to avoid period", e, lg)
-        for e, lg in labelled_events(tournament, TRY_TO_AVOID)
+        for e, lg in labelled_events(tournament, TRY_TO_AVOID, without=without)
     ]
     found: dict[object, list[EventWarning]] = {item["key"]: [] for item in items}
     for item in items:
@@ -355,10 +362,34 @@ def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None)
 
     ``form_data`` is the shared form (name, kind, scope lists ...); an item is
     ``{"start", "end", "tables": [Field], "team": Team | None}``."""
-    transition = transition_of(tournament)
     form_data = with_audience(tournament, form_data)
+    return _probe_batch(tournament, [(form_data, item) for item in items], exclude_pk=exclude_pk)
+
+
+def probe_events(tournament, planned: list[tuple[dict, dict]], *, without=frozenset()):
+    """``probe_items`` for calendar items that each have a form of their own (``(form_data, item)``
+    pairs), as if all of them were on the calendar and the events in ``without`` were not: each
+    index gets the warnings that its item has once the batch is saved, and nothing is written."""
+    keys = [data.get("categories", [data["kind"]])[0] for data, _ in planned]
+    info = {key for key in set(keys) if default_scheduling(tournament, key) == INFO}
+    return _probe_batch(
+        tournament,
+        planned,
+        without=without,
+        own=[
+            {"name": data["name"], "blocks": key not in info}
+            for (data, _), key in zip(planned, keys, strict=True)
+        ],
+    )
+
+
+def _probe_batch(tournament, planned, *, exclude_pk=None, without=frozenset(), own=None):
+    """The one check of ``probe_items`` and ``probe_events``. ``own``: per item, what its
+    ``Probe`` tells the others of the batch."""
+    transition = transition_of(tournament)
+    team_rows, leagues = _team_rows([tournament.pk]), list(tournament.leagues.all())
     probes, band_items, scopes = [], [], {}
-    for i, item in enumerate(items):
+    for i, (form_data, item) in enumerate(planned):
         data = {
             **form_data,
             "starts_at": item["start"],
@@ -372,24 +403,12 @@ def probe_items(tournament, form_data: dict, items: list[dict], exclude_pk=None)
                 data["audience"] = audience_readers.for_team(
                     data["audience"], item["team"].pk, item["team"].league.league_type
                 )
-        probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk)
-        probes.append(
-            Probe(
-                key=i,
-                starts_at=probe.starts_at,
-                ends_at=probe.ends_at,
-                team_ids=probe.team_ids,
-                field_ids=probe.field_ids,
-                staff_referee_ids=probe.staff_referee_ids,
-                staff_user_ids=probe.staff_user_ids,
-                transition=transition,
-                exclude_pk=exclude_pk,
-            )
-        )
+        probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk, team_rows=team_rows)
+        probes.append(replace(probe, transition=transition, **(own[i] if own else {})))
         band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
-        scopes[i] = scope_league_ids_of_data(tournament, data)
-    found = overlap_warnings(tournament, probes, compare_probes=True)
-    bands = band_warnings(tournament, band_items, lambda it: scopes[it["key"]])
+        scopes[i] = scope_league_ids_of_data(tournament, data, leagues)
+    found = overlap_warnings(tournament, probes, compare_probes=True, without=without)
+    bands = band_warnings(tournament, band_items, lambda it: scopes[it["key"]], without=without)
     return {i: found[i] + bands[i] for i in found}
 
 

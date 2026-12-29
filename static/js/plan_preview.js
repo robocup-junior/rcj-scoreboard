@@ -65,13 +65,9 @@
     });
   }
 
-  let seq = 0;
   const unchecked = new Set(); // slots changed since the last check that came back
-  async function check() {
-    if (input) input.value = JSON.stringify(slots);
-    if (!form) return;
-    const mine = ++seq;
-    say('Checking…');
+  let checking = false, changed = false;
+  async function ask() {
     const body = new FormData(form);
     body.set('probe', '1');
     let r = null, j = {};
@@ -79,8 +75,25 @@
       // getAttribute: an <input name="action"> in the form shadows form.action.
       r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' } });
       j = await r.json();
-    } catch (e) { /* offline, or an answer that is not JSON: said below */ }
-    if (mine !== seq) return; // a newer change is being checked
+    } catch (e) { /* offline, or an answer that is not JSON: said by check */ }
+    return [r, j];
+  }
+
+  // One check runs at a time. Changes made meanwhile are checked together once it has answered,
+  // and that answer, about slots that have moved since, is dropped.
+  async function check() {
+    if (input) input.value = JSON.stringify(slots);
+    if (!form) return;
+    say('Checking…');
+    changed = true;
+    if (checking) return;
+    checking = true;
+    let r, j;
+    while (changed) {
+      changed = false;
+      [r, j] = await ask();
+    }
+    checking = false;
     if (!r || !r.ok || !Array.isArray(j.items)) {
       // Saving goes past warnings, so a changed slot must not keep its old "no warnings".
       const reason = 'Not checked after the change. Change it again or preview again.';
