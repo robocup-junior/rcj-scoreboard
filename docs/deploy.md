@@ -1035,7 +1035,7 @@ In addition to Django request counts and latencies, use these PromQL queries.
   every other request, and each message from a phone, runs the same Django as
   `rcj_scoreboard.wsgi`, in a thread. gunicorn's `timeout` therefore
   does not end a request that takes too long. A request whose body stops
-  arriving for 60 seconds is given up.
+  arriving for 60 seconds, or arrives slower than 10 kB a second, is given up.
   Live scores reach the open pages through PostgreSQL's `LISTEN`/`NOTIFY`, so
   `DATABASE_URL` must be a direct connection, not PgBouncer in transaction mode.
 - **Sentry** remains an opt-in item for Phase 2.

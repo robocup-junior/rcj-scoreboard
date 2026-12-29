@@ -164,9 +164,13 @@ class TestInDjango:
 
         asyncio.run(scenario())
 
-    def test_a_request_that_stalls_gives_its_thread_back(self, application, raw, monkeypatch):
+    @pytest.mark.parametrize("trickles", [False, True])
+    def test_a_request_that_stalls_gives_its_thread_back(
+        self, application, raw, monkeypatch, trickles
+    ):
         monkeypatch.setattr("rcj_scoreboard.asgi.BODY_SILENCE", 0.2)
-        parts = [{"type": "http.request", "body": b'{"type": ', "more_body": True}]
+        part = {"type": "http.request", "body": b" ", "more_body": True}
+        parts = [part]
         scope = {
             "type": "http",
             "http_version": "1.1",
@@ -186,6 +190,9 @@ class TestInDjango:
         sent = []
 
         async def receive():
+            if trickles:
+                await asyncio.sleep(0.05)
+                return part
             return parts.pop() if parts else await asyncio.Event().wait()
 
         async def send(message):
@@ -196,7 +203,7 @@ class TestInDjango:
                 await application(scope, receive, send)
 
         asyncio.run(scenario())
-        assert (parts, sent[0]["status"]) == ([], 500)
+        assert sent[0]["status"] == 500
 
 
 def answers(status, body, seen=None, headers=()):
@@ -264,6 +271,22 @@ def test_silence_closes_and_frees_the_place(monkeypatch):
         await third.leave()
 
     asyncio.run(scenario())
+
+
+def test_django_sees_no_header_that_looks_like_one_of_the_proxys(monkeypatch):
+    from rcj_scoreboard import asgi
+
+    seen = []
+
+    async def django(scope, receive, send):
+        seen.append(scope)
+
+    monkeypatch.setattr(asgi, "pages", django)
+    real = (b"x-forwarded-for", b"198.51.100.4")
+    scope = {"type": "http", "path": "/", "headers": [real, (b"x_forwarded_for", b"192.0.2.1")]}
+
+    asyncio.run(asgi.application(scope, None, None))
+    assert seen[0]["headers"] == [real]
 
 
 def test_django_sees_the_client_and_the_scheme_the_proxy_names():

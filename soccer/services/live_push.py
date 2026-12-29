@@ -24,7 +24,8 @@ FOLLOWED_FOR = datetime.timedelta(hours=12)
 #: A match heard from this recently is still being played, whatever the schedule says.
 PLAYING_FOR = datetime.timedelta(minutes=10)
 #: How long a page follows the scores before the server checks again that it may see them.
-PASS_MAX_AGE = datetime.timedelta(hours=1)
+#: Its connection may last as long again, so losing access counts within the hour.
+PASS_MAX_AGE = datetime.timedelta(minutes=30)
 _PASS_SALT = "soccer.live"
 
 
