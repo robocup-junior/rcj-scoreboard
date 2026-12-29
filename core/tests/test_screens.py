@@ -6,6 +6,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
+from core.calendar.ready_displays import display_path
 from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
 from core.tests.factories import FieldFactory, LeagueFactory
 
@@ -276,3 +277,44 @@ def test_ready_made_displays_save_only_the_rows_shown_and_visitors_see_public_on
         "tournament:dashboard", args=[t.slug]
     )
     assert _show(client, tv).status_code == 200
+
+
+def _language(response):
+    return re.search(r'<html lang="([^"]+)"', response.content.decode()).group(1)
+
+
+def test_a_display_opens_in_its_own_language_else_in_the_browsers(
+    host_client, public_tournament, league
+):
+    t = public_tournament
+    FieldFactory(tournament=t, group="room", name="Room 1")
+    fixed, free = _config(t, "Fixed", league), _config(t, "Free", league)
+    edit = reverse("tournament:screen_config_edit", args=[t.slug, fixed.pk])
+    form = host_client.get(edit).context["form"]
+    data = {name: form[name].value() for name in form.fields}
+    data["leagues"] = [league.pk]
+    saved = host_client.post(edit, {**data, "language": "de"})
+    assert saved.status_code == 302
+    fixed.refresh_from_db()
+
+    tv = Screen.objects.create(tournament=t, name="Hall TV")
+    for config, english_browser_gets in ((fixed, "de"), (free, "en")):
+        tv.configs.set([config])
+        assert _language(_show(Client(), tv)) == english_browser_gets
+        assert _language(Client().get(display_path(t.slug, config))) == english_browser_gets
+    german_browser = Client(headers={"accept-language": "de"})
+    assert _language(_show(german_browser, tv)) == "de"
+    # The next page of the link keeps the language, and so do its panel links.
+    page = Client().get(display_path(t.slug, fixed)).context
+    assert "lang=de" in page["next_url"]
+    assert all("lang=de" in link["url"] for link in page["panel_links"])
+
+    # The Displays page hands out links of the ready-made displays in one language.
+    screens = reverse("tournament:screens", args=[t.slug])
+    for query, expected in (("?lang=de", "de"), ("", "en"), ("?lang=xx", "en")):
+        rows = host_client.get(screens + query).context["ready"]
+        assert {row.group for row in rows} == {"Next matches", "Room doors"}
+        assert {_language(Client().get(row.link)) for row in rows} == {expected}
+    # English fixed on the TV wins over a German browser.
+    (door,) = [r for r in host_client.get(screens + "?lang=en").context["ready"] if "room" in r.key]
+    assert _language(german_browser.get(door.link)) == "en"
