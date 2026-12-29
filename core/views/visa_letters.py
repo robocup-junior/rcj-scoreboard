@@ -9,10 +9,9 @@ from django.shortcuts import redirect, render
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, Stale, posted_token_matches
 from core.forms.visa_letter import VisaLetterForm
-from core.mixins import OwnRecordVisibleMixin, RoleRequiredMixin
+from core.mixins import OwnRecordVisibleMixin, RoleRequiredMixin, TournamentLockedPostMixin
 from core.people.models import Person
 from core.people.registration import offered
 from core.people.visa_letters import (
