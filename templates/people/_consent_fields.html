@@ -7,11 +7,11 @@
   {% timezone notice_zone %}
   <div class="border rounded p-2 mb-2" data-privacy-notice>{{ form.notice_text|linebreaksbr }}</div>
   {% if form.notice_confirmed_at %}
-    <p class="form-text mt-0" data-notice-confirmed>{% blocktranslate trimmed context "consent" with date=form.notice_confirmed_at|date:"SHORT_DATE_FORMAT" %}
+    <p class="form-text mt-0" data-notice-confirmed>{% blocktranslate trimmed with date=form.notice_confirmed_at|date:"SHORT_DATE_FORMAT" %}
       You confirmed this notice on {{ date }}.
     {% endblocktranslate %}</p>
   {% else %}
-    {% if form.notice_earlier_at %}<p class="form-text mt-0" data-notice-changed>{% blocktranslate trimmed context "consent" with date=form.notice_earlier_at|date:"SHORT_DATE_FORMAT" %}
+    {% if form.notice_earlier_at %}<p class="form-text mt-0" data-notice-changed>{% blocktranslate trimmed with date=form.notice_earlier_at|date:"SHORT_DATE_FORMAT" %}
       This notice changed since you confirmed it on {{ date }}.
     {% endblocktranslate %}</p>{% endif %}
     {% if "privacy_notice" in form.fields %}<input type="hidden" name="shown_notice" value="{{ form.notice_token }}">{% include "people/_check.html" with field=form.privacy_notice %}{% endif %}
@@ -19,7 +19,7 @@
   {% endtimezone %}
 {% endif %}
 <fieldset class="mt-3">
-  <legend class="form-label">{% translate "Your choice" context "consent" %}</legend>
+  <legend class="form-label">{% translate "Your choice" %}</legend>
   {% include "people/_check.html" with field=form.retain_data %}
   {% include "people/_check.html" with field=form.other_events %}
   <p class="form-text mb-0" data-boxes-help>{{ form.boxes_help }}</p>
