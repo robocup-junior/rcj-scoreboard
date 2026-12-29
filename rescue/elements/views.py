@@ -10,17 +10,21 @@ import json
 from collections import Counter
 
 from django.contrib import messages
+from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    SiteAdminRequiredMixin,
+    StageScopedMixin,
+    TournamentLockedPostMixin,
+)
 from core.roles import Cap
-from core.shorturl import SiteAdminRequiredMixin
-from core.web.library_copy import LibraryCopyView, update_plan_text
+from core.web.library_copy import update_plan_text
 from core.web.saved_filters import (
     FilterSpec,
     filter_bar_context,
@@ -163,6 +167,7 @@ class TypeEditMixin:
             icon = {"kind": "svg", "value": icons.ICONS[value]}
         return json.dumps(icon) if icon else ""
 
+    @transaction.atomic  # the stale check locks the row until the save
     def type_post(self, request):
         row = self.type_row()
         if request.POST.get("action") == "delete":
@@ -174,10 +179,14 @@ class TypeEditMixin:
             return redirect(self.back_url())
         form = ElementTypeForm(row, request.POST, request.FILES)
         if form.is_valid():
-            form.save()
-            messages.success(request, f"Saved {form.row.name}.")
-            return redirect(self.back_url())
-        return self.render_to_response(self.get_context_data(form=form), status=400)
+            try:
+                form.save()
+            except IntegrityError:
+                pass
+            else:
+                messages.success(request, f"Saved {form.row.name}.")
+                return redirect(self.back_url())
+        return self.render_to_response(self.get_context_data(form=form), status=form.invalid_status)
 
 
 # --- the site library ---------------------------------------------------------------------------
@@ -234,16 +243,6 @@ class LibraryEditView(SiteAdminRequiredMixin, TypeEditMixin, TemplateView):
 
     def post(self, request, *args, **kwargs):
         return self.type_post(request)
-
-
-class LibraryCopyTypeView(LibraryCopyView):
-    edit_route = "rescue_elements:library_edit"
-
-    def rows(self):
-        return library.site_rows()
-
-    def copy(self, row):
-        return library.copy_in_library(row)
 
 
 # --- a stage's types: the Element types tab of its map builder ----------------------------------

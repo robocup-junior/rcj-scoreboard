@@ -26,7 +26,7 @@
 
   function existing(doc, tile) {
     const found = tileAt(doc, D.spotOf(doc, tile));
-    if (!found) throw new PlacementError("Place a tile there first.");
+    if (!found) throw new PlacementError(gettext("Place a tile there first."));
     return found;
   }
 
@@ -68,7 +68,7 @@
   function placeTile(doc, palette, designId, tile) {
     const [x, y, z] = D.spotOf(doc, tile);
     const design = palette[designId];
-    if (!design) throw new PlacementError("That tile is not in the tile set.");
+    if (!design) throw new PlacementError(gettext("That tile is not in the tile set."));
     doc.tile_set.designs[designId] = canonicalDesign(design);
     const old = tileAt(doc, [x, y, z]);
     if (!old) {
@@ -99,7 +99,7 @@
   // Take the tile off the map with what is placed on it.
   function removeTile(doc, tile) {
     const found = tileAt(doc, D.spotOf(doc, tile));
-    if (!found) throw new PlacementError("There is no tile there.");
+    if (!found) throw new PlacementError(gettext("There is no tile there."));
     const spot = [found.x, found.y, found.z];
     doc.tiles.splice(doc.tiles.indexOf(found), 1);
     doc.elements = doc.elements.filter((e) => !(e.tile[0] === spot[0] && e.tile[1] === spot[1] && e.tile[2] === spot[2]));
@@ -142,18 +142,18 @@
   // obstacle, a speed bump); any other type is placed once.
   function placeElement(doc, typeId, tile, where) {
     const type = D.typesOf(doc)[typeId];
-    if (!type) throw new PlacementError("That element type is not known here.");
+    if (!type) throw new PlacementError(gettext("That element type is not known here."));
     const name = type.name;
     const spot = D.spotOf(doc, tile);
     if (!(D.effect(type, "zone_entrance") || D.effect(type, "zone_exit"))) existing(doc, spot);
     const found = doc.elements.filter((e) => e.type === typeId && e.tile.join() === spot.join());
     const counted = countField(type);
-    if (found.length && !counted) throw new PlacementError(name + " is already placed there.");
+    if (found.length && !counted) throw P.refusal(gettext("%(type)s is already placed there."), { type: name });
     if (found.length) {
       const element = found[0];
       const n = element.attrs.count === undefined ? 1 : element.attrs.count;
       const top = Math.min(counted.max === undefined ? MAX_COUNT : counted.max, MAX_COUNT);
-      if (n >= top) throw new PlacementError(name + " can't be placed more often on one tile.");
+      if (n >= top) throw P.refusal(gettext("%(type)s can't be placed more often on one tile."), { type: name });
       element.attrs.count = n + 1;
       return element;
     }
@@ -167,7 +167,7 @@
   function removeElement(doc, typeId, tile) {
     const type = D.typesOf(doc)[typeId] || { name: typeId, fields: [] };
     const found = doc.elements.filter((e) => e.type === typeId && e.tile.join() === tile.join());
-    if (!found.length) throw new PlacementError("There is no " + type.name + " there.");
+    if (!found.length) throw P.refusal(gettext("There is no %(type)s there."), { type: type.name });
     const element = found[found.length - 1];
     const n = element.attrs.count === undefined ? 1 : element.attrs.count;
     if (countField(type) && Number.isInteger(n) && n > 1) element.attrs.count = n - 1;
@@ -177,28 +177,9 @@
   // --- walls ----------------------------------------------------------------------------------
 
   // Whether a wall is drawn on the edge (the field's border is no wall of a Line map).
-  function hasWall(doc, x, y, z, side) {
-    if (D.isBorder(doc, x, y, z, side)) return false;
-    const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
-    return D.wallIndex(doc, wx, wy, wz, wside) >= 0;
-  }
-
-  // Set or clear the wall on the edge `side` of `tile`; whether anything changed. A wall goes on any
-  // edge but the border (the evacuation zone is just walls, D80).
-  function setWall(doc, tile, side, on) {
-    const [x, y, z] = D.spotOf(doc, tile);
-    if (!D.SIDES.includes(side)) throw new PlacementError("Choose a tile edge.");
-    if (D.isBorder(doc, x, y, z, side)) throw new PlacementError("The outer edge of the map can't have a wall.");
-    if (hasWall(doc, x, y, z, side) === !!on) return false;
-    const [wx, wy, wz, wside] = D.canonicalEdge(x, y, z, side);
-    if (on) {
-      doc.walls.push({ x: wx, y: wy, z: wz, side: wside });
-      D.sortWalls(doc);
-    } else {
-      doc.walls.splice(D.wallIndex(doc, wx, wy, wz, wside), 1);
-    }
-    return true;
-  }
+  const hasWall = (doc, x, y, z, side) => P.hasWall(doc, x, y, z, side, false);
+  const setWall = (doc, tile, side, on) =>
+    P.setWall(doc, tile, side, on, gettext("The outer edge of the map can't have a wall."));
 
   E.line = {
     ops: {

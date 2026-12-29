@@ -40,6 +40,7 @@ import re
 from django import forms
 from django.db import IntegrityError, transaction
 
+from core.concurrency import Stale, TokenFormMixin
 from core.web.widgets import PickList
 from rescue.elements import embed, icons, icons_upload, library
 from rescue.elements.schema import (
@@ -100,7 +101,7 @@ def _rows(raw: str) -> list[dict]:
     return rows
 
 
-class ElementTypeForm(forms.Form):
+class ElementTypeForm(TokenFormMixin, forms.Form):
     """Create or edit ``row`` (a new :class:`RescueElementType` with ``league`` and, for a stage,
     ``stage`` set, or a stored one). ``save()`` writes it."""
 
@@ -153,7 +154,10 @@ class ElementTypeForm(forms.Form):
     counted = forms.BooleanField(required=False, label="How many")
     options_json = forms.CharField(required=False, widget=forms.HiddenInput)
 
+    token_required = False  # only a page has one to send
+
     def __init__(self, row: RescueElementType, *args, **kwargs):
+        self.instance = row  # what TokenFormMixin checks
         super().__init__(*args, **kwargs)
         self.row = row
         doc = row.document or {}
@@ -521,6 +525,9 @@ class ElementTypeForm(forms.Form):
             return icons_upload.from_upload(upload.read(icons_upload.MAX_BYTES + 1))
         except icons_upload.IconError as error:
             raise forms.ValidationError(str(error)) from None
+
+    def version_conflict(self, current):
+        return str(Stale(current))
 
     def clean(self):
         data = super().clean()

@@ -1,6 +1,7 @@
 """Where a Line map's start and a map's league type come from (Shape 51): the first start-role tile
 and the league's subleague on an unlocked map; a locked map keeps what it was judged with. Placing,
-moving and removing a start tile are cases of ``fixtures/line_placement.json``."""
+removing a start tile are cases of ``fixtures/line_placement.json``; moving one is in
+``tests/browser/test_rescue_line_builder.py``."""
 
 import json
 

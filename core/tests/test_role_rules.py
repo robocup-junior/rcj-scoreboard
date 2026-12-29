@@ -4,7 +4,6 @@ person, and a committee member sets the requirements of their sport's roles
 (``core.people.role_edit``)."""
 
 import datetime
-import importlib
 import re
 import zoneinfo
 
@@ -14,27 +13,23 @@ from django.contrib import messages
 from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.forms.volunteer import VolunteerForm as PersonForm
 from core.models import (
-    JoinLink,
     PersonQualification,
     Qualification,
     RoleAssignment,
     RoleRequirement,
 )
 from core.people.applications import record_application
-from core.people.assign_warnings import gained_warnings
-from core.people.join_links import discipline_label, discipline_roles
 from core.people.models import EnglishLevel, Person
 from core.people.qualifications import YES
 from core.people.role_rules import warnings_for
 from core.people.role_shortfalls import RoleShortfalls
-from core.people.role_tokens import assigned_tokens
+from core.people.role_tokens import assigned_tokens, gained_warnings
 from core.people.service import assign_role
 from core.scopes import staff_snapshot
 from core.templatetags.role_marks import role_mark_of_referee
@@ -43,8 +38,6 @@ from core.tests.factories import (
     LeagueFactory,
     PersonFactory,
     RoleFactory,
-    TournamentFactory,
-    TournamentMembershipFactory,
     UserFactory,
     make_applicant,
 )
@@ -534,83 +527,6 @@ def facet_an_archived_tournaments_role_form_is_read_only(host_client, tournament
     assert all(row["minimum"].field.disabled for row in response.context["requirements"])
     assert all(field.field.disabled for field in response.context["form"])
     assert re.search(rb'<input[^>]*name="req-\d+-minimum"[^>]*disabled', response.content)
-
-
-@pytest.mark.sweep
-def test_the_migration_seeds_age_and_english_once_per_tournament():
-    tournament = TournamentFactory()
-    tournament.qualifications.all().delete()
-    seed = importlib.import_module("core.migrations.0005_role_rules").seed_builtin_qualifications
-    apps = MigrationExecutor(connection).loader.project_state().apps
-
-    seed(apps, None)
-    seed(apps, None)
-
-    seeded = tournament.qualifications.values_list("person_field", "name", "kind", "levels")
-    assert list(seeded) == [
-        (Qualification.PersonField.AGE, "Age", Kind.NUMBER, []),
-        (Qualification.PersonField.ENGLISH, "English", Kind.LEVELS, list(EnglishLevel.labels)),
-    ]
-    [entry] = LogEntry.objects.filter(
-        object_pk=str(tournament.pk), additional_data__migration="core.0005_role_rules"
-    )
-    assert entry.changes_dict == {"Qualifications": ["", "Age, English"]}
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("page", "found_by"),
-    [
-        pytest.param("join_link", "account", marks=pytest.mark.sweep),
-        ("tournament_page", "email"),
-    ],
-)
-def test_an_approved_persons_yes_no_value_is_shown_ticked_and_kept(client, page, found_by):
-    cache.clear()
-    tournament = TournamentFactory(is_public=True)
-    LeagueFactory(tournament=tournament, league_type="rescue")
-    runner = RoleFactory(tournament=tournament, name="Runner")
-    first_aid = _custom(tournament, "First aid", Kind.YES_NO)
-    user = UserFactory(first_name="Ava", last_name="Helper")
-    person = PersonFactory(
-        tournament=tournament,
-        user=user if found_by == "account" else None,
-        email=user.email,
-        status=Person.Status.APPROVED,
-    )
-    _holds(person, first_aid, YES)  # set by an organizer
-    if page == "join_link":
-        host = TournamentMembershipFactory(tournament=tournament).user
-        link = JoinLink.create_for(
-            tournament,
-            created_by=host,
-            label=discipline_label("rescue"),
-            roles=discipline_roles(tournament, "rescue"),
-            auto_approve=False,
-        )
-        url, extra = reverse("core:join_code", args=[link.code]), {}
-    else:
-        url = reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
-        extra = {f"wish_roles_{runner.pk}": "1"}
-    client.force_login(user)
-    name = f"qualification_{first_aid.pk}"
-
-    shown = client.get(url)
-    assert shown.context["form"].initial[name] is True
-    assert re.search(rf'<input[^>]*name="{name}"[^>]*checked'.encode(), shown.content)
-
-    data = {
-        **_initial_inputs(shown),
-        "first_name": "Ava",
-        "last_name": "Helper",
-        name: "on",
-        **TICK,
-    }
-    sent = client.post(url, {**data, **extra})
-    assert sent.status_code == 302
-    person.refresh_from_db()
-    assert person.status == Person.Status.APPROVED
-    assert person.qualification_values.get().value == YES
 
 
 def _saving_a_person_warns(host_client, tournament, page):

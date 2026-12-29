@@ -1,13 +1,12 @@
 """Plumbing of the Rescue Simulation judge page (typed score and time, spec D50).
 
-:class:`JudgeRunViewBase` is the base of :class:`rescue.judging_simulation.RescueSimulationJudgeView`.
+:class:`JudgeRunViewBase` is the base of :class:`RescueSimulationJudgeView`.
 Line and Maze runs are judged on the pages of :mod:`rescue.judge`.
 """
 
 from __future__ import annotations
 
-import json
-
+from django import forms
 from django.contrib import messages
 from django.db import transaction
 from django.http import Http404
@@ -19,6 +18,7 @@ from core.mixins import CapabilityRequiredMixin, StageScopedMixin
 from core.people.seats import JUDGE
 from core.roles import Cap
 from inspection.rules import block_message
+from rescue.constants import RESCUE_STAGE_TYPE_SIMULATION
 from rescue.inspection_gate import KIND
 from rescue.models import RescueRun, RunPerson
 from rescue.rules.service import NoRuleSet, RulesCannotScore, score_run
@@ -111,8 +111,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
         draft = request.POST
         if "no_show" in draft:
             values = {"Status": "No show"}
-        elif "judge_log_json" in draft:
-            values = {"Judge log": draft["judge_log_json"]}
         else:
             values = {key.title(): draft.get(key) for key in ("score", "minutes", "seconds")}
         return render(
@@ -125,14 +123,6 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
     def _locked_response(self, request, stage, run):
         messages.error(request, "This run is locked and can no longer be judged.")
         return self._judge_redirect(stage, run)
-
-    def _load_payload(self, request):
-        """The posted judge log as a dict, or ``None`` if it is not a JSON object."""
-        try:
-            payload = json.loads(request.POST.get("judge_log_json") or "{}")
-        except TypeError, ValueError:
-            return None
-        return payload if isinstance(payload, dict) else None
 
     def _score_with_rules(self, request, stage, run, payload):
         """Score ``run`` with its stage's rule set and save it; a refused payload or a stage
@@ -202,3 +192,68 @@ class JudgeRunViewBase(CapabilityRequiredMixin, StageScopedMixin, View):
             **KIND.panel(run, self.staff.caps(stage.league), next_url=self.request.path),
             **extra,
         }
+
+
+class SimulationJudgeForm(forms.Form):
+    """Raw entry for a Rescue Simulation run: score plus elapsed minutes/seconds."""
+
+    score = forms.IntegerField(required=True, label="Score")
+    minutes = forms.IntegerField(required=False, min_value=0, initial=0, label="Minutes")
+    seconds = forms.IntegerField(
+        required=False, min_value=0, max_value=59, initial=0, label="Seconds"
+    )
+
+    def clean_minutes(self):
+        return self.cleaned_data.get("minutes") or 0
+
+    def clean_seconds(self):
+        return self.cleaned_data.get("seconds") or 0
+
+
+class RescueSimulationJudgeView(JudgeRunViewBase):
+    """Judge scoring page for one Rescue Simulation run."""
+
+    template_name = "rescue/judge_simulation.html"
+    stage_type = RESCUE_STAGE_TYPE_SIMULATION
+    judge_url_name = "rescue:stage_run_judge_simulation"
+
+    def _locked_response(self, request, stage, run):
+        messages.error(request, "This run is locked and can no longer be judged.")
+        return self._after_judging(stage, run)
+
+    def _score(self, request, stage, run):
+        form = SimulationJudgeForm(request.POST)
+        if form.is_valid():
+            return self._score_with_rules(request, stage, run, form.cleaned_data)
+        return render(request, self.template_name, self._context(stage, run, form), status=400)
+
+    @staticmethod
+    def _initial_from_run(run):
+        log = run.judge_log or {}
+        if log.get("manual_entry"):
+            return {
+                "score": log.get("score", run.score),
+                "minutes": log.get("minutes", 0),
+                "seconds": log.get("seconds", 0),
+            }
+        minutes, seconds = divmod(run.time_seconds, 60)
+        return {"score": run.score, "minutes": minutes, "seconds": seconds}
+
+    def _context(self, stage, run, form=None):
+        from rescue.rules.adapters.simulation import limits
+        from rescue.rules.service import NoRuleSet, rule_set_for
+
+        if form is None:
+            form = SimulationJudgeForm(initial=self._initial_from_run(run))
+        try:
+            bounds = limits(rule_set_for(stage).definition)
+        except NoRuleSet:
+            bounds = limits({"nodes": []})
+        return self._run_context(
+            stage,
+            run,
+            form=form,
+            max_time_seconds=bounds["max_time_seconds"],
+            min_score=bounds["min_score"],
+            max_score=bounds["max_score"],
+        )

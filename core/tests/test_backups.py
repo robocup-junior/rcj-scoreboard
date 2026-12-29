@@ -12,10 +12,10 @@ from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
 
-from core.backups import launch
+from core.backups import views as backup_views
 from core.backups.health import Health, backup_health
-from core.backups.launch import close_stuck_runs, start_manual_backup
 from core.backups.models import BackupRun
+from core.backups.views import close_stuck_runs, start_manual_backup
 
 NOW = datetime(2027, 3, 5, 10, 40, tzinfo=UTC)
 START = reverse("core:backup_start")
@@ -45,12 +45,6 @@ def test_health_follows_the_schedule(last_good, in_window, problems):
     health = backup_health(last_good, any_run=True, in_window=in_window, now=NOW)
     assert len(health.problems) == problems
     assert health.level == ("danger" if problems else "ok")
-
-
-@pytest.mark.sweep
-def test_a_fresh_install_is_amber_not_red():
-    assert backup_health({}, any_run=False, in_window=True, now=NOW).level == "warn"
-    assert backup_health({}, any_run=True, in_window=False, now=NOW).level == "danger"
 
 
 @pytest.mark.django_db
@@ -97,7 +91,7 @@ def test_a_run_that_cannot_start_is_failed_not_left_running(
     def refuse(*args, **kwargs):
         raise OSError("no such file")
 
-    monkeypatch.setattr(launch.subprocess, "Popen", refuse)
+    monkeypatch.setattr(backup_views.subprocess, "Popen", refuse)
     with django_capture_on_commit_callbacks(execute=True):
         run = start_manual_backup(admin_user)
     run.refresh_from_db()

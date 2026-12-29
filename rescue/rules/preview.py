@@ -9,7 +9,14 @@ from core.rule_graph.evaluate import NodeError, from_json
 from rescue.judge import log as judge_log
 from rescue.models import RescueMap, RescueRun
 from rescue.rules.layout import model as layout_model
-from rescue.rules.service import NoRuleSet, compute, score_log, stored_payload
+from rescue.rules.service import (
+    NoRuleSet,
+    clock_input_of,
+    compute,
+    score_log,
+    stored_payload,
+    wanted_variant,
+)
 from rescue.run_writes import InvalidJudgeLog
 
 
@@ -72,8 +79,14 @@ def try_it(rule_set, graph, run_pk) -> dict | None:
         payload = {"score": 0, "minutes": 0, "seconds": 0} if run_map is None else {"v": 2}
     try:
         if judge_log.is_v2(payload):
-            layout = layout_model.effective(graph, rule_set.layout)
-            fields = score_log(run, payload, graph, layout)
+            fields = score_log(
+                run,
+                payload,
+                graph,
+                layout_model.effective(graph, rule_set.layout),
+                entry=wanted_variant(run.stage) == "entry",
+                clock_input=clock_input_of(run.stage.pk, graph),
+            )
         else:
             fields = compute(run, payload, graph)
     except NoRuleSet as error:  # a node that cannot score it: the sentence names the node

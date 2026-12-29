@@ -1,5 +1,6 @@
 """Rescue map views: list, editor, import/export, save-as and the scoresheet PDF."""
 
+import copy
 import io
 import json
 from contextlib import suppress
@@ -77,15 +78,13 @@ def _map_has_locked_runs(map_):
 
 
 def _unique_map_name(stage, base_name, exclude_pk=None):
-    def _taken(candidate):
-        qs = RescueMap.objects.filter(stage=stage, name=candidate)
-        if exclude_pk is not None:
-            qs = qs.exclude(pk=exclude_pk)
-        return qs.exists()
-
+    qs = RescueMap.objects.filter(stage=stage)
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    taken = set(qs.values_list("name", flat=True))
     candidate = base_name
     suffix = 2
-    while _taken(candidate):
+    while candidate in taken:
         candidate = f"{base_name} {suffix}"
         suffix += 1
     return candidate
@@ -202,26 +201,27 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
         form = RescueMazeMapEditorForm if _is_maze_stage(stage) else RescueMapEditorForm
         return form(*args, **kwargs)
 
-    def _template_name(self, stage):
-        return f"rescue/{'maze' if _is_maze_stage(stage) else 'line'}_map_editor.html"
-
     def get(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = self._get_map(stage)
         form = self._form(stage, instance=map_)
-        return render(request, self._template_name(stage), self._context(stage, map_, form))
+        return render(request, "rescue/map_editor.html", self._context(stage, map_, form))
 
-    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
+        if request.POST.get("action") == "elements_preview":
+            # Read-only builder cards for the definition on screen: no tournament lock or write.
+            self._get_map(stage)
+            return self._elements_cards(request, stage)
+        return self._locked_post(request, stage, **kwargs)
+
+    @transaction.atomic
+    def _locked_post(self, request, stage, **kwargs):
         lock_tournament(self.tournament.pk)  # re-checks the archive (#213)
         map_ = get_object_or_404(
             RescueMap.objects.select_for_update(), pk=kwargs["map_pk"], stage=stage
         )
         back_to_editor = redirect(_editor_url(self.tournament, stage, map_))
-        if request.POST.get("action") == "elements_preview":
-            # The builder's cards for the definition on screen: nothing is stored.
-            return self._elements_cards(request, stage)
         if _map_has_locked_runs(map_):
             if request.POST.get("action") == "duplicate":  # the saved map, never what is on screen
                 return self._duplicate(request, stage, map_)
@@ -238,7 +238,7 @@ class RescueMapEditorView(CapabilityRequiredMixin, StageScopedMixin, View):
             return back_to_editor
         return render(
             request,
-            self._template_name(stage),
+            "rescue/map_editor.html",
             self._context(stage, map_, form),
             status=form.invalid_status,
         )
@@ -466,6 +466,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
 
     required_caps = Cap.TOURNAMENT_MAPS_COPY
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         stage = _require_map_stage(_require_rescue_stage(self.stage))
         map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
@@ -494,6 +495,8 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "Only hosts of the target tournament, its region admins "
                 "and site admins can save maps there."
             )
+        lock_tournament(target_stage.league.tournament_id)  # a type saved meanwhile is read
+        map_.refresh_from_db()
         if (
             not _eligible_save_as_stages(request.user, stage.stage_type)
             .filter(pk=target_stage.pk)
@@ -505,7 +508,10 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
                 "(wrong map type, or it already has runs).",
             )
             return back_to_editor
-        document = map_model.load(map_)
+        definition = copy.deepcopy(map_.definition)
+        with suppress(map_format.MapFormatError):  # as for a duplicate
+            document = embed.up_to_date(map_format.read(definition), target_stage)
+            definition = map_model.for_stage(document, target_stage)
         new_map = RescueMap.objects.create(
             stage=target_stage,
             name=_unique_map_name(target_stage, new_name),
@@ -514,7 +520,7 @@ class RescueMapSaveAsView(CapabilityRequiredMixin, StageScopedMixin, View):
             height=map_.height,
             live_victims=map_.live_victims,
             dead_victims=map_.dead_victims,
-            definition=map_model.for_stage(document, target_stage),
+            definition=definition,
         )
         messages.success(request, f'Saved a copy as "{new_map.name}" in {target_stage}.')
         return redirect(
@@ -574,5 +580,25 @@ class RescueStageMapsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
         response = HttpResponse(maps_pdf.render(pages, paper), content_type="application/pdf")
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=f"{league.abbrev}-{stage.name}-maps.pdf"
+        )
+        return response
+
+
+class RescueMapTargetsPdfView(CapabilityRequiredMixin, StageScopedMixin, View):
+    """Download the map's cognitive targets, each printed 5 cm across with its state under it."""
+
+    required_caps = Cap.LEAGUE_CONFIGURE
+
+    def get(self, request, *args, **kwargs):
+        from rescue.maps import targets_pdf
+
+        stage = _require_map_stage(_require_rescue_stage(self.stage))
+        map_ = get_object_or_404(RescueMap, pk=kwargs["map_pk"], stage=stage)
+        response = HttpResponse(
+            targets_pdf.render(targets_pdf.targets_of(map_model.load(map_))),
+            content_type="application/pdf",
+        )
+        response["Content-Disposition"] = content_disposition_header(
+            as_attachment=True, filename=f"{map_.name}-cognitive-targets.pdf"
         )
         return response

@@ -86,7 +86,7 @@
 
     // What the flow says in words: for a group, how it is shown and a sentence per action; for the Run flow, the map.
     function rulesHtml(c) {
-      var run = cur === "run", g = !run && F.group(c.doc, cur), when = g && F.whenInfo(c, cur), rules = g ? F.ruleSentences(c, cur) : [], i = c.data.facts_info, out = "";
+      var run = cur === "run", g = !run && F.group(c.doc, cur), when = g && F.whenInfo(c, cur), rules = g ? F.ruleSentences(c, cur) : [], i = c.data.facts_info, out;
       if (run) {
         if (lib()) return '<p class="jd-hint">A template has no map: the flow reads the map of the stage that copies it.</p>';
         out = i ? (i.stretches ? "The stage's map has " + i.stretches + " stretch" + (i.stretches === 1 ? "" : "es") + "." : i.tiles ? "The stage's map has tiles the judge picks." : i.kind ? "The stage's map has no stretches or picked tiles to loop over." : "The stage has no map yet.") : "";

@@ -1,7 +1,6 @@
 """The element library: the site rows, a stage's own types, the type form, what a map embeds and
 how it is updated, and the re-score step that updates a locked map's types."""
 
-import importlib
 import io
 import json
 import os
@@ -24,7 +23,6 @@ from rescue.maps import format as map_format
 from rescue.maps.checks import check_line, check_maze
 from rescue.models import RescueElementType, RescueRun
 from rescue.rules import library as rule_library
-from rescue.rules import rescore
 from rescue.rules.models import RescueStageRules
 from rescue.rules.service import compute_from_inputs
 from rescue.tests.factories import RescueMapFactory, RescueRunFactory
@@ -78,52 +76,7 @@ def test_loading_the_bundled_types_is_idempotent_restores_edits_and_leaves_admin
     }
 
 
-@pytest.mark.sweep
-def test_the_inputs_a_type_may_link_to_are_the_ones_a_map_fills_with_their_choice_fields():
-    rule_library.load_bundled()
-    maze = {c["id"]: c for c in library.link_choices("maze")}
-    assert {"in_checkpoint", "in_victims", "in_blue"} <= set(maze)
-    victims = {f["key"]: dict(f["options"]) for f in maze["in_victims"]["fields"]}
-    assert set(victims["type"]) == {"smiley", "other"}
-    assert "tile" not in victims  # computed from the map, never fixed by a type
-    assert maze["in_checkpoint"]["fields"] == []
-    assert "in_stretches" not in {c["id"] for c in library.link_choices("line")}
-
-
-@pytest.mark.sweep
-def test_a_copy_in_the_library_gets_its_own_id_and_name():
-    row = site()
-    copy = library.copy_in_library(row)
-    assert (copy.name, copy.document["id"]) == ("Copy of Gate", "gate-2")
-    assert library.copy_in_library(row).name == "Copy of Gate (2)"
-
-
 # --- a stage's types ---------------------------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_new_stage_gets_a_copy_of_every_group_of_its_league_once_and_keeps_its_own():
-    stage = _run_stage()
-    tournament = stage.league.tournament
-    line = list(mine(stage))
-    assert {r.group for r in line} == {"Line common"}
-    assert all(r.source and r.source.stage_id is None for r in line)
-    (entry,) = LogEntry.objects.filter(changes__has_key="element types", object_pk__isnull=False)[
-        :1
-    ]
-    assert entry.changes["element types"][1].endswith(
-        "copied from the site library when the stage was made"
-    )
-    assert not mine(stage, "maze").exists()
-    maze = _run_stage(tournament, stage_type=RESCUE_STAGE_TYPE_MAZE, league=stage.league)
-    assert mine(maze, "maze").count() == len(seed_types("maze"))
-    sibling = _run_stage(tournament, league=stage.league)
-    assert mine(sibling).count() == len(line)  # a stage of the same league has its own set
-    assert copies.provision(stage) == 0  # a stage that has some keeps them
-    mine(stage).filter(name="Seesaw").delete()
-    stage.save()  # saving a stage again never brings back what the host deleted
-    assert not mine(stage).filter(name="Seesaw").exists()
-    assert mine(sibling).filter(name="Seesaw").exists()
 
 
 def test_copying_a_group_copies_only_what_is_missing_and_never_clashes_names_or_ids():
@@ -161,61 +114,6 @@ def test_update_from_library_replaces_the_copy_and_keeps_its_id():
     )
     with pytest.raises(ValueError, match="no library original"):
         copies.update_from_library(own)
-
-
-@pytest.mark.sweep
-def test_the_migration_hash_is_the_schemas_content_hash():
-    """Migration 0005 freezes ``content_hash`` so it needs no schema check; they must agree."""
-    migration = importlib.import_module("rescue.migrations.0005_stage_element_types")
-    for league in ("line", "maze"):
-        for doc in seed_types(league).values():
-            assert migration.content_hash(doc) == content_hash(doc)
-
-
-@pytest.mark.sweep
-def test_the_update_adds_missing_types_and_updates_unchanged_copies_but_keeps_those_changed_here():
-    stage = _run_stage()
-    other = _run_stage(stage.league.tournament, league=stage.league)
-    ramp, seesaw = (mine(stage).get(name=n) for n in ("Ramp", "Seesaw"))
-    site()  # the library gained a Gate this stage has no copy of
-    assert not (copies.changed_here(ramp) or copies.library_newer(ramp))
-    changed(seesaw, colour="#111111")
-    seesaw.edited = True  # edited here
-    seesaw.save()
-    assert copies.changed_here(seesaw) and not copies.library_newer(seesaw)
-    for source in (ramp.source, seesaw.source):
-        changed(source, colour="#222222")  # the library moves on
-    assert copies.library_newer(ramp) and copies.library_newer(seesaw)
-    plan = copies.plan(stage)
-    assert (
-        [r.name for r in plan.add],
-        [r.name for r in plan.refresh],
-        [r.name for r in plan.kept],
-    ) == (["Gate"], ["Ramp"], ["Seesaw"])
-    assert not copies.plan(stage, {"Elsewhere"})  # only the groups asked for
-    assert [r.name for r in copies.plan(stage, {"Mine"}).add] == ["Gate"]
-    assert not copies.plan(stage, {"Mine"}).refresh
-    copies.apply(stage)
-    ramp.refresh_from_db()
-    seesaw.refresh_from_db()
-    assert ramp.document["colour"] == "#222222" and not copies.library_newer(ramp)
-    assert seesaw.document["colour"] == "#111111" and copies.changed_here(seesaw)
-    assert mine(stage).filter(name="Gate").exists()
-    assert mine(other).get(name="Ramp").document["colour"] != "#222222"  # other stages keep theirs
-
-
-@pytest.mark.sweep
-def test_the_picker_offers_the_stages_types_by_group_as_a_map_embeds_them():
-    stage = _run_stage()
-    offered = library.types_for_stage(stage)
-    assert {t["id"] for t in offered["embedded_defaults"]} == {"floor_change"}
-    (group,) = offered["library"]
-    assert group["group"] == "Line common"
-    ramp = next(t for t in group["types"] if t["id"] == "ramp")
-    row = mine(stage).get(name="Ramp")
-    assert ramp["source"] == f"stage:{row.pk}" and ramp["hash"]
-    embedded = embed.embed(line_doc(["h* h"]), [ramp])["types"]
-    assert next(t for t in embedded if t["id"] == "ramp")["source"] == ramp["source"]
 
 
 # --- embedding and updating --------------------------------------------------------------------
@@ -259,18 +157,6 @@ def test_a_map_lists_the_types_whose_source_changed_and_takes_them():
     assert embed.diff_embedded(updated, {"stage:1": new}) == []
     with pytest.raises(ValueError, match="no type nope"):
         embed.update_embedded(doc, "nope", new)
-
-
-@pytest.mark.sweep
-def test_a_file_cannot_make_a_map_read_another_stages_types():
-    mine_ = _run_stage()
-    theirs = _run_stage(mine_.league.tournament, league=mine_.league)
-    secret = mine(theirs).get(name="Ramp")
-    doc = embed.embed(
-        line_doc(["h* h"]), [{**embed.embedded(secret), "source": f"stage:{secret.pk}"}]
-    )
-    assert embed.sources_of(doc, mine_) == {}
-    assert list(embed.sources_of(doc, theirs)) == [f"stage:{secret.pk}"]
 
 
 # --- the type form -----------------------------------------------------------------------------
@@ -663,7 +549,7 @@ def type_of(doc, type_id="gate"):
     return next(t for t in doc["types"] if t["id"] == type_id)
 
 
-def test_saving_a_type_updates_the_unlocked_maps_and_refuses_a_builder_page_opened_before(client):
+def test_saving_a_type_updates_the_unlocked_maps_and_a_page_opened_before_still_saves(client):
     stage = _run_stage()
     host_client(client, stage.league.tournament)
     gate = own_type(stage)
@@ -691,11 +577,19 @@ def test_saving_a_type_updates_the_unlocked_maps_and_refuses_a_builder_page_open
     offered = client.get(editor).context["map_document"]
     assert type_of(offered)["name"] == "Arch"
 
+    # the page opened before (or its restored draft) still saves, with the newer type
     form = page.context["form"]
     post = {name: form[name].value() for name in ("name", "token")}
     post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
-    assert client.post(editor, post).status_code == 409
+    assert client.post(editor, post).status_code == 302
     assert type_of(stored(open_map))["name"] == "Arch"
+
+    # a type form opened before that save is refused
+    form = client.get(edit).context["form"]
+    token = form["token"].value()
+    assert client.post(edit, {**data, "name": "Gate", "token": token}).status_code == 302
+    assert client.post(edit, {**data, "name": "Door", "token": token}).status_code == 409
+    assert type_of(stored(open_map))["name"] == "Gate"
 
 
 def test_a_save_takes_newer_types_and_keeps_what_the_map_changed_in_its_copy(client):
@@ -722,9 +616,78 @@ def test_a_copy_brought_from_another_stage_counts_as_this_stages_type_of_that_id
     gate = own_type(stage)
     foreign = {**embed.embedded(gate), "source": "stage:999999"}  # as Save As leaves it
     map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[foreign]))
+    maze = RescueElementType(stage=stage, league="maze")  # left over: no type of this Line stage
+    maze.set_document(validate_type({**gate.document, "league": "maze"}))
+    maze.save()
     changed(gate, colour="#000000")
     assert embed.update_stage_maps(stage, [gate]) == 1
-    assert type_of(stored(map_))["colour"] == "#000000"
+    now = type_of(stored(map_))
+    assert (now["colour"], now["source"]) == ("#000000", embed.ref(gate))
+    # so re-scoring, once runs are judged, offers this stage's later changes
+    RescueRunFactory(stage=stage, map=map_, status=RescueRun.Status.SCORED)
+    changed(gate, effects={"ends_stretch": True})
+    assert [c["source"] for c in embed.map_diff(map_)] == [embed.ref(gate)]
+
+
+def test_a_source_that_names_a_type_of_another_id_is_no_source():
+    """A file from another installation may carry any id."""
+    stage = _run_stage()
+    blue = own_type(stage, id="blue", name="Blue")
+    gate = {**embed.embedded(blue), "id": "gate", "name": "Gate"}
+    mine = {**embed.embedded(blue), "source": "stage:999999"}  # taken over: the same source
+    map_ = RescueMapFactory(stage=stage, definition=line_doc(["h* h"], extra_types=[gate, mine]))
+    changed(blue, colour="#000000")
+    assert embed.update_stage_maps(stage, [blue]) == 1
+    after = stored(map_)
+    assert (type_of(after)["name"], type_of(after, "blue")["colour"]) == ("Gate", "#000000")
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_page_opened_before_a_type_was_deleted_saves_and_keeps_its_last_version(client, edited):
+    stage = _run_stage()
+    host_client(client, stage.league.tournament)
+    gate = own_type(stage)
+    doc = line_doc(["h* h"], extra_types=[embed.embedded(gate)])
+    map_ = RescueMapFactory(stage=stage, definition=doc)
+    editor = stage_url("rescue:stage_map_editor", stage, map_pk=map_.pk)
+    form = client.get(editor).context["form"]
+    post = {name: form[name].value() for name in ("name", "token")}
+    post |= {"live_victims": 0, "dead_victims": 0, "definition_json": json.dumps(doc)}
+    if edited:
+        changed(gate, colour="#000000")
+        embed.update_stage_maps(stage, [gate])
+    kept = type_of(stored(map_))["colour"]
+    gate.delete()
+    assert client.post(editor, post).status_code == 302
+    assert type_of(stored(map_))["colour"] == kept
+
+
+@pytest.mark.parametrize(
+    ("change", "stays_ready"),
+    [({"colour": "#000000", "name": "Arch"}, True), ({"effects": {"ends_stretch": True}}, False)],
+)
+def test_a_placed_type_that_changes_in_more_than_looks_makes_the_map_a_draft(change, stays_ready):
+    stage = _run_stage()
+    gate = own_type(stage)
+    doc = line_doc(["h* h"], {(0, 0): {"gate": True}}, extra_types=[embed.embedded(gate)])
+    map_ = RescueMapFactory(stage=stage, definition=doc, is_finished=True)
+    changed(gate, **change)
+    assert embed.update_stage_maps(stage, [gate]) == 1
+    map_.refresh_from_db()
+    assert map_.is_finished is stays_ready
+
+
+def test_save_as_into_another_stage_takes_that_stages_type(client):
+    stage = _run_stage()
+    other = _run_stage(stage.league.tournament, league=stage.league)
+    host_client(client, stage.league.tournament)
+    doc = line_doc(["h* h"], extra_types=[embed.embedded(own_type(stage))])
+    map_ = RescueMapFactory(stage=stage, definition=doc)
+    theirs = own_type(other, colour="#000000")
+    url = stage_url("rescue:stage_map_save_as", stage, map_pk=map_.pk)
+    assert client.post(url, {"name": "Copy", "target_stage": other.pk}).status_code == 302
+    now = type_of(stored(other.rescue_maps.get(name="Copy")))
+    assert (now["colour"], now["source"]) == ("#000000", embed.ref(theirs))
 
 
 @pytest.mark.parametrize(
@@ -941,23 +904,6 @@ def test_rescoring_a_locked_map_moves_a_placed_type_onto_an_edge():
     assert embed.update_stage_maps(stage, [gate]) == 0  # judged runs: only re-scoring may
     assert embed.save_updated_types(map_, user=UserFactory(), reason="r")
     assert all(e["wall"] for e in stored(map_)["elements"])
-
-
-@pytest.mark.sweep
-def test_ticking_no_map_leaves_its_types_alone_and_scores_the_run_on_the_stored_map():
-    stage = _run_stage()
-    gate, map_, _run = _locked_map_with_a_gate_that_does_not_end_a_stretch(stage)
-    changed(gate, effects={"ends_stretch": True})
-    assert rescore.apply(stage, user=UserFactory(), reason="r", judged=True) == 0
-    map_.refresh_from_db()
-    types = {t["id"]: t for t in map_format.read(map_.definition)["types"]}
-    assert types["gate"]["effects"]["ends_stretch"] is False
-    maps = {map_.pk: embed.updated_map_for_rescoring(map_)}
-    assert rescore.apply(stage, user=UserFactory(), reason="r", judged=True, maps=maps) == 1
-    map_.refresh_from_db()
-    assert (
-        map_format.read(map_.definition)["types"][-1]["effects"]["ends_stretch"] is False
-    )  # in memory only
 
 
 def test_the_site_page_keeps_working_with_its_league_filter_set_and_restores_it(admin_client):

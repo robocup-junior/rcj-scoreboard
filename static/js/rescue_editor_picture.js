@@ -5,8 +5,8 @@
  * takes them as one <svg>, so both show the same map. Tiles are 100 units square. A removed tile (a
  * hole) draws nothing.
  *
- * Needs rescue_editor_doc.js, rescue_editor_route.js, rescue_editor_draw.js and
- * rescue_cognitive_rings.js. Browser: window.RCJEditor.picture.
+ * Needs rescue_editor_doc.js, rescue_editor_route.js, rescue_tile_geom.js, rescue_editor_draw.js
+ * and rescue_cognitive_rings.js. Browser: window.RCJEditor.picture.
  */
 (function (root) {
   "use strict";

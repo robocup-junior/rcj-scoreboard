@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy as _
 
 from core.models.league import League
 from core.models.tournament import Tournament
@@ -66,10 +67,10 @@ class Field(models.Model):
     """
 
     class Group(models.TextChoices):
-        SOCCER = "soccer", "Soccer fields"
-        RESCUE = "rescue", "Rescue fields"
-        ROOM = "room", "Rooms"
-        OTHER = "other", "Other locations"
+        SOCCER = "soccer", _("Soccer fields")
+        RESCUE = "rescue", _("Rescue fields")
+        ROOM = "room", _("Rooms")
+        OTHER = "other", _("Other locations")
 
     tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name="fields")
     group = models.CharField(max_length=10, choices=Group.choices, default=Group.SOCCER)

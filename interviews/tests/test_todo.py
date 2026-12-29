@@ -5,7 +5,7 @@ from django.urls import reverse
 
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory
 from interviews.models import InterviewAssignment
-from interviews.rubric import sync_interview_rubric
+from interviews.templates_lib import sync_interview_rubric
 from interviews.tests.factories import RUBRIC, InterviewFactory, interviewer_user
 from tests.helpers import give_permission
 

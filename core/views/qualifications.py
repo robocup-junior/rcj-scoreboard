@@ -10,13 +10,16 @@ from django.db import transaction
 from django.db.models import Count
 from django.views.generic import CreateView, TemplateView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.forms.qualifications import QualificationForm
 from core.models import Qualification
 from core.people.qualification_service import apply_level_changes, held_or_asked
-from core.views.role_gates import RoleEditGate
-from core.views.role_setup import _SetupDeleteMixin, _SetupFormMixin, _SetupObjectMixin
-from core.views.role_tabs import RolesTabsMixin
+from core.views.role_setup import (
+    RoleEditGate,
+    RolesTabsMixin,
+    _SetupDeleteMixin,
+    _SetupFormMixin,
+    _SetupObjectMixin,
+)
 from core.web.crud import ConfirmDeleteView
 
 
@@ -27,9 +30,7 @@ class _QualificationMixin(RoleEditGate, _SetupObjectMixin):
     noun = "qualification"
     #: Only custom qualifications are edited or deleted: a built-in is a 404 here.
     lookup = {"person_field": ""}
-
-    def get_success_url(self):
-        return self.url("tournament:qualifications")
+    list_url_name = "tournament:qualifications"
 
 
 class QualificationsView(_QualificationMixin, RolesTabsMixin, TemplateView):
@@ -45,17 +46,13 @@ class QualificationsView(_QualificationMixin, RolesTabsMixin, TemplateView):
         return ctx
 
 
-class QualificationCreateView(
-    _QualificationMixin, TournamentLockedPostMixin, _SetupFormMixin, CreateView
-):
+class QualificationCreateView(_QualificationMixin, _SetupFormMixin, CreateView):
     form_class = QualificationForm
     template_name = "people/qualification_form.html"
     submit_label = "Create"
 
 
-class QualificationUpdateView(
-    _QualificationMixin, TournamentLockedPostMixin, _SetupFormMixin, UpdateView
-):
+class QualificationUpdateView(_QualificationMixin, _SetupFormMixin, UpdateView):
     """A renamed level keeps the values and minimums naming it. Removing a level that someone
     holds or a role asks for is shown on the page first; only the confirming save clears them."""
 

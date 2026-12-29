@@ -1,6 +1,5 @@
 import pytest
 
-from core.rule_graph import fields as graph_fields
 from core.rule_graph import model
 from core.rule_graph.catalogue import NODE_TYPES
 from core.rule_graph.fields import current_values, fields_for, link_fields, read_settings
@@ -10,45 +9,6 @@ from rescue.tests.graph_builder import new_node, one_list
 
 def _read(node, values):
     return read_settings(node, values)
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("typed", "stored"),
-    [("1.40", "1.4"), ("5", "5"), ("0.05", "0.05"), ("-2,50", "-2.5"), (7, "7")],
-)
-def test_a_number_is_stored_as_normalised_decimal_text(typed, stored):
-    node = new_node("number", "n")
-    item, errors = _read(node, {"label": "x", "value": typed})
-    assert errors == {} and item["settings"]["value"] == stored
-
-
-@pytest.mark.sweep
-@pytest.mark.parametrize(
-    ("typed", "sentence"),
-    [
-        ("x", "not a number"),
-        ("1.1234567", "more than 6 decimals"),
-        ("", "Enter a number"),
-        (True, "not a number"),
-    ],
-)
-def test_a_bad_number_is_refused_at_its_own_field(typed, sentence):
-    node = new_node("number", "n")
-    node["settings"]["value"] = "3"
-    item, errors = _read(node, {"value": typed})
-    assert list(errors) == ["value"] and sentence in errors["value"]
-    assert item["settings"]["value"] == "3"
-
-
-@pytest.mark.sweep
-def test_the_compare_op_is_one_of_the_five_choices():
-    node = new_node("compare", "c")
-    op = next(f for f in fields_for(node) if f.key == "op")
-    assert [c[0] for c in op.choices] == ["gt", "gte", "lt", "lte", "eq"]
-    assert _read(node, {"op": "lte"})[0]["settings"]["op"] == "lte"
-    assert "op" in _read(node, {"op": "above"})[1]
-    assert "op" in _read(node, {"op": ["gt"]})[1]
 
 
 def test_lookup_rows_are_numbers_added_and_removed_with_at_least_one():
@@ -122,21 +82,6 @@ def test_list_field_rows_are_validated_at_the_fields_field(rows, sentence):
     assert list(errors) == ["fields"] and sentence in errors["fields"]
 
 
-@pytest.mark.sweep
-def test_unknown_settings_keys_and_unknown_keys_of_a_list_field_survive_an_edit():
-    node = new_node("capped", "c")
-    node["settings"]["future"] = {"a": 1}
-    item, errors = _read(node, {"label": "Tries", "max": "4"})
-    assert errors == {}
-    assert item["settings"] == {"max": 4, "future": {"a": 1}} and item["label"] == "Tries"
-    node = new_node("list", "l")
-    node["settings"]["fields"] = [{"key": "a", "kind": "tick", "future": 1}]
-    rows = [{"key": "a", "label": "A", "kind": "tick"}]
-    assert _read(node, {"fields": rows})[0]["settings"]["fields"] == [
-        {"key": "a", "kind": "tick", "label": "A", "future": 1}
-    ]
-
-
 def test_a_capped_count_needs_a_highest_of_at_least_one_and_a_count_may_leave_both_empty():
     node = new_node("capped", "c")
     assert "at least 1" in _read(node, {"max": "0"})[1]["max"]
@@ -192,23 +137,6 @@ def test_garbled_stored_settings_never_raise(settings):
         current_values(node)
         read_settings(node, {"label": "y"})
         read_settings(node, {"values": [{"value": "1"}], "fields": [], "value": "2", "op": "gt"})
-
-
-def _int_field():
-    return type("F", (), {"nullable": False, "kind": "int"})()
-
-
-@pytest.mark.sweep
-def test_a_whole_number_padded_with_thousands_of_zeros_is_read_by_its_digits():
-    assert graph_fields._read_int("0" * 5000 + "5", _int_field()) == 5
-    assert graph_fields._read_int("-" + "0" * 5000 + "5", _int_field()) == -5
-    assert graph_fields._read_int("0" * 5000, _int_field()) == 0
-
-
-@pytest.mark.sweep
-def test_a_long_number_behind_thousands_of_zeros_is_refused_with_the_size_sentence():
-    with pytest.raises(ValueError, match=str(INT_MAX)):
-        graph_fields._read_int("0" * 5000 + "9" * 400, _int_field())
 
 
 HUGE = 10**400

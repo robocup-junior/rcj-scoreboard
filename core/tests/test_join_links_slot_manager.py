@@ -148,9 +148,9 @@ def test_a_code_answers_a_notice_and_adds_nobody_and_the_switch_never_touches_a_
     before = (_state(link), _state(off))
     settings.SLOT_MANAGER_URL = ""
     _slot_manager(tournament)
-    # A signed-out caller is sent to sign in first.
+    # A signed-out caller is told as well.
     response = client.get(_join(link.code))
-    assert response.status_code == 302 and "/accounts/login/" in response["Location"]
+    assert response.status_code == 200 and b"slot manager" in response.content
     user = UserFactory()
     client.force_login(user)
     response = client.get(_join(link.code))

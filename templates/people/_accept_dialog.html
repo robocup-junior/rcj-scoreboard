@@ -1,5 +1,5 @@
-{% load approval_tags picklist_tags %}
-{# The dialog of an approval: the roles to give with it and, with accommodation on, the block. Needs person (role_picks, role_warnings, role_idp, block_picks, step of core.people.applications.add_role_picks), tournament and decide_action; the page loads js/dialogs.js. Only the ticked roles are given. An approval that starts a hold (person.step "hold") needs one: its ticked roles are given if the hold runs out. Its button posts the step it names as decision and the application it shows as seen: the view refuses it when that is no longer the step the approval takes. #}
+{% load form_extras picklist_tags %}
+{# The dialog of an approval: the roles to give with it and, with accommodation on, the block. Needs person (role_picks, role_warnings, role_idp, block_picks, step of core.people.applications.add_role_picks), tournament and decide_action. Only the ticked roles are given. An approval that starts a hold (person.step "hold") needs one: its ticked roles are given if the hold runs out. Its button posts the step it names as decision and the application it shows as seen: the view refuses it when that is no longer the step the approval takes. #}
 <dialog class="wizard-dialog text-start" id="accept-{{ person.pk }}" aria-labelledby="accept-{{ person.pk }}-title">
   <form method="post" action="{{ decide_action }}">
     {% csrf_token %}

@@ -20,6 +20,10 @@ def pytest_configure():
     # PBKDF2 costs ~0.28 s per make_password; the login views hash on every POST.
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
+    # The scoreboard has only English so far. The tests need a second language to choose; its
+    # texts stay in English, because nothing is translated into it.
+    settings.LANGUAGES = [("en", "English"), ("de", "Deutsch (Du)")]
+
 
 # The sweep tier is what the nightly `sweeps` workflow (`-m sweep`) runs; `addopts` deselects it
 # from the default run (`-m "not sweep"`). It holds three kinds of test:
@@ -72,7 +76,7 @@ def _mail_sending_on(request, monkeypatch):
     """The outbox sends: a site admin switched sending on in the site settings, as on a live
     site. Tests of the switch itself are marked ``sending_switch`` and read the real setting."""
     if request.node.get_closest_marker("sending_switch") is None:
-        monkeypatch.setattr("core.sending_switch.sends_mail", lambda: True)
+        monkeypatch.setattr("core.models.SiteSettings.sends_mail", classmethod(lambda cls: True))
 
 
 @pytest.fixture(autouse=True)

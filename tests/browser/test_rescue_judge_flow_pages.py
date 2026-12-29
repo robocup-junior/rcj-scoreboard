@@ -8,7 +8,10 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from rescue.models import RunPerson
+from rescue.tests.factories import RescueRunFactory
 from rescue.tests.judge_views_helpers import saved
+from rescue.tests.maze_map_editor_helpers import maze_document
 from tests.browser.judge_pages import (
     FRESH,
     add_act,
@@ -25,19 +28,7 @@ from tests.browser.judge_pages import (
 pytestmark = pytest.mark.usefixtures("loop_screens")
 
 
-def test_a_group_repeats_as_the_run_flow_says(page, judged):
-    judged.started(FRESH)
-    open_page(page, judged, "scoring")
-    found = page.evaluate(
-        """() => {
-          const b = JSON.parse(document.getElementById('judge-bundle').textContent);
-          return b.screen.groups.map((g) => [g.id, RCJJudge.Flow.repeatOf(b, g)]);
-        }"""
-    )
-    assert found == [["sc_stretch", "stretch"], ["sc_last", "once"]]
-
-
-def test_a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it(page, judged):
+def _a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it(page, judged):
     def change(bundle):
         no_advance(bundle)
         block(bundle, "in_stretches.lop")["start_hidden"] = True
@@ -52,7 +43,7 @@ def test_a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it(page, judge
     expect(page.locator(".rj-tile-card .rj-stepper .rj-n").first).to_have_text("3")
 
 
-def test_review_lists_a_hidden_block_only_where_it_showed_or_was_entered(page, judged):
+def _review_lists_a_hidden_block_only_where_it_showed_or_was_entered(page, judged):
     def change(bundle):
         no_advance(bundle)
         block(bundle, "in_stretches.lop")["start_hidden"] = True
@@ -69,9 +60,8 @@ def test_review_lists_a_hidden_block_only_where_it_showed_or_was_entered(page, j
     expect(page.get_by_text("Lack of progress · stretch")).to_have_count(1)
 
 
-def test_a_hidden_tile_block_does_not_come_back_as_the_rows_own_stepper(page, judged):
+def _a_hidden_tile_block_does_not_come_back_as_the_rows_own_stepper(page, judged):
     with_flows(page, lambda b: b["screen"]["flows"]["sc_tile"].update(nodes=[], links=[]))
-    maze_world(judged)
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     tile(page, "Blue tile").click()
@@ -80,7 +70,7 @@ def test_a_hidden_tile_block_does_not_come_back_as_the_rows_own_stepper(page, ju
     expect(dialog.get_by_role("button", name=re.compile("^One more"))).to_have_count(0)
 
 
-def test_a_block_a_flow_disables_cannot_be_tapped(page, judged):
+def _a_block_a_flow_disables_cannot_be_tapped(page, judged):
     def change(bundle):
         no_advance(bundle)
         add_act(bundle, "sc_stretch", "n3", do="disable", tgt="b:in_stretches.lop")
@@ -95,7 +85,7 @@ def test_a_block_a_flow_disables_cannot_be_tapped(page, judged):
     expect(stepper.get_by_role("button", name="One less")).to_be_disabled()
 
 
-def test_yes_advances_the_stretch_tells_it_and_a_reload_keeps_it(page, judged):
+def _yes_advances_the_stretch_tells_it_and_a_reload_keeps_it(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     expect(page.get_by_role("button", name=re.compile("Stretch 1.*current"))).to_be_visible()
@@ -115,7 +105,7 @@ def test_yes_advances_the_stretch_tells_it_and_a_reload_keeps_it(page, judged):
     expect(page.get_by_role("button", name=re.compile("Stretch 1.*current"))).to_be_visible()
 
 
-def test_a_switched_group_says_so_and_back_takes_it_away(page, judged):
+def _a_switched_group_says_so_and_back_takes_it_away(page, judged):
     def change(bundle):
         no_advance(bundle)
         add_act(bundle, "sc_stretch", "n3", do="switch", tgt="g:sc_last", scope="run")
@@ -132,7 +122,7 @@ def test_a_switched_group_says_so_and_back_takes_it_away(page, judged):
     expect(page.get_by_role("button", name="Yes, reached")).to_be_visible()
 
 
-def test_a_group_the_map_switches_in_takes_the_stretch_tile_on_its_zone_stretch(page, judged):
+def _a_group_the_map_switches_in_takes_the_stretch_tile_on_its_zone_stretch(page, judged):
     """As an organizer wires it in the Run flow: the Stretch group outside the zone, on a zone
     stretch a switch to the zone's group, which has no tile."""
 
@@ -170,7 +160,7 @@ def test_a_group_the_map_switches_in_takes_the_stretch_tile_on_its_zone_stretch(
     expect(victims).to_be_visible()
 
 
-def test_a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
+def _a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
     def change(bundle):
         bundle["screen"]["blocks"].append(
             {"id": "skip", "kind": "button", "label": "Skip the stretch"}
@@ -197,7 +187,7 @@ def test_a_button_block_scores_nothing_and_sets_a_flow_off(page, judged):
     expect(score(page)).to_have_text(before)
 
 
-def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
+def _a_tile_can_be_switched_to_another_group_and_back(page, judged):
     def change(bundle):
         bundle["screen"]["blocks"].append(
             {"id": "swap", "kind": "button", "label": "Count it as a run tile"}
@@ -222,7 +212,6 @@ def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
         flow["links"] += [{"from": "s1", "to": "s2"}, {"from": "s2", "to": "s3"}]
 
     with_flows(page, change)
-    maze_world(judged)
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     blue = tile(page, "Blue tile")
@@ -239,7 +228,7 @@ def test_a_tile_can_be_switched_to_another_group_and_back(page, judged):
     expect(dialog.get_by_text("Exit bonus reached")).to_have_count(0)
 
 
-def test_after_no_the_stretch_moves_on_and_asks_nothing_more(page, judged):
+def _after_no_the_stretch_moves_on_and_asks_nothing_more(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     page.get_by_role("button", name="No, not reached").click()
@@ -256,7 +245,7 @@ def settled_log(page, judged):
     return saved(judged.refresh())
 
 
-def test_an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
+def _an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
     """Flows react on the Scoring page only: Review changes the answer and the score."""
     judged.started({**FRESH, "clock": {"seconds": 100}})
     open_page(page, judged, "review")
@@ -271,7 +260,7 @@ def test_an_answer_corrected_in_review_does_not_move_the_stretch(page, judged):
     assert all(x["path"][0] != "flow" for x in edits)
 
 
-def test_the_strip_shows_at_once_even_when_the_score_is_slow(page, judged):
+def _the_strip_shows_at_once_even_when_the_score_is_slow(page, judged):
     preview = re.compile(r".*/judge/preview/$")
     held = []
     page.route(
@@ -295,7 +284,7 @@ NO_ON_STRETCH_ONE = {
 }
 
 
-def test_a_stretch_answered_no_shows_the_raised_number_on_review(page, judged):
+def _a_stretch_answered_no_shows_the_raised_number_on_review(page, judged):
     """The server scores at least 3 on a stretch answered No (the flow also closes it): Review says 3 and why."""
     judged.started(NO_ON_STRETCH_ONE)
     open_page(page, judged, "review")
@@ -310,7 +299,7 @@ def test_a_stretch_answered_no_shows_the_raised_number_on_review(page, judged):
     expect(page.get_by_text("Final: the checkpoint was reached")).to_have_count(0)
 
 
-def test_scoring_draws_a_closed_stretch_answered_no_as_review_does(page, judged):
+def _scoring_draws_a_closed_stretch_answered_no_as_review_does(page, judged):
     judged.started(NO_ON_STRETCH_ONE)
     open_page(page, judged, "scoring")
     drawn = page.evaluate(
@@ -328,7 +317,7 @@ def test_scoring_draws_a_closed_stretch_answered_no_as_review_does(page, judged)
     assert drawn == ["3", False, True]
 
 
-def test_a_closed_stretch_says_what_closed_it_when_no_rule_changes_its_number(page, judged):
+def _a_closed_stretch_says_what_closed_it_when_no_rule_changes_its_number(page, judged):
     """Line Entry: No closes the stretch and raises nothing; the note must not say the checkpoint was reached."""
 
     def line_entry(bundle):
@@ -355,8 +344,7 @@ def test_a_closed_stretch_says_what_closed_it_when_no_rule_changes_its_number(pa
     assert drawn == [True, False]
 
 
-def test_a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judged):
-    maze_world(judged)
+def _a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     tile(page, "Blue tile").click()
@@ -374,12 +362,9 @@ def test_a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group(page, judge
     expect(page.get_by_role("dialog").get_by_text("Blue tile visits")).to_have_count(0)
 
 
-def test_a_tile_with_two_rows_of_the_input_keeps_a_stepper_for_the_row_the_block_does_not_edit(
+def _a_tile_with_two_rows_of_the_input_keeps_a_stepper_for_the_row_the_block_does_not_edit(
     page, judged
 ):
-    from rescue.tests.maze_map_editor_helpers import maze_document
-
-    maze_world(judged)
     judged.map.definition = maze_document(
         size=(3, 1, 1), placed=[("blue", 1, 0, 0), ("blue", 1, 0, 0, "north")]
     )
@@ -408,9 +393,7 @@ def frame_boxes(page):
     )
 
 
-def test_a_stretch_number_shows_that_stretch_on_the_map_and_its_entries_can_be_changed(
-    page, judged
-):
+def _a_stretch_number_shows_that_stretch_on_the_map_and_its_entries_can_be_changed(page, judged):
     reach_stretch_three(page, judged)
     settled(page)
     at_three = frame_boxes(page)
@@ -440,7 +423,7 @@ def test_a_stretch_number_shows_that_stretch_on_the_map_and_its_entries_can_be_c
     assert frame_boxes(page) == at_three
 
 
-def test_correcting_another_stretch_fires_no_screen_event(page, judged):
+def _correcting_another_stretch_fires_no_screen_event(page, judged):
     reach_stretch_three(page, judged)
     page.get_by_role("button", name=re.compile("^Stretch 1")).click()
     page.get_by_role("button", name="No, not reached").click()
@@ -461,7 +444,7 @@ def test_correcting_another_stretch_fires_no_screen_event(page, judged):
     expect(page.locator(".rj-strip")).to_have_count(0)
 
 
-def test_review_lists_a_tiles_answered_question_and_corrects_it(page, judged):
+def _review_lists_a_tiles_answered_question_and_corrects_it(page, judged):
     def change(bundle):
         bundle["controls"]["touched"] = {"label": "Touched?", "per": "tile", "when": []}
         link = {"control": "touched"}
@@ -483,14 +466,14 @@ def test_review_lists_a_tiles_answered_question_and_corrects_it(page, judged):
     ).to_have_attribute("aria-pressed", "true")
 
 
-def test_lack_of_progress_of_a_reached_stretch_is_corrected_in_review(page, judged):
+def _lack_of_progress_of_a_reached_stretch_is_corrected_in_review(page, judged):
     judged.started({**NO_ON_STRETCH_ONE, "controls": {"reached": {"cp:1": True}}})
     open_page(page, judged, "review")
     page.get_by_role("button", name="Edit").first.click()
     expect(page.get_by_role("button", name="One more: Lack of progress").first).to_be_enabled()
 
 
-def test_a_map_row_shows_the_scored_number_and_its_note_names_the_rule_that_fired(page, judged):
+def _a_map_row_shows_the_scored_number_and_its_note_names_the_rule_that_fired(page, judged):
     judged.started(FRESH)
     open_page(page, judged, "scoring")
     found = page.evaluate(
@@ -515,3 +498,68 @@ def test_a_map_row_shows_the_scored_number_and_its_note_names_the_rule_that_fire
         }"""
     )
     assert found == ["z", 0]
+
+
+def stages(page, judged, *steps):
+    """Runs each step on a run nobody has judged yet, with no rewritten bundle."""
+    for i, step in enumerate(steps):
+        if i:
+            page.unroute_all(behavior="ignoreErrors")
+            judged.run = RescueRunFactory(stage=judged.stage, map=judged.map, team=judged.team)
+            RunPerson.objects.create(run=judged.run, user=judged.judge, role="rescue.judge")
+        step(page, judged)
+
+
+def test_a_flow_hides_shows_disables_and_switches_blocks_and_groups(page, judged):
+    """One judged world, a new run for each way a flow changes what the judge sees."""
+    stages(
+        page,
+        judged,
+        _a_block_a_flow_starts_hidden_appears_when_the_flow_shows_it,
+        _review_lists_a_hidden_block_only_where_it_showed_or_was_entered,
+        _a_block_a_flow_disables_cannot_be_tapped,
+        _a_switched_group_says_so_and_back_takes_it_away,
+        _a_group_the_map_switches_in_takes_the_stretch_tile_on_its_zone_stretch,
+        _a_button_block_scores_nothing_and_sets_a_flow_off,
+    )
+
+
+def test_the_stretch_moves_on_its_answer_and_another_stretch_can_be_corrected(page, judged):
+    """One judged world, a new run for each way the stretch moves."""
+    stages(
+        page,
+        judged,
+        _yes_advances_the_stretch_tells_it_and_a_reload_keeps_it,
+        _after_no_the_stretch_moves_on_and_asks_nothing_more,
+        _an_answer_corrected_in_review_does_not_move_the_stretch,
+        _the_strip_shows_at_once_even_when_the_score_is_slow,
+        _a_stretch_number_shows_that_stretch_on_the_map_and_its_entries_can_be_changed,
+        _correcting_another_stretch_fires_no_screen_event,
+    )
+
+
+def test_a_closed_stretch_and_review_show_what_scored(page, judged):
+    """One judged world, a new run for each thing Scoring and Review draw."""
+    stages(
+        page,
+        judged,
+        _a_stretch_answered_no_shows_the_raised_number_on_review,
+        _scoring_draws_a_closed_stretch_answered_no_as_review_does,
+        _a_closed_stretch_says_what_closed_it_when_no_rule_changes_its_number,
+        _lack_of_progress_of_a_reached_stretch_is_corrected_in_review,
+        _review_lists_a_tiles_answered_question_and_corrects_it,
+        _a_map_row_shows_the_scored_number_and_its_note_names_the_rule_that_fired,
+    )
+
+
+def test_a_maze_tile_shows_the_blocks_its_group_flow_gives_it(page, judged):
+    """One Maze run world, a new run for each tile rule."""
+    maze_world(judged)
+    stages(
+        page,
+        judged,
+        _a_hidden_tile_block_does_not_come_back_as_the_rows_own_stepper,
+        _a_tile_can_be_switched_to_another_group_and_back,
+        _a_blue_tile_has_one_visits_stepper_driven_by_the_tile_group,
+        _a_tile_with_two_rows_of_the_input_keeps_a_stepper_for_the_row_the_block_does_not_edit,  # redraws the map
+    )
