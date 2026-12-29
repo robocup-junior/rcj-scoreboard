@@ -51,7 +51,7 @@ def late_goal_items(league, ctx, matches) -> list:
     """ "A goal of match 12 arrived late": the match had gone on with another phone without it."""
     return [
         ctx.item(
-            # With the newest one: a dismissed item comes back when another goal arrives late.
+            # With the newest arrival: a dismissed item comes back when another goal comes late.
             key=f"league:{league.pk}:late_goal:{match.pk}:{match.late_goals[-1].event_id}",
             league=league,
             stage=match.stage,

@@ -15,7 +15,7 @@ from django.utils import timezone
 from core.models import Tournament
 from soccer.api.views import MatchEventsAPIView
 from soccer.models import LiveEvent, LiveState, Match, MatchCapabilityToken
-from soccer.services import live_events
+from soccer.services import live_events, live_timeline
 from soccer.services.live_events import late_goals, possible_double_goals, result_mismatches
 from soccer.tests.factories import MatchFactory, report_match
 from soccer.tests.referee_api_helpers import mint_scorer_token
@@ -545,6 +545,11 @@ def test_a_goal_that_a_replaced_phone_sends_late_is_a_todo_with_a_timeline(
 
 
 @pytest.mark.sweep
+def test_the_timeline_has_words_for_every_period():
+    assert set(live_timeline._PERIODS) == set(LiveEvent.GameStage.values)
+
+
+@pytest.mark.sweep
 def test_a_late_goal_that_was_removed_is_no_todo(send, live, phone, match, tournament):
     send(phone.batch(phone.start(), phone.goal()))
     late = phone.goal()
@@ -559,6 +564,12 @@ def test_a_late_goal_that_was_removed_is_no_todo(send, live, phone, match, tourn
     send(phone.batch(phone.event("goal_removed", {"side": "home", "goal_id": None})))
     [found] = late_goals(tournament)
     assert [event.type for event in found.late_goals] == ["goal_removed"]
+    # The newest arrival is last, whatever its number: a dismissed to-do has to come back.
+    first, then = phone.goal(), phone.goal()
+    send(phone.batch(then))
+    send(phone.batch(first))
+    [found] = late_goals(tournament)
+    assert str(found.late_goals[-1].event_id) == _goal_id(first)
     # A match that is played again from the start leaves all of it behind.
     second.new_run()
     send(second.batch(second.start()))
