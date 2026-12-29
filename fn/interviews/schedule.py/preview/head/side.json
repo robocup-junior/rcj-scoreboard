@@ -1,0 +1,80 @@
+{
+ "path": "interviews/schedule.py",
+ "blob": "1fadd915da7c5fa03b835c6a91844835043281a4",
+ "s": 567,
+ "e": 582,
+ "sig": "def preview(tournament, interviews, rooms, days, start, end, *, replace, calendar) -\u003e Plan",
+ "lines": {
+  "0": {
+   "s": 575,
+   "e": 578,
+   "delta": [
+    "_in_words",
+    "tournament",
+    "event.pk"
+   ]
+  },
+  "0.0": {
+   "s": 575,
+   "e": 578,
+   "delta": [
+    "interviews",
+    "event",
+    "_in_words"
+   ]
+  },
+  "0.0.0": {
+   "s": 575,
+   "e": 578,
+   "named": true,
+   "delta": [
+    "interviews",
+    "event",
+    "_in_words"
+   ]
+  },
+  "1": {
+   "s": 579,
+   "e": 581,
+   "deltaCode": "plan.calendar = calendar(plan.slots, wi…"
+  },
+  "1.0": {
+   "s": 579,
+   "e": 580,
+   "deltaCode": "plan.calendar = calendar(plan.slots, wi…"
+  },
+  "1.0.0": {
+   "s": 579,
+   "e": 579
+  },
+  "1.0.1": {
+   "s": 580,
+   "e": 580,
+   "deltaCode": "plan.calendar = calendar(plan.slots, wi…"
+  },
+  "1.1": {
+   "s": 581,
+   "e": 581,
+   "deltaCode": "_mark(tournament, plan.slots, without)"
+  },
+  "1.1.0": {
+   "s": 581,
+   "e": 581,
+   "deltaCode": "_mark(tournament, plan.slots, without)"
+  },
+  "2": {
+   "s": 582,
+   "e": 582,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 582,
+   "e": 582,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 582,
+   "e": 582
+  }
+ }
+}

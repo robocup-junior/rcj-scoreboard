@@ -1,0 +1,1 @@
+                out.append(EventWarning(TEAM_EVENT, f"{names[team_id]} is also in {label}"))

@@ -1,0 +1,4 @@
+    interviews, also, items = _prepare(interviews, replace)
+    without = frozenset(event.pk for event in items)
+    plan = _plan(tournament, interviews, rooms, days, start, end, without)
+    plan.also, plan.replaced = also, _in_words(tournament, items)

@@ -1,0 +1,2 @@
+        interviews, _, _ = _prepare(tournament, interviews, replace)
+        slots = _parse(tournament, interviews, raw)

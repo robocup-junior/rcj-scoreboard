@@ -1,0 +1,1 @@
+events = [_write(tournament, slot)] for slots

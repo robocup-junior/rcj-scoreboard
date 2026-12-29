@@ -1,0 +1,1 @@
+            for team_id in sorted(probe.team_ids & item.team_ids, key=names.get):

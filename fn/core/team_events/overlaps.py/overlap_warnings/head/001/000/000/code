@@ -1,0 +1,4 @@
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    lo = min(p.starts_at - p.transition for p in probes)
+    hi = max(p.ends_at + p.transition for p in probes)
+    team_ids = set().union(*(p.team_ids for p in probes))

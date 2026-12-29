@@ -1,0 +1,3 @@
+                if person.referee_id in referee_ids or (
+                    person.user_id is not None and person.user_id in user_ids
+                ):

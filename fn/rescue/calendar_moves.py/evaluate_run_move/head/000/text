@@ -1,0 +1,1 @@
+judges = select_related RunPerson seats by user_id if judges is None

@@ -1,0 +1,2 @@
+        _mark(planned, _create(stage, planned))
+        transaction.set_rollback(True)

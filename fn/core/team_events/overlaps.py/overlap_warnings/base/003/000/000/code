@@ -1,0 +1,2 @@
+        out = result[probe.key]
+        crew = _probe_people(probe, people)

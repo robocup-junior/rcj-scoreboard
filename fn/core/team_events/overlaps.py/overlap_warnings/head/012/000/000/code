@@ -1,0 +1,2 @@
+            if item.probe is probe or (item.pk is not None and item.pk == probe.exclude_pk):
+                continue

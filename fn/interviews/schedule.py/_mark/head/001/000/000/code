@@ -1,0 +1,1 @@
+    found = probe_events(tournament, planned, without=without)

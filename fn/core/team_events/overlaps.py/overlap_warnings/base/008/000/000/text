@@ -1,0 +1,1 @@
+if pk is exclude_pk or not _clash(starts_at): continue

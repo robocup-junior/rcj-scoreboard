@@ -1,0 +1,125 @@
+{
+ "path": "interviews/schedule.py",
+ "blob": "1fadd915da7c5fa03b835c6a91844835043281a4",
+ "s": 654,
+ "e": 669,
+ "sig": "def apply(tournament, interviews, raw, *, replace, save) -\u003e list[Slot]",
+ "lines": {
+  "0": {
+   "s": 659,
+   "e": 661,
+   "delta": [
+    "interviews",
+    "without",
+    "replace"
+   ]
+  },
+  "0.0": {
+   "s": 659,
+   "e": 661,
+   "delta": [
+    "interviews",
+    "replace"
+   ]
+  },
+  "0.0.0": {
+   "s": 659,
+   "e": 661,
+   "delta": [
+    "interviews",
+    "replace",
+    "slots"
+   ]
+  },
+  "1": {
+   "s": 662,
+   "e": 664,
+   "deltaCode": "if not save:…"
+  },
+  "1.0": {
+   "s": 662,
+   "e": 662,
+   "deltaCode": "if not save:"
+  },
+  "1.0.0": {
+   "s": 662,
+   "e": 662,
+   "deltaCode": "if not save:"
+  },
+  "1.1": {
+   "s": 663,
+   "e": 663,
+   "deltaCode": "_mark(tournament, slots, without)"
+  },
+  "1.1.0": {
+   "s": 663,
+   "e": 663,
+   "deltaCode": "_mark(tournament, slots, without)"
+  },
+  "1.2": {
+   "s": 664,
+   "e": 664,
+   "deltaCode": "return slots"
+  },
+  "1.2.0": {
+   "s": 664,
+   "e": 664,
+   "deltaCode": "return slots"
+  },
+  "2": {
+   "s": 665,
+   "e": 665,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 665,
+   "e": 665,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 665,
+   "e": 665
+  },
+  "3": {
+   "s": 666,
+   "e": 668,
+   "deltaCode": "_clear(tournament, items)"
+  },
+  "3.0": {
+   "s": 666,
+   "e": 666,
+   "deltaCode": "_clear(tournament, items)"
+  },
+  "3.0.0": {
+   "s": 666,
+   "e": 666,
+   "deltaCode": "_clear(tournament, items)"
+  },
+  "3.1": {
+   "s": 667,
+   "e": 668
+  },
+  "3.1.0": {
+   "s": 667,
+   "e": 667
+  },
+  "3.1.1": {
+   "s": 668,
+   "e": 668
+  },
+  "4": {
+   "s": 669,
+   "e": 669,
+   "fixed": true
+  },
+  "4.0": {
+   "s": 669,
+   "e": 669,
+   "fixed": true
+  },
+  "4.0.0": {
+   "s": 669,
+   "e": 669
+  }
+ }
+}

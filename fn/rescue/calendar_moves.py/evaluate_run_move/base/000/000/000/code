@@ -1,0 +1,4 @@
+    tournament = run.stage.league.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    verdict = RunVerdict(played=run.status in RescueRun.PLAYED_STATUSES)
+    league = run.stage.league

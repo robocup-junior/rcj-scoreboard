@@ -1,0 +1,6 @@
+        data = {
+            **form_data,
+            "starts_at": item["start"],
+            "ends_at": item["end"],
+            "fields": item.get("tables", []),
+        }

@@ -1,0 +1,7 @@
+                    after = start >= probe.ends_at
+                    gap = int(
+                        (
+                            (start - probe.ends_at) if after else (probe.starts_at - end)
+                        ).total_seconds()
+                        // 60
+                    )

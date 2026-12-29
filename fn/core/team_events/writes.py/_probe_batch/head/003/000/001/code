@@ -1,0 +1,1 @@
+    return {i: found[i] + bands[i] for i in found}

@@ -1,0 +1,11 @@
+        taken += [
+            _Taken(
+                other,
+                other.name or "another proposed calendar item",
+                other.team_ids,
+                partial(attrgetter("staff_referee_ids", "staff_user_ids"), other),
+                probe=other,
+            )
+            for other in probes
+            if other.blocks
+        ]

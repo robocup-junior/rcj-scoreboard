@@ -1,0 +1,2 @@
+    all_days = [d["date"] for d in full["days"]]
+    day = day or (all_days[0] if all_days else tournament.start_date.isoformat())

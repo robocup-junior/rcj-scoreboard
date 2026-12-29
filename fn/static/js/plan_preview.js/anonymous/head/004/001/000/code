@@ -1,0 +1,1 @@
+    const control = e.target.closest('[data-slot-field]'), row = control && control.closest('tr[data-slot]');

@@ -1,0 +1,1 @@
+    return [event for event in events if members[event.pk] & wanted]

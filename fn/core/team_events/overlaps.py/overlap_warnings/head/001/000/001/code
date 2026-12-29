@@ -1,0 +1,10 @@
+    field_ids = set().union(*(p.field_ids for p in probes))
+    people = staff_people(
+        tournament,
+        set().union(*(p.staff_referee_ids for p in probes)),
+        set().union(*(p.staff_user_ids for p in probes)),
+    )
+    # A person running an event who is also a team's contact has that team's games and runs
+    # of their own.
+    own_teams: dict[str, set[int]] = defaultdict(set)
+    emails = {person.email: person for person in people.values() if person.email}

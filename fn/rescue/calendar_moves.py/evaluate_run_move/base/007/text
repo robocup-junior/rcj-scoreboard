@@ -1,0 +1,1 @@
+held = holds(judges if set else seat.user_id)

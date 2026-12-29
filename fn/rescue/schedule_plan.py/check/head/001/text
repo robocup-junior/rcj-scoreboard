@@ -1,0 +1,1 @@
+for each p, verdict in evaluate_run_moves(moves):

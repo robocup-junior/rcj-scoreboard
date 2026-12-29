@@ -1,0 +1,13 @@
+    moves = [
+        RunMove(
+            run=p.run(stage),
+            # In UTC: Python compares two times of one zone by the clock on the wall.
+            start=p.start.astimezone(datetime.UTC),
+            end=p.end,
+            location=p.field,
+            judges={p.judge.pk: p.judge} if p.judge else {},
+            resized=True,
+            label=p.label,
+        )
+        for p in planned
+    ]

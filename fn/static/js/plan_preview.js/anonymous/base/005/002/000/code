@@ -1,0 +1,2 @@
+    // Only the picked radio: the pick list's own search box fires change too (5+ judges).
+    if (!row || !slots[+row.dataset.slot] || !e.target.matches('input[type=radio]')) return;

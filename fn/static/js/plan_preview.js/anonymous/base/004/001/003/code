@@ -1,0 +1,3 @@
+      unchecked.add(-p.id - 1);
+      s.start = p.day + 'T' + hhmm(p.start);
+      s.end = p.day + 'T' + hhmm(Math.min(p.end, 1439)); // an item ends on its own day ("24:00" is no time)

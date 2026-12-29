@@ -1,0 +1,16 @@
+        probe = _probe(tournament, data, key=i, exclude_pk=exclude_pk)
+        probes.append(
+            Probe(
+                key=i,
+                starts_at=probe.starts_at,
+                ends_at=probe.ends_at,
+                team_ids=probe.team_ids,
+                field_ids=probe.field_ids,
+                staff_referee_ids=probe.staff_referee_ids,
+                staff_user_ids=probe.staff_user_ids,
+                transition=transition,
+                exclude_pk=exclude_pk,
+            )
+        )
+        band_items.append({"key": i, "starts_at": item["start"], "ends_at": item["end"]})
+        scopes[i] = scope_league_ids_of_data(tournament, data)

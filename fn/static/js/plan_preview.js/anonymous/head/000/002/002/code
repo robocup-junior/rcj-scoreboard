@@ -1,0 +1,5 @@
+  const say = (text) => { if (status) status.textContent = text; };
+  const proposed = () => slots.map((s, n) => ({
+    id: -(n + 1), name: s.label, day: s.start.slice(0, 10), start: minutes(s.start), end: minutes(s.end),
+    tables: [s.table], level: s.level, reasons: s.reasons,
+  }));

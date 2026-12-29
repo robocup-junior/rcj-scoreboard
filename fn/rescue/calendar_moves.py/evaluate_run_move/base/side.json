@@ -1,0 +1,501 @@
+{
+ "path": "rescue/calendar_moves.py",
+ "blob": "d48f207d77a38980ac03e8e32e20a7a06a5bd4e4",
+ "s": 155,
+ "e": 232,
+ "sig": "def evaluate_run_move(run, start, location, *, moving, judges, resized) -\u003e RunVerdict",
+ "lines": {
+  "0": {
+   "s": 161,
+   "e": 164,
+   "delta": [
+    "RescueRun.PLAYED_STATUSES",
+    "run.status",
+    "tournament.timezone"
+   ]
+  },
+  "0.0": {
+   "s": 161,
+   "e": 164,
+   "delta": [
+    "tournament",
+    "RescueRun.PLAYED_STATUSES",
+    "run.status"
+   ]
+  },
+  "0.0.0": {
+   "s": 161,
+   "e": 164,
+   "named": true,
+   "delta": [
+    "tournament",
+    "RescueRun.PLAYED_STATUSES",
+    "run.status"
+   ]
+  },
+  "1": {
+   "s": 165,
+   "e": 165,
+   "delta": [
+    "exists"
+   ]
+  },
+  "1.0": {
+   "s": 165,
+   "e": 165,
+   "delta": [
+    "exists"
+   ]
+  },
+  "1.0.0": {
+   "s": 165,
+   "e": 165,
+   "named": true,
+   "delta": [
+    "Field",
+    "exists"
+   ]
+  },
+  "10": {
+   "s": 208,
+   "e": 209,
+   "delta": [
+    "run.pk",
+    "league.pk",
+    "tournament"
+   ]
+  },
+  "10.0": {
+   "s": 208,
+   "e": 209,
+   "delta": [
+    "run.pk",
+    "league.pk",
+    "tournament"
+   ]
+  },
+  "10.0.0": {
+   "s": 208,
+   "e": 208,
+   "delta": [
+    "run.pk",
+    "league.pk",
+    "tournament"
+   ]
+  },
+  "10.0.1": {
+   "s": 209,
+   "e": 209
+  },
+  "11": {
+   "s": 211,
+   "e": 211,
+   "deltaCode": "if run.team_id:"
+  },
+  "11.0": {
+   "s": 211,
+   "e": 211,
+   "deltaCode": "if run.team_id:"
+  },
+  "11.0.0": {
+   "s": 211,
+   "e": 211,
+   "deltaCode": "if run.team_id:"
+  },
+  "12": {
+   "s": 212,
+   "e": 214,
+   "deltaCode": "team = run.team…"
+  },
+  "12.0": {
+   "s": 212,
+   "e": 214,
+   "deltaCode": "team = run.team…"
+  },
+  "12.0.0": {
+   "s": 212,
+   "e": 212,
+   "deltaCode": "team = run.team"
+  },
+  "12.0.1": {
+   "s": 213,
+   "e": 213
+  },
+  "12.0.2": {
+   "s": 214,
+   "e": 214,
+   "deltaCode": "runs = [hold for hold in busy if hold.k…"
+  },
+  "13": {
+   "s": 215,
+   "e": 215,
+   "deltaCode": "if runs:"
+  },
+  "13.0": {
+   "s": 215,
+   "e": 215,
+   "deltaCode": "if runs:"
+  },
+  "13.0.0": {
+   "s": 215,
+   "e": 215,
+   "deltaCode": "if runs:"
+  },
+  "14": {
+   "s": 216,
+   "e": 216,
+   "delta": [
+    "in_bulk",
+    "runs"
+   ]
+  },
+  "14.0": {
+   "s": 216,
+   "e": 216,
+   "delta": [
+    "in_bulk",
+    "runs"
+   ]
+  },
+  "14.0.0": {
+   "s": 216,
+   "e": 216,
+   "delta": [
+    "in_bulk",
+    "runs"
+   ]
+  },
+  "15": {
+   "s": 217,
+   "e": 222,
+   "delta": [
+    "other.reference"
+   ]
+  },
+  "15.0": {
+   "s": 217,
+   "e": 222,
+   "delta": [
+    "other.reference"
+   ]
+  },
+  "15.0.0": {
+   "s": 217,
+   "e": 217,
+   "deltaCode": "for hold in runs:"
+  },
+  "15.0.1": {
+   "s": 218,
+   "e": 222,
+   "delta": [
+    "other.reference"
+   ]
+  },
+  "16": {
+   "s": 223,
+   "e": 227,
+   "deltaCode": "for event in events_overlapping(tournam…"
+  },
+  "16.0": {
+   "s": 223,
+   "e": 225
+  },
+  "16.0.0": {
+   "s": 223,
+   "e": 223
+  },
+  "16.0.1": {
+   "s": 224,
+   "e": 224
+  },
+  "16.0.2": {
+   "s": 225,
+   "e": 225
+  },
+  "16.1": {
+   "s": 226,
+   "e": 227,
+   "deltaCode": "for event in events_overlapping(tournam…"
+  },
+  "16.1.0": {
+   "s": 226,
+   "e": 226,
+   "deltaCode": "for event in events_overlapping(tournam…"
+  },
+  "16.1.1": {
+   "s": 227,
+   "e": 227
+  },
+  "17": {
+   "s": 229,
+   "e": 230,
+   "deltaCode": "for line in judge_lines(tournament, use…"
+  },
+  "17.0": {
+   "s": 229,
+   "e": 230,
+   "deltaCode": "for line in judge_lines(tournament, use…"
+  },
+  "17.0.0": {
+   "s": 229,
+   "e": 229,
+   "deltaCode": "for line in judge_lines(tournament, use…"
+  },
+  "17.0.1": {
+   "s": 230,
+   "e": 230
+  },
+  "18": {
+   "s": 231,
+   "e": 231,
+   "deltaCode": "verdict.soft = list(dict.fromkeys(verdi…"
+  },
+  "18.0": {
+   "s": 231,
+   "e": 231,
+   "deltaCode": "verdict.soft = list(dict.fromkeys(verdi…"
+  },
+  "18.0.0": {
+   "s": 231,
+   "e": 231,
+   "deltaCode": "verdict.soft = list(dict.fromkeys(verdi…"
+  },
+  "19": {
+   "s": 232,
+   "e": 232,
+   "deltaCode": "return verdict"
+  },
+  "19.0": {
+   "s": 232,
+   "e": 232,
+   "deltaCode": "return verdict"
+  },
+  "19.0.0": {
+   "s": 232,
+   "e": 232,
+   "deltaCode": "return verdict"
+  },
+  "2": {
+   "s": 166,
+   "e": 167,
+   "delta": [
+    "location.name",
+    "That location"
+   ]
+  },
+  "2.0": {
+   "s": 166,
+   "e": 167,
+   "delta": [
+    "location.name",
+    "That location"
+   ]
+  },
+  "2.0.0": {
+   "s": 166,
+   "e": 167,
+   "delta": [
+    "location.name",
+    "That location"
+   ]
+  },
+  "3": {
+   "s": 168,
+   "e": 168
+  },
+  "3.0": {
+   "s": 168,
+   "e": 168
+  },
+  "3.0.0": {
+   "s": 168,
+   "e": 168
+  },
+  "4": {
+   "s": 169,
+   "e": 174,
+   "deltaCode": "end = start + run.length…"
+  },
+  "4.0": {
+   "s": 169,
+   "e": 170,
+   "deltaCode": "end = start + run.length…"
+  },
+  "4.0.0": {
+   "s": 169,
+   "e": 169,
+   "deltaCode": "end = start + run.length"
+  },
+  "4.0.1": {
+   "s": 170,
+   "e": 170,
+   "deltaCode": "when = f\"{_hhmm(start, tz)}-{_hhmm(end,…"
+  },
+  "4.1": {
+   "s": 172,
+   "e": 174,
+   "deltaCode": "def amber(kind, line):"
+  },
+  "4.1.0": {
+   "s": 172,
+   "e": 172,
+   "deltaCode": "def amber(kind, line):"
+  },
+  "4.1.1": {
+   "s": 173,
+   "e": 174
+  },
+  "5": {
+   "s": 176,
+   "e": 178,
+   "delta": [
+    "run.field_id",
+    "location.pk",
+    "run.start_time"
+   ]
+  },
+  "5.0": {
+   "s": 176,
+   "e": 178,
+   "delta": [
+    "run.field_id",
+    "location.pk",
+    "run.start_time"
+   ]
+  },
+  "5.0.0": {
+   "s": 176,
+   "e": 178,
+   "delta": [
+    "run.field_id",
+    "location.pk",
+    "run.start_time"
+   ]
+  },
+  "6": {
+   "s": 179,
+   "e": 179,
+   "delta": [
+    "location"
+   ]
+  },
+  "6.0": {
+   "s": 179,
+   "e": 179,
+   "delta": [
+    "location"
+   ]
+  },
+  "6.0.0": {
+   "s": 179,
+   "e": 179,
+   "delta": [
+    "location"
+   ]
+  },
+  "7": {
+   "s": 181,
+   "e": 198,
+   "delta": [
+    "users",
+    "RunPerson",
+    "select_related"
+   ]
+  },
+  "7.0": {
+   "s": 181,
+   "e": 198,
+   "delta": [
+    "RunPerson",
+    "select_related",
+    "location_ids"
+   ]
+  },
+  "7.0.0": {
+   "s": 181,
+   "e": 198,
+   "named": true,
+   "delta": [
+    "run.team_id",
+    "location.pk",
+    "seat.user"
+   ]
+  },
+  "8": {
+   "s": 199,
+   "e": 205,
+   "delta": [
+    "location.pk",
+    "tournament",
+    "start"
+   ]
+  },
+  "8.0": {
+   "s": 199,
+   "e": 201,
+   "deltaCode": "for hold in held:"
+  },
+  "8.0.0": {
+   "s": 199,
+   "e": 199,
+   "deltaCode": "for hold in held:"
+  },
+  "8.0.1": {
+   "s": 200,
+   "e": 200
+  },
+  "8.0.2": {
+   "s": 201,
+   "e": 201
+  },
+  "8.1": {
+   "s": 202,
+   "e": 205,
+   "delta": [
+    "location.pk",
+    "tournament",
+    "start"
+   ]
+  },
+  "8.1.0": {
+   "s": 202,
+   "e": 204,
+   "delta": [
+    "location.pk",
+    "tournament",
+    "start"
+   ]
+  },
+  "8.1.1": {
+   "s": 205,
+   "e": 205
+  },
+  "9": {
+   "s": 206,
+   "e": 207,
+   "delta": [
+    "run.pk",
+    "start",
+    "end"
+   ]
+  },
+  "9.0": {
+   "s": 206,
+   "e": 207,
+   "delta": [
+    "run.pk",
+    "start",
+    "end"
+   ]
+  },
+  "9.0.0": {
+   "s": 206,
+   "e": 207,
+   "delta": [
+    "run.pk",
+    "start",
+    "end"
+   ]
+  }
+ }
+}

@@ -1,0 +1,1 @@
+events = list(_blocking(tournament, lo, hi))

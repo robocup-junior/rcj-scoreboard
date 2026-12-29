@@ -1,0 +1,1 @@
+    events = BlockingEvents(tournament, start, end, exclude_pk=exclude_pk)

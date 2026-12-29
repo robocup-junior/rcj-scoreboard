@@ -1,0 +1,1 @@
+    for move, verdict in zip(moves, verdicts, strict=True):

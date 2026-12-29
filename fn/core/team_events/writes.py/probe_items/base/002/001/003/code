@@ -1,0 +1,3 @@
+                data["audience"] = audience_readers.for_team(
+                    data["audience"], item["team"].pk, item["team"].league.league_type
+                )

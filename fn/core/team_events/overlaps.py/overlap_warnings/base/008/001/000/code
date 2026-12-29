@@ -1,0 +1,1 @@
+            label = f"{event.name} at {_span_label(event.starts_at, event.ends_at, tz)}"

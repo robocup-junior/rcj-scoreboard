@@ -1,0 +1,1 @@
+if own item or item.pk is not None and excluded: continue

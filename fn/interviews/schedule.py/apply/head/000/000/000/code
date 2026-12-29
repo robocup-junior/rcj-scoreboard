@@ -1,0 +1,3 @@
+    interviews, _, items = _prepare(interviews, replace)
+    without = frozenset(event.pk for event in items)
+    slots = _parse(tournament, interviews, raw, without)

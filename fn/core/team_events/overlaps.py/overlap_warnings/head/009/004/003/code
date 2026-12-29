@@ -1,0 +1,8 @@
+                        out.append(
+                            EventWarning(
+                                TEAM_TRANSITION,
+                                f"{names[team_id]} has {match.label} at {_span_label(start, end, tz)}, "
+                                f"{gap} min {'after' if after else 'before'} this slot "
+                                f"(transition {int(pad.total_seconds() // 60)} min)",
+                            )
+                        )

@@ -1,0 +1,559 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "7f52999413f3e2338527543596f8ca63eecf4965",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 904,
+  "title": "perf(interviews, rescue): make schedule previews read-only",
+  "body": "## Why the change\n\nTo check a plan before it is saved, the interview and Rescue schedule pages wrote every proposed slot to the database, checked each one and rolled back, so a preview of 24 interviews sent 2,509 SQL statements; previews and checks now only read, and a larger plan does not send more statements.\n\n## Special things to note\n\n- **Clock changes:** warnings differ from before in one case, slots on the night when the clocks go forward. When two interviews overlapped across the clock change, the old check warned about only one of them; now it warns about both. The Rescue preview also showed the wrong end for such a run: 12 minutes from 01:55 ended at 02:07, and now ends at 03:07.\n- **Saving:** a save still writes the slots with their audit entries under the tournament lock. Saving interviews is not faster. A Rescue save now checks all its runs together, before it writes them. If a run is on a field that its league may not use, nothing is saved, as before.\n- **Shared code:** moving or editing one Rescue run, assigning judges in bulk and the Add events screen use functions changed here. The check of a soccer match's teams and the conflict counts on the calendar use them too. There is no migration and no change to stored data.\n\n## Change outline\n\nWhat a preview, or a check after a change, does:\n\n```diff\n-  begin transaction\n-    delete or cancel the items that the plan replaces\n-    write every proposed slot, with its audit entries\n-    for each slot: read the calendar and check the slot\n-  roll back\n+  read the calendar once, without the items that the plan replaces\n+  for each slot: check it against the calendar and the other proposed slots\n```\n\nThe rules stay in one place, because previews and saved items use the same functions:\n\n```diff\n interviews/schedule.py: preview, apply\n-  save_team_events for each slot, then roll back\n+  probe_events(slots, without)            takes separate form data for each slot\n+    _probe_batch                          shared with probe_items, which checks\n+                                          the Add events form\n rescue/schedule_plan.py: check\n-  create the runs, evaluate_run_move for each, roll back\n+  evaluate_run_moves(all runs)            one set of reads\n+                                          evaluate_run_move, for moving a\n+                                          single run, calls it with one run\n```\n\n`without` holds the ids of the items that the plan replaces. The check leaves those items out. The small calendar leaves out the drafts and shows the published items as cancelled. Only a save deletes or cancels them.\n\nWhen the host drags slots or picks judges quickly, `static/js/plan_preview.js`:\n\n```diff\n-  sends one check per change and drops the answers that are out of date\n+  has one check running at a time\n+  checks the changes made meanwhile together, once that one has answered\n+  gives up on a check after 20 seconds\n```\n\n## Evidence\n\nSQL statements, with the writes among them in brackets. Each cell compares `origin/main` (e702af939) with this branch, using the same script and data.\n\n| Slots | Interview preview | Interview check | Rescue preview |\n|---:|---|---|---|\n| 1 | 117 (11) → 30 (0) | 106 (11) → 19 (0) | 38 (6) → 14 (0) |\n| 8 | 845 (88) → 30 (0) | 834 (88) → 19 (0) | 136 (6) → 14 (0) |\n| 24 | 2,509 (264) → 30 (0) | 2,498 (264) → 19 (0) | 360 (6) → 14 (0) |\n| 50 | 5,213 (550) → 30 (0) | 5,202 (550) → 19 (0) | 724 (6) → 14 (0) |\n\nThe interview preview was measured without drawing the small calendar on the page. Saving 24 interviews takes 2,043 statements (2,041 before), with the same 264 writes.\n\n**Warnings:** a script built 300 random tournaments and recorded what the previews, checks, saves and small calendar said on the old and the new code. The two records are identical. The tournaments mix overlapping slots, replaced drafts and published items, Avoid periods, opening hours, slots without an interviewer or judge, and runs and matches already on the calendar. None of them has a clock change; two of the new tests cover that.\n\n**Tests:** the new tests compare the check's warnings with those of the saved slots, and require that previews and checks send only `SELECT` statements, as many for 24 slots as for one. The Rescue browser test now also covers several judges picked while a check runs, and a check that gets no answer.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/904",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "evaluate_run_moves",
+   "file": "rescue/calendar_moves.py",
+   "status": "new",
+   "changed": 77
+  },
+  {
+   "name": "overlap_warnings",
+   "file": "core/team_events/overlaps.py",
+   "status": "changed",
+   "changed": 67
+  },
+  {
+   "name": "evaluate_run_move",
+   "file": "rescue/calendar_moves.py",
+   "status": "changed",
+   "changed": 61
+  },
+  {
+   "name": "anonymous",
+   "file": "static/js/plan_preview.js",
+   "status": "changed",
+   "changed": 30
+  },
+  {
+   "name": "probe_items",
+   "file": "core/team_events/writes.py",
+   "status": "changed",
+   "changed": 25
+  },
+  {
+   "name": "preview",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 21
+  },
+  {
+   "name": "apply",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 21
+  },
+  {
+   "name": "check",
+   "file": "rescue/schedule_plan.py",
+   "status": "changed",
+   "changed": 21
+  },
+  {
+   "name": "_evaluate",
+   "file": "rescue/calendar_moves.py",
+   "status": "new",
+   "changed": 20
+  },
+  {
+   "name": "_probe_batch",
+   "file": "core/team_events/writes.py",
+   "status": "new",
+   "changed": 18
+  },
+  {
+   "name": "mini_context",
+   "file": "core/calendar/component.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "events_overlapping",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "_mark",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 17
+  },
+  {
+   "name": "_replace",
+   "file": "interviews/schedule.py",
+   "status": "deleted",
+   "changed": 16
+  },
+  {
+   "name": "RunMove.hold",
+   "file": "rescue/calendar_moves.py",
+   "status": "new",
+   "changed": 16
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_the_check_before_saving_says_what_the_saved_runs_clash_with",
+   "file": "rescue/tests/test_views_schedule.py",
+   "status": "new",
+   "changed": 54,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_check_before_saving_says_what_the_saved_items_clash_with",
+   "file": "interviews/tests/test_schedule.py",
+   "status": "new",
+   "changed": 42,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_preview_and_a_check_only_read_and_ask_as_much_for_24_slots_as_for_one",
+   "file": "interviews/tests/test_schedule.py",
+   "status": "new",
+   "changed": 39,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_forms_say_what_is_missing_before_they_post",
+   "file": "tests/browser/test_rescue_runs_bulk.py",
+   "status": "changed",
+   "changed": 31,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_slots_either_side_of_a_clock_change_clash_as_the_saved_items_do",
+   "file": "interviews/tests/test_schedule.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_proposed_runs_either_side_of_a_clock_change_clash_as_the_saved_ones_do",
+   "file": "rescue/tests/test_views_schedule.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_planned",
+   "file": "rescue/tests/test_views_schedule.py",
+   "status": "new",
+   "changed": 13,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "publish",
+   "file": "interviews/tests/test_schedule.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_preview_writes_nothing_until_save_and_is_saved_once_as_dragged",
+   "file": "rescue/tests/test_views_schedule.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "probe_events",
+   "file": "core/team_events/writes.py",
+   "status": "new",
+   "changed": 15,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "team_event_spans",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 14,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_plan",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 13,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "field_event_spans",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "seats_overlapping",
+   "file": "core/team_events/service.py",
+   "status": "deleted",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_scheduled",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_in_calendar_order",
+   "file": "rescue/calendar_moves.py",
+   "status": "new",
+   "changed": 12,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "band_warnings",
+   "file": "core/team_events/writes.py",
+   "status": "changed",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_in_words",
+   "file": "interviews/schedule.py",
+   "status": "new",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_mark",
+   "file": "rescue/schedule_plan.py",
+   "status": "deleted",
+   "changed": 11,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_place_checks",
+   "file": "rescue/calendar_moves.py",
+   "status": "changed",
+   "changed": 10,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "TeamEventsFeed.items",
+   "file": "core/team_events/feed.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_busy",
+   "file": "core/team_events/plan.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "labelled_events",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 9,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "conflict_count",
+   "file": "core/team_events/overlaps.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_probe",
+   "file": "core/team_events/writes.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_prepare",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 8,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "plan_calendar",
+   "file": "core/calendar/component.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "build_calendar_data",
+   "file": "core/calendar/page.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_parse",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "judge_lines",
+   "file": "rescue/calendar_moves.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "save",
+   "file": "rescue/schedule_plan.py",
+   "status": "changed",
+   "changed": 7,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "scope_league_ids_of_data",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_blocking",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "team_event_intervals",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockingEvents.seating",
+   "file": "core/team_events/service.py",
+   "status": "new",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_user_spans",
+   "file": "interviews/schedule.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "Planned.end",
+   "file": "rescue/schedule_plan.py",
+   "status": "changed",
+   "changed": 6,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "holds",
+   "file": "core/calendar/busy.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Taken.has",
+   "file": "core/team_events/overlaps.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockingEvents._users",
+   "file": "core/team_events/service.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_clear",
+   "file": "interviews/schedule.py",
+   "status": "new",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ScheduleView.calendar",
+   "file": "interviews/schedule_views.py",
+   "status": "changed",
+   "changed": 5,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Taken.__init__",
+   "file": "core/team_events/overlaps.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CalendarData.__init__",
+   "file": "core/calendar/page.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_Taken.crew",
+   "file": "core/team_events/overlaps.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockingEvents.__init__",
+   "file": "core/team_events/service.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockingEvents._events",
+   "file": "core/team_events/service.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockingEvents._teams",
+   "file": "core/team_events/service.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockingEvents.of_teams",
+   "file": "core/team_events/service.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "_items",
+   "file": "interviews/schedule.py",
+   "status": "new",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "RescueRunsView.assign_judge",
+   "file": "rescue/views/schedule.py",
+   "status": "changed",
+   "changed": 3,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "BlockingEvents._during",
+   "file": "core/team_events/service.py",
+   "status": "new",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "ScheduleView.get_context_data",
+   "file": "interviews/schedule_views.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "CalendarData.context",
+   "file": "core/calendar/page.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  },
+  {
+   "name": "audiences",
+   "file": "core/team_events/service.py",
+   "status": "changed",
+   "changed": 1,
+   "reason": "over --max-fns"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/calendar/busy.py",
+   "lines": 10
+  },
+  {
+   "file": "core/calendar/feed.py",
+   "lines": 3
+  },
+  {
+   "file": "core/team_events/overlaps.py",
+   "lines": 5
+  },
+  {
+   "file": "core/team_events/service.py",
+   "lines": 9
+  },
+  {
+   "file": "core/team_events/writes.py",
+   "lines": 4
+  },
+  {
+   "file": "interviews/schedule.py",
+   "lines": 2
+  },
+  {
+   "file": "interviews/tests/test_schedule.py",
+   "lines": 7
+  },
+  {
+   "file": "rescue/calendar_moves.py",
+   "lines": 19
+  },
+  {
+   "file": "rescue/schedule_plan.py",
+   "lines": 22
+  },
+  {
+   "file": "rescue/tests/test_views_schedule.py",
+   "lines": 6
+  },
+  {
+   "file": "rescue/views/schedule.py",
+   "lines": 1
+  }
+ ],
+ "unsupported": [
+  {
+   "file": "docs/superpowers/specs/2026-11-18-interviews-design.md",
+   "lines": 7
+  },
+  {
+   "file": "docs/superpowers/specs/2026-11-28-rescue-scheduling.md",
+   "lines": 6
+  }
+ ],
+ "calls": 103,
+ "cached": 21,
+ "frozen": 0,
+ "cost": 2.0990394,
+ "created": "2026-12-29T05:36:07Z"
+}

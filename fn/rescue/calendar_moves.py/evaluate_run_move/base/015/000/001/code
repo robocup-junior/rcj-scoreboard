@@ -1,0 +1,5 @@
+                other = booked[hold.pk]
+                amber(
+                    TEAM,
+                    f"{team.name} already has run {other.reference} on {other.field.name}.",
+                )

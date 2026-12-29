@@ -1,0 +1,1 @@
+_parse(tournament,_prepare,raw,without=event.pk)

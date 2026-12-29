@@ -1,0 +1,3 @@
+                out.append(
+                    EventWarning(FIELD_GAME, f"{field_names[hold.location_id]} is used by {label}")
+                )

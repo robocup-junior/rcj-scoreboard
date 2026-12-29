@@ -1,0 +1,75 @@
+{
+ "path": "rescue/schedule_plan.py",
+ "blob": "48ea2a25481da3bff2c2b3337b03f5e67ad5a8cf",
+ "s": 218,
+ "e": 235,
+ "sig": "def check(stage, planned) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 221,
+   "e": 233,
+   "delta": [
+    "p.label",
+    "p.judge.pk",
+    "p.field"
+   ]
+  },
+  "0.0": {
+   "s": 221,
+   "e": 233,
+   "delta": [
+    "p.label",
+    "p.judge.pk",
+    "p.field"
+   ]
+  },
+  "0.0.0": {
+   "s": 221,
+   "e": 233,
+   "delta": [
+    "p.label",
+    "p.judge.pk",
+    "p.field"
+   ]
+  },
+  "1": {
+   "s": 234,
+   "e": 234,
+   "delta": [
+    "stage.league",
+    "strict"
+   ]
+  },
+  "1.0": {
+   "s": 234,
+   "e": 234,
+   "delta": [
+    "stage.league",
+    "strict"
+   ]
+  },
+  "1.0.0": {
+   "s": 234,
+   "e": 234,
+   "delta": [
+    "stage.league",
+    "strict"
+   ]
+  },
+  "2": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "p.verdict = verdict"
+  },
+  "2.0": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "p.verdict = verdict"
+  },
+  "2.0.0": {
+   "s": 235,
+   "e": 235,
+   "deltaCode": "p.verdict = verdict"
+  }
+ }
+}

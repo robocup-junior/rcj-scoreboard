@@ -1,0 +1,1 @@
+                    out.append(EventWarning(STAFF_EVENT, f"{person.name} also runs {label}"))

@@ -1,0 +1,1 @@
+    if location is None or not Field.usable_by(league).filter(pk=location.pk).exists():

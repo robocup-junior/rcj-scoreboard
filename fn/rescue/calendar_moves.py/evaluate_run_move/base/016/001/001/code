@@ -1,0 +1,1 @@
+            amber(TEAM, f"{team.name} is in the calendar item {event.name} then.")

@@ -1,0 +1,1 @@
+for event in events_overlapping(tournament):

@@ -1,0 +1,1 @@
+    result: dict[object, list[EventWarning]] = {probe.key: [] for probe in probes}

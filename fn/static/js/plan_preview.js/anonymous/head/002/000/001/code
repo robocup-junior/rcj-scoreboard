@@ -1,0 +1,12 @@
+  let checking = false, changed = false;
+  async function ask() {
+    const body = new FormData(form);
+    body.set('probe', '1');
+    let r = null, j = {};
+    try {
+      // getAttribute: an <input name="action"> in the form shadows form.action.
+      r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+      j = await r.json();
+    } catch (e) { /* offline, no answer in time, or one that is not JSON: said by check */ }
+    return [r, j];
+  }

@@ -1,0 +1,4 @@
+    own_team_ids = set().union(*own_teams.values()) if own_teams else set()
+    watched_teams = team_ids | own_team_ids
+    staff_referee_ids = {p.referee_id for p in people.values() if p.referee_id is not None}
+    names = dict(Team.objects.filter(pk__in=watched_teams).values_list("pk", "name"))

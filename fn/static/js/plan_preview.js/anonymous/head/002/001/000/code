@@ -1,0 +1,34 @@
+  // One check runs at a time. Changes made meanwhile are checked together once it has answered,
+  // and that answer, about slots that have moved since, is dropped.
+  async function check() {
+    if (input) input.value = JSON.stringify(slots);
+    if (!form) return;
+    say('Checking…');
+    changed = true;
+    if (checking) return;
+    checking = true;
+    let r, j;
+    while (changed) {
+      changed = false;
+      [r, j] = await ask();
+    }
+    checking = false;
+    if (!r || !r.ok || !Array.isArray(j.items)) {
+      // Saving goes past warnings, so a changed slot must not keep its old "no warnings".
+      const reason = 'Not checked after the change. Change it again or preview again.';
+      unchecked.forEach((n) => Object.assign(slots[n], { level: 'amber', reasons: [reason] }));
+      cal.setProposed(proposed());
+      if (input) input.value = JSON.stringify(slots);
+      fill();
+      say((j && j.error) || 'The checks could not be run. Change it again or preview again.');
+      return;
+    }
+    unchecked.clear();
+    // The answer's end is the length the saved run will have (its round's), whatever a resize drew.
+    j.items.forEach((it, n) => Object.assign(slots[n], { level: it.level, reasons: it.reasons, when: it.when, where: it.where, end: it.end || slots[n].end }));
+    cal.setProposed(proposed());
+    if (input) input.value = JSON.stringify(slots);
+    fill();
+    const warned = slots.filter((s) => s.reasons.length).length;
+    say(warned ? 'Checked: ' + warned + ' of ' + slots.length + ' with warnings.' : 'Checked: no warnings.');
+  }

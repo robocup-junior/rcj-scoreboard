@@ -1,0 +1,60 @@
+{
+ "path": "interviews/schedule.py",
+ "blob": "d6c27f5f33c8fe9c9a1bfecce6351952a1841981",
+ "s": 471,
+ "e": 477,
+ "sig": "def _mark(tournament, slots) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 474,
+   "e": 474,
+   "deltaCode": "events = [_write(tournament, slot) for …"
+  },
+  "0.0": {
+   "s": 474,
+   "e": 474,
+   "deltaCode": "events = [_write(tournament, slot) for …"
+  },
+  "0.0.0": {
+   "s": 474,
+   "e": 474,
+   "deltaCode": "events = [_write(tournament, slot) for …"
+  },
+  "1": {
+   "s": 475,
+   "e": 475,
+   "delta": [
+    "strict"
+   ]
+  },
+  "1.0": {
+   "s": 475,
+   "e": 475,
+   "delta": [
+    "strict"
+   ]
+  },
+  "1.0.0": {
+   "s": 475,
+   "e": 475,
+   "delta": [
+    "strict"
+   ]
+  },
+  "2": {
+   "s": 476,
+   "e": 477,
+   "deltaCode": "data, items = _form(slot)…"
+  },
+  "2.0": {
+   "s": 476,
+   "e": 477,
+   "deltaCode": "data, items = _form(slot)…"
+  },
+  "2.0.0": {
+   "s": 476,
+   "e": 477,
+   "deltaCode": "data, items = _form(slot)…"
+  }
+ }
+}

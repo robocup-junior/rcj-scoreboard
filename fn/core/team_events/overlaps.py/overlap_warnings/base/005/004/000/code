@@ -1,0 +1,1 @@
+                if pad and close and _clash(probe.starts_at - pad, probe.ends_at + pad, start, end):

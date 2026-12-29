@@ -1,0 +1,2 @@
+        seats = RunPerson.objects.filter(run=run).select_related("user")
+        judges = {seat.user_id: seat.user for seat in seats}

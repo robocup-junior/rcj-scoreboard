@@ -1,0 +1,2 @@
+    members = audiences(events)
+    directory = directory or audience_module.Directory(tournament)

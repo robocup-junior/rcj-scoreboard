@@ -1,0 +1,2 @@
+                pad = probe.transition
+                close = probe.team_ids & match.team_ids

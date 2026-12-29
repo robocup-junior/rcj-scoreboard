@@ -1,0 +1,6 @@
+    events = list(
+        _blocking(tournament, start, end)
+        .exclude(pk=exclude_pk)
+        .prefetch_related("teams", "leagues")
+    )
+    members = audiences(events)

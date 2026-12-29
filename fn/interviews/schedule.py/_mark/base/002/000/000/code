@@ -1,0 +1,2 @@
+        data, items = _form(slot)
+        slot.warnings = probe_items(tournament, data, items, exclude_pk=event.pk)[0]

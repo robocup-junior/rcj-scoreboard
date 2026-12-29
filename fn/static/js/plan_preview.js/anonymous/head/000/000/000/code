@@ -1,0 +1,2 @@
+  'use strict';
+  const cal = window.RCJCalendar, data = document.getElementById('plan-data');

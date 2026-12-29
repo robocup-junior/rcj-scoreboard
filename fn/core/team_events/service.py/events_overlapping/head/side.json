@@ -1,0 +1,57 @@
+{
+ "path": "core/team_events/service.py",
+ "blob": "d27130e4ad157ab28ef081eb19794c913ca45866",
+ "s": 521,
+ "e": 526,
+ "sig": "def events_overlapping(tournament, team_ids, start, end, *, exclude_pk) -\u003e list[TeamEvent]",
+ "lines": {
+  "0": {
+   "s": 525,
+   "e": 525,
+   "delta": [
+    "start",
+    "end"
+   ]
+  },
+  "0.0": {
+   "s": 525,
+   "e": 525,
+   "delta": [
+    "start",
+    "end"
+   ]
+  },
+  "0.0.0": {
+   "s": 525,
+   "e": 525,
+   "delta": [
+    "start",
+    "end"
+   ]
+  },
+  "1": {
+   "s": 526,
+   "e": 526,
+   "delta": [
+    "start",
+    "end"
+   ]
+  },
+  "1.0": {
+   "s": 526,
+   "e": 526,
+   "delta": [
+    "start",
+    "end"
+   ]
+  },
+  "1.0.0": {
+   "s": 526,
+   "e": 526,
+   "delta": [
+    "start",
+    "end"
+   ]
+  }
+ }
+}

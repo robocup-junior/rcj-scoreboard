@@ -1,0 +1,4 @@
+            if event.pk == probe.exclude_pk or not _clash(
+                probe.starts_at, probe.ends_at, event.starts_at, event.ends_at
+            ):
+                continue

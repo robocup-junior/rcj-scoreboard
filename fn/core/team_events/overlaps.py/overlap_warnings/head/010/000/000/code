@@ -1,0 +1,1 @@
+        for run in (hold for hold in held if hold.kind == "run" and hold.team_ids):

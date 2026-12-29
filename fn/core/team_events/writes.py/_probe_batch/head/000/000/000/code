@@ -1,0 +1,3 @@
+    transition = transition_of(tournament)
+    team_rows, leagues = _team_rows([tournament.pk]), list(tournament.leagues.all())
+    probes, band_items, scopes = [], [], {}

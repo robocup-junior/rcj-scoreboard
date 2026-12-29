@@ -1,0 +1,54 @@
+{
+ "path": "rescue/schedule_plan.py",
+ "blob": "c8fe0945d944c8b3ca6e085f71dceb09e8e2e07c",
+ "s": 227,
+ "e": 231,
+ "sig": "def check(stage, planned) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 229,
+   "e": 229,
+   "deltaCode": "with transaction.atomic():"
+  },
+  "0.0": {
+   "s": 229,
+   "e": 229,
+   "deltaCode": "with transaction.atomic():"
+  },
+  "0.0.0": {
+   "s": 229,
+   "e": 229,
+   "deltaCode": "with transaction.atomic():"
+  },
+  "1": {
+   "s": 230,
+   "e": 231,
+   "named": true,
+   "delta": [
+    "_mark",
+    "transaction",
+    "set_rollback"
+   ]
+  },
+  "1.0": {
+   "s": 230,
+   "e": 231,
+   "named": true,
+   "delta": [
+    "_mark",
+    "transaction",
+    "set_rollback"
+   ]
+  },
+  "1.0.0": {
+   "s": 230,
+   "e": 231,
+   "named": true,
+   "delta": [
+    "_mark",
+    "transaction",
+    "set_rollback"
+   ]
+  }
+ }
+}

@@ -1,0 +1,5 @@
+    events = list(
+        _blocking(tournament, lo, hi).prefetch_related(
+            "teams", "leagues", "staff_referees", "staff_users", "fields"
+        )
+    )

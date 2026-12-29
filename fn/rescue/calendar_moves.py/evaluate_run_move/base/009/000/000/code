@@ -1,0 +1,2 @@
+    # Avoid and Try to avoid periods of the run's league ask first, as they do for a match.
+    span = {"key": run.pk, "starts_at": start, "ends_at": end}

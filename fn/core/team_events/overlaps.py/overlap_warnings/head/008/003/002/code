@@ -1,0 +1,2 @@
+                    doing = "referees" if hold.kind == "match" else "is on"
+                    out.append(EventWarning(STAFF_REFEREEING, f"{person.name} {doing} {label}"))

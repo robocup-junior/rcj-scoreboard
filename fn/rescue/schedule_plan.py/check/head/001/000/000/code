@@ -1,0 +1,1 @@
+    for p, verdict in zip(planned, evaluate_run_moves(stage.league, moves), strict=True):

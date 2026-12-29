@@ -1,0 +1,1 @@
+            booked = RescueRun.objects.select_related("field").in_bulk({hold.pk for hold in runs})

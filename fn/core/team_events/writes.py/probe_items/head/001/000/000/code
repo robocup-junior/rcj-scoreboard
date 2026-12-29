@@ -1,0 +1,1 @@
+    return _probe_batch(tournament, [(form_data, item) for item in items], exclude_pk=exclude_pk)

@@ -1,0 +1,1 @@
+add EventWarning(TEAM_EVENT, team_id)

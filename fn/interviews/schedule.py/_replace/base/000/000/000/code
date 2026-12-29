@@ -1,0 +1,10 @@
+    tz = tournament_tz(tournament)
+    events = list(
+        TeamEvent.objects.filter(
+            interview_sources__in=interviews, status=TeamEvent.Status.SCHEDULED
+        )
+        .distinct()
+        .prefetch_related("fields")
+        .order_by("starts_at", "pk")
+    )
+    replaced = []

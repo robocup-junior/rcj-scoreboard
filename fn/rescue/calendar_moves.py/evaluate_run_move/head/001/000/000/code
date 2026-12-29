@@ -1,0 +1,2 @@
+    move = RunMove(run, start, start + run.length, location, judges, resized)
+    (verdict,) = evaluate_run_moves(run.stage.league, [move], exclude_runs={run.pk, *moving})

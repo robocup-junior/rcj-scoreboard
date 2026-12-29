@@ -1,0 +1,16 @@
+        own = proposed.get(id(move))
+        _evaluate(
+            move,
+            verdict,
+            league,
+            tz,
+            hours=hours if move in placed else None,
+            held=[h for h in held if h is not own and h.clashes(move.start, move.end)],
+            items=[
+                name
+                for start, end, name in item_spans.get(move.location.pk, ())
+                if start < move.end and move.start < end
+            ],
+            periods=periods[id(move)],
+            events=events,
+        )

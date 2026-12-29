@@ -1,0 +1,2 @@
+        verdict.kinds.add(kind)
+        verdict.soft.append(line)

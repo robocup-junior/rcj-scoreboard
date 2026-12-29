@@ -1,0 +1,3 @@
+    slots[+row.dataset.slot][control.dataset.slotField] = e.target.value;
+    unchecked.add(+row.dataset.slot);
+    check();

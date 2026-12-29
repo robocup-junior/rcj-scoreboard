@@ -1,0 +1,1 @@
+            set_cancelled(tournament, event, cancelled=True)

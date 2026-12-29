@@ -1,0 +1,1 @@
+        for event in events.of_teams([team.pk], start, end):

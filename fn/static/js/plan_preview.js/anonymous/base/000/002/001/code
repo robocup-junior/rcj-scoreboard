@@ -1,0 +1,4 @@
+  const MARGIN = 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  const hhmm = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+  const minutes = (stamp) => +stamp.slice(11, 13) * 60 + +stamp.slice(14, 16);

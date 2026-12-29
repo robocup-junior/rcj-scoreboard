@@ -1,0 +1,5 @@
+    hours = (
+        TournamentHours(tournament, list({m.location.pk: m.location for m in placed}.values()))
+        if placed
+        else None
+    )

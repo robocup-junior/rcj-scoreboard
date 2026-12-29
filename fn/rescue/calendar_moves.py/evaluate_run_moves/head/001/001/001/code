@@ -1,0 +1,1 @@
+        held = _in_calendar_order(tournament, held, list(proposed.values()))

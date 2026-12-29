@@ -1,0 +1,1 @@
+    for warning in band_warnings(tournament, [span], lambda _item: {league.pk})[run.pk]:

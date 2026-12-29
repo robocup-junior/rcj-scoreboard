@@ -1,0 +1,1 @@
+            amber(LOCATION, f"{location.name} already has {hold.label} at {when}.")

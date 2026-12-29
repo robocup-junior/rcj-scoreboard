@@ -1,0 +1,150 @@
+{
+ "file": "rescue/schedule_plan.py",
+ "fn": "check",
+ "rule3": "fn",
+ "fallbacks": [],
+ "ruleMisses": [
+  "base s1: hides what changed inside a line: show _mark and _create; transaction and set_rollback (the old value, in place, e.g. as the argument it is); the code under it removed _mark, _create, transaction, set_rollback; name at least 2 of them"
+ ],
+ "added": [
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  73,
+  74,
+  75,
+  76,
+  77,
+  219,
+  220,
+  221,
+  222,
+  223,
+  224,
+  225,
+  226,
+  227,
+  228,
+  229,
+  230,
+  231,
+  232,
+  233,
+  234,
+  235,
+  241,
+  245,
+  246
+ ],
+ "deleted": [
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  16,
+  27,
+  68,
+  209,
+  210,
+  211,
+  212,
+  213,
+  214,
+  215,
+  216,
+  217,
+  218,
+  219,
+  220,
+  221,
+  222,
+  223,
+  224,
+  225,
+  226,
+  228,
+  229,
+  230,
+  231,
+  237,
+  238,
+  239,
+  243
+ ],
+ "hunks": [
+  {
+   "os": 4,
+   "oc": 6,
+   "ns": 4,
+   "nc": 6
+  },
+  {
+   "os": 16,
+   "oc": 1,
+   "ns": 15,
+   "nc": 0
+  },
+  {
+   "os": 27,
+   "oc": 1,
+   "ns": 26,
+   "nc": 7
+  },
+  {
+   "os": 68,
+   "oc": 1,
+   "ns": 73,
+   "nc": 5
+  },
+  {
+   "os": 209,
+   "oc": 18,
+   "ns": 217,
+   "nc": 0
+  },
+  {
+   "os": 228,
+   "oc": 4,
+   "ns": 219,
+   "nc": 17
+  },
+  {
+   "os": 237,
+   "oc": 3,
+   "ns": 241,
+   "nc": 1
+  },
+  {
+   "os": 243,
+   "oc": 1,
+   "ns": 245,
+   "nc": 2
+  }
+ ],
+ "h2b": {
+  "218": 227
+ },
+ "p2b": {
+  "223": 230,
+  "229": 231
+ },
+ "aligned": [],
+ "stats": {
+  "calls": 5,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.0382842
+ }
+}

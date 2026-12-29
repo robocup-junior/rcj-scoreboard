@@ -1,0 +1,2 @@
+            if not run.clashes(probe.starts_at, probe.ends_at):
+                continue

@@ -1,0 +1,17 @@
+    item_spans = field_event_spans(tournament, locations, start=lo, end=hi)
+    # Avoid and Try to avoid periods of the runs' league ask first, as they do for a match.
+    periods = band_warnings(
+        tournament,
+        [{"key": id(m), "starts_at": m.start, "ends_at": m.end} for m, _ in allowed],
+        lambda _item: {league.pk},
+    )
+    events = BlockingEvents(tournament, lo, hi)
+    # Like the match page: a save that leaves the run's slot as it is (a new judge) is not asked
+    # about its dates, hours or test field again.
+    placed = [
+        move
+        for move, _ in allowed
+        if move.resized
+        or move.start != move.run.start_time
+        or move.location.pk != move.run.field_id
+    ]

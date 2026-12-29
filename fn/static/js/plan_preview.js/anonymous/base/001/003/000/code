@@ -1,0 +1,6 @@
+      row.querySelector('[data-slot-when]').textContent = s.when;
+      row.querySelector('[data-slot-where]').textContent = s.where;
+      const cell = row.querySelector('[data-slot-checks]');
+      cell.replaceChildren(...(s.reasons.length
+        ? s.reasons.map((r) => Object.assign(document.createElement('div'), { className: 'doc-hint', textContent: r }))
+        : [Object.assign(document.createElement('span'), { className: 'muted', textContent: 'No warnings' })]));

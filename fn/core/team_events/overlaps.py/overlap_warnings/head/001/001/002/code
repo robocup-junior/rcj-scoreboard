@@ -1,0 +1,6 @@
+        for team_id, email in (
+            TeamContact.objects.filter(team__league__tournament=tournament)
+            .annotate(lowered=Lower("email"))
+            .filter(lowered__in=list(emails))
+            .values_list("team_id", "lowered")
+        ):

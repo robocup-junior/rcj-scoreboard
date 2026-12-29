@@ -1,0 +1,10 @@
+        start, end = event.starts_at.astimezone(tz), event.ends_at.astimezone(tz)
+        published = event.published_at is not None
+        replaced.append(
+            {
+                "name": event.name,
+                "when": f"{start:%a %-d %b %H:%M}-{end:%H:%M %Z}",
+                "where": ", ".join(f.name for f in event.fields.all()),
+                "published": published,
+            }
+        )

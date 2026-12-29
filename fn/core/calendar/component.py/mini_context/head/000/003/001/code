@@ -1,0 +1,1 @@
+        start, end = full["from"] + MINI_MARGIN, full["from"] + MINI_MARGIN + 60

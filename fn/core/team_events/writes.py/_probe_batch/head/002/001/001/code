@@ -1,0 +1,2 @@
+            data["teams"] = [item["team"]]
+            data["leagues"], data["disciplines"] = [], []

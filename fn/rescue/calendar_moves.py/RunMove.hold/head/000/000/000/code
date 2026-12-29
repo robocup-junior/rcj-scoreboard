@@ -1,0 +1,14 @@
+        return Hold(
+            kind="run",
+            pk=None,
+            start=self.start,
+            end=self.end,
+            label=self.label,
+            location_id=self.location.pk,
+            team_ids=frozenset([self.run.team_id] if self.run.team_id else ()),
+            user_ids=frozenset(self.judges),
+            referee_ids=frozenset(),
+            short=self.label,
+            place=self.location.name,
+            stage_id=self.run.stage_id,
+        )

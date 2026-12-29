@@ -1,0 +1,81 @@
+{
+ "path": "rescue/calendar_moves.py",
+ "blob": "827334be830bce38b580c5e9adad31a5eee5d334",
+ "s": 186,
+ "e": 197,
+ "sig": "def evaluate_run_move(run, start, location, *, moving, judges, resized) -\u003e RunVerdict",
+ "lines": {
+  "0": {
+   "s": 192,
+   "e": 194,
+   "delta": [
+    "seat.user",
+    "seat.user_id"
+   ]
+  },
+  "0.0": {
+   "s": 192,
+   "e": 194,
+   "delta": [
+    "seat.user",
+    "seat.user_id"
+   ]
+  },
+  "0.0.0": {
+   "s": 192,
+   "e": 192,
+   "deltaCode": "if judges is None:"
+  },
+  "0.0.1": {
+   "s": 193,
+   "e": 194,
+   "named": true,
+   "delta": [
+    "RunPerson",
+    "select_related",
+    "seat.user"
+   ]
+  },
+  "1": {
+   "s": 195,
+   "e": 196,
+   "delta": [
+    "run.length",
+    "start",
+    "judges"
+   ]
+  },
+  "1.0": {
+   "s": 195,
+   "e": 196,
+   "delta": [
+    "run.length",
+    "start",
+    "judges"
+   ]
+  },
+  "1.0.0": {
+   "s": 195,
+   "e": 196,
+   "delta": [
+    "run.length",
+    "start",
+    "judges"
+   ]
+  },
+  "2": {
+   "s": 197,
+   "e": 197,
+   "fixed": true
+  },
+  "2.0": {
+   "s": 197,
+   "e": 197,
+   "fixed": true
+  },
+  "2.0.0": {
+   "s": 197,
+   "e": 197
+  }
+ }
+}

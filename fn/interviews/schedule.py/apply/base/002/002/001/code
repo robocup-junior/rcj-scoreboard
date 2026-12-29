@@ -1,0 +1,2 @@
+            _mark(tournament, slots)
+            transaction.set_rollback(True)

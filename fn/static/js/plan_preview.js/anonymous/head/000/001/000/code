@@ -1,0 +1,1 @@
+  const { items: slots, groups } = JSON.parse(data.textContent);

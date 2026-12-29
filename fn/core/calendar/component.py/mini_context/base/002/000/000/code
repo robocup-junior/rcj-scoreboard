@@ -1,0 +1,1 @@
+    window = mini_window(data["tables"], day, start, end, held)

@@ -1,0 +1,1 @@
+        data["tables"] = [t for t in data["tables"] if t["id"] in only]

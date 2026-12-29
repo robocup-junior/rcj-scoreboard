@@ -1,0 +1,1 @@
+if !row or !slot or !radio target: return

@@ -1,0 +1,8 @@
+    tournament = league.tournament
+    tz = zoneinfo.ZoneInfo(tournament.timezone)
+    usable = set(
+        Field.usable_by(league)
+        .filter(pk__in={move.location.pk for move in moves if move.location})
+        .values_list("pk", flat=True)
+    )
+    verdicts = [RunVerdict(played=m.run.status in RescueRun.PLAYED_STATUSES) for m in moves]

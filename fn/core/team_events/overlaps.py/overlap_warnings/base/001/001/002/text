@@ -1,0 +1,1 @@
+for each team_id, email in matching TeamContact:

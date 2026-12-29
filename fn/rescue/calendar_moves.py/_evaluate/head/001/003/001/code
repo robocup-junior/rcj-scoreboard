@@ -1,0 +1,1 @@
+        amber(AVOID_PERIOD, f"{warning.text} at {when}.")

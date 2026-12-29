@@ -1,0 +1,81 @@
+{
+ "path": "interviews/schedule.py",
+ "blob": "1fadd915da7c5fa03b835c6a91844835043281a4",
+ "s": 478,
+ "e": 487,
+ "sig": "def _mark(tournament, slots, without) -\u003e None",
+ "lines": {
+  "0": {
+   "s": 481,
+   "e": 484,
+   "deltaCode": "planned = []…"
+  },
+  "0.0": {
+   "s": 481,
+   "e": 484,
+   "deltaCode": "planned = []…"
+  },
+  "0.0.0": {
+   "s": 481,
+   "e": 481,
+   "deltaCode": "planned = []"
+  },
+  "0.0.1": {
+   "s": 482,
+   "e": 482,
+   "deltaCode": "for slot in slots:"
+  },
+  "0.0.2": {
+   "s": 483,
+   "e": 484,
+   "deltaCode": "data, (item,) = _form(slot)…"
+  },
+  "1": {
+   "s": 485,
+   "e": 485,
+   "delta": [
+    "without"
+   ]
+  },
+  "1.0": {
+   "s": 485,
+   "e": 485,
+   "deltaCode": "found = probe_events(tournament, planne…"
+  },
+  "1.0.0": {
+   "s": 485,
+   "e": 485,
+   "deltaCode": "found = probe_events(tournament, planne…"
+  },
+  "2": {
+   "s": 486,
+   "e": 486,
+   "deltaCode": "for i, slot in enumerate(slots):"
+  },
+  "2.0": {
+   "s": 486,
+   "e": 486,
+   "deltaCode": "for i, slot in enumerate(slots):"
+  },
+  "2.0.0": {
+   "s": 486,
+   "e": 486,
+   "deltaCode": "for i, slot in enumerate(slots):"
+  },
+  "3": {
+   "s": 487,
+   "e": 487,
+   "deltaCode": "slot.warnings = found[i]"
+  },
+  "3.0": {
+   "s": 487,
+   "e": 487,
+   "deltaCode": "slot.warnings = found[i]"
+  },
+  "3.0.0": {
+   "s": 487,
+   "e": 487,
+   "deltaCode": "slot.warnings = found[i]"
+  }
+ }
+}

@@ -1,0 +1,15 @@
+    return {
+        "mini": {
+            "data": data,
+            "state": {
+                "view": "calendar",
+                "level": "every",
+                "day": day,
+                "chips": {},
+                "teams": [],
+                "hideOthers": False,
+                "window": window,
+            },
+            "hide": hide,
+        }
+    }

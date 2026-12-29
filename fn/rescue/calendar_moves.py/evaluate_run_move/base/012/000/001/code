@@ -1,0 +1,1 @@
+        busy = [hold for hold in held if team.pk in hold.team_ids]

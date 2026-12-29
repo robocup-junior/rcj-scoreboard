@@ -1,0 +1,4 @@
+        return (
+            audience_readers.referee_ids(event, directory),
+            audience_readers.user_ids(event, directory),
+        )

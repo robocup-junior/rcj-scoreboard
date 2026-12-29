@@ -1,0 +1,2 @@
+            if not _clash(probe.starts_at, probe.ends_at, item.start, item.end):
+                continue

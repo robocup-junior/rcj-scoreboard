@@ -1,0 +1,11 @@
+    # Matches and runs on the probes' locations, of their teams or the staff's own teams, or
+    # with their people on them (core.calendar.busy).
+    held = holds(
+        tournament,
+        lo,
+        hi,
+        location_ids=field_ids,
+        team_ids=watched_teams,
+        user_ids={p.user_id for p in people.values() if p.user_id is not None},
+        referee_ids=staff_referee_ids,
+    )

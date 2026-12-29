@@ -1,0 +1,995 @@
+{
+  "version": "upper-v1",
+  "prompts": "d1287f21bd39",
+  "pr": [
+    {
+      "src": "PR title",
+      "text": "perf(interviews, rescue): make schedule previews read-only"
+    }
+  ],
+  "intro": "The interview and Rescue schedule previews now only read the database and check proposed slots in memory, instead of writing and rolling back.",
+  "sources": [
+    {
+      "id": "S1",
+      "name": "PR title",
+      "text": "perf(interviews, rescue): make schedule previews read-only"
+    },
+    {
+      "id": "S2",
+      "name": "PR description",
+      "text": "## Why the change\n\nTo check a plan before it is saved, the interview and Rescue schedule pages wrote every proposed slot to the database, checked each one and rolled back, so a preview of 24 interviews sent 2,509 SQL statements; previews and checks now only read, and a larger plan does not send more statements.\n\n## Special things to note\n\n- **Clock changes:** warnings differ from before in one case, slots on the night when the clocks go forward. When two interviews overlapped across the clock change, the old check warned about only one of them; now it warns about both. The Rescue preview also showed the wrong end for such a run: 12 minutes from 01:55 ended at 02:07, and now ends at 03:07.\n- **Saving:** a save still writes the slots with their audit entries under the tournament lock. Saving interviews is not faster. A Rescue save now checks all its runs together, before it writes them. If a run is on a field that its league may not use, nothing is saved, as before.\n- **Shared code:** moving or editing one Rescue run, assigning judges in bulk and the Add events screen use functions changed here. The check of a soccer match's teams and the conflict counts on the calendar use them too. There is no migration and no change to stored data.\n\n## Change outline\n\nWhat a preview, or a check after a change, does:\n\n```diff\n-  begin transaction\n-    delete or cancel the items that the plan replaces\n-    write every proposed slot, with its audit entries\n-    for each slot: read the calendar and check the slot\n-  roll back\n+  read the calendar once, without the items that the plan replaces\n+  for each slot: check it against the calendar and the other proposed slots\n```\n\nThe rules stay in one place, because previews and saved items use the same functions:\n\n```diff\n interviews/schedule.py: preview, apply\n-  save_team_events for each slot, then roll back\n+  probe_events(slots, without)            takes separate form data for each slot\n+    _probe_batch                          shared with probe_items, which checks\n+                                          the Add events form\n rescue/schedule_plan.py: check\n-  create the runs, evaluate_run_move for each, roll back\n+  evaluate_run_moves(all runs)            one set of reads\n+                                          evaluate_run_move, for moving a\n+                                          single run, calls it with one run\n```\n\n`without` holds the ids of the items that the plan replaces. The check leaves those items out. The small calendar leaves out the drafts and shows the published items as cancelled. Only a save deletes or cancels them.\n\nWhen the host drags slots or picks judges quickly, `static/js/plan_preview.js`:\n\n```diff\n-  sends one check per change and drops the answers that are out of date\n+  has one check running at a time\n+  checks the changes made meanwhile together, once that one has answered\n+  gives up on a check after 20 seconds\n```\n\n## Evidence\n\nSQL statements, with the writes among them in brackets. Each cell compares `origin/main` (e702af939) with this branch, using the same script and data.\n\n| Slots | Interview preview | Interview check | Rescue preview |\n|---:|---|---|---|\n| 1 | 117 (11) → 30 (0) | 106 (11) → 19 (0) | 38 (6) → 14 (0) |\n| 8 | 845 (88) → 30 (0) | 834 (88) → 19 (0) | 136 (6) → 14 (0) |\n| 24 | 2,509 (264) → 30 (0) | 2,498 (264) → 19 (0) | 360 (6) → 14 (0) |\n| 50 | 5,213 (550) → 30 (0) | 5,202 (550) → 19 (0) | 724 (6) → 14 (0) |\n\nThe interview preview was measured without drawing the small calendar on the page. Saving 24 interviews takes 2,043 statements (2,041 before), with the same 264 writes.\n\n**Warnings:** a script built 300 random tournaments and recorded what the previews, checks, saves and small calendar said on the old and the new code. The two records are identical. The tournaments mix overlapping slots, replaced drafts and published items, Avoid periods, opening hours, slots without an interviewer or judge, and runs and matches a"
+    },
+    {
+      "id": "S3",
+      "name": "commit 7f52999",
+      "text": "test(rescue): let the saved-clash test run on its own\n\nPreviously the test that compares the Rescue check with the saved runs\nput its second stage one place before the first. The stage factory\ncounts from 0, so when the test ran alone that place was -1 and the\ndatabase refused it (`core_stage_order_check`). The second stage now\ntakes the next place from the factory.\n\n- Rename the second stage from \"Before\" to \"Final\" and leave out `order`\n  in `test_the_check_before_saving_says_what_the_saved_runs_clash_with`"
+    },
+    {
+      "id": "S4",
+      "name": "commit db2e7bd",
+      "text": "fix(interviews, rescue): find clashes across a clock change\n\nSince the previews became read-only, the checks compared the proposed\nslots with each other in the tournament's time zone, where Python goes\nby the clock on the wall and ignores the hour that a clock change skips.\nTwo slots in one room could overlap on the night of the change without a\nwarning, although the calendar reports the clash once they are saved.\nThis commit compares them in UTC, which is how saved slots are read from\nthe database.\n\n- Convert the start and end of each proposed calendar item to UTC in\n  `_probe_batch` (`core/team_events/writes.py`)\n- Do the same for proposed Rescue runs in `schedule_plan.check`, and add\n  a run's length in UTC in `Planned.end`, so the preview also shows the\n  end that the saved run will have\n- Test both on the night of 28 March 2027 in Berlin"
+    },
+    {
+      "id": "S5",
+      "name": "commit 9300f18",
+      "text": "fix(interviews, rescue): give up on a check that gets no answer\n\nPreviously the schedule preview sent one check at a time but waited for\nits answer without a limit. A request that hung kept the page on\n\"Checking…\", and later changes were not checked either.\n\n- Stop waiting for a check after 20 seconds in `plan_preview.js`. The\n  page then checks the changes made meanwhile. If there are none, it\n  marks the changed slots as not checked, as it does when offline\n- Cover a check that gets no answer in the Rescue Runs browser test"
+    },
+    {
+      "id": "S6",
+      "name": "commit 9fe0008",
+      "text": "perf(interviews, rescue): make schedule previews read-only\n\nPreviously the interview and Rescue schedule previews wrote every\nproposed slot in a transaction, ran the calendar's check on each one and\nrolled back, so a preview of 24 interviews sent 2,509 statements, 264 of\nthem writes. The previews now read the calendar in a fixed number of\nstatements and check the proposed slots in memory, against the calendar\nand against each other. The warnings keep their text and order, because\nthe previews still go through the calendar's own checks.\n\n- Add `probe_events` in `core/team_events/writes.py`: `probe_items` for\n  slots that each have their own form, compared with each other\n- Pass `without`, the ids of the items a plan replaces, to the occupancy\n  readers and the small calendar instead of deleting and cancelling them\n- Add `evaluate_run_moves` in `rescue/calendar_moves.py`, which checks\n  many runs with one set of reads; `evaluate_run_move` calls it for one\n- Check Rescue runs before `save` writes them, under the same tournament\n  lock; saving writes the same rows and audit entries as before\n- Send one check at a time from `plan_preview.js`; changes made while it\n  runs are checked together when it has answered\n- Test that both checks only read, send as many statements for 24 slots\n  as for 1, and give the warnings that the saved items get"
+    },
+    {
+      "id": "S7",
+      "name": "comment added in evaluate_run_moves",
+      "text": "The locations, the teams and the judges (core.calendar.busy, the check every move shares),\nand the proposed runs themselves, a refused one included.",
+      "fn": "rescue/calendar_moves.py\u0000evaluate_run_moves"
+    },
+    {
+      "id": "S8",
+      "name": "comment added in evaluate_run_moves",
+      "text": "Avoid and Try to avoid periods of the runs' league ask first, as they do for a match.",
+      "fn": "rescue/calendar_moves.py\u0000evaluate_run_moves"
+    },
+    {
+      "id": "S9",
+      "name": "comment added in evaluate_run_moves",
+      "text": "Like the match page: a save that leaves the run's slot as it is (a new judge) is not asked\nabout its dates, hours or test field again.",
+      "fn": "rescue/calendar_moves.py\u0000evaluate_run_moves"
+    },
+    {
+      "id": "S10",
+      "name": "comment added in anonymous",
+      "text": "One check runs at a time. Changes made meanwhile are checked together once it has answered,\nand that answer, about slots that have moved since, is dropped.",
+      "fn": "static/js/plan_preview.js\u0000anonymous"
+    },
+    {
+      "id": "S11",
+      "name": "comment added in check",
+      "text": "In UTC: Python compares two times of one zone by the clock on the wall.",
+      "fn": "rescue/schedule_plan.py\u0000check"
+    },
+    {
+      "id": "S12",
+      "name": "comment added in _probe_batch",
+      "text": "In UTC, as the saved items: Python compares two times of one zone by the clock on the wall.",
+      "fn": "core/team_events/writes.py\u0000_probe_batch"
+    }
+  ],
+  "fns": [
+    {
+      "id": "F1",
+      "file": "rescue/calendar_moves.py",
+      "fn": "evaluate_run_moves",
+      "status": "new"
+    },
+    {
+      "id": "F2",
+      "file": "core/team_events/overlaps.py",
+      "fn": "overlap_warnings"
+    },
+    {
+      "id": "F3",
+      "file": "rescue/calendar_moves.py",
+      "fn": "evaluate_run_move"
+    },
+    {
+      "id": "F4",
+      "file": "static/js/plan_preview.js",
+      "fn": "anonymous"
+    },
+    {
+      "id": "F5",
+      "file": "core/team_events/writes.py",
+      "fn": "probe_items"
+    },
+    {
+      "id": "F6",
+      "file": "interviews/schedule.py",
+      "fn": "preview"
+    },
+    {
+      "id": "F7",
+      "file": "interviews/schedule.py",
+      "fn": "apply"
+    },
+    {
+      "id": "F8",
+      "file": "rescue/schedule_plan.py",
+      "fn": "check"
+    },
+    {
+      "id": "F9",
+      "file": "rescue/calendar_moves.py",
+      "fn": "_evaluate",
+      "status": "new"
+    },
+    {
+      "id": "F10",
+      "file": "core/team_events/writes.py",
+      "fn": "_probe_batch",
+      "status": "new"
+    },
+    {
+      "id": "F11",
+      "file": "core/calendar/component.py",
+      "fn": "mini_context"
+    },
+    {
+      "id": "F12",
+      "file": "core/team_events/service.py",
+      "fn": "events_overlapping"
+    },
+    {
+      "id": "F13",
+      "file": "interviews/schedule.py",
+      "fn": "_mark"
+    },
+    {
+      "id": "F14",
+      "file": "interviews/schedule.py",
+      "fn": "_replace",
+      "status": "deleted"
+    },
+    {
+      "id": "F15",
+      "file": "rescue/calendar_moves.py",
+      "fn": "RunMove.hold",
+      "status": "new"
+    }
+  ],
+  "misses": [
+    "`_Taken.has` is not in the code"
+  ],
+  "kind": "summary",
+  "summary": {
+    "intro": {
+      "kind": "text",
+      "text": "The interview and Rescue schedule previews now only read the database and check proposed slots in memory, instead of writing and rolling back.",
+      "cites": [
+        {
+          "fn": "F6",
+          "entry": 0
+        },
+        {
+          "fn": "F8",
+          "entry": 0
+        },
+        {
+          "source": "S2"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "kind": "theme",
+        "heading": "Interview previews and checks no longer write anything",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`preview` and the unsaved path of `apply` now check the slots without opening a transaction. `apply` opens a transaction only to save, where it clears the replaced items and writes the new slots.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "The preview and the check wrote to the database inside a transaction and then rolled it back.",
+            "cites": [
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "fn": "F13",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`_mark` builds the form data for every slot and passes all of them to `probe_events` in one call.",
+            "cites": [
+              {
+                "fn": "F13",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description says that \"previews and checks now only read, and a larger plan does not send more statements\". It reports that an interview preview of 24 slots went from 2,509 statements to 30, measured without drawing the small calendar. It also says that saving interviews is not faster.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Replaced items are left out of the reads until a save",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The old `_replace` function is split into three: `_items` finds the scheduled items, `_in_words` describes them, and `_clear` deletes drafts and cancels published items. The ids of those items travel as `without`, and only a save calls `_clear`.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "path": "interviews/schedule.py",
+                "start": 520,
+                "end": 564
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 1
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "A preview with Replace deleted or cancelled the old items and relied on the rollback to restore them.",
+            "cites": [
+              {
+                "fn": "F14",
+                "entry": 0
+              },
+              {
+                "fn": "F14",
+                "entry": 1
+              },
+              {
+                "fn": "F14",
+                "entry": 2
+              },
+              {
+                "fn": "F6",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "The planner, the slot parser and the overlap and Avoid period checks skip the items in `without`.",
+            "cites": [
+              {
+                "path": "interviews/schedule.py",
+                "start": 318,
+                "end": 440
+              },
+              {
+                "path": "interviews/schedule.py",
+                "start": 609,
+                "end": 625
+              },
+              {
+                "path": "core/team_events/writes.py",
+                "start": 332,
+                "end": 344
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The small calendar passes `without` down to the calendar feed. The feed drops the replaced drafts, marks the replaced published items as cancelled in memory, and leaves them out of the conflict counts.",
+            "cites": [
+              {
+                "fn": "F11",
+                "entry": 0
+              },
+              {
+                "path": "core/calendar/component.py",
+                "start": 366,
+                "end": 388
+              },
+              {
+                "path": "core/calendar/page.py",
+                "start": 300,
+                "end": 305
+              },
+              {
+                "path": "core/team_events/feed.py",
+                "start": 103,
+                "end": 122
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Proposed slots are checked against each other in memory",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "`probe_items` and the new `probe_events` now share `_probe_batch`. `probe_items` checks items that share one form, and `probe_events` accepts a separate form for each item. `_probe_batch` reads the team rows and leagues once for the whole batch.",
+            "cites": [
+              {
+                "fn": "F5",
+                "entry": 0
+              },
+              {
+                "fn": "F5",
+                "entry": 1
+              },
+              {
+                "fn": "F5",
+                "entry": 2
+              },
+              {
+                "fn": "F5",
+                "entry": 3
+              },
+              {
+                "fn": "F5",
+                "entry": 4
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F10",
+                "entry": 3
+              },
+              {
+                "path": "core/team_events/writes.py",
+                "start": 363,
+                "end": 385
+              },
+              {
+                "path": "core/team_events/writes.py",
+                "start": 363,
+                "end": 385
+              },
+              {
+                "fn": "F10",
+                "entry": 0
+              },
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`overlap_warnings` now puts saved events and proposed slots into one list of `_Taken` entries, which record what each one keeps busy. One loop produces the team, field and staff warnings for both kinds.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 1
+              },
+              {
+                "fn": "F2",
+                "entry": 2
+              },
+              {
+                "fn": "F2",
+                "entry": 3
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 10
+              },
+              {
+                "path": "core/team_events/overlaps.py",
+                "start": 55,
+                "end": 72
+              },
+              {
+                "fn": "F2",
+                "entry": 11
+              },
+              {
+                "fn": "F2",
+                "entry": 12
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A proposed interview slot is named by its own name, and an \"Info only\" slot does not block the others. When a proposed slot has a name, the list is sorted by start time, as the calendar would order the items once saved.",
+            "cites": [
+              {
+                "path": "core/team_events/writes.py",
+                "start": 370,
+                "end": 385
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              },
+              {
+                "fn": "F2",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The PR description gives this reason: \"The rules stay in one place, because previews and saved items use the same functions\".",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Rescue checks all proposed runs with one set of reads",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "The new `evaluate_run_moves` refuses unusable fields, reads what is in the way once, and then evaluates each allowed run with `_evaluate`. `evaluate_run_move` now builds one `RunMove` (a run with its proposed time, field and judges) and calls the batch function. Its old inline checks moved out of it.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 0
+              },
+              {
+                "fn": "F1",
+                "entry": 1
+              },
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F1",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 4
+              },
+              {
+                "fn": "F9",
+                "entry": 5
+              },
+              {
+                "fn": "F3",
+                "entry": 0
+              },
+              {
+                "fn": "F3",
+                "entry": 2
+              },
+              {
+                "fn": "F3",
+                "entry": 3
+              },
+              {
+                "fn": "F3",
+                "entry": 4
+              },
+              {
+                "fn": "F3",
+                "entry": 5
+              },
+              {
+                "fn": "F3",
+                "entry": 6
+              },
+              {
+                "fn": "F3",
+                "entry": 7
+              },
+              {
+                "fn": "F3",
+                "entry": 8
+              },
+              {
+                "fn": "F3",
+                "entry": 9
+              },
+              {
+                "fn": "F3",
+                "entry": 10
+              },
+              {
+                "fn": "F3",
+                "entry": 11
+              },
+              {
+                "fn": "F3",
+                "entry": 12
+              },
+              {
+                "fn": "F3",
+                "entry": 13
+              },
+              {
+                "fn": "F3",
+                "entry": 14
+              },
+              {
+                "fn": "F3",
+                "entry": 15
+              },
+              {
+                "fn": "F3",
+                "entry": 16
+              },
+              {
+                "fn": "F3",
+                "entry": 17
+              },
+              {
+                "fn": "F9",
+                "entry": 0
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 4
+              },
+              {
+                "fn": "F9",
+                "entry": 5
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "`check` created the proposed runs, evaluated them one by one and rolled back. It then replaced run numbers in the warnings with the runs' labels.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "path": "rescue/schedule_plan.py",
+                "start": 219,
+                "end": 235
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "`check` builds unsaved moves, and each proposed run takes part as a `Hold` (something that occupies a place and people) that carries its label.",
+            "cites": [
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "fn": "F8",
+                "entry": 1
+              },
+              {
+                "fn": "F15",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "`save` now runs `check` first and writes only if no run is refused. The `holds` function now also returns each run's short name, field name and stage, so the team warning no longer loads the other runs again.",
+            "cites": [
+              {
+                "path": "rescue/schedule_plan.py",
+                "start": 238,
+                "end": 246
+              },
+              {
+                "path": "core/calendar/busy.py",
+                "start": 159,
+                "end": 185
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The new `BlockingEvents` class reads the blocking calendar items once and answers questions about teams and judges. It replaces `seats_overlapping`, `events_overlapping` now uses it, and bulk judge assignment uses it too.",
+            "cites": [
+              {
+                "path": "core/team_events/service.py",
+                "start": 477,
+                "end": 517
+              },
+              {
+                "fn": "F12",
+                "entry": 1
+              },
+              {
+                "fn": "F12",
+                "entry": 2
+              },
+              {
+                "fn": "F12",
+                "entry": 3
+              },
+              {
+                "fn": "F12",
+                "entry": 4
+              },
+              {
+                "path": "rescue/views/schedule.py",
+                "start": 520,
+                "end": 524
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "Overlaps are found across a clock change",
+        "lines": [
+          {
+            "kind": "text",
+            "text": "Proposed calendar items and proposed Rescue runs are now compared in UTC. `Planned.end` also adds the run's length in UTC.",
+            "cites": [
+              {
+                "fn": "F10",
+                "entry": 1
+              },
+              {
+                "fn": "F10",
+                "entry": 2
+              },
+              {
+                "fn": "F8",
+                "entry": 0
+              },
+              {
+                "path": "rescue/schedule_plan.py",
+                "start": 71,
+                "end": 77
+              }
+            ]
+          },
+          {
+            "kind": "before",
+            "text": "According to the PR description, two interviews that overlapped across the change produced a warning on only one of them. A 12-minute Rescue run from 01:55 was shown as ending at 02:07.",
+            "cites": [
+              {
+                "source": "S2"
+              },
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "Both interviews are warned, and the run ends at 03:07.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A commit message explains that in local time \"Python goes by the clock on the wall and ignores the hour that a clock change skips\".",
+            "cites": [
+              {
+                "source": "S4"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "theme",
+        "heading": "The page runs one check at a time",
+        "lines": [
+          {
+            "kind": "before",
+            "text": "`plan_preview.js` sent a request for every change and ignored outdated answers by using a counter.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              }
+            ]
+          },
+          {
+            "kind": "now",
+            "text": "Only one request runs at a time, changes made meanwhile are checked together afterwards, and a request is aborted after 20 seconds.",
+            "cites": [
+              {
+                "fn": "F4",
+                "entry": 2
+              },
+              {
+                "path": "static/js/plan_preview.js",
+                "start": 69,
+                "end": 99
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "A code comment says that the earlier answer is dropped because it is \"about slots that have moved since\".",
+            "cites": [
+              {
+                "source": "S10"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "review",
+        "heading": "Review points",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "`_evaluate` now receives holds gathered for all the runs and filtered only by time. Check that `judge_lines` still filters them by the move's own judges, as the location and team checks filter by location and team.",
+            "cites": [
+              {
+                "fn": "F1",
+                "entry": 2
+              },
+              {
+                "fn": "F9",
+                "entry": 1
+              },
+              {
+                "fn": "F9",
+                "entry": 3
+              },
+              {
+                "fn": "F9",
+                "entry": 4
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`apply` and Rescue `save` now read and validate before `transaction.atomic()` starts. Check that every caller holds the tournament lock, so that nothing can change between the check and the write.",
+            "cites": [
+              {
+                "fn": "F7",
+                "entry": 0
+              },
+              {
+                "fn": "F7",
+                "entry": 3
+              },
+              {
+                "path": "rescue/schedule_plan.py",
+                "start": 238,
+                "end": 246
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "`evaluate_run_move` still computes the end as `start + run.length` without converting to UTC. Check which time zone its callers pass in `start`.",
+            "cites": [
+              {
+                "fn": "F3",
+                "entry": 0
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "Between two proposed slots, shared staff are now matched by referee id or user id through the `has` method of `_Taken`, not by equality of `Person` objects. Check that this cannot add or lose warnings on the Add events form.",
+            "cites": [
+              {
+                "fn": "F2",
+                "entry": 12
+              },
+              {
+                "path": "core/team_events/overlaps.py",
+                "start": 55,
+                "end": 72
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The time limit can expire while `r.json()` is still reading, after `r` has been set. Check that `j` is defined when the unchanged condition reads `j.items`.",
+            "cites": [
+              {
+                "path": "static/js/plan_preview.js",
+                "start": 69,
+                "end": 99
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "other",
+        "heading": "Other changes",
+        "lines": [
+          {
+            "kind": "item",
+            "text": "New interview tests check that the warnings before and after a save match, cover a clock change, and check that previews only read.",
+            "cites": [
+              {
+                "path": "interviews/tests/test_schedule.py",
+                "start": 232,
+                "end": 343
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "New Rescue tests cover the same three properties for proposed runs.",
+            "cites": [
+              {
+                "path": "rescue/tests/test_views_schedule.py",
+                "start": 221,
+                "end": 311
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The browser test now covers picks made during a running check and a check that times out.",
+            "cites": [
+              {
+                "path": "tests/browser/test_rescue_runs_bulk.py",
+                "start": 157,
+                "end": 189
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The two design documents now describe read-only previews.",
+            "cites": [
+              {
+                "path": "docs/superpowers/specs/2026-11-18-interviews-design.md",
+                "start": 264,
+                "end": 270
+              },
+              {
+                "path": "docs/superpowers/specs/2026-11-28-rescue-scheduling.md",
+                "start": 103,
+                "end": 105
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "A comment in `ScheduleView` now gives a different reason for skipping the preview on an archived tournament.",
+            "cites": [
+              {
+                "path": "interviews/schedule_views.py",
+                "start": 139,
+                "end": 141
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "text": "The PR description says that there is no migration and no change to stored data.",
+            "cites": [
+              {
+                "source": "S2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "stats": {
+    "calls": 2,
+    "cached": 0,
+    "frozen": 0,
+    "cost": 0.47396629999999995
+  }
+}

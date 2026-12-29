@@ -1,0 +1,1 @@
+            label = f"another proposed calendar item at {_span_label(other.starts_at, other.ends_at, tz)}"

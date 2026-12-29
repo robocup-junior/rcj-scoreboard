@@ -1,0 +1,3 @@
+    # Like the match page: a save that leaves the run's slot as it is (a new judge) is not asked
+    # about its dates, hours or test field again.
+    if resized or start != run.start_time or location.pk != run.field_id:

@@ -1,0 +1,14 @@
+    lo, hi = min(move.start for move, _ in allowed), max(move.end for move, _ in allowed)
+    locations = {move.location.pk: move.location for move, _ in allowed}
+    # The locations, the teams and the judges (core.calendar.busy, the check every move shares),
+    # and the proposed runs themselves, a refused one included.
+    held = holds(
+        tournament,
+        lo,
+        hi,
+        location_ids=locations,
+        team_ids={move.run.team_id for move, _ in allowed if move.run.team_id},
+        user_ids={user_id for move, _ in allowed for user_id in move.judges},
+        exclude_runs=exclude_runs,
+    )
+    proposed = {id(move): move.hold() for move in moves if move.label and move.location}

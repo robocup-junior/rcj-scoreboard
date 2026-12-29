@@ -1,0 +1,6 @@
+                out.append(
+                    EventWarning(
+                        TEAM_RUN,
+                        f"{names[team_id]} has a Rescue run at {_clock(run.start, tz)}",
+                    )
+                )

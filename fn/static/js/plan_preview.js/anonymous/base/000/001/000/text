@@ -1,0 +1,1 @@
+{ items: slots, groups } = parse(data)

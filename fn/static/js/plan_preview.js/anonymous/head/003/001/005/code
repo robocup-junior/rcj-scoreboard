@@ -1,0 +1,1 @@
+      if ((p.tables || []).length) s.table = p.tables[0];

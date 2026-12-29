@@ -1,0 +1,4 @@
+  const form = document.querySelector('[data-plan-form]');
+  const input = form && form.querySelector('input[name="items"]');
+  const status = document.querySelector('[data-plan-status]');
+  const caption = document.querySelector('[data-mini-caption]');

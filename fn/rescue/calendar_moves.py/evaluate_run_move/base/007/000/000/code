@@ -1,0 +1,18 @@
+    users = (
+        judges
+        if judges is not None
+        else {
+            seat.user_id: seat.user
+            for seat in RunPerson.objects.filter(run=run).select_related("user")
+        }
+    )
+    # The location, the team and the judges (core.calendar.busy, the check every move shares).
+    held = holds(
+        tournament,
+        start,
+        end,
+        location_ids=[location.pk],
+        team_ids=[run.team_id] if run.team_id else (),
+        user_ids=users,
+        exclude_runs={run.pk, *moving},
+    )

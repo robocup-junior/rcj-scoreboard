@@ -1,0 +1,4 @@
+    taken = [
+        _Taken(event, event.name, members[event.pk], partial(crew_of, event), pk=event.pk)
+        for event in events
+    ]

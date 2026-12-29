@@ -1,0 +1,2 @@
+            name = move.location.name if move.location is not None else "That location"
+            verdict.refused.append(f"{name} is not a rescue field {league.abbrev} may use.")

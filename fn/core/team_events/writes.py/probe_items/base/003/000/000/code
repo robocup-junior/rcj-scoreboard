@@ -1,0 +1,2 @@
+    found = overlap_warnings(tournament, probes, compare_probes=True)
+    bands = band_warnings(tournament, band_items, lambda it: scopes[it["key"]])

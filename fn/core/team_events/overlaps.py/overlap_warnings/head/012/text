@@ -1,0 +1,1 @@
+skip if item.pk is not None or not _clash(probe, item)

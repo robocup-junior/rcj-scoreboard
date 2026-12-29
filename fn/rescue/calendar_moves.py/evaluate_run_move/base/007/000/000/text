@@ -1,0 +1,1 @@
+held = holds(location_ids, team_ids, users = judges if not None else RunPerson select_related seat.user_id)  # judges is not None

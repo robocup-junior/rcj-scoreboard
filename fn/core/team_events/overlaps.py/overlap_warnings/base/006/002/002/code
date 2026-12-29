@@ -1,0 +1,7 @@
+                    out.append(
+                        EventWarning(
+                            STAFF_GAME,
+                            f"{person.name}'s team {names[team_id]} has a Rescue run "
+                            f"at {_clock(run.start, tz)}",
+                        )
+                    )

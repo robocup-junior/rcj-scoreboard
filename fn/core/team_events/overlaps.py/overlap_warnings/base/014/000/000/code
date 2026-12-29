@@ -1,0 +1,4 @@
+            if other is probe or not _clash(
+                probe.starts_at, probe.ends_at, other.starts_at, other.ends_at
+            ):
+                continue

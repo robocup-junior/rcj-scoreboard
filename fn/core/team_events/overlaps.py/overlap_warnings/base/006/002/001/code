@@ -1,0 +1,1 @@
+                if team_id in own_teams.get(person.key, ()):

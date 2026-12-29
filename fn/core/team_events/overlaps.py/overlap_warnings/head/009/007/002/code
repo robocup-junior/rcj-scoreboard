@@ -1,0 +1,1 @@
+                    out.append(EventWarning(STAFF_GAME, f"{person.name}'s team plays {label}"))

@@ -1,0 +1,2 @@
+            referee_ids = audience_readers.referee_ids(event, directory)
+            user_ids = audience_readers.user_ids(event, directory)

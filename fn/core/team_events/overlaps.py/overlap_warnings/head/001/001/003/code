@@ -1,0 +1,1 @@
+            own_teams[emails[email].key].add(team_id)

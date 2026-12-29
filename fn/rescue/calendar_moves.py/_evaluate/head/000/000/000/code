@@ -1,0 +1,2 @@
+    start, end, location = move.start, move.end, move.location
+    when = f"{_hhmm(start, tz)}-{_hhmm(end, tz)} {end.astimezone(tz):%Z}"

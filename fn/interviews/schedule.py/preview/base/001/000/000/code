@@ -1,0 +1,3 @@
+        interviews, also, replaced = _prepare(tournament, interviews, replace)
+        plan = _plan(tournament, interviews, rooms, days, start, end)
+        plan.also, plan.replaced = also, replaced
