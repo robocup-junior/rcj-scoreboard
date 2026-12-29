@@ -82,14 +82,16 @@ def test_a_document_is_answered_and_handed_in_in_german(client, team):
 
 def test_the_contact_form_stores_the_same_in_german(client, team):
     tournament = team.league.tournament
-    url = reverse("tournament:contact", kwargs={"slug": tournament.slug})
-    page = _page(client, url, **GERMAN_BROWSER)
+    url = reverse("core:contact")
+    page = _page(client, f"{url}?tournament={tournament.slug}", **GERMAN_BROWSER)
     assert "Etwas anderes" in page and "Something else" not in page
-    answers = {"name": "Ada", "email": "a@example.org", "category": "league", "sport": ""}
-    answers |= {"subject": "Hallo", "message": "Frage"}
+    answers = {"name": "Ada", "email": "a@example.org", "message": "Frage"}
+    answers |= {"tournament": "", "category": Enquiry.Category.GENERAL}
     refused = client.post(url, answers, **GERMAN_BROWSER)
-    assert refused.context["form"].errors["sport"] == ["Wähl die Liga aus."]
-    answers["category"] = Enquiry.Category.GENERAL
+    assert refused.context["form"].errors["tournament"] == [
+        "Wähl ein Turnier oder „Keins / etwas anderes“."
+    ]
+    answers["tournament"] = tournament.slug
     done = client.post(url, answers, follow=True, **GERMAN_BROWSER)
     assert "Gesendet. Wir antworten per E-Mail." in done.content.decode()
     assert Enquiry.objects.get().category == Enquiry.Category.GENERAL
