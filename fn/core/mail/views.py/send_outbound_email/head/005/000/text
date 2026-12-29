@@ -1,0 +1,1 @@
+open connection if connection is not None

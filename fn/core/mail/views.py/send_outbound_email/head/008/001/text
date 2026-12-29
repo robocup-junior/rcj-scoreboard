@@ -1,0 +1,1 @@
+close connection if connection is not None

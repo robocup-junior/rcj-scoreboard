@@ -1,0 +1,53 @@
+{
+ "file": "core/mail/views.py",
+ "fn": "_open_connection",
+ "rule3": "fn",
+ "status": "deleted",
+ "fallbacks": [],
+ "ruleMisses": [],
+ "added": [],
+ "deleted": [
+  175,
+  176,
+  177,
+  178,
+  179,
+  180,
+  181
+ ],
+ "hunks": [
+  {
+   "os": 121,
+   "oc": 2,
+   "ns": 121,
+   "nc": 3
+  },
+  {
+   "os": 158,
+   "oc": 0,
+   "ns": 160,
+   "nc": 3
+  },
+  {
+   "os": 170,
+   "oc": 1,
+   "ns": 173,
+   "nc": 0
+  },
+  {
+   "os": 175,
+   "oc": 9,
+   "ns": 177,
+   "nc": 0
+  }
+ ],
+ "h2b": {},
+ "p2b": {},
+ "aligned": [],
+ "stats": {
+  "calls": 5,
+  "cached": 0,
+  "frozen": 0,
+  "cost": 0.0475313
+ }
+}

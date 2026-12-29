@@ -1,0 +1,8 @@
+                logger.exception("Notification %s could not be sent", delivery.pk)
+                will_retry = delivery.attempts < MAX_ATTEMPTS
+                _finish(
+                    delivery,
+                    status=Status.QUEUED if will_retry else Status.ERROR,
+                    send_after=now + _retry_delay(delivery.attempts),
+                    reason="Unexpected error while sending; see the server log.",
+                )

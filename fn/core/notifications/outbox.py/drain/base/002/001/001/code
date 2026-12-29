@@ -1,0 +1,3 @@
+        eligible = [d for d in claimed if not _drop_reason(deepcopy(d), now, **cache.kwargs_for(d))]
+        result.would_send = [d.pk for d in eligible if d.pk is not None]
+        result.would_send_new = sum(d.pk is None for d in eligible)

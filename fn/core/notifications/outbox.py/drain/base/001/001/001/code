@@ -1,0 +1,3 @@
+        # Sending is on again: a backlog bigger than one pass must not keep saying it is off.
+        _outbox().filter(status=Status.QUEUED, reason=SENDING_OFF_REASON).update(reason="")
+        expand_due_mailings(now, failed=result.unexpanded)

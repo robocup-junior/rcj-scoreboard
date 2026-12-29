@@ -1,0 +1,1 @@
+        logger.warning("Opening mail connection failed: %s", exc)

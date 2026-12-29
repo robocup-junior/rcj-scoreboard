@@ -1,0 +1,1 @@
+        mailbox = mailbox_of(outbound_email.tournament)

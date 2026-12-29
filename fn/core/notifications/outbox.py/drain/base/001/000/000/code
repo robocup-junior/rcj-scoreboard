@@ -1,0 +1,4 @@
+    # Before the expansion: a due scheduled mailing stays scheduled (and can still be held as a
+    # whole) while sending is off, and its recipient rule is evaluated when it can go out.
+    if not SiteSettings.sends_mail():
+        return _hold(result, now, SENDING_OFF, SENDING_OFF_REASON, dry_run=dry_run)

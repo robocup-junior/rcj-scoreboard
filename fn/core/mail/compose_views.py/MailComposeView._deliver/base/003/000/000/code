@@ -1,0 +1,2 @@
+            reviews = open_reviews(mailing.recipient_rule, self.tournament)
+            deadlines = _batch_deadlines(found["recipients"].values(), self.tournament, texts)

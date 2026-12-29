@@ -1,0 +1,1 @@
+if settings.MAIL_TEST_MODE:

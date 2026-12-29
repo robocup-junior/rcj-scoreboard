@@ -1,0 +1,2 @@
+    # One connection for the pass: the first message that is really delivered opens it.
+    connection = get_connection()

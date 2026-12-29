@@ -1,0 +1,10 @@
+    # Every outgoing HTML mail carries a text part: derive one when the row has none.
+    plain_body = outbound_email.plain_body or html_to_text(outbound_email.html_body)
+    message = EmailMultiAlternatives(
+        subject=outbound_email.subject,
+        body=plain_body,
+        to=[outbound_email.to_email],
+        connection=connection,
+        headers=headers,
+    )
+    message.attach_alternative(outbound_email.html_body, "text/html")

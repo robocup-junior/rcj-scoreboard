@@ -1,0 +1,1 @@
+                outbound_email.save(update_fields=["reason", "status"])

@@ -1,0 +1,2 @@
+        # Archiving can delete a volunteer's mail during the SMTP call.
+        with suppress(OutboundEmail.NotUpdated):

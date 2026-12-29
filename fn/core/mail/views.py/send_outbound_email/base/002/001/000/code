@@ -1,0 +1,2 @@
+        # Test mode: nothing is delivered. The row ends as sent, with the reason in words.
+        outbound_email.reason = TEST_MODE_REASON

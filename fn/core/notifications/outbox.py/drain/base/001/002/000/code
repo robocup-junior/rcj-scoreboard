@@ -1,0 +1,4 @@
+    if base_url_missing_in_production():
+        return _hold(
+            result, now, "no PUBLIC_BASE_URL", "PUBLIC_BASE_URL is not set.", dry_run=dry_run
+        )

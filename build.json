@@ -1,0 +1,135 @@
+{
+ "engine": "pseudo-v3",
+ "binary": "f7469947b0fc",
+ "model": "sonnet",
+ "prompts": "445b17582110",
+ "rule3": "fn",
+ "base": "e702af939111708d335f578210ebae8b95e9b2b3",
+ "head": "1164db09db9e4c87f93867c39fcbef0dbdcd038a",
+ "pr": {
+  "host": "github.com",
+  "owner": "robocup-junior",
+  "repo": "rcj-scoreboard",
+  "number": 897,
+  "title": "perf(ops, notifications): run system checks once, reuse SMTP connection",
+  "body": "## Summary\n\nThe scheduler container starts a new Python process for every command and every healthcheck, and each one ran all of Django's system checks. `send_due_notifications` also opened a new SMTP connection for each message. This PR runs the checks once when the container starts and sends the messages of one run over one connection. It also passes on five settings that the compose file did not give to the containers.\n\n```diff\n scripts/run-scheduler.sh\n+  manage.py check                                    # once; if it fails, the container stops\n   every 60 s:   manage.py send_due_notifications\n+                  --skip-checks\n   every 300 s:  manage.py generate_regular_notifications\n+                  --skip-checks\n healthcheck, every 60 s:\n   manage.py send_due_notifications --check\n+                  --skip-checks\n\n outbox.drain\n   for each message\n     send_outbound_email\n+      open the shared connection, if it is not open yet\n       send\n-      on an error: close the connection and reopen it at once\n+      on an error: close the connection\n   close the connection\n```\n\n**Bulk mail form.** It uses the same send function and used to connect before its first message, even in test mode. It now connects only when it sends a message, and the helper `_open_connection` is removed.\n\n**Gunicorn.** The options now live in `gunicorn.conf.py`, which both start commands load. Before, only `scripts/start-web.sh` set the 120 s timeout. The image's own command used Gunicorn's default of 30 s, and `docs/deploy.md` gave both numbers.\n\n**Settings.** `docker-compose.portainer.yml` did not pass on `LOG_JSON`, `REFEREE_SOLVER_ENABLED`, `ICAL_EXPORT_MAX_EVENTS`, `NOTIFIER_STALE_SECONDS` or `SLOT_MANAGER_URL`. Setting one of them in Portainer had no effect, although `docs/deploy.md` describes the first four. They now reach web and scheduler with the same defaults as `settings.py`. `.env.portainer.example` loses four `ICAL_*` variables that no code reads and gains the variables it did not list. A test compares the three files.\n\n## Evidence\n\n| | Before | After |\n|---|---:|---:|\n| SMTP connections opened for 30 messages (mocked server) | 30 | 1 |\n| Connection attempts for 30 messages when the server refuses connections (mocked) | 60 | 30 |\n| CPU time of `send_due_notifications` | 1,247 ms | 821 ms |\n| CPU time of `generate_regular_notifications` | 1,184 ms | 800 ms |\n| CPU time of the healthcheck | 1,216 ms | 777 ms |\n\nAt 1,440, 288 and 1,440 runs a day, that saves about 23 minutes of CPU time per day. The CPU times are medians of five runs on a busy Mac with an empty database. I did not measure the production container.\n\n- **Before:** the five new test cases fail on `main`'s code.\n  **After:** they pass. One covers SMTP: an empty queue, test mode, a refused recipient, the messages after it, its retry, and a mail server that is down. The others cover the start of the scheduler script, the Gunicorn timeout and the settings.\n- `docker compose config` with dummy values gives web and scheduler the same 48 variables, and values set in the environment reach both.\n- I ran `scripts/run-scheduler.sh` against a migrated database. It ran one check and then both loops, and the healthcheck returned 0. With settings that fail the check, it exited with 1 before the loops.\n- The checks in CONTRIBUTING.md pass: `ruff check`, `ruff format --check`, the file size check, `makemigrations --check` and the default test run on Postgres 16 (2,538 passed, 4 skipped).\n\n## Merge Danger\n\n**Door:** two-way. There is no migration, and a revert is enough to undo it. Mail that was already sent stays sent.\n\n**Blast Radius:** scheduler and web\n\n- If the system checks fail, the scheduler container now stops and Docker restarts it. Before, it kept running and every command failed.\n- If the mail server closes the shared connection during a run, the message being sent fails and is retried by the existing retry rule.\n- If one of the five settings is already set in Portainer, it takes effect with this deploy.\n",
+  "url": "https://github.com/robocup-junior/rcj-scoreboard/pull/897",
+  "state": "open"
+ },
+ "functions": [
+  {
+   "name": "send_outbound_email",
+   "file": "core/mail/views.py",
+   "status": "changed",
+   "changed": 9
+  },
+  {
+   "name": "_open_connection",
+   "file": "core/mail/views.py",
+   "status": "deleted",
+   "changed": 7
+  },
+  {
+   "name": "MailComposeView._deliver",
+   "file": "core/mail/compose_views.py",
+   "status": "changed",
+   "changed": 1
+  },
+  {
+   "name": "drain",
+   "file": "core/notifications/outbox.py",
+   "status": "changed",
+   "changed": 1
+  }
+ ],
+ "skipped": [
+  {
+   "name": "test_a_pass_opens_one_smtp_connection_and_only_to_deliver",
+   "file": "core/tests/test_notifications_outbox.py",
+   "status": "new",
+   "changed": 46,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_the_scheduler_checks_the_configuration_once_before_its_loops",
+   "file": "tests/test_prod_safety.py",
+   "status": "new",
+   "changed": 33,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_every_setting_reaches_the_stack_and_its_example_file",
+   "file": "tests/test_prod_safety.py",
+   "status": "new",
+   "changed": 14,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "test_a_bulk_mail_request_fits_the_gunicorn_timeout",
+   "file": "tests/test_prod_safety.py",
+   "status": "new",
+   "changed": 4,
+   "reason": "a test (--tests builds tests too)"
+  },
+  {
+   "name": "_boot_settings",
+   "file": "tests/test_prod_safety.py",
+   "status": "changed",
+   "changed": 2,
+   "reason": "a test (--tests builds tests too)"
+  }
+ ],
+ "outside": [
+  {
+   "file": "core/mail/compose_views.py",
+   "lines": 1
+  },
+  {
+   "file": "gunicorn.conf.py",
+   "lines": 9
+  },
+  {
+   "file": "rcj_scoreboard/settings.py",
+   "lines": 2
+  },
+  {
+   "file": "soccer/refplan/solve.py",
+   "lines": 4
+  },
+  {
+   "file": "tests/test_prod_safety.py",
+   "lines": 17
+  }
+ ],
+ "unsupported": [
+  {
+   "file": ".env.portainer.example",
+   "lines": 35
+  },
+  {
+   "file": "Dockerfile",
+   "lines": 5
+  },
+  {
+   "file": "docker-compose.portainer.yml",
+   "lines": 8
+  },
+  {
+   "file": "docs/deploy.md",
+   "lines": 11
+  },
+  {
+   "file": "scripts/run-scheduler.sh",
+   "lines": 8
+  },
+  {
+   "file": "scripts/start-web.sh",
+   "lines": 5
+  }
+ ],
+ "calls": 25,
+ "cached": 21,
+ "frozen": 0,
+ "cost": 0.47362259999999995,
+ "created": "2026-12-29T03:06:25Z"
+}

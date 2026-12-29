@@ -1,0 +1,2 @@
+            outbound_email.reason = "The enquiry mailbox is no longer available."
+            outbound_email.status = OutboundEmail.Status.DROPPED

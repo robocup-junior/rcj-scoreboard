@@ -1,0 +1,1 @@
+message = EmailMultiAlternatives(plain_body, html_body)

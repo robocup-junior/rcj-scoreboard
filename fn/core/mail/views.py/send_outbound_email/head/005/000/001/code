@@ -1,0 +1,2 @@
+            # A connection that send() opens itself is closed again after that one message.
+            connection.open()

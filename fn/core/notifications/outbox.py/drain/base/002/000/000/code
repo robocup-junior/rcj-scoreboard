@@ -1,0 +1,3 @@
+    claimed, blocked = _claim(now, dry_run=dry_run, planned=planned, limit=limit)
+    result.blocked = blocked
+    cache = _DrainCache()

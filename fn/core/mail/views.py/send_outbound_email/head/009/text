@@ -1,0 +1,1 @@
+else: _record_sent(outbound_email)
