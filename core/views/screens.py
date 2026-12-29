@@ -162,11 +162,9 @@ class ScreensView(_ScopedMixin, TemplateView):
             screen.link = self.request.build_absolute_uri(screen.path)
             screen.open_url = screen.path + ("" if tournament.is_public else "?preview=1")
         managed = {lg.pk for lg in scope.leagues}
-        ready = ready_displays(tournament)
         language = choice.supported(self.request.GET.get("lang"))
+        ready = ready_displays(tournament, language)
         for row in ready:
-            if language:
-                row.path += ("&" if "?" in row.path else "?") + urlencode({"lang": language})
             row.link = self.request.build_absolute_uri(row.path)
             # Next matches has no preview; a room door is a venue screen.
             row.open_url = row.path + (

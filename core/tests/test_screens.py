@@ -1,14 +1,19 @@
 """Saved displays: the Displays pages, the screen a TV opens by its code and a visitor's Show."""
 
+import datetime
 import re
 
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone, translation
+from django.utils.formats import date_format
+from django.utils.translation import pgettext
 
 from core.calendar.ready_displays import display_path
-from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup
+from core.models import HiddenReadyDisplay, Screen, ScreenConfig, ScreenGroup, tournament_tz
 from core.tests.factories import FieldFactory, LeagueFactory
+from soccer.tests.factories import MatchFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -284,7 +289,7 @@ def _language(response):
 
 
 def test_a_display_opens_in_its_own_language_else_in_the_browsers(
-    host_client, public_tournament, league
+    host_client, public_tournament, league, monkeypatch
 ):
     t = public_tournament
     FieldFactory(tournament=t, group="room", name="Room 1")
@@ -304,6 +309,29 @@ def test_a_display_opens_in_its_own_language_else_in_the_browsers(
         assert _language(Client().get(display_path(t.slug, config))) == english_browser_gets
     german_browser = Client(headers={"accept-language": "de"})
     assert _language(_show(german_browser, tv)) == "de"
+    # A TV that shows both builds the panels of each in its own language.
+    MatchFactory(
+        stage__league=league,
+        field=FieldFactory(tournament=t),
+        scheduled_start=datetime.datetime.combine(
+            t.start_date, datetime.time(10), tzinfo=tournament_tz(t)
+        ),
+    )
+    tv.configs.set([fixed, free])
+    days = {}
+    midnight = datetime.datetime.combine(
+        t.start_date - datetime.timedelta(days=1), datetime.time(), tzinfo=tournament_tz(t)
+    )
+    for seconds in (5, 20):  # "Fixed" shows first after midnight, "Free" from 0:15
+        now = midnight + datetime.timedelta(seconds=seconds)
+        with monkeypatch.context() as clock:
+            clock.setattr(timezone, "now", lambda now=now: now)
+            page = _show(Client(), tv)
+        days[_language(page)] = page.context["sections"][0]["detail"]
+    for language in ("de", "en"):
+        with translation.override(language):
+            day = date_format(t.start_date, pgettext("date format", "D j M"))
+        assert days[language] == day
     # The next page of the link keeps the language, and so do its panel links.
     page = Client().get(display_path(t.slug, fixed)).context
     assert "lang=de" in page["next_url"]

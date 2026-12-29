@@ -50,7 +50,6 @@ def fix(request, code):
     """Show the rest of this request in ``code``, for a page whose address names its language (a
     TV in the hall). A language we do not have changes nothing."""
     if supported(code):
-        request.translated_page = True
         translation.activate(code)
 
 

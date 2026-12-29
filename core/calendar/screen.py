@@ -216,7 +216,9 @@ def _run_results(leagues, tz) -> dict:
                 else:
                     points = shown[run.pk]
                     score = ngettext(
-                        "%(points)s point", "%(points)s points", 1 if points == 1 else 2
+                        "%(points)s point",
+                        "%(points)s points",
+                        int(points) if points == int(points) else 2,
                     ) % {"points": floatformat(points, -2)}
                 end = minutes(start) + int(run.length.total_seconds() // 60)
                 rows.append(
