@@ -31,7 +31,7 @@
     {% translate "About you" as about_title %}
     {% card title=about_title id="about-you" heading=2 %}
       {% for field in form.visible_fields %}{% include "tournament/_form_field.html" %}{% endfor %}
-      <p class="form-text">{% translate "Applications you already sent keep their own answers." %} {% translate "A new application with “Retain my data” ticked saves its answers in your profile." %}</p>
+      <p class="form-text">{% translate "Applications you already sent keep their own answers." %} {% translate "A new application with “Retain my data” ticked saves its answers in your profile." context "consent" %}</p>
       <div class="d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary">{% translate "Save" context "button" %}</button>
         {% if has_profile %}<button type="submit" name="delete" value="1" class="btn btn-outline-danger"

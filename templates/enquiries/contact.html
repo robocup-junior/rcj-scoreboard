@@ -39,7 +39,7 @@
     <p class="form-text">
       {% if user.is_authenticated %}{% blocktranslate trimmed with email=user.email %}The answer comes by e-mail to {{ email }} and shows on this page.{% endblocktranslate %}
       {% else %}{% translate "The answer comes by e-mail." %}{% endif %}
-      {% translate "The people who manage volunteers at the tournament read your message, your name and your e-mail address. With “None / other” it is the administrators of this site, who may pass it to a tournament. It is kept with the tournament, or without one until an administrator deletes it." %}
+      {% translate "The people who manage volunteers at the tournament read your message, your name and your e-mail address. With “None / other” it is the administrators of this site, who may pass it to a tournament. It is kept with the tournament, or without one until an administrator deletes it." context "consent" %}
     </p>
     <button type="submit" class="btn btn-primary">{% translate "Send" context "button" %}</button>
   </form>
