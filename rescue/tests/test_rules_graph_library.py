@@ -11,6 +11,7 @@ from django.urls import reverse
 
 from core.rule_graph import model
 from core.rule_graph.dryrun import graph_problems
+from core.tests.factories import TournamentFactory
 from rescue.models import RescueTileDesign
 from rescue.rules import library
 from rescue.rules.models import RescueRuleSet
@@ -72,7 +73,7 @@ def test_the_library_year_is_set_on_create_and_changed_without_touching_anything
     admin_client.post(url, {**new, "year": "2031"})
     row = library.library_rows().get()
     assert row.year == 2031
-    copy = library.copy_one(row, _run_stage().league.tournament)
+    copy = library.copy_one(row, TournamentFactory())
     before = (row.name, row.definition, row.layout, row.current_version().content_hash)
 
     edit = reverse("rescue_rules:library_edit", kwargs={"pk": row.pk})
@@ -131,7 +132,7 @@ def test_a_new_maze_stage_starts_with_the_maze_2027_rules():
 def test_deleting_a_library_rule_set_keeps_the_tournament_copies_and_they_lose_only_the_link(
     client, admin_user
 ):
-    from core.tests.factories import StageFactory, TournamentFactory
+    from core.tests.factories import StageFactory
     from rescue.rules.models import RescueStageRules
 
     library.load_bundled()
