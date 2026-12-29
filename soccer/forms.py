@@ -150,6 +150,10 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
             answer = self.data.get("typed_score")
             if answer == "complete":
                 status = cleaned["status"] = Match.Status.COMPLETED
+                # A form shown again (the goal-cap question, an error) shows what will be
+                # saved, and its resend carries the answer in the status itself.
+                self.data = self.data.copy()
+                self.data[self.add_prefix("status")] = Match.Status.COMPLETED.value
             elif answer != "discard":
                 self.typed_score_unanswered = True
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):

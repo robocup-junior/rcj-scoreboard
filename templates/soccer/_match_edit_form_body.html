@@ -54,7 +54,6 @@
     {% endfor %}
     <div class="small mt-2">Tick the box(es) to save anyway, or correct the score and save again. The confirmation is logged.</div>
   </div>
-  {% if form.data.typed_score == "complete" %}<input type="hidden" name="typed_score" value="complete">{% endif %}
 {% endif %}
 
 {% if typed_score_question %}

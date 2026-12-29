@@ -567,6 +567,22 @@ def test_completing_one_typed_score_requires_the_other(host_client, match):
     assert match.version == 0
 
 
+def test_a_question_after_completing_a_typed_score_shows_the_status_completed(host_client, match):
+    cap = match.stage.league.scoring().goal_diff_cap
+    score = {"home_goals": str(cap + 1), "away_goals": "1"}
+    response = _post(host_client, match, status="scheduled", typed_score="complete", **score)
+    assert response.status_code == 200
+    assert [w["code"] for w in response.context["pending_warnings"]] == ["at_cap"]
+    shown = response.context["form"]
+    assert shown["status"].value() == Match.Status.COMPLETED
+    # What the page shows is what its resend saves: no hidden answer travels beside it.
+    assert b'name="typed_score"' not in response.content
+    resend = _post(host_client, match, status=shown["status"].value(), confirm="at_cap", **score)
+    assert resend.status_code == 302
+    match.refresh_from_db()
+    assert (match.status, match.home_goals) == (Match.Status.COMPLETED, cap + 1)
+
+
 def test_a_referee_who_cannot_open_progress_lands_on_the_dashboard(client, tournament, stage):
     match = MatchFactory(stage=stage, scheduled_start=timezone.now())  # referees need a time
     client.force_login(make_caller("assigned_referee", tournament, match=match))
