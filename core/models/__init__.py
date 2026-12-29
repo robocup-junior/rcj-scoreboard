@@ -76,6 +76,7 @@ __all__ = [
     "EventCategory",
     "Field",
     "FieldType",
+    "FormText",
     "HiddenReadyDisplay",
     "JoinLink",
     "League",
@@ -89,6 +90,7 @@ __all__ = [
     "NotifierStatus",
     "OrganizerRequest",
     "OutboundEmail",
+    "PastTournament",
     "PendingToast",
     "Person",
     "PersonAvailability",
@@ -127,7 +129,7 @@ __all__ = [
     "User",
     "UserManager",
     "UserPreference",
-    "VolunteerEvent",
+    "VisaLetter",
     "VoucherIssue",
     "_leagues_error",
     "default_tiebreak_order",
@@ -210,23 +212,27 @@ from core.people.approval_models import (  # noqa: E402
     ApprovalGroup,
     ApprovalGroupMember,
     PersonComment,
+    UnconfirmedApplication,
 )
 from core.people.consent import PrivacyNotice  # noqa: E402
+from core.people.form_text_models import FormText  # noqa: E402
 from core.people.models import (  # noqa: E402
     ApplicationMarker,
     Person,
     PersonAvailability,
     Role,
     RoleAssignment,
-    VolunteerEvent,
 )
 from core.people.onsite_models import Checkin, CheckinPoint, VoucherIssue  # noqa: E402
+from core.people.past_tournaments import PastTournament  # noqa: E402
+from core.people.profile import VolunteerProfile  # noqa: E402
 from core.people.qualifications import (  # noqa: E402
     PersonQualification,
     Qualification,
     RoleRequirement,
 )
 from core.people.registration_models import RegistrationCase  # noqa: E402
+from core.people.visa_models import VisaLetter  # noqa: E402
 from core.shorturl import ShortLink  # noqa: E402
 from core.standings_pdf.models import StandingsTemplate  # noqa: E402
 from core.team_events.models import (  # noqa: E402
@@ -250,6 +256,8 @@ audit_register_site(BackupRun)
 audit_register_site(
     AppDevice, exclude_fields=["token_hash", "session_hash", "push_token", "last_seen_at"]
 )
+# The list of RoboCup tournaments volunteers choose from; only site admins change it.
+audit_register_site(PastTournament)
 # Message templates are audited per tournament (user OK 2026-11-07, ML-09 b). The built-in rows
 # without a tournament write no entry; W3-M2-fu copies them into every tournament.
 audit_register(MailTemplate, tournament="tournament", unscoped_rows=True)
@@ -261,12 +269,15 @@ audit_register(
     tournament="tournament",
     mask_fields=["from_name", "from_email", "subject"],
     mask_callable="core.activity.audit.redact_for_audit",
-    mask_label_on_delete=True,  # the label is the subject (#692)
+    mask_label_on_delete=True,  # the label of an e-mail is its subject (#692)
+    unscoped_rows=True,  # a question to the site admins has no tournament
+    may_join_tournament=True,  # until they hand it to one
 )
 audit_register(
     EnquiryMessage,
     tournament="enquiry__tournament",
     exclude_fields=["body", "message_id"],
+    unscoped_rows=True,  # a question to the site admins has no tournament
     mask_fields=["from_email"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
@@ -327,7 +338,6 @@ audit_register(
     mask_fields=["value"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-audit_register(VolunteerEvent, tournament="tournament")
 audit_register(RoleAssignment, tournament="person__tournament")
 # When a volunteer can help is masked like the rest of their details (#692); its row reads as
 # the person's name alone (``PersonAvailability.__str__``).
@@ -347,8 +357,16 @@ audit_register(
 )
 audit_register(PersonComment, tournament="person__tournament", exclude_fields=["body"])
 audit_register(ApprovalGroup, tournament="tournament")
+audit_register(FormText, tournament="tournament")
 audit_register(ApprovalGroupMember, tournament="group__tournament")
 audit_register(ApplicationDraft, tournament="tournament", exclude_fields=["data"])
+# Site-scoped although it has a tournament: organizers must not see one before it is confirmed.
+audit_register_site(
+    UnconfirmedApplication,
+    exclude_fields=["data", "token_hash"],
+    mask_fields=["email"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # A privacy notice text: each saved text is one row. The site's rows (no tournament) write no
 # tournament entry, like the built-in message templates.
 audit_register(PrivacyNotice, tournament="tournament", unscoped_rows=True)
@@ -358,18 +376,22 @@ audit_register(CheckinPoint, tournament="tournament", unscoped_rows=True)
 audit_register(Checkin, tournament="person__tournament")
 audit_register(VoucherIssue, tournament="person__tournament")
 # Cvent system registration: a tournament record of the person (who sent and registered them).
-audit_register(RegistrationCase, tournament="person__tournament")
+# Whether Cvent heard that they asked for a visa letter is masked, as their answer is.
+audit_register(
+    RegistrationCase,
+    tournament="person__tournament",
+    mask_fields=["letter_passed_on"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # Accommodation: a block is tournament setup. A request and its proof of travel are personal,
 # masked like a volunteer's other details: the entry says who decided and which nights were
-# asked and confirmed (the beds are counted by night), never the notes, times or ticket.
+# asked and confirmed (the beds are counted by night), never the notes or the ticket.
 audit_register(AccommodationBlock, tournament="tournament")
 audit_register(
     AccommodationRequest,
     tournament="person__tournament",
     mask_fields=[
         "note",
-        "arrival_at",
-        "departure_at",
         "proof_link",
         "proof_note",
         "decision_note",
@@ -383,6 +405,12 @@ audit_register(
     mask_fields=["file", "original_name"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
+audit_register(
+    VisaLetter,
+    tournament="tournament",
+    mask_fields=["file", "original_name"],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
 # The marker of a deleted application: its contact address and reason are masked like a
 # person's.
 audit_register(
@@ -391,24 +419,38 @@ audit_register(
     mask_fields=["email", "reason"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
-# A person's personal data (contact address, gender, age, country, English level, languages,
-# T-shirt size, dietary requirements, the ID in the source system, the past tournaments they
-# worked at) and what they wrote (notes, preferences, wishes, application note, the referee
+# A volunteer's profile belongs to their account, so its entries have no tournament.
+audit_register_site(
+    VolunteerProfile,
+    mask_fields=[
+        "gender",
+        "region",
+        "age",
+        "english_proficiency",
+        "languages",
+        "past_tournaments",
+        "tshirt_size",
+    ],
+    mask_callable="core.activity.audit.redact_for_audit",
+)
+# A person's personal data (contact address, gender, region, age, country, English level, languages,
+# T-shirt size, dietary requirements, other limitations, the ID in the source system, the past tournaments they
+# have been to) and what they wrote (notes, preferences, wishes, application note, the referee
 # card's answers and the copies the deciders last decided on) is masked like a referee's notes:
 # the trail says it was set, changed or cleared, never what it says (#692). So the log keeps
 # none of what archiving blanks (``core.people.retention``); the name stays readable.
 audit_register(
     Person,
     tournament="tournament",
-    m2m_fields={"experience"},
     mask_fields=[
         "email",
         "tshirt_size",
         "preferred_roles",
-        "experience",
+        "past_tournaments",
         "gender",
         "age",
         "country",
+        "region",
         "english_proficiency",
         "notes",
         "preferences",
@@ -421,7 +463,17 @@ audit_register(
         "retraction_reason",
         "dietary",
         "dietary_note",
+        "other_limitations",
         "symposium_attending",
+        "availability_note",
+        "travelling_with_team",
+        "team_name",
+        "visa_letter",
+        "staying_with_team",
+        "arrival_at",
+        "departure_at",
+        "arrival_unknown",
+        "departure_unknown",
     ],
     mask_callable="core.activity.audit.redact_for_audit",
 )

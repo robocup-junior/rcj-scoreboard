@@ -50,7 +50,7 @@
       <p class="small mb-1">
         {% if message.kind == "in" %}
           <strong>{{ message.from_email }}</strong>
-          <span class="pill mute">{% if message.by_email %}e-mail in{% elif enquiry.source == "question" %}from the checklist{% else %}from the contact form{% endif %}</span>
+          <span class="pill mute">{% if message.by_email %}e-mail in{% else %}from the contact page{% endif %}</span>
         {% elif message.kind == "out" %}
           <strong>{% if message.author %}{{ message.author.get_full_name|default:message.author.email }}{% else %}Staff{% endif %}</strong>
           {% if message.outbound.status == "error" or message.outbound.status == "dropped" %}<span class="pill danger">reply, not sent</span>{% elif message.outbound and message.outbound.status == "sending" or message.outbound.status == "queued" %}<span class="pill mute">reply, being sent</span>{% else %}<span class="pill ok">reply by e-mail</span>{% endif %}

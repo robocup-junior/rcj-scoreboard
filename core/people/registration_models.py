@@ -44,6 +44,11 @@ class RegistrationCase(models.Model):
     registered_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    letter_passed_on = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="A Cvent file recorded as sent said that they asked for a visa letter.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:

@@ -48,10 +48,14 @@ VOLUNTEER_LOG_PURPOSES = (
     Purpose.ACCEPTED,
     Purpose.ROLE_ASSIGNED,
     Purpose.REJECTED,
+    Purpose.WAITLISTED,
     Purpose.DRAFT_REMINDER,
     Purpose.NOTICE_CHANGED,
     Purpose.CVENT_REGISTERED,
     Purpose.ACCOMMODATION_CONFIRMED,
+    Purpose.BED_WAITLISTED,
+    Purpose.BED_DECLINED,
+    Purpose.VISA_LETTER,
 )
 #: ``${my_page_url}`` of a mail about an application, and of one about a role or the approval
 #: digest.
@@ -86,9 +90,13 @@ def address(who) -> str:
 
 
 def page_url(tournament, page: str) -> str:
-    """The full address of ``page`` (a route name) of ``tournament``: on the public address,
-    else on the one the request that sends the mail came in on."""
-    path = reverse(page, kwargs={"slug": tournament.slug})
+    """The full address of ``page`` (a route name) of ``tournament``."""
+    return full_url(reverse(page, kwargs={"slug": tournament.slug}))
+
+
+def full_url(path: str) -> str:
+    """``path`` on the public address, else on the one the request that sends the mail came in
+    on."""
     try:
         return absolute_url(path)
     except BaseUrlMissing:
@@ -283,11 +291,11 @@ def acceptance_mails(person, roles) -> list[OutboundEmail]:
     return [volunteer_mail(person.tournament, Purpose.ACCEPTED, reader=person, applicant=person)]
 
 
-def rejection_text(person) -> tuple[str, str, str]:
-    """``(language, subject, html)`` of the saved ``rejected`` text for ``person``, which the
+def editable_text(person, purpose) -> tuple[str, str, str]:
+    """``(language, subject, html)`` of the saved text of ``purpose`` for ``person``, which the
     organizer edits before it is sent."""
     tournament = person.tournament
-    text = ensure_volunteer_texts(tournament)[Purpose.REJECTED]
+    text = ensure_volunteer_texts(tournament)[purpose]
     return text_for(text, tournament, reader_language(tournament, person))
 
 

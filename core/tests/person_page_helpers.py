@@ -86,12 +86,15 @@ def person_page_data(person, card=None, **fields) -> dict:
         "gender": person.gender,
         "age": "" if person.age is None else person.age,
         "country": person.country.code if person.country else "",
+        "region": person.region,
         "english_proficiency": person.english_proficiency,
         "tshirt_size": person.tshirt_size,
         "languages": split_languages(person.languages),
         "notes": person.notes,
         "preferences": person.preferences,
-        "experience": list(person.experience.values_list("pk", flat=True)),
+        "past_tournaments": [
+            f"{past['role']}|{past['year']}|{past['name']}" for past in person.past_tournaments
+        ],
         "disciplines": person.discipline_list,
         "assigned_roles": sorted(assigned_tokens([person])[person.pk]),
         "confirm_availability": "keep",  # a day left out goes; its matches stay assigned

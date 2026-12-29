@@ -75,7 +75,7 @@ def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
 
     # a declined person cannot retract
     client = signed_in(person.user)
-    assert "Retract application</a>" not in _page(client, tour).content.decode()
+    assert "Retract application</button>" not in _page(client, tour).content.decode()
     assert client.post(_url(tour), {"reason": ""}).status_code == 302
     person.refresh_from_db()
     assert person.retraction_requested_at is None
@@ -93,7 +93,7 @@ def test_only_an_application_that_may_go_can_be_retracted(tour, volunteer, me):
     soccer_match(tour, volunteer.referee, status=Match.Status.COMPLETED)
     html = _html(_page(me, tour))
     assert "You've already helped at this tournament" in html
-    assert "Retract application</a>" not in html
+    assert "Retract application</button>" not in html
     assert me.post(_url(tour), {"reason": ""}).status_code == 302
     volunteer.refresh_from_db()
     assert volunteer.retraction_requested_at is None

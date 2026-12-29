@@ -397,6 +397,9 @@ def _global_kwargs(route: Route, world: World) -> dict:
             "rescue_elements:library_copy": world.site_element.pk,
             "documents:scoring_library_edit": world.site_scoring_graph.pk,
             "documents:scoring_library_copy": world.site_scoring_graph.pk,
+            "core:question_detail": world.site_question.pk,
+            "core:past_tournament_edit": world.past_tournament.pk,
+            "core:past_tournament_delete": world.past_tournament.pk,
         }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern
@@ -436,14 +439,14 @@ def _global_expected(kind: str, caller: Caller, route: Route, method: str) -> Ou
         return Outcome.ALLOW if caller.site_admin and not caller.anonymous else Outcome.LOGIN
     if kind == G_LOGOUT:
         return Outcome.LOGIN if method == "post" else Outcome.ALLOW
+    if kind == G_JOIN_CODE:
+        return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee
     if caller.anonymous:
         return Outcome.LOGIN
     if kind == G_SIGNED_IN:
         return Outcome.ALLOW
     if kind == G_REQUEST_DECIDER:
         return Outcome.NOT_FOUND
-    if kind == G_JOIN_CODE:
-        return Outcome.ALLOW  # the world's own code: the form, or a redirect for a referee
     if kind == G_REGION_ADMIN:
         return Outcome.ALLOW if caller.any_region_admin else Outcome.FORBIDDEN
     assert kind == G_SITE_ADMIN, kind

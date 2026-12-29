@@ -52,6 +52,7 @@ _APPS = ("core", "soccer", "rescue", "inspection", "interviews")
 #: helper it calls). Reviewed by hand against the sweep; the test checks the name still exists.
 WRITERS: dict[str, str] = {
     "core.User": "accounts:verify",  # first sign-in by e-mail link creates the account
+    "core.VolunteerProfile": "core:profile",
     "core.TournamentMembership": "tournament:people",  # Everyone: add organizer
     "core.StageRound": "tournament:stage_next_round",
     "core.StandingsTemplate": "tournament:league_standings_pdf",
@@ -68,6 +69,7 @@ WRITERS: dict[str, str] = {
     "core.ProofFile": "tournament:volunteer_accommodation",  # upload, Delete
     "core.AppDevice": "app_api:devices",
     "core.PushDelivery": "tournament:calendar_publish",
+    "core.VisaLetter": "tournament:visa_letters",  # Upload letter, Remove
     "core.ReminderRule": "tournament:calendar_reminders",
     "core.NotificationOptIn": "core:notify_manage",
     "core.BackupRun": "core:backup_start",  # Back up now; the command fills in the run
@@ -85,6 +87,7 @@ WRITERS: dict[str, str] = {
     "core.PendingToast": "tournament:application_decide",  # tells the requester the outcome
     "core.ApplicationDecision": "tournament:application_decide",  # the decide view records it
     "core.ApplicationDraft": "tournament:volunteer_form",  # the form saves and clears it
+    "core.UnconfirmedApplication": "tournament:volunteer_form",  # sent without signing in
     "core.PersonComment": "tournament:application_comment",  # the comment form
     "core.ApprovalGroup": "tournament:applications_groups",
     "core.ApprovalGroupMember": "tournament:applications_groups",

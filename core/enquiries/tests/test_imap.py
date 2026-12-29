@@ -289,11 +289,12 @@ def _tampered(enquiry, ours):
 
 
 def test_an_answer_lands_on_its_enquiry_by_our_signed_message_id_only_and_replies_thread(
-    server, tournament, host, host_client, settings
+    server, public_tournament, host, host_client, settings
 ):
     """One mailbox with an answer to our reply (from another address, under another subject: only
     the signed Message-ID counts) and three e-mails that only claim to answer: a forged id, our
     signature moved to another enquiry's number, no id. None of those writes into an enquiry."""
+    tournament = public_tournament  # a form message goes only to a tournament the asker sees
     settings.PUBLIC_BASE_URL = "https://scoreboard.example"
     _reads(tournament)
     server.box(ADDRESS)
