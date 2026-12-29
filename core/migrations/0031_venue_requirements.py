@@ -42,7 +42,7 @@ def install_delete_actions(apps, editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0029_volunteer_form_settings'),
+        ('core', '0030_screenconfig_language'),
     ]
 
     operations = [

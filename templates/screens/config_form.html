@@ -27,6 +27,7 @@
       {% include "tournament/_form_field.html" with field=form.results_per_location %}
       {% include "tournament/_form_field.html" with field=form.standings_top %}
     </div>
+    {% if form.language %}{% include "tournament/_form_field.html" with field=form.language %}{% endif %}
     {% include "tournament/_form_field.html" with field=form.now_mark %}
     {% include "tournament/_form_field.html" with field=form.qr %}
   {% endcard %}

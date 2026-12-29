@@ -61,7 +61,7 @@ EXEMPT_DATA_MIGRATIONS = {
     "core/migrations/0028_visa_letters.py": (
         "sets the delete actions of the new visa letter table on PostgreSQL; no row changes"
     ),
-    "core/migrations/0030_venue_requirements.py": (
+    "core/migrations/0031_venue_requirements.py": (
         "sets the delete actions of the venue tables' foreign keys on PostgreSQL; no row changes"
     ),
     "core/migrations/0012_volunteer_todo.py": (
