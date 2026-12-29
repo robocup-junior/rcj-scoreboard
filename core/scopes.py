@@ -85,7 +85,8 @@ def _own_sources(user: User) -> list[tuple[QuerySet, str | None]]:
         ),
         (
             Person.objects.filter(
-                user=user, status__in=(Person.Status.APPLIED, Person.Status.HELD)
+                user=user,
+                status__in=(Person.Status.APPLIED, Person.Status.HELD, Person.Status.WAITLISTED),
             ).values(tid=F("tournament")),
             "Request pending",
         ),

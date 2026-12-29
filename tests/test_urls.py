@@ -355,6 +355,7 @@ EXPECTED_GATES = {
         "tournament:applications_approved",
         "tournament:applications_declined",
         "tournament:applications_held",
+        "tournament:applications_waitlist",
     },
     "CapabilityRequiredMixin(MAIL_SEND)": {
         "tournament:notification_log",
@@ -405,6 +406,7 @@ EXPECTED_GATES = {
     "BedConfirmersGate": {
         "tournament:accommodation",
         "tournament:accommodation_confirm",
+        "tournament:accommodation_decline",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",

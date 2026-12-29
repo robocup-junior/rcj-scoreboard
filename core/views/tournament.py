@@ -43,10 +43,12 @@ from core.models import (
 )
 from core.people import todo as volunteer_todo
 from core.people.applications import (
+    UNDECIDED,
     WAITING,
     decidable_count,
     decidable_requests,
     liftable_vetoes,
+    listed_requests,
 )
 from core.people.join_links import shown_join_links
 from core.people.models import Person
@@ -170,7 +172,7 @@ class HomeView(TemplateView):
         ctx["interview_todo"] = interview_todo_lines(user)
         # A request someone has not decided yet stays visible here (W-24).
         ctx["pending_requests"] = list(
-            user.person_records.filter(status__in=WAITING)
+            user.person_records.filter(status__in=UNDECIDED)
             .select_related("tournament")
             .order_by("-applied_at")
         )
@@ -313,9 +315,11 @@ class TournamentDashboardView(PublicOrMemberMixin, TemplateView):
         there is anything of it to show."""
         user, tournament = self.request.user, self.tournament
         requests = decidable_requests(user, tournament, self.staff)
-        mark_rows(self, requests, "waiting")
+        listed = listed_requests(user, tournament, self.staff)
+        mark_rows(self, requests + listed, "waiting")
         found = {
             "decidable_requests": requests,
+            "listed_requests": listed,
             "liftable_vetoes": liftable_vetoes(user, tournament, self.staff),
         }
         if may_manage_peers(user, tournament, self.staff):

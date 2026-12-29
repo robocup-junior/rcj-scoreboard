@@ -76,7 +76,12 @@ LOCKED_LINE = gettext_noop(
 
 #: The statuses Retract application is shown for, and the only ones an application is deleted in: a
 #: declined person keeps their record (the decline and the organizers' notes).
-_RETRACTABLE = (Person.Status.APPLIED, Person.Status.HELD, Person.Status.APPROVED)
+_RETRACTABLE = (
+    Person.Status.APPLIED,
+    Person.Status.HELD,
+    Person.Status.WAITLISTED,
+    Person.Status.APPROVED,
+)
 
 
 #: The on-site records (``core.people.onsite``) among the work checks.

@@ -246,6 +246,11 @@ people_patterns = [
         accommodation.AccommodationConfirmView.as_view(),
         name="accommodation_confirm",
     ),
+    path(
+        "<int:pk>/accommodation/decline/",
+        accommodation.AccommodationDeclineView.as_view(),
+        name="accommodation_decline",
+    ),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
         "<int:pk>/delete/",
@@ -323,6 +328,11 @@ people_patterns = [
         "applications/held/",
         applications.ApplicationListView.as_view(tab="held"),
         name="applications_held",
+    ),
+    path(
+        "applications/waiting-list/",
+        applications.ApplicationListView.as_view(tab="waitlist"),
+        name="applications_waitlist",
     ),
     path(
         "applications/approved/",

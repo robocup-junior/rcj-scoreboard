@@ -24,7 +24,7 @@ from core.forms.travel import TRAVEL_TIMES, TravelTimesMixin
 from core.i18n import content
 from core.models import Tournament
 from core.people.accommodation import nights_with, request_of
-from core.people.applications import DETAILS, WAITING, applicant_person
+from core.people.applications import DETAILS, UNDECIDED, applicant_person
 from core.people.models import EnglishLevel, Person, Role
 from core.people.names import shown_role, shown_role_label, shown_role_name
 from core.people.registration import offered as registration_offered
@@ -358,7 +358,7 @@ class VolunteerForm(
             shown_role_name(REFEREE_ROLE),
         )
         # A waiting application sent again replaces its numbers, those for its link's roles too.
-        waits = person is not None and person.status in WAITING
+        waits = person is not None and person.status in UNDECIDED
         self._add_review_counts(
             tournament, roles, join_link or (person.join_link if waits else None)
         )

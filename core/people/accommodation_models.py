@@ -79,6 +79,7 @@ class AccommodationRequest(models.Model):
         CONFIRMED_INTERNATIONAL = "international", "Confirmed by the international side"
         CONFIRMED_LOCAL = "loc", "Confirmed by the LOC"
         CONFIRMED = "confirmed", "Confirmed"
+        WAITLISTED = "waitlist", "Waiting list"
         REWORK = "rework", "Sent back"
         DECLINED = "declined", "Declined"
 
@@ -117,7 +118,8 @@ class AccommodationRequest(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        help_text="Who confirmed for the LOC, declined or sent the request back.",
+        help_text="Who confirmed for the LOC, declined, sent the request back or put it on the "
+        "waiting list.",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
     change_nights = models.JSONField(default=list, blank=True)

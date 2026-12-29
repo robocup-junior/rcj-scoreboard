@@ -29,6 +29,7 @@ CAPABILITIES = {
     "tournament:applications_approved": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_declined": CapabilityRule(Cap.STAFF_GRANT, None),
     "tournament:applications_held": CapabilityRule(Cap.STAFF_GRANT, None),
+    "tournament:applications_waitlist": CapabilityRule(Cap.STAFF_GRANT, None),
     # Everyone: a sport's committee sees and adds its own sport's people; adding and removing
     # organizers is the POST.
     "tournament:people": CapabilityRule(
