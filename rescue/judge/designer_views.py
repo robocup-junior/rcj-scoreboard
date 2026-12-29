@@ -14,8 +14,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import TemplateView, View
 
-from core.archive_views import TournamentLockedPostMixin
-from core.mixins import CapabilityRequiredMixin, StageScopedMixin
+from core.mixins import CapabilityRequiredMixin, StageScopedMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from core.web.widgets import PickGroup
 from rescue.judge import designer_save, designer_state, flow_editor, flow_graph, screen

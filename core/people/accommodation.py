@@ -43,13 +43,17 @@ is deleted) and, for everyone, when the tournament is archived with the site swi
 import datetime
 from collections import Counter
 from dataclasses import dataclass
+from functools import partial
 
 from django.db.models import Prefetch, Q
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext, pgettext
 
 from core.calendar.hours import availability_days, day_label
 from core.mail.models import MailTemplate, OutboundEmail
-from core.mail.volunteer_texts import address, send_now, volunteer_mail
+from core.mail.volunteer_texts import send_now, volunteer_mail
 from core.people.accommodation_models import AccommodationBlock, AccommodationRequest, ProofFile
 from core.people.approval_models import ApprovalMode, Side
 from core.people.approvers import group_sides
@@ -163,9 +167,10 @@ def _span(first, last, *, long=False) -> str:
     """``Thu 8 - Sat 10`` (with an en dash): from the evening of ``first`` to the morning of
     ``last``. ``long`` adds the month: ``Thu 8 - Sat 10 Apr``, ``Thu 30 Apr - Fri 1 May``."""
     if not long:
-        return f"{first:%a} {first.day} \u2013 {last:%a} {last.day}"
+        day = pgettext("date format", "D j")
+        return f"{date_format(first, day)} \u2013 {date_format(last, day)}"
     same_month = (first.year, first.month) == (last.year, last.month)
-    start = f"{first:%a} {first.day}" if same_month else day_label(first)
+    start = date_format(first, pgettext("date format", "D j")) if same_month else day_label(first)
     return f"{start} \u2013 {day_label(last)}"
 
 
@@ -219,14 +224,15 @@ def night_words(keys, *, long=False) -> str:
 
 def nights_count(keys) -> str:
     """``3 nights: Thu 8 - Sat 10 Apr and Sun 11 - Mon 12 Apr``."""
-    return f"{len(keys)} night{'s' * (len(keys) != 1)}: {night_words(keys, long=True)}"
+    text = ngettext("%(count)s night: %(nights)s", "%(count)s nights: %(nights)s", len(keys))
+    return text % {"count": len(keys), "nights": night_words(keys, long=True)}
 
 
 def _and(words) -> str:
     """``A, B and C``."""
     if len(words) < 2:
         return "".join(words)
-    return f"{', '.join(words[:-1])} and {words[-1]}"
+    return _("%(words)s and %(last)s") % {"words": ", ".join(words[:-1]), "last": words[-1]}
 
 
 # --- blocks and counts ------------------------------------------------------------------------
@@ -564,7 +570,10 @@ class Ledger:
 
         def nearness(role):
             block = role.accommodation_block_id
-            return (chain.index(block) if block in chain else len(chain), self.rank.get(role.pk))
+            return (
+                chain.index(block) if block in chain else len(chain),
+                self.rank.get(role.pk, len(self.rank)),
+            )
 
         return min(roles, key=nearness).beds_loc_only
 
@@ -763,11 +772,11 @@ def confirmed_mail(request, *, dedupe_key=None) -> OutboundEmail:
     return volunteer_mail(
         person.tournament,
         MailTemplate.Purpose.ACCOMMODATION_CONFIRMED,
-        to=address(person),
+        reader=person,
         applicant=person,
         page="tournament:volunteer_accommodation",
         dedupe_key=dedupe_key,
-        nights=nights_count(request.confirmed_nights),
+        nights=partial(nights_count, request.confirmed_nights),
     )
 
 

@@ -16,6 +16,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from django.utils.functional import lazy
+from django.utils.text import format_lazy
+from django.utils.translation import gettext
+from django.utils.translation import gettext_lazy as _
+
 from core.models import Stage
 from core.notifications import reminders
 
@@ -31,7 +36,7 @@ def provider(fn: Callable) -> Callable:
 class Item:
     key: str
     scope: tuple[str, int]
-    title: str
+    title: str  # lazy where the app words it: each reader gets it in their language
     start: datetime | None
     fp: dict
     finished: bool = False
@@ -86,9 +91,14 @@ def display_opponent(name: str, known: bool) -> str:
     """The opponent as a person reads it: a placeholder ("Winner of IR#2:SF1") humanized."""
     if known:
         return name
+    if name == "to be decided":  # not translated
+        return gettext("to be decided")
     from soccer.fixtures.labels import humanize_placeholder
 
     return humanize_placeholder(name)
+
+
+_shown = lazy(display_opponent, str)
 
 
 def _soccer_match_end(match):
@@ -130,7 +140,9 @@ def soccer_team_items(tournament) -> list[Item]:
                 Item(
                     key=f"soccer.match:{match.pk}:{team}",
                     scope=("team", team),
-                    title=f"Soccer match against {display_opponent(name, known)}",
+                    title=format_lazy(
+                        _("Soccer match against {opponent}"), opponent=_shown(name, known)
+                    ),
                     start=match.scheduled_start,
                     fp={
                         "start": _iso(match.scheduled_start),
@@ -191,13 +203,16 @@ def soccer_referee_items(tournament) -> list[Item]:
                 continue
             if referee.person.user_id is None and not referee.person.email:
                 continue
-            home = _referee_side(match, "home")
-            away = _referee_side(match, "away")
+            home, away = _referee_side(match, "home"), _referee_side(match, "away")
             items.append(
                 Item(
                     key=f"soccer.assign:{match.pk}:{referee_id}",
                     scope=("referee", referee_id),
-                    title=f"Refereeing {home} vs {away}",
+                    title=format_lazy(
+                        _("Refereeing {home} vs {away}"),
+                        home=home if match.home_team else _shown_side(home),
+                        away=away if match.away_team else _shown_side(away),
+                    ),
                     start=match.scheduled_start,
                     fp={
                         "start": _iso(match.scheduled_start),
@@ -230,6 +245,19 @@ def _referee_side(match, side: str) -> str:
     return getattr(match, f"{side}_placeholder") or "TBD"
 
 
+def _side_name(side: str) -> str:
+    """A ``_referee_side`` without a team, in the reader's language; the fingerprint keeps the
+    English."""
+    from soccer.fixtures.labels import humanize_placeholder
+
+    if side == "Opponent to be decided":  # not translated
+        return gettext("Opponent to be decided")
+    return humanize_placeholder("" if side == "TBD" else side)
+
+
+_shown_side = lazy(_side_name, str)
+
+
 def rescue_runs(tournament, *, drafts: bool = False):
     """The tournament's Rescue runs that have a team: those of stages that are not drafts, or,
     with ``drafts``, only those of draft stages (staff counts them, teams are told nothing).
@@ -251,7 +279,9 @@ def rescue_run_item(run) -> Item:
     return Item(
         key=f"rescue.run:{run.pk}",
         scope=("team", run.team_id),
-        title="Rescue run" + (f", {run.round.name}" if run.round else ""),
+        title=format_lazy("{}, {}", _("Rescue run"), run.round.name)
+        if run.round
+        else _("Rescue run"),
         start=run.start_time,
         fp={
             "start": _iso(run.start_time),

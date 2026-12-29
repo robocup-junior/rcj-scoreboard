@@ -32,6 +32,10 @@ class Tournament(models.Model):
     )
     is_public = models.BooleanField(default=False)
     description = models.TextField(blank=True, default="")
+    #: The language role names and other texts for volunteers are written in, and the ones they are
+    #: translated into (core.i18n.content). No choices: a new language needs no migration.
+    main_language = models.CharField(max_length=10, default="en", db_default="en")
+    other_languages = models.JSONField(default=list, db_default=[], blank=True)
     # Legacy: League.scoring() no longer falls back to these. Only the CatiGoal
     # import still uses them -- it writes them when it creates a tournament and
     # the refresh reads them back as the default when the tournament has no

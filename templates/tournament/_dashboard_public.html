@@ -1,4 +1,4 @@
-{% load ui picklist_tags %}{% comment %}
+{% load i18n ui picklist_tags %}{% comment %}
   The dashboard of visitors and of people below the committee (referees, judges, volunteers, team
   mentors): the hero is in dashboard.html; here first what is theirs (tasks, requests they may decide),
   then Invite people (only for those who may hand the join links out), the finder, calendar and
@@ -6,42 +6,42 @@
 {% endcomment %}
 {% if request.user.is_authenticated %}{% if nav_my_matches_url or nav_my_reviews_url or nav_my_inspections_url or nav_my_interviews_url or "results.enter" in nav_soccer_caps or my_tasks.teams or my_tasks.pending_request or "schedule.view" in nav_caps or "mail.send" in nav_caps %}
 <div class="panel dash-tasks" aria-labelledby="tasks-title" data-my-tasks>
-  <div class="panel-head"><div class="panel-title" id="tasks-title">Your tasks here</div></div>
+  <div class="panel-head"><div class="panel-title" id="tasks-title">{% translate "Your tasks here" %}</div></div>
   <ul class="dash-task-list">
     {% if nav_my_matches_url %}
       <li>
         <span class="dash-task-icon" aria-hidden="true">◷</span>
-        <a href="{{ nav_my_matches_url }}">My schedule</a>
+        <a href="{{ nav_my_matches_url }}">{% translate "My schedule" %}</a>
         {% with a=my_tasks.next_match %}
-          {% if a %}<span class="muted">next: {{ a.match.home_label }} vs {{ a.match.away_label }}, <span class="mono">{{ a.match.scheduled_start|date:"D j M H:i T" }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {{ my_tasks.upcoming_count }} upcoming{% endif %}</span>
-          {% else %}<span class="muted">no upcoming matches</span>{% endif %}
+          {% if a %}<span class="muted">{% blocktranslate trimmed with home=a.match.home_label away=a.match.away_label %}next: {{ home }} vs {{ away }}{% endblocktranslate %}, <span class="mono">{% translate "D j M H:i T" context "date format" as time_format %}{{ a.match.scheduled_start|date:time_format }}</span>{% if a.match.field %} · {{ a.match.field.short_name|default:a.match.field.name }}{% endif %}{% if my_tasks.upcoming_count > 1 %} · {% blocktranslate trimmed count count=my_tasks.upcoming_count %}{{ count }} upcoming{% plural %}{{ count }} upcoming{% endblocktranslate %}{% endif %}</span>
+          {% else %}<span class="muted">{% translate "no upcoming matches" %}</span>{% endif %}
         {% endwith %}
       </li>
     {% endif %}
     {% if nav_my_reviews_url %}
-      <li><span class="dash-task-icon" aria-hidden="true">✓</span><a href="{{ nav_my_reviews_url }}">My reviews</a>
-        <span class="muted">{% if my_tasks.review_count %}{{ my_tasks.review_count }} to do{% else %}nothing to do{% endif %}</span></li>
+      <li><span class="dash-task-icon" aria-hidden="true">✓</span><a href="{{ nav_my_reviews_url }}">{% translate "My reviews" %}</a>
+        <span class="muted">{% if my_tasks.review_count %}{% blocktranslate trimmed count count=my_tasks.review_count %}{{ count }} to do{% plural %}{{ count }} to do{% endblocktranslate %}{% else %}{% translate "nothing to do" %}{% endif %}</span></li>
     {% endif %}
     {% if nav_my_inspections_url %}
-      <li><span class="dash-task-icon" aria-hidden="true">▢</span><a href="{{ nav_my_inspections_url }}">My inspections</a></li>
+      <li><span class="dash-task-icon" aria-hidden="true">▢</span><a href="{{ nav_my_inspections_url }}">{% translate "My inspections" %}</a></li>
     {% endif %}
     {% if nav_my_interviews_url %}
-      <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{{ nav_my_interviews_url }}">My interviews</a></li>
+      <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{{ nav_my_interviews_url }}">{% translate "My interviews" %}</a></li>
     {% endif %}
     {% if "results.enter" in nav_soccer_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{% url 'soccer:results_entry' slug=tournament.slug %}">Enter results</a></li>
+      <li><span class="dash-task-icon" aria-hidden="true">✎</span><a href="{% url 'soccer:results_entry' slug=tournament.slug %}">{% translate "Enter results" %}</a></li>
     {% endif %}
     {% for team in my_tasks.teams %}
-      <li><span class="dash-task-icon" aria-hidden="true">◍</span><a href="{% url 'portal:home' slug=tournament.slug team_pk=team.pk %}">{{ team.name }}</a> <span class="muted">your team's schedule · {{ team.league.name }}</span></li>
+      <li><span class="dash-task-icon" aria-hidden="true">◍</span><a href="{% url 'portal:home' slug=tournament.slug team_pk=team.pk %}">{{ team.name }}</a> <span class="muted">{% translate "your team's schedule" %} · {{ team.league.name }}</span></li>
     {% endfor %}
     {% if my_tasks.pending_request %}
-      <li><span class="dash-task-icon" aria-hidden="true">…</span><span class="pill warn">Waiting for approval</span> <span class="muted">Your request to help here is waiting for an organizer.</span></li>
+      <li><span class="dash-task-icon" aria-hidden="true">…</span><span class="pill warn">{% translate "Waiting for approval" %}</span> <span class="muted">{% translate "Your request to help here is waiting for an organizer." %}</span></li>
     {% endif %}
     {% if "schedule.view" in nav_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">▤</span><a href="{% url 'tournament:calendar' slug=tournament.slug %}">Calendar</a></li>
+      <li><span class="dash-task-icon" aria-hidden="true">▤</span><a href="{% url 'tournament:calendar' slug=tournament.slug %}">{% translate "Calendar" %}</a></li>
     {% endif %}
     {% if "mail.send" in nav_caps %}
-      <li><span class="dash-task-icon" aria-hidden="true">&#9993;</span><a href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">Messages</a></li>
+      <li><span class="dash-task-icon" aria-hidden="true">&#9993;</span><a href="{% url 'tournament:mail_outgoing' slug=tournament.slug %}">{% translate "Messages" %}</a></li>
     {% endif %}
   </ul>
 </div>
@@ -53,50 +53,50 @@
 
 {% if schedule_teams %}
 <div class="panel team-finder" aria-labelledby="finder-title">
-  <div class="panel-head"><div class="panel-title" id="finder-title">Find your team</div></div>
+  <div class="panel-head"><div class="panel-title" id="finder-title">{% translate "Find your team" %}</div></div>
   {# A single pick list of the teams; picking one only fills the field; the button opens its page (GET ?team=<pk>), with or without JavaScript. #}
   <form method="get" class="panel-body team-finder-form" data-team-finder data-pl-no-submit>
-    <div class="form-label" id="schedule-team-label">Team name</div>
+    <div class="form-label" id="schedule-team-label">{% translate "Team name" %}</div>
     <div class="team-finder-row">
-      <div class="team-finder-pick">{% picklist "team" team_finder_choices single=True rows=8 empty="Choose a team" search_label="Type a team or league" label="Team name" id="schedule-team" %}</div>
-      <button class="btn btn-primary team-finder-go" type="submit" aria-label="Open the team's page" title="Open the team's page"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></button>
+      <div class="team-finder-pick">{% picklist "team" team_finder_choices single=True rows=8 empty=_("Choose a team") search_label=_("Type a team or league") label=_("Team name") id="schedule-team" %}</div>
+      <button class="btn btn-primary team-finder-go" type="submit" aria-label="{% translate "Open the team's page" %}" title="{% translate "Open the team's page" %}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></button>
     </div>
   </form>
 </div>
 {% endif %}
 
 <div class="panel" id="tournament-calendar" aria-labelledby="calendar-title">
-  <div class="panel-head"><div class="panel-title" id="calendar-title">Calendar</div></div>
+  <div class="panel-head"><div class="panel-title" id="calendar-title">{% translate "Calendar" %}</div></div>
   <div class="panel-body">{% include "calendar/_readonly.html" with cal=public_calendar %}</div>
 </div>
 <div class="panel" aria-labelledby="leagues-title">
-  <div class="panel-head"><div class="panel-title" id="leagues-title">Leagues <span class="muted">· {{ league_cards|length }}</span></div></div>
+  <div class="panel-head"><div class="panel-title" id="leagues-title">{% translate "Leagues" %} <span class="muted">· {{ league_cards|length }}</span></div></div>
   {% if league_cards %}
     <div class="pub-league-grid">
       {% for league in league_cards %}
         <div class="pub-league">
           <span class="pub-league-sport">{% if league.sport %}<span aria-hidden="true">{{ league.sport.icon }}</span> {{ league.sport.label }}{% endif %}</span>
           <a class="pub-league-name" href="{% url 'tournament:league_detail' slug=tournament.slug abbrev=league.abbrev %}">{{ league.name }}</a>
-          <span class="pub-league-meta">{{ league.team_count }} team{{ league.team_count|pluralize }}{% if league.public_url %}<a class="pub-league-go" href="{{ league.public_url }}">{% if league.league_type == "soccer" %}Standings{% else %}Results{% endif %} →</a>{% endif %}</span>
+          <span class="pub-league-meta">{% blocktranslate trimmed count count=league.team_count %}{{ count }} team{% plural %}{{ count }} teams{% endblocktranslate %}{% if league.public_url %}<a class="pub-league-go" href="{{ league.public_url }}">{% if league.league_type == "soccer" %}{% translate "Standings" %}{% else %}{% translate "Results" %}{% endif %} →</a>{% endif %}</span>
         </div>
       {% endfor %}
     </div>
   {% else %}
-    <div class="panel-empty">No leagues yet.</div>
+    <div class="panel-empty">{% translate "No leagues yet." %}</div>
   {% endif %}
 </div>
 
 {% if public_displays %}
   {# The displays organizers made public. Picking only fills the field; Show opens it in this window (GET, with or without JavaScript), so no tick moves the page (WCAG 3.2.2). Nothing picked: form_checks.js stops the click, and the server goes back to this page. #}
   <div class="panel" aria-labelledby="displays-title">
-    <div class="panel-head"><div class="panel-title" id="displays-title">Displays</div></div>
+    <div class="panel-head"><div class="panel-title" id="displays-title">{% translate "Displays" %}</div></div>
     <form method="get" action="{% url 'tournament:show_display' slug=tournament.slug %}" class="panel-body team-finder-form" data-pl-no-submit data-checks novalidate>
-      <p class="text-muted mb-2">See what the TVs at the venue show: pick a display and press Show.</p>
-      <div class="form-label" id="display-label">Display</div>
-      <div data-check="picked" data-check-name="display" data-check-message="Pick a display first.">
+      <p class="text-muted mb-2">{% translate "See what the TVs at the venue show: pick a display and press Show." %}</p>
+      <div class="form-label" id="display-label">{% translate "Display" %}</div>
+      <div data-check="picked" data-check-name="display" data-check-message="{% translate "Pick a display first." %}">
         <div class="team-finder-row">
-          <div class="team-finder-pick">{% picklist "display" public_displays single=True rows=8 empty="Pick a display" label="Display" id="public-display" %}</div>
-          <button class="btn btn-outline-secondary show-go" type="submit">Show</button>
+          <div class="team-finder-pick">{% picklist "display" public_displays single=True rows=8 empty=_("Pick a display") label=_("Display") id="public-display" %}</div>
+          <button class="btn btn-outline-secondary show-go" type="submit">{% translate "Show" context "button" %}</button>
         </div>
       </div>
     </form>
@@ -106,12 +106,12 @@
 {% if volunteer_link and show_help %}
   <div class="panel pub-help" aria-labelledby="volunteer-title">
     <div class="panel-head">
-      <div class="panel-title" id="volunteer-title">Help at this tournament</div>
+      <div class="panel-title" id="volunteer-title">{% translate "Help at this tournament" %}</div>
     </div>
     <div class="panel-body">
       <p class="mb-2">
-        {{ tournament.name }} needs referees{% if league_cards %} and volunteers for {% for league in league_cards %}{{ league.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}.
-        Scan the QR code or open the link, sign in and tell the organizers how you can help.
+        {% if league_names %}{% blocktranslate trimmed with name=tournament.name leagues=league_names %}{{ name }} needs referees and volunteers for {{ leagues }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with name=tournament.name %}{{ name }} needs referees.{% endblocktranslate %}{% endif %}
+        {% translate "Scan the QR code or open the link, sign in and tell the organizers how you can help." %}
       </p>
       {% include "people/_volunteer_link.html" %}
     </div>

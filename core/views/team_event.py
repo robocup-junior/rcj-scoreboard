@@ -24,11 +24,13 @@ from django.views.generic import TemplateView
 
 from core import audience as audience_module
 from core import audience_readers
-from core.archive import TournamentArchived
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, posted_token_matches, token_for
 from core.forms.team_event import AddEventsForm, EditEventForm
-from core.mixins import CapabilityRequiredMixin, archived_response, role_denied_message
+from core.mixins import (
+    CapabilityRequiredMixin,
+    TournamentLockedPostMixin,
+    role_denied_message,
+)
 from core.roles import Cap
 from core.team_events import categories as cats
 from core.team_events.models import SEAT_ROWS, TeamEvent
@@ -84,10 +86,6 @@ class _EventAccessMixin(CapabilityRequiredMixin):
         return self.tournament.team_events.prefetch_related(
             "leagues", "teams__league", "staff_referees", "staff_users", "fields", *SEAT_ROWS
         )
-
-
-def _archived(request, exc):
-    return archived_response(request, exc.tournament)
 
 
 # --- The list --------------------------------------------------------------------------
@@ -167,6 +165,28 @@ class _ScreenMixin:
             **extra,
             **mini_context(self.tournament, self.staff, **(mini or {})),
         )
+
+    def _commit_event_form(self, request, form, *, touched, do_save, success_message):
+        foreign = unschedulable_leagues(
+            self.staff, self.tournament, touched, editable=self.editable_leagues
+        )
+        leagues_ok = request.POST.get("confirm_leagues") == "1"
+        if foreign and not leagues_ok:
+            return self.render(form, status=400, foreign=foreign)
+        try:
+            result = do_save(request.POST.get("confirm_overlaps") == "1")
+        except TeamEventNeedsConfirmation as exc:
+            return self.render(
+                form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok and bool(foreign)
+            )
+        except TeamEventError as exc:
+            return self.render(
+                form, status=400, errors=exc.errors, leagues_ok=leagues_ok and bool(foreign)
+            )
+        except TeamEvent.DoesNotExist:
+            raise Http404 from None
+        messages.success(request, success_message(result))
+        return redirect(safe_next_url(request) or self.url("tournament:calendar"))
 
 
 class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
@@ -271,7 +291,6 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
         form = self.get_form()
         if not form.is_valid():
             return self.render(form, status=400)
-        confirm = request.POST.get("confirm_overlaps") == "1"
         data = form.batch_data()
         touched = set()
         for item in form.items:
@@ -285,12 +304,6 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
                     ),
                 }
             touched |= scope_league_ids_of_data(self.tournament, one)
-        foreign = unschedulable_leagues(
-            self.staff, self.tournament, touched, editable=self.editable_leagues
-        )
-        leagues_ok = request.POST.get("confirm_leagues") == "1"
-        if foreign and not leagues_ok:
-            return self.render(form, status=400, foreign=foreign)
         items = [
             {
                 **item,
@@ -299,24 +312,16 @@ class TeamEventCreateView(_ScreenMixin, _EventAccessMixin, TemplateView):
             }
             for item in form.items
         ]
-        try:
-            created = save_team_events(self.tournament, data, items, confirm=confirm)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEventNeedsConfirmation as exc:
-            return self.render(
-                form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok and bool(foreign)
-            )
-        except TeamEventError as exc:
-            return self.render(
-                form, status=400, errors=exc.errors, leagues_ok=leagues_ok and bool(foreign)
-            )
-        messages.success(
+        return self._commit_event_form(
             request,
-            f"Added {len(created)} calendar item{'s' if len(created) != 1 else ''}, not published "
-            "yet. Publish them when they are final.",
+            form,
+            touched=touched,
+            do_save=lambda confirm: save_team_events(self.tournament, data, items, confirm=confirm),
+            success_message=lambda created: (
+                f"Added {len(created)} calendar item{'s' if len(created) != 1 else ''}, not "
+                "published yet. Publish them when they are final."
+            ),
         )
-        return redirect(safe_next_url(request) or self.url("tournament:calendar"))
 
 
 class _EventObjectMixin:
@@ -535,35 +540,24 @@ class TeamEventUpdateView(
 
             form.add_error(None, ValidationError(FORM_STALE, code="stale"))
             return self.render(form, status=409)
-        confirm = request.POST.get("confirm_overlaps") == "1"
         data = form.service_data()
         # C-CAL-1: touching leagues the caller may not schedule asks for a confirmation first,
         # for the leagues the event had as well as those it gets.
         touched = scope_league_ids_of_data(self.tournament, data) | event_league_ids(self.event)
-        foreign = unschedulable_leagues(
-            self.staff, self.tournament, touched, editable=self.editable_leagues
-        )
-        leagues_ok = request.POST.get("confirm_leagues") == "1"
-        if foreign and not leagues_ok:
-            return self.render(form, status=400, foreign=foreign)
-        try:
+
+        def _save(confirm):
             event = save_team_event(self.tournament, data, event=self.event, confirm=confirm)
             if form.reminder_rows is not None:
                 self.save_reminders(event, *form.reminder_rows)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
-        except TeamEventNeedsConfirmation as exc:
-            return self.render(
-                form, status=400, warnings=exc.warnings, leagues_ok=leagues_ok and bool(foreign)
-            )
-        except TeamEventError as exc:
-            return self.render(
-                form, status=400, errors=exc.errors, leagues_ok=leagues_ok and bool(foreign)
-            )
-        except TeamEvent.DoesNotExist:
-            raise Http404 from None
-        messages.success(request, f"Saved {event.name}.")
-        return redirect(safe_next_url(request) or self.url("tournament:calendar"))
+            return event
+
+        return self._commit_event_form(
+            request,
+            form,
+            touched=touched,
+            do_save=_save,
+            success_message=lambda event: f"Saved {event.name}.",
+        )
 
     def save_reminders(self, event, befores, at):
         """The event's own reminders (an item rule), only when the rows differ from what is in
@@ -598,8 +592,6 @@ class TeamEventDiscardView(_EventObjectMixin, _EventAccessMixin, View):
     def post(self, request, *args, **kwargs):
         try:
             words = discard_changes(self.tournament, self.event)
-        except TournamentArchived as exc:
-            return _archived(request, exc)
         except TeamEvent.DoesNotExist:
             raise Http404 from None
         if words:

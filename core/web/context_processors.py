@@ -27,6 +27,7 @@ from core.people.applications import decidable_count
 from core.people.approval_models import ApprovalGroup, ApprovalMode
 from core.people.approvers import group_sides
 from core.people.models import Person
+from core.people.names import shown_role_name
 from core.people.registration import international_seats
 from core.people.role_edit import opens_roles_page
 from core.people.role_tokens import role_names
@@ -282,7 +283,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     by the breadcrumb trail)."""
     # One query for the caller's membership, how volunteers apply and how they are approved, and
     # whether anything is on site.
-    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = (
+    row = (
         Tournament.objects.filter(slug=slug)
         .annotate(
             membership_role=Subquery(
@@ -302,7 +303,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
             "asks_dietary",
         )
         .first()
-    ) or (None, None, None, None, None)
+    )
+    if row is None:
+        return {}, None, None
+    tournament_id, membership_role, people_source, approval_mode, accommodation, *on_site = row
     leagues = list(
         League.objects.filter(tournament__slug=slug)
         .order_by("order", "name")
@@ -329,6 +333,7 @@ def _tournament_context(user, slug, is_region_admin, request, match):
         slug=slug,
         is_admin=user.is_superuser or is_tournament_region_admin,
         membership_role=membership_role,
+        request=request,
     )
     for league in leagues:
         league.nav_caps = snapshot.caps(league)
@@ -442,9 +447,10 @@ def _tournament_context(user, slug, is_region_admin, request, match):
     ):
         # A referee who also holds a staff role is named as a referee too (W-25): the banner
         # says "referee", so the account chip must not say only the staff role.
-        ctx["role_label"] = ", ".join(["Referee", *labels] if is_referee else labels)
+        labels = ["Referee", *labels] if is_referee else labels
+        ctx["role_label"] = ", ".join(shown_role_name(label) for label in labels)
     elif is_referee and not ctx.get("role_label"):
-        ctx["role_label"] = "Referee"
+        ctx["role_label"] = shown_role_name("Referee")
     return ctx, current_league, section
 
 

@@ -1,4 +1,5 @@
 from django import forms
+from django.utils.translation import gettext_lazy
 
 from core.affiliation import (
     OrganizationsField,
@@ -7,10 +8,10 @@ from core.affiliation import (
     regions_text,
 )
 from core.concurrency import ModelForm
+from core.csv_io import MAX_ROWS, validate_upload_size
 from core.ids import parse_pk
 from core.models import League, Team
 from core.notifications import optin
-from core.teams.csv_import import MAX_ROWS
 from core.web.widgets import PickList
 from soccer.models import (
     Referee,
@@ -82,7 +83,9 @@ class ConflictTeamsField(forms.TypedMultipleChoiceField):
     :func:`conflict_team_choices`); the search label offers schools only then."""
 
     def __init__(self, *, schools=True, **kwargs):
-        search_label = "Find a team or school" if schools else "Find a team"
+        search_label = gettext_lazy("Find a team")
+        if schools:
+            search_label = "Find a team or school"  # not translated
         super().__init__(coerce=int, widget=PickList(search_label=search_label), **kwargs)
         self.also_valid: frozenset[str] = frozenset()
 
@@ -411,11 +414,7 @@ class RefereeImportUploadForm(forms.Form):
         f = self.cleaned_data["file"]
         if not f.name.lower().endswith((".csv", ".json")):
             raise forms.ValidationError("Upload a CSV or JSON file (.csv or .json).")
-        if f.size > 1024 * 1024:
-            raise forms.ValidationError(
-                "File too large (max 1 MB). Got %(size)s bytes.", params={"size": f.size}
-            )
-        return f
+        return validate_upload_size(f)
 
 
 class RefereePlanSettingsForm(ModelForm):

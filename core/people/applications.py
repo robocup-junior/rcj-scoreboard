@@ -19,10 +19,12 @@ waits for a decider (:func:`wishes_changed`) and counts in the badge until one s
 page (which clears it); a changed note waits to be marked as read (``core.people.updates``).
 """
 
+from dataclasses import dataclass
 from functools import cache
 
 from django.db.models import F, Q, prefetch_related_objects
 from django.utils import timezone
+from django.utils.translation import gettext
 
 from core.calendar.hours import day_label
 from core.mail.volunteer_texts import link_draft_reminders
@@ -50,7 +52,7 @@ from core.people.qualification_service import save_values
 from core.people.role_rules import prefetch_requirements, role_warnings
 from core.people.service import REFEREE_ROLE, assignable_roles, set_account
 from core.people.updates import note_unread, referee_updated_ids, snapshot
-from core.roles import ROLES, Cap, Sport
+from core.roles import ROLES, SPORTS_ORDERED, Cap, Sport
 
 HOST_OR_COMMITTEE = "host_or_committee"
 PEER = "peer"
@@ -304,7 +306,7 @@ def offered_roles(user, tournament, kind, applicant=None) -> list[Role]:
     )
 
 
-def _wish_role(wish, roles) -> Role | None:
+def wish_role(wish, roles) -> Role | None:
     """The role of ``roles`` that one wish names: by name (a Referee wish: the referee role) in
     the wished league, else the one of no league."""
     name, league = wish["role_name"], (wish["league"] or "").strip().casefold()
@@ -322,15 +324,15 @@ def _ranked(person) -> list[dict]:
 
 
 def wished_role(person, roles) -> Role | None:
-    """The role of ``roles`` that ``person``'s first wish names (:func:`_wish_role`)."""
+    """The role of ``roles`` that ``person``'s first wish names (:func:`wish_role`)."""
     wishes = _ranked(person)
-    return _wish_role(wishes[0], roles) if wishes else None
+    return wish_role(wishes[0], roles) if wishes else None
 
 
 def wished_roles(person, roles) -> list[Role]:
     """The roles of ``roles`` that ``person``'s wishes name, best first; a league pick without
     an offer to referee (a Volunteer wish) names none."""
-    found = (_wish_role(wish, roles) for wish in _ranked(person))
+    found = (wish_role(wish, roles) for wish in _ranked(person))
     return list(dict.fromkeys(role for role in found if role is not None))
 
 
@@ -348,7 +350,7 @@ def rename_role_wishes(role, old_name: str, old_league: str | None, *, to=None) 
     name of the league it had, or None) at its new name, or at the role ``to`` that replaces it:
     a wish names its role by name (:func:`role_wish`), so a rename or replacement would otherwise
     orphan it. A league role takes the wishes in its league; a general role those of no league,
-    or of a league without a role of that name (:func:`_wish_role`). A Referee wish names no
+    or of a league without a role of that name (:func:`wish_role`). A Referee wish names no
     role name."""
     old = old_name.strip().casefold()
     new_name = role_wish(to or role)["role_name"]
@@ -596,8 +598,10 @@ def record_application(
         )
     if person.status == Person.Status.DECLINED:
         raise Rejected(
-            "The organizers declined your earlier application to volunteer at this tournament, "
-            "so it can't be sent again. Contact the organizers."
+            gettext(
+                "The organizers declined your earlier application to volunteer at this "
+                "tournament, so it can't be sent again. Contact the organizers."
+            )
         )
     if person.status == Person.Status.APPROVED:
         before, note = _application_state(person), person.application_note
@@ -655,7 +659,8 @@ def record_application(
         differing = {day for day, pick in availability.items() if have.get(day, "off") != pick}
         crossing, problems = availability_blocks(person, availability, differing)
         person.availability_kept = [
-            f"{day_label(day)}: has a window past midnight, which only the organizers change"
+            gettext("%(day)s: has a window past midnight, which only the organizers change")
+            % {"day": day_label(day)}
             for day in sorted(crossing)
         ]
         writable = differing - crossing
@@ -845,3 +850,54 @@ def join_summary(tournament, links, *, overrides=None) -> dict:
         "note": note,
         "dismissed_key": f"volunteers:direct_join:{digest}",
     }
+
+
+APPLICATIONS_LIST = "applications"
+
+APPLICATION_TABS = (
+    ("drafts", "Drafts", "tournament:applications_drafts"),
+    ("waiting", "Waiting", "tournament:applications"),
+    ("held", "Held", "tournament:applications_held"),
+    ("approved", "Accepted", "tournament:applications_approved"),
+    ("declined", "Declined", "tournament:applications_declined"),
+    ("settings", "Settings", "tournament:applications_settings"),
+)
+
+
+def first_wish_sport(person) -> str:
+    """The sport of ``person``'s best ranked wish; '' when it has none."""
+    wishes = person.preferred_roles or []
+    if not wishes:
+        return ""
+    wish = min(wishes, key=lambda wish: wish["rank"])
+    if wish["league"]:
+        league = person.leagues_by_name.get(wish["league"].strip().casefold())
+        return league.league_type if league is not None else ""
+    return person.role_wish_sport(wish)
+
+
+@dataclass
+class WishGroup:
+    sport: str
+    label: str
+    people: list
+    folded: bool = False
+
+
+def wish_groups(people, picked_sports=()) -> list[WishGroup]:
+    """Group ``people`` by :func:`first_wish_sport` in site sport order."""
+    from core.people.role_tokens import GENERAL_GROUP_LABEL
+
+    by_sport: dict[str, list] = {}
+    for person in people:
+        by_sport.setdefault(first_wish_sport(person), []).append(person)
+    picked = set(picked_sports)
+    groups = []
+    for sport in [*(s.value for s in SPORTS_ORDERED), ""]:
+        if sport not in by_sport:
+            continue
+        label = Sport(sport).label if sport else GENERAL_GROUP_LABEL
+        groups.append(
+            WishGroup(sport, label, by_sport[sport], bool(picked) and sport not in picked)
+        )
+    return groups

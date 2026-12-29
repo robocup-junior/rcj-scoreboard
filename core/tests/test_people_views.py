@@ -1,3 +1,5 @@
+import re
+from html import unescape
 from urllib.parse import quote
 
 import pytest
@@ -329,6 +331,68 @@ def facet_list_filters_narrow_the_rows(host_client, tournament, vocabulary, rost
         assert list(response.context["people"]) == [roster[key] for key in expected], label
 
 
+def facet_paging_bounds_the_rows_but_not_the_filter_the_count_or_the_badges(
+    host_client, tournament, roster, monkeypatch
+):
+    url = _url("people", tournament)
+    with monkeypatch.context() as patch:
+        patch.setattr("core.views.people.PAGE_SIZE", 2)
+        for layout in ({}, {"view": "grid"}):
+            first = host_client.get(url, layout)
+            assert first.context["people"] == [roster["judge"], roster["wisher"]], layout
+            assert first.context["count_label"] == "4 people", layout
+            second = host_client.get(url, {**layout, "page": "2"})
+            assert second.context["people"] == [roster["bystander"], roster["scorer"]], layout
+            beyond = host_client.get(url, {**layout, "page": "9"})  # a page that is gone: the last
+            assert beyond.context["people"] == second.context["people"], layout
+
+        # The filter searches every page, and the pager keeps it with the layout.
+        found = host_client.get(url, {"role": "soccer.inspector"})
+        assert found.context["people"] == [roster["scorer"]]
+        params = {"league_type": ["soccer", "none"], "view": "grid"}
+        html = host_client.get(url, params).content.decode()
+        kept = "league_type=soccer&amp;league_type=none&amp;view=grid"
+        assert f'href="?{kept}&amp;page=2&amp;from={roster["scorer"].pk}#people-list"' in html
+
+        # The count and Print badges, on any page, take in all the filter leaves.
+        last = host_client.get(url, {**params, "page": "2"})
+        assert last.context["people"] == [roster["scorer"]]
+        assert last.context["count_label"] == "3 of 4 people"
+        badges = host_client.get(url, {**params, "page": "2", "badges": "1"})
+        assert set(badges.context["people"]) == {
+            roster["wisher"],
+            roster["bystander"],
+            roster["scorer"],
+        }
+
+
+def facet_next_skips_nobody_when_people_given_a_role_leave_the_filter(
+    host_client, tournament, vocabulary, monkeypatch
+):
+    """Roles save as they are ticked, so people drop out of Without roles behind the open page."""
+    people = [
+        PersonFactory(tournament=tournament, league_type="onstage", last_name=f"Z{n}")
+        for n in range(6)
+    ]
+    params = {"league_type": "onstage", "unassigned": "1"}
+    with monkeypatch.context() as patch:
+        patch.setattr("core.views.people.PAGE_SIZE", 2)
+        opened = host_client.get(_url("people", tournament), params)
+        assert opened.context["people"] == people[:2]
+        next_link = re.search(r'href="([^"#]+)#people-list">Next', opened.content.decode())
+        for person in people[:2]:
+            RoleAssignmentFactory(person=person, role=vocabulary["maze"])
+        next_url = _url("people", tournament) + unescape(next_link[1])
+        followed = host_client.get(next_url, follow=True)
+        assert followed.context["people"] == people[2:4]
+        # The address keeps the page number alone: a reload or the return from Edit stays there,
+        # also after the first person listed leaves the filter or moves to another discipline.
+        address, _status = followed.redirect_chain[-1]
+        assert address.endswith("page=1#people-list")
+        RoleAssignmentFactory(person=people[2], role=vocabulary["maze"])
+        assert host_client.get(address).context["people"] == people[3:5]
+
+
 def _sport_url(sport, tournament):
     return reverse(f"{sport}:people", kwargs={"slug": tournament.slug})
 
@@ -604,7 +668,7 @@ def facet_organizers_e_mail_fields_suggest_region_accounts_but_not_strangers(
 
 
 def test_the_everyone_page_filters_and_remembers_what_it_lists(
-    host_client, tournament, roster, client, vocabulary, host
+    host_client, tournament, roster, client, vocabulary, host, monkeypatch
 ):
     """One world, many facets, each rolled back (``run_facets``): the world is paid for once."""
     run_facets(
@@ -615,6 +679,8 @@ def test_the_everyone_page_filters_and_remembers_what_it_lists(
         facet_the_league_filter_finds_holders_of_its_roles_and_its_referees,
         facet_several_disciplines_and_roles_can_be_picked_in_the_filters,
         facet_list_filters_narrow_the_rows,
+        facet_paging_bounds_the_rows_but_not_the_filter_the_count_or_the_badges,
+        facet_next_skips_nobody_when_people_given_a_role_leave_the_filter,
     )
 
 

@@ -1,5 +1,22 @@
 # What changed
 
+## 2026-12-29
+
+### Changed
+- **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
+
+## 2026-12-28
+
+### Changed
+- **People** On a person's page, organizers pick the languages the person speaks from the same list as on the volunteer form.
+- **Team portal** The time an answer was saved is shown in the tournament's time zone.
+
+## 2026-12-26
+
+### Changed
+- **Dashboard** Organizers and committees see the tournament as a timeline: progress, the day's schedule or the weeks to the start, and what needs them; final tally and podiums afterwards.
+- **Leagues** Reorder, edit, delete and add leagues on the Choose leagues page, linked in the sidebar.
+
 ## 2026-12-24
 
 ### Added

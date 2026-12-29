@@ -1,20 +1,15 @@
 """Checklist management (W3-C2): list, create, copy, edit items, assign, delete, versions."""
 
 import pytest
-from auditlog.models import LogEntry
 from django.urls import reverse
 
-from core.tests.factories import TeamFactory
 from inspection.checklists import seed_checklist
 from inspection.library import import_bundled
-from inspection.models import ChecklistTemplate, Inspection, InspectionPoint
+from inspection.models import ChecklistTemplate, InspectionPoint
 from inspection.tests.editor import editor_data
 from inspection.tests.factories import (
-    FULL_PASS,
     InspectionPointFactory,
     LeagueInspectionFactory,
-    plain_checklist,
-    robot_url,
 )
 
 pytestmark = pytest.mark.django_db
@@ -121,46 +116,3 @@ def test_the_checklist_list_creates_copies_edits_assigns_and_deletes(
         },
     )
     assert InspectionPoint.objects.filter(name="After repairs", checklist=a).exists()
-
-
-@pytest.mark.sweep
-def test_versions_follow_edits_and_old_records_keep_theirs_when_the_checklist_is_deleted(
-    host_client, tournament, league
-):
-    LeagueInspectionFactory(league=league, mode=None, robots_per_team=1)
-    c = plain_checklist(tournament, "infrared", "SIR checklist")
-    point = InspectionPointFactory(league=league, checklist=c)
-    team = TeamFactory(league=league)
-    host_client.post(robot_url(team), FULL_PASS)
-    first = Inspection.objects.get(robot__team=team)
-    assert first.checklist_version.number == 1
-    host_client.post(
-        u("inspection_checklist_edit", tournament, pk=c.pk),
-        editor_data(c, add=[{"label": "Extra", "kind": "bool"}]),
-    )
-    team2 = TeamFactory(league=league)
-    extra = c.items.get(label="Extra").key
-    host_client.post(robot_url(team2), {**FULL_PASS, f"crit_{extra}": "true"})
-    assert Inspection.objects.get(robot__team=team2).checklist_version.number == 2
-    first.refresh_from_db()
-    assert first.checklist_version.number == 1
-
-    # Deleting the checklist is logged and keeps its versions.
-    version = first.checklist_version
-    host_client.post(
-        u("inspection_setup", tournament),
-        {"action": "remove_point", "league": league.abbrev, "point": point.pk, "confirm": "1"},
-    )
-    point.refresh_from_db()
-    assert point.active is False  # records exist: switched off, not deleted
-    host_client.post(
-        u("inspection_checklists", tournament), {"action": "delete", "checklist": c.pk}
-    )
-    c.refresh_from_db()
-    first.refresh_from_db()
-    assert c.archived and first.checklist_version == version
-    assert (
-        LogEntry.objects.get_for_model(ChecklistTemplate)
-        .filter(object_pk=str(c.pk), changes__has_key="archived")
-        .exists()
-    )

@@ -6,10 +6,11 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext, pgettext_lazy
 from django.views import View
 from django.views.generic import TemplateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.forms.accommodation import (
     AccommodationSettingsForm,
     ConfirmForm,
@@ -17,8 +18,14 @@ from core.forms.accommodation import (
     block_formset,
     night_days,
 )
+from core.ids import parse_pk
 from core.mail.models import MailTemplate
-from core.mixins import CapabilityRequiredMixin, LoginRequiredVisibleMixin, RoleRequiredMixin
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LoginRequiredVisibleMixin,
+    RoleRequiredMixin,
+    TournamentLockedPostMixin,
+)
 from core.people.accommodation import (
     CONFIRMED_STATES,
     MAX_FILE_MB,
@@ -58,12 +65,15 @@ from documents.file_serving import serve_file
 
 #: A request's state on the confirmers' page: (pill tone, label).
 STATE_PILLS = {
-    State.ASKED: ("mute", "asked"),
-    State.CONFIRMED_INTERNATIONAL: ("warn", "confirmed by the international side"),
-    State.CONFIRMED_LOCAL: ("warn", "confirmed by the LOC"),
-    State.CONFIRMED: ("ok", "confirmed"),
-    State.REWORK: ("warn", "sent back"),
-    State.DECLINED: ("danger", "declined"),
+    State.ASKED: ("mute", pgettext_lazy("bed request", "asked")),
+    State.CONFIRMED_INTERNATIONAL: (
+        "warn",
+        "confirmed by the international side",  # not translated
+    ),
+    State.CONFIRMED_LOCAL: ("warn", "confirmed by the LOC"),  # not translated
+    State.CONFIRMED: ("ok", pgettext_lazy("bed request", "confirmed")),
+    State.REWORK: ("warn", pgettext_lazy("bed request", "sent back")),
+    State.DECLINED: ("danger", pgettext_lazy("bed request", "declined")),
 }
 PROVISIONAL_STATES = (State.CONFIRMED_LOCAL, State.CONFIRMED_INTERNATIONAL)
 #: A bed confirmed by all it needs whose change by the LOC waits for the international side.
@@ -73,13 +83,6 @@ _TABS = [
     ("overview", "Overview", "tournament:accommodation"),
     ("blocks", "Blocks", "tournament:accommodation_blocks"),
 ]
-
-
-def _int(value) -> int | None:
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
 
 
 def _tabs(view, active):
@@ -208,7 +211,7 @@ class AccommodationView(TournamentLockedPostMixin, BedConfirmersGate, TemplateVi
         back = redirect(safe_next_url(request) or self.url("tournament:accommodation"))
         bed = (
             AccommodationRequest.objects.filter(
-                person__tournament=self.tournament, pk=_int(request.POST.get("request"))
+                person__tournament=self.tournament, pk=parse_pk(request.POST.get("request"))
             )
             .select_related("person")
             .first()
@@ -448,7 +451,7 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
         tournament = self.tournament
         kwargs.setdefault("settings_form", AccommodationSettingsForm(instance=tournament))
         kwargs.setdefault(
-            "formset", block_formset(tournament, inside=_int(self.request.GET.get("inside")))
+            "formset", block_formset(tournament, inside=parse_pk(self.request.GET.get("inside")))
         )
         text = MailTemplate.objects.filter(
             tournament=tournament, purpose=MailTemplate.Purpose.ACCOMMODATION_CONFIRMED
@@ -470,8 +473,12 @@ class AccommodationBlocksView(TournamentLockedPostMixin, CapabilityRequiredMixin
     def locked_post(self, request, *args, **kwargs):
         tournament = self.tournament
         settings_form = AccommodationSettingsForm(request.POST, instance=tournament)
-        formset = block_formset(tournament, request.POST, inside=_int(request.GET.get("inside")))
-        if not (settings_form.is_valid() and formset.is_valid()):
+        formset = block_formset(
+            tournament, request.POST, inside=parse_pk(request.GET.get("inside"))
+        )
+        settings_ok = settings_form.is_valid()
+        blocks_ok = formset.is_valid()
+        if not (settings_ok and blocks_ok):
             stale = settings_form.stale or any(form.stale for form in formset)
             return self.render_to_response(
                 self.get_context_data(settings_form=settings_form, formset=formset),
@@ -490,10 +497,6 @@ class VolunteerAccommodationView(
     of travel. Someone who may not ask sees why."""
 
     template_name = "people/volunteer_accommodation.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # a private tournament is a 404 before the sign-in
-        return super().dispatch(request, *args, **kwargs)
 
     def person(self) -> Person | None:
         return (
@@ -520,7 +523,7 @@ class VolunteerAccommodationView(
             )
         pill = STATE_PILLS[bed.state] if bed else None
         if bed and bed.state in PROVISIONAL_STATES:
-            pill = ("warn", "pending confirmation")
+            pill = ("warn", pgettext("bed request", "pending confirmation"))
         kwargs.update(
             person=person,
             bed=bed,
@@ -545,7 +548,7 @@ class VolunteerAccommodationView(
         person = self.person()
         back = redirect(self.url("tournament:volunteer_accommodation"))
         if not may_ask(person):
-            messages.error(request, "You cannot ask for a bed at this tournament.")
+            messages.error(request, _("You cannot ask for a bed at this tournament."))
             return back
         # Read the stored files under the tournament lock so two uploads cannot use one slot.
         bed = request_of(person)
@@ -558,10 +561,10 @@ class VolunteerAccommodationView(
         if not data["need_bed"]:
             if withdraw(person):
                 messages.success(
-                    request, "You need no bed: your request and its proof are deleted."
+                    request, _("You need no bed: your request and its proof are deleted.")
                 )
             else:
-                messages.info(request, 'Nothing saved. Tick "I need a bed" to ask for one.')
+                messages.info(request, _('Nothing saved. Tick "I need a bed" to ask for one.'))
             return back
         bed, reopened = save_request(
             person,
@@ -576,13 +579,15 @@ class VolunteerAccommodationView(
         )
         messages.success(
             request,
-            "Saved. It goes to the organizers again." if reopened else "Saved your request.",
+            _("Saved. It goes to the organizers again.") if reopened else _("Saved your request."),
         )
         if not has_proof(bed):
             messages.warning(
                 request,
-                "Your proof of travel is missing. The organizers see this when they confirm "
-                "your bed.",
+                _(
+                    "Your proof of travel is missing. The organizers see this when they confirm "
+                    "your bed."
+                ),
             )
         return back
 
@@ -590,10 +595,6 @@ class VolunteerAccommodationView(
 class AccommodationFileView(LoginRequiredVisibleMixin, View):
     """``volunteer/accommodation/files/<file_pk>/``: one proof file, for the volunteer and the
     bed confirmers only (a 404 for everyone else); never a public media address."""
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)
-        return super().dispatch(request, *args, **kwargs)
 
     def get(self, request, *args, **kwargs):
         stored = (
@@ -611,5 +612,5 @@ class AccommodationFileView(LoginRequiredVisibleMixin, View):
         try:
             file = stored.file.open("rb")
         except FileNotFoundError as exc:
-            raise Http404("The file is missing from storage.") from exc
+            raise Http404("The file is missing from storage.") from exc  # not translated
         return serve_file(request, file, stored.file.name, stored.original_name)

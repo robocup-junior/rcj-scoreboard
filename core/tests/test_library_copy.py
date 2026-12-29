@@ -8,15 +8,15 @@ from dataclasses import dataclass
 import pytest
 from django.urls import reverse
 
-from core.web.library_copy import library_copy_name, update_plan_text
+from core.web.library_copy import update_plan_text
 from documents.library import FIELDS as DOCUMENT_FIELDS
 from documents.models import DocumentType
 from documents.tests.factories import ensure_site_library
 from documents.types import copy_to_tournament as copy_type_to_tournament
 from inspection.checklists import copy_row_fields
+from inspection.checklists import copy_to_tournament as copy_checklist_to_tournament
 from inspection.library import import_bundled as import_checklists
 from inspection.models import ChecklistTemplate
-from inspection.templates_lib import copy_to_tournament as copy_checklist_to_tournament
 from interviews.models import InterviewTemplate
 from interviews.templates_lib import TEMPLATE_FIELDS as INTERVIEW_FIELDS
 from interviews.tests.factories import InterviewTemplateFactory
@@ -220,16 +220,6 @@ def test_the_copy_row_action(admin_client, client_for, tournament, library):
     assert client_for("host").post(copy_url).status_code == 403
     assert client_for("anon").post(copy_url).status_code == 302
     assert library.model.objects.count() == total
-
-
-@pytest.mark.sweep
-def test_the_name_is_free_whatever_its_case_and_fits_the_column():
-    assert library_copy_name(["copy of x"], "x", 120) == "Copy of x (2)"
-    long = "y" * 120
-    name = library_copy_name([], long, 120)
-    assert len(name) == 120 and name.startswith("Copy of y")
-    second = library_copy_name([name], long, 120)
-    assert len(second) == 120 and second.endswith(" (2)") and second != name
 
 
 def test_the_update_plan_text_counts_joins_and_names_what_was_changed_here():

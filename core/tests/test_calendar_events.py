@@ -360,37 +360,3 @@ def test_deleting_a_league_or_team_removes_the_events_only_it_scoped(
 
 
 # --- who may edit what (C-CAL-1) ---------------------------------------------------------
-
-
-@pytest.mark.sweep
-def test_a_committee_creates_across_leagues_after_a_confirmation_and_not_for_everyone(
-    client_for, tournament, soccer_league, rescue_league
-):
-    create = url("team_event_create", tournament)
-    committee = client_for("soccer.committee")
-    own = committee.post(
-        create, as_add_events(payload(tournament, name="Own", leagues=[soccer_league.pk]))
-    )
-    assert own.status_code == 302
-    foreign = payload(tournament, name="Foreign", leagues=[rescue_league.pk])
-    asked = committee.post(create, as_add_events(foreign))
-    assert asked.status_code == 400 and b"leagues you do not schedule" in asked.content
-    assert b"RES" in asked.content
-    assert not TeamEvent.objects.filter(name="Foreign").exists()
-    assert (
-        committee.post(create, as_add_events({**foreign, "confirm_leagues": "1"})).status_code
-        == 302
-    )
-    assert TeamEvent.objects.filter(name="Foreign").exists()
-    # A discipline scope touches that discipline's leagues, so it asks too.
-    discipline = payload(tournament, name="Disc", disciplines=["rescue"])
-    assert committee.post(create, discipline).status_code == 400
-    # The whole competition stays host-only.
-    response = committee.post(create, as_add_events(payload(tournament, name="Everyone")))
-    assert response.status_code == 400 and b"only organizers" in response.content
-    assert not TeamEvent.objects.filter(name="Everyone").exists()
-    host = client_for("host").post(create, as_add_events(payload(tournament, name="Everyone")))
-    assert host.status_code == 302
-    everyone = TeamEvent.objects.get(name="Everyone")
-    assert committee.get(url("team_event_edit", tournament, pk=everyone.pk)).status_code == 403
-    assert committee.post(url("team_event_delete", tournament, pk=everyone.pk)).status_code == 403

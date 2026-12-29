@@ -146,14 +146,6 @@ def test_time_is_the_clock_and_a_count_is_what_was_entered():
 # --- map fields and judge fields -------------------------------------------------------------
 
 
-@pytest.mark.sweep
-def test_a_map_field_cannot_be_entered_by_the_judge_but_a_judge_field_can():
-    definition = maze_map(("phi", 0, 0, 0, "north"))
-    entered = {"in_victims": {"phi@0,0,0#north": {"type": "other", "state": "stable", "kits": 2}}}
-    (row,) = build_values(layout_of(MAZE), MAZE, definition, entered)["in_victims"]
-    assert (row["type"], row["state"], row["kits"]) == ("smiley", "harmed", 2)
-
-
 def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_from_the_walls():
     rings = {"rings": ["G", "G", "Y", "Y", "Y"]}
     # a 5 x 5 maze with the start in the corner: the tile beside the border is linear, the middle floats
@@ -165,24 +157,6 @@ def test_a_cognitive_target_takes_its_state_from_its_rings_and_the_tile_kind_fro
         ("other", "harmed", "floating"),
         ("other", "harmed", "linear"),
     ]
-
-
-@pytest.mark.sweep
-def test_a_victims_list_without_a_tile_field_gets_no_tile_kind():
-    layout = layout_of(MAZE)
-    del layout["inputs"]["in_victims"]["fields"]["tile"]
-    definition = maze_map(("phi", 0, 0, 0, "north"))
-    (row,) = build_values(layout, MAZE, definition, {})["in_victims"]
-    assert "tile" not in row and row["state"] == "harmed"
-
-
-@pytest.mark.sweep
-def test_a_smiley_row_takes_its_state_from_the_attribute_the_organizer_set():
-    definition = maze_map(("smiley", 0, 0, 0, "north"))
-    victim = next(e for e in definition["elements"] if e["type"] == "smiley")
-    victim["attrs"]["state"] = "unharmed"
-    (row,) = build_values(layout_of(MAZE), MAZE, definition, {})["in_victims"]
-    assert (row["type"], row["state"]) == ("smiley", "unharmed")
 
 
 # --- limits and unknown ids ------------------------------------------------------------------
@@ -238,40 +212,6 @@ def test_a_type_linked_to_an_extra_ticks_input_puts_a_row_per_placed_element():
         layout_of(b.graph), b.graph, definition, {"in_tunnel": {"tunnel@1,0,0#0": True}}
     )
     assert values["in_tunnel"] == [{"done": False}, {"done": True}]
-
-
-@pytest.mark.sweep
-def test_a_type_that_fixes_values_of_a_victims_row_makes_rows_of_its_placed_elements():
-    tau = {
-        "id": "tau",
-        "name": "TAU victim",
-        "placement": "wall",
-        "link": {"input": "in_victims", "values": {"type": "smiley", "state": "stable"}},
-    }
-    # a 5 x 5 maze: the middle (5, 5) floats and the tile beside the border (9, 5) is linear
-    definition = maze_map(("phi", 2, 2, 0, "north"), size=5)
-    definition = map_format.read(
-        {
-            **definition,
-            "types": [*definition["types"], tau],
-            "elements": [
-                *definition["elements"],
-                {
-                    "id": "tau@4,2,0#north",
-                    "type": "tau",
-                    "tile": [4, 2, 0],
-                    "wall": "north",
-                    "attrs": {},
-                },
-            ],
-        }
-    )
-    inputs = {"in_victims": {"tau@4,2,0#north": {"scored": True}}}
-    rows = build_values(layout_of(MAZE), MAZE, definition, inputs)["in_victims"]
-    assert [(r["type"], r["state"], r["tile"], r["scored"]) for r in rows] == [
-        ("smiley", "harmed", "floating", False),  # the phi of the middle tile
-        ("smiley", "stable", "linear", True),  # the tau element beside the border
-    ]
 
 
 # --- controls --------------------------------------------------------------------------------

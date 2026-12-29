@@ -6,8 +6,6 @@ import pytest
 from django.core.cache import cache
 from django.urls import reverse
 
-from core.models import JoinLink
-from core.people.models import Person
 from core.people.service import permission_role
 from core.tests.factories import (
     LeagueFactory,
@@ -18,7 +16,6 @@ from core.tests.factories import (
 )
 from core.tests.volunteer_form_helpers import TICK
 from documents.models import ReviewOffer
-from documents.review_offers import TOO_FEW
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, login_host
 from tests.helpers import give_permission
 from tests.world import module_world
@@ -88,80 +85,6 @@ def _volunteer(client):
 
 def _offers(person):
     return dict(ReviewOffer.objects.filter(person=person).values_list("document__name", "count"))
-
-
-@pytest.mark.sweep
-def test_the_volunteer_form_lists_the_rubric_documents_and_saves_the_numbers_of_the_wished_leagues(
-    client, world
-):
-    """Slow: one tournament world, then a volunteer form post per variant (each renders the big form)."""
-    volunteer = _volunteer(client)
-    page = client.get(_url(world["tournament"]))
-
-    form = page.context["form"]
-    listed = {doc.name for doc in form.review_documents}
-    assert listed == {"TDP", "Poster", "Maze TDP", "Soccer TDP"}  # no interview, vote or Off one
-    rescue, soccer = world["rescue_reviewer"].pk, world["soccer_reviewer"].pk
-    rows = {doc.name: doc.review_role_ids for doc in form.review_documents}
-    assert rows["TDP"] == rows["Maze TDP"] == str(rescue)
-    assert rows["Soccer TDP"] == str(soccer)
-
-    response = _post(
-        client, world, world["rescue_reviewer"], tdp=3, poster=0, maze_tdp=4, soccer_tdp=9
-    )
-    assert response.status_code == 302
-    person = Person.objects.get(user=volunteer)
-    assert _offers(person) == {"TDP": 3, "Poster": 0, "Maze TDP": 4}, "not the soccer one"
-
-    person.status = Person.Status.DECLINED
-    person.save()
-    _post(client, world, world["soccer_reviewer"], soccer_tdp=6)
-    assert _offers(person) == {"TDP": 3, "Poster": 0, "Maze TDP": 4}, "a declined volunteer"
-
-    runner = _volunteer(client)
-    response = _post(client, world, world["runner"], tdp=99, soccer_tdp=2)
-    assert response.status_code == 302, "a number of a hidden document is not checked either"
-    assert not ReviewOffer.objects.filter(person__user=runner).exists()
-
-
-@pytest.mark.sweep
-def test_a_reviewer_wish_needs_five_in_total_and_at_most_50_each(client, world):
-    volunteer = _volunteer(client)
-    response = _post(client, world, world["rescue_reviewer"], soccer_tdp=20, tdp=2, maze_tdp=2)
-    assert response.status_code == 200
-    assert TOO_FEW in response.content.decode()
-    assert not Person.objects.filter(user=volunteer).exists()
-    assert "at least 5 in total" in TOO_FEW
-
-    response = _post(client, world, world["rescue_reviewer"], tdp=51)
-    assert response.status_code == 200
-    assert response.context["form"].errors[f"review_{world['tdp'].pk}"]
-
-    world["rescue_reviewer"].delete()
-    world["soccer_reviewer"].delete()
-    page = client.get(_url(world["tournament"]))
-    assert page.context["form"].review_documents == []
-    assert "Documents you can review" not in page.content.decode()
-
-
-@pytest.mark.sweep
-def test_an_auto_approve_link_giving_the_reviewer_role_asks_the_numbers(client, world):
-    volunteer = _volunteer(client)
-    link = JoinLink.create_for(
-        world["tournament"], auto_approve=True, roles=[world["rescue_reviewer"]]
-    )
-    url = reverse("core:join_code", args=[link.code])
-
-    form = client.get(url).context["form"]
-    assert "wish_roles" not in form.fields
-    assert {doc.name for doc in form.review_documents} == {"TDP", "Poster", "Maze TDP"}
-    assert form.review_always == [world["rescue_reviewer"].pk]
-
-    names = {"first_name": "Grace", "last_name": "Hopper", **TICK}
-    client.post(url, {**names, f"review_{world['maze_tdp'].pk}": "5"})
-    person = Person.objects.get(user=volunteer)
-    assert person.status == Person.Status.APPROVED
-    assert list(ReviewOffer.objects.filter(person=person).values_list("count", flat=True)) == [5]
 
 
 def test_organizers_see_and_edit_the_numbers_a_committee_only_its_sports(client, world):

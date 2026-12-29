@@ -42,7 +42,7 @@ COPY --chown=app:app . .
 # AppConfig.ready() must never hit the DB.
 RUN DEBUG=0 DJANGO_SECRET_KEY=build-placeholder ALLOWED_HOSTS=build.invalid \
     ALLOW_PER_PROCESS_CACHE=1 \
-    python manage.py collectstatic --noinput \
+    sh -c "python manage.py translations compile && python manage.py collectstatic --noinput" \
     && chown -R app:app /app/staticfiles
 
 USER app
@@ -50,6 +50,5 @@ USER app
 EXPOSE 8000
 
 # scripts/start-web.sh wraps this with migrations in the compose stack.
-# sh -c only to expand GUNICORN_WORKERS (as start-web.sh does); exec keeps gunicorn PID 1.
-# --no-control-socket: its default path under /app is not writable by `app`.
-CMD ["sh", "-c", "exec gunicorn --bind :8000 --workers ${GUNICORN_WORKERS:-2} --no-control-socket rcj_scoreboard.wsgi"]
+# Options: gunicorn.conf.py.
+CMD ["gunicorn", "rcj_scoreboard.wsgi"]

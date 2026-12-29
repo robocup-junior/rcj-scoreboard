@@ -8,14 +8,14 @@ application is deleted, whether or not a request is pending.
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 from django_ratelimit.core import is_ratelimited
 
 from core.activity.audit import audit_context
-from core.archive import TournamentArchived, lock_tournament
-from core.archive_views import TournamentLockedPostMixin
+from core.archive import lock_tournament
 from core.forms.retract import ApplicationDeleteForm, RetractRequestForm
-from core.mixins import LoginRequiredVisibleMixin, archived_response
+from core.mixins import LoginRequiredVisibleMixin, TournamentLockedPostMixin
 from core.models import ApplicationMarker, PendingToast
 from core.people.retract import (
     RetractRefused,
@@ -37,10 +37,6 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
     Shown and accepted only while the application may go (``retractable``, nothing ``helped``)."""
 
     template_name = "people/volunteer_retract.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        self.ensure_visible(request)  # first: a missing slug must answer like a private one
-        return super().dispatch(request, *args, **kwargs)
 
     def _back(self):
         return redirect("tournament:volunteer_form", slug=self.tournament.slug)
@@ -68,7 +64,7 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
             method="POST",
             increment=True,
         ):
-            messages.error(request, "You sent too many requests. Try again in an hour.")
+            messages.error(request, _("You sent too many requests. Try again in an hour."))
             return self.render_to_response(self.get_context_data(form=form), status=429)
         if not cancel and not form.is_valid():
             return self.render_to_response(self.get_context_data(form=form))
@@ -79,7 +75,7 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
                 if cancel:
                     if person is not None and cancel_retraction(person):
                         messages.success(
-                            request, "You cancelled your request to retract your application."
+                            request, _("You cancelled your request to retract your application.")
                         )
                     return self._back()
                 if person is None or person.retraction_requested_at is None:
@@ -88,12 +84,12 @@ class VolunteerRetractView(LoginRequiredVisibleMixin, TemplateView):
         except RetractRefused as exc:
             messages.info(request, str(exc))
             return self._back()
-        except TournamentArchived as exc:
-            return archived_response(request, exc.tournament)
         messages.success(
             request,
-            "Your request to retract your application went to the organizers. They delete it; "
-            "until then you can cancel the request here.",
+            _(
+                "Your request to retract your application went to the organizers. They delete it; "
+                "until then you can cancel the request here."
+            ),
         )
         return self._back()
 

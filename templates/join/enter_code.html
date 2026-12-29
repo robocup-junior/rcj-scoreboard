@@ -1,19 +1,22 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Join a Tournament · RCJ Scoreboard{% endblock %}
+{% block title %}{% translate "Join a Tournament" %} · RCJ Scoreboard{% endblock %}
 
 {% block topbar_crumbs %}
-  <a href="/">Home</a><span class="sep">/</span><span class="cur">Join a tournament</span>
+  <a href="/">{% translate "Home" %}</a><span class="sep">/</span><span class="cur">{% translate "Join a tournament" %}</span>
 {% endblock %}
 
 {% block content %}
 <div class="main-head">
   <div>
-    <div class="eyebrow">referee</div>
-    <h1>Join a tournament</h1>
+    <div class="eyebrow">{% translate "referee" context "above the page heading" %}</div>
+    <h1>{% translate "Join a tournament" %}</h1>
     <div class="sub">
+      {% blocktranslate trimmed %}
       Enter the join code your organizer shared. You will sign in, then add
       your name and the leagues you can referee.
+      {% endblocktranslate %}
     </div>
   </div>
 </div>
@@ -22,8 +25,8 @@
   <form method="get" action="{% url 'core:join' %}" novalidate>
     {% include "tournament/_form_field.html" with field=form.code %}
     <div class="d-flex gap-2">
-      <button type="submit" class="btn btn-primary">Continue</button>
-      <a href="/" class="btn btn-outline-secondary">Cancel</a>
+      <button type="submit" class="btn btn-primary">{% translate "Continue" context "button" %}</button>
+      <a href="/" class="btn btn-outline-secondary">{% translate "Cancel" context "button" %}</a>
     </div>
   </form>
 </div>

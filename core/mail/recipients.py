@@ -47,7 +47,7 @@ class Recipients:
         out: dict[str, list[tuple[str, int]]] = {kind: [] for kind in CONTACT_KINDS}
         for hit in self.teams:
             for kind, email in hit.contacts:
-                out[kind].append((email, hit.team.pk))
+                out.setdefault(kind, []).append((email, hit.team.pk))
         return out
 
     def addresses(self) -> list[dict]:

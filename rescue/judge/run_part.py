@@ -17,7 +17,7 @@ import time
 from django.urls import reverse
 
 from core.models import tournament_tz
-from core.notifications.planner import fmt_when
+from core.notifications.wording import fmt_when
 from core.roles import Cap
 from inspection.models import Photo
 from rescue.inspection_gate import KIND
