@@ -141,21 +141,25 @@ class MatchResultForm(TokenFormMixin, forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         status = cleaned.get("status")
-        if (
+        # The two buttons of the typed-score question say which status they save: that
+        # status counts, whatever the status field was changed to beside them.
+        answered = {"complete": Match.Status.COMPLETED, "discard": Match.Status.SCHEDULED}.get(
+            self.data.get("typed_score")
+        )
+        offered = dict(self.fields["status"].choices)
+        if answered in offered:
+            status = cleaned["status"] = answered
+            # A form shown again (the goal-cap question, an error) shows what will be
+            # saved, and its resend carries the answer in the status itself.
+            self.data = self.data.copy()
+            self.data[self.add_prefix("status")] = answered.value
+        elif (
             status == Match.Status.SCHEDULED
             and (cleaned.get("home_goals"), cleaned.get("away_goals")) != (None, None)
-            and Match.Status.COMPLETED in dict(self.fields["status"].choices)
+            and Match.Status.COMPLETED in offered
         ):
             # A scheduled match keeps no score: never drop a typed one without asking.
-            answer = self.data.get("typed_score")
-            if answer == "complete":
-                status = cleaned["status"] = Match.Status.COMPLETED
-                # A form shown again (the goal-cap question, an error) shows what will be
-                # saved, and its resend carries the answer in the status itself.
-                self.data = self.data.copy()
-                self.data[self.add_prefix("status")] = Match.Status.COMPLETED.value
-            elif answer != "discard":
-                self.typed_score_unanswered = True
+            self.typed_score_unanswered = True
         if status in (Match.Status.COMPLETED, Match.Status.FORFEITED):
             for field in ("home_goals", "away_goals"):
                 if cleaned.get(field) is None:

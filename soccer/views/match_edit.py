@@ -271,10 +271,14 @@ class MatchEditView(MatchEditAccessMixin, View):
             messages.success(request, f"Kept the existing result for {match.code}.")
             return self.dashboard()
         if resolution == "keep_mine":
-            if not form.is_valid():
-                return self._render_conflict(request, match, _raw_user_submission(request.POST))
             # "Keep mine" keeps my submission's clock (the lost press), not this click's.
             device_time_raw = request.POST.get("my_device_submitted_at", "")
+            if not form.is_valid():
+                if "typed_score" in request.POST:
+                    # An answer comes from the edit form, not the conflict page: back to it,
+                    # where the missing goal can be typed.
+                    return self._render_question(request, match, form, device_time_raw, status=400)
+                return self._render_conflict(request, match, _raw_user_submission(request.POST))
             if form.typed_score_unanswered:
                 return self._render_question(
                     request, match, form, device_time_raw, typed_score_question=True
@@ -288,8 +292,11 @@ class MatchEditView(MatchEditAccessMixin, View):
             return self._render_question(request, match, form, typed_score_question=True)
         return self._commit(request, match, form)
 
-    def _render_question(self, request, match, form, device_time_raw=None, **question):
-        """Re-render with nothing saved, asking something the resend answers."""
+    def _render_question(
+        self, request, match, form, device_time_raw=None, *, status=200, **question
+    ):
+        """Re-render with nothing saved, asking something the resend answers (or, with 400,
+        showing the errors of an answer), still on the way it will be saved ("Keep mine")."""
         context = self.get_context_data(
             match=match,
             form=form,
@@ -297,7 +304,7 @@ class MatchEditView(MatchEditAccessMixin, View):
             my_device_submitted_at=device_time_raw or "",
             **question,
         )
-        return render(request, "soccer/match_edit.html", context)
+        return render(request, "soccer/match_edit.html", context, status=status)
 
     def _render_form(self, request, match, form):
         """Re-render a rejected result (form or shadow-validation errors) with 400."""

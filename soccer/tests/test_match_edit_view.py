@@ -537,16 +537,19 @@ def test_a_score_typed_on_a_scheduled_match_is_asked_about(host_client, match):
 
 
 @pytest.mark.parametrize(
-    "answer, status, goals",
+    "answer, posted, status, goals",
     [
-        ("complete", Match.Status.COMPLETED, (2, 1)),
-        ("discard", Match.Status.SCHEDULED, (None, None)),
+        ("complete", "scheduled", Match.Status.COMPLETED, (2, 1)),
+        ("discard", "scheduled", Match.Status.SCHEDULED, (None, None)),
+        # The status was changed while the question was open: a button still does what it says.
+        ("complete", "cancelled", Match.Status.COMPLETED, (2, 1)),
+        ("discard", "completed", Match.Status.SCHEDULED, (None, None)),
     ],
 )
 def test_the_answer_about_a_typed_score_saves_and_lands_on_progress(
-    host_client, match, answer, status, goals
+    host_client, match, answer, posted, status, goals
 ):
-    response = _post(host_client, match, status="scheduled", typed_score=answer)
+    response = _post(host_client, match, status=posted, typed_score=answer)
     assert response.status_code == 302
     assert response["Location"] == _progress(match)
     match.refresh_from_db()
@@ -559,10 +562,22 @@ def test_the_answer_about_a_typed_score_saves_and_lands_on_progress(
     assert expected in [str(m) for m in get_messages(response.wsgi_request)]
 
 
-def test_completing_one_typed_score_requires_the_other(host_client, match):
-    response = _post(host_client, match, status="scheduled", away_goals="", typed_score="complete")
+@pytest.mark.parametrize("resolution", ["manual", "keep_mine"])
+def test_completing_one_typed_score_requires_the_other(host_client, match, resolution):
+    response = _post(
+        host_client,
+        match,
+        status="scheduled",
+        away_goals="",
+        typed_score="complete",
+        resolution=resolution,
+    )
     assert response.status_code == 400
     assert b"Required for this status." in response.content
+    # The goal can be typed there, and "Keep mine" stays the way it is saved.
+    assert response.context["form"]["away_goals"].errors
+    kept = b'name="resolution" value="keep_mine"' in response.content
+    assert kept == (resolution == "keep_mine")
     match.refresh_from_db()
     assert match.version == 0
 
