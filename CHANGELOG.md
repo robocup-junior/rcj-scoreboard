@@ -7,6 +7,8 @@
 
 ### Changed
 - **People** Everyone lists 50 people to a page, so a long list opens faster. Filters, the count and Print badges still cover every page.
+- **People** Add person no longer suggests an External id; the box starts empty and says what the id is for.
+- **People** Adding a person whose name someone in the tournament already has asks for a confirmation first, with a link to that person.
 
 ## 2026-12-28
 
