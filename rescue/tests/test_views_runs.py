@@ -6,6 +6,7 @@ from django.contrib.messages import get_messages
 from core.models import TournamentMembership
 from core.tests.factories import TournamentFactory
 from rescue.models import RescueRun
+from rescue.rules.service import time_limit
 from rescue.tests.factories import (
     RescueRunFactory,
 )
@@ -125,6 +126,25 @@ def test_the_run_edit_page_saves_refuses_a_stale_form_and_lets_each_role_do_its_
     assert resp.status_code in (302, 303)
     signed.refresh_from_db()
     assert (signed.status, signed.score) == (RescueRun.Status.SIGNED, 85)
+
+    # No show typed in the form scores 0 over the whole run limit; corrected to a real run of
+    # 0 points, the typed time is the result and the wipe of its log is counted
+    gone = RescueRunFactory(stage=stage, status=RescueRun.Status.PENDING)
+
+    def edit(**changes):
+        data = _run_edit_data(gone, _edit_version(client, tournament, stage, gone), **changes)
+        assert client.post(url_of(gone), data).status_code == 302
+        gone.refresh_from_db()
+        return (gone.status, gone.score, gone.time_seconds)
+
+    limit = time_limit(stage.pk)
+    assert edit(status="no_show", score=50, time_seconds=30) == ("no_show", 0, limit)
+    assert edit(status="scored", time_seconds=300) == ("scored", 0, 300)
+    assert gone.judge_log == {}
+    gone.judge_log = {"tiles": {"1": 1}}
+    gone.save()
+    edit(status="pending", score=0, time_seconds=0)
+    assert gone.judge_log == {"generation": 1}
 
     # the committee signs off a scored run
     client.force_login(committee)
