@@ -38,6 +38,9 @@
     }
   }
 
+  if (window.rcjEditorTabs) return; // tab_swap.js runs the swapped region's scripts again
+  window.rcjEditorTabs = true;
+
   document.addEventListener("click", function (event) {
     const link = event.target.closest('nav.page-tabs[data-tabs="panels"] a[data-tab]');
     if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

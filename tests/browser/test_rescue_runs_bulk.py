@@ -42,6 +42,31 @@ def _pick_status(page, bar, label):
     page.keyboard.press("Escape")
 
 
+def _filter_ten_times(page):
+    """Toggle a filter ten times, each a swap (tab_swap.js); returns what is left after the second
+    and after the tenth: the page's DOM nodes and listeners, and the replaced bars still alive."""
+    cdp = page.context.new_cdp_session(page)
+    page.evaluate("() => { window.oldBars = []; }")
+    left = []
+    for swap in range(1, 11):
+        page.evaluate(
+            """() => {
+                const bar = document.getElementById("runs-bulk");
+                bar.setAttribute("data-old", "");
+                window.oldBars.push(new WeakRef(bar));
+            }"""
+        )
+        page.get_by_label("Without a judge only").click()
+        expect(page.locator("#runs-bulk:not([data-old])")).to_be_attached()
+        if swap in (2, 10):
+            cdp.send("HeapProfiler.collectGarbage")
+            counters = cdp.send("Memory.getDOMCounters")
+            bars = page.evaluate("() => window.oldBars.filter((ref) => ref.deref()).length")
+            left.append((counters["nodes"], counters["jsEventListeners"], bars))
+    cdp.detach()
+    return left
+
+
 def test_the_bulk_bar_shows_for_ticked_runs_dims_its_buttons_and_asks_before_it_wipes(
     host_page, smoke
 ):
@@ -88,13 +113,20 @@ def test_the_bulk_bar_shows_for_ticked_runs_dims_its_buttons_and_asks_before_it_
     _pick_status(page, bar, "No show")
     expect(set_status).to_have_attribute("aria-disabled", "false")
     expect(assign).to_have_attribute("aria-disabled", "true")
-    # stage: set status asks in red with the count before it clears a result
+    # stage: filtering again and again lets go of the replaced bars and adds no listeners
+    (nodes, listeners, _), (nodes_after, listeners_after, old_bars) = _filter_ten_times(page)
+    # The first one stays (rcj-behaviors.js holds the table the page loaded with), the last one may.
+    assert old_bars <= 2
+    assert listeners_after - listeners < 8  # fewer than one for each of the eight swaps between
+    assert nodes_after < nodes * 1.1
+    # stage: set status asks in red with the count before it clears a result, once, also after swaps
     page.get_by_role("checkbox", name="Tick every run shown").check()
     _pick_status(page, bar, "Not started")
     set_status.click()
     dialog = page.locator("dialog[open]")
     expect(dialog).to_contain_text("clears the score, time and judge sheet of 1 run")
     dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
     assert RescueRun.objects.filter(status="scored", score=55).count() == 1
     set_status.click()
     page.locator("dialog[open]").get_by_role("button", name="Clear and set").click()
