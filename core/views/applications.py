@@ -34,7 +34,7 @@ from core.mail.volunteer_texts import (
     Purpose,
     acceptance_mails,
     address,
-    rejection_text,
+    editable_text,
     send_now,
     volunteer_mail,
 )
@@ -713,7 +713,7 @@ class ApplicationRejectionView(_ApplicationApproverMixin, TemplateView):
 
     def _editor(self, notice, typed=None, *, note: str, asked: str):
         """``typed``: the posted text, to keep; default: the saved text for this reader."""
-        language, *text = rejection_text(self.target)
+        language, *text = editable_text(self.target, Purpose.REJECTED)
         subject, body = typed or text
         return self.render_to_response(
             self.get_context_data(

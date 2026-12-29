@@ -34,6 +34,7 @@ class ApplicationDecision(models.Model):
         WAITLIST = "waitlist", "Put on the waiting list"
         UNLIST = "unlist", "Put back to Waiting"
         HOLD_EXPIRED = "hold_expired", "Hold expired"
+        CHANGED = "changed", "Changed by the volunteer, the hold ended"
 
     class NoticeState(models.TextChoices):
         PENDING = "pending", "Pending"

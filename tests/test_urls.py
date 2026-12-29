@@ -406,6 +406,7 @@ EXPECTED_GATES = {
     "BedConfirmersGate": {
         "tournament:accommodation",
         "tournament:accommodation_confirm",
+        "tournament:accommodation_decline",
     },
     "CapabilityRequiredMixin(TOURNAMENT_VOLUNTEERS_MANAGE; has_required_role=RoleEditGate)": {
         "tournament:qualification_create",

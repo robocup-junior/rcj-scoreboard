@@ -15,7 +15,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='applicationdecision',
             name='action',
-            field=models.CharField(choices=[('approve', 'Approved'), ('confirm', 'Confirmed'), ('peer_approve', 'Approved by a volunteer'), ('veto', 'Vetoed'), ('lift_veto', 'Veto lifted'), ('waitlist', 'Put on the waiting list'), ('unlist', 'Put back to Waiting'), ('hold_expired', 'Hold expired')], max_length=12),
+            field=models.CharField(choices=[('approve', 'Approved'), ('confirm', 'Confirmed'), ('peer_approve', 'Approved by a volunteer'), ('veto', 'Vetoed'), ('lift_veto', 'Veto lifted'), ('waitlist', 'Put on the waiting list'), ('unlist', 'Put back to Waiting'), ('hold_expired', 'Hold expired'), ('changed', 'Changed by the volunteer, the hold ended')], max_length=12),
         ),
         migrations.AlterField(
             model_name='person',
@@ -35,6 +35,6 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='mailtemplate',
             name='purpose',
-            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('waitlisted', 'Waiting list'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent'), ('accommodation_confirmed', 'Accommodation confirmed'), ('bed_waitlisted', 'Waiting list for a bed')], default='', max_length=24),
+            field=models.CharField(blank=True, choices=[('handin_reminder', 'Document reminder'), ('application_received', 'Application received'), ('approval_waiting', 'Waiting for the other side'), ('accepted', 'Accepted'), ('role_assigned', 'Role assigned'), ('rejected', 'Declined'), ('waitlisted', 'Waiting list'), ('pending_approvals', 'Pending approvals'), ('new_comment', 'New comment'), ('draft_reminder', 'Draft reminder'), ('notice_changed', 'Privacy notice changed'), ('cvent_registered', 'Registered in Cvent'), ('accommodation_confirmed', 'Accommodation confirmed'), ('bed_waitlisted', 'Waiting list for a bed'), ('bed_declined', 'Bed declined')], default='', max_length=24),
         ),
     ]

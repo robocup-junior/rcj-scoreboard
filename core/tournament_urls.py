@@ -249,6 +249,11 @@ people_patterns = [
         accommodation.AccommodationConfirmView.as_view(),
         name="accommodation_confirm",
     ),
+    path(
+        "<int:pk>/accommodation/decline/",
+        accommodation.AccommodationDeclineView.as_view(),
+        name="accommodation_decline",
+    ),
     path("<int:pk>/edit/", person_page.PersonUpdateView.as_view(), name="person_edit"),
     path(
         "<int:pk>/delete/",

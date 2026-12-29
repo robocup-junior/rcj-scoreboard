@@ -408,6 +408,7 @@ class MailTemplate(models.Model):
         CVENT_REGISTERED = "cvent_registered", "Registered in Cvent"
         ACCOMMODATION_CONFIRMED = "accommodation_confirmed", "Accommodation confirmed"
         BED_WAITLISTED = "bed_waitlisted", "Waiting list for a bed"
+        BED_DECLINED = "bed_declined", "Bed declined"
 
     #: A *saved text* (glossary): the tournament's text for one purpose, which every send of
     #: that purpose opens in the editor prefilled. Blank for an ordinary template.

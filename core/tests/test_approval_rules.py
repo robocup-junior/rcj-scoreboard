@@ -741,7 +741,7 @@ def test_an_application_sent_again(tournament):
             tournament, person.user, first_name="Ada", last_name="Lovelace", wishes=[helper]
         )
 
-    # A held application keeps its hold.
+    # Recording it alone keeps the hold: the form ends it when something changed.
     person = make_applicant(
         tournament=tournament, status=S.HELD, held_side=LOCAL, hold_until=LATER, decided_at=NOW
     )
