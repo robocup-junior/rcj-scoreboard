@@ -3,7 +3,8 @@ read, and the endpoints' gates."""
 
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from auditlog.models import LogEntry
@@ -136,7 +137,10 @@ def test_autosave_validates_each_question_keeps_a_draft_and_resolves_conflicts(
     assert response.status_code == 200
     body = response.json()
     assert body["conflict"] is False and body["current"] is None
-    assert body["revision"] and body["saved_at"]
+    assert body["revision"]
+    zone = ZoneInfo(team.league.tournament.timezone)
+    saved = datetime.fromisoformat(body["saved_at"]).astimezone(zone)
+    assert body["saved_time"] == f"{saved:%H:%M %Z}"  # on the tournament's clock, not the browser's
     submission = _submission(team)
     assert submission.answers == {"q_url": "https://example.org/v"}
     assert submission.submitted_at is None

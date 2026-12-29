@@ -13,6 +13,7 @@ from django.views.generic import View
 
 from core.archive import locks_tournament
 from core.mixins import TournamentScopedMixin
+from core.models import tournament_tz
 from core.roles import Cap
 from documents.file_serving import serve_file
 from documents.forms import AnswerImageUploadForm
@@ -77,7 +78,7 @@ class _DraftEndpoint(TeamPortalMixin, View):
 
 class AnswerView(_DraftEndpoint):
     """POST ``{"question_id", "value", "base_revision"}``: save one question of the draft. 200
-    ``{"saved_at", "revision", "conflict", "current"}``; ``conflict`` is true when someone else
+    ``{"saved_at", "saved_time", "revision", "conflict", "current"}``; ``conflict`` is true when someone else
     saved that question since ``base_revision`` (this save still stands and ``current`` is the
     answer it replaced)."""
 
@@ -102,6 +103,8 @@ class AnswerView(_DraftEndpoint):
         return JsonResponse(
             {
                 "saved_at": result.saved_at.isoformat(),
+                # As the page shows it: the tournament's clock, with its zone.
+                "saved_time": f"{result.saved_at.astimezone(tournament_tz(self.tournament)):%H:%M %Z}",
                 "revision": result.revision,
                 "conflict": result.conflict,
                 "current": result.current,
