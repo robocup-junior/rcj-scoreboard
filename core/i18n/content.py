@@ -14,8 +14,6 @@ confirms that it still fits.
 from django.conf import settings
 from django.utils.translation import get_language
 
-from core.i18n.catalogs import VARIANTS
-
 #: A qualification's level has no field of its own: ``level:<its name>``.
 LEVEL = "level:"
 
@@ -32,14 +30,10 @@ def other_languages(tournament) -> list[str]:
 
 
 def readable(tournament, language: str) -> list[str]:
-    """The languages of ``tournament`` for a reader of ``language``, best first: their own, then
-    another form of it (informal for formal German), then the main one."""
+    """The languages of ``tournament`` for a reader of ``language``, best first: their own, if it
+    writes in it, then the main one."""
     main = main_language(tournament)
-    base = VARIANTS[language].parent if language in VARIANTS else language
-    forms = [language, base, *(code for code, form in VARIANTS.items() if form.parent == base)]
-    offered = {main, *other_languages(tournament)}
-    found = [code for code in dict.fromkeys(forms) if code in offered]
-    return [*found[: found.index(main)], main] if main in found else [*found, main]
+    return [language, main] if language in other_languages(tournament) else [main]
 
 
 def main_text(obj, field: str) -> str:

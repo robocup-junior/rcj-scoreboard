@@ -4,6 +4,7 @@
 
 ### Changed
 - **People** On a person's page, organizers pick the languages the person speaks from the same list as on the volunteer form.
+- **Team portal** The time an answer was saved is shown in the tournament's time zone.
 
 ## 2026-12-26
 

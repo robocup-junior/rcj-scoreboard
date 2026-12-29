@@ -76,7 +76,6 @@
    */
   function createNotes(options) {
     const doc = options.doc;
-    const format = options.formatTime || root.RCJLocalTime.clockText;
 
     function open(qid, kind) {
       const note = options.noteFor(qid);
@@ -105,7 +104,7 @@
         const theirs = options.describe ? options.describe(qid, data.current) : preview(data.current);
         text.textContent = interpolate(
           gettext("Changed by someone else. Your save at %(time)s replaced their answer (%(answer)s)."),
-          { time: format(data.saved_at), answer: theirs }, true) + " ";
+          { time: data.saved_time, answer: theirs }, true) + " ";
         note.appendChild(text);
         note.appendChild(button(gettext("Use theirs"), function () {
           note.hidden = true;
@@ -280,7 +279,7 @@
       on: {
         state: onState,
         saved: function (qid, data) {
-          lastSaved = root.RCJLocalTime.clockText(data.saved_at);
+          lastSaved = data.saved_time;
           byId[qid].dataset.revision = data.revision;
           setAnswered(byId[qid], !isBlank(widgetValue(byId[qid])));
           form.dispatchEvent(new CustomEvent("portal:draft-saved"));
