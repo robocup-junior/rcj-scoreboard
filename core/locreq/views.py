@@ -19,7 +19,6 @@ from django.utils.text import get_text_list
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import Stale, check_token
 from core.ids import parse_pk
 from core.locreq import access, order, page, totals
@@ -35,7 +34,7 @@ from core.locreq.models import (
     ReqSnapshot,
     ReqTeamEstimate,
 )
-from core.mixins import RoleRequiredMixin
+from core.mixins import RoleRequiredMixin, TournamentLockedPostMixin
 from core.web.crud import ConfirmDeleteView, FormPageMixin, UniqueRaceMixin
 
 

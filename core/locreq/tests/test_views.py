@@ -8,7 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from core import archive_views, scopes
+from core import mixins, scopes
 from core.concurrency import token_for
 from core.locreq import access, listfile
 from core.locreq.models import (
@@ -291,7 +291,7 @@ def test_a_part_saved_while_its_line_moved_does_not_move_back(venue, line_editor
     url = _url(venue.tournament, "locreq_line_edit", chair.pk)
     form = line_editor.get(url).context["form"]
     data = {name: form[name].value() for name in form.fields if form[name].value() is not None}
-    lock = archive_views.lock_tournament
+    lock = mixins.lock_tournament
 
     def moved_meanwhile(pk):
         # Another editor's save moves the line after this request read the part, before its lock.
@@ -300,7 +300,7 @@ def test_a_part_saved_while_its_line_moved_does_not_move_back(venue, line_editor
             line.save()
         return lock(pk)
 
-    monkeypatch.setattr(archive_views, "lock_tournament", moved_meanwhile)
+    monkeypatch.setattr(mixins, "lock_tournament", moved_meanwhile)
     response = line_editor.post(url, {**data, "quantity": "5"})
 
     assert response.status_code == 409

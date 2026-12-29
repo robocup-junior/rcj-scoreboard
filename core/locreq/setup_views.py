@@ -9,12 +9,11 @@ from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import TemplateView
 from django.views.generic.edit import CreateView, UpdateView
 
-from core.archive_views import TournamentLockedPostMixin
 from core.ids import parse_pk
 from core.locreq import listfile, totals
 from core.locreq.forms import ReqItemForm, ReqItemTypeForm
 from core.locreq.models import ReqEditor, ReqItem, ReqItemType, ReqNode
-from core.mixins import CapabilityRequiredMixin
+from core.mixins import CapabilityRequiredMixin, TournamentLockedPostMixin
 from core.roles import Cap
 from core.views.auth import _get_or_create_user
 from core.web.crud import FormPageMixin, UniqueRaceMixin
