@@ -80,8 +80,8 @@
           {% endif %}
           {% if backup_problems %}
             <li data-backup-problems>
-              {# Site admins only; the backup page itself is in English. #}
-              <span class="pill danger" translate="no">Backups</span>
+              {# Site admins only. #}
+              <span class="pill danger">{% translate "Backups" %}</span>
               <a href="{% url 'core:backup_status' %}">{{ backup_problems|first }}</a>
             </li>
           {% endif %}

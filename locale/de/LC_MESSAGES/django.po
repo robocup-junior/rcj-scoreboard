@@ -178,7 +178,7 @@ msgstr "Allgemeine Volunteers"
 
 # agent-translated
 #: core/audience_choices.py core/mail/compose_views.py core/views/league_select.py
-#: templates/_tournament_card.html templates/league/_list_rows.html
+#: templates/_tournament_card.html templates/league/_list_rows.html templates/league/detail.html
 #: templates/setup/stage_series.html templates/tournament/_dashboard_public.html
 #: templates/tournament/dashboard.html
 msgid "%(count)s team"
@@ -1115,7 +1115,7 @@ msgstr "Ergebnisse für alle Soccer-Spiele eintragen."
 
 # agent-translated
 #: core/sports.py core/calendar/screen_setting.py templates/league/_standings_panel.html
-#: templates/rescue/ranking.html templates/soccer/progress.html
+#: templates/league/detail.html templates/rescue/ranking.html templates/soccer/progress.html
 #: templates/soccer/standings/full.html templates/soccer/standings/host.html
 #: templates/standings_pdf/export.html templates/tournament/_dashboard_public.html
 msgid "Standings"
@@ -2554,7 +2554,8 @@ msgid "%(size)s widescreen"
 msgstr "%(size)s im Querformat"
 
 # agent-translated
-#: core/dashboard/context.py templates/soccer/progress.html templates/soccer/publish.html
+#: core/dashboard/context.py templates/league/detail.html templates/soccer/progress.html
+#: templates/soccer/publish.html templates/soccer/standings/_soccer_card.html
 msgid "Progress"
 msgstr "Fortschritt"
 
@@ -2739,6 +2740,7 @@ msgstr "Angemeldete Teams"
 
 # agent-translated
 #: core/dashboard/schedule.py core/views/league_select.py core/web/actions.py
+#: templates/league/detail.html
 msgid "%(count)s match"
 msgid_plural "%(count)s matches"
 msgstr[0] "%(count)s Spiel"
@@ -5177,7 +5179,7 @@ msgstr ""
 #: soccer/views/award_ranking.py templates/interviews/schedule.html
 #: templates/people/_referee_card_form.html templates/rescue/ranking_page/_place_override.html
 #: templates/soccer/ranking_page/matches.html templates/soccer/ranking_page/overall.html
-#: templates/stage/_unplaced_table.html
+#: templates/soccer/standings/_qualify_override.html templates/stage/_unplaced_table.html
 msgid "Reason"
 msgstr "Grund"
 
@@ -15737,17 +15739,18 @@ msgstr "Name, Datum und die Zeiten für Spiele."
 #: templates/documents/scoring_graphs.html templates/inspection/_checklist_list.html
 #: templates/interviews/hub.html templates/interviews/library.html
 #: templates/interviews/templates.html templates/league/_league_actions.html
-#: templates/mail/template_list.html templates/past_tournaments/form.html
-#: templates/past_tournaments/list.html templates/people/applications_form.html
-#: templates/people/list.html templates/people/qualifications.html templates/people/setup.html
-#: templates/referee/list.html templates/rescue/_rule_set_list.html
-#: templates/rescue/_tile_table.html templates/rescue/element_types.html
-#: templates/rescue/maps_list.html templates/rescue/run_edit.html
-#: templates/rescue/run_overview.html templates/screens/list.html templates/setup/modules.html
-#: templates/shorturl/list.html templates/soccer/_match_results_entry_meta.html
-#: templates/soccer/inspection/_robot_modules.html templates/soccer/inspection/module_edit.html
-#: templates/soccer/inspection/modules.html templates/staff/_join_panel.html
-#: templates/team/_table.html templates/team_events/add_events.html
+#: templates/league/detail.html templates/mail/template_list.html
+#: templates/past_tournaments/form.html templates/past_tournaments/list.html
+#: templates/people/applications_form.html templates/people/list.html
+#: templates/people/qualifications.html templates/people/setup.html templates/referee/list.html
+#: templates/rescue/_rule_set_list.html templates/rescue/_tile_table.html
+#: templates/rescue/element_types.html templates/rescue/maps_list.html
+#: templates/rescue/run_edit.html templates/rescue/run_overview.html templates/screens/list.html
+#: templates/setup/modules.html templates/shorturl/list.html
+#: templates/soccer/_match_results_entry_meta.html templates/soccer/inspection/_robot_modules.html
+#: templates/soccer/inspection/module_edit.html templates/soccer/inspection/modules.html
+#: templates/staff/_join_panel.html templates/team/_table.html
+#: templates/team_events/add_events.html
 msgctxt "button"
 msgid "Edit"
 msgstr "Bearbeiten"
@@ -15807,9 +15810,9 @@ msgstr ""
 # agent-translated
 #: core/setup/wizard.py core/web/nav_sections.py templates/_sidebar.html
 #: templates/calendar/_component.html templates/calendar/_readonly.html
-#: templates/calendar/app.html templates/ical/links.html templates/portal/overview.html
-#: templates/stage_entry/_fixtures_page.html templates/team_events/add_events.html
-#: templates/tournament/_dashboard_public.html
+#: templates/calendar/app.html templates/ical/links.html templates/league/detail.html
+#: templates/portal/overview.html templates/stage_entry/_fixtures_page.html
+#: templates/team_events/add_events.html templates/tournament/_dashboard_public.html
 msgid "Calendar"
 msgstr "Kalender"
 
@@ -18316,7 +18319,7 @@ msgid "A league with this name or abbrev already exists. Try a different value."
 msgstr "Eine Liga mit diesem Namen oder Kürzel gibt es schon. Nimm etwas anderes."
 
 # agent-translated
-#: core/views/league.py templates/league/select.html
+#: core/views/league.py templates/league/select.html templates/sport/overview.html
 msgid "Add league"
 msgstr "Liga hinzufügen"
 
@@ -20976,7 +20979,7 @@ msgid "A tournament with this slug already exists. Try a different slug."
 msgstr "Ein Turnier mit diesem Kurznamen gibt es schon. Nimm einen anderen."
 
 # agent-translated
-#: core/views/tournament.py
+#: core/views/tournament.py templates/soccer/schedule.html
 msgid "Schedule settings"
 msgstr "Einstellungen für den Zeitplan"
 
@@ -21306,18 +21309,18 @@ msgstr "Dieser Wert ist schon vergeben. Nimm einen anderen."
 #: templates/documents/hub.html templates/documents/scoring_graphs.html templates/field/types.html
 #: templates/inspection/_checklist_list.html templates/interviews/hub.html
 #: templates/interviews/library.html templates/interviews/templates.html
-#: templates/league/_league_actions.html templates/locations/page.html
-#: templates/mail/draft_delete.html templates/mail/drafts.html templates/mail/template_list.html
-#: templates/past_tournaments/list.html templates/people/_accommodation_section.html
-#: templates/people/_checkin_points.html templates/people/list.html
-#: templates/people/qualifications.html templates/people/setup.html
+#: templates/league/_league_actions.html templates/league/detail.html
+#: templates/locations/page.html templates/mail/draft_delete.html templates/mail/drafts.html
+#: templates/mail/template_list.html templates/past_tournaments/list.html
+#: templates/people/_accommodation_section.html templates/people/_checkin_points.html
+#: templates/people/list.html templates/people/qualifications.html templates/people/setup.html
 #: templates/rescue/_rule_set_list.html templates/rescue/_tile_bulk_bar.html
 #: templates/rescue/_tile_table.html templates/rescue/element_type_edit.html
 #: templates/rescue/element_types.html templates/rescue/maps_list.html
 #: templates/rescue/run_overview.html templates/screens/list.html templates/setup/modules.html
 #: templates/shorturl/list.html templates/soccer/inspection/modules.html
-#: templates/soccer/inspection/surplus_robots.html templates/staff/_join_panel.html
-#: templates/team/contact_kinds.html templates/team/form.html
+#: templates/soccer/inspection/surplus_robots.html templates/sport/overview.html
+#: templates/staff/_join_panel.html templates/team/contact_kinds.html templates/team/form.html
 #: templates/team_events/add_events.html templates/team_events/categories.html
 msgctxt "button"
 msgid "Delete"
@@ -26138,12 +26141,14 @@ msgstr "die Gesamtwertung"
 
 # agent-translated
 #: rescue/ranking_page.py templates/soccer/ranking_page/matches.html
-#: templates/soccer/standings/_ranking_table.html
+#: templates/soccer/standings/_place_override.html templates/soccer/standings/_ranking_table.html
 msgid "Place"
 msgstr "Platz"
 
 # agent-translated
 #: rescue/ranking_page.py templates/rescue/ranking_page/_place_override.html
+#: templates/soccer/standings/_place_override.html
+#: templates/soccer/standings/_qualify_override.html
 msgid "Reset to computed"
 msgstr "Auf berechneten Platz zurücksetzen"
 
@@ -29254,14 +29259,14 @@ msgstr ""
 "offen“."
 
 # agent-translated
-#: soccer/todo.py
+#: soccer/todo.py templates/soccer/standings/_publish_final.html
 msgid "Publish the final ranking"
-msgstr "Endrangliste veröffentlichen"
+msgstr "Endplatzierung veröffentlichen"
 
 # agent-translated
 #: soccer/todo.py
 msgid "Published: everyone sees it as the final ranking."
-msgstr "Veröffentlicht: Alle sehen sie als Endrangliste."
+msgstr "Veröffentlicht: Alle sehen sie als Endplatzierung."
 
 # agent-translated
 #: soccer/todo.py
@@ -29404,7 +29409,7 @@ msgid "the results of round %(round)s of %(stage)s are in"
 msgstr "die Ergebnisse von Runde %(round)s in %(stage)s da sind"
 
 # agent-translated
-#: soccer/todo.py
+#: soccer/todo.py templates/league/detail.html
 msgid "Advance to %(stage)s"
 msgstr "Teams in %(stage)s übernehmen"
 
@@ -29964,8 +29969,8 @@ msgstr "Die Liga des Spiels darf das Feld nicht nutzen (ohne Feld importiert)"
 
 # agent-translated
 #: soccer/catigoal/presenter.py soccer/results/ranking_page.py soccer/views/fixtures.py
-#: templates/referee/_round_schedule.html templates/soccer/match_results_entry.html
-#: templates/soccer/ranking_page/matches.html
+#: templates/league/detail.html templates/referee/_round_schedule.html
+#: templates/soccer/match_results_entry.html templates/soccer/ranking_page/matches.html
 msgid "Matches"
 msgstr "Spiele"
 
@@ -31058,6 +31063,7 @@ msgstr "Interessenkonflikt mit %(teams)s"
 
 # agent-translated
 #: soccer/referees/past_events.py templates/activity/_record_cell.html
+#: templates/league/detail.html
 msgid "unknown"
 msgstr "unbekannt"
 
@@ -32631,14 +32637,15 @@ msgid "to %(name)s"
 msgstr "zu %(name)s"
 
 # agent-translated
-#: soccer/stages/fixtures_page.py templates/stage_entry/_fixtures_page.html
+#: soccer/stages/fixtures_page.py templates/league/detail.html
+#: templates/soccer/standings/_soccer_card.html templates/stage_entry/_fixtures_page.html
 #: templates/stage_entry/_fixtures_panel.html templates/stage_entry/list.html
 #: templates/stage_entry/reset_to_source_confirm.html
 msgid "Fixtures"
 msgstr "Spielplan"
 
 # agent-translated
-#: soccer/stages/format_suggestions.py soccer/views/fixtures.py
+#: soccer/stages/format_suggestions.py soccer/views/fixtures.py templates/league/detail.html
 msgid "%(count)s round"
 msgid_plural "%(count)s rounds"
 msgstr[0] "%(count)s Runde"
@@ -32791,7 +32798,7 @@ msgid "Unscheduled round"
 msgstr "Runde ohne Termin"
 
 # agent-translated
-#: soccer/stages/sections.py
+#: soccer/stages/sections.py templates/league/detail.html
 msgid "All matches"
 msgstr "Alle Spiele"
 
@@ -34155,7 +34162,7 @@ msgstr "Es gibt keine gültigen Links zur Schiedsrichter-App, die Du sperren kö
 #: soccer/views/overall_results.py
 msgid "The final ranking of %(league)s is now public (with the places you set by hand, if any)."
 msgstr ""
-"Die Endrangliste von %(league)s ist jetzt öffentlich (auch mit Plätzen, die Du von Hand gesetzt "
+"Die Endplatzierung von %(league)s ist jetzt öffentlich (auch mit Plätzen, die Du von Hand gesetzt "
 "hast)."
 
 # agent-translated
@@ -34164,7 +34171,7 @@ msgid ""
 "The final ranking of %(league)s is unpublished: others see only the live points tables; knockout"
 " rankings stay hidden."
 msgstr ""
-"Die Endrangliste von %(league)s ist zurückgezogen: Andere sehen nur die laufenden "
+"Die Endplatzierung von %(league)s ist zurückgezogen: Andere sehen nur die laufenden "
 "Punktetabellen; Ranglisten der K.-o.-Runden bleiben verborgen."
 
 # agent-translated
@@ -34870,7 +34877,7 @@ msgid "Edit original"
 msgstr "Original bearbeiten"
 
 # agent-translated
-#: templates/_page_actions.html templates/inspection/team_form.html
+#: templates/_page_actions.html templates/inspection/team_form.html templates/league/detail.html
 #: templates/referee/import_preview.html
 msgid "Page actions"
 msgstr "Aktionen der Seite"
@@ -34959,7 +34966,7 @@ msgid "Short links"
 msgstr "Kurzlinks"
 
 # agent-translated
-#: templates/_sidebar.html templates/backups/status.html
+#: templates/_sidebar.html templates/home.html templates/backups/status.html
 msgid "Backups"
 msgstr "Backups"
 
@@ -35216,7 +35223,7 @@ msgstr ""
 # agent-translated
 #: templates/base.html
 msgid "Sending notifications & e-mails disabled"
-msgstr "Versand von Benachrichtigungen & E-Mails ausgeschaltet"
+msgstr "Versand abgeschaltet"
 
 # agent-translated
 #: templates/base.html templates/notifications/mail_sending.html
@@ -36048,16 +36055,16 @@ msgstr "Teams in dieser Liga"
 #: templates/cabinet/folder.html templates/documents/scoring_graph_list.html
 #: templates/enquiries/list.html templates/enquiries/site_list.html templates/ical/links.html
 #: templates/inspection/_checklist_editor.html templates/inspection/setup.html
-#: templates/mail/drafts.html templates/mail/outgoing.html templates/mail/template_list.html
-#: templates/past_tournaments/list.html templates/people/_checklist.html
-#: templates/people/_onsite.html templates/people/_organizers.html
-#: templates/people/_referee_card_form.html templates/people/accommodation.html
-#: templates/people/applications_drafts.html templates/people/list.html
-#: templates/people/qualifications.html templates/people/registration.html
-#: templates/people/setup.html templates/people/visa_letters.html
-#: templates/people/volunteer_mail_log.html templates/referee/list.html
-#: templates/rescue/maps_list.html templates/rescue/run_overview.html templates/screens/list.html
-#: templates/setup/modules.html templates/shorturl/list.html
+#: templates/league/detail.html templates/mail/drafts.html templates/mail/outgoing.html
+#: templates/mail/template_list.html templates/past_tournaments/list.html
+#: templates/people/_checklist.html templates/people/_onsite.html
+#: templates/people/_organizers.html templates/people/_referee_card_form.html
+#: templates/people/accommodation.html templates/people/applications_drafts.html
+#: templates/people/list.html templates/people/qualifications.html
+#: templates/people/registration.html templates/people/setup.html
+#: templates/people/visa_letters.html templates/people/volunteer_mail_log.html
+#: templates/referee/list.html templates/rescue/maps_list.html templates/rescue/run_overview.html
+#: templates/screens/list.html templates/setup/modules.html templates/shorturl/list.html
 #: templates/soccer/inspection/_robot_modules.html templates/staff/_join_panel.html
 #: templates/stage_entry/_teams_panel.html templates/team/_table.html
 msgid "Actions"
@@ -37212,7 +37219,7 @@ msgstr "Was importiert wird"
 
 # agent-translated
 #: templates/catigoal/import_preview.html templates/documents/_block_builder.html
-#: templates/locations/add.html templates/locations/page.html
+#: templates/league/detail.html templates/locations/add.html templates/locations/page.html
 #: templates/rescue/element_type_edit.html templates/setup/stage_series.html
 msgid "Type"
 msgstr "Typ"
@@ -42208,6 +42215,12 @@ msgid "Ranking so far"
 msgstr "Platzierung bisher"
 
 # agent-translated
+#: templates/league/_standings_panel.html templates/soccer/standings/_soccer_card.html
+msgctxt "ranking"
+msgid "internal"
+msgstr "intern"
+
+# agent-translated
 #: templates/league/_standings_panel.html
 msgid "Full standings"
 msgstr "Ganze Tabelle"
@@ -42233,6 +42246,52 @@ msgstr ""
 #: templates/league/confirm_delete.html
 msgid "Deleting %(name)s also removes its setup:"
 msgstr "Mit %(name)s wird auch gelöscht, was dafür eingerichtet ist:"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "order %(number)s"
+msgstr "Position %(number)s"
+
+# agent-translated
+#: templates/league/detail.html templates/portal/overview.html
+#: templates/rescue/_map_elements_cards.html
+msgid "To do"
+msgstr "Zu erledigen"
+
+# agent-translated
+#: templates/league/detail.html templates/tournament/_dashboard_todo.html
+msgid "%(count)s open"
+msgstr "%(count)s offen"
+
+# agent-translated
+#: templates/league/detail.html templates/tournament/_dashboard_todo.html
+msgid "Archived: read-only"
+msgstr "Archiviert: nur lesen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "drag the grips to reorder"
+msgstr "zum Sortieren an den Griffen ziehen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Add or change stages"
+msgstr "Phasen hinzufügen oder ändern"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "New Rescue stage"
+msgstr "Neue Rescue-Phase"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Other stage…"
+msgstr "Andere Phase …"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Knockout"
+msgstr "K.-o.-Runde"
 
 # agent-translated
 #: templates/league/detail.html
@@ -42299,9 +42358,169 @@ msgid "No results"
 msgstr "Keine Ergebnisse"
 
 # agent-translated
+#: templates/league/detail.html
+msgid "%(made)s of %(count)s match"
+msgid_plural "%(made)s of %(count)s matches"
+msgstr[0] "%(made)s von %(count)s Spiel"
+msgstr[1] "%(made)s von %(count)s Spielen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "round %(number)s of %(total)s"
+msgstr "Runde %(number)s von %(total)s"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "round %(number)s"
+msgstr "Runde %(number)s"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Teams are locked: the fixtures are generated"
+msgstr "Die Teamliste ist gesperrt: Der Spielplan ist erstellt"
+
+# agent-translated
+#: templates/league/detail.html
+msgctxt "button"
+msgid "Open Rescue"
+msgstr "Rescue öffnen"
+
+# agent-translated
+#: templates/league/detail.html templates/locations/add.html templates/locations/page.html
+#: templates/team_events/add_events.html
+msgid "More"
+msgstr "Mehr"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Ends %(stage)s before its remaining rounds"
+msgstr "Beendet %(stage)s vor den restlichen Runden"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Advance to %(stage)s now"
+msgstr "Teams jetzt in %(stage)s übernehmen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(count)s match outstanding: open Progress"
+msgid_plural "%(count)s matches outstanding: open Progress"
+msgstr[0] "%(count)s Spiel offen: Fortschritt öffnen"
+msgstr[1] "%(count)s Spiele offen: Fortschritt öffnen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(count)s outstanding"
+msgstr "%(count)s offen"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Advance unavailable"
+msgstr "Teams übernehmen geht noch nicht"
+
+# agent-translated
+#: templates/league/detail.html
+msgctxt "button"
+msgid "Delete all matches of this stage…"
+msgstr "Alle Spiele dieser Phase löschen …"
+
+# agent-translated
 #: templates/league/detail.html templates/sport/overview.html
 msgid "No stages yet."
 msgstr "Noch keine Phasen."
+
+# agent-translated
+#: templates/league/detail.html
+msgid ""
+"<a href=\"%(series_url)s#series-%(league)s\">Plan them on the Stages step</a>, or apply a "
+"suggested format below."
+msgstr ""
+"<a href=\"%(series_url)s#series-%(league)s\">Plan sie im Schritt „Phasen“</a> oder übernimm "
+"unten einen Vorschlag."
+
+# agent-translated
+#: templates/league/detail.html
+msgid "<a href=\"%(series_url)s#series-%(league)s\">Plan them on the Stages step</a>."
+msgstr "<a href=\"%(series_url)s#series-%(league)s\">Plan sie im Schritt „Phasen“</a>."
+
+# agent-translated
+#: templates/league/detail.html
+msgid "<a href=\"%(create_url)s\">Create one</a>."
+msgstr "<a href=\"%(create_url)s\">Erstell eine</a>."
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Suggested formats"
+msgstr "Vorgeschlagene Formate"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(time)s per match"
+msgstr "%(time)s pro Spiel"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "%(time)s of field time on %(count)s field"
+msgid_plural "%(time)s of field time on %(count)s fields"
+msgstr[0] "%(time)s Spielzeit auf %(count)s Feld"
+msgstr[1] "%(time)s Spielzeit auf %(count)s Feldern"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "add field Hours to check the fit"
+msgstr "trag Spielzeiten für Felder ein, um zu prüfen, ob es passt"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Format"
+msgstr "Format"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Matches every team is guaranteed, before any knockout"
+msgstr "So viele Spiele hat jedes Team sicher, vor einer K.-o.-Runde"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Per team"
+msgstr "Pro Team"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Field time"
+msgstr "Feldzeit"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Fit"
+msgstr "Passt es?"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "fits"
+msgstr "passt"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "No Hours for this league yet"
+msgstr "Für diese Liga gibt es noch keine Spielzeiten"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Needs more field time than the fields have"
+msgstr "Braucht mehr Zeit, als auf den Feldern frei ist"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "too long"
+msgstr "zu lang"
+
+# agent-translated
+#: templates/league/detail.html templates/rule_graph/_graph_link_form.html
+#: templates/rule_graph/_graph_node_form.html templates/soccer/referee_plan_preview.html
+msgctxt "changes"
+msgid "Apply"
+msgstr "Übernehmen"
 
 # agent-translated
 #: templates/league/detail.html templates/mail/drafts.html templates/mail/outgoing.html
@@ -42339,6 +42558,11 @@ msgstr "Zeit noch offen"
 #: templates/stage_entry/_fixtures_page.html
 msgid "v"
 msgstr "–"
+
+# agent-translated
+#: templates/league/detail.html
+msgid "Archived: read-only, no next step."
+msgstr "Archiviert: nur lesen, kein nächster Schritt."
 
 # agent-translated
 #: templates/league/form.html
@@ -42647,12 +42871,6 @@ msgstr "Wie viele"
 #: templates/locations/add.html
 msgid "Choosing a type ticks the leagues set to it."
 msgstr "Wenn Du eine Art wählst, werden ihre Ligen angekreuzt."
-
-# agent-translated
-#: templates/locations/add.html templates/locations/page.html
-#: templates/team_events/add_events.html
-msgid "More"
-msgstr "Mehr"
 
 # agent-translated
 #: templates/locations/add.html
@@ -49023,11 +49241,6 @@ msgid "No handouts yet."
 msgstr "Noch keine Unterlagen."
 
 # agent-translated
-#: templates/portal/overview.html templates/rescue/_map_elements_cards.html
-msgid "To do"
-msgstr "Zu erledigen"
-
-# agent-translated
 #: templates/portal/overview.html
 msgid "%(handed_in_count)s of %(required_count)s submitted"
 msgstr "%(handed_in_count)s von %(required_count)s abgegeben"
@@ -53038,6 +53251,7 @@ msgstr "Ändern oder zurücksetzen"
 
 # agent-translated
 #: templates/rescue/ranking_page/_place_override.html
+#: templates/soccer/standings/_place_override.html
 msgid "Override place"
 msgstr "Platz von Hand festlegen"
 
@@ -53082,7 +53296,7 @@ msgid "Publish the overall ranking of %(league)s"
 msgstr "Gesamtwertung von %(league)s veröffentlichen"
 
 # agent-translated
-#: templates/rescue/ranking_page/overall.html
+#: templates/rescue/ranking_page/overall.html templates/soccer/standings/_publish_final.html
 msgctxt "button"
 msgid "Unpublish"
 msgstr "Zurückziehen"
@@ -53253,13 +53467,6 @@ msgstr "Verbindung"
 #: templates/rule_graph/_graph_link_form.html
 msgid "From “%(from_node)s” · %(from_port)s to “%(to_node)s” · %(to_port)s"
 msgstr "Von „%(from_node)s“ · %(from_port)s zu „%(to_node)s“ · %(to_port)s"
-
-# agent-translated
-#: templates/rule_graph/_graph_link_form.html templates/rule_graph/_graph_node_form.html
-#: templates/soccer/referee_plan_preview.html
-msgctxt "changes"
-msgid "Apply"
-msgstr "Übernehmen"
 
 # agent-translated
 #: templates/rule_graph/_graph_link_form.html templates/rule_graph/_problems_card.html
@@ -56427,6 +56634,99 @@ msgid "Reason: %(reason)s"
 msgstr "Grund: %(reason)s"
 
 # agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid "Change place"
+msgstr "Platz ändern"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid "Why"
+msgstr "Warum"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+#: templates/soccer/standings/_qualify_override.html
+msgid "Short reason"
+msgstr "Kurzer Grund"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid "Set place"
+msgstr "Platz festlegen"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid "Reset to the computed place"
+msgstr "Auf den berechneten Platz zurücksetzen"
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid ""
+"Reset %(team)s to the computed place (%(computed)s)? The place you set (%(place)s) and its "
+"reason are removed."
+msgstr ""
+"%(team)s auf den berechneten Platz (%(computed)s) zurücksetzen? Der Platz, den Du festgelegt "
+"hast (%(place)s), und sein Grund werden entfernt."
+
+# agent-translated
+#: templates/soccer/standings/_place_override.html
+msgid ""
+"Reset %(team)s to the computed place? The place you set (%(place)s) and its reason are removed."
+msgstr ""
+"%(team)s auf den berechneten Platz zurücksetzen? Der Platz, den Du festgelegt hast (%(place)s), "
+"und sein Grund werden entfernt."
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid ""
+"Publish the final ranking of %(league)s? Everyone who can see this tournament will see this "
+"table as the final ranking. You can unpublish it later."
+msgstr ""
+"Endplatzierung von %(league)s veröffentlichen? Alle, die dieses Turnier sehen können, sehen "
+"diese Tabelle dann als Endplatzierung. Du kannst sie später zurückziehen."
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid "Final ranking published"
+msgstr "Endplatzierung veröffentlicht"
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid "Places changed since publishing"
+msgstr "Plätze seit der Veröffentlichung geändert"
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid "Final ranking internal"
+msgstr "Endplatzierung intern"
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid "Until you publish, others see only the live points tables; knockout rankings stay hidden."
+msgstr ""
+"Bis Du sie veröffentlichst, sehen andere nur die laufenden Punktetabellen; Platzierungen der "
+"K.-o.-Runden bleiben verborgen."
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid "Publish final ranking"
+msgstr "Endplatzierung veröffentlichen"
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid "Publish the changes"
+msgstr "Änderungen veröffentlichen"
+
+# agent-translated
+#: templates/soccer/standings/_publish_final.html
+msgid ""
+"Publish the changes to the final ranking of %(league)s? The public will see the places as they "
+"are now, replacing the ones published before."
+msgstr ""
+"Änderungen an der Endplatzierung von %(league)s veröffentlichen? Die Öffentlichkeit sieht dann "
+"die Plätze, wie sie jetzt sind, statt der bisher veröffentlichten."
+
+# agent-translated
 #: templates/soccer/standings/_qualify_override.html
 msgid "An organizer marked this team not qualified by hand"
 msgstr "Das Organisationsteam hat dieses Team von Hand als nicht qualifiziert markiert"
@@ -56458,8 +56758,59 @@ msgstr "berechnet: nicht qualifiziert"
 
 # agent-translated
 #: templates/soccer/standings/_qualify_override.html
+msgid "Change qualification"
+msgstr "Qualifikation ändern"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "Override qualification"
+msgstr "Qualifikation von Hand festlegen"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "Qualified"
+msgstr "Qualifiziert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "Not qualified"
+msgstr "Nicht qualifiziert"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
 msgid "Qualification"
 msgstr "Qualifikation"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgctxt "button"
+msgid "Set"
+msgstr "Festlegen"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid "Reset to the computed cut"
+msgstr "Auf die berechnete Qualifikation zurücksetzen"
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid ""
+"Reset %(team)s to the computed cut (qualified)? The mark you set and its reason are removed, and"
+" Advance pre-ticks by the computed cut again."
+msgstr ""
+"%(team)s auf die berechnete Qualifikation zurücksetzen (qualifiziert)? Deine Festlegung und ihr "
+"Grund werden entfernt, und beim Übernehmen der Teams sind die Häkchen wieder nach der Berechnung"
+" gesetzt."
+
+# agent-translated
+#: templates/soccer/standings/_qualify_override.html
+msgid ""
+"Reset %(team)s to the computed cut (not qualified)? The mark you set and its reason are removed,"
+" and Advance pre-ticks by the computed cut again."
+msgstr ""
+"%(team)s auf die berechnete Qualifikation zurücksetzen (nicht qualifiziert)? Deine Festlegung "
+"und ihr Grund werden entfernt, und beim Übernehmen der Teams sind die Häkchen wieder nach der "
+"Berechnung gesetzt."
 
 # agent-translated
 #: templates/soccer/standings/_ranking_table.html
@@ -56628,6 +56979,12 @@ msgid "No standings to show."
 msgstr "Keine Tabelle vorhanden."
 
 # agent-translated
+#: templates/soccer/standings/full.html templates/standings_pdf/_stage_link.html
+msgctxt "button"
+msgid "Export PDF"
+msgstr "PDF exportieren"
+
+# agent-translated
 #: templates/soccer/standings/full.html
 msgid "Nothing published yet. Standings appear here once results are published."
 msgstr ""
@@ -56637,6 +56994,12 @@ msgstr ""
 #: templates/sport/overview.html
 msgid "Shared by every %(sport)s league"
 msgstr "Gemeinsam für alle %(sport)s-Ligen"
+
+# agent-translated
+#: templates/sport/overview.html
+msgctxt "button"
+msgid "Manage"
+msgstr "Verwalten"
 
 # agent-translated
 #: templates/sport/overview.html
@@ -58775,9 +59138,72 @@ msgstr ""
 "nicht beides verwenden."
 
 # agent-translated
+#: templates/team/list.html templates/team/list_all.html
+msgctxt "button"
+msgid "Import CSV"
+msgstr "CSV importieren"
+
+# agent-translated
+#: templates/team/list.html templates/team/list_all.html
+msgctxt "button"
+msgid "New team"
+msgstr "Neues Team"
+
+# agent-translated
+#: templates/team/list.html
+msgid ""
+"<a href=\"%(create_url)s?next=%(next)s\">Add one manually</a> or <a "
+"href=\"%(import_url)s\">import a CSV</a>."
+msgstr ""
+"<a href=\"%(create_url)s?next=%(next)s\">Füg eins von Hand hinzu</a> oder <a "
+"href=\"%(import_url)s\">importier eine CSV-Datei</a>."
+
+# agent-translated
+#: templates/team/list_all.html
+msgid ""
+"<strong>You do not need teams to finish setup.</strong> Teams can be added now, by hand or by "
+"CSV import, or after setup. Registration with a landing page, sign-up with an existing account "
+"and a limit to teams qualified in earlier tournaments is planned. Until then, teams are added by"
+" import or by hand."
+msgstr ""
+"<strong>Für die Einrichtung brauchst Du noch keine Teams.</strong> Du kannst Teams jetzt von "
+"Hand oder per CSV-Import hinzufügen oder erst nach der Einrichtung. Geplant sind eine Anmeldung "
+"mit eigener Startseite, das Anmelden mit einem vorhandenen Konto und eine Beschränkung auf "
+"Teams, die sich bei früheren Turnieren qualifiziert haben. Bis dahin kommen Teams per Import "
+"oder von Hand dazu."
+
+# agent-translated
+#: templates/team/list_all.html
+msgid ""
+"<strong>CSV import:</strong> one row per team. Only <code>name</code> is required; a school or "
+"club (<code>organizations</code>) and contacts are optional, and other columns are ignored."
+msgstr ""
+"<strong>CSV-Import:</strong> eine Zeile pro Team. Nur <code>name</code> ist Pflicht; Schule oder"
+" Verein (<code>organizations</code>) und Kontakte sind freiwillig, andere Spalten werden "
+"ignoriert."
+
+# agent-translated
+#: templates/team/list_all.html
+msgid "See an example to copy"
+msgstr "Beispiel zum Kopieren ansehen"
+
+# agent-translated
+#: templates/team/list_all.html
+msgid "Import CSV into %(league)s"
+msgstr "CSV in %(league)s importieren"
+
+# agent-translated
 #: templates/team/list_all.html
 msgid "No teams match these filters."
 msgstr "Keine Teams passen zu diesen Filtern."
+
+# agent-translated
+#: templates/team/list_all.html
+msgid ""
+"<a href=\"%(league_url)s\">Create a league</a> first, then add teams to it from the league page."
+msgstr ""
+"<a href=\"%(league_url)s\">Erstell zuerst eine Liga</a> und füg ihr dann auf ihrer Seite Teams "
+"hinzu."
 
 # agent-translated
 #: templates/team/schedule.html
@@ -59416,13 +59842,14 @@ msgid "Dismiss"
 msgstr "Ausblenden"
 
 # agent-translated
-#: templates/tournament/_base_tournament.html
+#: templates/tournament/_base_tournament.html templates/tournament/dashboard.html
 msgctxt "above the page heading"
 msgid "tournament"
 msgstr "Turnier"
 
 # agent-translated
 #: templates/tournament/_base_tournament.html templates/tournament/_dashboard_staff.html
+#: templates/tournament/dashboard.html
 msgctxt "tournament"
 msgid "public"
 msgstr "öffentlich"
@@ -59439,6 +59866,11 @@ msgstr "privat"
 msgid "<strong>Archived</strong> on %(date)s — this tournament is read-only."
 msgstr ""
 "<strong>Archiviert</strong> am %(date)s. Bei diesem Turnier lässt sich nichts mehr ändern."
+
+# agent-translated
+#: templates/tournament/_base_tournament.html
+msgid "<a href=\"%(archive_url)s\">Unarchive</a> to make changes."
+msgstr "Um etwas zu ändern, musst Du <a href=\"%(archive_url)s\">die Archivierung aufheben</a>."
 
 # agent-translated
 #: templates/tournament/_dashboard_after.html templates/tournament/_dashboard_day.html
@@ -59834,16 +60266,6 @@ msgstr "Aufgaben"
 
 # agent-translated
 #: templates/tournament/_dashboard_todo.html
-msgid "%(count)s open"
-msgstr "%(count)s offen"
-
-# agent-translated
-#: templates/tournament/_dashboard_todo.html
-msgid "Archived: read-only"
-msgstr "Archiviert: nur lesen"
-
-# agent-translated
-#: templates/tournament/_dashboard_todo.html
 msgid "No open to-dos match this filter."
 msgstr "Keine offene Aufgabe passt zu diesem Filter."
 
@@ -60228,6 +60650,12 @@ msgstr "Nur für Leute sichtbar, die mit dem Turnier verbunden sind"
 #: templates/tournament/dashboard.html
 msgid "You volunteer here"
 msgstr "Du bist hier Volunteer"
+
+# agent-translated
+#: templates/tournament/dashboard.html
+msgctxt "tournament"
+msgid "archived"
+msgstr "archiviert"
 
 # agent-translated
 #: templates/tournament/edit.html

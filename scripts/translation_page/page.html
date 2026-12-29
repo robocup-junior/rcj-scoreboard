@@ -97,6 +97,20 @@ const keep = (key, answer) => {
     $(".hint").classList.add("warn");
   }
 };
+// Saving every keystroke is slow with thousands of texts: it waits for a pause in the typing.
+let waiting = null;
+const now = () => {
+  const {timer, run} = waiting || {};
+  waiting = null;
+  clearTimeout(timer);
+  if (run) run();
+};
+const soon = (run) => {
+  if (waiting && waiting.run !== run) now();
+  clearTimeout(waiting && waiting.timer);
+  waiting = {run, timer: setTimeout(now, 300)};
+};
+addEventListener("pagehide", now);
 for (const text of DATA.texts) {
   text.keys = text.domains.map((domain) => JSON.stringify([domain, text.context, ...text.english]));
   for (const [code, translation] of Object.entries(text.translations)) {
@@ -194,15 +208,15 @@ function field(text, code, group, redraw, regroup) {
   cell.append(head);
   if (translation.before) cell.append(make("p", "before", `Translated from: “${translation.before}”`));
   const update = () => {
-    const now = translation.done ? "reviewed" : translation.state;
+    const shown = translation.done ? "reviewed" : translation.state;
     const filled = translation.forms.every((form) => form.trim());
     const needed = filled ? lost(text, translation.forms) : null;
     const edited = !same(translation.forms, translation.original), open = unconfirmed(translation);
-    state.className = "state " + (open ? "changed" : now);
-    state.textContent = open ? "not confirmed yet" : LABELS[now];
+    state.className = "state " + (open ? "changed" : shown);
+    state.textContent = open ? "not confirmed yet" : LABELS[shown];
     warning.hidden = !needed;
     if (needed) warning.textContent = needed.length ? `Keep these parts as they are: ${needed.join(" ")}` : "Leave out the parts in %, {} or <>: the English text has none.";
-    button.hidden = translation.done || (now === "reviewed" && !edited);
+    button.hidden = translation.done || (shown === "reviewed" && !edited);
     button.disabled = !filled || !!needed;
     button.textContent = edited ? "Use my text" : "Looks right";
   };
@@ -221,7 +235,8 @@ function field(text, code, group, redraw, regroup) {
     area.oninput = () => {
       translation.forms[n] = area.value;
       translation.done = false;
-      save();
+      update();
+      soon(save);
     };
     if (numbers) cell.append(make("div", "form", numbers));
     cell.append(area);
@@ -340,8 +355,9 @@ for (const [code, language] of Object.entries(DATA.languages)) {
   $("#languages").append(label, " ");
 }
 $("#filter").onchange = render;
-$("#search").oninput = render;
+$("#search").oninput = () => soon(render);
 $("#download").onclick = () => {
+  now();
   const languages = {};
   for (const code of Object.keys(DATA.languages)) {
     languages[code] = DATA.texts.filter((text) => text.translations[code].done).flatMap((text) => text.domains.map((domain) => ({
