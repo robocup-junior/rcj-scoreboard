@@ -69,6 +69,7 @@ from core.tests.factories import (
     LeagueFactory,
     MailTemplateFactory,
     OutboundEmailFactory,
+    PastTournamentFactory,
     PersonFactory,
     RoleFactory,
     ShortLinkFactory,
@@ -76,7 +77,6 @@ from core.tests.factories import (
     StageFactory,
     TeamFactory,
     TournamentFactory,
-    VolunteerEventFactory,
     make_applicant,
 )
 from documents.models import ScoringGraph, SubmissionImage
@@ -324,7 +324,7 @@ class World:
     shortlink: object
     volunteer: object
     volunteer_role: object
-    volunteer_event: object
+    past_tournament: object
     qualification: object
     volunteer_request: object
     enquiry: object
@@ -487,7 +487,7 @@ def build_world(public: bool) -> World:
         shortlink=ShortLinkFactory(),
         volunteer=PersonFactory(tournament=tournament),
         volunteer_role=RoleFactory(tournament=tournament),
-        volunteer_event=VolunteerEventFactory(tournament=tournament),
+        past_tournament=PastTournamentFactory(),
         qualification=Qualification.objects.create(tournament=tournament, name="First aid"),
         volunteer_request=make_applicant(tournament=tournament),
         # A general enquiry from the public form: everyone who manages volunteers reads it.
@@ -578,7 +578,6 @@ _PK_KINDS = [
     ("/badges/other/<int:pk>/", "custom_badge"),
     ("/people/roles/<int:pk>/", "volunteer_role"),
     ("/people/qualifications/<int:pk>/", "qualification"),
-    ("/people/past-tournaments/<int:pk>/", "volunteer_event"),
     ("/people/<int:pk>/", "volunteer"),
     ("/stages/<int:pk>/", "stage"),
     ("/teams/<int:pk>/", "team"),
@@ -618,7 +617,6 @@ def route_kwargs(route: Route, world: World, sport: str | None) -> dict:
             "module": world.module,
             "volunteer": world.volunteer,
             "volunteer_role": world.volunteer_role,
-            "volunteer_event": world.volunteer_event,
             "qualification": world.qualification,
             "volunteer_request": world.volunteer_request,
             "enquiry": world.enquiry,

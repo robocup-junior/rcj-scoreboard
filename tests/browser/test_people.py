@@ -7,8 +7,8 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from core.models import JoinLink, Role
-from core.people.applications import SENTENCES
 from core.people.join_links import ensure_default_join_links
+from core.people.join_summary import SENTENCES
 from core.people.models import Person
 from core.people.service import give_role, permission_role, referee_role
 from core.tests.factories import (

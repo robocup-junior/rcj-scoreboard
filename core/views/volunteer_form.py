@@ -56,11 +56,12 @@ from core.people.default_roles import grant_default_roles
 from core.people.drafts import delete_draft, draft_for, save_draft
 from core.people.models import REFEREE_WISH, Person
 from core.people.names import shown_role, shown_role_name
+from core.people.profile import keep_answers, profile_answers
 from core.people.retract import can_retract, retractable
 from core.people.service import set_status
 from core.people.slot_manager import slot_manager_url
 from core.people.updates import application_parts, record_change
-from core.views.join import notify_hosts, qr_svg, warn_kept_days
+from core.views.join import notify_hosts, qr_svg, stored_answers, warn_kept_days
 from core.views.volunteer_page import bed_context, open_sections, section_facts
 from documents.review_offers import offer_counts
 
@@ -109,6 +110,11 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         if not self.request.user.is_authenticated:
             return None
         return self.tournament.people.filter(user=self.request.user).first()
+
+    @cached_property
+    def profile(self) -> dict:
+        """The answers of the caller's profile, which a new application starts with."""
+        return profile_answers(self.request.user)
 
     @cached_property
     def applicant(self) -> Person | None:
@@ -228,25 +234,27 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         initial = self._sent_initial(user, person)
         if person is not None:
             return initial
-        # A new applicant picks up where their saved draft left off, and else ticks the two
-        # boxes as they did at their last tournament.
+        # A new applicant picks up where their saved draft left off, and else starts from their
+        # profile and ticks the two boxes as they did at their last tournament.
         draft = draft_for(self.tournament, user)
         if draft is not None:
-            return {**initial, **draft.data}
+            return {**self.profile, **initial, **draft.data}
+        initial = {**self.profile, **initial}
         if self.applicant is not None:
             return initial
         return {**earlier_answers(user, self.tournament), **initial}
 
     def _sent_initial(self, user, person):
         if person is None:
-            # The custom qualification values of the person this application updates (one an
-            # organizer added by hand, found by e-mail), so an untouched yes/no box keeps them.
+            # What sending the form untouched would clear on the person this application updates
+            # (one an organizer added by hand, found by e-mail): their stored answers and the
+            # custom qualification values.
             found = self.applicant
             return {
                 "first_name": user.first_name,
                 "last_name": user.last_name,
                 "token": VolunteerForm.application_token(self.tournament, found),
-                **(initial_values(found) if found else {}),
+                **({**stored_answers(found), **initial_values(found)} if found else {}),
             }
         # Changing an application starts from what they sent last time.
         initial = {
@@ -271,6 +279,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
         kwargs.setdefault("past_closing", applications_closed(self.tournament))
         if person is None and self.request.user.is_authenticated:
             kwargs.setdefault("draft", draft_for(self.tournament, self.request.user))
+            kwargs.setdefault("from_profile", bool(self.profile))
+            kwargs.setdefault("starts_profile", not self.profile)
         if person is not None and person.status == Person.Status.DECLINED:
             kwargs.setdefault("denied_request", person)
         if person is not None and person.status == Person.Status.APPROVED:
@@ -390,6 +400,8 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
                 )
                 before = application_parts(earlier) if changing else None
                 person = self._record(form)
+                if earlier is None:
+                    keep_answers(user, form.cleaned_data)
                 delete_draft(tournament, user)
                 if changing:
                     if record_change(person, before) and end_changed_hold(person):

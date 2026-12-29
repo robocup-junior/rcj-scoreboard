@@ -13,7 +13,7 @@
 <div class="page" style="max-width:720px">
   <h2 class="h4 mb-3">{% if folds %}{% translate "Your application" %}{% else %}{% translate "Apply to volunteer" %}{% endif %}</h2>
   {% if user.is_authenticated and not slot_manager %}
-    <p class="small"><a href="{% url 'tournament:volunteer_data' slug=tournament.slug %}">{% translate "Your data" %}</a> · <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}">{% translate "Contact" %}</a></p>
+    <p class="small"><a href="{% url 'core:profile' %}#data-{{ tournament.slug }}">{% translate "Your data" %}</a> · <a href="{% url 'core:contact' %}?tournament={{ tournament.slug }}">{% translate "Contact" %}</a></p>
   {% else %}
     {% url 'core:contact' as contact_page %}
     {% with contact_url=contact_page|add:'?tournament='|add:tournament.slug %}
@@ -122,6 +122,11 @@
           {% endblocktranslate %}
         {% endif %}
         {% if not closed %}{% translate "Send the form again to change anything in it: the organizers see what changed." %}{% endif %}
+        {% if not approved_request.applied_at %}
+          <span data-profile-hint>{% url 'core:profile' as profile_url %}{% blocktranslate trimmed %}
+          The organizers added you. If you save your answers in <a href="{{ profile_url }}">your profile</a>, your next application starts with them.
+          {% endblocktranslate %}</span>
+        {% endif %}
         <a href="{% if as_referee %}{% url 'tournament:my_matches' slug=tournament.slug %}{% else %}{% url 'tournament:dashboard' slug=tournament.slug %}{% endif %}">{% if as_referee %}{% translate "My schedule" %}{% else %}{% translate "Tournament overview" %}{% endif %} →</a>
       </div>
       {% endtimezone %}

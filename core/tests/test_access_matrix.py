@@ -397,6 +397,8 @@ def _global_kwargs(route: Route, world: World) -> dict:
             "documents:scoring_library_edit": world.site_scoring_graph.pk,
             "documents:scoring_library_copy": world.site_scoring_graph.pk,
             "core:question_detail": world.site_question.pk,
+            "core:past_tournament_edit": world.past_tournament.pk,
+            "core:past_tournament_delete": world.past_tournament.pk,
         }.get(route.name, world.shortlink.pk),
         "code": world.tournament.join_links.get().code
         if "join" in route.pattern

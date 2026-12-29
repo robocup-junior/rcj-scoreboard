@@ -65,8 +65,10 @@ SITE_MODELS = frozenset(
     {
         "core.User",
         "core.RegionAdmin",
+        "core.VolunteerProfile",
         "core.OrganizerRequest",
         "core.ShortLink",
+        "core.PastTournament",
         "core.SiteSettings",
         "core.BackupRun",
     }

@@ -57,7 +57,6 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
                 instance=self.tournament, fields=["volunteers_may_decide_requests"]
             ),
             tabs=application_tabs(self, "settings"),
-            volunteer_events=self.tournament.volunteer_events.all(),
             is_organizer=organizer,
             rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,

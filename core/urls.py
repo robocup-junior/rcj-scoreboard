@@ -17,10 +17,12 @@ from core.views import (
     join,
     onsite,
     organizer_request,
+    past_tournaments,
     sport,
     tournament,
     volunteer_list,
 )
+from core.views.profile import ProfileView
 
 app_name = "core"
 
@@ -104,6 +106,7 @@ urlpatterns = [
     path("backups/start/", backup_views.BackupStartView.as_view(), name="backup_start"),
     # The site's default check-in points, copied by each tournament that turns check-in on.
     path("checkin-points/", onsite.SiteCheckinPointsView.as_view(), name="checkin_points"),
+    path("profile/", ProfileView.as_view(), name="profile"),
     path("contact/", ContactView.as_view(), name="contact"),
     # Questions sent there without a tournament (site admins).
     path("questions/", enquiry_site_views.QuestionListView.as_view(), name="question_list"),
@@ -129,6 +132,27 @@ urlpatterns = [
     ),
     path(
         "shortlinks/<int:pk>/qr.<str:fmt>", shorturl.ShortLinkQrView.as_view(), name="shortlink_qr"
+    ),
+    # The RoboCup tournaments volunteers can say they have been to (site admins).
+    path(
+        "past-tournaments/",
+        past_tournaments.PastTournamentListView.as_view(),
+        name="past_tournament_list",
+    ),
+    path(
+        "past-tournaments/new/",
+        past_tournaments.PastTournamentCreateView.as_view(),
+        name="past_tournament_create",
+    ),
+    path(
+        "past-tournaments/<int:pk>/edit/",
+        past_tournaments.PastTournamentEditView.as_view(),
+        name="past_tournament_edit",
+    ),
+    path(
+        "past-tournaments/<int:pk>/delete/",
+        past_tournaments.PastTournamentDeleteView.as_view(),
+        name="past_tournament_delete",
     ),
     path("s/<slug:code>/", shorturl.ShortLinkRedirectView.as_view(), name="shortlink_redirect"),
 ]
