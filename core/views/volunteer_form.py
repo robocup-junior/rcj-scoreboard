@@ -286,7 +286,7 @@ class VolunteerFormView(LoginRequiredVisibleMixin, FormView):
             self._consume_decision_toast(shown)
         kwargs.setdefault("as_referee", self.as_referee)
         if self.request.user.is_authenticated:
-            kwargs.setdefault("questions", earlier_questions(self.tournament, self.request.user))
+            kwargs.setdefault("questions", earlier_questions(self.request.user, self.tournament))
         if self.takes_part:
             if kwargs.get("closed") and self.tournament.is_archived:
                 kwargs["bed_section"] = bed_context(self.tournament, person)

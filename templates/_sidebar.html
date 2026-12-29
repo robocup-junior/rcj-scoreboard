@@ -15,6 +15,9 @@
   <a class="side-item{% if view_name == 'core:mail_sending' %} active{% endif %}" href="{% url 'core:mail_sending' %}">
     <span class="icon">&#9993;</span><span>Sending messages</span>
   </a>
+  <a class="side-item{% if view_name == 'core:question_list' or view_name == 'core:question_detail' %} active{% endif %}" href="{% url 'core:question_list' %}">
+    <span class="icon">?</span><span>Questions{% with waiting=nav_question_count %}{% if waiting %} ({{ waiting }}){% endif %}{% endwith %}</span>
+  </a>
 {% endif %}
 
 {% if tournament %}
@@ -59,7 +62,7 @@
         </a>
       {% endif %}
       {% if nav_my_application_url %}
-        <a class="side-item{% if nav_section_key == 'volunteer_form' or view_name == 'tournament:volunteer_ask' %} active{% endif %}" href="{{ nav_my_application_url }}">
+        <a class="side-item{% if nav_section_key == 'volunteer_form' %} active{% endif %}" href="{{ nav_my_application_url }}">
           <span class="icon">☺</span><span>{% translate "Your application" %}</span>
         </a>
       {% endif %}

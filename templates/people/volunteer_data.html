@@ -51,7 +51,8 @@
     {% card title=recorded_title id="recorded" %}
       {% include "people/_consent_record.html" %}
     {% endcard %}
-    {% url 'tournament:volunteer_ask' slug=tournament.slug as ask_url %}
+    {% url 'core:contact' as contact_url %}
+    {% with ask_url=contact_url|add:'?tournament='|add:tournament.slug %}
     {% url 'tournament:volunteer_retract' slug=tournament.slug as retract_url %}
     <p class="small">
       {% blocktranslate trimmed context "consent" %}
@@ -67,6 +68,7 @@
         {% endblocktranslate %}
       {% endif %}
     </p>
+    {% endwith %}
   {% endif %}
 </div>
 {% endblock %}

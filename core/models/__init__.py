@@ -252,12 +252,15 @@ audit_register(
     tournament="tournament",
     mask_fields=["from_name", "from_email", "subject"],
     mask_callable="core.activity.audit.redact_for_audit",
-    mask_label_on_delete=True,  # the label is the subject (#692)
+    mask_label_on_delete=True,  # the label of an e-mail is its subject (#692)
+    unscoped_rows=True,  # a question to the site admins has no tournament
+    may_join_tournament=True,  # until they hand it to one
 )
 audit_register(
     EnquiryMessage,
     tournament="enquiry__tournament",
     exclude_fields=["body", "message_id"],
+    unscoped_rows=True,  # a question to the site admins has no tournament
     mask_fields=["from_email"],
     mask_callable="core.activity.audit.redact_for_audit",
 )
