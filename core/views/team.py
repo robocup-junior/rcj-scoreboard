@@ -9,19 +9,27 @@ from django.db.models import Q, prefetch_related_objects
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import pgettext_lazy
 from django.views.generic import ListView, TemplateView, View
 from django.views.generic.edit import CreateView, UpdateView
 
 from core.archive import lock_tournament
-from core.archive_views import TournamentLockedPostMixin
 from core.concurrency import FORM_STALE, posted_token_matches
 from core.forms.team import TeamContactFormSet, TeamEditForm, TeamForm, TeamWithdrawForm
-from core.mixins import CapabilityRequiredMixin, LeagueScopedMixin, PublicOrMemberMixin
+from core.i18n import choice
+from core.mixins import (
+    CapabilityRequiredMixin,
+    LeagueScopedMixin,
+    PublicOrMemberMixin,
+    TournamentLockedPostMixin,
+)
 from core.models import League, ReminderRule, Team, TeamFollow, tournament_tz
 from core.notifications import reminders
 from core.notifications.audience import follows_on
 from core.regions import REGIONS
 from core.roles import Cap
+from core.scopes import is_below_committee
 from core.teams import contact_kinds
 from core.teams.schedule import team_schedule
 from core.teams.withdrawal import consequences, withdraw_from_tournament
@@ -64,6 +72,8 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
         return self.league.teams.all()
 
     def get_context_data(self, **kwargs):
+        if Cap.LEAGUE_CONFIGURE in self.staff.caps(self.league):
+            choice.keep_english(self.request)  # adding and editing teams is not translated yet
         ctx = super().get_context_data(**kwargs)
         first = ctx["teams"][0] if ctx["teams"] else None
         ctx["can_view_as"] = bool(first) and can_view_as_team_cached(
@@ -75,12 +85,12 @@ class TeamListView(PublicOrMemberMixin, LeagueScopedMixin, ListView):
 
 
 INSPECTION_LABELS = {
-    "ok": "Passed",
-    "failed": "Failed",
-    "conditional": "Conditional (open)",
-    "missing": "Not inspected yet",
-    "pregame": "Inspection before each match",
-    "not_ok": "Not passed today",
+    "ok": pgettext_lazy("inspection", "Passed"),
+    "failed": pgettext_lazy("inspection", "Failed"),
+    "conditional": pgettext_lazy("inspection", "Conditional (open)"),
+    "missing": pgettext_lazy("inspection", "Not inspected yet"),
+    "pregame": pgettext_lazy("inspection", "Inspection before each match"),
+    "not_ok": pgettext_lazy("inspection", "Not passed today"),
 }
 
 
@@ -158,6 +168,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
         )
 
     def get_context_data(self, **kwargs):
+        if not is_below_committee(self.staff):
+            choice.keep_english(self.request)  # adding and editing teams is not translated yet
         ctx = super().get_context_data(**kwargs)
         state = resolve_filters(self.request, self.tournament, self.filter_spec)
         values = state.values
@@ -228,7 +240,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
             self.template_name = "badges/preview.html"
             badges = team_badges(roster, self.tournament)
             route = "tournament:team_badges_pdf"
-            return {**ctx, **badge_context(self, badges, "Teams", route, self.request.GET)}
+            words = badge_context(self, badges, "Teams", route, self.request.GET)  # not translated
+            return {**ctx, **words}
         total = all_teams.count()
         region_names = {slug: REGIONS[slug].name for slug in self.region_slugs}
         ctx.update(
@@ -239,8 +252,8 @@ class TournamentTeamListView(PublicOrMemberMixin, TemplateView):
                 total=total,
                 noun="team",
                 choices=(
-                    ("region", "Region", region_names),
-                    ("inspection", "Inspection", INSPECTION_LABELS),
+                    ("region", _("Region"), region_names),
+                    ("inspection", _("Inspection"), INSPECTION_LABELS),
                 ),
             ),
             teams_by_league=teams_by_league,

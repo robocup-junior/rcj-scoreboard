@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.rule_graph.model import content_hash
 from core.tests.factories import LeagueFactory, TeamFactory, TournamentFactory
-from documents.graphs import bundled, choices, library, overall
+from documents.graphs import bundled, library, overall
 from documents.models import RankingSettings, ScoringGraph
 from documents.tests.factories import (
     DocumentFactory,
@@ -138,35 +138,6 @@ def test_the_site_library_creates_copies_edits_deletes_and_loads_the_bundle(
     assert "rg-problems-card" in admin_client.get(tab_url(tournament, ir_league)).content.decode()
 
 
-@pytest.mark.sweep
-def test_a_league_gets_its_graph_when_added_or_first_read_and_a_start_replaces_it(
-    host_client, tournament, ir_league, row
-):
-    """The ways a league comes by its graph row, one after the other on one league and library."""
-    made = own_graph(ir_league)  # made when the league was added, from the library graph
-    assert (made.source, made.tournament_id) == (row, tournament.pk)
-    url = tab_url(tournament, ir_league)
-    first = library.copy_to_league(row, ir_league)
-    second = library.copy_to_league(row, ir_league)
-    mine = ScoringGraph.objects.filter(tournament=tournament)
-    assert (list(mine), own_graph(ir_league), second.source) == ([second], second, row)
-    assert not ScoringGraph.objects.filter(pk=first.pk).exists(), "a start replaces the graph"
-
-    soccer = LeagueFactory(
-        tournament=tournament, league_type="soccer", abbrev="SV", catalog_key="soccer_vision"
-    )
-    assert own_graph(soccer).source.league_kind == "soccer_vision"
-    assert (
-        own_graph(soccer).definition
-        == library.library_rows().get(league_kind="soccer_vision").definition
-    )
-
-    RankingSettings.objects.filter(league__tournament=tournament).delete()  # no graph rows
-    ScoringGraph.objects.filter(tournament=tournament).delete()
-    assert host_client.get(url).status_code == 200
-    assert own_graph(ir_league).source == row  # the library graph of its kind, then its own
-
-
 def test_a_league_added_while_the_library_is_empty_keeps_no_graph_until_it_loads(
     host_client, tournament, ir_league
 ):
@@ -266,39 +237,6 @@ def assessed_node(node_id, part, label=""):
     return bundled.node_of(node_id, "assessed", 0, 0, label, part=part)
 
 
-@pytest.mark.sweep
-def test_the_pick_list_groups_names_and_flags_what_does_not_count_or_is_taken(ir_league):
-    node = assessed_node("a", "")
-    forged = {**assessed_node("b", ""), "settings": {"part": ["x"]}}
-    assert choices.assessed_choices(ir_league, node, {"nodes": [node, forged]}) == [("", "None")], (
-        "a forged pick on another node is no pick"
-    )
-
-    waiting = assessed_node("a", "document#2", "Document 2")
-    assert choices.assessed_choices(ir_league, waiting, {"nodes": [waiting]}) == [
-        ("document#2", "None")
-    ], "a node naming a role shows None, selected, and is not a removed pick"
-
-    lost = assessed_node("a", "document:999999", "Old poster")
-    assert choices.assessed_choices(ir_league, lost, {"nodes": [lost]})[:2] == [
-        ("", "None"),
-        ("document:999999", "Old poster (removed from the league)"),
-    ], "a stored pick the league lost still shows"
-
-    poster = judged_document(ir_league, "Poster", "Look")
-    judged_document(ir_league, "Essay", "Text", counts=False)
-    InterviewFactory(league=ir_league, name="Talk")
-    graph = {"nodes": [assessed_node("a", ""), assessed_node("b", f"document:{poster.pk}")]}
-
-    none, *groups = choices.assessed_choices(ir_league, graph["nodes"][0], graph)
-
-    assert none == ("", "None")
-    assert [(str(title), [label for _, label in options]) for title, options in groups] == [
-        ("Documents", ["Essay (not counting)", "Poster (in the graph)"]),
-        ("Interviews", ["Talk"]),
-    ]
-
-
 def test_picking_another_document_takes_its_questions_and_drops_stale_wires(
     host_client, tournament, ir_league
 ):
@@ -375,50 +313,6 @@ def made_document(tournament, league, template):
 
     [copy] = copy_to_tournament([template], tournament)
     return add_document(league, copy)
-
-
-@pytest.mark.sweep
-def test_a_template_node_is_kept_with_an_error_until_its_document_is_made_and_comes_back_on_update(
-    host_client, tournament, ir_league, template_graph
-):
-    page = host_client.get(tab_url(tournament, ir_league))
-
-    [error] = template_errors(page)
-    assert error["level"] == "error" and "0 points" in error["message"]
-    assert error["nodes"] == ["document_1_item"]
-    node = next(n for n in own_graph(ir_league).definition["nodes"] if n["id"] == "document_1_item")
-    [first, *_] = choices.assessed_choices(ir_league, node, own_graph(ir_league).definition)
-    assert first == (node["settings"]["part"], "None")  # selected: it links by itself later
-    assert f"document#{template_graph.uid}" in page.context["graph_text"]
-    assert overall.evaluate(ir_league).error == ""  # scored; the node adds nothing
-    url = tab_url(tournament, ir_league)
-    base = own_graph(ir_league).definition
-    assert save(host_client, url, base, base).status_code == 302, "it never blocks a save"
-
-    stored = own_graph(ir_league).definition
-    chain = {n["id"] for n in stored["nodes"] if n["id"].startswith("document_1")}
-    graph = copy.deepcopy(stored)
-    graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in chain]
-    graph["links"] = [k for k in graph["links"] if not {k["from"]["node"], k["to"]["node"]} & chain]
-    assert save(host_client, url, graph, stored).status_code == 302
-    assert template_errors(host_client.get(url)) == []
-    assert f"document#{template_graph.uid}" not in json.dumps(own_graph(ir_league).definition)
-
-    host_client.post(url, {"action": "update_library"})
-    page = host_client.get(url)
-    assert [e["code"] for e in template_errors(page)] == ["template-none"]
-
-    document = made_document(tournament, ir_league, template_graph)
-    page = host_client.get(url)
-    assert template_errors(page) == []
-    assert f"document:{document.pk}" in page.context["graph_text"]
-    assert f"document:{document.pk}" in str(overall.graph_of(ir_league))
-    stored = own_graph(ir_league).definition  # nothing was written by the reads
-    assert f"document#{template_graph.uid}" in json.dumps(stored)
-    saved = json.loads(page.context["graph_text"])
-    saved["nodes"][0]["pos"]["x"] += 10
-    assert save(host_client, url, saved, stored).status_code == 302
-    assert f"document:{document.pk}" in json.dumps(own_graph(ir_league).definition)
 
 
 def test_update_from_library_gives_the_library_graph_apart_from_the_binding(

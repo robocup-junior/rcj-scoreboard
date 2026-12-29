@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-import csv
-import io
-from collections import Counter
-from dataclasses import dataclass, field
 from typing import IO
 
 from django.core.exceptions import ValidationError
-from django.core.validators import EmailValidator
-from django_countries import Countries
 
-from core.affiliation import (
-    parse_regions,
-    split_organizations,
-    validate_organizations,
-    validate_regions,
+from core.csv_io import (
+    EXTRA_CELLS_KEY,
+    ParsedImport,
+    ParsedRow,
+    check_length,
+    email_validator,
+    read_csv,
+    summarize,
+    validate_organizations_cell,
+    validate_regions_cell,
 )
 from core.models import League
 from core.regions import region_for_country
@@ -57,149 +56,15 @@ HEADER_ALIASES = {
 # many still have a ``country`` column: it is read as a region (Q-COUNTRY), never stored.
 _ALLOWED_COLUMNS = frozenset(COLUMNS) | {"contacts", "country"}
 
-# Lines of the file, so a team with several contact lines counts once per line.
-MAX_ROWS = 2000
-
-# ``csv.DictReader`` restkey: cells beyond the header width land here.
-_EXTRA_CELLS_KEY = "__extra__"
-
-_email_validator = EmailValidator()
-
-_COUNTRY_CODES: frozenset[str] = frozenset(dict(Countries()))  # volunteers still have a country
-
-
-@dataclass
-class ParsedRow:
-    """``row_number`` counts the header as row 1; ``action`` is create / update / error,
-    or ``contact`` for a line that adds a contact to the team row above it."""
-
-    row_number: int
-    action: str
-    data: dict
-    existing_pk: int | None = None
-    errors: dict[str, str] = field(default_factory=dict)
-    # Update rows only: human-readable "before → after" per changed field.
-    diff: dict[str, str] = field(default_factory=dict)
-    # Worth a look but no reason to block the import, keyed like ``errors``.
-    warnings: dict[str, str] = field(default_factory=dict)
-    # Contacts read from this line, for the preview; ``data["contacts"]`` holds the team's.
-    contacts: list[dict] = field(default_factory=list)
-    # Update rows with a contact list: stored contacts that would lose consent, each with the
-    # host's options (see ``core.teams.contacts.import_decisions``).
-    decisions: list[dict] = field(default_factory=list)
-
-
-@dataclass
-class ParsedImport:
-    """``file_errors`` are whole-file problems; when present ``rows`` is empty."""
-
-    rows: list[ParsedRow]
-    file_errors: list[str]
-    summary: dict
-    # Referee import: the columns the file has, so absent ones can be left unchanged.
-    columns: frozenset[str] = frozenset()
-    # Whole-file notes that block nothing, e.g. a column that is read but no longer used.
-    file_warnings: list[str] = field(default_factory=list)
-
-
-def _file_error(*messages: str) -> ParsedImport:
-    return ParsedImport(
-        rows=[], file_errors=list(messages), summary={"create": 0, "update": 0, "error": 0}
-    )
-
-
-NUL_ERROR = "File contains NUL bytes. Save it as UTF-8 text (CSV UTF-8 in Excel) and re-upload."
-JSON_NUL_ERROR = (
-    "A value in the file contains a NUL character (\\u0000). Remove it and upload the file again."
-)
-
-
-def decode_upload(file_like: IO[bytes], *, nul_error: str = NUL_ERROR) -> str | ParsedImport:
-    """The upload as text, or the ``ParsedImport`` holding why it cannot be read.
-
-    NUL is refused for the whole file: no cell needs it, and PostgreSQL rejects it in
-    text, so a row carrying one would fail at confirm instead of in the preview.
-    """
-    try:
-        # utf-8-sig strips the BOM Excel puts in front of the first header.
-        text = file_like.read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return _file_error("File is not valid UTF-8.")
-    if "\x00" in text:
-        return _file_error(nul_error)
-    return text
-
-
-def contains_nul(value) -> bool:
-    """Whether any string in a decoded JSON value (keys included) holds a NUL."""
-    stack = [value]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, str):
-            if "\x00" in item:
-                return True
-        elif isinstance(item, list):
-            stack.extend(item)
-        elif isinstance(item, dict):
-            stack.extend(item)
-            stack.extend(item.values())
-    return False
-
-
-def read_csv(
-    file_like: IO[bytes],
-    expected_columns: frozenset[str],
-    optional_columns: frozenset[str] = frozenset(),
-    ignored: list[str] | None = None,
-):
-    """Decoded data rows, or the ``ParsedImport`` holding the whole-file errors.
-
-    With ``ignored`` given, unknown columns are not an error: their names are appended to it.
-    """
-    text = decode_upload(file_like)
-    if isinstance(text, ParsedImport):
-        return text
-
-    try:
-        reader = csv.DictReader(io.StringIO(text), restkey=_EXTRA_CELLS_KEY)
-        fieldnames = [HEADER_ALIASES.get(name, name) for name in reader.fieldnames or []]
-        reader.fieldnames = fieldnames
-        data_rows = list(reader)
-    except csv.Error as exc:
-        return _file_error(f"File is not valid CSV: {exc}")
-
-    # DictReader keeps only the last of repeated columns, and a set would hide the repeat.
-    file_errors = []
-    dupes = sorted(name for name, count in Counter(fieldnames).items() if count > 1)
-    if dupes:
-        file_errors.append(f"Duplicate column(s): {', '.join(dupes)}")
-    header = set(fieldnames)
-    missing = sorted(expected_columns - header)
-    extra = sorted(header - expected_columns - optional_columns)
-    if ignored is not None:
-        ignored.extend(extra)
-        extra = []
-    if missing:
-        file_errors.append(f"Missing columns: {', '.join(missing)}")
-    if extra:
-        file_errors.append(f"Unexpected columns: {', '.join(extra)}")
-    if file_errors:
-        return _file_error(*file_errors)
-
-    if len(data_rows) > MAX_ROWS:
-        return _file_error(f"Too many rows ({len(data_rows)}). Max {MAX_ROWS} per import.")
-    return data_rows
-
-
-def summarize(rows: list[ParsedRow]) -> dict:
-    counts = Counter(row.action for row in rows)
-    return {action: counts[action] for action in ("create", "update", "error")}
-
 
 def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
     ignored: list[str] = []
     data_rows = read_csv(
-        file_like, EXPECTED_COLUMNS, _ALLOWED_COLUMNS - EXPECTED_COLUMNS, ignored=ignored
+        file_like,
+        EXPECTED_COLUMNS,
+        _ALLOWED_COLUMNS - EXPECTED_COLUMNS,
+        aliases=HEADER_ALIASES,
+        ignored=ignored,
     )
     if isinstance(data_rows, ParsedImport):
         return data_rows
@@ -210,11 +75,6 @@ def parse_teams_csv(file_like: IO[bytes], league: League) -> ParsedImport:
         [f"Ignored column(s) this import does not use: {', '.join(ignored)}."] if ignored else []
     )
     return ParsedImport(rows=rows, file_errors=[], summary=summarize(rows), file_warnings=warnings)
-
-
-def _check_length(value, field_name, max_len, errors):
-    if len(value) > max_len:
-        errors[field_name] = f"Too long (max {max_len} characters)."
 
 
 def _optional_non_negative_int(value: str, field_name: str, errors: dict, data: dict) -> None:
@@ -238,7 +98,7 @@ def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
     def cell(key: str) -> str:
         return (raw.get(key) or "").strip()
 
-    if any((extra or "").strip() for extra in raw.get(_EXTRA_CELLS_KEY) or []):
+    if any((extra or "").strip() for extra in raw.get(EXTRA_CELLS_KEY) or []):
         errors["__all__"] = "Row has extra cells beyond the header columns."
 
     data = {
@@ -249,43 +109,26 @@ def _parse_row(raw: dict, row_number: int, kinds=None) -> ParsedRow:
     }
     if not data["name"]:
         errors["name"] = "Required."
-    _check_length(data["name"], "name", 120, errors)
+    check_length(data["name"], "name", 120, errors)
 
     country = cell("country")
     country_region = region_for_country(country) if country else None
 
     # Like the other optional cells, blank leaves an existing team's value alone.
     if cell("organizations"):
-        organizations = split_organizations(cell("organizations"))
-        try:
-            validate_organizations(organizations)
-        except ValidationError as exc:
-            errors["organizations"] = exc.messages[0]
-        else:
-            data["organizations"] = organizations
+        validate_organizations_cell(cell("organizations"), errors, data)
     if cell("regions"):
-        try:
-            regions = parse_regions(cell("regions"))
-            validate_regions(regions)
-        except ValueError as exc:
-            errors["regions"] = (
-                f"Not an RCJ region: {exc.args[0]!r}. Use region names or codes separated by "
-                '";", e.g. Germany; new-zealand.'
-            )
-        except ValidationError as exc:
-            errors["regions"] = exc.messages[0]
-        else:
-            data["regions"] = regions
+        validate_regions_cell(cell("regions"), errors, data)
 
     _optional_non_negative_int(cell("seed"), "seed", errors, data)
     _optional_non_negative_int(cell("start_number"), "start_number", errors, data)
-    _check_length(data["mentor_name"], "mentor_name", 200, errors)
+    check_length(data["mentor_name"], "mentor_name", 200, errors)
     if data["mentor_email"]:
         try:
-            _email_validator(data["mentor_email"])
+            email_validator(data["mentor_email"])
         except ValidationError:
             errors["mentor_email"] = f"Not a valid email: {data['mentor_email']!r}"
-    _check_length(data["members"], "members", 4000, errors)
+    check_length(data["members"], "members", 4000, errors)
     if cell("contacts"):
         try:
             data["contacts"] = parse_contact_lines(cell("contacts"), kinds)

@@ -25,11 +25,57 @@ numbers on the way (:mod:`rescue.judge.controls`).
 from __future__ import annotations
 
 from core.rule_graph.catalogue import list_fields
-from rescue.judge import controls as controls_module
 from rescue.judge.log import InvalidJudgeLog, bounds, field_bounds, number
 from rescue.judge.rows import Placed, line_stretches
 from rescue.maps import model as map_model
 from rescue.rules.layout.starter import INPUT_TYPES
+
+ControlKey = tuple[str, str | None, str | None]
+
+
+def _derive_controls(layout: dict, values: dict) -> dict[ControlKey, dict]:
+    """The effects of control ``values`` by entry: ``{"add": total}`` and optional ``"set"``."""
+    controls = layout.get("controls") or {}
+    if not values.keys() <= controls.keys():
+        raise InvalidJudgeLog
+    effects: dict[ControlKey, dict] = {}
+    for control_id, control in controls.items():
+        for row, value in (values.get(control_id) or {}).items():
+            if value is None:
+                continue
+            fills = control.get("fills")
+            if fills:
+                effects.setdefault((fills["input"], row, fills["field"]), {"add": 0})["set"] = value
+            for rule in control.get("when") or []:
+                if rule.get("is") != value:
+                    continue
+                for action in rule.get("do") or []:
+                    if action.get("op") not in ("add", "set"):
+                        continue
+                    field = action.get("field")
+                    slot = effects.setdefault(
+                        (action["input"], row if field else None, field), {"add": 0}
+                    )
+                    if action["op"] == "add":
+                        slot["add"] += action["n"]
+                    else:
+                        slot["set"] = action["value"]
+    return effects
+
+
+def _resolve_control(
+    effects: dict[ControlKey, dict], key: ControlKey, entered, low=None, high=None
+):
+    slot = effects.get(key)
+    if slot is None:
+        return entered
+    value = slot["set"] if "set" in slot else entered + slot["add"]
+    if isinstance(value, bool):
+        return value
+    if low is not None:
+        value = max(value, low)
+    return min(value, high) if high is not None else value
+
 
 #: What a layout's ``limit`` names (``map.<count>``) in the map's ``victims``.
 MAP_COUNTS = {"map.live_victims": "live", "map.dead_victims": "dead"}
@@ -50,7 +96,7 @@ class _Reader:
         self.layout, self.definition = layout, definition or {}
         self.nodes = {n["id"]: n for n in graph["nodes"] if n.get("type") in INPUT_TYPES}
         self.inputs = inputs
-        self.effects = controls_module.derive(layout, controls or {})
+        self.effects = _derive_controls(layout, controls or {})
         self.entry = entry
         self.placed = Placed(
             graph.get("league", ""), self.definition, layout.get("inputs") or {}, entry=entry
@@ -147,14 +193,14 @@ class _Reader:
         kind = field["kind"]
         if kind == "tick":
             entered = False if value is None else _bool(value)
-            return controls_module.resolve(self.effects, (node_id, row_id, key), entered)
+            return _resolve_control(self.effects, (node_id, row_id, key), entered)
         if kind == "choice":
             if value is not None and value not in [o["key"] for o in field.get("options") or ()]:
                 raise InvalidJudgeLog
             return value
         low, high = field_bounds(field)
         entered = 0 if value is None else number(value, low, high)
-        return controls_module.resolve(self.effects, (node_id, row_id, key), entered, low, high)
+        return _resolve_control(self.effects, (node_id, row_id, key), entered, low, high)
 
     # derived counts --------------------------------------------------------------------------
 
@@ -174,7 +220,7 @@ class _Reader:
         low, high = bounds(node)
         raw = self.inputs.get(node_id)
         entered = 0 if raw is None else number(raw, low, high)
-        return controls_module.resolve(self.effects, (node_id, None, None), entered, low, high)
+        return _resolve_control(self.effects, (node_id, None, None), entered, low, high)
 
 
 def _bool(value) -> bool:

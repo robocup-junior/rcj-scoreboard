@@ -1,5 +1,5 @@
 {% extends "tournament/_base_tournament.html" %}
-{% load ui %}
+{% load ui role_marks %}
 {# The Interviewers tab (interviews.assignment_views.AssignmentsView): per interview, the teams and their interviewers, "Assign" (fill every team up to interviewers per team), and adding or removing one by hand. #}
 {% block page_title %}Interviewers · Interviews · {% endblock %}
 {% block tournament_heading %}Interviews{% endblock %}
@@ -35,7 +35,7 @@
             <td data-label="Interviewers">
               {% for a in row.assignments %}
                 <div class="d-flex flex-wrap gap-2 align-items-center">
-                  <span>{{ a.interviewer.get_full_name|default:a.interviewer.email }}</span>
+                  <span>{{ a.interviewer.get_full_name|default:a.interviewer.email }}{% role_mark a.interviewer %}</span>
                   {% if a.lapsed %}<span class="pill warn" title="They no longer hold the Interviewer role for this sport">no Interviewer role</span>{% endif %}
                   {% if a.conflict_confirmed %}<span class="pill warn" title="An organizer assigned them despite a conflict of interest">conflict confirmed</span>{% endif %}
                   {% if not tournament.is_archived %}

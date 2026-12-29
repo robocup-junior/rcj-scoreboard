@@ -2,7 +2,7 @@
   Everyone's first panel: who may change everything here. Organizers (hosts) are added and
   removed by an organizer; region admins and site admins inherit it.
   Context: memberships, inherited_admins, may_manage_organizers.
-{% endcomment %}
+{% endcomment %}{% load role_marks %}
 <div class="panel mb-3" aria-labelledby="organizers-title" data-organizers>
   <div class="panel-head">
     <div class="panel-title" id="organizers-title">Organizers</div>
@@ -15,7 +15,7 @@
       <tbody>
         {% for m in memberships %}
           <tr>
-            <td class="stack-title">{{ m.user.get_full_name|default:m.user.email }}{% if m.user.get_full_name %} <span class="text-muted">{{ m.user.email }}</span>{% endif %}</td>
+            <td class="stack-title">{{ m.user.get_full_name|default:m.user.email }}{% role_mark m.user %}{% if m.user.get_full_name %} <span class="text-muted">{{ m.user.email }}</span>{% endif %}</td>
             <td data-label="Permissions">Organizer: everything</td>
             <td data-label="Source">Direct</td>
             <td class="text-end stack-actions" data-label="">

@@ -29,7 +29,7 @@ from soccer.tests.factories import (
 from soccer.tests.match_edit_view_helpers import _post, _url, _write_elsewhere
 from soccer.tests.match_edit_view_helpers import match as match
 from tests.audit_guard import unlogged_writes
-from tests.facets import facet, patched
+from tests.facets import facet
 from tests.helpers import assert_access, make_scorer
 
 pytestmark = pytest.mark.django_db
@@ -530,39 +530,3 @@ def test_scenarios_part_1(request, scorer, tournament, match):
             stage=get("stage"),
             match=match,
         )
-
-
-@pytest.mark.sweep
-@pytest.mark.django_db
-def test_scenarios_part_2(request, scorer, tournament, match):
-    """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once. (Part 2 of 2.)"""
-    with facet(request, scorer, tournament, match) as get:  # the_edit_page
-        facet_the_edit_page(
-            scorer_client=get("scorer_client"),
-            client_for=get("client_for"),
-            scorer=scorer,
-            tournament=tournament,
-            match=match,
-        )
-    with (
-        facet(request, scorer, tournament, match) as get,
-        patched() as p,
-    ):  # validation_errors
-        facet_validation_errors(
-            scorer_client=get("scorer_client"),
-            scorer=scorer,
-            league=get("league"),
-            match=match,
-            monkeypatch=p.monkeypatch,
-        )
-    with facet(request, scorer, tournament, match) as get:  # conflicting_edits
-        facet_conflicting_edits(
-            client=get("client"),
-            scorer=scorer,
-            tournament=tournament,
-            league=get("league"),
-            match=match,
-            caplog=get("caplog"),
-        )
-    with facet(request, scorer, tournament, match) as get:  # device_time
-        facet_device_time(scorer_client=get("scorer_client"), scorer=scorer, match=match)

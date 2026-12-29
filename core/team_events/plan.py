@@ -10,7 +10,7 @@ import zoneinfo
 from dataclasses import dataclass
 
 from core.calendar import hours as hours_module
-from core.calendar.default_hours import DEFAULT_DAY_START
+from core.calendar.hours import DEFAULT_DAY_START
 from core.models import Field, Team
 from core.team_events import planner as event_planner
 from core.team_events.service import (
@@ -134,8 +134,9 @@ def scope_teams(tournament, params: Params) -> list[Team]:
     )
 
 
-def _busy(tournament, team_ids, table_ids):
-    """Spans that keep teams and tables busy: games, Rescue runs and events."""
+def _busy(tournament, team_ids, table_ids, *, without=frozenset()):
+    """Spans that keep teams and tables busy: games, Rescue runs and events, but the events
+    whose pk is in ``without``."""
     from core.calendar.busy import holds
 
     teams = {t: [] for t in team_ids}
@@ -148,9 +149,9 @@ def _busy(tournament, team_ids, table_ids):
             tables[hold.location_id].append(span)
         for team_id in hold.team_ids & teams.keys():
             teams[team_id].append(span)
-    for team_id, spans in team_event_intervals(tournament, team_ids).items():
+    for team_id, spans in team_event_intervals(tournament, team_ids, without=without).items():
         teams.setdefault(team_id, []).extend(spans)
-    for table_id, spans in field_event_spans(tournament, table_ids).items():
+    for table_id, spans in field_event_spans(tournament, table_ids, without=without).items():
         tables.setdefault(table_id, []).extend((s, e) for s, e, _ in spans)
     return teams, tables
 

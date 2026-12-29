@@ -47,6 +47,7 @@ that many domains build on sits at the top level.
 |---|---|
 | `activity/` | The audit trail: writing entries (`audit`), tagging them, and the Activity page. |
 | `calendar/` | The calendar page: where its items come from (one provider per kind), filters, drag and drop, the busy check, table hours. |
+| `dashboard/` | The staff dashboard's timeline: progress rings, the day, weeks or final digest, podiums and "Needs you". |
 | `rule_graph/` | The graph editor and engine shared by Rescue rule sets and the scoring graphs: `model` and `fields` read and canonicalize the stored JSON, `catalogue` and `nodes` list the node types (each with the scopes it may be used in) and the link types, `check` is the live check behind the problem list, `evaluate` is pure (graph + input values -> score with exact fractions; `evaluate_scores` scores all teams of a ranking together), `units`, `summary`, `node_help` (what each node kind does, with worked examples the tests run), `upgrade` (stored graphs from before a node changed), `dryrun` and `changes` support the editor, `editor_views` and `editor_forms` are the editor pages. Format: `docs/superpowers/specs/2026-12-05-rescue-rule-graph-format.md`. |
 | `team_events/` | Calendar items such as breaks and ceremonies: models, writes, categories, planning, their calendar provider. |
 | `teams/` | What belongs to a team: contacts, contact kinds, CSV import, its schedule. |
@@ -59,6 +60,7 @@ that many domains build on sits at the top level.
 | `fields/` | Locations: field (table) types, creating tables in batches, rooms by name. |
 | `standings_pdf/` | Standings downloads and venue signs share the PDF artwork and placement editor. |
 | `ical/` | Calendar export links and feeds. |
+| `i18n/` | Languages: which pages are translated, the language a visitor chose, the translation files and the check that finds unmarked texts. How to translate: `docs/TRANSLATING.md`. |
 | `web/` | Page chrome and view helpers: navigation, crumbs, widgets, CRUD bases. |
 | `forms/`, `views/`, `templatetags/` | Django forms, views and template tags, one module per area. |
 
@@ -131,7 +133,7 @@ These hold for new code. Some older code does not follow them yet.
   `soccer/refplan` and `soccer/services`.
 - Imports are absolute.
 - A source file is at most 1,000 lines; `scripts/check_file_size.py` checks it
-  (nightly CI only). The one exception, `static/js/calendar_app.js`, is listed there with
-  its reason, and so are the files still waiting to be split.
+  (nightly CI only). An exception would be listed there with its reason (there is none now),
+  and so are the files still waiting to be split.
 - Templates are in `templates/<area>/`, static files in `static/`.
 - Tests are in `<app>/tests/`; browser tests are in `tests/browser/`.

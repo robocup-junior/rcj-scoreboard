@@ -347,7 +347,7 @@ class OccasionKind:
             start = self.start(obj)
             if start is not None:
                 tz = tournament_tz(obj.stage.league.tournament)
-                label += f" at {start.astimezone(tz):%H:%M}"
+                label += f" at {start.astimezone(tz):%H:%M %Z}"
             out[obj.pk] = Occasion(self.key(obj), label, start)
         return out
 
@@ -476,3 +476,22 @@ class OccasionKind:
             weak=False,
             dispatch_uid=f"inspection_{self.noun}_takes_its_inspections",
         )
+
+
+def confirm_conditions_post(request, kind, obj) -> None:
+    """Confirm ticked ``condition`` ids of ``obj`` (a match or run) and flash the result."""
+    from django.contrib import messages
+
+    from core.ids import parse_pk
+
+    ids = [pk for raw in request.POST.getlist("condition") if (pk := parse_pk(raw)) is not None]
+    if not kind.is_open(obj):
+        messages.error(
+            request, f"Conditions can only be confirmed before the {kind.noun} is played."
+        )
+    elif not ids:
+        messages.error(request, "Tick the conditions that have been met.")
+    else:
+        confirmed = kind.confirm_conditions(obj, ids, user=request.user, via="web")
+        noun = "condition" if confirmed == 1 else "conditions"
+        messages.success(request, f"Confirmed {confirmed} {noun}.")

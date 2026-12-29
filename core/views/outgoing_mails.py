@@ -24,14 +24,15 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from core.activity.audit import log_change
-from core.archive_views import TournamentLockedPostMixin
 from core.mail.models import Mailing, OutboundEmail
 from core.mail.views import _MailScopeMixin
+from core.mixins import TournamentLockedPostMixin
 from core.models import NotificationSettings, NotifiedItemState, Team, tournament_tz
 from core.notifications import upcoming
 from core.notifications.audience import audience
 from core.notifications.outbox import _expand
-from core.notifications.planner import fmt_when, plan_tournament
+from core.notifications.planner import plan_tournament
+from core.notifications.wording import fmt_when
 from core.web.picklists import league_options, team_groups
 
 LOG_LIMIT = 300

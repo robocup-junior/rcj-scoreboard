@@ -1,0 +1,21 @@
+{% extends "tournament/_base_confirm.html" %}
+{% load picklist_tags %}
+
+{% block page_title %}{{ page_title }} · {% endblock %}
+{% block tournament_heading %}{{ tournament_heading }}{% endblock %}
+{% block confirm_heading %}{{ confirm_heading }}{% endblock %}
+{% block confirm_lead %}
+  <p>{{ lead_html }}</p>
+{% endblock %}
+{% block confirm_warning %}{{ warning_text }}{% endblock %}
+{% block confirm_error %}{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}{% endblock %}
+{% block confirm_form_extra %}
+  {% if in_use %}
+    <div class="mb-3">
+      <div class="form-label">Move them to</div>
+      {% picklist "move_to" move_choices selected=move_choices.0.0 single=True label="Move them to" id="move_to" %}
+    </div>
+  {% endif %}
+{% endblock %}
+{% block confirm_submit %}<button type="submit" class="btn btn-danger">{% if in_use %}Move and delete{% else %}Delete{% endif %}</button>{% endblock %}
+{% block confirm_cancel_url %}{{ cancel_url }}{% endblock %}

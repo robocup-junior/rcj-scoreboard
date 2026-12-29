@@ -96,7 +96,6 @@ _AUDIT_OPTIONS = {
     # The match-number counter moves with every new match; the matches' own entries say it all.
     ScheduleTemplate: {"exclude_fields": ["last_match_number"]},
     MatchNoteReview: {"mask_fields": ["reviewed_comment", "note"], "mask_callable": _REDACT},
-    Referee: {"mask_fields": ["notes"], "mask_callable": _REDACT},
     RefereeTeamConflict: {"mask_fields": ["reason"], "mask_callable": _REDACT},
 }
 

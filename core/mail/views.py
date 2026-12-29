@@ -118,8 +118,9 @@ def send_outbound_email(
     event ("sent" or "error") and advances status to match. An enquiry reply whose
     mailbox is no longer authorized is dropped before delivery.
 
-    ``connection`` lets a bulk send reuse one open backend connection; on a
-    send error it is reset so the next message starts on a fresh one. ``headers`` adds
+    ``connection`` lets a bulk send reuse one backend connection: it is opened here if
+    it is not open yet and stays open for the next message (the caller closes it); a
+    send error closes it, so the next message opens a fresh one. ``headers`` adds
     extra message headers (notification mail sets ``List-Unsubscribe``), on top of the ones
     the row keeps in ``payload["headers"]`` (a reply to an enquiry keeps its Message-ID
     there, so the outbox sends it with the same one).
@@ -156,6 +157,9 @@ def send_outbound_email(
     )
     message.attach_alternative(outbound_email.html_body, "text/html")
     try:
+        if connection is not None:
+            # A connection that send() opens itself is closed again after that one message.
+            connection.open()
         message.send(fail_silently=False)
     except _SEND_ERRORS as exc:
         # ValueError: header-injection guard (see auth_views for the same
@@ -167,18 +171,8 @@ def send_outbound_email(
             outbound_email.record_event("error", status=OutboundEmail.Status.ERROR)
         if connection is not None:
             connection.close()
-            _open_connection(connection)
     else:
         _record_sent(outbound_email)
-
-
-def _open_connection(connection) -> None:
-    """Open ``connection`` for reuse; a failure here is left for the next send
-    to surface (and record) per message."""
-    try:
-        connection.open()
-    except _SEND_ERRORS as exc:
-        logger.warning("Opening mail connection failed: %s", exc)
 
 
 def _batch_deadlines(teams, tournament, texts) -> dict:

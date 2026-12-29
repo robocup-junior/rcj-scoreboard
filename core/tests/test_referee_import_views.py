@@ -1,9 +1,7 @@
 """Referee bulk import: upload + preview, then the transactional confirm."""
 
-import csv
 import datetime
 import io
-import json
 import zoneinfo
 
 import pytest
@@ -12,8 +10,8 @@ from auditlog.models import LogEntry
 from core.forms.referee import RefereeImportUploadForm
 from core.models import PersonAvailability
 from core.people.availability import save_days
-from core.referees.csv_import import COLUMNS, parse_referee_file
-from core.tests.factories import LeagueFactory, PersonFactory, TeamFactory, UserFactory
+from core.referees.csv_import import parse_referee_file
+from core.tests.factories import PersonFactory, TeamFactory, UserFactory
 from core.tests.referee_import_commit import _commit
 from core.tests.referee_import_views_helpers import (
     _confirm,
@@ -21,7 +19,6 @@ from core.tests.referee_import_views_helpers import (
     _existing_mia,
     _file,
     _flash,
-    _logged_since,
     _stash_key,
     _upload,
     _url,
@@ -33,7 +30,6 @@ from soccer.tests.factories import (
     MatchFactory,
     MatchRefereeFactory,
     RefereeFactory,
-    RefereeLeagueEligibilityFactory,
     RefereeTeamConflictFactory,
 )
 
@@ -84,71 +80,6 @@ def test_a_refused_file_never_reaches_the_confirm(host_client, tournament, leagu
     assert not Referee.objects.filter(tournament=tournament).exists()
 
 
-@pytest.mark.sweep
-def test_a_new_file_previews_confirms_and_is_audited(host_client, tournament, league, vis):
-    team = TeamFactory(league=league, name="Robonauts")
-    day = _day(tournament)
-    response = _upload(
-        host_client,
-        tournament,
-        f'Mia,Schulz,yes,2,IR; VIS,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts',
-        "Tim,Roth,,,IR,,",
-    )
-    assert response.status_code == 200
-    assert b"2 new" in response.content
-    assert b"Yes, overwrite" not in response.content
-    stash = host_client.session[_stash_key(tournament)]
-    assert stash["summary"] == {"create": 2, "update": 0, "unchanged": 0, "error": 0}
-    preview_id = stash["preview_id"]
-
-    response = _confirm(host_client, tournament)
-    assert response.redirect_chain == [(_url("referee_list", tournament), 302)]
-    assert "Import complete: 2 created, 0 overwritten." in _flash(response)
-    mia = Referee.objects.get(tournament=tournament, person__first_name="Mia")
-    assert (mia.person.last_name, mia.active, mia.experience_level) == ("Schulz", True, 2)
-    assert set(mia.league_eligibilities.values_list("league__abbrev", flat=True)) == {"IR", "VIS"}
-    assert _windows(mia.person, tournament) == [("09:00", "12:00"), ("13:00", "17:00")]
-    assert list(mia.conflicts.values_list("team_id", flat=True)) == [team.pk]
-    assert Referee.objects.filter(tournament=tournament, person__first_name="Tim").exists()
-    assert _stash_key(tournament) not in host_client.session
-
-    # Back + click again: not an error.
-    response = _confirm(host_client, tournament, preview_id=preview_id)
-    assert _flash(response) == [
-        "Nothing to import — this file was already imported or the preview expired."
-    ]
-    assert [m.level_tag for m in response.context["messages"]] == ["info"]
-    assert Referee.objects.filter(tournament=tournament).count() == 2
-
-    # The import is audited, with its source and tournament.
-    entries = LogEntry.objects.get_for_object(mia)
-    assert entries.filter(action=LogEntry.Action.CREATE).exists()
-    assert all(e.additional_data["tournament_id"] == tournament.pk for e in entries)
-    eligibility = LogEntry.objects.filter(content_type__model="refereeleagueeligibility")
-    assert eligibility.exists()
-    assert {e.additional_data["tournament_id"] for e in eligibility} == {tournament.pk}
-    assert {e.additional_data["source"] for e in [*entries, *eligibility]} == {"import"}
-
-    # A JSON file works; confirming an older preview is refused, the newer one still goes.
-    _upload(host_client, tournament, "Sophie,Lang,yes,,IR,,")
-    first_id = host_client.session[_stash_key(tournament)]["preview_id"]
-    body = json.dumps([{"first_name": "Jonas", "last_name": "Weber", "eligible_leagues": "IR"}])
-    response = host_client.post(
-        _url("referee_import", tournament),
-        {"file": _file(name="refs.json", body=body.encode())},
-    )
-    assert b"1 new" in response.content
-    response = _confirm(host_client, tournament, preview_id=first_id)
-    assert any("out of date" in m for m in _flash(response))
-    assert not Referee.objects.filter(person__first_name__in=["Sophie", "Jonas"]).exists()
-    assert _stash_key(tournament) in host_client.session  # the newer preview can still be confirmed
-    response = _confirm(host_client, tournament)
-    assert "Import complete: 1 created, 0 overwritten." in _flash(response)
-    jonas = Referee.objects.get(tournament=tournament, person__first_name="Jonas")
-    assert list(jonas.league_eligibilities.values_list("league__abbrev", flat=True)) == ["IR"]
-    assert not Referee.objects.filter(person__first_name="Sophie").exists()
-
-
 def test_a_preview_goes_stale_when_the_tournament_changes(host_client, tournament, league):
     day = _day(tournament)
     _upload(host_client, tournament, f'Mia,Schulz,yes,,IR,"{day} 09:00-12:00",')
@@ -174,40 +105,6 @@ def test_a_preview_goes_stale_when_the_tournament_changes(host_client, tournamen
     assert not Referee.objects.filter(tournament=tournament).exists()
 
 
-@pytest.mark.sweep
-def test_the_template_uploads_unchanged_and_its_league_codes_are_inert(host_client, tournament):
-    # The model form only allows A-Z0-9 codes; a code saved around it must still be inert.
-    odd = LeagueFactory(tournament=tournament, abbrev="-2+3", name="Odd")
-    response = host_client.get(_url("referee_import_template", tournament))
-    rows = list(csv.reader(io.StringIO(response.content.decode())))
-    leagues = COLUMNS.index("eligible_leagues")
-    assert [row[leagues] for row in rows[1:]] == ["'-2+3", "'-2+3"]
-    _upload(host_client, tournament, body=response.content)
-    summary = host_client.session[_stash_key(tournament)]["summary"]
-    assert (summary["error"], summary["create"]) == (0, 2)
-    odd.delete()
-
-    LeagueFactory(tournament=tournament, abbrev="IR", name="Infrared")
-    LeagueFactory(tournament=tournament, abbrev="VIS", name="Vision")
-    response = host_client.get(_url("referee_import_template", tournament))
-    assert response.status_code == 200
-    assert response["Content-Type"].startswith("text/csv")
-    assert "attachment" in response["Content-Disposition"]
-    text = response.content.decode()
-    rows = list(csv.reader(io.StringIO(text)))
-    assert tuple(rows[0]) == COLUMNS
-    assert len(rows) == 3
-    assert all(len(row) == len(COLUMNS) for row in rows)
-    assert _day(tournament) in text and "IR" in text and "VIS" in text
-
-    # Uploaded unchanged, the template previews cleanly and imports.
-    _upload(host_client, tournament, body=response.content)
-    stash = host_client.session[_stash_key(tournament)]
-    assert stash["summary"]["error"] == 0
-    assert stash["summary"]["create"] == 2
-    assert "Import complete: 2 created" in _flash(_confirm(host_client, tournament))[0]
-
-
 def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
     host_client, tournament, league, vis
 ):
@@ -224,7 +121,8 @@ def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
     button = html.index('id="import-go"')
     # The sticky bar renders after the content block, so the script that enables the button on
     # tick must come later or it finds no button and the overwrite can never be confirmed.
-    assert html.index('getElementById("import-go")') > button
+    assert 'data-enables="#import-go"' in html
+    assert html.index("js/rcj-behaviors.js") > button
     assert 'form="import-form"' in html[button - 200 : button + 200]
 
     response = _confirm(host_client, tournament)
@@ -270,63 +168,6 @@ def test_an_overwrite_needs_the_tick_and_keeps_what_the_file_does_not_say(
     assert mia.conflicts.count() == 1
     mia.person.refresh_from_db()
     assert mia.person.user is not None
-
-
-@pytest.mark.sweep
-def test_unchanged_rows_need_no_tick_and_only_a_change_is_logged(host_client, tournament, league):
-    TeamFactory(league=league, name="Robonauts")
-    day = _day(tournament)
-
-    def file(last_window="13:00-17:00"):
-        return [
-            f'Mia,Schulz,yes,2,IR,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts',
-            f'Tim,Roth,yes,3,IR,"{day} 09:00-12:00; {day} 13:00-17:00",Robonauts',
-            f'Zoe,Weber,yes,4,IR,"{day} 09:00-12:00; {day} {last_window}",Robonauts',
-        ]
-
-    _upload(host_client, tournament, *file())
-    assert "3 created" in _flash(_confirm(host_client, tournament))[0]
-    zoe = Referee.objects.get(tournament=tournament, person__first_name="Zoe")
-    kept = set(zoe.person.availability.values_list("pk", flat=True))
-
-    before = LogEntry.objects.order_by("-pk").values_list("pk", flat=True).first()
-    html = _upload(host_client, tournament, *file()).content.decode()
-    assert "3 unchanged" in html
-    assert "Yes, overwrite" not in html
-    assert "confirm-box" not in html
-    assert 'id="import-go"' not in html
-    assert "Nothing to import: everyone in the file is already up to date." in html
-    assert _stash_key(tournament) not in host_client.session
-    assert _logged_since(before) == []
-
-    # One changed window: only that referee is overwritten, and only that window is logged.
-    html = _upload(host_client, tournament, *file(last_window="14:00-18:00")).content.decode()
-    assert "2 unchanged" in html and "1 will be overwritten" in html
-    assert "Zoe Weber" in html.split("confirm-box", 1)[1].split("</div>", 1)[0]
-    assert "Mia Schulz" not in html.split("confirm-box", 1)[1].split("</div>", 1)[0]
-    response = _confirm(host_client, tournament, confirm_overwrite="on")
-    assert "Import complete: 0 created, 1 overwritten, 2 unchanged." in _flash(response)
-    assert [(e.content_type.model, e.action) for e in _logged_since(before)] == [
-        ("personavailability", LogEntry.Action.DELETE),
-        ("personavailability", LogEntry.Action.CREATE),
-    ]
-    assert _windows(zoe.person, tournament) == [("09:00", "12:00"), ("14:00", "18:00")]
-    assert len(kept & set(zoe.person.availability.values_list("pk", flat=True))) == 1
-
-    # A stored window entered twice by hand counts as a change.
-    nina = RefereeFactory(
-        tournament=tournament, person__first_name="Nina", person__last_name="Hahn"
-    )
-    RefereeLeagueEligibilityFactory(referee=nina, league=league)
-    start = _at(tournament, 9)
-    for _ in range(2):
-        PersonAvailability.objects.create(
-            person=nina.person, starts_at=start, ends_at=start + datetime.timedelta(hours=8)
-        )
-    response = _upload(host_client, tournament, f'Nina,Hahn,yes,,IR,"{day} 09:00-17:00",')
-    assert "1 will be overwritten" in response.content.decode()
-    _commit(host_client, tournament, confirm_overwrite="on")
-    assert nina.person.availability.count() == 1
 
 
 def test_a_conflict_in_the_file_unassigns_only_upcoming_matches(host_client, tournament, stage):

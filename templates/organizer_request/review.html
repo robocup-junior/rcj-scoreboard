@@ -15,7 +15,7 @@
     <h1>{{ organizer_request.name }}</h1>
     <div class="sub">
       Requested by <span style="color:var(--ink-2)">{{ organizer_request.requester.email }}</span>
-      on {{ organizer_request.created_at|date:"Y-m-d" }}
+      on {{ organizer_request.created_at|date:"j M Y" }}
     </div>
   </div>
 </div>

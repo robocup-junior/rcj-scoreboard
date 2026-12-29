@@ -84,6 +84,9 @@ class TodoItem:
     #: is dismissed while every one of them is. A clash notice has one per clash, so it stays
     #: dismissed when one of its clashes goes away, and comes back with a new one.
     covers: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    #: Whoever sees the item may dismiss it: ``covers`` name the viewer, so it hides from nobody
+    #: else. Without it an item of no league is the hosts' to dismiss.
+    own_dismissal: bool = field(default=False, compare=False, repr=False)
     #: Belongs to the event's running (results), not to the set-up before it.
     during_event: bool = False
     #: Requires a decision on its own page, even when the dashboard card is folded.
@@ -96,6 +99,9 @@ class TodoItem:
     #: application wishes for), in tournament order, every league of ``sports`` included.
     #: ``league`` stays None, so who sees, does and dismisses it is unchanged.
     leagues: tuple[League, ...] = field(default=(), compare=False, repr=False)
+    #: The sport of an item of no league that only that sport's staff can do ("No interviewers
+    #: for soccer"): ``cap`` is asked there. None: in any sport.
+    cap_sport: str | None = field(default=None, compare=False, repr=False)
     #: The sports such an item names without one of their leagues (a Referee wish: soccer).
     sports: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
@@ -156,7 +162,7 @@ class TodoItem:
         return Urgency.BEFORE_EVENT
 
     def actionable_by(self, staff) -> bool:
-        return self.cap is None or self.cap in staff.caps(self.league)
+        return self.cap is None or self.cap in staff.caps(self.league, self.cap_sport)
 
 
 @dataclass
@@ -344,11 +350,15 @@ def visible_items(items: Iterable[TodoItem], staff) -> list[TodoItem]:
     """What ``staff`` sees: what they can do, plus (muted, "Ask a host") the rest for people
     who run the league. A scorekeeper sees only their own items."""
     items = list(items)
-    return [item for item in items if item.actionable_by(staff) or _coordinates(staff, item.league)]
+    return [
+        item
+        for item in items
+        if item.actionable_by(staff) or _coordinates(staff, item.league, item.cap_sport)
+    ]
 
 
-def _coordinates(staff, league) -> bool:
-    caps = staff.caps(league)
+def _coordinates(staff, league, sport) -> bool:
+    caps = staff.caps(league, sport)
     return Cap.LEAGUE_CONFIGURE in caps or Cap.SCHEDULE_EDIT in caps
 
 
@@ -430,11 +440,14 @@ def all_done(items: Iterable[TodoItem]) -> bool:
 def can_dismiss(staff, item: TodoItem) -> bool:
     """Hosts dismiss anywhere; a committee member only in leagues of their own sport.
 
-    Items no league owns (referees, rescue fields and rounds) stay host-only. The check is
-    the league's ``league.configure`` capability, which a committee holds per sport.
+    Items no league owns (referees, rescue fields and rounds) stay host-only, except those whose
+    dismissal is the viewer's own (``TodoItem.own_dismissal``). The check is the league's
+    ``league.configure`` capability, which a committee holds per sport.
     """
     if item.requires_confirmation or item.key.startswith("wizard:"):
         return False  # Only the owning workflow can resolve this item.
+    if item.own_dismissal:
+        return Cap.LEAGUE_CONFIGURE in staff.caps()  # what the dismiss view itself asks for
     if item.league is None:
         return Cap.TOURNAMENT_SETTINGS in staff.caps()
     return Cap.LEAGUE_CONFIGURE in staff.caps(item.league)
@@ -501,7 +514,9 @@ def _due_text(item: TodoItem, now: datetime) -> str:
     if local.date() < today:
         return f"overdue since {local:%a} {local.day} {local:%b}"
     if local.date() == today:
-        if local.time() != time.min and local < now.astimezone(item.tz):
+        if local.time() == time.min:
+            return "overdue since today" if local < now.astimezone(item.tz) else "due today"
+        if local < now.astimezone(item.tz):
             return f"overdue since today {local:%H:%M %Z}"
         return f"due today {local:%H:%M %Z}"
     if local.time() == time.min:

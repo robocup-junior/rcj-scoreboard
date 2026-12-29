@@ -8,15 +8,19 @@ turns into a ``Setting`` and a ``Shape`` first. ``Setting.query`` is the inverse
 
 from dataclasses import dataclass, field, replace
 
+from django.utils.translation import gettext_lazy as _
+
+from core.i18n.choice import supported
+
 ROTATE, COMBINED = "rotate", "combined"
 MODES = ((ROTATE, "Rotate, one league per page"), (COMBINED, "One combined list"))
 
 NEXT, INTERVIEWS, RESULTS, STANDINGS = "next", "interviews", "results", "standings"
 PANELS = (
-    (NEXT, "Up next"),
-    (INTERVIEWS, "Interviews"),
-    (RESULTS, "Results"),
-    (STANDINGS, "Standings"),
+    (NEXT, _("Up next")),
+    (INTERVIEWS, _("Interviews")),
+    (RESULTS, _("Results")),
+    (STANDINGS, _("Standings")),
 )
 DEFAULT_PANELS = (NEXT, INTERVIEWS, RESULTS)
 
@@ -43,7 +47,7 @@ CAPACITY = {
 
 
 def _choice(value, choices, default):
-    keys = [str(key) for key, _ in choices]
+    keys = [str(key) for key, _label in choices]
     return value if value in keys else default
 
 
@@ -84,7 +88,7 @@ class Shape:
         return {"size": self.size, "orient": self.orientation}
 
 
-ALL_SHAPES = tuple(Shape(s, o) for o, _ in ORIENTATIONS for s, _ in SIZES)
+ALL_SHAPES = tuple(Shape(s, o) for o, _name in ORIENTATIONS for s, _name in SIZES)
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,7 @@ class Setting:
     results_per_location: int = 1
     standings_top: int = 8
     qr: bool = True
+    language: str = ""  # fixed for whoever opens it; "" is the browser's
     # Leagues asked for by abbreviation that do not exist (the view answers 404, as before).
     unknown: tuple = field(default=(), compare=False)
     # The link named no league and no mode: every league, including ones added later.
@@ -110,7 +115,7 @@ class Setting:
     def from_query(cls, query, leagues) -> Setting:
         """``query``: a QueryDict; ``leagues``: the tournament's leagues in
         order. ``?leagues=SIR,SV&mode=combined&show=next,results&now=0&every=20&next=1
-        &results=2&top=5&qr=0``; a key may repeat (``leagues=SIR&leagues=SV``, as a form sends
+        &results=2&top=5&qr=0&lang=de``; a key may repeat (``leagues=SIR&leagues=SV``, as a form sends
         it) and ``league=SIR`` is an alias. A missing or unknown value takes its default. No
         ``leagues``, ``league`` or ``mode`` at all: every league; an empty pick: none (refused).
         """
@@ -131,13 +136,14 @@ class Setting:
         return cls(
             leagues=tuple(lg for lg in leagues if everything or lg.abbrev in asked),
             mode=_choice(query.get("mode", ""), MODES, ROTATE),
-            panels=tuple(p for p, _ in PANELS if p in shown) or DEFAULT_PANELS,
+            panels=tuple(p for p, _label in PANELS if p in shown) or DEFAULT_PANELS,
             now_mark=query.get("now", "1") != "0",
             seconds=number("every", SECONDS, cls.seconds),
             per_location=number("next", PER_LOCATION, cls.per_location),
             results_per_location=number("results", RESULTS_PER_LOCATION, cls.results_per_location),
             standings_top=number("top", STANDINGS_TOP, cls.standings_top),
             qr=query.get("qr", "1") != "0",
+            language=supported(query.get("lang")),
             unknown=tuple(sorted(asked - known)),
             every_league=everything,
         )
@@ -149,13 +155,14 @@ class Setting:
         return cls(
             leagues=tuple(leagues),
             mode=config.mode,
-            panels=tuple(p for p, _ in PANELS if p in config.panels) or DEFAULT_PANELS,
+            panels=tuple(p for p, _label in PANELS if p in config.panels) or DEFAULT_PANELS,
             now_mark=config.now_mark,
             seconds=config.seconds,
             per_location=config.per_location,
             results_per_location=config.results_per_location,
             standings_top=config.standings_top,
             qr=config.qr,
+            language=supported(config.language),
         )
 
     def _values(self) -> dict:
@@ -169,6 +176,7 @@ class Setting:
             "results": str(self.results_per_location),
             "top": str(self.standings_top),
             "qr": "1" if self.qr else "0",
+            "lang": self.language,
         }
 
     def query(self) -> dict:

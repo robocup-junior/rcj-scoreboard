@@ -674,3 +674,43 @@ def _replace_target_entries(target, top_rows):
     entries = list(target.entries.select_related("team").order_by("seed", "id"))
     log_bulk(entries, action=LogEntry.Action.CREATE, changes_for=created_changes)
     return entries
+
+
+_CONFIRM_SALT = "soccer.auto_seed.cut_snapshot"
+_CONFIRM_MAX_AGE_SECONDS = 3600
+
+
+def _serialize_cut_snapshot(snapshot):
+    """Signed token for a hidden field; sets are sorted so equal snapshots encode equally."""
+    from django.core import signing
+
+    return signing.dumps(
+        {
+            "cut": snapshot.cut_position,
+            "tied": sorted(snapshot.tied_ids),
+            "qual": sorted(snapshot.qualifying_ids),
+        },
+        salt=_CONFIRM_SALT,
+    )
+
+
+def _deserialize_cut_snapshot(token):
+    """The ``ConfirmedCutSnapshot`` in ``token``, or ``None`` if missing/forged/expired/malformed."""
+    from django.core import signing
+
+    if not token:
+        return None
+    try:
+        payload = signing.loads(token, salt=_CONFIRM_SALT, max_age=_CONFIRM_MAX_AGE_SECONDS)
+    except signing.BadSignature:
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("cut"), int):
+        return None
+    tied, qual = payload.get("tied"), payload.get("qual")
+    if not (isinstance(tied, list) and all(isinstance(x, int) for x in tied)):
+        return None
+    if not (isinstance(qual, list) and all(isinstance(x, int) for x in qual)):
+        return None
+    return ConfirmedCutSnapshot(
+        cut_position=payload["cut"], tied_ids=frozenset(tied), qualifying_ids=frozenset(qual)
+    )

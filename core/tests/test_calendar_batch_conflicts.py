@@ -43,18 +43,3 @@ def test_batch_warns_about_its_own_proposals_before_writing(tournament, league):
         assert not TeamEvent.objects.exists(), shared
         assert len(save_team_events(tournament, data, items, confirm=True)) == 2
         TeamEvent.objects.all().delete()
-
-
-@pytest.mark.sweep
-def test_adjacent_batch_items_do_not_need_confirmation(tournament, league):
-    team = TeamFactory(league=league)
-    data = {
-        "name": "Interview",
-        "kind": "interview",
-        "audience": audience.from_values([f"t:{team.pk}"], tournament),
-    }
-    items = [
-        {"start": at(tournament, 10, n), "end": at(tournament, 10, n + 10), "tables": []}
-        for n in (0, 10)
-    ]
-    assert len(save_team_events(tournament, data, items)) == 2

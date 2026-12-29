@@ -6,12 +6,17 @@ import json
 
 import pytest
 from auditlog.models import LogEntry
+from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import JoinLink
 from core.people import retention
-from core.people.approval_models import ApplicationDecision, ApplicationDraft
+from core.people.approval_models import (
+    ApplicationDecision,
+    ApplicationDraft,
+    UnconfirmedApplication,
+)
 from core.people.consent import record_answers
 from core.people.models import Person
 from core.people.qualifications import PersonQualification, Qualification
@@ -20,8 +25,8 @@ from core.tests.factories import (
     PersonFactory,
     TournamentFactory,
     UserFactory,
-    VolunteerEventFactory,
     make_applicant,
+    past_entry,
 )
 from core.tests.volunteer_form_helpers import TICK, volunteer_url
 from core.tests.volunteer_form_helpers import volunteer as volunteer
@@ -36,6 +41,7 @@ DETAILS = {
     "gender": "female",
     "age": 31,
     "country": "AT",
+    "region": "austria",
     "english_proficiency": "fluent",
     "notes": "Arrives Friday",
     "preferences": "Maze judge",
@@ -48,8 +54,17 @@ DETAILS = {
     "referee_answers_decided": {"organizations": ["RCJ"]},
     "application_decided": {"note": "I judged in 2023"},
     "dietary": ["vegan"],
+    "past_tournaments": [past_entry()],
     "dietary_note": "No nuts",
+    "other_limitations": "Hard of hearing",
     "symposium_attending": True,
+    "availability_note": "Leaving at noon on Friday",
+    "travelling_with_team": True,
+    "team_name": "RoboOtters",
+    "staying_with_team": True,
+    "arrival_at": datetime.datetime(2027, 4, 8, 12, tzinfo=datetime.UTC),
+    "departure_unknown": True,
+    "visa_letter": True,
 }
 
 
@@ -63,7 +78,6 @@ def _volunteer_with_everything(tournament, stage):
         **{f"person__{name}": value for name, value in DETAILS.items()},
     )
     person = referee.person
-    person.experience.add(VolunteerEventFactory(tournament=tournament))
     first_aid = Qualification.objects.create(tournament=tournament, name="First aid", kind="yes_no")
     PersonQualification.objects.create(person=person, qualification=first_aid, value="yes")
     match = MatchFactory(stage=stage, scheduled_start=at(tournament, 9))
@@ -103,13 +117,19 @@ def _assert_details_blanked(person):
         "referee_answers_decided": {},
         "application_decided": {},
         "dietary": [],
+        "past_tournaments": [],
+        "other_limitations": "",
         "symposium_attending": False,
+        "travelling_with_team": False,
+        "staying_with_team": None,
+        "arrival_at": None,
+        "departure_unknown": False,
+        "visa_letter": False,
     }
 
 
 def _assert_blanked(person):
     _assert_details_blanked(person)
-    assert not person.experience.exists()
     assert not person.availability.exists()
     assert not person.qualification_values.exists()
     decision = person.application_decisions.get()  # the decision stays, what it quoted goes
@@ -136,12 +156,19 @@ def test_archiving_blanks_who_did_not_tick_retain_and_keeps_who_did(
     other = PersonFactory(dietary=["kosher"])
     _draft(tournament)
     elsewhere = _draft(TournamentFactory())
+    for place, token_hash in ((tournament, "a"), (elsewhere.tournament, "b")):
+        UnconfirmedApplication.objects.create(
+            tournament=place, email="ada@lovelace.test", token_hash=token_hash, data={}
+        )
     url = _archive_url(tournament)
     page = host_client.get(url)
     assert (page.context["blank_count"], page.context["draft_count"]) == (2, 1)
 
-    host_client.post(url, {"archive": "1"})
+    archived = host_client.post(url, {"archive": "1"})
+    (said,) = get_messages(archived.wsgi_request)
+    assert "Deleted 1 unsent application draft." in str(said)  # and not a word of the other kind
     assert list(ApplicationDraft.objects.all()) == [elsewhere]
+    assert UnconfirmedApplication.objects.get().tournament == elsewhere.tournament
     _assert_blanked(plain)
     entry = LogEntry.objects.filter(object_pk=plain.pk, content_type__model="person").latest("pk")
     assert entry.actor == host
@@ -179,6 +206,33 @@ def _assert_log_has_no_values(plain):
         assert entry.object_repr == str(plain)
         times = {*entry.changes_dict["starts_at"], *entry.changes_dict["ends_at"]}
         assert times == {"None", "[redacted]"}
+
+
+@pytest.mark.sweep
+@pytest.mark.usefixtures("archive_deletes_data")
+def test_the_database_forgets_the_travel_answers_when_older_code_archives(
+    tournament, host_client, monkeypatch
+):
+    answers = {
+        "availability_note": "Leaving at noon on Friday",
+        "travelling_with_team": True,
+        "team_name": "RoboOtters",
+        "visa_letter": True,
+        "staying_with_team": True,
+        "arrival_at": timezone.now(),
+        "departure_unknown": True,
+    }
+    for name in answers:
+        monkeypatch.delitem(retention.BLANK, name)
+    plain = PersonFactory(tournament=tournament, **answers)
+    kept = PersonFactory(tournament=tournament, retain_data_at=timezone.now(), **answers)
+
+    host_client.post(_archive_url(tournament), {"archive": "1"})
+
+    plain.refresh_from_db()
+    kept.refresh_from_db()
+    assert not any(getattr(plain, name) for name in answers)
+    assert {name: getattr(kept, name) for name in answers} == answers
 
 
 @pytest.mark.sweep

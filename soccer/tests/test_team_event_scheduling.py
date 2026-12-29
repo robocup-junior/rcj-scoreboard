@@ -134,7 +134,7 @@ def _a_hand_move_over_an_event_warns_then_confirms_and_logs(setup, host):
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule([_move(match, pitch, 10, 10)], persist=False)
     assert error.value.needs_confirm
-    assert "Jury talk (10:00-10:30)" in error.value.errors[0]
+    assert f"Jury talk (10:00-{at(tournament, 10, 30):%H:%M %Z})" in error.value.errors[0]
     match.refresh_from_db()
     assert match.scheduled_start == at(tournament, 9)
     change_schedule(
@@ -283,7 +283,8 @@ def _a_hand_assignment_over_the_referees_own_event_warns_then_confirms(setup, ho
     change = ScheduleChange(match, match.version, at(tournament, 10, 5), pitch, referees=[ref])
     with pytest.raises(ScheduleChangeError) as error:
         change_schedule([change], persist=False)
-    assert error.value.needs_confirm and "Rita runs Jury (10:00-10:30)" in error.value.errors[0]
+    clash = f"Rita runs Jury (10:00-{at(tournament, 10, 30):%H:%M %Z})"
+    assert error.value.needs_confirm and clash in error.value.errors[0]
     change_schedule([change], actor=host, confirmed_kinds={schedule_problems.TEAM_EVENT_OVERLAP})
     assert list(match.match_referees.values_list("referee_id", flat=True)) == [ref.pk]
 

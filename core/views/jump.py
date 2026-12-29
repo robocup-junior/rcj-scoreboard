@@ -7,7 +7,7 @@ from django.shortcuts import redirect
 from django.views.generic import View
 
 from core.mixins import RoleRequiredMixin
-from core.people.service import JUDGE
+from core.people.seats import JUDGE
 from core.roles import Cap, Sport
 from core.scopes import leagues_for
 from core.web.nav import jump_target, safe_next_url
