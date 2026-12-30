@@ -337,12 +337,12 @@ def _check_limits(token: LiveFeedToken, match: Match):
         raise OutsideToken("this match is on another field than the token's")
 
 
-def _names_others(match: Match, refs: list[TeamRef]) -> bool:
-    """Whether the controller plays with teams that are not in the match: it got others after the
-    controller loaded it. Names that are not known here say nothing."""
-    known = [team_in_league(match.stage.league, ref) for ref in refs]
-    sides = (match.home_team_id, match.away_team_id)
-    return any(team is not None and team.pk not in sides for team in known)
+def _in_match(match: Match, refs: list[TeamRef]) -> bool | None:
+    """Whether the controller's teams are the match's; not if it got others after the controller
+    loaded it. None when the controller names no team that is known here."""
+    found = [team_in_league(match.stage.league, ref) for ref in refs]
+    known = {team.pk for team in found if team is not None}
+    return known <= {match.home_team_id, match.away_team_id} if known else None
 
 
 def _sides(match: Match, refs: list[TeamRef], *, unknown: bool) -> bool:
@@ -375,7 +375,7 @@ def resolve(token: LiveFeedToken, body: Body) -> Resolved:
         if match is None:
             return Resolved()
         _check_limits(token, match)
-        if _names_others(match, body.teams):
+        if _in_match(match, body.teams) is False:
             return Resolved()
         return Resolved(match=match, swapped=_sides(match, body.teams, unknown=False))
 
@@ -564,15 +564,16 @@ def _last_seq(match: Match, key: str, run: uuid.UUID) -> int:
     return logged.aggregate(last=Max("seq"))["last"] or 0
 
 
-def _move_state(token: LiveFeedToken, match: Match, body: Body, swapped: bool, now) -> None:
+def _move_state(token: LiveFeedToken, body: Body, resolved: Resolved, assigned, now) -> None:
     """The update onto the match's live state, and what changed into the event log, unless a
-    phone reports the match.
+    phone reports the match. ``assigned``: a host said that the session plays this match.
 
     Phones hold the tournament lock and controllers the match lock, so they do not exclude each
     other: PostgreSQL re-checks ``source`` after waiting on a phone's row, and the insert gives
     way to a phone's.
     """
-    home, away = (body.away, body.home) if swapped else (body.home, body.away)
+    match = resolved.match
+    home, away = (body.away, body.home) if resolved.swapped else (body.home, body.away)
     stage = _stage_of(body)
     reading = {
         "game_stage": stage,
@@ -593,13 +594,15 @@ def _move_state(token: LiveFeedToken, match: Match, body: Body, swapped: bool, n
         "away": before.away if away is None else away,
     }
     state = row or LiveState(match=match, source=LiveState.Source.CONTROLLER, running=False)
-    is_new = (state.key, state.run) != (key, run)
-    if is_new:
+    if (state.key, state.run) != (key, run):
         state.key, state.run, state.lag = key, run, None  # another clock
         state.began_at = body.arrived
-    if is_new or body.teams:
-        # Named teams are the match's, or a person said so (``_ingest``).
-        state.home_team_id, state.away_team_id = match.home_team_id, match.away_team_id
+    teams = (match.home_team_id, match.away_team_id)
+    if row is None or (
+        (state.home_team_id, state.away_team_id) != teams
+        and (assigned or _in_match(match, body.teams))
+    ):
+        state.home_team_id, state.away_team_id = teams
     state.home, state.away, state.seq = score["home"], score["away"], _last_seq(match, key, run)
     live_events.set_clock(state, reading, at=body.clock_at, sent_at=body.clock_at, now=body.arrived)
     after = LiveState(**reading, **score)
@@ -664,7 +667,7 @@ def _kept(token: LiveFeedToken, row: ControllerUpdate | None, body: Body) -> Res
     if not _same_subject(row, body) or row.match is None:
         return None
     match = row.match
-    if row.handled_by_id is None and _names_others(match, body.teams):
+    if row.handled_by_id is None and _in_match(match, body.teams) is False:
         return None
     _check_limits(token, match)
     return Resolved(match=match, swapped=_sides(match, body.teams, unknown=row.swapped))
@@ -746,7 +749,8 @@ def _ingest(token: LiveFeedToken, body: Body) -> Outcome:
             # With a result the pages show that. A controller that is reset for its next match
             # must not count the goals back.
             if status == ControllerUpdate.Status.APPLIED and is_open:
-                _move_state(token, resolved.match, body, resolved.swapped, now)
+                assigned = row is not None and row.handled_by_id is not None and not reset
+                _move_state(token, body, resolved, assigned, now)
         if not body.final:
             return Outcome(status, _code(resolved.match))
         if is_repeat:
@@ -845,8 +849,8 @@ def _stage(event: ControllerUpdate, note: str):
 
 def _played_by_others(event: ControllerUpdate, match: Match) -> bool:
     body, _ = parse(event.payload)
-    if body.teams:
-        return _names_others(match, body.teams)
+    if (found := _in_match(match, body.teams)) is not None:
+        return not found
     live = LiveState.objects.filter(match=match).first()
     return live is not None and swapped(match, live.home_team_id, live.away_team_id)
 

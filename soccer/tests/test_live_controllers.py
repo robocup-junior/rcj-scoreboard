@@ -284,21 +284,23 @@ def test_a_final_with_the_sides_swapped_saves_the_scoreboards_sides(client, feed
     assert (match.home_goals, match.away_goals) == (0, 3)
 
 
-@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize("named", ["known", "unknown", "not at all"])
 def test_a_score_does_not_go_to_teams_that_the_match_got_later(client, feed, match, host, named):
-    teams = {"teams": sides(match)} if named else {}
+    ghosts = [{"side": "home", "name": "X"}, {"side": "away", "name": "Y"}]
+    teams = {"teams": {"known": sides(match), "unknown": ghosts}.get(named, ())}
     score = {"score": {"home": 2, "away": 1}}
     final = body(1, code=match.code, final=True, state="finished", **teams, **score)
     assert send(client, feed[1], final).json()["final"] == "staged"
     match.home_team = TeamFactory(league=match.stage.league)
     match.save()
+    # The controller restarts and goes on.
+    later = body(2, session="77aa", code=match.code, **teams, **score)
+    status = send(client, feed[1], later).json()["status"]
+    assert status == ("stored_unmatched" if named == "known" else "applied")
     event = ControllerUpdate.objects.get(is_final=True)
     assert not confirm_final(event, host=host)
     assert "other teams" in event.final_note
     assert live_push.states_of(match.stage.league.tournament) == []
-    if named:
-        later = body(2, code=match.code, **teams, **score)
-        assert send(client, feed[1], later).json()["status"] == "stored_unmatched"
 
 
 def test_the_referees_result_wins_over_a_feed_final(client, feed, match, host):
