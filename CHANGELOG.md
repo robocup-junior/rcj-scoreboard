@@ -8,7 +8,7 @@
 - **Activity** The clock, the periods and the robots of a live match are in the activity log. They show when you tick Game state.
 - **Matches** The referee app can keep one connection open for its live scores instead of sending a request each time.
 - **Displays** A to-do when a TV at the venue goes silent during the opening hours, and a livestream overlay for OBS per soccer field with the teams, the live score and the game time.
-- **Matches** Game controllers can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
+- **Matches** The controllers of the Major leagues, the programs that run a match on a computer, can load their teams and matches from the scoreboard and send the live score and clock. An organizer confirms the final result. If other teams play than planned, the live score can show them without a change of the plan.
 
 ## 2026-12-29
 

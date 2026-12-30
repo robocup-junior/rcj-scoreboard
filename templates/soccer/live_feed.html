@@ -6,7 +6,7 @@
 
 {% block tournament_content %}
 <p class="text-muted">
-  Game controllers send live updates of their matches here. The score and clock show on the live
+  A controller is the program that runs a match on a computer. It sends live updates of its matches here. The score and clock show on the live
   pages while no referee phone reports the match; a phone that starts takes over. A final result
   waits below until a person confirms it, and goes into the match only when nobody has entered one yet.
 </p>
@@ -114,7 +114,7 @@
               {% if row.differs %}<div><span class="pill warn">other teams than planned</span></div>{% endif %}
               {% if state.follows_plan %}<div class="small text-muted">Shows the planned teams once they are published.</div>{% endif %}
             </div></td>
-            <td data-label="From">{% if state.source == "controller" %}Game controller{% else %}Referee app{% endif %}</td>
+            <td data-label="From">{% if state.source == "controller" %}Controller{% else %}Referee app{% endif %}</td>
             <td class="stack-actions" style="text-align:right">
               <form method="post" class="d-flex flex-wrap gap-2 justify-content-end align-items-center">{% csrf_token %}
                 <input type="hidden" name="action" value="show_teams">
