@@ -385,6 +385,7 @@ PUBLIC = frozenset(
         "soccer:league_next_matches",
         "soccer:schedule",
         "soccer:league_standings",
+        "soccer:live_scores",
         "rescue:landing",
         "onstage:landing",
         "soccer:landing",
@@ -801,4 +802,5 @@ GLOBAL = {
     "soccer_api:match_detail": G_API_TOKEN,
     "soccer_api:match_result": G_API_TOKEN,
     "soccer_api:match_conditions": G_API_TOKEN,
+    "soccer_api:match_events": G_API_TOKEN,
 }

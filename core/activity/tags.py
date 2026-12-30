@@ -34,7 +34,10 @@ from django.utils.module_loading import import_string
 TAG_VERSION = 2
 
 GAMEPLAY, SETUP, ACCESS = "gameplay", "setup", "access"
-CATEGORIES = (GAMEPLAY, SETUP, ACCESS)
+#: What happens during a match without changing its score. The Activity page leaves it out
+#: unless it is ticked (user, 2026-12-29).
+GAME_STATE = "game_state"
+CATEGORIES = (GAMEPLAY, SETUP, ACCESS, GAME_STATE)
 #: The context of an action, for the models whose category depends on it (``Tags.contextual``).
 CONTEXTS = (GAMEPLAY, SETUP)
 
@@ -62,6 +65,7 @@ EVENTS = (
     "role_revoked",
     "link_issued",
     "link_revoked",
+    "game_state",
 )
 #: Events that make an entry an access entry, whatever its model's category.
 ACCESS_EVENTS = frozenset(
@@ -272,6 +276,7 @@ TAGS: dict[str, Tags] = {
         fields=("match__field_id",),
     ),
     "soccer.MatchCapabilityToken": Tags(ACCESS, **_MATCH),
+    "soccer.LiveEvent": Tags(GAMEPLAY, **_MATCH),
     "soccer.ScheduleTemplate": _none(SETUP, "tournament-wide schedule defaults"),
     "soccer.LeagueScheduleOverrides": Tags(SETUP, leagues=("league_id",)),
     "inspection.LeagueInspection": Tags(SETUP, leagues=("league_id",)),
@@ -568,10 +573,18 @@ def _token_event(action: int, changes: Mapping, state: Mapping) -> str | None:
     return None
 
 
+def _live_event(action, changes, state):
+    """The clock, the periods and the robots of a match; not its goals."""
+    if state.get("type") in ("goal", "goal_removed", "goals_confirmed", "takeover"):
+        return None
+    return "game_state"
+
+
 _EVENT_RULES: dict[str, Callable[[int, Mapping, Mapping], str | None]] = {
     "soccer.Match": _match_event,
     "soccer.MatchReferee": _on_create_delete("referee_assigned", "referee_removed"),
     "soccer.MatchCapabilityToken": _token_event,
+    "soccer.LiveEvent": _live_event,
     "core.Tournament": _tournament_event,
     "core.TournamentMembership": _on_create_delete("host_added", "host_removed"),
     "core.RoleAssignment": _on_create_delete("role_granted", "role_revoked"),
@@ -604,6 +617,8 @@ def classify(
         event = rule(action, pairs, state)
     if event in ACCESS_EVENTS:
         category = ACCESS
+    elif event == "game_state":
+        category = GAME_STATE
     return category, event
 
 

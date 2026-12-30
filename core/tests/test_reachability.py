@@ -75,6 +75,10 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
+    "soccer:live_scores": (
+        "data feed: the live scores as JSON, fetched by static/js/live_scores.js when a page "
+        "has no WebSocket"
+    ),
     "tournament:applications_form_preview": "shown in the frame on the Form tab, not a page of its own",
     "tournament:contact": "redirect to the contact page, for links in e-mails already sent",
     "tournament:volunteer_ask": "redirect to the contact page, for bookmarks",
