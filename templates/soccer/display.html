@@ -1,4 +1,4 @@
-{% load i18n static tz %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
+{% load i18n live_scores static tz %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
 <html lang="{{ LANGUAGE_CODE }}">
   <head>
     <meta charset="utf-8">
@@ -11,6 +11,8 @@
     <link rel="stylesheet" href="{% static 'css/rcj-pages.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-map-editors.css' %}">
     <link rel="stylesheet" href="{% static 'css/rcj-components.css' %}">
+    {% if language_script %}<script src="{% url 'core:script_catalog' language=LANGUAGE_CODE version=language_script %}"></script>{% endif %}
+    <script src="{% static 'js/i18n.js' %}"></script>
   </head>
   <body>
     <main class="display">
@@ -19,7 +21,7 @@
         <h1 class="display-title">
           {{ tournament.name }}{% if league %} <span class="display-sub">· {{ league.name }}</span>{% endif %}
         </h1>
-        <div class="display-updated">{% translate "Next matches" %} · {% blocktranslate trimmed with time=generated_at|date:"H:i T" %}updated {{ time }}{% endblocktranslate %}</div>
+        <div class="display-updated">{% live_feed tournament %} {% translate "Next matches" %} · {% blocktranslate trimmed with time=generated_at|date:"H:i T" %}updated {{ time }}{% endblocktranslate %}</div>
       </header>
 
       {% if now_playing %}

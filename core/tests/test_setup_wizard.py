@@ -248,3 +248,62 @@ def test_the_league_walk_goes_through_each_league_and_saving_goes_on(host_client
 
 
 # -- the basics -------------------------------------------------------------------------------------
+
+
+# -- a page's own Save that moves the wizard on says so ----------------------------------------------
+
+
+def _edit_league(client, tournament, abbrev):
+    url = _url("league_edit", tournament, abbrev=abbrev)
+    data = unchanged_post(client.get(url).context["form"])
+    data["points_win"], data["points_draw"], data["points_loss"] = 3, 1, 0
+    return client.post(url, data, follow=True)
+
+
+def _add_league(client, tournament):
+    url = _url("league_create", tournament)
+    data = unchanged_post(client.get(url).context["form"])
+    data.update(name="Team Zero Cup", abbrev="TZ", league_type="soccer")
+    data["points_win"], data["points_draw"], data["points_loss"] = 3, 1, 0
+    return client.post(url, data, follow=True)
+
+
+def _pick_leagues(client, tournament):
+    ticked = {"leagues": ["RL", "SV"]}  # the two leagues there are: nothing to add or remove
+    return client.post(_url("league_select", tournament), ticked, follow=True)
+
+
+@pytest.mark.parametrize(
+    "at, save, said",
+    [
+        (
+            wizard.Position("lset", "RL"),
+            lambda c, t: _edit_league(c, t, "RL"),
+            ["Saved RL, Rescue Line. The setup wizard went on to League settings (SV)."],
+        ),
+        (
+            wizard.Position("lset", "SV"),
+            lambda c, t: _edit_league(c, t, "SV"),
+            ["Saved SV, Soccer Vision. The setup wizard went on to Fields."],
+        ),
+        (
+            wizard.Position("leagues"),
+            _add_league,
+            ["Added TZ, Team Zero Cup. The setup wizard went on to League settings (RL)."],
+        ),
+        (
+            wizard.Position("leagues"),
+            _pick_leagues,
+            ["No changes to the leagues.", "The setup wizard went on to League settings (RL)."],
+        ),
+    ],
+    ids=["edit-next-league", "edit-last-league", "add-league", "choose-leagues"],
+)
+def test_a_save_that_moves_the_wizard_on_says_what_it_saved_and_where_it_went(
+    host_client, started, at, save, said
+):
+    _two_leagues(started)
+    wizard.go(started, at)
+    response = save(host_client, started)
+    assert response.status_code == 200, response.context["form"].errors
+    assert [str(m) for m in response.context["messages"]] == said

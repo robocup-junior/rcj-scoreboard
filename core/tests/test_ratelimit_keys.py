@@ -17,7 +17,7 @@ client at the configured position.
 import pytest
 from django.test import RequestFactory, override_settings
 
-from core.ratelimit import client_ip
+from core.ratelimit import client_ip, socket_client_ip
 
 
 @pytest.fixture
@@ -145,3 +145,24 @@ def test_missing_remote_addr_yields_stable_sentinel(rf):
     request = rf.post("/accounts/login/")
     del request.META["REMOTE_ADDR"]
     assert client_ip("", request) == "unknown"
+
+
+_FORGED, _REAL = (b"x-forwarded-for", b"1.2.3.4"), (b"X-Forwarded-For", b"203.0.113.7")
+
+
+@pytest.mark.sweep
+@pytest.mark.parametrize(
+    ("hops", "client", "headers", "address"),
+    [
+        (0, ("10.0.0.9", 50000), [_REAL], "10.0.0.9"),
+        # The proxy's header comes after the one the client sent itself.
+        (1, ("10.0.0.9", 50000), [_FORGED, _REAL], "203.0.113.7"),
+        (1, ("10.0.0.9", 50000), [(b"x_forwarded_for", b"1.2.3.4")], "10.0.0.9"),
+        (1, None, [], "unknown"),
+    ],
+)
+def test_a_websocket_has_the_address_its_request_would_have(hops, client, headers, address):
+    """A WebSocket's handshake never reaches Django, so its address is read from the ASGI
+    scope by the same rules."""
+    with override_settings(TRUSTED_PROXY_HOPS=hops):
+        assert socket_client_ip({"client": client, "headers": headers}) == address

@@ -1,6 +1,7 @@
-"""Rate-limit key callables shared across apps."""
+"""Rate-limit keys and connection limits shared across apps."""
 
 import ipaddress
+from collections import Counter
 
 from django.conf import settings
 
@@ -16,6 +17,18 @@ def _masked(ip):
         return ip
 
 
+def _client(remote_addr, forwarded):
+    """The client behind ``TRUSTED_PROXY_HOPS`` proxies; see ``client_ip``."""
+    remote_addr = remote_addr or _UNKNOWN
+    hops = getattr(settings, "TRUSTED_PROXY_HOPS", 0)
+    if hops < 1:
+        return _masked(remote_addr)
+    entries = [part.strip() for part in forwarded.split(",") if part.strip()]
+    if len(entries) < hops:
+        return _masked(remote_addr)
+    return _masked(entries[-hops])
+
+
 def client_ip(group, request):
     """The real client address, as a django-ratelimit key.
 
@@ -26,12 +39,39 @@ def client_ip(group, request):
     (the request did not traverse the expected chain). IPv6 clients are grouped by /64, so
     rotating addresses inside one prefix does not mint fresh buckets.
     """
-    remote_addr = request.META.get("REMOTE_ADDR") or _UNKNOWN
-    hops = getattr(settings, "TRUSTED_PROXY_HOPS", 0)
-    if hops < 1:
-        return _masked(remote_addr)
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    entries = [part.strip() for part in forwarded.split(",") if part.strip()]
-    if len(entries) < hops:
-        return _masked(remote_addr)
-    return _masked(entries[-hops])
+    return _client(request.META.get("REMOTE_ADDR"), request.META.get("HTTP_X_FORWARDED_FOR", ""))
+
+
+def socket_client_ip(scope):
+    """``client_ip`` for a WebSocket, whose handshake Django never sees as a request.
+
+    Repeated X-Forwarded-For headers are joined with a comma, as they are for Django.
+    """
+    client = scope.get("client")
+    forwarded = b",".join(
+        value for name, value in scope["headers"] if name.lower() == b"x-forwarded-for"
+    )
+    return _client(client[0] if client else None, forwarded.decode("latin-1"))
+
+
+class Places:
+    """The connections of one kind that are open in this process, counted per client address,
+    so that one address cannot take them all. Every web process counts its own."""
+
+    def __init__(self):
+        self.count = 0
+        self._of = Counter()
+
+    def take(self, address, *, total, per_address) -> bool:
+        """Whether ``address`` got a place. It has to ``give_back`` the one it got."""
+        if self.count >= total or self._of[address] >= per_address:
+            return False
+        self.count += 1
+        self._of[address] += 1
+        return True
+
+    def give_back(self, address):
+        self.count -= 1
+        self._of[address] -= 1
+        if not self._of[address]:
+            del self._of[address]  # or the addresses seen once would stay for good

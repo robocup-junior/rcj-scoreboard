@@ -26,7 +26,7 @@ def _sport_group(league) -> PickGroup:
 class _TournamentForm(ModelForm):
     """Pins the row to ``tournament`` and refuses a name another row of it already has. Its
     choices are the leagues, displays and TV groups of ``scope``
-    (``core.views.screens.ScreenScope``): those the caller may manage."""
+    (``core.scopes.ScreenScope``): those the caller may manage."""
 
     def __init__(self, *args, tournament, scope, **kwargs):
         super().__init__(*args, **kwargs)
