@@ -37,4 +37,4 @@ print(json.load(urllib.request.urlopen(req, timeout=5)).get('GitConfig', {}).get
 fi
 
 # Options: gunicorn.conf.py.
-exec gunicorn rcj_scoreboard.wsgi
+exec gunicorn rcj_scoreboard.asgi

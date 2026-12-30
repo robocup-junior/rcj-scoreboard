@@ -156,7 +156,10 @@ def test_a_device_ends_with_its_session_itself_or_the_account(client, user, tour
 
 def test_the_profile_page_signs_out_one_phone_and_only_the_callers_own(client, user):
     client.force_login(user)
-    lost, kept = register(client), register(client)
+    phones = Client(), Client()
+    for phone in phones:
+        phone.force_login(user)
+    lost, kept = (register(phone) for phone in phones)
     other = Client()
     other.force_login(get_user_model().objects.create(email="other@example.test"))
     theirs = register(other)

@@ -63,6 +63,7 @@ services:
       DJANGO_LOG_LEVEL: "${DJANGO_LOG_LEVEL:-INFO}"
       LOG_JSON: "${LOG_JSON:-1}"
       GUNICORN_WORKERS: "${GUNICORN_WORKERS:-2}"
+      WEB_THREADS: "${WEB_THREADS:-4}"
       # Safe only because the TLS proxy sets (and strips inbound) X-Forwarded-Proto.
       USE_X_FORWARDED_PROTO: "1"
       # Rate-limit counters live in the stack's Postgres (start-web.sh creates the table).

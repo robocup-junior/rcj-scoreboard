@@ -8,6 +8,7 @@ from django.conf import settings
 from django.test import override_settings
 from django.urls import reverse
 
+from core.views.join import draw_qr_svg
 from soccer.models import Match, MatchCapabilityToken, Referee
 from soccer.tests.factories import MatchFactory
 from tests.audit_guard import unlogged_writes
@@ -49,13 +50,32 @@ def facet_post_mints_token_and_renders_handoff(scorer_client, scorer, match):
     assert primary.startswith(prefix)
     universal = re.search(r'href="(https?://[^"]+/r/([^/"]+)/)"', body)
     assert universal, "absolute universal /r/<token>/ link missing"
-    assert primary[len(prefix) :] == quote(universal.group(2), safe="")
+    assert primary[len(prefix) :] == (
+        quote(universal.group(2), safe="") + "?base_url=http%3A%2F%2Ftestserver"
+    )
     assert re.search(r">\s*Open in browser instead", body)
 
     # The trailing slash avoids a CommonMiddleware 301 that would drop no-store.
     follow = scorer_client.get(universal.group(1))
     assert follow.status_code == 200
     assert follow["Cache-Control"] == "no-store"
+
+
+def facet_the_app_link_names_every_server_but_the_official_one(
+    scorer_client, match, settings, secure, host, query
+):
+    settings.ALLOWED_HOSTS = ["*"]
+    url = _url("match_referee_app", match)
+    resp = scorer_client.post(url, secure=secure, headers={"host": host})
+    assert resp.status_code == 200
+    body = resp.content.decode()
+    primary = _primary_button_href(body)
+    assert primary.partition("?")[2] == query
+    # Cameras open only an https link; the page behind it has the same button.
+    https_link = re.search(r'href="(https?://[^"]+/r/[^/"]+/)"', body).group(1)
+    assert draw_qr_svg(https_link, title=f"QR code to open {match.code} in the app") in body
+    landing = scorer_client.get(https_link, secure=secure, headers={"host": host})
+    assert _primary_button_href(landing.content.decode()) == primary
 
 
 def facet_non_scheduled_match_does_not_mint(scorer_client, match):
@@ -77,12 +97,15 @@ def facet_button_only_on_scheduled_match_edit_page(scorer_client, match, status,
     assert (_url("match_referee_app", match).encode() in resp.content) is shown
 
 
-def facet_landing_page_sets_no_store_and_does_not_echo_token(client):
-    resp = client.get("/r/abc.def/")
+def facet_landing_page_sets_no_store_and_keeps_the_token_inside_the_app_link(client):
+    resp = client.get("/r/a%22%3E%3Cb%3E%3Fc%3Dd/")
     assert resp.status_code == 200
     assert resp["Cache-Control"] == "no-store"
     assert resp["Referrer-Policy"] == "no-referrer"
-    assert b"abc.def" not in resp.content
+    assert _primary_button_href(resp.content.decode()) == (
+        f"{settings.REFEREE_APP_DEEPLINK_SCHEME}://r/a%22%3E%3Cb%3E%3Fc%3Dd"
+        "?base_url=http%3A%2F%2Ftestserver"
+    )
 
 
 @override_settings(
@@ -202,6 +225,21 @@ def test_scenarios(request, scorer):
         facet_post_mints_token_and_renders_handoff(
             scorer_client=get("scorer_client"), scorer=scorer, match=get("match")
         )
+    for p0 in cases(
+        ("secure", "host", "query"),
+        [
+            (True, "scoreboard.junior.robocup.org", ""),
+            (False, "192.168.1.20:8017", "base_url=http%3A%2F%2F192.168.1.20%3A8017"),
+            (True, "test.example.org", "base_url=https%3A%2F%2Ftest.example.org"),
+        ],
+    ):
+        with facet(request, scorer) as get:  # the_app_link_names_every_server_but_the_official_one
+            facet_the_app_link_names_every_server_but_the_official_one(
+                scorer_client=get("scorer_client"),
+                match=get("match"),
+                settings=get("settings"),
+                **p0,
+            )
     with facet(request, scorer) as get:  # non_scheduled_match_does_not_mint
         facet_non_scheduled_match_does_not_mint(
             scorer_client=get("scorer_client"), match=get("match")
@@ -215,8 +253,10 @@ def test_scenarios(request, scorer):
             facet_button_only_on_scheduled_match_edit_page(
                 scorer_client=get("scorer_client"), match=get("match"), **p0
             )
-    with facet(request, scorer) as get:  # landing_page_sets_no_store_and_does_not_echo_token
-        facet_landing_page_sets_no_store_and_does_not_echo_token(client=get("client"))
+    with facet(request, scorer) as get:  # landing_page_keeps_the_token_inside_the_app_link
+        facet_landing_page_sets_no_store_and_keeps_the_token_inside_the_app_link(
+            client=get("client")
+        )
     with facet(request, scorer) as get:  # minting_a_link_is_audited_without_the_secret
         facet_minting_a_link_is_audited_without_the_secret(
             scorer_client=get("scorer_client"), scorer=scorer, match=get("match")

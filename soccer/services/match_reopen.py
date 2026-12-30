@@ -11,6 +11,7 @@ from django.utils import timezone
 from core.archive import lock_tournament
 from core.models import Field, PendingToast, User, tournament_tz
 from soccer.models import Match
+from soccer.services import live_push
 from soccer.services.match_writes import (
     cleared_payload,
     log_result_change,
@@ -73,6 +74,7 @@ def reopen_match(*, match: Match, actor: User, submitted_version: int) -> Reopen
         # Audit consumers tell a reopen from an amend by additional_data, not ``changes``.
         log_result_change(match, before, actor, additional_data={"event": "match_reopen"})
         toast_queued = _queue_reopen_toast(match, actor, before["reported_by_id"])
+        live_push.push(match.pk)
 
     propagation_failed = not resolve_downstream_placeholders_best_effort(
         match, actor=actor, expected_feeder_version=match.version

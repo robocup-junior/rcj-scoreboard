@@ -167,7 +167,13 @@ audit_register(Field, tournament="tournament", m2m_fields={"leagues"})
 # Saved venue screens, like the other tournament settings. A screen's code is its public link.
 audit_register(ScreenConfig, tournament="tournament", m2m_fields={"leagues"})
 audit_register(ScreenGroup, tournament="tournament", m2m_fields={"configs"})
-audit_register(Screen, tournament="tournament", m2m_fields={"configs"})
+# When its TV last loaded the link is no change to the screen.
+audit_register(
+    Screen,
+    tournament="tournament",
+    exclude_fields=["last_seen_at"],
+    m2m_fields={"configs"},
+)
 audit_register(HiddenReadyDisplay, tournament="tournament")
 # The code is a credential, so it never reaches the log.
 audit_register(JoinLink, tournament="tournament", exclude_fields=["code"], m2m_fields={"roles"})

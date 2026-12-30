@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0030_screenconfig_language'),
+        ('core', '0031_screen_last_seen_at'),
     ]
 
     operations = [

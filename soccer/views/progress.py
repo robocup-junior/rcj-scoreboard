@@ -28,6 +28,7 @@ def _row(match, cap=None, *, public=False):
     initials = (_initials(mr.referee.person) for mr in match.match_referees.all())
     has_result = match.home_goals is not None and match.away_goals is not None
     return {
+        "pk": match.pk,
         "code": match.code,
         "home_team": match.home_team if match.home_team_id else None,
         "away_team": match.away_team if match.away_team_id else None,

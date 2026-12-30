@@ -63,6 +63,8 @@ LEFT_OUT = {
     "soccer.ScheduleTemplate": PLANNING,
     "soccer.MatchCapabilityToken": TOKEN,
     "soccer.ResultSubmission": "referee app request log behind a secret match link",
+    "soccer.LiveEvent": "referee app event log with the phone's key and signature; the result is exported",
+    "soccer.LiveState": "the live clock and score while a match is played; the result is exported",
     "soccer.RefereePlanDraft": PLANNING,
     "soccer.Module": "MAC address of a robot's hardware module (device identifier)",
     "soccer.RefereeTeamConflict": "a referee's conflict of interest and its reason: personal data",
