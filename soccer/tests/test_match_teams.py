@@ -32,9 +32,9 @@ def _entered(stage, count, **kw):
     return [StageEntryFactory(stage=stage, **kw).team for _ in range(count)]
 
 
-def _change(match, home, away, **kw):
+def _change(match, home, away, confirmed=True):
     match.refresh_from_db()
-    return change_teams(match, home, away, version=match.version, **kw)
+    return change_teams(match, home, away, version=match.version, confirmed=confirmed)
 
 
 def _teams(match):
@@ -144,10 +144,10 @@ def facet_a_warning_changes_nothing_until_change_anyway(stage, case):
     match, (home, away), warning = case(stage)
     before = _teams(match)
     with pytest.raises(TeamChangeNeedsConfirmation) as asked:
-        _change(match, home, away)
+        _change(match, home, away, confirmed=False)
     assert any(warning in line for line in asked.value.warnings)
     assert _teams(match) == before
-    _change(match, home, away, confirmed=True)
+    _change(match, home, away)
     assert _teams(match) == (home, away)
 
 
@@ -184,11 +184,20 @@ def _post(client, match, **data):
     return client.post(url, data)
 
 
-def facet_the_match_page_asks_before_a_warning_and_changes_after_change_anyway(host_client, stage):
-    match, (home, away), warning = _busy(stage)
+def _nothing_in_particular(stage):
+    a, b, c = _entered(stage, 3)
+    return MatchFactory(stage=stage, home_team=a, away_team=b), (a, c), ""
+
+
+def facet_the_match_page_asks_before_a_change_and_changes_after_change_anyway(
+    host_client, stage, case
+):
+    match, (home, away), warning = case(stage)
+    before = _teams(match)
     data = {"home_team": home.pk, "away_team": away.pk, "version": match.version}
     page = _post(host_client, match, **data).content.decode()
     assert warning in page and "Change anyway" in page
+    assert _teams(match) == before
     assert _post(host_client, match, **data, confirm="1").status_code == 302
     assert _teams(match) == (home, away)
 
@@ -285,12 +294,13 @@ def test_scenarios(request, stage):
         request, stage
     ) as get:  # a_referee_with_a_conflict_against_the_new_team_is_unassigned
         facet_a_referee_with_a_conflict_against_the_new_team_is_unassigned(stage=stage)
-    with facet(
-        request, stage
-    ) as get:  # the_match_page_asks_before_a_warning_and_changes_after_change_anyway
-        facet_the_match_page_asks_before_a_warning_and_changes_after_change_anyway(
-            host_client=get("host_client"), stage=stage
-        )
+    for p0 in cases("case", [_busy, _nothing_in_particular]):
+        with facet(
+            request, stage
+        ) as get:  # the_match_page_asks_before_a_change_and_changes_after_change_anyway
+            facet_the_match_page_asks_before_a_change_and_changes_after_change_anyway(
+                host_client=get("host_client"), stage=stage, **p0
+            )
     with facet(request, stage) as get:  # a_post_without_teams_goes_back_to_the_match_page
         facet_a_post_without_teams_goes_back_to_the_match_page(
             host_client=get("host_client"), stage=stage
