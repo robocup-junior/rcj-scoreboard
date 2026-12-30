@@ -4,6 +4,7 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from core.league_catalog import (
+    SOCCER_LEAGUES,
     catalog_entry_for,
     table_type_for,
 )
@@ -32,6 +33,18 @@ def test_a_league_is_matched_by_its_catalog_key_or_a_retired_name(tournament):
     with pytest.raises(IntegrityError), transaction.atomic():
         LeagueFactory(tournament=tournament, catalog_key="soccer_vision")
     assert League.objects.filter(tournament=tournament).count() == 5
+
+
+def test_superteam_is_a_vision_and_an_infrared_row_with_a_three_goal_bye(tournament):
+    assert [(e.key, e.abbrev) for e in SOCCER_LEAGUES if e.bye_home_goals == 3] == [
+        ("soccer_superteam", "SSTV"),
+        ("soccer_superteam_infrared", "SSTIR"),
+    ]
+    # The former single row's key and name both lead to the Vision row.
+    keyed = LeagueFactory(tournament=tournament, name="Ours", catalog_key="soccer_superteam")
+    assert catalog_entry_for(keyed).name == "Soccer SuperTeam Vision"
+    retired = LeagueFactory(tournament=tournament, name="Soccer SuperTeam")
+    assert catalog_entry_for(retired).key == "soccer_superteam"
 
 
 # -- standings defaults (P-S6) --------------------------------------------------------------

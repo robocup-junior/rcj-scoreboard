@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from core.app_api import devices
 from core.app_api.calendar import _tournaments
-from core.models import AppDevice, PushDelivery, SiteSettings, TeamEvent
+from core.models import AppDevice, PushDelivery, SiteSettings, TeamContact, TeamEvent
 from core.tests.factories import PersonFactory, StageFactory
 from core.tests.notification_planner_helpers import raw
 from rescue.models import RescueRun
@@ -242,3 +242,19 @@ def test_the_calendar_query_does_not_multiply_the_tournaments_tables(user):
     sql = str(_tournaments(user).query)
     outer = sql.split("WHERE", 1)[0]
     assert "JOIN" not in outer and "DISTINCT" not in outer
+
+
+@pytest.mark.parametrize(
+    ("contact", "listed"),
+    [("KISS@kiss.example", True), ("k\u0131ss@kiss.example", False)],
+)
+def test_the_calendar_has_the_teams_of_the_account_address(client, contact, listed):
+    user = get_user_model().objects.create(email="kiss@kiss.example")
+    match = MatchFactory(
+        stage__status="open", scheduled_start=timezone.now() + dt.timedelta(hours=1)
+    )
+    TeamContact.objects.create(team=match.home_team, email=contact)
+    client.force_login(user)
+    keys = [item["key"] for item in as_device(register(client)).json()["items"]]
+    assert any(f"match-{match.pk}" in key for key in keys) is listed
+    assert _tournaments(user).exists() is listed

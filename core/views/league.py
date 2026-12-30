@@ -273,7 +273,12 @@ class LeagueCreateView(
         if wizard.on_step(self.request, self.tournament, "leagues"):
             # In the wizard, a new league counts as the Leagues step's save: carry on, as
             # Continue does (W-14).
-            return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
+            target = wizard.advance(self.tournament)
+            messages.success(
+                self.request,
+                f"Added {self.object.abbrev}, {self.object.name}. {wizard.went_on(target)}",
+            )
+            return redirect(wizard.page_url(self.tournament, target))
         messages.success(self.request, f"Added {self.object.abbrev}, {self.object.name}.")
         return response
 
@@ -563,7 +568,12 @@ class LeagueUpdateView(
             # In the wizard's league walk, saving goes on to the next league (S5). A changed
             # code is followed first, so the cursor does not lose its place.
             wizard.go(self.tournament, wizard.Position(wizard.WALK, self.object.abbrev))
-            return redirect(wizard.page_url(self.tournament, wizard.advance(self.tournament)))
+            target = wizard.advance(self.tournament)
+            messages.success(
+                self.request,
+                f"Saved {self.object.abbrev}, {self.object.name}. {wizard.went_on(target)}",
+            )
+            return redirect(wizard.page_url(self.tournament, target))
         return response
 
     def get_success_url(self):
