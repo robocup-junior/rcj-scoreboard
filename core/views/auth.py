@@ -135,7 +135,7 @@ def _get_or_create_user(email):
     return _find_user(email) or _create_user(email)
 
 
-def _send_login_link(request, user, email) -> bool:
+def _send_login_link(request, user) -> bool:
     challenge = secrets.token_urlsafe(32)
     verify_url = request.build_absolute_uri(
         reverse("accounts:verify") + get_query_string(user) + f"&challenge={challenge}"
@@ -157,7 +157,7 @@ def _send_login_link(request, user, email) -> bool:
             subject=subject,
             message=f"{text}\n\n{verify_url}\n\n{code_text}\n\n{code}\n",
             from_email=None,
-            recipient_list=[email],
+            recipient_list=[user.email],
             fail_silently=False,
         )
     except (ValueError, smtplib.SMTPException, OSError) as exc:
@@ -202,7 +202,7 @@ def login_view(request):
             else:
                 user = _create_user(email)
         # A deactivated account gets no mail, the same as an unknown address.
-        if user is not None and user.is_active and _send_login_link(request, user, email):
+        if user is not None and user.is_active and _send_login_link(request, user):
             _remember_next(request)
     # In the address for everybody, so that asking again keeps it and nothing tells who got a mail.
     return HttpResponseRedirect(append_next(reverse("accounts:login_sent"), safe_next_url(request)))
