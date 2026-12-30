@@ -284,10 +284,11 @@ def test_a_final_with_the_sides_swapped_saves_the_scoreboards_sides(client, feed
     assert (match.home_goals, match.away_goals) == (0, 3)
 
 
-@pytest.mark.parametrize("named", ["known", "unknown", "not at all"])
+@pytest.mark.parametrize("named", ["known", "one known", "unknown", "not at all"])
 def test_a_score_does_not_go_to_teams_that_the_match_got_later(client, feed, match, host, named):
     ghosts = [{"side": "home", "name": "X"}, {"side": "away", "name": "Y"}]
-    teams = {"teams": {"known": sides(match), "unknown": ghosts}.get(named, ())}
+    names = {"known": sides(match), "one known": [ghosts[0], sides(match)[1]], "unknown": ghosts}
+    teams = {"teams": names.get(named, ())}
     score = {"score": {"home": 2, "away": 1}}
     final = body(1, code=match.code, final=True, state="finished", **teams, **score)
     assert send(client, feed[1], final).json()["final"] == "staged"

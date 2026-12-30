@@ -339,10 +339,11 @@ def _check_limits(token: LiveFeedToken, match: Match):
 
 def _in_match(match: Match, refs: list[TeamRef]) -> bool | None:
     """Whether the controller's teams are the match's; not if it got others after the controller
-    loaded it. None when the controller names no team that is known here."""
+    loaded it. None when its names leave that open: the scoreboard does not know both."""
     found = [team_in_league(match.stage.league, ref) for ref in refs]
     known = {team.pk for team in found if team is not None}
-    return known <= {match.home_team_id, match.away_team_id} if known else None
+    sides = {match.home_team_id, match.away_team_id}
+    return known == sides or (None if known < sides else False)
 
 
 def _sides(match: Match, refs: list[TeamRef], *, unknown: bool) -> bool:
