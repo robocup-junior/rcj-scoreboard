@@ -609,6 +609,8 @@ EXPECTED_GATES = {
         "rescue:stage",
         "soccer:league_next_matches",
         "soccer:league_standings",
+        "soccer:live_scores",
+        "soccer:field_overlay",
         "soccer:next_matches",
         "soccer:schedule",
         "soccer:stage_standings",
@@ -742,6 +744,7 @@ EXPECTED_GATES = {
         "soccer_api:match_detail",
         "soccer_api:match_result",
         "soccer_api:match_conditions",
+        "soccer_api:match_events",
     },
 }
 

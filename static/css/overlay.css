@@ -1,0 +1,30 @@
+/* The livestream overlay of a field (templates/soccer/overlay.html): only its plates are drawn,
+   the video shows through the rest. Sizes follow the width of the picture. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+
+:root { --ok: #4ade80; --mute: #a8a29e; --ink-2: #d6d3d1; --plate: rgba(20, 14, 10, .88); }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body {
+  position: fixed; inset: 0; overflow: hidden; padding-bottom: 3vw;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: .5vw;
+  color: #fff; font: 600 2vw/1.2 'Inter', system-ui, sans-serif;
+}
+.overlay-plate {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+  width: fit-content; max-width: 90vw; padding: .8vw 1.8vw; border-radius: .6vw; background: var(--plate);
+}
+.overlay-team {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  overflow-wrap: anywhere; text-align: center;
+}
+.overlay-score { min-width: 11vw; padding: 0 1.5vw; text-align: center; }
+.overlay-vs { color: var(--ink-2); }
+.has-live > .overlay-vs, .overlay-score .live-tag { display: none; }
+/* The score, with the pulsing dot and the clock under it. */
+.overlay-score .live-match { flex-wrap: wrap; justify-content: center; gap: .2vw .5vw; font-size: 1.5vw; line-height: 1; }
+.overlay-score .live-score { order: -1; flex: 0 0 100%; font-size: 3.4vw; }
+/* "last update 12 seconds ago", when the referee's phone went silent. */
+.overlay-score .live-note { font-size: .85vw; font-weight: 400; line-height: 1.2; }
+.live-feed { padding: .3vw .8vw; border-radius: .4vw; background: var(--plate); color: var(--ink-2); font-size: 1vw; }
+#overlay-match:empty ~ .live-feed { display: none; }

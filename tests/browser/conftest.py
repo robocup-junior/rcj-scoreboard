@@ -319,3 +319,19 @@ def judged(db, context, live_server):
         [{"name": settings.SESSION_COOKIE_NAME, "value": cookie, "url": live_server.url}]
     )
     return world
+
+
+@pytest.fixture
+def feed(page, monkeypatch):
+    """The server's end: ``feed.say(...)`` sends the page a message."""
+    from soccer.services import live_socket
+    from tests.browser.live_feed import Feed
+
+    monkeypatch.setattr(live_socket, "served", True)
+    feed = Feed(page)
+
+    def opened(ws):
+        ws.on_message(lambda text: feed.sockets.append(ws))  # the pass
+
+    page.route_web_socket(re.compile(r"/live/$"), opened)
+    return feed

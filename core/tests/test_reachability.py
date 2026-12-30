@@ -75,12 +75,20 @@ _MAX_REQUESTS = 2500
 
 # route name -> why it is not a screen to link to. Growing this needs the user's OK.
 UNLINKED: dict[str, str] = {
+    "soccer:live_scores": (
+        "data feed: the live scores as JSON, fetched by static/js/live_scores.js when a page "
+        "has no WebSocket"
+    ),
+    "soccer:field_overlay": (
+        "OBS browser source: the Displays page lists it per soccer field with Copy link and Open "
+        "(templates/screens/list.html)"
+    ),
     "tournament:applications_form_preview": "shown in the frame on the Form tab, not a page of its own",
     "tournament:contact": "redirect to the contact page, for links in e-mails already sent",
     "tournament:volunteer_ask": "redirect to the contact page, for bookmarks",
     "tournament:saved_screen": (
-        "a TV's own address: the Displays page lists it with Copy link and Open for organizers, "
-        "who open it on the TV"
+        "a TV's own address: the Displays page lists it with Copy link, for the TV, and Open, "
+        "for a look at it"
     ),
     "rescue:stage_map_export": ("export: downloads the map list"),
     "rescue:stage_ranking_print": (

@@ -73,6 +73,14 @@ def facet_validation_does_not_mutate_instance_and_save_is_forbidden(match):
         form.save()
 
 
+def facet_forfeit_choices_name_teams_and_the_league_points(match):
+    match.stage.league.points_win = 5
+    labels = dict(MatchResultForm(instance=match).fields["forfeit_side"].choices)
+    home, away = match.home_team.name, match.away_team.name
+    assert labels["home"] == f"{home} forfeits: {away} gets 5 points, {home} 0"
+    assert labels["away"] == f"{away} forfeits: {home} gets 5 points, {away} 0"
+
+
 @pytest.mark.django_db
 def test_scenarios(request):
     """Facets of one world: each block runs in a rolled-back savepoint, so the per-test cost is paid once."""
@@ -94,3 +102,5 @@ def test_scenarios(request):
         )
     with facet(request) as get:  # validation_does_not_mutate_instance_and_save_is_forbidden
         facet_validation_does_not_mutate_instance_and_save_is_forbidden(match=get("match"))
+    with facet(request) as get:  # forfeit_choices_name_teams_and_the_league_points
+        facet_forfeit_choices_name_teams_and_the_league_points(match=get("match"))
