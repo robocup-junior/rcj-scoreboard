@@ -11,7 +11,6 @@ from django.contrib.messages import get_messages
 from django.core import mail
 from django.urls import reverse
 
-from core.forms.join import REGISTRATION_FIELDS
 from core.mail.models import MailTemplate, OutboundEmail
 from core.mail.volunteer_texts import ensure_volunteer_texts, volunteer_mail_log
 from core.people.approval_models import ApprovalMode
@@ -44,7 +43,8 @@ State = RegistrationCase.State
 @pytest.fixture
 def tour(public_tournament):
     public_tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    public_tournament.save(update_fields=["approval_mode"])
+    public_tournament.visa_letters_offered = True
+    public_tournament.save(update_fields=["approval_mode", "visa_letters_offered"])
     return public_tournament
 
 
@@ -353,7 +353,8 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
     # them: an untouched box must keep its answer, or they drop off the Cvent list.
     tournament, _, _, link, user = setup_link(client, "rescue", auto)
     tournament.approval_mode = ApprovalMode.INTERNATIONAL
-    tournament.save(update_fields=["approval_mode"])
+    tournament.visa_letters_offered = tournament.symposium_enabled = True
+    tournament.save()
     person = _accepted(
         tournament,
         user=user,
@@ -361,17 +362,19 @@ def test_a_join_link_keeps_an_accepted_volunteers_answers(client, auto):
         first_name="Ava",
         last_name="Helper",
         region="australia",
-        registration_support=True,
+        registration_support=True,  # from when the form asked for it
+        visa_letter=True,
         symposium_attending=True,
     )
     url = reverse("core:join_code", args=[link.code])
 
     form = client.get(url).context["form"]
-    shown = {name: "on" for name in REGISTRATION_FIELDS if form[name].value()}
+    asked = ("visa_letter", "symposium_attending")
+    shown = {name: "on" for name in asked if form[name].value()}
     sent = client.post(
         url, {"first_name": "Ava", "last_name": "Helper", "region": "australia", **TICK, **shown}
     )
 
     assert sent.status_code == 302
     person.refresh_from_db()
-    assert (person.registration_support, person.symposium_attending) == (True, True)
+    assert person.registration_support and person.visa_letter and person.symposium_attending

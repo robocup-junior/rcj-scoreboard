@@ -535,6 +535,7 @@ ROOT = {
     "accounts:login_sent": R_NONE,
     "accounts:verify": R_NONE,
     "core:apply_sent": R_NONE,
+    "core:apply_done": R_NONE,
     "core:apply_confirm": R_JOIN,  # posts to the volunteer form or the join page
     "accounts:logout": R_NONE,
     # "Run now" runs the scheduler's commands, which pass over live tournaments only.
@@ -740,10 +741,10 @@ _WRITERS = ("host", "superuser", "assigned_referee", "reviewer_row", *CALLERS)
 
 def _international_host(world) -> Client:
     """The registration and visa letters pages' writer: an organizer of an international
-    tournament."""
-    with unlogged_writes("test data: visa letters are only in an international tournament"):
+    tournament that offers the letters."""
+    with unlogged_writes("test data: the pages open only for what the tournament offers"):
         Tournament.objects.filter(pk=world.tournament.pk).update(
-            approval_mode=ApprovalMode.INTERNATIONAL
+            approval_mode=ApprovalMode.INTERNATIONAL, visa_letters_offered=True
         )
     return new_client("host", world)
 

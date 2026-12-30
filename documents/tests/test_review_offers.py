@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.urls import reverse
 
 from core.models import JoinLink
+from core.people.groups import GENERAL
 from core.people.models import Person
 from core.people.service import permission_role
 from core.tests.factories import (
@@ -16,7 +17,7 @@ from core.tests.factories import (
     TournamentFactory,
     UserFactory,
 )
-from core.tests.volunteer_form_helpers import TICK
+from core.tests.volunteer_form_helpers import TICK, with_profile
 from documents.models import ReviewOffer
 from documents.tests.factories import DocumentFactory, ReviewBlockFactory, login_host
 from tests.helpers import give_permission
@@ -70,17 +71,17 @@ def _url(tournament):
     return reverse("tournament:volunteer_form", kwargs={"slug": tournament.slug})
 
 
-def _post(client, world, *roles, **counts):
+def _post(client, world, *roles, group=GENERAL, **counts):
     """Send the volunteer form wishing ``roles`` with ``counts`` (``tdp=3``: the number for the
     world's ``tdp`` document)."""
-    data = {"first_name": "Grace", "last_name": "Hopper", **TICK}
+    data = {"first_name": "Grace", "last_name": "Hopper", "preferred_groups": group, **TICK}
     data.update({f"wish_roles_{role.pk}": str(n) for n, role in enumerate(roles, start=1)})
     data.update({f"review_{world[key].pk}": str(value) for key, value in counts.items()})
     return client.post(_url(world["tournament"]), data)
 
 
 def _volunteer(client):
-    user = UserFactory(first_name="Grace", last_name="Hopper")
+    user = with_profile(UserFactory(first_name="Grace", last_name="Hopper"))
     client.force_login(user)
     return user
 
@@ -121,6 +122,7 @@ def test_organizers_see_and_edit_the_numbers_a_committee_only_its_sports(client,
         world,
         world["rescue_reviewer"],
         world["soccer_reviewer"],
+        group=world["soccer_tdp"].league_id,
         tdp=3,
         poster=2,
         soccer_tdp=4,

@@ -18,6 +18,8 @@ seats (who an item needs and who fills it) in :mod:`core.people.seats`.
 
 from __future__ import annotations
 
+from contextlib import suppress
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
@@ -309,6 +311,16 @@ def is_competition_role(role) -> bool:
     """Whether ``role`` lets its holder do something in the competition, signed in (judge, referee,
     inspect, interview, review); any other role is a job that only names what they do."""
     return bool(role.permission) or role.is_referee
+
+
+def account_for_role(person, role) -> None:
+    """Before giving ``role`` to someone who applied without an account: a role that carries a
+    permission, and the referee role, is used signed in (to score), so it makes their account
+    (``link_account``), without a profile. Without an e-mail
+    address, or when the account is another person's here, they stay without one."""
+    if is_competition_role(role) and person.user_id is None and person.email:
+        with suppress(ValidationError):
+            link_account(person)
 
 
 def permission_role(tournament, key: str) -> Role:

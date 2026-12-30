@@ -21,6 +21,7 @@ from core.people.approvers import (
 from core.people.availability import availability_lines, day_picks, whole_day_hours
 from core.people.comments import load_comments, visible_comments
 from core.people.group_sport import routed_sport
+from core.people.history import mark_history
 from core.people.models import Person
 from core.people.rejection_notice import OPEN_NOTICES, NoticeState, open_rejection_notices
 from core.people.wish_groups import preferred_leagues
@@ -188,8 +189,10 @@ def mark_rows(view, people: list, tab: str) -> None:
             notices.setdefault(decision.person_id, decision)
     load_comments(people)
     load_conversations(people, tournament, staff)
+    diets = dict(Person.Diet.choices)
     days, whole = availability_days(tournament), whole_day_hours(tournament)
     for person in people:
+        person.diet_words = ", ".join(str(diets.get(value, value)) for value in person.dietary)
         person.ranked_wishes = shown_wishes(person)
         viewer = person.viewer
         person.rejection_notice = notices.get(person.pk) if viewer.organizer else None
@@ -205,6 +208,7 @@ def mark_rows(view, people: list, tab: str) -> None:
         # Who came off the waiting list is settled before a committee sees them.
         person.shows_late = person.applied_late and (viewer.organizer or regions() is not None)
         person.day_strip = _day_strip(person, days, whole)
+    mark_history(people, tournament)
     if tab == "declined":
         people.sort(key=_notice_rank)
 
@@ -238,6 +242,7 @@ def person_panels(view, person) -> dict:
     person.viewer = viewer
     person.may_note = True
     mark_steps(user, tournament, staff, person)
+    mark_history([person], tournament)
     if person.can_approve or person.can_choose or person.can_league:
         add_group_picks(tournament, staff, [person])
     return {

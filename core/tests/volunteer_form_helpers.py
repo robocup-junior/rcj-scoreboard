@@ -7,12 +7,18 @@ from django.urls import reverse
 
 from core.models import PrivacyNotice
 from core.people.consent import BUILT_IN_NOTICE, current_notice, notice_token, record_answers
+from core.people.groups import GENERAL
+from core.people.profile import VolunteerProfile
 from core.tests.factories import UserFactory, make_applicant
+
+SAID = {"about": "I coach a team.", "motivation": "To give something back."}
 
 
 def ticked(body=BUILT_IN_NOTICE):
-    """The notice confirmed as the page posts it: the tick, and the token of the words shown."""
-    return {"privacy_notice": "on", "shown_notice": notice_token(PrivacyNotice(body=body))}
+    """What every new applicant has to send: something about them, why they wish to volunteer, and
+    the notice confirmed as the page posts it: the tick, and the token of the words shown."""
+    token = notice_token(PrivacyNotice(body=body))
+    return {**SAID, "privacy_notice": "on", "shown_notice": token}
 
 
 TICK = ticked()
@@ -33,9 +39,15 @@ def clear_cache():
     cache.clear()
 
 
+def with_profile(user, **answers):
+    """``user`` past the first step of applying: with a profile, so the form opens."""
+    VolunteerProfile.objects.create(user=user, **{"about": "I coach a team.", **answers})
+    return user
+
+
 @pytest.fixture
 def volunteer(client):
-    user = UserFactory(first_name="Grace", last_name="Hopper")
+    user = with_profile(UserFactory(first_name="Grace", last_name="Hopper"))
     client.force_login(user)
     return user
 
@@ -53,4 +65,6 @@ def sent(*roles, tick=True, **answers):
     """What a new applicant sends: their name, the privacy notice confirmed (unless ``tick`` is
     false), wishes for ``roles`` (best first) and ``answers``."""
     names = {"first_name": "Grace", "last_name": "Hopper", **(TICK if tick else {})}
+    names |= SAID
+    names["preferred_groups"] = GENERAL  # ignored where the tournament has no league to ask for
     return {**names, **wishes(*roles), **answers}

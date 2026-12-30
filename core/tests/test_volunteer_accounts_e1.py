@@ -11,7 +11,7 @@ from core.models import JoinLink, TeamContact
 from core.people.join_links import ensure_default_join_links
 from core.people.models import Person
 from core.tests.factories import LeagueFactory, TeamFactory, UserFactory, make_applicant
-from core.tests.volunteer_form_helpers import TICK
+from core.tests.volunteer_form_helpers import TICK, with_profile
 from tests.facets import run_facets
 from tests.helpers import decide_data, make_caller
 
@@ -123,7 +123,7 @@ def facet_only_soccer_links_enlist_referees(client_for, public_t, client):
     assert links["Soccer volunteers"].enlists_referee
     assert not links["Rescue volunteers"].enlists_referee
     assert not links["OnStage volunteers"].enlists_referee
-    user = make_caller("viewer", public_t)
+    user = with_profile(make_caller("viewer", public_t))
     client.force_login(user)
     page = client.get(reverse("core:join_code", kwargs={"code": links["Rescue volunteers"].code}))
     assert page.status_code == 200 and "Leagues you can referee" not in page.content.decode()
@@ -233,9 +233,9 @@ def facet_a_permission_holder_is_an_approved_volunteer_who_may_send_the_form_aga
 
 def facet_a_caller_without_a_role_still_sees_the_request_form(client_for, public_t):
     got = client_for("viewer").get(
-        reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug})
+        reverse("tournament:volunteer_form", kwargs={"slug": public_t.slug}), follow=True
     )
-    assert got.status_code == 200
+    assert got.status_code == 200 and "about-you" in got.content.decode()
 
 
 def test_the_sidebar_and_the_request_pages_of_the_dashboard(

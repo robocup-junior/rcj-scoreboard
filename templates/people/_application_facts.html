@@ -1,4 +1,4 @@
-{# What an application says, for the pop-ups, in sections. Needs person (core.views.application_panels.mark_application; the rows of Volunteer applications also have the referee card, notes, past tournaments and nights asked for). #}
+{# What an application says, for the pop-ups, in sections. Needs person (core.views.application_panels.mark_application; the rows of Volunteer applications also have the referee card, notes and past tournaments); sees_diet for the personal needs. #}
 {% for step in person.said %}
 <section class="staff-box">
   <h3 class="h6">{{ step.title }}{% if step.seat %} by the {{ step.seat }}{% endif %}</h3>
@@ -18,16 +18,21 @@
 </dl>
 <h3 class="application-section">About them</h3>
 <dl class="application-facts">
+  {% if person.motivation %}<dt>Why they want to volunteer</dt><dd>{{ person.motivation|linebreaksbr }}</dd>{% endif %}
+  {% if person.about %}<dt>Robotics history</dt><dd>{{ person.about|linebreaksbr }}</dd>{% endif %}
   {% if person.past_tournaments %}<dt>RoboCup tournaments</dt><dd data-past-tournament-lines>Been to {{ person.past_tournaments|length }}, helped at {{ person.tournaments_worked }}{% if person.past_tournament_lines %}<ul class="mb-0 ps-3">{% for line in person.past_tournament_lines %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}</dd>{% endif %}
+  {% if person.earlier_tournaments %}<dt>Volunteered in the scoreboard</dt><dd data-earlier-tournaments><ul class="mb-0 ps-3">{% for earlier in person.earlier_tournaments %}<li>{{ earlier.tournament.name }}, {{ earlier.tournament.start_date|date:"M Y" }}{% if earlier.roles %} <span class="text-muted">· {{ earlier.roles|join:", " }}</span>{% endif %}</li>{% endfor %}</ul></dd>{% endif %}
   {% if person.region %}<dt>Region</dt><dd>{{ person.get_region_display }}</dd>{% endif %}
   {% if person.age is not None %}<dt>Age</dt><dd>{{ person.age }}</dd>{% endif %}
   <dt>Languages</dt><dd>{{ person.language_names|default:"—" }}</dd>
 </dl>
 <h3 class="application-section">Practical</h3>
 <dl class="application-facts">
-  {% if person.bed_nights %}<dt>Asks for a bed</dt><dd>{{ person.bed_nights }}</dd>{% endif %}
-  {% if person.visa_letter %}<dt>Support</dt><dd>Visa invitation letter</dd>{% endif %}
+  <dt>Support</dt><dd>{% if person.accommodation_support %}Accommodation{% endif %}{% if person.accommodation_support and person.visa_letter %}, {% endif %}{% if person.visa_letter %}Visa invitation letter{% endif %}{% if not person.accommodation_support and not person.visa_letter %}None asked for{% endif %}</dd>
   {% if person.arrival_at or person.arrival_unknown or person.departure_at or person.departure_unknown %}<dt>Travel plans</dt><dd>{% include "people/_travel_answer.html" %}</dd>{% endif %}
-  {% if person.travelling_with_team %}<dt>Travels with team</dt><dd>{{ person.team_name|default:"—" }}{% if person.staying_with_team %}, stays with them{% elif person.staying_with_team is False %}, stays elsewhere{% endif %}</dd>{% endif %}
-  <dt>Note from the volunteer</dt><dd>{{ person.application_note|default:"—"|linebreaksbr }}</dd>
+  {% if person.travelling_with_team %}<dt>Travels with team</dt><dd>{{ person.team_name|default:"—" }}</dd>{% endif %}
+  {% if sees_diet and person.dietary %}<dt>Dietary needs</dt><dd>{{ person.diet_words }}</dd>{% endif %}
+  {% if sees_diet and person.dietary_note %}<dt>About their diet</dt><dd>{{ person.dietary_note }}</dd>{% endif %}
+  {% if sees_diet and person.other_limitations %}<dt>Special requirements</dt><dd>{{ person.other_limitations|linebreaksbr }}</dd>{% endif %}
+  {% if person.application_note %}<dt>Note from the volunteer</dt><dd>{{ person.application_note|linebreaksbr }}</dd>{% endif %}
 </dl>

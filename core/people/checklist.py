@@ -189,14 +189,10 @@ def _accommodation(tournament, user, person) -> State:
     if person is not None and person.status in (Person.Status.DECLINED, Person.Status.WITHDRAWN):
         return State(CLOSED, _("Your application was not accepted."))
     if person is None or person.status != Person.Status.APPROVED:
-        if person is not None and request_of(person):
-            return State(WAITING, _("Once you are accepted, the organizers decide about your bed."))
-        return State(WAITING, _("You can ask for a bed in your application."))
+        return State(WAITING, _("Once you are accepted, you choose the nights here."))
     request = request_of(person)
-    if request is None and person.staying_with_team:
-        return State(DONE, _("You stay with your team."), (page, _("Ask for a bed")))
     if request is None:
-        return State(TODO, _("Ask for a bed if you need one."), (page, _("Ask for a bed")))
+        return State(TODO, _("Choose the nights you need a bed for."), (page, _("Ask for a bed")))
     if request.state == BedState.DECLINED:
         return State(CLOSED, request.decision_note or _("Your request for a bed was declined."))
     if request.state == BedState.CONFIRMED:
@@ -219,7 +215,7 @@ def _accommodation(tournament, user, person) -> State:
 
 
 def _tshirt(tournament, user, person) -> State:
-    form = (_page(tournament, "tshirt"), _("Choose your size"))
+    form = (_page(tournament, "about-you"), _("Choose your size"))
     if person is None:
         return State(TODO, _("You choose your size on the volunteer form."), form)
     if person.tshirt_size:
@@ -263,7 +259,7 @@ STEPS: tuple[Step, ...] = (
         _("Your visa application, if you need one."),
         _visa_letter,
         required=lambda person: False,
-        applies=offered,
+        applies=lambda tournament: tournament.visa_letters_offered,
         shown=lambda person: (
             person is not None and (person.visa_letter or own_letter(person) is not None)
         ),
@@ -273,8 +269,10 @@ STEPS: tuple[Step, ...] = (
         _("Accommodation"),
         _("A bed on the nights you need one."),
         _accommodation,
-        required=lambda person: person is not None and request_of(person) is not None,
         applies=lambda tournament: tournament.accommodation_enabled,
+        shown=lambda person: (
+            person is not None and (person.accommodation_support or request_of(person) is not None)
+        ),
     ),
     Step(
         "tshirt",

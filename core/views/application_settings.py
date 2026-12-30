@@ -17,11 +17,12 @@ from core.forms.application_settings import ApplicationRulesForm, ResponseTimesF
 from core.forms.notice import NoticeForm
 from core.ids import parse_pk
 from core.mixins import CapabilityRequiredMixin
+from core.people.appointing import may_appoint
 from core.people.approval_models import ApprovalGroup, ApprovalGroupMember, ApprovalMode
 from core.people.approvers import may_join_group
 from core.people.consent import NOTICE_TOO_LONG, mail_notice_change
 from core.people.drafts import remind_drafts, unsent_drafts
-from core.regions import region_choices
+from core.regions import region_choices, regions_with_countries
 from core.roles import Cap
 from core.scopes import staff_snapshot
 from core.views.applications import application_tabs
@@ -43,13 +44,17 @@ class ApplicationSettingsView(CapabilityRequiredMixin, TemplateView):
         return super().get_context_data(
             tabs=application_tabs(self, "settings"),
             is_organizer=organizer,
-            rules_form=ApplicationRulesForm(instance=self.tournament) if organizer else None,
+            rules_form=ApplicationRulesForm(
+                instance=self.tournament, admin=may_appoint(self.request.user, self.tournament)
+            )
+            if organizer
+            else None,
             times_form=ResponseTimesForm(instance=self.tournament) if organizer else None,
             approval_groups=self.tournament.approval_groups.prefetch_related("members__user"),
             draft_count=unsent_drafts(self.tournament).count(),
             international=self.tournament.approval_mode == ApprovalMode.INTERNATIONAL,
             no_region=NO_REGION,
-            regions=[("", NO_REGION), *region_choices()],
+            regions=[("", NO_REGION), *regions_with_countries(region_choices())],
             **kwargs,
         )
 
@@ -100,7 +105,9 @@ class ApplicationRulesView(_SettingsWrite):
     required_caps = Cap.TOURNAMENT_SETTINGS
 
     def _apply(self, request, tournament):
-        form = ApplicationRulesForm(request.POST, instance=tournament)
+        form = ApplicationRulesForm(
+            request.POST, instance=tournament, admin=may_appoint(request.user, tournament)
+        )
         _saved, conflict = self._save_settings_form(
             request, form, success_msg="Saved the volunteer rules.", label_errors=True
         )
@@ -192,7 +199,7 @@ class ApplicationGroupsView(_SettingsWrite):
             messages.error(request, f"A group needs a name of 1 to {GROUP_NAME_MAX} characters.")
         elif tournament.approval_groups.filter(name=name).exists():
             messages.error(request, f'There is already a group called "{name}".')
-        elif region and region not in dict(region_choices()):
+        elif region and region not in dict(regions_with_countries(region_choices())):
             messages.error(request, "Pick the host region.")
         else:
             ApprovalGroup.objects.create(tournament=tournament, name=name, region=region)
@@ -201,7 +208,7 @@ class ApplicationGroupsView(_SettingsWrite):
     def _region(self, request, tournament):
         group = get_object_or_404(tournament.approval_groups, pk=request.POST.get("group"))
         region = request.POST.get("region") or ""
-        if region and region not in dict(region_choices()):
+        if region and region not in dict(regions_with_countries(region_choices())):
             messages.error(request, "Pick the host region.")
             return
         group.region = region

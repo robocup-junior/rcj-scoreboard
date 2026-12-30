@@ -37,7 +37,7 @@ from core.people.groups import (
 )
 from core.people.models import Person, share_leagues
 from core.people.role_rules import role_warnings
-from core.people.service import give_role, is_competition_role, take_role
+from core.people.service import account_for_role, give_role, is_competition_role, take_role
 from core.views.application_panels import mark_application
 from core.web.ui import tab_list
 
@@ -293,10 +293,10 @@ class VolunteerGroupsView(TournamentLockedPostMixin, RoleRequiredMixin, Template
         held = {str(role.pk): role for role in _held(person)}
         given = []
         for pk, role in givable.items():
-            if pk not in picks.roles or pk in held:
-                continue
-            if give_role(person, role, by=self.request.user)[1]:
-                given.append(role)
+            if pk in picks.roles and pk not in held:
+                account_for_role(person, role)
+                if give_role(person, role, by=self.request.user)[1]:
+                    given.append(role)
         for pk, role in held.items():
             if pk in givable and pk not in picks.roles and takes_back_here(role):
                 take_role(person, role)

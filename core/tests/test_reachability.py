@@ -610,6 +610,7 @@ def reach_world(public: bool):
     * a soccer document edited after it was made from its template (``documents:reset``);
     * a rubric on each handed-in document, so My reviews lists the teams (``documents:review_team``);
     * accommodation on: the volunteer links show "Accommodation" (``volunteer_accommodation``).
+    * visa letters on: the People menu shows "Visa letters".
     """
     from django.utils import timezone
 
@@ -625,7 +626,8 @@ def reach_world(public: bool):
         world.stage_tile.labels = [label]
         world.stage_tile.save(update_fields=["labels"])
     world.tournament.accommodation_enabled = True
-    world.tournament.save(update_fields=["accommodation_enabled"])
+    world.tournament.visa_letters_offered = True
+    world.tournament.save(update_fields=["accommodation_enabled", "visa_letters_offered"])
     league = world.league[SOCCER]
     # A document edited after it was made from its template: the hub's "Update from template".
     changed = world.item[SOCCER]

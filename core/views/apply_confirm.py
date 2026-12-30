@@ -9,6 +9,10 @@ sent by posting the kept form to the page it came from, so that page checks it a
 other. Only an application that is there afterwards uses the link up: one that was refused or shown
 again with errors can be opened again.
 
+Without an account for the address, none is made: the application is sent for a
+:class:`~core.people.applications.Guest`, and nobody is signed in. Only a join link that accepts
+at once makes one, for the roles it gives.
+
 No reply says whether an address has an account.
 """
 
@@ -18,7 +22,8 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import login, logout
+from django.contrib.auth.models import AnonymousUser
 from django.core.mail import send_mail
 from django.db import transaction
 from django.shortcuts import redirect, render
@@ -33,7 +38,7 @@ from core.activity.audit import audit_context
 from core.archive import lock_tournament
 from core.forms.join import VolunteerForm
 from core.i18n.choice import keep_on_account
-from core.people.applications import UNDECIDED, applicant_person
+from core.people.applications import UNDECIDED, Guest, applicant_person
 from core.people.models import Person
 from core.people.service import link_people
 from core.people.unconfirmed import (
@@ -102,24 +107,32 @@ def hold_for_confirmation(request, form, tournament, *, join_link=None):
     # Every visitor gets a session cookie, so it does not tell which address got a mail.
     request.session.setdefault(SESSION_KEY, "")
     if kept is not None:
-        if _send_link(request, kept, token):
+        if _send_link(request, kept, token, guest=_as_guest(kept, user)):
             request.session[SESSION_KEY] = kept.token_hash
         else:
             kept.delete()
     return redirect("core:apply_sent")
 
 
-def _send_link(request, kept, token) -> bool:
+def _as_guest(kept, user) -> bool:
+    """``kept`` is sent without an account: its address has none (``user``) and it needs none."""
+    return user is None and not (kept.join_link and kept.join_link.approves_at_once)
+
+
+def _send_link(request, kept, token, *, guest) -> bool:
     url = request.build_absolute_uri(f"{reverse('core:apply_confirm')}?token={token}")
     names = {"tournament": kept.tournament.name}
-    intro = (
-        _(
-            "You filled in an application to volunteer at %(tournament)s. Open this link to send "
-            "it to the organizers. If you open it within 1 hour in the browser where you filled "
-            "the form in, it also signs you in. Otherwise you sign in first."
-        )
-        % names
+    # The mail goes to the address itself, so it may say whether there is an account.
+    guest_intro = _(
+        "You filled in an application to volunteer at %(tournament)s. Open this link to send it "
+        "to the organizers. We do not make an account for you."
     )
+    account_intro = _(
+        "You filled in an application to volunteer at %(tournament)s. Open this link to send "
+        "it to the organizers. If you open it within 1 hour in the browser where you filled "
+        "the form in, it also signs you in. Otherwise you sign in first."
+    )
+    intro = (guest_intro if guest else account_intro) % names
     outro = _(
         "The link works for %(days)s days. If this was not you, ignore this email and nothing "
         "is sent."
@@ -145,6 +158,12 @@ def apply_sent(request):
     return render(request, "accounts/apply_sent.html", {"days": KEPT_DAYS})
 
 
+@require_safe
+def apply_done(request):
+    """After an application without an account was sent. The same page for everybody."""
+    return render(request, "accounts/apply_done.html")
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 def apply_confirm(request):
@@ -158,7 +177,12 @@ def apply_confirm(request):
     same_browser = request.session.get(SESSION_KEY) == kept.token_hash
     anonymous = not request.user.is_authenticated
     signed_in = not anonymous and _normalise_email(request.user.email) == kept.email
-    context = {"kept": kept, "token": token, "signed_in": signed_in}
+    guest = _as_guest(kept, user)
+    context = {"kept": kept, "token": token, "signed_in": signed_in, "guest": guest}
+    if guest:
+        if request.method == "GET" and not (same_browser and anonymous):
+            return render(request, "accounts/apply_confirm.html", context)
+        return _send_as_guest(request, kept)
     if not signed_in and not (same_browser and _may_sign_in(kept, user)):
         here = f"{reverse('core:apply_confirm')}?token={token}"
         context["sign_in_url"] = append_next(reverse("accounts:login"), here)
@@ -183,6 +207,21 @@ def apply_confirm(request):
     return response
 
 
+def _send_as_guest(request, kept):
+    if request.user.is_authenticated:
+        logout(request)  # somebody else, on the same computer: this is not their application
+    request.user = AnonymousUser()
+    request.confirmed_guest = guest = Guest(kept.email)
+    # The activity log took its actor when the request began: whoever was signed in then.
+    with audit_context(actor=None):
+        response = _send_application(request, kept)
+        # As with an account: what was refused or has errors can be sent again with the same link.
+        person = applicant_person(kept.tournament, guest)
+        if person is not None and person.status in _APPLIED:
+            kept.delete()
+    return response
+
+
 def _invalid(request):
     return render(request, "accounts/apply_invalid.html", {"days": KEPT_DAYS}, status=400)
 
@@ -198,9 +237,21 @@ def _may_sign_in(kept, user) -> bool:
 def _send_application(request, kept):
     """Post the kept form to its page as the person who is now signed in."""
     tournament, page = kept.tournament, form_url(kept.tournament, kept.join_link)
-    person = applicant_person(tournament, request.user)
+    guest = getattr(request, "confirmed_guest", None)
+    person = applicant_person(tournament, guest or request.user)
     if person is not None and person.status in _APPLIED:
         # They knew nothing of it when they filled the form in, so it replaces nothing.
+        if guest is not None:
+            messages.info(
+                request,
+                _(
+                    "You already applied at %(tournament)s or are a volunteer there, so this "
+                    "application was not sent and nothing changed. Sign in with the same email "
+                    "address to see or change your details."
+                )
+                % {"tournament": tournament.name},
+            )
+            return redirect(page)
         messages.info(
             request,
             _(

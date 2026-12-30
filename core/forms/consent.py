@@ -95,7 +95,7 @@ class ConsentFieldsMixin:
         data = self.cleaned_data
         return {
             "notice": self.notice if data.get(NOTICE_FIELD) else None,
-            "retain": data["retain_data"],
+            "retain": data.get("retain_data"),  # None: not asked (filled in signed out)
             "other_events": data["other_events"],
         }
 

@@ -1,10 +1,10 @@
 """Cvent system registration (Shape 7): which accepted volunteers of an international tournament
 need a RoboCup registration in Cvent, and how far each one is.
 
-Only an international tournament offers it (:func:`offered`). A volunteer asks for it on the
-volunteer form (``Person.registration_support``), or someone who works the cases adds them
-(:func:`add`). Where Cvent sends the visa letters (``Tournament.visa_letters_by``), asking for a
-visa letter asks for it too. An accepted volunteer with any of these needs it (:func:`needing`).
+Only an international tournament offers it (:func:`offered`). Someone who works the cases adds the
+volunteers who need it (:func:`add`). Where Cvent sends the visa letters (:func:`cvent_sends`),
+asking for one on the volunteer form asks for the registration too, as did an earlier question of
+that form (``Person.registration_support``). An accepted volunteer with any of these needs it (:func:`needing`).
 The cases go requested → sent (the Cvent file went to the slot manager: :func:`confirm_sent`) → registered
 (:func:`mark_registered`, which sends the saved text "Registered in Cvent"; when that e-mail did
 not go out, :func:`resend_registered` sends it again). A case row (``RegistrationCase``) is made
@@ -57,9 +57,18 @@ def asked(person) -> bool:
     return person.registration_support or asks_cvent_for_letter(person)
 
 
+def cvent_sends(tournament) -> bool:
+    """Whether ``tournament`` offers visa letters and Cvent sends them, not its organizers."""
+    return (
+        tournament.visa_letters_offered
+        and offered(tournament)
+        and tournament.visa_letters_by == VisaLettersBy.CVENT
+    )
+
+
 def asks_cvent_for_letter(person) -> bool:
     """Whether ``person`` asked for a visa letter that Cvent sends."""
-    return person.visa_letter and person.tournament.visa_letters_by == VisaLettersBy.CVENT
+    return person.visa_letter and cvent_sends(person.tournament)
 
 
 def letter_waits(person) -> bool:
@@ -70,7 +79,7 @@ def letter_waits(person) -> bool:
 
 def _asked(tournament) -> Q:
     """:func:`asked` as a query over the people of ``tournament``."""
-    if tournament.visa_letters_by == VisaLettersBy.CVENT:
+    if cvent_sends(tournament):
         return Q(registration_support=True) | Q(visa_letter=True)
     return Q(registration_support=True)
 
@@ -155,7 +164,7 @@ def case_rows(tournament, *, open_only: bool = False) -> list[CaseRow]:
     people = needing(tournament).select_related("user", "registration__added_by")
     if open_only:
         listed = ~Q(registration__state=State.REGISTERED)
-        if tournament.visa_letters_by == VisaLettersBy.CVENT:
+        if cvent_sends(tournament):
             listed |= Q(visa_letter=True, registration__letter_passed_on=False)
         people = people.filter(listed)
     people = people.prefetch_related(

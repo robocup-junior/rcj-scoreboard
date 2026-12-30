@@ -13,6 +13,7 @@ waits for a decider (:func:`wishes_changed`) and counts in the badge until one s
 page (which clears it); a changed note waits to be marked as read (``core.people.updates``).
 """
 
+from dataclasses import dataclass
 from functools import cache
 
 from django.db.models import F, Q, prefetch_related_objects
@@ -350,7 +351,7 @@ def add_group_picks(tournament, staff, people) -> list[Person]:
     """Give each of ``people`` (with their ``viewer``) what the Accept dialog needs:
     ``group_picks`` and ``group_pick``, the groups to pick from (:func:`group_options`) and the
     suggested one (``core.people.groups``); ``league_picks`` and ``league_pick``, the leagues an
-    organizer or the LOC can send the application to and the first one the person chose; ``role_warnings``, what the wished roles ask that the person falls short
+    organizer or the LOC can send the application to and the one the person chose (of several, the first in the list); ``role_warnings``, what the wished roles ask that the person falls short
     of; and ``block_picks``, the accommodation blocks to pick from."""
     leagues = list(tournament.leagues.all())
     options = cache(lambda seat: group_options(tournament, staff, seat, leagues))
@@ -385,18 +386,19 @@ DETAILS = (
     "dietary",
     "dietary_note",
     "other_limitations",
-    "registration_support",
     "symposium_attending",
     "visa_letter",
     "availability_note",
     "travelling_with_team",
     "team_name",
-    "staying_with_team",
     "arrival_at",
     "arrival_unknown",
     "departure_at",
     "departure_unknown",
     "application_note",
+    "about",
+    "motivation",
+    "accommodation_support",
 )
 #: The details an accepted volunteer clears by sending them empty; another empty one keeps what
 #: is stored.
@@ -407,7 +409,6 @@ CLEARED_WHEN_EMPTY = frozenset(
         "other_limitations",
         "availability_note",
         "team_name",
-        "staying_with_team",
         "arrival_at",
         "departure_at",
         "past_tournaments",
@@ -424,10 +425,21 @@ def applications_closed(tournament, now=None) -> bool:
     return bool(close_on) and timezone.localdate(now, timezone=tournament_tz(tournament)) > close_on
 
 
+@dataclass(frozen=True)
+class Guest:
+    """Someone who applies without an account: the address they confirmed, in place of a user.
+    Their person has no account, like one an organizer added by hand, and is linked when they
+    first sign in with this address (``core.people.service.link_people``)."""
+
+    email: str
+    pk: None = None
+
+
 def applicant_person(tournament, user) -> Person | None:
     """The person an application by ``user`` updates in ``tournament``: theirs by account, else
     the unlinked person with their e-mail (one an organizer added by hand); None for a new one."""
-    person = tournament.people.filter(user=user).first()
+    guest = isinstance(user, Guest)
+    person = None if guest else tournament.people.filter(user=user).first()
     email = (user.email or "").strip().lower()
     if person is None and email:
         person = tournament.people.filter(email__iexact=email, user=None).first()
@@ -449,9 +461,12 @@ def record_application(
     referee_answers=None,
     availability=None,
     qualifications=None,
+    preference=None,
 ) -> Person:
     """``user``'s person at ``tournament``, now waiting with this application (``applied``).
 
+    ``preference`` is where they would like to help (``Person.preferred_groups``;
+    None: not asked, and what is stored stays). ``user`` is an account, or a :class:`Guest` without one.
     Found by account, then as an unlinked person with their e-mail (linked now), else created.
     ``wishes`` are the roles they wish for, best first (:func:`role_wish`: a wish of the referee
     role is the offer to referee). ``leagues`` are the leagues a join link that enlists referees
@@ -483,6 +498,7 @@ def record_application(
     committee.
     The caller holds the tournament lock.
     """
+    from core.people.accommodation import withdraw as withdraw_bed  # it imports this module
     from documents.review_offers import save_offers
 
     listed = False  # put on the waiting list now
@@ -494,9 +510,13 @@ def record_application(
         # The address may belong to another account's person here: then this one has none.
         email = (user.email or "").strip().lower()
         taken = bool(email) and tournament.people.filter(email__iexact=email).exists()
+        if taken and isinstance(user, Guest):  # nobody could reach this application again
+            raise Rejected(
+                gettext("There is already an application with this address. Sign in to change it.")
+            )
         person = Person(
             tournament=tournament,
-            user=user,
+            user=None if isinstance(user, Guest) else user,
             email="" if taken else email,
             status=Person.Status.APPLIED,
         )
@@ -507,6 +527,8 @@ def record_application(
                 "tournament, so it can't be sent again. Contact the organizers."
             )
         )
+    if preference is not None:
+        person.preferred_groups = list(preference)
     if person.status == Person.Status.APPROVED:
         before, note = _application_state(person), person.application_note
         if not person.application_decided:
@@ -562,12 +584,16 @@ def record_application(
     if join_link is not None or person.status != Person.Status.APPROVED:
         person.join_link = join_link  # an approved person's link stays when none is passed
     person.save()
+    if person.status != Person.Status.APPROVED and details.get("accommodation_support") is False:
+        # Asked for with an application of an earlier release; now they want none.
+        withdraw_bed(person)
     if listed:
         ApplicationDecision.objects.create(
             person=person, action=ApplicationDecision.Action.WAITLIST
         )
-    set_account(person, user)  # an unlinked person found by their e-mail is linked now
-    link_draft_reminders(person)
+    if not isinstance(user, Guest):
+        set_account(person, user)  # an unlinked person found by their e-mail is linked now
+        link_draft_reminders(person)
     approved = person.status == Person.Status.APPROVED
     if availability is not None and not approved:
         save_days(person, availability)

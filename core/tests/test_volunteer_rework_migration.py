@@ -1,5 +1,6 @@
-"""Migration ``core.0032_volunteer_groups`` on a database that already has the two-sided approval:
-what becomes of its groups, applications, beds and mail texts."""
+"""Migrations ``core.0032_volunteer_groups`` and ``core.0033_volunteer_profile`` on a database that
+already has the two-sided approval: what becomes of its groups, applications, beds, mail texts and
+profiles."""
 
 import hashlib
 import importlib
@@ -14,6 +15,7 @@ from core.models import MailTemplate, Tournament
 from core.people.accommodation_models import AccommodationRequest
 from core.people.approval_models import ApprovalGroup
 from core.people.models import Person
+from core.people.profile import VolunteerProfile
 from core.tests.factories import TournamentFactory, TournamentMembershipFactory, UserFactory
 
 BEFORE = [("core", "0031_screen_last_seen_at")]
@@ -71,6 +73,7 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
         OldPerson.objects.create(tournament=place, first_name="J", user_id=user, status=status)
     loc = Group.objects.create(tournament=abroad, name="LOC", side="local")
     Group.objects.create(tournament=abroad, name="Execs", side="international")
+    profile = apps.get_model("core", "VolunteerProfile").objects.create(user_id=exec_, age=30)
     held = OldPerson.objects.create(tournament=abroad, first_name="A", status="held")
     changed = OldPerson.objects.create(tournament=abroad, first_name="B", status="approved")
     apps.get_model("core", "AccommodationRequest").objects.create(
@@ -141,6 +144,15 @@ def test_the_two_sided_approval_becomes_one_and_keeps_what_was_edited(back, monk
     assert (bed.state, bed.confirmed_nights, bed.decided_by_id) == ("asked", [], None)
     groups = [Person.objects.get(pk=p.pk).group_league_id for p in (by_role, by_wish, unclear)]
     assert groups == [line.pk, vision.pk, None]
+    # 0033: the age becomes a year of birth, and what the form asked it goes on asking.
+    year = profile.updated_at.year - 30
+    now = VolunteerProfile.objects.get(pk=profile.pk)
+    assert (now.birth_year, now.dietary) == (year, None), "nobody asked for a diet yet"
+    home_now = Tournament.objects.get(pk=home.pk)
+    for place_now, asks in ((place, True), (home_now, False)):
+        assert (place_now.visa_letters_offered, place_now.symposium_enabled) == (asks, asks)
+    support = Person.objects.filter(accommodation_support=True)
+    assert set(support.values_list("pk", flat=True)) == {changed.pk, half.pk}
     # The standard text goes, so the new one is used; what somebody wrote stays.
     texts = MailTemplate.objects.filter(tournament__in=places).values_list("name", "purpose")
     assert set(texts) == {("Edited", "accepted"), ("Gone", "")}

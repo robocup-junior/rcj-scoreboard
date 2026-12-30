@@ -7,13 +7,13 @@ from django.utils import translation
 
 from core.forms.spoken import SpokenLanguagesField
 from core.models import MailTemplate, OutboundEmail
-from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person, RoleAssignment
+from core.people.models import REFEREE_WISH, VOLUNTEER_WISH, Person
 from core.people.names import _BUILT_IN
 from core.people.service import REFEREE_ROLE, referee_role
 from core.people.spoken import join_languages, language_choices, language_names
 from core.roles import ROLES
-from core.tests.factories import PersonFactory, RoleFactory, UserFactory
-from core.tests.volunteer_form_helpers import sent, volunteer_url
+from core.tests.factories import RoleFactory, UserFactory
+from core.tests.volunteer_form_helpers import sent, volunteer_url, with_profile
 
 
 @pytest.fixture
@@ -47,22 +47,10 @@ def test_every_built_in_role_name_can_be_translated():
 
 
 @pytest.mark.django_db
-def test_the_sidebar_names_the_role_in_the_readers_language(
-    client, german, public_tournament, monkeypatch
-):
-    person = PersonFactory(tournament=public_tournament, user=german)
-    RoleAssignment.objects.create(
-        person=person, role=public_tournament.roles.get(name="Rescue judge")
-    )
-    monkeypatch.setitem(_BUILT_IN, "Rescue judge", "Rescue: Jury")
-    page = client.get(volunteer_url(public_tournament)).content.decode()
-    assert "Grace Hopper · Rescue: Jury" in page
-
-
-@pytest.mark.django_db
 def test_applying_in_german_stores_and_mails_english(client, german, public_tournament):
     referee = referee_role(public_tournament)
     renamed = RoleFactory(tournament=public_tournament, name="Runner")
+    with_profile(german)
     page = client.get(volunteer_url(public_tournament)).content.decode()
     assert '<html lang="de">' in page and "Runner" in page
 

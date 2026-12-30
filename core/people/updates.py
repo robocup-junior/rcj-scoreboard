@@ -36,9 +36,9 @@ PARTS = {
     "wishes": "Wishes",
     "referee": "Referee answers",
     "reviews": "Document reviews",
-    "bed": "Bed request",
+    "bed": "Accommodation",
     "travel": "Arrival and departure",
-    "registration": "Registration and visa",
+    "registration": "Symposium and visa",
     "note": "Note",
 }
 
@@ -138,6 +138,7 @@ def application_parts(person) -> dict:
     from core.forms.qualification_fields import initial_values
     from core.people.accommodation import request_of
     from core.people.availability import day_picks
+    from core.people.groups import chosen_groups
     from core.people.referee_answers import normalized_answers
     from documents.review_offers import offer_counts
 
@@ -162,24 +163,25 @@ def application_parts(person) -> dict:
             person.dietary,
             person.dietary_note,
             person.other_limitations,
+            person.about,
             initial_values(person),
         ),
-        "wishes": [_wish_key(wish) for wish in person.preferred_roles or []],
+        "wishes": (
+            # As the form shows it: from their wishes while they were not asked.
+            chosen_groups(person, list(person.leagues_by_name.values())),
+            [_wish_key(wish) for wish in person.preferred_roles or []],
+        ),
         "referee": normalized_answers(person.referee_answers),
         "reviews": offer_counts(person),
-        "bed": (person.staying_with_team, (bed.nights, bed.note) if bed else None),
+        "bed": (person.accommodation_support, (bed.nights, bed.note) if bed else None),
         "travel": (
             person.arrival_at,
             person.arrival_unknown,
             person.departure_at,
             person.departure_unknown,
         ),
-        "registration": (
-            person.registration_support,
-            person.symposium_attending,
-            person.visa_letter,
-        ),
-        "note": person.application_note,
+        "registration": (person.symposium_attending, person.visa_letter),
+        "note": (person.motivation, person.application_note),
     }
 
 

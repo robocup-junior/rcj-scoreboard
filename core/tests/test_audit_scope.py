@@ -500,6 +500,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
         notes="allergic to peanuts",
         preferences="maze judge",
         languages="Basque",
+        accommodation_support=True,
         referee_answers={"conflict_note": "my cousin coaches Zebra"},
     )
     volunteer.referee_answers = {"conflict_note": "my aunt coaches Yak"}
@@ -529,6 +530,7 @@ def test_volunteer_personal_data_stays_masked(tournament):
             "languages",
             "application_note",
             "referee_answers",
+            "accommodation_support",
         ):
             for value in _values_under(entry, field):
                 assert value in _MASKED_OR_EMPTY, (field, value)

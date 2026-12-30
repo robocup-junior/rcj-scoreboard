@@ -37,6 +37,7 @@ urlpatterns = [
     path("join/<str:code>/", join.JoinView.as_view(), name="join_code"),
     # An application sent without signing in: "Check your email", and the mailed link.
     path("apply/sent/", apply_confirm.apply_sent, name="apply_sent"),
+    path("apply/done/", apply_confirm.apply_done, name="apply_done"),
     path("apply/confirm/", apply_confirm.apply_confirm, name="apply_confirm"),
     path(
         "tournaments/new/",

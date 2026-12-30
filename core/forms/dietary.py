@@ -1,8 +1,8 @@
-"""The dietary requirements and "Other limitations" fields (Shape 6), on the volunteer form and the
-staff's person form while the tournament asks for them (``Tournament.asks_dietary``). Only the
-organizers and those who manage the volunteers see what was stated; the caterer page counts the
-dietary requirements without names (``core.people.onsite.catering_counts``) and never shows the
-other limitations.
+"""The dietary requirements and "Special requirements" fields (Shape 6), on the profile, the
+volunteer form and the staff's person form while the tournament asks for them
+(``Tournament.asks_dietary``). Only the organizers, the LOC and those who manage all volunteers see
+what was stated; the caterer page counts the dietary requirements without names
+(``core.people.onsite.catering_counts``) and never shows the special requirements.
 
 The text box (``dietary_note``) names everything: what is ticked in the list, then the volunteer's
 own entries, separated by commas (static/js/dietary.js keeps the list and the box alike). Stored,
@@ -39,20 +39,20 @@ def dietary_fields(*, own: bool) -> dict:
             widget=PickList(rows=8),
             help_text=(
                 _(
-                    "Pick every one that applies, so the catering can plan. Only the organizers "
-                    "and those who manage the volunteers see it; the caterer gets counts without "
-                    "names.",
+                    "Pick every one that applies, so the catering can plan. Only the organizers, "
+                    "the local organizing committee and those who manage all volunteers see it; "
+                    "the caterer gets counts without names.",
                 )
                 if own
-                else "Only the organizers and those who manage "  # not translated
-                "the volunteers see these."
+                else "Only the organizers, the local organizing "  # not translated
+                "committee and those who manage all volunteers see these."
             ),
         ),
         "dietary_note": forms.CharField(
             required=False,
             max_length=TEXT_MAX,
             label=(
-                _("Your dietary requirements")
+                _("Anything else about your diet?")
                 if own
                 else "Dietary requirements as text"  # not translated
             ),
@@ -68,13 +68,13 @@ def dietary_fields(*, own: bool) -> dict:
             ),
         ),
         "other_limitations": Person._meta.get_field("other_limitations").formfield(
-            label=_("Other limitations"),
+            label=_("Special requirements"),
             widget=forms.Textarea(attrs={"rows": 3}),
             help_text=(
                 _(
-                    "Let us know if you have any other limitations, like mobility, hearing, "
-                    "vision or anything else we should be aware of. Only the organizers and those "
-                    "who manage the volunteers see it."
+                    "Let us know what you need to take part, for example with mobility, hearing or "
+                    "vision, or anything else we should be aware of. Only the organizers, the "
+                    "local organizing committee and those who manage all volunteers see it."
                 )
                 if own
                 else "Never shown to the caterer."  # not translated

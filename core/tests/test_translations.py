@@ -9,7 +9,7 @@ from django.utils import translation
 from core.i18n import catalogs, choice, scan
 from core.i18n.views import ScriptCatalog
 from core.tests.factories import UserFactory
-from core.tests.volunteer_form_helpers import volunteer_url
+from core.tests.volunteer_form_helpers import volunteer_url, with_profile
 from rcj_scoreboard.settings import LANGUAGES
 
 LOGIN = "/accounts/login/"
@@ -210,7 +210,7 @@ def test_the_account_language_wins_over_the_cookie(client):
 @pytest.mark.django_db
 def test_with_one_language_nobody_is_asked_to_choose(client, settings, public_tournament):
     settings.LANGUAGES = [("en", "English")]
-    client.force_login(UserFactory(language="de"))
+    client.force_login(with_profile(UserFactory(language="de")))
     page = client.get(volunteer_url(public_tournament), **GERMAN).content.decode()
     assert '<html lang="en">' in page
     assert "language-menu" not in page

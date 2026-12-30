@@ -5,7 +5,11 @@
 {% if form.notice %}
   {% firstof join_tournament.timezone tournament.timezone as notice_zone %}
   {% timezone notice_zone %}
-  <div class="border rounded p-2 mb-2" data-privacy-notice>{{ form.notice_text|linebreaksbr }}</div>
+  {# Folded: the notice is long. Open when it changed since they confirmed it. #}
+  <details class="mb-2"{% if form.notice_earlier_at %} open{% endif %}>
+    <summary>{% translate "Read the privacy notice" %}</summary>
+    <div class="border rounded p-2 mt-2" data-privacy-notice>{{ form.notice_text|linebreaksbr }}</div>
+  </details>
   {% if form.notice_confirmed_at %}
     <p class="form-text mt-0" data-notice-confirmed>{% blocktranslate trimmed with date=form.notice_confirmed_at|date:"SHORT_DATE_FORMAT" %}
       You confirmed this notice on {{ date }}.
@@ -20,7 +24,7 @@
 {% endif %}
 <fieldset class="mt-3">
   <legend class="form-label">{% translate "Your choice" %}</legend>
-  {% include "people/_check.html" with field=form.retain_data %}
+  {% if "retain_data" in form.fields %}{% include "people/_check.html" with field=form.retain_data %}{% endif %}
   {% include "people/_check.html" with field=form.other_events %}
   <p class="form-text mb-0" data-boxes-help>{{ form.boxes_help }}</p>
 </fieldset>

@@ -23,6 +23,7 @@ from core.forms.referee import (
     league_name,
 )
 from core.people.referee_answers import NOTE_MAX
+from core.regions import GLOBAL, home_region_choices, regions_with_countries
 from core.roles import Sport
 from core.web.widgets import PickList
 
@@ -70,6 +71,9 @@ class RefereeCardMixin:
             ),
         )
         add_regions_fields(self, [])
+        home, others = self.fields["home_region"], self.fields["other_regions"]
+        home.choices = home_region_choices(home.choices)
+        others.choices = regions_with_countries(others.choices)
         self.fields["home_region"].help_text = _(
             "The RoboCupJunior region you belong to. Only the organizers and the Soccer "
             "committee see this.",
@@ -172,7 +176,7 @@ def card_initial(person) -> dict:
     return {
         "organizations": answers.get("organizations") or [],
         "home_region": regions[0] if regions else "",
-        "other_regions": regions[1:],
+        "other_regions": [slug for slug in regions[1:] if slug != GLOBAL],
         "leagues": [pk for pk in answers.get("can") or [] if pk not in want],
         "wanted_leagues": want,
         "conflict_teams": answers.get("conflict_teams") or [],

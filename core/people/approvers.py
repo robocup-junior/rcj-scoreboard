@@ -32,6 +32,7 @@ from core.people.approval_models import ApprovalGroupMember, ApprovalMode
 from core.people.group_sport import committee_sports_of, left_by_loc, routed_sport, shown_sport
 from core.people.models import Person, share_leagues
 from core.people.service import held_permissions
+from core.regions import GLOBAL
 from core.roles import ROLES, Cap, Sport
 from core.scopes import staff_snapshots_for
 
@@ -69,11 +70,11 @@ def _loc_members(tournament):
 
 def loc_regions(user, tournament) -> frozenset[str] | None:
     """The regions ``user`` decides for on the LOC of ``tournament`` (the tournament or its pk);
-    None for someone who is not on it."""
+    None for someone who is not on it. Never Global, a person's "My country is not listed"."""
     if not user.is_authenticated:
         return None
     rows = _loc_members(tournament).filter(user=user).values_list("group__region", flat=True)
-    return frozenset(rows) - {""} if rows else None
+    return frozenset(rows) - {"", GLOBAL} if rows else None
 
 
 def on_loc(user, tournament) -> bool:
@@ -100,7 +101,8 @@ def host_regions(tournament) -> frozenset[str]:
 
 def deciding_regions(tournament) -> frozenset[str]:
     """The regions whose volunteers the LOC of ``tournament`` decides: those with a member."""
-    return frozenset(_loc_members(tournament).values_list("group__region", flat=True)) - {""}
+    regions = _loc_members(tournament).values_list("group__region", flat=True)
+    return frozenset(regions) - {"", GLOBAL}
 
 
 def with_loc(applicant, regions) -> bool:

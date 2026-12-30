@@ -866,6 +866,19 @@ unarchiving restores cleared answers.
   of beds and deleted approver groups do not come back: organizers add the groups again, and
   take the organizer role from the former junior execs. Emails already sent stay sent.
 
+## Notes for the volunteer profile release (migration core 0033_volunteer_profile)
+
+- **The privacy notice changes at once.** A new wording of the built-in notice now replaces the one a
+  site kept, without a site admin saving it. A site or a tournament with its own text needs the same
+  additions: who sees a proof of travel, the special requirements and the earlier tournaments, and
+  when an address gets an account.
+- International tournaments keep offering visa letters and asking about the Symposium. Other
+  tournaments start with both off; a site or region admin turns visa letters on.
+- **Going back:** roll forward (AGENTS.md § Migrations). The old profile stores an age: the reverting
+  migration fills it from `birth_year`. The preferred leagues, the answers
+  about motivation, and the history with robotics and the dietary and special requirements saved
+  in profiles are lost.
+
 ## Prometheus metrics
 
 Staff can sign in to Django and open `/metrics/`. Other visitors go to the

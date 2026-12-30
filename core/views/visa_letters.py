@@ -13,7 +13,6 @@ from core.concurrency import FORM_STALE, Stale, posted_token_matches
 from core.forms.visa_letter import VisaLetterForm
 from core.mixins import OwnRecordVisibleMixin, RoleRequiredMixin, TournamentLockedPostMixin
 from core.people.models import Person
-from core.people.registration import offered
 from core.people.visa_letters import (
     MAX_FILE_MB,
     kept_letters,
@@ -34,10 +33,10 @@ from documents.file_serving import serve_file
 
 
 class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView):
-    """``people/visa-letters/``: the letters to send, for those who manage all volunteers of an
-    international tournament. Once the organizers no longer send them (Cvent does, or the
-    tournament is not international any more), the page only says so, with the letters uploaded
-    before, to remove; the sidebar links here while there are any."""
+    """``people/visa-letters/``: the letters to send, for those who manage all volunteers of
+    a tournament that offers them. Once the organizers no longer send them (Cvent does, or an
+    admin turned them off), the page only says so, with the letters uploaded before, to remove;
+    the sidebar links here while there are any."""
 
     rechecks_rights = True
     required_role = "the organizers"
@@ -45,7 +44,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
 
     def has_required_role(self, user, tournament) -> bool:
         return Cap.TOURNAMENT_VOLUNTEERS_MANAGE in self.staff.caps() and (
-            offered(tournament) or self._letters_left(tournament)
+            tournament.visa_letters_offered or self._letters_left(tournament)
         )
 
     @staticmethod
@@ -53,8 +52,8 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
         return VisaLetter.objects.filter(tournament=tournament).exists()
 
     def permission_denied_message(self) -> str:
-        if not offered(self.tournament):
-            return "Only an international tournament has visa letters."
+        if not self.tournament.visa_letters_offered:
+            return "This tournament offers no visa letters."
         return super().permission_denied_message()
 
     def get_context_data(self, **kwargs):
@@ -62,7 +61,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
         rows = [row for row in letter_rows(self.tournament) if sends or row.letter]
         return super().get_context_data(
             sends=sends,
-            international=offered(self.tournament),
+            offered=self.tournament.visa_letters_offered,
             rows=rows,
             kept=kept_letters(self.tournament),
             to_send=sum(row.to_send for row in rows),
@@ -130,7 +129,7 @@ class VisaLettersView(TournamentLockedPostMixin, RoleRequiredMixin, TemplateView
         return back
 
     def _after_removal(self, back):
-        if offered(self.tournament) or self._letters_left(self.tournament):
+        if self.tournament.visa_letters_offered or self._letters_left(self.tournament):
             return back
         return redirect(self.url("tournament:people"))  # nothing is left here
 

@@ -5,7 +5,7 @@ from django.utils.translation import ngettext
 
 from core.forms.accommodation import VolunteerAccommodationForm, night_days
 from core.forms.consent import BOX_FIELDS, NOTICE_FIELD
-from core.forms.join import BED_FIELDS, REGISTRATION_FIELDS
+from core.forms.join import SUPPORT_FIELDS
 from core.forms.referee_card import CARD_FIELDS
 from core.forms.travel import TRAVEL_TIMES, times_initial
 from core.people.accommodation import (
@@ -20,14 +20,15 @@ from core.people.approval_models import ApplicationDecision
 from core.people.availability import day_picks
 from core.people.checklist import TODO
 from core.people.models import Person
+from core.people.wish_groups import preferred_leagues
 from core.views.accommodation import OWN_PILLS
 from documents.review_offers import offer_counts
 
 #: The section of the page where a checklist step is done.
-STEP_SECTIONS = {"tshirt": "tshirt", "accommodation": "accommodation", "privacy": "your-data"}
+STEP_SECTIONS = {"tshirt": "about-you", "accommodation": "accommodation", "privacy": "your-data"}
 #: The section of each field of the application form; the days' fields are in "availability".
 FIELD_SECTIONS = {
-    "tshirt_size": "tshirt",
+    "tshirt_size": "about-you",
     **dict.fromkeys(
         (
             "first_name",
@@ -44,11 +45,15 @@ FIELD_SECTIONS = {
         ),
         "about-you",
     ),
+    "preferred_groups": "league",
     "wish_roles": "roles",
     **dict.fromkeys(CARD_FIELDS, "referee-card"),
-    **dict.fromkeys(BED_FIELDS, "accommodation"),
-    **dict.fromkeys(REGISTRATION_FIELDS, "registration"),
-    "application_note": "anything-else",
+    **dict.fromkeys(SUPPORT_FIELDS, "support"),
+    **dict.fromkeys(TRAVEL_TIMES, "travel-times"),
+    "symposium_attending": "travel-times",
+    "motivation": "motivation",
+    "about": "about-you",
+    "application_note": "motivation",
     **dict.fromkeys((NOTICE_FIELD, *BOX_FIELDS), "your-data"),
 }
 
@@ -103,8 +108,8 @@ def section_facts(person, wishes) -> dict[str, str]:
     days = len(day_picks(person))
     return {
         "days": ngettext("%(days)s day", "%(days)s days", days) % {"days": days} if days else "",
-        "tshirt": person.get_tshirt_size_display(),
         "about": person.full_name,
+        "league": ", ".join(preferred_leagues(person)),
         "roles": ", ".join(wish["role_name"] for wish in wishes),
     }
 
@@ -126,8 +131,6 @@ def open_sections(rows, person, form=None) -> set[str]:
             **FIELD_SECTIONS,
             **dict.fromkeys(form.qualification_names, "about-you"),
             **dict.fromkeys(form.review_names, "review-counts"),
-            "staying_with_team": "accommodation" if form.asks_bed else "availability",
-            **dict.fromkeys(TRAVEL_TIMES, "accommodation" if form.offers_beds else "travel-times"),
         }
         opened |= {sections.get(name, "availability") for name in form.errors}
     return opened

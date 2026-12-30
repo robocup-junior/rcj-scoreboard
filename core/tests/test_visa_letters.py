@@ -47,7 +47,10 @@ def tour(public_tournament):
     """An international tournament whose organizers send the visa letters."""
     public_tournament.approval_mode = ApprovalMode.INTERNATIONAL
     public_tournament.visa_letters_by = VisaLettersBy.ORGANIZERS
-    public_tournament.save(update_fields=["approval_mode", "visa_letters_by"])
+    public_tournament.visa_letters_offered = True
+    public_tournament.save(
+        update_fields=["approval_mode", "visa_letters_by", "visa_letters_offered"]
+    )
     return public_tournament
 
 
@@ -175,10 +178,14 @@ def test_a_letter_the_organizers_send_is_no_matter_of_cvent(tour):
     assert [row.person for row in case_rows(tour)] == [helped]
 
 
-def test_the_setting_is_for_international_tournaments_only(tour):
-    assert "visa_letters_by" in ApplicationRulesForm(instance=tour).fields
+def test_an_admin_offers_letters_and_only_an_international_tournament_has_cvent_send_them(tour):
+    offered = "visa_letters_offered"
+    assert {offered, "visa_letters_by"} <= set(
+        ApplicationRulesForm(instance=tour, admin=True).fields
+    )
     tour.approval_mode = ApprovalMode.REGULAR
-    assert "visa_letters_by" not in ApplicationRulesForm(instance=tour).fields
+    assert "visa_letters_by" not in ApplicationRulesForm(instance=tour, admin=True).fields
+    assert offered not in ApplicationRulesForm(instance=tour, admin=False).fields
 
 
 def test_the_page_is_in_the_sidebar_while_the_organizers_send_or_letters_are_left(organizer, tour):
@@ -332,17 +339,11 @@ def test_a_stale_page_changes_no_letter(organizer, tour, post):
     assert not VisaLetter.objects.exists() and len(mail.outbox) == 2
 
 
-@pytest.mark.parametrize(
-    ("setting", "value"),
-    [("visa_letters_by", VisaLettersBy.CVENT), ("approval_mode", ApprovalMode.REGULAR)],
-)
-def test_once_the_organizers_no_longer_send_a_letter_can_only_be_removed(
-    tour, organizer, post, setting, value
-):
+def test_once_the_organizers_no_longer_send_a_letter_can_only_be_removed(tour, organizer, post):
     person, other = _asking(tour), _asking(tour)
     _stored(person)
-    setattr(tour, setting, value)
-    tour.save(update_fields=[setting])
+    tour.visa_letters_by = VisaLettersBy.CVENT
+    tour.save(update_fields=["visa_letters_by"])
 
     page = organizer.get(_url(tour))
     assert [r.person for r in page.context["rows"]] == [person]

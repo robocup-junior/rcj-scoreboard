@@ -65,9 +65,10 @@ BUILT_IN_NOTICE = pgettext_noop(
     "Who sees it: the organizers of this tournament and the people who help them decide "
     "applications and plan the volunteers, such as the committee of a league you want to "
     "help in. At an international tournament, people of RoboCupJunior who confirm applications "
-    "see it too. Only the people who confirm beds see your proof of travel. If the tournament "
-    "asks for dietary requirements and other limitations, only its "
-    "organizers and the people managing all its volunteers see what you state; the caterer gets "
+    "see it too. Your proof of travel is seen only by the people who confirm beds: the organizers "
+    "and, at an international tournament, its local organizing committee. If the tournament "
+    "asks for dietary and special requirements, only its organizers, its local organizing "
+    "committee and the people managing all its volunteers see what you state; the caterer gets "
     "counts of the dietary requirements without names.\n\n"
     "If you are to be registered for RoboCup, your name, email address, country, league, the day "
     "you applied, the state of the registration, when it last changed and whether you need a visa "
@@ -91,13 +92,16 @@ BUILT_IN_NOTICE = pgettext_noop(
     "or delete your data.\n\n"
     "If you send this form without signing in, it waits until you confirm it with the link we "
     "email you. If you do not, it is deleted after 3 days. "
-    "Opening the link creates an account for your address if there is none. "
-    'Such an application changes a profile only if "Retain my data" is ticked.\n\n'
+    "Your address gets an account only once you need to sign in, for example for a role or a visa "
+    "letter. "
+    "Such an application never changes your profile.\n\n"
     'Your account can keep a profile: it is saved when you send a new application with "Retain my '
-    'data" ticked, or save the page "Profile". Once you have one, every new application updates '
-    "it. It holds your answers about yourself and the "
-    "past tournaments you name, to fill in your next application. Only you see it. It stays until "
-    "you delete it there or your account is deleted.\n\n"
+    'data" ticked, or save the page "Profile". Once you have one, every new application you '
+    "send signed in updates it. It holds your answers about yourself and the "
+    "past tournaments you name, to fill in your next application. Only you see the profile "
+    "itself. While you have one, whoever reads your application, league committees included, also "
+    "sees the earlier public tournaments on this site where you were a volunteer, with your roles. "
+    "It stays until you delete it there or your account is deleted.\n\n"
     'The two boxes below this notice are your choice. You can change them under "Your data" on '
     'the page "Profile" until the tournament is archived; after that you can only withdraw them.',
 )
@@ -188,8 +192,11 @@ def own_notice(tournament) -> PrivacyNotice:
 
 def site_notice() -> PrivacyNotice:
     """The site's notice: the text an admin saved last, or else the built-in one (a row once
-    someone confirmed it)."""
-    return _latest(None) or PrivacyNotice(body=BUILT_IN_NOTICE, built_in=True)
+    someone confirmed it; an earlier wording of it stays only for those who confirmed that)."""
+    latest = _latest(None)
+    if latest is None or (latest.built_in and latest.body != BUILT_IN_NOTICE):
+        return PrivacyNotice(body=BUILT_IN_NOTICE, built_in=True)
+    return latest
 
 
 def current_notice(tournament) -> PrivacyNotice | None:

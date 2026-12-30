@@ -48,6 +48,9 @@ DETAILS = {
     "languages": "German",
     "tshirt_size": "m",
     "application_note": "I judged in 2023",
+    "motivation": "My daughter competes",
+    "about": "I teach in Graz",
+    "accommodation_support": True,
     "retraction_reason": "Exams",
     "preferred_roles": [{"rank": 1, "role_name": "Referee", "league": None}],
     "referee_answers": {"organizations": ["RCJ"]},
@@ -126,6 +129,7 @@ def _assert_details_blanked(person):
         "arrival_at": None,
         "departure_unknown": False,
         "visa_letter": False,
+        "accommodation_support": False,
     }
 
 
@@ -218,7 +222,15 @@ def _assert_log_has_no_values(plain):
     )
     purge = person.get(additional_data__operation="archive_purge", changes__has_key="dietary")
     assert purge.changes_dict["dietary_note"] == ["[redacted]", ""]
-    for secret in ("ada@example.test", "ada@lovelace.test", "Maze judge 7", "vegan", "No nuts"):
+    for secret in (
+        "ada@example.test",
+        "ada@lovelace.test",
+        "Maze judge 7",
+        "vegan",
+        "No nuts",
+        "daughter",
+        "Graz",
+    ):
         assert secret not in logged
     sizes = {size for e in person for size in e.changes_dict.get("tshirt_size", [])}
     assert "[redacted]" in sizes and sizes <= {"[redacted]", "None", ""}

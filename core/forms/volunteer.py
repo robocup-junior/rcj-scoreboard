@@ -52,6 +52,7 @@ from core.people.service import (
     review_drop_warning,
     set_account,
 )
+from core.regions import NOT_LISTED, home_region_choices
 from core.web.widgets import PickList
 from documents.review_offers import (
     ReviewCountsMixin,
@@ -214,6 +215,9 @@ class VolunteerForm(
             choices = list(self.fields[name].choices)
             if choices and choices[0][0] == "":
                 self.fields[name].choices = [("", "Not given"), *choices[1:]]
+        if "region" in self.fields:
+            region = self.fields["region"]
+            region.choices = home_region_choices(region.choices, not_listed=NOT_LISTED)
         # Dietary requirements: asked by the tournament, and seen only by those who manage the
         # volunteers (``dietary``, the view's check); a form without them leaves them as they are.
         if tournament.asks_dietary and dietary and dietary_section_present(self):

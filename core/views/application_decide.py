@@ -132,7 +132,7 @@ def decide_application(request, tournament_pk, target, action, *, note="", messa
 
 def _place(person, tournament, staff, seat, action, posted):
     """Put ``person`` in the posted ``group``, else (nothing was shown) in the suggested one, and
-    for a league committee in the first league they chose. A committee's group is one of its own
+    for a league committee in the first of its leagues they chose. A committee's group is one of its own
     leagues, and an application is only sent to a league."""
     leagues = list(tournament.leagues.all())
     value = posted.get("group", "")
@@ -286,7 +286,7 @@ class ApplicationDecideView(_ApplicationDeciderMixin, View):
 class ApplicationsDecideView(RoleRequiredMixin, View):
     """POST one ``decision`` on every ticked application (``people``), each checked on its own
     against what its row showed (``seen-<pk>``, :func:`decide_application`): ``league`` sends them
-    to a league committee (``group``; empty: the first league each of them chose), ``choose``
+    to a league committee (``group``; empty: the league each of them chose), ``choose``
     accepts them for the league they are with, ``approve`` sends the acceptance emails, with
     the ``message`` in each, and ``unlist`` moves them off the waiting list. One that is refused stops none of the others."""
 

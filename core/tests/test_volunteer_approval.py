@@ -63,19 +63,9 @@ def event(tournament):
     return tournament
 
 
-def wishes(*groups):
-    """One wish for each league or ``GENERAL``, best first."""
-    return [
-        {"rank": rank, "role_name": "Helper", "league": None if group == GENERAL else group.name}
-        for rank, group in enumerate(groups, start=1)
-    ]
-
-
 def applicant(event, *groups, **fields):
-    person = make_applicant(tournament=event, referee=False, **fields)
-    person.preferred_roles = wishes(*groups)
-    person.save(update_fields=["preferred_roles"])
-    return person
+    values = [group if group == GENERAL else str(group.pk) for group in groups]
+    return make_applicant(tournament=event, preferred_groups=values, referee=False, **fields)
 
 
 def chair(event, key="rescue.committee"):
@@ -400,7 +390,7 @@ def test_who_applies_late_waits_on_the_list_and_then_takes_every_step(event, hos
     event.volunteer_applications_close_on = today - datetime.timedelta(days=3)
     event.save()
     user = UserFactory()
-    person = record_application(event, user, **names)
+    person = record_application(event, user, **names, preference=[str(event.rescue.pk)])
     assert (on_time.status, person.status) == (S.APPLIED, S.WAITLISTED)
     assert received_mail(on_time).types[-1] == Purpose.APPLICATION_RECEIVED
     mail = received_mail(person)
@@ -569,3 +559,19 @@ def test_a_decision_from_an_older_page_does_nothing(event, host):
     client.post(url, old)
     person.refresh_from_db()
     assert person.chosen_at is None
+
+
+def test_personal_needs_are_shown_to_execs_and_the_loc_only(event, host, client):
+    person = applicant(event, event.rescue, other_limitations="Step-free access")
+    event.asks_dietary = True
+    event.save()
+    url = reverse("tournament:applications", kwargs={"slug": event.slug})
+    seen = {}
+    for name, user in (("exec", host), ("loc", loc_member(event)), ("chair", chair(event))):
+        client.force_login(user)
+        sent = f"{url}with-committees/"
+        page = "".join(client.get(at).content.decode() for at in (url, sent))
+        assert person.first_name in page
+        seen[name] = "Step-free access" in page
+        send(event, person, event.rescue)  # the committee, last, sees who was sent to it
+    assert seen == {"exec": True, "loc": True, "chair": False}

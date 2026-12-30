@@ -1,0 +1,13 @@
+{% extends "accounts/_auth_page.html" %}
+{# After an application without an account was sent (core.views.apply_confirm). #}
+{% load i18n %}
+
+{% block title %}{% translate "Your application is sent" %} · RCJ Scoreboard{% endblock %}
+{% block topbar_crumbs %}<span class="cur">{% translate "Your application is sent" %}</span>{% endblock %}
+{% block auth_heading %}{% translate "Your application is sent" %}{% endblock %}
+{% block auth_sub %}{% translate "The organizers write to you once they decide." %}{% endblock %}
+
+{% block auth_body %}
+<p>{% translate "We did not make an account for you." %}</p>
+<p class="mb-0" style="color:var(--ink-2)">{% translate "To see, change or withdraw your application, sign in with the same email address. That makes an account and adds this application to it. If the organizers give you a role that needs signing in, you get an account then too." %}</p>
+{% endblock %}

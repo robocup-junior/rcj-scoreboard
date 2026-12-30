@@ -317,7 +317,9 @@ def test_the_checklist_step_follows_the_request(tour):
         (Person.Status.APPROVED, State.REWORK, "todo"),
         (Person.Status.APPROVED, State.DECLINED, "closed"),
     ):
-        person = PersonFactory(tournament=tour, status=status, user=UserFactory())
+        person = PersonFactory(
+            tournament=tour, status=status, user=UserFactory(), accommodation_support=True
+        )
         if isinstance(setup, dict):
             _bed(person, **setup)
         elif setup is not None:
@@ -327,6 +329,8 @@ def test_the_checklist_step_follows_the_request(tour):
 
         assert steps["accommodation"] == expected, (status, setup)
 
+    not_asked = PersonFactory(tournament=tour, user=UserFactory())
+    assert "accommodation" not in {row["step"].key for row in checklist(tour, not_asked.user)}
     tour.accommodation_enabled = False
     tour.save(update_fields=["accommodation_enabled"])
     assert "accommodation" not in {row["step"].key for row in checklist(tour, person.user)}

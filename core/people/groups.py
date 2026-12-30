@@ -50,22 +50,26 @@ def group_choices(leagues) -> list[tuple[str, str]]:
 
 
 def chosen_groups(person, leagues) -> list[str]:
-    """The picker values of where ``person`` would like to help: the groups their wishes name."""
-    chosen = wished_groups(person, leagues)
+    """The picker values of where ``person`` would like to help: as they answered, else (not
+    asked) the groups their wishes name."""
+    chosen = person.preferred_groups or wished_groups(person, leagues)
     return [value for value, _ in group_choices(leagues) if value in chosen]
 
 
 def suggested_group(person, leagues) -> str:
-    """The group an approval starts with: the one ``person`` is in, else that of their best wish
-    that names one, else ``""``: the approver picks."""
+    """The group an approval starts with: the one ``person`` is in, else the one they chose. With
+    several, that of their best wish they also chose, else ``""``: the approver picks."""
     if value := group_value(person):
         return value
-    return next(iter(wished_groups(person, leagues)), "")
+    chosen = chosen_groups(person, leagues)
+    if len(chosen) == 1:
+        return chosen[0]
+    return next((value for value in wished_groups(person, leagues) if value in chosen), "")
 
 
 def first_league(person, leagues) -> str:
     """The league an exec sends ``person``'s application to first: the suggested one, else the
-    first league they chose, as the lists show them; ``""`` for someone who chose none."""
+    first in the list of the leagues they chose; ``""`` for someone who chose none."""
     names = {str(league.pk) for league in leagues}
     chosen = [suggested_group(person, leagues), *chosen_groups(person, leagues)]
     return next((value for value in chosen if value in names), "")

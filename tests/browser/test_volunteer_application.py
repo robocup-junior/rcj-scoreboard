@@ -9,7 +9,9 @@ from playwright.sync_api import expect
 from core.models import Person
 from core.people.availability import day_picks
 from core.tests.factories import RoleFactory, UserFactory
+from core.tests.volunteer_form_helpers import with_profile
 from tests.browser.conftest import sign_in
+from tests.browser.picklist import pick
 
 
 @pytest.fixture
@@ -21,9 +23,13 @@ def applicant_page(page, context, live_server, smoke):
     tournament.save()
     tournament.default_roles.clear()
     RoleFactory(tournament=tournament, league=None, name="Runner")
-    user = UserFactory(first_name="Grace", last_name="Hopper")
+    user = with_profile(UserFactory(first_name="Grace", last_name="Hopper"))
     sign_in(context, live_server, user)
     page.goto(f"/t/{tournament.slug}/volunteer/")
+    leagues = page.locator("#id_preferred_groups")
+    pick(leagues, "Smoke League")  # the roles below follow the leagues
+    pick(leagues, "General Volunteers")
+    page.keyboard.press("Escape")
     page.user = user
     return page
 
@@ -93,6 +99,7 @@ def test_the_referee_card_follows_the_wish_a_failed_send_lists_its_error_and_day
     second.locator('input[type="time"]').nth(0).fill("10:00")
     second.locator('input[type="time"]').nth(1).fill("12:30")
     page.get_by_role("button", name="Add Runner", exact=True).click()
+    page.locator('[name="motivation"]').fill("To give something back.")
     page.get_by_label("I have read and accept the privacy notice", exact=True).check()
     page.get_by_role("button", name="Send application", exact=True).click()
     expect(page.locator("[data-waiting]")).to_be_visible()

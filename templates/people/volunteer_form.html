@@ -61,6 +61,10 @@
           <dl class="kv mb-0">
             <dt>{% translate "Name" context "volunteer application" %}</dt>
             <dd>{{ volunteer_request.full_name }}</dd>
+            {% if preferred_leagues %}
+              <dt>{% translate "League" %}</dt>
+              <dd>{{ preferred_leagues|join:", " }}</dd>
+            {% endif %}
             {% if wishes %}
               <dt>{% translate "Wishes" context "volunteer application" %}</dt>
               <dd>{% for wish in wishes %}{% if wish.league %}<code>{{ wish.league.abbrev }}</code> {% endif %}{{ wish.role_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>
@@ -68,10 +72,6 @@
             {% if volunteer_request.application_note %}
               <dt>{% translate "Note" context "volunteer application" %}</dt>
               <dd class="desc">{{ volunteer_request.application_note|linebreaksbr }}</dd>
-            {% endif %}
-            {% if asked_nights %}
-              <dt>{% translate "Accommodation" %}</dt>
-              <dd>{% blocktranslate %}You asked for a bed: {{ asked_nights }}{% endblocktranslate %}</dd>
             {% endif %}
           </dl>
       </div>
@@ -162,17 +162,18 @@
       {% if not folds %}
       {% include "people/_introduction.html" %}
       {% translate "j M" context "date format" as day_format %}
+      <p class="fw-semibold mb-1">{% blocktranslate trimmed with tournament=tournament.name %}
+        Thank you for your interest in volunteering at {{ tournament }}!
+      {% endblocktranslate %}</p>
       <p>
-        {{ tournament.start_date|date:day_format }} – {{ tournament.end_date|date:"SHORT_DATE_FORMAT" }}{% if tournament.get_region_display %} · {{ tournament.get_region_display }}{% endif %}.
+        {{ tournament.start_date|date:day_format }} – {{ tournament.end_date|date:"SHORT_DATE_FORMAT" }}.
+        {% translate "Tell us where and when you would like to help." %}
         {% if user.is_authenticated %}
-        {% blocktranslate trimmed with tournament=tournament.name email=request.user.email %}
-        Ask the organizers of {{ tournament }} to add you as a volunteer. You are signed in as
-        <strong>{{ email }}</strong>; you will get an email there once they decide.
+        {% blocktranslate trimmed with email=request.user.email %}
+        We'll email you at <strong>{{ email }}</strong> once a decision has been made.
         {% endblocktranslate %}
         {% else %}
-        {% blocktranslate trimmed with tournament=tournament.name %}
-        Tell the organizers of {{ tournament }} how you can help.
-        {% endblocktranslate %}
+        {% translate "We'll email you once a decision has been made." %}
         {% endif %}
       </p>
       {% endif %}

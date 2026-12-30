@@ -47,11 +47,12 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   so a poster re-uploaded ten times takes ten times its size in storage (a file question may allow
   500 MB per file), until the tournament's data is deleted. Plan the volume for it.
 - **An application sent without signing in waits for its address (#849).** The answers and the
-  e-mail address are kept until the mailed link sends the application, for 3 days at most. If the
-  application cannot be sent yet, the link keeps working until then. Organizers cannot see them:
-  the log entries are site entries, on no tournament's Activity page, and the Archive page does
-  not count them. Opening the link creates the account if there is none and sends
-  the application. It signs in only where a sign-in link would: in the browser that sent the form,
+  e-mail address are kept until somebody opens the mailed link, for 3 days at most. Organizers
+  cannot see them. If the address has no account, opening the link sends the application without
+  one: the person is stored like one an organizer added by hand, with no profile and no "Retain my
+  data" question, and is linked when they first sign in with that address. The volunteer page leads
+  to an account first and offers this as the other way. A join link that accepts at once still
+  makes an account, for its roles. If there is an account, the link signs in only where a sign-in link would: in the browser that sent the form,
   within an hour, and only until the person signs in another way. Otherwise the person signs in
   first. The regular notifications command deletes what was not confirmed. No page says
   whether an address has an account. The log masks the address and leaves the answers out.
@@ -62,7 +63,7 @@ open. Add an entry (with its date) whenever a decision is made or changed.
 - **Masked fields in the audit log.** The log records that a value was set, changed or
   cleared, never what it was, for: referee notes, a person's personal fields (e-mail, gender,
   age, country, region, English level, T-shirt size, notes, preferences, languages, dietary
-  requirements, other limitations, the symposium answer, the wishes, the application note, the note about their days, the team they
+  requirements, other limitations, the symposium answer, the wishes, the application note, why they volunteer and what they wrote about themselves, the note about their days, the team they
   travel with and whether they stay with it, the arrival and departure times, the visa letter answer, the retraction reason), the RoboCup tournaments they have been to and what they were there, the days and
   times they can help, the person's values of the tournament's own qualifications
   (`PersonQualification.value`), `Person.external_id`, and the e-mail and reason of a deleted
@@ -92,13 +93,15 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   (people phase 1): the former volunteer, volunteer request and staff grant records of one
   human merge into one `Person` row per tournament (the referee hangs on it). The volunteer
   form stores on that row what the volunteer sends: names, gender and age (both kept, see
-  2026-11-20), the region (one of the RoboCupJunior regions), the English level, up to three ranked wishes, `tshirt_size`, `languages` and
+  2026-11-20), the region (one of the RoboCupJunior regions), the English level, the leagues they would like to help with
+  (or General Volunteers), the ranked roles they wish for (optional), why they volunteer, `tshirt_size`, `languages` and
   `application_note`, an answer for each qualification the tournament adds (#683,
   `PersonQualification` rows, deleted with the application), plus `wishes_changed_at` (when an
   approved person last changed their wishes), `application_changed_at` and
   `application_changed_parts` (when a sent application was last changed, and the names of the
   changed sections, never the old or new answers). All of it is optional except the names and
-  (without a join link) the first wish. The
+  (without a join link) at least one
+  preferred league. The
   Volunteer applications page is for organizers, league committees and, at an international
   tournament, the LOC: it
   shows the applicant's e-mail, region, age, days and times, languages and note (never gender),
@@ -166,13 +169,22 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   tournament is archived (with the site switch on, see 2026-12-17). Follow mails are
   tracked like all notification mail.
 - **The volunteer profile** ([#848](https://github.com/robocup-junior/rcj-scoreboard/issues/848)):
-  one row per account (`VolunteerProfile`) with gender, region, age, English level, languages,
-  the RoboCup tournaments they have been to and what they were there, and T-shirt size, so that a
-  new application starts with them. All of it is optional.
+  one row per account (`VolunteerProfile`) with gender, region, year of birth, English level, languages,
+  the RoboCup tournaments they have been to and what they were there, T-shirt size, dietary and
+  special requirements, and their history with robotics. It is the first step of applying with an
+  account: a new application takes these answers over and asks only what the profile leaves open.
+  Only the names, the region and the history with robotics are required. The page also lists the earlier tournaments on this site they volunteered
+  at, with their roles; it is read from those tournaments and not stored again.
   - *When it is written:* when the volunteer saves the profile page, or sends a new application
-    with "Retain my data" ticked or with a profile already there. The application says so.
+    with "Retain my data" ticked or with a profile already there. The application says so. An
+    application filled in signed out never changes it, and does not ask "Retain my data". The year
+    of birth stays as the volunteer entered it, whatever age an application says.
     Changing a sent application leaves the profile alone, and the other way round.
-  - *Who sees it:* only the volunteer. Organizers see the answers on the application.
+  - *Who sees it:* only the volunteer sees the profile itself. The answers are read on the
+    application. While there is a profile, whoever reads the application, league committees
+    included, also sees the earlier public tournaments on this site where they were a volunteer,
+    with their roles; private ones show only to the volunteer. A tournament takes the dietary and special requirements over only
+    if it asks for them; until the volunteer has answered those questions once, the application asks.
   - *How long:* until the volunteer deletes it on the page, or the account is deleted. Archiving
     a tournament leaves it. In the audit log its answers are masked.
   - *Filters:* the applications list can be filtered by region and by age group. It shows the
@@ -284,9 +296,9 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     personal details of every volunteer there without "Retain my data", including people the
     organizers entered or imported, under the tournament row lock in the same transaction.
     Blanked: the contact address, the id from an imported CSV, gender, age, country, region, English
-    level, languages, T-shirt size, dietary requirements, other limitations, the symposium answer, notes,
+    level, languages, T-shirt size, dietary requirements, special requirements, the symposium answer, notes,
     preferences, the application
-    note, the retraction reason, the wishes, the referee answers (and the copies a decider last saw), the past
+    note, why they volunteer and what they wrote about themselves, the retraction reason, the preferred leagues, the wishes, the referee answers (and the copies a decider last saw), the past
     tournaments they worked at, their availability, their custom qualifications and the warnings kept with their decisions
     (they quote the age, the level and the qualification values). Kept: the
     name, the sign-in account, the status and roles, the referee record and its matches, the
@@ -329,10 +341,10 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - *Minors:* no guardian step; the organizers review each application. The age field allows
     10 to 120, a rule from before #692.
   - *Who writes the notice:* a site admin sets the site's text in the Django admin; until then
-    a built-in draft is shown. The first confirmation keeps that draft as the site's text, so a
-    later change of the draft in the code reaches the site only when an admin saves it there.
-    Decided again 2026-12-17 (Shape 6): the dietary sentence added to the draft reaches a site
-    that kept the earlier draft only when its admin saves the notice.
+    a built-in draft is shown. A confirmation keeps the wording that was read. Since Shape 84 a
+    later change of the draft in the code replaces the earlier one on the site at once, unless an
+    admin saved a text of their own; whoever confirmed the earlier one keeps that record and is
+    shown that the notice changed.
     A text an admin saves always replaces the kept draft, even when a volunteer confirms the
     draft at the same moment. The admin counts a line break once, as the Settings page does,
     and refuses the text the site already shows, so the same words never get a second row.
@@ -377,25 +389,25 @@ open. Add an entry (with its date) whenever a decision is made or changed.
     desk. A check-in or a voucher counts as having helped: the application can no longer be
     deleted, as retracted or as did not show up. Archiving keeps them, like the status and roles.
   - *Dietary requirements* (`Person.dietary`, a list of fixed choices, and `dietary_note`, the
-    volunteer's own entries, up to 200 characters) *and other limitations* (`other_limitations`, up
+    volunteer's own entries, up to 200 characters) *and special requirements* (`other_limitations`, up
     to 500 characters: mobility, hearing, vision and the like, so health data) are asked on the volunteer and join-link forms only while the tournament asks
-    for them. Only organizers and those who manage all volunteers see them, on the person's
-    edit form; no other page lists them with a name. The On site catering page gives the counts
-    per choice and per own text, without names, for the caterer; it never shows the other
-    limitations. They are masked in the
+    for them. Only organizers, the LOC and those who manage all volunteers see them, on the
+    application and the person's edit form; no other page lists them with a name. The On site catering page gives the counts
+    per choice and per own text, without names, for the caterer; it never shows the special
+    requirements. They are masked in the
     audit log, blanked at the archive for those without "Retain my data", and deleted with the
-    application. The built-in privacy notice says who sees them; a site that kept the earlier
-    draft (before the other limitations were asked, 2026-12-24) shows the present sentence once its admin saves the notice (see "Who writes the notice").
+    application. The built-in privacy notice says who sees them.
 
 - **Cvent system registration and the symposium** (Shape 7, decided by the owner). Only an
-  international tournament asks, on the volunteer form: "I need help with RoboCup registration",
-  "Will you attend the RoboCup Symposium?" and "I need a visa invitation letter". All are off
-  until ticked.
+  international tournament registers volunteers there. The volunteer form asks whether they plan to
+  attend the RoboCup Symposium, while the organizers turned that question on, and whether they need
+  a visa invitation letter, while a site or region admin turned that offer on. Both are off until
+  ticked.
   - *Who sees them:* the organizers, on the Cvent registration page
     (`core.people.registration.works_cases`). The LOC does not open it. The visa letter answer also shows on the application,
     to those who can see it (see "The days and the team").
-  - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked or were
-    added and are not registered yet, and of those registered whose request for a visa letter was
+  - *What leaves the site:* the Cvent file, a CSV of the accepted volunteers who asked for
+    a letter or were added and are not registered yet, and of those registered whose request for a visa letter was
     in no file yet: last and first name, e-mail, the league or sport they work in, country, when
     they applied, the case's state and when it last changed, and the visa letter answer. An organizer
     downloads it and uploads it to Cvent or sends it to the slot manager. The site
@@ -439,12 +451,12 @@ open. Add an entry (with its date) whenever a decision is made or changed.
   - Where Cvent sends the letters, the Cvent file says who asked, and the scoreboard holds none.
 
 - **Accommodation and proof of travel** (Shape 4, decided by the owner). While a tournament
-  offers beds, a volunteer asks for one in their application (the nights and a free note) or, once
-  accepted, on their volunteer page, where they also give a proof of travel (files, a link, or
-  both, with an optional note). Only those who ask give a proof; a missing one only warns.
+  offers beds, a volunteer ticks in their application that they would like accommodation support.
+  Once accepted, they ask for the bed on their volunteer page (the nights and a free note), where
+  they also give a proof of travel (files, a link, or both, with an optional note). Only those who ask give a proof; a missing one only warns.
   - *Who sees it:* the volunteer, and those who confirm beds: whoever manages all volunteers
     and, while an international tournament offers beds, the LOC
-    (`core.people.accommodation.confirms_beds`). Nobody else. The nights asked for also show on the application, to those who can see it. The files are served only by an access-checked view, never from a public media
+    (`core.people.accommodation.confirms_beds`). Nobody else. The tick also shows on the application, to those who can see it. The files are served only by an access-checked view, never from a public media
     URL.
   - *Mail:* the LOC can write to the tournament's volunteers from Mail,
     one, several or all, without "Email teams of the sport and read the outgoing messages": they

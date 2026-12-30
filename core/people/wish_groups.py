@@ -1,4 +1,5 @@
-"""Volunteer applications in groups: one per league type of the applicant's first wish.
+"""Volunteer applications in groups: one per league type of the league the applicant chose
+(of several, the first in the tournament's list), or (not asked) of their first wish.
 
 A wish for a role of a league counts for that league's sport; a wish for a role of no league
 counts for the role's sport (the Referee wish: Soccer). An application whose first wish is for a
@@ -7,12 +8,18 @@ role of no sport, or that has no wish, is in the group "General Volunteers".
 
 from dataclasses import dataclass
 
+from core.people.groups import GENERAL
 from core.people.role_tokens import GENERAL_GROUP_LABEL
 from core.roles import SPORTS_ORDERED, Sport
 
 
 def first_wish_sport(person) -> str:
-    """The sport of ``person``'s best ranked wish; "" when it has none."""
+    """The sport of the league ``person`` prefers, else (not asked) of their best ranked wish; ""
+    when it has none."""
+    if chosen := person.chosen_leagues:
+        return chosen[0].league_type
+    if person.preferred_groups:
+        return ""
     wishes = person.preferred_roles or []
     if not wishes:
         return ""
@@ -24,10 +31,15 @@ def first_wish_sport(person) -> str:
 
 
 def preferred_leagues(person) -> list[str]:
-    """What the lists show of where ``person`` would like to help, from their wishes, best first
-    and each once: the league of each wish, Rescue, Soccer or OnStage when its role is of no one league, else General Volunteers.
+    """What the lists show of where ``person`` would like to help: the leagues they chose and
+    General Volunteers. Someone who was not asked: from their wishes, best first and each once, the
+    league of each wish, Rescue, Soccer or OnStage when its role is of no one league, else General Volunteers.
     The roles themselves are on the full application."""
-    names = []
+    names = [league.name for league in person.chosen_leagues]
+    if GENERAL in person.preferred_groups:
+        names.append(GENERAL_GROUP_LABEL)
+    if names:
+        return names
     for wish in sorted(person.preferred_roles or [], key=lambda wish: wish["rank"]):
         if wish["league"]:
             names.append(wish["league"])
